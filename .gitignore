@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+# Screenshots produced by ./gradlew :examples:desktop:screenshots
+/screenshots/
+.claude/settings.local.json

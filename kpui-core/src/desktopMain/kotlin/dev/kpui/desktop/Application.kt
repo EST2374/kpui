@@ -1,0 +1,307 @@
+package dev.kpui.desktop
+
+import dev.kpui.Color
+import dev.kpui.Cursor
+import dev.kpui.Modifiers
+import dev.kpui.MouseButton
+import dev.kpui.SystemAppearance
+import dev.kpui.View
+import dev.kpui.Window
+import dev.kpui.WindowHost
+import java.awt.Dimension
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.event.InputEvent
+import java.awt.event.KeyAdapter
+import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.event.MouseMotionAdapter
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.util.concurrent.TimeUnit
+import javax.swing.JFrame
+import javax.swing.SwingUtilities
+import javax.swing.Timer
+import javax.swing.WindowConstants
+import kotlin.system.exitProcess
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skiko.SkiaLayer
+import org.jetbrains.skiko.SkikoRenderDelegate
+
+/**
+ * Starts a desktop application. Open windows inside the block:
+ *
+ * ```
+ * fun main() = application {
+ *     window(title = "Counter", width = 420, height = 300) { CounterView() }
+ * }
+ * ```
+ *
+ * The process ends when the last window is closed.
+ */
+fun application(block: ApplicationScope.() -> Unit) {
+    detectSystemAppearance()
+    SwingUtilities.invokeLater { ApplicationScope().block() }
+}
+
+class ApplicationScope internal constructor() {
+    private var openWindows = 0
+
+    /**
+     * Opens a window showing the view created by [root]. Sizes are in logical pixels.
+     * [background] is what shows before the first frame and behind a transparent root.
+     */
+    fun window(
+        title: String = "kpui",
+        width: Int = 960,
+        height: Int = 640,
+        resizable: Boolean = true,
+        background: Color = Color.White,
+        root: () -> View,
+    ): DesktopWindow {
+        openWindows++
+        return DesktopWindow(title, width, height, resizable, background, root()) {
+            openWindows--
+            if (openWindows == 0) exitProcess(0)
+        }
+    }
+}
+
+/** A native window: an AWT frame with a Skia surface, driving a platform-independent [Window]. */
+class DesktopWindow internal constructor(
+    title: String,
+    width: Int,
+    height: Int,
+    resizable: Boolean,
+    private val background: Color,
+    root: View,
+    private val onClosed: () -> Unit,
+) : WindowHost {
+    override val textSystem = SkiaTextSystem()
+
+    val frame = JFrame(title)
+    private val layer = SkiaLayer()
+    val window = Window(this, root)
+
+    private var timer: Timer? = null
+    private var timerDeadline = Long.MAX_VALUE
+
+    init {
+        layer.renderDelegate = object : SkikoRenderDelegate {
+            override fun onRender(canvas: Canvas, width: Int, height: Int, nanoTime: Long) {
+                val scale = layer.contentScale
+                canvas.clear(background.argb)
+                canvas.save()
+                canvas.scale(scale, scale)
+                val scene = window.draw(width / scale, height / scale, scale)
+                SkiaSceneRenderer(canvas).render(scene)
+                canvas.restore()
+            }
+        }
+        installInput()
+
+        frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        frame.isResizable = resizable
+        frame.contentPane.preferredSize = Dimension(width, height)
+        layer.attachTo(frame.contentPane)
+        frame.addWindowListener(object : WindowAdapter() {
+            override fun windowClosed(event: WindowEvent) {
+                timer?.stop()
+                window.dispose()
+                layer.dispose()
+                onClosed()
+            }
+        })
+        frame.pack()
+        frame.setLocationRelativeTo(null)
+        frame.isVisible = true
+        layer.requestFocusInWindow()
+        layer.needRedraw()
+    }
+
+    fun close() {
+        frame.dispatchEvent(WindowEvent(frame, WindowEvent.WINDOW_CLOSING))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // WindowHost
+    // -----------------------------------------------------------------------------------------
+
+    override fun requestFrame() {
+        if (SwingUtilities.isEventDispatchThread()) layer.needRedraw()
+        else SwingUtilities.invokeLater { layer.needRedraw() }
+    }
+
+    override fun requestFrameAfter(delayMillis: Long) {
+        val deadline = System.currentTimeMillis() + delayMillis
+        // Keep the earliest pending wake-up; later requests are renewed by the frame they cause.
+        if (timer != null && timerDeadline <= deadline) return
+        timer?.stop()
+        timerDeadline = deadline
+        timer = Timer(delayMillis.coerceAtLeast(1L).toInt()) {
+            timer = null
+            timerDeadline = Long.MAX_VALUE
+            layer.needRedraw()
+        }.apply {
+            isRepeats = false
+            start()
+        }
+    }
+
+    override fun setCursor(cursor: Cursor) {
+        val awt = when (cursor) {
+            Cursor.Default -> java.awt.Cursor.DEFAULT_CURSOR
+            Cursor.Pointer -> java.awt.Cursor.HAND_CURSOR
+            Cursor.Text -> java.awt.Cursor.TEXT_CURSOR
+            Cursor.Grab, Cursor.Grabbing -> java.awt.Cursor.MOVE_CURSOR
+            Cursor.ResizeHorizontal -> java.awt.Cursor.E_RESIZE_CURSOR
+            Cursor.ResizeVertical -> java.awt.Cursor.N_RESIZE_CURSOR
+            Cursor.NotAllowed -> java.awt.Cursor.DEFAULT_CURSOR
+        }
+        layer.cursor = java.awt.Cursor.getPredefinedCursor(awt)
+    }
+
+    override fun setTextInputActive(active: Boolean) {}
+
+    override var clipboardText: String?
+        get() = try {
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            if (clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
+                clipboard.getData(DataFlavor.stringFlavor) as? String
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+        set(value) {
+            try {
+                Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(value ?: ""), null)
+            } catch (_: Exception) {
+                // The clipboard can be held by another process; losing a copy is not fatal.
+            }
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Input
+    // -----------------------------------------------------------------------------------------
+
+    private fun installInput() {
+        layer.focusTraversalKeysEnabled = false
+        layer.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) {
+                layer.requestFocusInWindow()
+                window.mouseDown(e.x.toFloat(), e.y.toFloat(), button(e), modifiers(e), e.clickCount)
+            }
+
+            override fun mouseReleased(e: MouseEvent) {
+                window.mouseUp(e.x.toFloat(), e.y.toFloat(), button(e), modifiers(e), e.clickCount)
+            }
+
+            override fun mouseExited(e: MouseEvent) = window.mouseExit()
+        })
+        layer.addMouseMotionListener(object : MouseMotionAdapter() {
+            override fun mouseMoved(e: MouseEvent) = window.mouseMove(e.x.toFloat(), e.y.toFloat(), modifiers(e))
+            override fun mouseDragged(e: MouseEvent) = window.mouseMove(e.x.toFloat(), e.y.toFloat(), modifiers(e))
+        })
+        layer.addMouseWheelListener { e ->
+            val amount = (e.preciseWheelRotation * WHEEL_STEP).toFloat()
+            if (e.isShiftDown) window.scroll(e.x.toFloat(), e.y.toFloat(), amount, 0f, modifiers(e))
+            else window.scroll(e.x.toFloat(), e.y.toFloat(), 0f, amount, modifiers(e))
+        }
+        layer.addKeyListener(object : KeyAdapter() {
+            override fun keyPressed(e: KeyEvent) {
+                val key = keyName(e) ?: return
+                window.keyDown(key, modifiers(e))
+            }
+
+            override fun keyReleased(e: KeyEvent) {
+                val key = keyName(e) ?: return
+                window.keyUp(key, modifiers(e))
+            }
+
+            override fun keyTyped(e: KeyEvent) {
+                val char = e.keyChar
+                if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return
+                // AltGr produces characters on many layouts and reports as Ctrl+Alt.
+                val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
+                if ((e.isControlDown || e.isMetaDown) && !altGraph) return
+                window.textInput(char.toString())
+            }
+        })
+    }
+
+    private fun button(e: MouseEvent): MouseButton = when {
+        SwingUtilities.isRightMouseButton(e) -> MouseButton.Right
+        SwingUtilities.isMiddleMouseButton(e) -> MouseButton.Middle
+        else -> MouseButton.Left
+    }
+
+    private fun modifiers(e: InputEvent): Modifiers =
+        Modifiers(control = e.isControlDown, shift = e.isShiftDown, alt = e.isAltDown, meta = e.isMetaDown)
+
+    private fun keyName(e: KeyEvent): String? = when (val code = e.keyCode) {
+        KeyEvent.VK_ENTER -> "enter"
+        KeyEvent.VK_ESCAPE -> "escape"
+        KeyEvent.VK_BACK_SPACE -> "backspace"
+        KeyEvent.VK_DELETE -> "delete"
+        KeyEvent.VK_TAB -> "tab"
+        KeyEvent.VK_SPACE -> "space"
+        KeyEvent.VK_LEFT -> "left"
+        KeyEvent.VK_RIGHT -> "right"
+        KeyEvent.VK_UP -> "up"
+        KeyEvent.VK_DOWN -> "down"
+        KeyEvent.VK_HOME -> "home"
+        KeyEvent.VK_END -> "end"
+        KeyEvent.VK_PAGE_UP -> "pageup"
+        KeyEvent.VK_PAGE_DOWN -> "pagedown"
+        KeyEvent.VK_INSERT -> "insert"
+        in KeyEvent.VK_F1..KeyEvent.VK_F12 -> "f${code - KeyEvent.VK_F1 + 1}"
+        in KeyEvent.VK_A..KeyEvent.VK_Z -> ('a' + (code - KeyEvent.VK_A)).toString()
+        in KeyEvent.VK_0..KeyEvent.VK_9 -> ('0' + (code - KeyEvent.VK_0)).toString()
+        KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> null
+        else -> {
+            val char = e.keyChar
+            if (char != KeyEvent.CHAR_UNDEFINED && !char.isISOControl()) char.lowercaseChar().toString() else null
+        }
+    }
+
+    private companion object {
+        /** Logical pixels scrolled per wheel notch. */
+        const val WHEEL_STEP = 48.0
+    }
+}
+
+/**
+ * Asks the desktop environment whether it prefers a dark theme. There is no portable API for
+ * this, so each OS gets its own probe; it runs off the UI thread and failures mean "light".
+ */
+private fun detectSystemAppearance() {
+    val os = System.getProperty("os.name").lowercase()
+    val command = when {
+        os.contains("mac") -> listOf("defaults", "read", "-g", "AppleInterfaceStyle")
+        os.contains("win") -> listOf(
+            "reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            "/v", "AppsUseLightTheme",
+        )
+        else -> listOf("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
+    }
+    Thread {
+        val dark = try {
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText().lowercase()
+            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroy()
+            when {
+                os.contains("win") -> output.contains("0x0")
+                else -> output.contains("dark")
+            }
+        } catch (_: Exception) {
+            false
+        }
+        if (dark) SwingUtilities.invokeLater { SystemAppearance.isDark = true }
+    }.apply {
+        isDaemon = true
+        name = "kpui-appearance"
+        start()
+    }
+}
