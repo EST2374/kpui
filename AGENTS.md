@@ -84,8 +84,12 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 - Never commit to `main`. Start every task with `git switch -c <type>/<short-name>` where type
   is `feat`, `fix`, `chore`, `docs`, `refactor` or `test`.
 - Commit messages follow Conventional Commits (`feat(core): add grid layout`).
-- Push the branch and open a pull request against `main`; fill in the template, including how
-  the change was verified. Do not merge without being asked.
+- **Agents stop at local commits.** The maintainer pushes, opens pull requests and merges. Do
+  not run `git push`, `gh pr create` or `gh pr merge`; finish by listing the commits and the
+  commands for the maintainer to run.
+- **No tool attribution.** Commits and pull request text carry the maintainer's identity only:
+  no `Co-Authored-By` trailers for AI tools and no "generated with" lines.
+- Pull requests go against `main` and use the template, including how the change was verified.
 - Keep PRs focused: one concern per branch.
 
 ## Toolchain facts that are easy to get wrong

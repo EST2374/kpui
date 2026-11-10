@@ -19,11 +19,12 @@ check() {
 }
 
 check 0 "commit on a feature branch" 'git commit -m "feat: x"'
-check 0 "push a feature branch" 'git push -u origin feat/x'
-check 2 "push to main" 'cd repo && git push origin main'
-check 2 "push HEAD:main" 'git push origin HEAD:main'
-check 0 "branch name that only contains main" 'git push origin feat/maintenance'
-check 0 "documentation that mentions the command" $'cat > notes.md <<EOF\n5. run `git push origin main`\nEOF'
+check 2 "push a feature branch" 'git push -u origin feat/x'
+check 2 "push after another command" 'cd repo && git push origin main'
+check 2 "open a pull request" 'gh pr create --base main --fill'
+check 2 "merge a pull request" 'gh pr merge 1 --squash'
+check 0 "read a pull request" 'gh pr view 1'
+check 0 "documentation that mentions the commands" $'cat > notes.md <<EOF\n5. run `git push origin main`\nEOF'
 check 0 "unrelated command" 'ls -la'
 
 exit "$failures"
