@@ -36,6 +36,8 @@ class MouseEvent(
     val button: MouseButton = MouseButton.Left,
     val modifiers: Modifiers = Modifiers.None,
     val clickCount: Int = 1,
+    /** `true` for move events while the left button is held, i.e. during a drag. */
+    val isDragging: Boolean = false,
 ) : InputEvent() {
     /** Pointer position relative to the top-left corner of the handling element. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)

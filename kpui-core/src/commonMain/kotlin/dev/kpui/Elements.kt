@@ -51,9 +51,12 @@ class Text(val content: String) : Element(), Styled {
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        val inner = bounds.inset(style.padding + style.borderWidths)
-        val layout = cx.text.layout(content, resolved, inner.width, maxLines, ellipsis)
-        cx.scene.add(DrawOp.Text(layout, inner.x, inner.y))
+        val insets = style.padding + style.borderWidths
+        // Lay out at the width layout decided on, not at the pixel-snapped one: snapping can
+        // shave off a fraction of a pixel, which would be enough to wrap the last character.
+        val width = (node.width - insets.horizontal).coerceAtLeast(0f)
+        val layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)
+        cx.scene.add(DrawOp.Text(layout, bounds.x + insets.left, bounds.y + insets.top))
     }
 }
 

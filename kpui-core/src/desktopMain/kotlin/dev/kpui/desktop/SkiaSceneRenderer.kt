@@ -17,6 +17,7 @@ import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Color4f
 import org.jetbrains.skia.FilterBlurMode
+import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.MaskFilter
 import org.jetbrains.skia.Paint
@@ -93,6 +94,7 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer {
                         Gradient.Colors(
                             Array(fill.stops.size) { Color4f(fill.stops[it].color.argb) },
                             FloatArray(fill.stops.size) { fill.stops[it].position },
+                            FilterTileMode.CLAMP,
                         ),
                     ),
                 )

@@ -26,7 +26,7 @@ interface WindowHost {
  * A key is the value passed to `id(...)`, or the element's position among its siblings.
  */
 class ElementId internal constructor(val parent: ElementId?, val key: Any) {
-    private val hash = (parent?.hash ?: 17) * 31 + key.hashCode()
+    private val hash: Int = (parent?.hash ?: 17) * 31 + key.hashCode()
 
     override fun hashCode(): Int = hash
 
@@ -379,7 +379,7 @@ class Window(private val host: WindowHost, private val root: View) {
         mouse = point
         updateHover()
         val chain = if (pressed.isNotEmpty()) pressed.mapNotNull { hitboxById[it] } else chainAt(point)
-        bubble(chain, MouseEvent(point, MouseButton.Left, modifiers)) { it.mouseMoveHandler }
+        bubble(chain, MouseEvent(point, MouseButton.Left, modifiers, isDragging = pressed.isNotEmpty())) { it.mouseMoveHandler }
     }
 
     fun mouseExit() {

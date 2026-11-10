@@ -23,7 +23,7 @@ dependencyResolutionManagement {
 rootProject.name = "kpui"
 
 include(":kpui-core")
-//TMP include(":kpui-components")
-//TMP include(":examples:gallery")
-//TMP include(":examples:desktop")
-//TMP include(":examples:android")
+include(":kpui-components")
+include(":examples:gallery")
+include(":examples:desktop")
+include(":examples:android")

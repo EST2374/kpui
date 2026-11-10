@@ -60,9 +60,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             }
         }
         onMouseMove { event ->
-            val cx = window
-            if (cx != null && cx.isActive(elementId)) select(edit.anchor, offsetAt(event.position.x))
-            else event.propagate()
+            if (event.isDragging) select(edit.anchor, offsetAt(event.position.x)) else event.propagate()
         }
         onFocusChange { restartBlink() }
     }

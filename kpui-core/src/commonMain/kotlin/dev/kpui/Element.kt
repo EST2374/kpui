@@ -148,7 +148,10 @@ open class Div : Element(), Styled, ParentElement {
     private fun chain(
         first: (StyleScope.() -> Unit)?,
         second: StyleScope.() -> Unit,
-    ): StyleScope.() -> Unit = if (first == null) second else { first(); second() }
+    ): StyleScope.() -> Unit {
+        if (first == null) return second
+        return { first(this); second(this) }
+    }
 
     /** Style overrides while the pointer is over the element. Repeated calls add up. */
     fun hover(block: StyleScope.() -> Unit) { hoverStyle = chain(hoverStyle, block) }
