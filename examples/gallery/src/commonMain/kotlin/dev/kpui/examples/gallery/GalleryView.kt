@@ -1,0 +1,340 @@
+package dev.kpui.examples.gallery
+
+import dev.kpui.Div
+import dev.kpui.Element
+import dev.kpui.Entity
+import dev.kpui.ParentElement
+import dev.kpui.Rect
+import dev.kpui.View
+import dev.kpui.basis
+import dev.kpui.bg
+import dev.kpui.border
+import dev.kpui.canvas
+import dev.kpui.child
+import dev.kpui.col
+import dev.kpui.components.ButtonVariant
+import dev.kpui.components.Icons
+import dev.kpui.components.Theme
+import dev.kpui.components.ThemeManager
+import dev.kpui.components.ThemeMode
+import dev.kpui.components.button
+import dev.kpui.components.caption
+import dev.kpui.components.card
+import dev.kpui.components.checkbox
+import dev.kpui.components.divider
+import dev.kpui.components.heading
+import dev.kpui.components.progressBar
+import dev.kpui.components.radio
+import dev.kpui.components.slider
+import dev.kpui.components.surface
+import dev.kpui.components.switch
+import dev.kpui.components.textField
+import dev.kpui.components.theme
+import dev.kpui.cursorPointer
+import dev.kpui.div
+import dev.kpui.flex1
+import dev.kpui.flexNone
+import dev.kpui.gap
+import dev.kpui.grow
+import dev.kpui.h
+import dev.kpui.icon
+import dev.kpui.itemsCenter
+import dev.kpui.itemsStart
+import dev.kpui.justifyBetween
+import dev.kpui.lineThrough
+import dev.kpui.maxW
+import dev.kpui.minW
+import dev.kpui.overflowYScroll
+import dev.kpui.p
+import dev.kpui.px
+import dev.kpui.rgb
+import dev.kpui.rounded
+import dev.kpui.roundedFull
+import dev.kpui.row
+import dev.kpui.semibold
+import dev.kpui.shadowMd
+import dev.kpui.size
+import dev.kpui.spacer
+import dev.kpui.text
+import dev.kpui.textColor
+import dev.kpui.uniformList
+import dev.kpui.w
+import dev.kpui.wrap
+import kotlin.math.roundToInt
+
+/** A to-do item. Immutable, so replacing the list is what signals a change. */
+data class Todo(val id: Int, val title: String, val done: Boolean = false)
+
+/** A model in GPUI's sense: state without UI that views observe. */
+class TodoList : Entity() {
+    var items by state(
+        listOf(
+            Todo(1, "Port GPUI's element tree", done = true),
+            Todo(2, "Write a flexbox layout engine", done = true),
+            Todo(3, "Ship it on desktop and Android"),
+        ),
+    )
+        private set
+
+    private var nextId = 4
+
+    val remaining: Int get() = items.count { !it.done }
+
+    fun add(title: String) {
+        if (title.isBlank()) return
+        items = items + Todo(nextId++, title.trim())
+    }
+
+    fun toggle(id: Int) {
+        items = items.map { if (it.id == id) it.copy(done = !it.done) else it }
+    }
+
+    fun remove(id: Int) {
+        items = items.filterNot { it.id == id }
+    }
+}
+
+/** A view of its own, embedded in the gallery with `child(...)`; it keeps its state across frames. */
+class CounterView : View() {
+    var count by state(0)
+
+    override fun render(): Element = div {
+        col(); gap(12.px)
+        heading("Counter", level = 2)
+        caption("A separate View with its own state, embedded with child().")
+        div {
+            row(); itemsCenter(); gap(8.px)
+            button("−") { onClick { count-- } }
+            text("$count") { size(22.px); weight(dev.kpui.FontWeight.SemiBold) }
+            button("+") { onClick { count++ } }
+            spacer()
+            button("Reset", ButtonVariant.Ghost, enabled = count != 0) { onClick { count = 0 } }
+        }
+    }
+}
+
+private val accents = listOf(rgb(0x2F6FEB), rgb(0x7C3AED), rgb(0x0F9D6E), rgb(0xE0672B), rgb(0xDB2777))
+
+/**
+ * The demo shared by the desktop and the Android example: every primitive and component on one
+ * scrolling page that reflows from several columns down to one.
+ */
+class GalleryView : View() {
+    private val todos = TodoList()
+    private val counter = CounterView()
+
+    private var name by state("")
+    private var newTodo by state("")
+    private var volume by state(0.4f)
+    private var steps by state(3f)
+    private var notifications by state(true)
+    private var agreed by state(false)
+    private var plan by state("Pro")
+    private var accent by state(0)
+    private var pills by state(false)
+
+    /** Rebuilds both themes from the chosen accent colour and shape, the way an app would brand kpui. */
+    private fun applyTheme() {
+        fun brand(base: Theme): Theme {
+            val coloured = base.withAccent(accents[accent])
+            if (!pills) return coloured
+            return coloured.styled {
+                button { roundedFull() }
+                textField { roundedFull() }
+                card { rounded(18.px); shadowMd() }
+            }
+        }
+        ThemeManager.light = brand(Theme.light())
+        ThemeManager.dark = brand(Theme.dark())
+    }
+
+    override fun render(): Element = surface {
+        col()
+        header()
+        div {
+            flex1(); overflowYScroll()
+            div {
+                row(); wrap(); itemsStart(); gap(16.px); p(16.px)
+                section { child(counter) }
+                section { themeSection() }
+                section { inputSection() }
+                section { todoSection() }
+                section { listSection() }
+                section { chartSection() }
+            }
+        }
+    }
+
+    private fun ParentElement.header() = div {
+        row(); itemsCenter(); gap(12.px); flexNone()
+        p(12.px, 16.px)
+        bg(theme.palette.surface)
+        border(0.px, theme.palette.border)
+        style.borderWidths = style.borderWidths.copy(bottom = 1f)
+        div {
+            size(28.px); rounded(8.px); row(); itemsCenter()
+            style.justify = dev.kpui.Justify.Center
+            bg(theme.palette.accent)
+            text("k") { color(theme.palette.onAccent); weight(dev.kpui.FontWeight.Bold) }
+        }
+        div {
+            col()
+            text("kpui Gallery") { weight(dev.kpui.FontWeight.SemiBold) }
+            caption("GPUI's ideas in Kotlin")
+        }
+        spacer()
+        caption("${todos.remaining} open")
+    }
+
+    /** A card that shares a row with others on wide windows and takes the full width on narrow ones. */
+    private fun ParentElement.section(content: Div.() -> Unit) = card {
+        grow(); basis(320.px); minW(260.px); maxW(560.px)
+        content()
+    }
+
+    private fun ParentElement.themeSection() = div {
+        col(); gap(12.px)
+        heading("Theme", level = 2)
+        caption("A base look you restyle in layers: palette, style rules, single instances.")
+        div {
+            row(); wrap(); gap(8.px)
+            for (mode in ThemeMode.entries) {
+                button(mode.name, if (ThemeManager.mode == mode) ButtonVariant.Primary else ButtonVariant.Default) {
+                    onClick { ThemeManager.mode = mode }
+                }
+            }
+        }
+        div {
+            row(); itemsCenter(); gap(10.px)
+            text("Accent")
+            for ((index, color) in accents.withIndex()) {
+                div {
+                    size(22.px); roundedFull(); cursorPointer()
+                    bg(color)
+                    if (index == accent) border(2.px, theme.palette.text)
+                    onClick { accent = index; applyTheme() }
+                }
+            }
+        }
+        div {
+            row(); itemsCenter(); justifyBetween()
+            text("Pill-shaped controls")
+            switch(pills) { pills = it; applyTheme() }
+        }
+    }
+
+    private fun ParentElement.inputSection() = div {
+        col(); gap(12.px)
+        heading("Inputs", level = 2)
+        textField(name, placeholder = "Your name") { name = it }
+        caption(if (name.isBlank()) "Type something above." else "Hello, ${name.trim()}!")
+        div {
+            row(); itemsCenter(); gap(12.px)
+            text("Volume") { w(64.px) }
+            slider(volume, style = { flex1() }) { volume = it }
+            text("${(volume * 100).roundToInt()} %") { w(48.px) }
+        }
+        div {
+            row(); itemsCenter(); gap(12.px)
+            text("Steps") { w(64.px) }
+            slider(steps, range = 0f..10f, step = 1f, style = { flex1() }) { steps = it }
+            text("${steps.roundToInt()}") { w(48.px) }
+        }
+        progressBar(volume)
+        div {
+            row(); itemsCenter(); justifyBetween()
+            text("Notifications")
+            switch(notifications) { notifications = it }
+        }
+        checkbox(agreed, "I agree to the terms") { agreed = it }
+        div {
+            row(); wrap(); gap(16.px)
+            for (option in listOf("Free", "Pro", "Team")) {
+                radio(plan == option, option) { plan = option }
+            }
+        }
+        div {
+            row(); wrap(); gap(8.px)
+            button("Continue", ButtonVariant.Primary, enabled = agreed)
+            button("Cancel")
+            button("Delete", ButtonVariant.Danger)
+        }
+    }
+
+    private fun ParentElement.todoSection() = div {
+        col(); gap(12.px)
+        heading("To-dos", level = 2)
+        caption("Backed by a model entity; ${todos.remaining} of ${todos.items.size} left.")
+        div {
+            row(); gap(8.px)
+            textField(newTodo, placeholder = "Add a task", style = {
+                flex1()
+                onSubmit { todos.add(newTodo); newTodo = "" }
+            }) { newTodo = it }
+            button(variant = ButtonVariant.Primary) {
+                icon(Icons.Plus) { size(16.px); stroke(2.5f) }
+                onClick { todos.add(newTodo); newTodo = "" }
+            }
+        }
+        div {
+            col(); gap(4.px)
+            for (todo in todos.items) {
+                div {
+                    id(todo.id)
+                    row(); itemsCenter(); gap(8.px)
+                    checkbox(todo.done, style = { flexNone() }) { todos.toggle(todo.id) }
+                    text(todo.title) {
+                        flex1()
+                        if (todo.done) { lineThrough(); color(theme.palette.textMuted) }
+                    }
+                    button(variant = ButtonVariant.Ghost) {
+                        w(28.px); h(28.px); style.padding = dev.kpui.Edges.Zero
+                        icon(Icons.Close) { size(14.px); stroke(2.5f) }
+                        onClick { todos.remove(todo.id) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ParentElement.listSection() = div {
+        col(); gap(12.px)
+        heading("Virtual list", level = 2)
+        caption("100,000 rows; only the visible ones are built each frame.")
+        val stripe = theme.palette.surfaceHover
+        val muted = theme.palette.textMuted
+        uniformList(
+            count = 100_000,
+            itemHeight = 30.px,
+            block = {
+                h(180.px); rounded(theme.metrics.radius)
+                border(1.px, theme.palette.border)
+            },
+        ) { index ->
+            row(); itemsCenter(); gap(12.px); p(0.px, 12.px)
+            if (index % 2 == 1) bg(stripe)
+            text("#${index + 1}") { w(64.px); color(muted) }
+            text("Row ${index + 1}")
+        }
+    }
+
+    private fun ParentElement.chartSection() = div {
+        col(); gap(12.px)
+        heading("Canvas", level = 2)
+        caption("Custom drawing; the bars follow the volume slider.")
+        val bar = theme.palette.accent
+        val grid = theme.palette.border
+        val level = volume
+        canvas({ h(140.px) }) {
+            val count = 12
+            val gap = 6f
+            val barWidth = (width - gap * (count - 1)) / count
+            line(dev.kpui.Point(0f, height - 0.5f), dev.kpui.Point(width, height - 0.5f), grid)
+            for (i in 0 until count) {
+                val wave = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(i * 0.9f + level * 6f))
+                val barHeight = (height - 8f) * wave * (0.25f + 0.75f * level)
+                quad(Rect(i * (barWidth + gap), height - barHeight, barWidth, barHeight), bar.withAlpha(0.45f + 0.55f * wave), radius = 3f)
+            }
+        }
+    }
+}
