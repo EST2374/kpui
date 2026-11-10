@@ -1,0 +1,287 @@
+package dev.kpui
+
+import kotlin.math.max
+import kotlin.math.min
+
+private class EditState {
+    var cursor = 0
+    var anchor = 0
+    var scroll = 0f
+    var blinkStart = 0L
+    var initialised = false
+
+    /** Text after edits that happened since the last frame, before the owner re-rendered. */
+    var pending: String? = null
+}
+
+private const val BLINK_MILLIS = 530L
+
+/**
+ * A single-line text editor, the primitive behind text fields. It is controlled, like in
+ * Compose: it shows the given value and reports edits through [onChange]; keep the text in a `state`
+ * property and assign it there. Cursor, selection and scroll position are kept per element.
+ *
+ * It is a [Div], so the usual styling applies (padding, border, `focus { }`, ...).
+ */
+class TextInput(private val boundValue: String, private val onChange: (String) -> Unit) : Div() {
+    /**
+     * Several key events can arrive between two frames. Each must build on the previous edit,
+     * not on the text this element was created with, or fast typing would drop characters.
+     */
+    private val value: String get() = edit.pending ?: boundValue
+
+    private var placeholder = ""
+    private var placeholderColor: Color? = null
+    private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
+    private var caretColor: Color? = null
+    private var submitHandler: (() -> Unit)? = null
+
+    private var window: Window? = null
+    private var edit = EditState()
+    private var textStyle = TextStyle()
+    private var contentBounds = Rect.Zero
+
+    init {
+        style.display = Display.Flex
+        style.alignItems = Align.Center
+        style.cursor = Cursor.Text
+        style.overflowX = Overflow.Hidden
+        style.overflowY = Overflow.Hidden
+        focusable()
+        onTextInput { typed -> insert(typed.filter { it != '\n' && it != '\r' && it != '\t' }) }
+        onKeyDown { event -> handleKey(event) }
+        onMouseDown { event ->
+            val offset = offsetAt(event.position.x)
+            when {
+                event.clickCount == 2 -> selectWordAt(offset)
+                event.clickCount >= 3 -> select(0, value.length)
+                event.modifiers.shift -> select(edit.anchor, offset)
+                else -> select(offset, offset)
+            }
+        }
+        onMouseMove { event ->
+            if (event.isDragging) select(edit.anchor, offsetAt(event.position.x)) else event.propagate()
+        }
+        onFocusChange { restartBlink() }
+    }
+
+    fun placeholder(text: String) { placeholder = text }
+    fun placeholderColor(color: Color) { placeholderColor = color }
+    fun selectionColor(color: Color) { selectionColor = color }
+    fun caretColor(color: Color) { caretColor = color }
+
+    /** Called when Enter is pressed. */
+    fun onSubmit(handler: () -> Unit) { submitHandler = handler }
+
+    override fun prepare(cx: Window) {
+        window = cx
+        edit = cx.state(elementId).slot("kpui.edit") { EditState() }
+        edit.pending = null
+        if (!edit.initialised) {
+            edit.initialised = true
+            edit.cursor = value.length
+            edit.anchor = value.length
+        }
+        edit.cursor = edit.cursor.coerceIn(0, value.length)
+        edit.anchor = edit.anchor.coerceIn(0, value.length)
+        children.clear()
+        child(Content())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Editing
+    // -----------------------------------------------------------------------------------------
+
+    private val selectionStart get() = min(edit.cursor, edit.anchor)
+    private val selectionEnd get() = max(edit.cursor, edit.anchor)
+    private val hasSelection get() = edit.cursor != edit.anchor
+
+    private fun restartBlink() {
+        val cx = window ?: return
+        edit.blinkStart = cx.nowNanos()
+        cx.requestFrame()
+    }
+
+    private fun select(anchor: Int, cursor: Int) {
+        edit.anchor = anchor.coerceIn(0, value.length)
+        edit.cursor = cursor.coerceIn(0, value.length)
+        restartBlink()
+    }
+
+    private fun replace(start: Int, end: Int, replacement: String) {
+        val updated = value.substring(0, start) + replacement + value.substring(end)
+        edit.cursor = start + replacement.length
+        edit.anchor = edit.cursor
+        restartBlink()
+        if (updated != value) {
+            edit.pending = updated
+            onChange(updated)
+        }
+    }
+
+    private fun insert(typed: String) {
+        if (typed.isEmpty()) return
+        replace(selectionStart, selectionEnd, typed)
+    }
+
+    private fun offsetAt(windowX: Float): Int {
+        val cx = window ?: return 0
+        val layout = cx.text.layout(value, textStyle)
+        return layout.offsetAt(windowX - contentBounds.x + edit.scroll, 0f).coerceIn(0, value.length)
+    }
+
+    /** Steps over a surrogate pair as one character. */
+    private fun previousOffset(offset: Int): Int {
+        if (offset <= 0) return 0
+        val step = if (offset >= 2 && value[offset - 1].isLowSurrogate() && value[offset - 2].isHighSurrogate()) 2 else 1
+        return offset - step
+    }
+
+    private fun nextOffset(offset: Int): Int {
+        if (offset >= value.length) return value.length
+        val step = if (offset + 1 < value.length && value[offset].isHighSurrogate() && value[offset + 1].isLowSurrogate()) 2 else 1
+        return offset + step
+    }
+
+    private fun wordStart(offset: Int): Int {
+        var i = offset
+        while (i > 0 && !value[i - 1].isLetterOrDigit()) i--
+        while (i > 0 && value[i - 1].isLetterOrDigit()) i--
+        return i
+    }
+
+    private fun wordEnd(offset: Int): Int {
+        var i = offset
+        while (i < value.length && !value[i].isLetterOrDigit()) i++
+        while (i < value.length && value[i].isLetterOrDigit()) i++
+        return i
+    }
+
+    private fun selectWordAt(offset: Int) {
+        var start = offset
+        var end = offset
+        while (start > 0 && value[start - 1].isLetterOrDigit()) start--
+        while (end < value.length && value[end].isLetterOrDigit()) end++
+        select(start, end)
+    }
+
+    private fun move(target: Int, extend: Boolean) {
+        if (extend) select(edit.anchor, target) else select(target, target)
+    }
+
+    private fun handleKey(event: KeyEvent) {
+        val cx = window ?: return
+        val mods = event.modifiers
+        when (event.key) {
+            Keys.Backspace -> when {
+                hasSelection -> replace(selectionStart, selectionEnd, "")
+                mods.primary -> replace(wordStart(edit.cursor), edit.cursor, "")
+                else -> replace(previousOffset(edit.cursor), edit.cursor, "")
+            }
+            Keys.Delete -> when {
+                hasSelection -> replace(selectionStart, selectionEnd, "")
+                mods.primary -> replace(edit.cursor, wordEnd(edit.cursor), "")
+                else -> replace(edit.cursor, nextOffset(edit.cursor), "")
+            }
+            Keys.Left -> when {
+                mods.primary -> move(wordStart(edit.cursor), mods.shift)
+                hasSelection && !mods.shift -> move(selectionStart, false)
+                else -> move(previousOffset(edit.cursor), mods.shift)
+            }
+            Keys.Right -> when {
+                mods.primary -> move(wordEnd(edit.cursor), mods.shift)
+                hasSelection && !mods.shift -> move(selectionEnd, false)
+                else -> move(nextOffset(edit.cursor), mods.shift)
+            }
+            Keys.Home -> move(0, mods.shift)
+            Keys.End -> move(value.length, mods.shift)
+            Keys.Enter -> {
+                val submit = submitHandler
+                if (submit != null) submit() else event.propagate()
+            }
+            "a" -> if (mods.primary) select(0, value.length) else event.propagate()
+            "c" -> if (mods.primary) {
+                if (hasSelection) cx.clipboardText = value.substring(selectionStart, selectionEnd)
+            } else event.propagate()
+            "x" -> if (mods.primary) {
+                if (hasSelection) {
+                    cx.clipboardText = value.substring(selectionStart, selectionEnd)
+                    replace(selectionStart, selectionEnd, "")
+                }
+            } else event.propagate()
+            "v" -> if (mods.primary) {
+                cx.clipboardText?.let { pasted -> insert(pasted.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')) }
+            } else event.propagate()
+            else -> event.propagate()
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Content
+    // -----------------------------------------------------------------------------------------
+
+    /** The text itself with selection and caret; the surrounding [Div] provides the box. */
+    private inner class Content : Element() {
+        private val contentStyle = Style(grow = 1f, shrink = 1f, basis = Px.Zero)
+
+        override fun buildLayout(cx: Window): LayoutNode {
+            textStyle = cx.textStyle
+            val lineHeight = cx.text.layout(value.ifEmpty { "Ag" }, textStyle).height
+            return LayoutNode(contentStyle, measure = { knownW, _, availW, _ ->
+                Size(knownW ?: if (availW.isFinite()) availW else cx.text.layout(value, textStyle).width, lineHeight)
+            })
+        }
+
+        override fun paint(origin: Point, cx: Window) {
+            val bounds = boundsAt(origin, cx)
+            contentBounds = bounds
+            val focused = cx.isFocused(elementId)
+            val layout = cx.text.layout(value, textStyle)
+
+            val caret = layout.caretX(edit.cursor)
+            if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
+            if (caret - edit.scroll < 0f) edit.scroll = caret
+            edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))
+            val textX = cx.snap(bounds.x - edit.scroll)
+
+            cx.pushClip(Rect(bounds.x - 1f, bounds.y - 1f, bounds.width + 2f, bounds.height + 2f))
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                val hint = textStyle.copy(color = placeholderColor ?: textStyle.color.withAlpha(0.45f))
+                cx.scene.add(DrawOp.Text(cx.text.layout(placeholder, hint, bounds.width, 1, true), bounds.x, bounds.y))
+            }
+            if (focused && hasSelection) {
+                val from = layout.caretX(selectionStart)
+                val to = layout.caretX(selectionEnd)
+                cx.scene.add(
+                    DrawOp.Quad(Rect(textX + from, bounds.y, to - from, bounds.height), Corners.all(2f), selectionColor),
+                )
+            }
+            if (value.isNotEmpty()) cx.scene.add(DrawOp.Text(layout, textX, bounds.y))
+            if (focused) {
+                val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
+                if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
+                    val width = max(1f, 1.5f)
+                    cx.scene.add(
+                        DrawOp.Quad(
+                            Rect(cx.snap(textX + caret), bounds.y, width, bounds.height),
+                            Corners.Zero, caretColor ?: textStyle.color,
+                        ),
+                    )
+                }
+                cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+            }
+            cx.popClip()
+        }
+    }
+}
+
+/**
+ * Adds a single-line text editor showing [value]. Assign the edited text in [onChange]:
+ *
+ * ```
+ * var name by state("")
+ * textInput(name, { name = it }) { placeholder("Your name") }
+ * ```
+ */
+fun ParentElement.textInput(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
+    child(TextInput(value, onChange).apply(block))

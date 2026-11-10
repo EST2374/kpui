@@ -1,0 +1,224 @@
+package dev.kpui
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+/**
+ * A platform-independent vector path. Build one with the `moveTo`/`lineTo`/... calls or parse
+ * SVG path data with [Path.svg]; renderers translate it to their native path type once and
+ * keep the result in [platformPath].
+ */
+class Path {
+    enum class Verb { Move, Line, Quad, Cubic, Close }
+
+    val verbs = ArrayList<Verb>()
+    val points = ArrayList<Float>()
+
+    /** Cache slot for the renderer's native path object. */
+    var platformPath: Any? = null
+
+    private var lastX = 0f
+    private var lastY = 0f
+    private var startX = 0f
+    private var startY = 0f
+
+    fun moveTo(x: Float, y: Float): Path = apply {
+        verbs.add(Verb.Move); points.add(x); points.add(y)
+        lastX = x; lastY = y; startX = x; startY = y
+        platformPath = null
+    }
+
+    fun lineTo(x: Float, y: Float): Path = apply {
+        verbs.add(Verb.Line); points.add(x); points.add(y)
+        lastX = x; lastY = y
+        platformPath = null
+    }
+
+    fun quadTo(cx: Float, cy: Float, x: Float, y: Float): Path = apply {
+        verbs.add(Verb.Quad); points.add(cx); points.add(cy); points.add(x); points.add(y)
+        lastX = x; lastY = y
+        platformPath = null
+    }
+
+    fun cubicTo(c1x: Float, c1y: Float, c2x: Float, c2y: Float, x: Float, y: Float): Path = apply {
+        verbs.add(Verb.Cubic)
+        points.add(c1x); points.add(c1y); points.add(c2x); points.add(c2y); points.add(x); points.add(y)
+        lastX = x; lastY = y
+        platformPath = null
+    }
+
+    fun close(): Path = apply {
+        verbs.add(Verb.Close)
+        lastX = startX; lastY = startY
+        platformPath = null
+    }
+
+    /** SVG elliptical arc from the current point, converted to cubic curves. */
+    fun arcTo(rx: Float, ry: Float, rotationDegrees: Float, largeArc: Boolean, sweep: Boolean, x: Float, y: Float): Path {
+        val x0 = lastX
+        val y0 = lastY
+        if (rx == 0f || ry == 0f) return lineTo(x, y)
+        if (x0 == x && y0 == y) return this
+        var radiusX = abs(rx)
+        var radiusY = abs(ry)
+        val phi = rotationDegrees * PI.toFloat() / 180f
+        val cosPhi = cos(phi)
+        val sinPhi = sin(phi)
+        val dx = (x0 - x) / 2f
+        val dy = (y0 - y) / 2f
+        val x1 = cosPhi * dx + sinPhi * dy
+        val y1 = -sinPhi * dx + cosPhi * dy
+        val lambda = (x1 * x1) / (radiusX * radiusX) + (y1 * y1) / (radiusY * radiusY)
+        if (lambda > 1f) {
+            val scale = sqrt(lambda)
+            radiusX *= scale
+            radiusY *= scale
+        }
+        val numerator = radiusX * radiusX * radiusY * radiusY - radiusX * radiusX * y1 * y1 - radiusY * radiusY * x1 * x1
+        val denominator = radiusX * radiusX * y1 * y1 + radiusY * radiusY * x1 * x1
+        var factor = if (denominator == 0f) 0f else sqrt(maxOf(0f, numerator / denominator))
+        if (largeArc == sweep) factor = -factor
+        val cxp = factor * radiusX * y1 / radiusY
+        val cyp = -factor * radiusY * x1 / radiusX
+        val cx = cosPhi * cxp - sinPhi * cyp + (x0 + x) / 2f
+        val cy = sinPhi * cxp + cosPhi * cyp + (y0 + y) / 2f
+        val startAngle = atan2((y1 - cyp) / radiusY, (x1 - cxp) / radiusX)
+        var delta = atan2((-y1 - cyp) / radiusY, (-x1 - cxp) / radiusX) - startAngle
+        if (sweep && delta < 0f) delta += 2f * PI.toFloat()
+        if (!sweep && delta > 0f) delta -= 2f * PI.toFloat()
+
+        val segments = maxOf(1, ceil(abs(delta) / (PI.toFloat() / 2f) - 0.001f).toInt())
+        val step = delta / segments
+        val handle = 4f / 3f * tan(step / 4f)
+        var angle = startAngle
+        repeat(segments) {
+            val cos1 = cos(angle)
+            val sin1 = sin(angle)
+            val next = angle + step
+            val cos2 = cos(next)
+            val sin2 = sin(next)
+            fun map(px: Float, py: Float): Pair<Float, Float> = Pair(
+                cosPhi * radiusX * px - sinPhi * radiusY * py + cx,
+                sinPhi * radiusX * px + cosPhi * radiusY * py + cy,
+            )
+            val (c1x, c1y) = map(cos1 - handle * sin1, sin1 + handle * cos1)
+            val (c2x, c2y) = map(cos2 + handle * sin2, sin2 - handle * cos2)
+            val (ex, ey) = map(cos2, sin2)
+            cubicTo(c1x, c1y, c2x, c2y, ex, ey)
+            angle = next
+        }
+        return this
+    }
+
+    companion object {
+        /** Parses SVG path data (the `d` attribute), supporting all standard commands. */
+        fun svg(data: String): Path {
+            val path = Path()
+            val tokens = SvgTokenizer(data)
+            var command = ' '
+            var cx = 0f
+            var cy = 0f
+            var lastCtrlX = 0f
+            var lastCtrlY = 0f
+            var lastCommand = ' '
+            while (tokens.hasMore()) {
+                if (tokens.peekIsCommand()) command = tokens.nextCommand()
+                else if (command == 'M') command = 'L'
+                else if (command == 'm') command = 'l'
+                val relative = command.isLowerCase()
+                val ox = if (relative) cx else 0f
+                val oy = if (relative) cy else 0f
+                when (command.uppercaseChar()) {
+                    'M' -> { cx = ox + tokens.number(); cy = oy + tokens.number(); path.moveTo(cx, cy) }
+                    'L' -> { cx = ox + tokens.number(); cy = oy + tokens.number(); path.lineTo(cx, cy) }
+                    'H' -> { cx = ox + tokens.number(); path.lineTo(cx, cy) }
+                    'V' -> { cy = oy + tokens.number(); path.lineTo(cx, cy) }
+                    'C' -> {
+                        val c1x = ox + tokens.number(); val c1y = oy + tokens.number()
+                        lastCtrlX = ox + tokens.number(); lastCtrlY = oy + tokens.number()
+                        cx = ox + tokens.number(); cy = oy + tokens.number()
+                        path.cubicTo(c1x, c1y, lastCtrlX, lastCtrlY, cx, cy)
+                    }
+                    'S' -> {
+                        val smooth = lastCommand == 'C' || lastCommand == 'S'
+                        val c1x = if (smooth) 2f * cx - lastCtrlX else cx
+                        val c1y = if (smooth) 2f * cy - lastCtrlY else cy
+                        lastCtrlX = ox + tokens.number(); lastCtrlY = oy + tokens.number()
+                        cx = ox + tokens.number(); cy = oy + tokens.number()
+                        path.cubicTo(c1x, c1y, lastCtrlX, lastCtrlY, cx, cy)
+                    }
+                    'Q' -> {
+                        lastCtrlX = ox + tokens.number(); lastCtrlY = oy + tokens.number()
+                        cx = ox + tokens.number(); cy = oy + tokens.number()
+                        path.quadTo(lastCtrlX, lastCtrlY, cx, cy)
+                    }
+                    'T' -> {
+                        val smooth = lastCommand == 'Q' || lastCommand == 'T'
+                        lastCtrlX = if (smooth) 2f * cx - lastCtrlX else cx
+                        lastCtrlY = if (smooth) 2f * cy - lastCtrlY else cy
+                        cx = ox + tokens.number(); cy = oy + tokens.number()
+                        path.quadTo(lastCtrlX, lastCtrlY, cx, cy)
+                    }
+                    'A' -> {
+                        val rx = tokens.number(); val ry = tokens.number(); val rotation = tokens.number()
+                        val large = tokens.flag(); val sweep = tokens.flag()
+                        cx = ox + tokens.number(); cy = oy + tokens.number()
+                        path.arcTo(rx, ry, rotation, large, sweep, cx, cy)
+                    }
+                    'Z' -> { path.close(); cx = path.startX; cy = path.startY }
+                    else -> throw IllegalArgumentException("Unsupported SVG path command '$command'")
+                }
+                lastCommand = command.uppercaseChar()
+            }
+            return path
+        }
+    }
+}
+
+private class SvgTokenizer(private val data: String) {
+    private var index = 0
+
+    private fun skipSeparators() {
+        while (index < data.length && (data[index].isWhitespace() || data[index] == ',')) index++
+    }
+
+    fun hasMore(): Boolean { skipSeparators(); return index < data.length }
+
+    fun peekIsCommand(): Boolean {
+        skipSeparators()
+        val c = data[index]
+        return c.isLetter() && c != 'e' && c != 'E'
+    }
+
+    fun nextCommand(): Char { skipSeparators(); return data[index++] }
+
+    fun flag(): Boolean {
+        skipSeparators()
+        require(index < data.length) { "Unexpected end of SVG path data" }
+        return data[index++] == '1'
+    }
+
+    fun number(): Float {
+        skipSeparators()
+        val start = index
+        if (index < data.length && (data[index] == '-' || data[index] == '+')) index++
+        var seenDot = false
+        while (index < data.length) {
+            val c = data[index]
+            if (c.isDigit()) index++
+            else if (c == '.' && !seenDot) { seenDot = true; index++ }
+            else if ((c == 'e' || c == 'E') && index + 1 < data.length) {
+                index++
+                if (data[index] == '-' || data[index] == '+') index++
+            } else break
+        }
+        require(index > start) { "Expected a number at position $start in SVG path data" }
+        return data.substring(start, index).toFloat()
+    }
+}

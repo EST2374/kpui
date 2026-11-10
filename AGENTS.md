@@ -1,0 +1,114 @@
+# Working on kpui
+
+kpui is a Kotlin Multiplatform UI framework modelled on [GPUI](https://www.gpui.rs/), the
+framework behind the Zed editor, with the ergonomics of Jetpack Compose. It targets desktop
+(JVM, via Skiko) and Android (via `android.graphics`) and is also usable from plain Android
+projects. This file is the shared briefing for every coding agent and for new contributors.
+
+## Commands
+
+| Goal | Command |
+| --- | --- |
+| Everything CI runs | `./gradlew verify` |
+| Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
+| Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
+| One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
+| Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
+| Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
+| Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
+| Compile only | `./gradlew :kpui-core:compileKotlinDesktop :kpui-core:compileAndroidMain` |
+
+There is no system Gradle; always use `./gradlew`. Android needs `local.properties` with
+`sdk.dir=...` or `ANDROID_HOME`.
+
+## Layout of the repository
+
+```
+kpui-core/         the framework
+  commonMain/      everything platform-independent (most of the code)
+  desktopMain/     Skia text + renderer, AWT window, HeadlessWindow      -> package dev.kpui.desktop
+  androidMain/     StaticLayout text, Canvas renderer, KpuiView          -> package dev.kpui.android
+  commonTest/      LayoutTest, WindowTest (use a fake text system and host)
+kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
+examples/gallery/  shared demo view (KMP)
+examples/desktop/  JVM app + the `screenshots` task
+examples/android/  plain Android app (no KMP plugin) hosting the gallery
+docs/              ARCHITECTURE.md and images for the README
+```
+
+Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch.
+
+## How a frame works (the short version)
+
+`View.render()` builds a fresh tree of `Element`s every frame. `Window.draw` then runs
+`element.layout(cx)` (creates `LayoutNode`s, resolves hover/focus/active styles), `Layout.compute`
+(flexbox), and `element.paint(origin, cx)` (appends `DrawOp`s to the `Scene`, registers hitboxes).
+A platform `SceneRenderer` replays the scene. Input goes to the hitboxes of the last painted
+frame. Anything that must survive a frame lives in a `View`/`Entity` or in `ElementState`,
+keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
+
+## Conventions
+
+- **API style.** Lambda DSL with Tailwind-like calls inside the block:
+  `div { flex(); gap(8.px); text("Hi") }`. Styling functions are extensions on `Styled` in
+  `Styled.kt`; add new ones there so they work on elements, in `hover { }` and in theme rules.
+- **State.** `var x by state(0)` inside an `Entity`/`View`; assignment redraws. Never require
+  callers to invalidate manually. Inputs are controlled (`value` + `onChange`).
+- **Events.** A handler consumes its event unless it calls `event.propagate()`.
+- **`@KpuiDsl` scoping.** Inside a nested builder lambda you cannot implicitly reach an outer
+  DSL receiver. In framework code, build elements into a local (`val box = Div(); box.apply { }`)
+  and copy outer values into locals first.
+- **Platform code stays thin.** If logic can live in `commonMain`, it must. Platform source sets
+  only translate: text shaping, drawing a `Scene`, window/input plumbing.
+- **Components** take the theme from `theme`, apply `theme.styles.apply(this, "selector")` after
+  the base look and run the caller's block last, so the three layers (palette, style rules,
+  instance) override in that order.
+- **Comments** explain why, not what. KDoc on every public declaration. Code and docs in English.
+- **No new dependencies** without a reason stated in the PR.
+
+## Verifying a change
+
+Tests alone are not enough for UI work. After any change that can affect pixels:
+
+1. `./gradlew :kpui-core:desktopTest :kpui-components:desktopTest`
+2. `./gradlew :examples:desktop:screenshots`, then actually look at the PNGs in `screenshots/`
+   (light, dark, phone width, keyboard interaction).
+3. For Android-facing changes, build the APK; when an emulator or device is available, install
+   it and check with `adb exec-out screencap -p`.
+
+Add or extend a test for every behaviour change: layout in `LayoutTest`, input/state in
+`WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`).
+
+## Git workflow
+
+- Never commit to `main`. Start every task with `git switch -c <type>/<short-name>` where type
+  is `feat`, `fix`, `chore`, `docs`, `refactor` or `test`.
+- Commit messages follow Conventional Commits (`feat(core): add grid layout`).
+- **Agents stop at local commits.** The maintainer pushes, opens pull requests and merges. Do
+  not run `git push`, `gh pr create` or `gh pr merge`; finish by listing the commits and the
+  commands for the maintainer to run.
+- **No tool attribution.** Commits and pull request text carry the maintainer's identity only:
+  no `Co-Authored-By` trailers for AI tools and no "generated with" lines.
+- Pull requests go against `main` and use the template, including how the change was verified.
+- Keep PRs focused: one concern per branch.
+
+## Toolchain facts that are easy to get wrong
+
+- Gradle 9.7, Kotlin 2.4, AGP 9.4. KMP library modules use the
+  `com.android.kotlin.multiplatform.library` plugin and configure Android in
+  `kotlin { android { } }`; there is no top-level `android { }` block in them. The Android app
+  uses `com.android.application` with AGP's built-in Kotlin.
+- The desktop target is `jvm("desktop")`, so source sets are `desktopMain`/`desktopTest` and the
+  tasks are `compileKotlinDesktop`/`desktopTest`.
+- Skiko 0.150: `org.jetbrains.skia.Path` is immutable (build with `PathBuilder`), gradients go
+  through `Gradient(Gradient.Colors(...))`. Check signatures with `javap` on the jar in
+  `~/.gradle/caches` instead of guessing.
+- Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
+  current machine. Libraries expose only `skiko-awt`.
+
+## Known gaps (good first tasks)
+
+Grid layout, baseline alignment and `margin: auto`; multi-line text input and IME composition
+on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
+field into view; view-level render caching; an own GPU renderer behind `SceneRenderer`;
+iOS and Wasm targets; publishing to Maven.

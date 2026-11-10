@@ -1,0 +1,157 @@
+# kpui
+
+A UI framework for Kotlin that brings the architecture of [GPUI](https://www.gpui.rs/) (the
+framework behind the Zed editor) to Kotlin Multiplatform, with a syntax as light as Jetpack
+Compose. One code base runs on the desktop (Linux, Windows, macOS) and on Android, including
+plain Android projects that do not use Kotlin Multiplatform.
+
+| Desktop, light | Desktop, dark | Android |
+| --- | --- | --- |
+| ![Gallery on desktop, light theme](docs/images/gallery-light.png) | ![Gallery on desktop, dark theme](docs/images/gallery-dark.png) | ![Gallery on Android](docs/images/android-dark.png) |
+
+All three show the same `GalleryView` from `examples/gallery`.
+
+## A first view
+
+```kotlin
+class Counter : View() {
+    private var count by state(0)          // assigning it redraws
+
+    override fun render() = surface {      // themed root; plain `div { }` works too
+        col(); center(); gap(12.px)
+
+        text("Count: $count") { size(20.px) }
+
+        button("+1", ButtonVariant.Primary) {
+            onClick { count++ }
+        }
+    }
+}
+```
+
+Desktop:
+
+```kotlin
+fun main() = application {
+    window(title = "Counter", width = 360, height = 240) { Counter() }
+}
+```
+
+Android, in any `Activity`:
+
+```kotlin
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    setKpuiContent { Counter() }
+}
+```
+
+## What is in the box
+
+**Elements** (`kpui-core`): `div`, `text`, `img`, `icon` (SVG path data), `canvas` (custom
+drawing), `uniformList` (virtualised, tested with 100,000 rows), `textInput`.
+
+**Styling**, Tailwind-like, as calls inside the block: flexbox (`flex`, `row`, `col`, `wrap`,
+`gap`, `grow`, `flex1`, `itemsCenter`, `justifyBetween`, ...), sizes in `px` and `percent`,
+padding and margin, `absolute` positioning, backgrounds and gradients, borders, rounded corners,
+shadows, opacity, scrolling, inherited text styles, and state styles:
+
+```kotlin
+div {
+    p(12.px); rounded(8.px); bg(theme.palette.surface)
+    hover { bg(theme.palette.surfaceHover) }
+    active { bg(theme.palette.surfacePressed) }
+    animate(if (open) 1f else 0f) { t -> opacity(t) }
+}
+```
+
+**State**, a hybrid of GPUI and Compose: `Entity` for models, `View` for entities that render,
+`var x by state(...)` for fields that redraw on assignment, `observe`/`subscribe`/`emit` between
+entities, and `launch { }` for coroutines tied to an entity.
+
+**Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
+traversal, shortcuts such as `onKey("ctrl-s") { }`, text entry with selection and clipboard, and
+the Android soft keyboard.
+
+**Components** (`kpui-components`): `button`, `checkbox`, `radio`, `switch`, `slider`,
+`textField`, `progressBar`, `card`, `divider`, `heading`, `caption`, `surface`.
+
+## Theming, the Qt way
+
+The components come with a neutral base look in light and dark that follows the system. You
+change it in three layers, each overriding the one before:
+
+```kotlin
+// 1. Palette and metrics: recolour and resize everything.
+val brand = Theme.light().withAccent(rgb(0x7C3AED))
+
+// 2. Style rules per component, like a Qt style sheet.
+ThemeManager.light = brand.styled {
+    button { roundedFull() }
+    button(ButtonVariant.Primary) { shadowMd() }
+    rule("card") { rounded(18.px) }
+}
+
+// 3. A single instance: every component takes a block with the full styling API.
+button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
+```
+
+`ThemeManager.mode` switches between `System`, `Light` and `Dark` at runtime.
+
+## How it relates to GPUI
+
+| GPUI | kpui |
+| --- | --- |
+| `Entity<T>`, `cx.new`, `cx.notify()` | `Entity` subclasses; `state` properties notify for you |
+| `impl Render for T` | `class T : View()` with `render()` |
+| `div().flex().gap_2().child(...)` | `div { flex(); gap(8.px); ... }` |
+| `.hover(\|s\| ...)`, `.active(...)` | `hover { }`, `active { }`, `focus { }` |
+| `.id("x")` and element state | `id("x")` and `ElementState` |
+| `uniform_list`, `canvas`, `svg`, `img` | `uniformList`, `canvas`, `icon`, `img` |
+| `Scene` and platform renderers | `Scene` and `SceneRenderer` (Skia on desktop, `android.graphics` on Android) |
+| Taffy | an own flexbox engine in `Layout.kt` |
+
+Like GPUI, kpui rebuilds the element tree every frame and keeps state in entities, and it draws
+through a display list, so a custom GPU renderer can replace Skia later without touching elements.
+
+## Building and running
+
+Requirements: JDK 21 and, for the Android targets, the Android SDK (`ANDROID_HOME` or
+`local.properties` with `sdk.dir`).
+
+```bash
+./gradlew :examples:desktop:run                # the gallery in a window
+./gradlew :examples:desktop:screenshots        # the gallery as PNGs in screenshots/, no window
+./gradlew :examples:android:assembleDebug      # the gallery as an APK
+./gradlew verify                               # tests + screenshots + Android build, as in CI
+```
+
+kpui is not published to a Maven repository yet. To try it in your own code, add a module to
+this repository next to the examples, or pull the repository into your build as a Gradle
+composite build (`includeBuild`); the composite route is not covered by CI yet.
+
+## Project layout
+
+```
+kpui-core/         framework: elements, layout, state, input, scene; desktop and Android backends
+kpui-components/   theme system and component set
+examples/          gallery (shared), desktop app, Android app
+docs/              ARCHITECTURE.md
+```
+
+Contributors and coding agents start with [AGENTS.md](AGENTS.md); the internals are described in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Status
+
+Version 0.1, an early but working foundation. Verified so far: the test suites, headless
+rendering on Linux, and the gallery on an Android 16 emulator (rendering, taps, text entry with
+the soft keyboard, drag scrolling, theme switching). Not there yet:
+
+- grid layout, baseline alignment, `margin: auto`
+- multi-line text editing, IME composition on desktop, right-to-left text
+- popovers, tooltips, menus and dialogs (need deferred painting)
+- dragging scrollbars; scrolling a focused field into view above the keyboard
+- blurred shadows on Android below API 28 (they render with hard edges)
+- iOS and Web targets, Maven publishing, accessibility
+- no licence has been chosen for the project yet

@@ -1,0 +1,485 @@
+package dev.kpui.components
+
+import dev.kpui.Color
+import dev.kpui.Div
+import dev.kpui.FontWeight
+import dev.kpui.Fraction
+import dev.kpui.Keys
+import dev.kpui.MouseEvent
+import dev.kpui.ParentElement
+import dev.kpui.Px
+import dev.kpui.StyleScope
+import dev.kpui.SystemAppearance
+import dev.kpui.Text
+import dev.kpui.TextInput
+import dev.kpui.absolute
+import dev.kpui.bg
+import dev.kpui.border
+import dev.kpui.borderColor
+import dev.kpui.center
+import dev.kpui.cursorPointer
+import dev.kpui.div
+import dev.kpui.flexNone
+import dev.kpui.fontFamily
+import dev.kpui.gap
+import dev.kpui.grow
+import dev.kpui.h
+import dev.kpui.hFull
+import dev.kpui.icon
+import dev.kpui.itemsCenter
+import dev.kpui.left
+import dev.kpui.medium
+import dev.kpui.minW
+import dev.kpui.ml
+import dev.kpui.opacity
+import dev.kpui.overflowHidden
+import dev.kpui.p
+import dev.kpui.px
+import dev.kpui.rounded
+import dev.kpui.roundedFull
+import dev.kpui.row
+import dev.kpui.shadow
+import dev.kpui.shadowSm
+import dev.kpui.size
+import dev.kpui.sizeFull
+import dev.kpui.text
+import dev.kpui.textColor
+import dev.kpui.textSize
+import dev.kpui.top
+import dev.kpui.w
+import kotlin.math.round
+
+/** SVG path data for the few glyphs the components need, drawn as 24×24 outlines. */
+object Icons {
+    const val Check = "M20 6 9 17l-5-5"
+    const val Close = "M18 6 6 18M6 6l12 12"
+    const val Plus = "M5 12h14M12 5v14"
+    const val Minus = "M5 12h14"
+    const val ChevronRight = "m9 18 6-6-6-6"
+    const val ChevronDown = "m6 9 6 6 6-6"
+}
+
+/** A stronger shade of a colour for hover and pressed states: darker on light themes, lighter on dark ones. */
+private fun Color.emphasize(amount: Float): Color = if (theme.isDark) lighten(amount) else darken(amount)
+
+/** The halo all focusable components show while they have keyboard focus. */
+private fun StyleScope.focusRing(palette: Palette) {
+    shadow(palette.focusRing, blur = 0.px, spread = 2.px)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Root and containers
+// ---------------------------------------------------------------------------------------------
+
+private fun Div.applySurface() {
+    val current = theme
+    sizeFull()
+    style.padding = SystemAppearance.safeArea
+    SystemAppearance.contentIsDark = current.isDark
+    bg(current.palette.window)
+    textColor(current.palette.text)
+    textSize(current.metrics.fontSize)
+    current.metrics.fontFamily?.let { fontFamily(it) }
+}
+
+/**
+ * The themed root of a window: fills it with the window colour and sets the default text
+ * colour, size and font for everything inside. Use it as the outermost element of `render()`.
+ * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
+ * on Android; add your own padding on an inner element.
+ */
+fun surface(block: Div.() -> Unit): Div {
+    val root = Div()
+    root.applySurface()
+    root.block()
+    return root
+}
+
+/** A raised box with border and padding. Restyle all cards with the `card` rule. */
+fun ParentElement.card(block: Div.() -> Unit = {}): Div {
+    val current = theme
+    val card = Div()
+    card.bg(current.palette.surface)
+    card.border(current.metrics.borderWidth, current.palette.border)
+    card.rounded(current.metrics.radius + 2.px)
+    card.p(16.px)
+    current.styles.apply(card, "card")
+    card.block()
+    return child(card)
+}
+
+/** A hairline between sections; [vertical] for use inside a row. */
+fun ParentElement.divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div {
+    val current = theme
+    val line = Div()
+    if (vertical) line.w(1.px) else line.h(1.px)
+    line.flexNone()
+    line.bg(current.palette.border)
+    current.styles.apply(line, "divider")
+    line.block()
+    return child(line)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Typography
+// ---------------------------------------------------------------------------------------------
+
+/** A title. [level] 1 is the largest, 3 the smallest. */
+fun ParentElement.heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text = text(content) {
+    size(
+        when (level) {
+            1 -> 24.px
+            2 -> 18.px
+            else -> 15.px
+        },
+    )
+    weight(FontWeight.SemiBold)
+    block()
+}
+
+/** Small, muted text for hints and secondary information. */
+fun ParentElement.caption(content: String, block: Text.() -> Unit = {}): Text {
+    val muted = theme.palette.textMuted
+    return text(content) {
+        size(12.px)
+        color(muted)
+        block()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Button
+// ---------------------------------------------------------------------------------------------
+
+enum class ButtonVariant { Default, Primary, Ghost, Danger }
+
+/**
+ * A push button. Add the click handler, and anything else a [Div] accepts, in the block:
+ *
+ * ```
+ * button("Save", ButtonVariant.Primary) { onClick { save() } }
+ * ```
+ *
+ * Leave [label] out to build the content yourself, e.g. with an `icon(...)`.
+ */
+fun ParentElement.button(
+    label: String? = null,
+    variant: ButtonVariant = ButtonVariant.Default,
+    enabled: Boolean = true,
+    block: Div.() -> Unit = {},
+): Div {
+    val current = theme
+    val palette = current.palette
+    val metrics = current.metrics
+    val button = Div()
+    button.apply {
+        row(); center(); gap(6.px); flexNone()
+        h(metrics.controlHeight); px(12.px)
+        rounded(metrics.radius)
+        medium()
+        cursorPointer()
+        focusable()
+        enabled(enabled)
+        when (variant) {
+            ButtonVariant.Default -> {
+                bg(palette.surface)
+                border(metrics.borderWidth, palette.border)
+                textColor(palette.text)
+                hover { bg(palette.surfaceHover); borderColor(palette.borderStrong) }
+                active { bg(palette.surfacePressed) }
+            }
+            ButtonVariant.Ghost -> {
+                border(metrics.borderWidth, Color.Transparent)
+                textColor(palette.text)
+                hover { bg(palette.surfaceHover) }
+                active { bg(palette.surfacePressed) }
+            }
+            ButtonVariant.Primary, ButtonVariant.Danger -> {
+                val fill = if (variant == ButtonVariant.Primary) palette.accent else palette.danger
+                val hovered = fill.emphasize(0.10f)
+                val pressed = fill.emphasize(0.20f)
+                bg(fill)
+                border(metrics.borderWidth, fill)
+                textColor(if (variant == ButtonVariant.Primary) palette.onAccent else palette.onDanger)
+                hover { bg(hovered); borderColor(hovered) }
+                active { bg(pressed); borderColor(pressed) }
+            }
+        }
+        focus { focusRing(palette) }
+        whenDisabled { opacity(0.5f) }
+        current.styles.apply(this, "button")
+        if (variant != ButtonVariant.Default) current.styles.apply(this, "button.${variant.name.lowercase()}")
+        if (label != null) text(label)
+        block()
+    }
+    return child(button)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Checkbox and radio button
+// ---------------------------------------------------------------------------------------------
+
+private fun ParentElement.toggleRow(
+    selector: String,
+    marked: Boolean,
+    markedSelector: String,
+    round: Boolean,
+    label: String?,
+    enabled: Boolean,
+    style: Div.() -> Unit,
+    onToggle: () -> Unit,
+): Div {
+    val current = theme
+    val palette = current.palette
+    val rowElement = Div()
+    rowElement.apply {
+        row(); itemsCenter(); gap(8.px)
+        cursorPointer()
+        enabled(enabled)
+        onClick { onToggle() }
+        whenDisabled { opacity(0.5f) }
+        current.styles.apply(this, selector)
+        div {
+            row(); center(); flexNone()
+            size(16.px)
+            if (round) roundedFull() else rounded(4.px)
+            bg(if (marked && !round) palette.accent else palette.surface)
+            border(current.metrics.borderWidth, if (marked) palette.accent else palette.borderStrong)
+            focusable()
+            enabled(enabled)
+            onClick { onToggle() }
+            hover { borderColor(palette.accent) }
+            focus { focusRing(palette) }
+            current.styles.apply(this, "$selector.indicator")
+            if (marked) {
+                current.styles.apply(this, "$selector.indicator.$markedSelector")
+                if (round) {
+                    div { size(8.px); roundedFull(); bg(palette.accent) }
+                } else {
+                    icon(Icons.Check) { size(12.px); stroke(3f); color(palette.onAccent) }
+                }
+            }
+        }
+        if (label != null) text(label)
+        style()
+    }
+    return child(rowElement)
+}
+
+/**
+ * A check box. It is controlled: show your state in [checked] and update it in [onChange].
+ *
+ * ```
+ * checkbox(done, "Done") { done = it }
+ * ```
+ */
+fun ParentElement.checkbox(
+    checked: Boolean,
+    label: String? = null,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onChange: (Boolean) -> Unit,
+): Div = toggleRow("checkbox", checked, "checked", false, label, enabled, style) { onChange(!checked) }
+
+/** One option of an exclusive choice; [onSelect] runs when it is picked. */
+fun ParentElement.radio(
+    selected: Boolean,
+    label: String? = null,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onSelect: () -> Unit,
+): Div = toggleRow("radio", selected, "selected", true, label, enabled, style) { if (!selected) onSelect() }
+
+// ---------------------------------------------------------------------------------------------
+// Switch
+// ---------------------------------------------------------------------------------------------
+
+/** An on/off switch whose thumb slides when [checked] changes. */
+fun ParentElement.switch(
+    checked: Boolean,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onChange: (Boolean) -> Unit,
+): Div {
+    val current = theme
+    val palette = current.palette
+    val target = if (checked) 1f else 0f
+    val track = Div()
+    track.apply {
+        w(36.px); h(20.px); flexNone()
+        roundedFull()
+        cursorPointer()
+        focusable()
+        enabled(enabled)
+        animate(target, 140) { progress -> bg(palette.track.mix(palette.accent, progress)) }
+        focus { focusRing(palette) }
+        whenDisabled { opacity(0.5f) }
+        onClick { onChange(!checked) }
+        current.styles.apply(this, "switch")
+        if (checked) current.styles.apply(this, "switch.on")
+        div {
+            absolute(); top(2.px); size(16.px)
+            roundedFull()
+            bg(Color.White)
+            shadowSm()
+            animate(target, 140) { progress -> left(Px(2f + 16f * progress)) }
+            current.styles.apply(this, "switch.thumb")
+        }
+        style()
+    }
+    return child(track)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slider
+// ---------------------------------------------------------------------------------------------
+
+private const val THUMB = 16f
+
+/**
+ * A horizontal slider over [range]. Drag it, click the track, or use the arrow keys while it is
+ * focused. With a [step] the value snaps to multiples of it.
+ */
+fun ParentElement.slider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float> = 0f..1f,
+    step: Float = 0f,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onChange: (Float) -> Unit,
+): Div {
+    val current = theme
+    val palette = current.palette
+    val span = range.endInclusive - range.start
+    val fraction = if (span > 0f) ((value - range.start) / span).coerceIn(0f, 1f) else 0f
+
+    fun snap(raw: Float): Float {
+        var result = raw
+        if (step > 0f) result = range.start + round((raw - range.start) / step) * step
+        return result.coerceIn(range.start, range.endInclusive)
+    }
+
+    fun pick(event: MouseEvent) {
+        val usable = event.bounds.width - THUMB
+        val position = if (usable > 0f) (event.localPosition.x - THUMB / 2f) / usable else 0f
+        val picked = snap(range.start + position.coerceIn(0f, 1f) * span)
+        if (picked != value) onChange(picked)
+    }
+
+    val slider = Div()
+    slider.apply {
+        row(); itemsCenter()
+        h(20.px); minW(80.px)
+        roundedFull()
+        cursorPointer()
+        focusable()
+        enabled(enabled)
+        onMouseDown { pick(it) }
+        onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
+        onKeyDown { event ->
+            val delta = if (step > 0f) step else span / 20f
+            when (event.key) {
+                Keys.Left, Keys.Down -> onChange(snap(value - delta))
+                Keys.Right, Keys.Up -> onChange(snap(value + delta))
+                Keys.Home -> onChange(range.start)
+                Keys.End -> onChange(range.endInclusive)
+                else -> event.propagate()
+            }
+        }
+        focus { focusRing(palette) }
+        whenDisabled { opacity(0.5f) }
+        current.styles.apply(this, "slider")
+        div {
+            grow(); h(4.px)
+            roundedFull()
+            overflowHidden()
+            bg(palette.track)
+            current.styles.apply(this, "slider.track")
+            div {
+                hFull(); w(Fraction(fraction))
+                bg(palette.accent)
+                current.styles.apply(this, "slider.fill")
+            }
+        }
+        div {
+            // `left` positions the thumb's edge along the full width; the negative margin
+            // shifts it back so it stays inside the track at both ends.
+            absolute(); top(2.px); left(Fraction(fraction)); ml(Px(-fraction * THUMB))
+            size(THUMB.px)
+            roundedFull()
+            bg(Color.White)
+            border(current.metrics.borderWidth, palette.borderStrong)
+            shadowSm()
+            current.styles.apply(this, "slider.thumb")
+        }
+        style()
+    }
+    return child(slider)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text field
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A single-line text field. Controlled like the other inputs:
+ *
+ * ```
+ * textField(name, placeholder = "Name") { name = it }
+ * ```
+ */
+fun ParentElement.textField(
+    value: String,
+    placeholder: String = "",
+    enabled: Boolean = true,
+    style: TextInput.() -> Unit = {},
+    onChange: (String) -> Unit,
+): TextInput {
+    val current = theme
+    val palette = current.palette
+    val metrics = current.metrics
+    val field = TextInput(value, onChange)
+    field.apply {
+        h(metrics.controlHeight); px(10.px); minW(160.px)
+        rounded(metrics.radius)
+        bg(palette.surface)
+        border(metrics.borderWidth, palette.border)
+        textColor(palette.text)
+        placeholder(placeholder)
+        placeholderColor(palette.textMuted)
+        selectionColor(palette.selection)
+        enabled(enabled)
+        hover { borderColor(palette.borderStrong) }
+        focus { borderColor(palette.accent); focusRing(palette) }
+        whenDisabled { opacity(0.5f) }
+        current.styles.apply(this, "textfield")
+        style()
+    }
+    return child(field)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Progress bar
+// ---------------------------------------------------------------------------------------------
+
+/** A bar filled to [progress] (0..1); changes animate. */
+fun ParentElement.progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
+    val current = theme
+    val palette = current.palette
+    val bar = Div()
+    bar.apply {
+        h(6.px); flexNone()
+        roundedFull()
+        overflowHidden()
+        bg(palette.track)
+        current.styles.apply(this, "progress")
+        div {
+            hFull()
+            bg(palette.accent)
+            animate(progress.coerceIn(0f, 1f), 200) { shown -> w(Fraction(shown)) }
+            current.styles.apply(this, "progress.fill")
+        }
+        style()
+    }
+    return child(bar)
+}

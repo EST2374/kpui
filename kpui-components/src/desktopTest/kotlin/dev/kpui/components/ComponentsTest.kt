@@ -1,0 +1,153 @@
+package dev.kpui.components
+
+import dev.kpui.Color
+import dev.kpui.DrawOp
+import dev.kpui.Element
+import dev.kpui.Keys
+import dev.kpui.View
+import dev.kpui.bg
+import dev.kpui.col
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.gap
+import dev.kpui.p
+import dev.kpui.px
+import dev.kpui.rgb
+import dev.kpui.rounded
+import dev.kpui.w
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Every component stacked in a 16 px padded column, each 200 px wide where that matters. */
+private class Form : View() {
+    var clicks by state(0)
+    var checked by state(false)
+    var on by state(false)
+    var choice by state("a")
+    var level by state(0f)
+    var name by state("")
+
+    override fun render(): Element = surface {
+        col(); gap(16.px); p(16.px)
+        button("Click", ButtonVariant.Primary) { onClick { clicks++ } }       // y 16..48
+        checkbox(checked, "Check") { checked = it }                           // y 64..
+        switch(on) { on = it }                                                // y 96..116
+        slider(level, style = { w(200.px) }) { level = it }                   // y 132..152
+        textField(name, style = { w(200.px) }) { name = it }                  // y 168..200
+        radio(choice == "b", "B") { choice = "b" }                            // y 216..
+    }
+}
+
+class ComponentsTest {
+    private val view = Form()
+    private val host = HeadlessWindow(320, 320) { view }
+    private val window = host.window
+
+    private fun frame() { host.renderPng() }
+
+    private fun click(x: Float, y: Float) {
+        window.mouseDown(x, y)
+        window.mouseUp(x, y)
+        frame()
+    }
+
+    @AfterTest
+    fun reset() {
+        host.dispose()
+        ThemeManager.mode = ThemeMode.System
+        ThemeManager.light = Theme.light()
+    }
+
+    @Test
+    fun buttonClicks() {
+        frame()
+        click(30f, 30f)
+        assertEquals(1, view.clicks)
+    }
+
+    @Test
+    fun checkboxTogglesFromBoxAndLabel() {
+        frame()
+        click(24f, 74f)
+        assertTrue(view.checked)
+        click(60f, 74f)
+        assertFalse(view.checked)
+    }
+
+    @Test
+    fun switchAndRadioChangeState() {
+        frame()
+        click(30f, 106f)
+        assertTrue(view.on)
+        click(24f, 226f)
+        assertEquals("b", view.choice)
+    }
+
+    @Test
+    fun sliderFollowsClickDragAndKeys() {
+        frame()
+        // The thumb is 16 px wide, so the usable track runs from x = 24 to x = 208.
+        window.mouseDown(116f, 142f)
+        frame()
+        assertEquals(0.5f, view.level, 0.01f)
+        window.mouseMove(300f, 142f)
+        frame()
+        assertEquals(1f, view.level)
+        window.mouseUp(300f, 142f)
+        window.keyDown(Keys.Home)
+        frame()
+        assertEquals(0f, view.level)
+        window.keyDown(Keys.Right)
+        frame()
+        assertEquals(0.05f, view.level, 0.001f)
+    }
+
+    @Test
+    fun textFieldTypesWithRealTextMetrics() {
+        frame()
+        click(40f, 184f)
+        for (char in "kpui") window.textInput(char.toString())
+        frame()
+        assertEquals("kpui", view.name)
+        window.keyDown(Keys.Home)
+        window.keyDown(Keys.Delete)
+        frame()
+        assertEquals("pui", view.name)
+        // Clicking at the far right of the field puts the caret at the end.
+        click(200f, 184f)
+        window.textInput("!")
+        frame()
+        assertEquals("pui!", view.name)
+    }
+
+    @Test
+    fun paletteAndStyleRulesRestyleComponents() {
+        ThemeManager.mode = ThemeMode.Light
+        frame()
+        fun buttonQuad(): DrawOp.Quad =
+            window.scene.ops.filterIsInstance<DrawOp.Quad>().first { it.bounds.y == 16f && it.bounds.height == 32f }
+        assertEquals(Theme.light().palette.accent, buttonQuad().fill)
+        assertEquals(6f, buttonQuad().radii.topLeft)
+
+        val violet = rgb(0x7C3AED)
+        ThemeManager.light = Theme.light().withAccent(violet).styled {
+            button { rounded(0.px) }
+            button(ButtonVariant.Primary) { bg(Color.Black) }
+        }
+        frame()
+        // The variant rule wins over the palette, the general rule changes the shape.
+        assertEquals(Color.Black, buttonQuad().fill)
+        assertEquals(0f, buttonQuad().radii.topLeft)
+        assertEquals(violet, buttonQuad().borderColor)
+    }
+
+    @Test
+    fun darkModeSwapsThePalette() {
+        ThemeManager.mode = ThemeMode.Dark
+        frame()
+        val background = window.scene.ops.filterIsInstance<DrawOp.Quad>().first()
+        assertEquals(Theme.dark().palette.window, background.fill)
+    }
+}
