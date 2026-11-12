@@ -39,7 +39,9 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     private var window: Window? = null
     private var edit = EditState()
     private var textStyle = TextStyle()
-    private var contentBounds = Rect.Zero
+
+    /** Distance from the left edge of this element to where the text starts. */
+    private var contentInset = 0f
 
     init {
         style.display = Display.Flex
@@ -51,7 +53,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         onTextInput { typed -> insert(typed.filter { it != '\n' && it != '\r' && it != '\t' }) }
         onKeyDown { event -> handleKey(event) }
         onMouseDown { event ->
-            val offset = offsetAt(event.position.x)
+            val offset = offsetAt(event)
             when {
                 event.clickCount == 2 -> selectWordAt(offset)
                 event.clickCount >= 3 -> select(0, value.length)
@@ -60,7 +62,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             }
         }
         onMouseMove { event ->
-            if (event.isDragging) select(edit.anchor, offsetAt(event.position.x)) else event.propagate()
+            if (event.isDragging) select(edit.anchor, offsetAt(event)) else event.propagate()
         }
         onFocusChange { restartBlink() }
     }
@@ -99,7 +101,8 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     private fun restartBlink() {
         val cx = window ?: return
         edit.blinkStart = cx.nowNanos()
-        cx.requestFrame()
+        // Caret and selection live in element state, which `render` of the view does not see.
+        cx.invalidate(elementId)
     }
 
     private fun select(anchor: Int, cursor: Int) {
@@ -124,10 +127,12 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         replace(selectionStart, selectionEnd, typed)
     }
 
-    private fun offsetAt(windowX: Float): Int {
+    private fun offsetAt(event: MouseEvent): Int {
         val cx = window ?: return 0
         val layout = cx.text.layout(value, textStyle)
-        return layout.offsetAt(windowX - contentBounds.x + edit.scroll, 0f).coerceIn(0, value.length)
+        // Measured from where the element is now: a cached view can have moved since it painted.
+        val x = event.position.x - event.bounds.x - contentInset
+        return layout.offsetAt(x + edit.scroll, 0f).coerceIn(0, value.length)
     }
 
     /** Steps over a surrogate pair as one character. */
@@ -234,7 +239,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
         override fun paint(origin: Point, cx: Window) {
             val bounds = boundsAt(origin, cx)
-            contentBounds = bounds
+            contentInset = bounds.x - paintedBounds.x
             val focused = cx.isFocused(elementId)
             val layout = cx.text.layout(value, textStyle)
 

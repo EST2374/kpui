@@ -32,6 +32,23 @@ class LayoutNode(
     var contentHeight = 0f
 
     internal val cache = ArrayList<CacheEntry>(2)
+
+    // The question and the answer of the last final layout pass. A node that a cached view
+    // keeps across frames is usually asked the same again, and then its subtree stays as it is.
+    // `null` arguments are stored as NaN.
+    internal var performed: Size? = null
+    internal var performedKnownW = 0f
+    internal var performedKnownH = 0f
+    internal var performedAvailW = 0f
+    internal var performedAvailH = 0f
+    internal var performedParentW = 0f
+    internal var performedParentH = 0f
+
+    /**
+     * How many final layout passes ran on this node. A cached view compares it with the count
+     * at the time it painted to know whether the geometry below this node is still the same.
+     */
+    internal var layoutPass = 0
 }
 
 internal class CacheEntry(
@@ -47,11 +64,15 @@ internal class CacheEntry(
  * positioning and scroll containers. Sizes follow the border-box model.
  */
 object Layout {
+    private const val MAX_MEASUREMENTS = 8
+
     fun compute(root: LayoutNode, width: Float, height: Float) {
         layoutNode(root, width, height, width, height, width, height, perform = true)
         root.x = 0f
         root.y = 0f
     }
+
+    private fun same(value: Float?, stored: Float): Boolean = if (value == null) stored.isNaN() else value == stored
 
     private fun clamp(value: Float, min: Float?, max: Float?): Float {
         var r = value
@@ -67,13 +88,24 @@ object Layout {
         parentW: Float?, parentH: Float?,
         perform: Boolean,
     ): Size {
+        if (perform) {
+            // Asked before anything else, the style included: for a node kept from an earlier
+            // frame, the node itself is then all that has to be fetched from memory.
+            val done = node.performed
+            if (done != null && same(knownW, node.performedKnownW) && same(knownH, node.performedKnownH) &&
+                availW == node.performedAvailW && availH == node.performedAvailH &&
+                same(parentW, node.performedParentW) && same(parentH, node.performedParentH)
+            ) return done
+        }
         val s = node.style
         if (s.display == Display.None) {
             if (perform) { node.width = 0f; node.height = 0f }
             return Size.Zero
         }
         if (!perform) {
-            for (e in node.cache) {
+            val entries = node.cache
+            for (i in entries.indices) {
+                val e = entries[i]
                 if (e.knownW == knownW && e.knownH == knownH && e.availW == availW && e.availH == availH &&
                     e.parentW == parentW && e.parentH == parentH
                 ) return e.result
@@ -108,7 +140,18 @@ object Layout {
         if (perform) {
             node.width = result.width
             node.height = result.height
+            node.performed = result
+            node.performedKnownW = knownW ?: Float.NaN
+            node.performedKnownH = knownH ?: Float.NaN
+            node.performedAvailW = availW
+            node.performedAvailH = availH
+            node.performedParentW = parentW ?: Float.NaN
+            node.performedParentH = parentH ?: Float.NaN
+            node.layoutPass++
         } else {
+            // Nodes used to live for one frame. One that a cached view keeps would collect an
+            // entry for every size its surroundings ever took.
+            if (node.cache.size >= MAX_MEASUREMENTS) node.cache.clear()
             node.cache.add(CacheEntry(knownW, knownH, availW, availH, parentW, parentH, result))
         }
         return result
@@ -186,8 +229,10 @@ object Layout {
 
         // --- 1. Collect in-flow items and determine their flex base size -------------------
         val items = ArrayList<Item>(node.children.size)
+        var hasAbsolute = false
         for (child in node.children) {
             val cs = child.style
+            if (cs.position == Position.Absolute) hasAbsolute = true
             if (cs.display == Display.None || cs.position == Position.Absolute) continue
             val item = Item(child)
             val mg = cs.margin
@@ -319,6 +364,9 @@ object Layout {
         val finalInnerH = max(0f, outerH - pb.vertical)
         val mainStart = if (isRow) pb.left else pb.top
         var crossCursor = if (isRow) pb.top else pb.left
+        // Boxed once instead of once per child.
+        val childParentW: Float? = finalInnerW
+        val childParentH: Float? = finalInnerH
         var extentX = 0f
         var extentY = 0f
         for ((index, line) in lines.withIndex()) {
@@ -355,17 +403,21 @@ object Layout {
                 val mainPos = mainCursor + item.marginMainStart
                 val crossPos = crossCursor + item.marginCrossStart + crossOffset
                 val child = item.node
+                // The margins come from the item, not from the child's style: with thousands of
+                // children, every further object fetched per child is what this loop costs.
                 if (isRow) {
-                    layoutNode(child, item.main, item.cross, item.main, item.cross, finalInnerW, finalInnerH, true)
+                    layoutNode(child, item.main, item.cross, item.main, item.cross, childParentW, childParentH, true)
                     child.x = mainPos
                     child.y = crossPos
+                    extentX = max(extentX, mainPos + child.width + item.marginMainEnd)
+                    extentY = max(extentY, crossPos + child.height + item.marginCrossEnd)
                 } else {
-                    layoutNode(child, item.cross, item.main, item.cross, item.main, finalInnerW, finalInnerH, true)
+                    layoutNode(child, item.cross, item.main, item.cross, item.main, childParentW, childParentH, true)
                     child.x = crossPos
                     child.y = mainPos
+                    extentX = max(extentX, crossPos + child.width + item.marginCrossEnd)
+                    extentY = max(extentY, mainPos + child.height + item.marginMainEnd)
                 }
-                extentX = max(extentX, child.x + child.width + child.style.margin.right)
-                extentY = max(extentY, child.y + child.height + child.style.margin.bottom)
                 mainCursor += item.main + item.marginMain + between
             }
             crossCursor += lineCross[index] + gapCross
@@ -374,6 +426,7 @@ object Layout {
         node.contentHeight = max(outerH, extentY + s.padding.bottom + s.borderWidths.bottom)
 
         // --- 6. Absolutely positioned children, against the padding box ----------------------
+        if (!hasAbsolute) return Size(outerW, outerH)
         val border = s.borderWidths
         val boxW = max(0f, outerW - border.horizontal)
         val boxH = max(0f, outerH - border.vertical)
