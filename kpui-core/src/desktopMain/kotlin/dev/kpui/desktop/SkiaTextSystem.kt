@@ -66,10 +66,12 @@ class SkiaTextSystem : TextSystem {
 }
 
 class SkiaTextLayout internal constructor(override val text: String, val paragraph: Paragraph) : TextLayout {
-    override val width: Float = paragraph.longestLine
-    override val height: Float = paragraph.height
-    override val minIntrinsicWidth: Float = paragraph.minIntrinsicWidth
-    override val maxIntrinsicWidth: Float = paragraph.maxIntrinsicWidth
+    // Skia reports the longest line of a paragraph without text as -Float.MAX_VALUE. Layout
+    // adds these up, so one such value would push every sibling off-screen.
+    override val width: Float = paragraph.longestLine.atLeastZero()
+    override val height: Float = paragraph.height.atLeastZero()
+    override val minIntrinsicWidth: Float = paragraph.minIntrinsicWidth.atLeastZero()
+    override val maxIntrinsicWidth: Float = paragraph.maxIntrinsicWidth.atLeastZero()
     override val lineCount: Int = paragraph.lineNumber
 
     override fun caretX(offset: Int): Float {
@@ -83,3 +85,6 @@ class SkiaTextLayout internal constructor(override val text: String, val paragra
     override fun offsetAt(x: Float, y: Float): Int =
         paragraph.getGlyphPositionAtCoordinate(x, y).position.coerceIn(0, text.length)
 }
+
+/** Maps negative and NaN measurements to 0; a size is never either. */
+private fun Float.atLeastZero(): Float = if (this > 0f) this else 0f

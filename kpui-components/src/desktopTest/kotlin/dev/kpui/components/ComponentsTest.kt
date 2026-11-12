@@ -4,21 +4,31 @@ import dev.kpui.Color
 import dev.kpui.DrawOp
 import dev.kpui.Element
 import dev.kpui.Keys
+import dev.kpui.TextStyle
 import dev.kpui.View
 import dev.kpui.bg
 import dev.kpui.col
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.desktop.SkiaTextSystem
+import dev.kpui.div
 import dev.kpui.gap
 import dev.kpui.p
 import dev.kpui.px
 import dev.kpui.rgb
 import dev.kpui.rounded
+import dev.kpui.row
+import dev.kpui.text
 import dev.kpui.w
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+/** A row that starts with an empty text, which must take no room. */
+private class EmptyTextRow : View() {
+    override fun render(): Element = div { row(); text(""); text("visible") }
+}
 
 /** Every component stacked in a 16 px padded column, each 200 px wide where that matters. */
 private class Form : View() {
@@ -149,5 +159,26 @@ class ComponentsTest {
         frame()
         val background = window.scene.ops.filterIsInstance<DrawOp.Quad>().first()
         assertEquals(Theme.dark().palette.window, background.fill)
+    }
+
+    @Test
+    fun emptyTextTakesNoWidth() {
+        // Skia reports the longest line of a paragraph without text as -Float.MAX_VALUE.
+        val empty = SkiaTextSystem().layout("", TextStyle())
+        assertEquals(0f, empty.width)
+        assertEquals(0f, empty.minIntrinsicWidth)
+        assertEquals(0f, empty.maxIntrinsicWidth)
+        assertTrue(empty.height > 0f, "an empty text still has the height of a line")
+
+        val row = HeadlessWindow(320, 100) { EmptyTextRow() }
+        try {
+            row.renderPng()
+            val texts = row.window.scene.ops.filterIsInstance<DrawOp.Text>()
+            assertEquals(listOf("", "visible"), texts.map { it.layout.text })
+            // The sibling starts where the empty text does instead of far off-screen.
+            assertEquals(listOf(0f, 0f), texts.map { it.x })
+        } finally {
+            row.dispose()
+        }
     }
 }
