@@ -11,10 +11,10 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 
 | Promise | Status | Evidence |
 | --- | --- | --- |
-| Explicit state model | **Partly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `state` properties call `notifyChanged()` on every assignment, so most updates are implicit. Invalidation is coarse: `Kpui.invalidate()` redraws every open window in full. Views have no dirty flag of their own. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notifyChanged`, `StateProperty`, `Kpui.invalidate`) |
+| Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity and their ancestors, in the windows that show them (M1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Not started.** The seam exists: `Scene` is a flat display list and `SceneRenderer` is replaceable. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). `DrawOp.Text` carries an opaque, platform-specific `TextLayout`, so a new renderer also needs a new text system. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
-| No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Instead, every frame re-runs `render()` for the whole tree, allocates every element, layout node and draw op again, and lays out and paints everything. Text layouts are the only thing cached across frames. Compose skips unchanged subtrees; kpui does not yet. | [ARCHITECTURE.md](ARCHITECTURE.md) ("A frame, step by step"), `TextLayoutCache` in [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt) |
+| No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. The unit is the view, not the element: a view that changes still allocates all of its elements, layout nodes and draw ops again (M2), and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching"), `TextLayoutCache` in [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt) |
 | Tailwind-like fluent styling | **Done as a lambda DSL** (`div { flex(); gap(8.px) }`). GPUI-style chaining (`div().flex().gap(2)`) and a spacing scale do not exist. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt) |
 
 Further gaps that the advantages depend on: no desktop IME (Android composing is emulated with
@@ -93,7 +93,7 @@ own; `./gradlew verify` runs every scenario briefly as a test.
 
 ### M1 · Per-view dirty tracking and view caching
 
-- [ ] Done · Depends on: M0
+- [x] Done · Depends on: M0
 
 **Goal.** A state change costs work proportional to the views it affects, not to the whole
 window. This is what GPUI does with `cx.notify()` plus cached views, and what makes the "no
@@ -128,6 +128,42 @@ existing tests pass unchanged; screenshots identical.
 **Tests.** `WindowTest`: a change in view A does not call `render()` of sibling view B; hover on
 an element inside a cached view updates its style; a second window without the changed view
 gets no frame request.
+
+**As built.** See "View caching" in [ARCHITECTURE.md](ARCHITECTURE.md). Against M0 on the same
+machine, `smallChange` went from 100.9 ms and 46.6 MB per frame to about 8.1 ms and 2.5 MB
+(12× and 19×), `bigList / steady` from 111.0 ms and 46.6 MB to about 12.5 ms and 4.2 MB. The
+first frame of `bigList` allocates about 5 % more, for the caches it builds; its time and
+`textHeavy` are unchanged. What remains of a `smallChange` frame is the list walking its
+10 000 unchanged rows (fetching each from memory is the cost) and drawing the 21 visible ones.
+Decisions the design left open or that turned out differently:
+
+- The generation counter is a version object that `notify()` replaces, compared by identity.
+  A counter incremented from two threads can miss a change; this cannot.
+- "The entity's views" of a model are found by tracking: reading a `state` property while a
+  view renders or paints makes the view depend on the property's owner. Without that, either
+  every model change would render everything, or views would have to subscribe by hand, which
+  AGENTS.md rules out.
+- A dirty view makes its ancestors render too, as in GPUI; siblings and their subtrees are
+  reused. Cleanliness is checked top-down with the versions, so `notify()` needs no lock and
+  no knowledge of the tree.
+- A view with `cacheable = false` renders in every frame, and its window is asked for a frame
+  on every `notify()` of any entity. That is the behaviour of all views before M1.
+- `Window.requestFrame()` no longer renders anything again by itself. `Window.refresh()` does,
+  for the whole window, and `Window.invalidate(id)` for the view around one element.
+- A new window size or scale renders everything again; only a view whose own box changes is
+  laid out and painted again without rendering.
+- Cached views outside the clip are left out of the scene. Without this the renderer spends
+  30 ms replaying 30 000 operations nobody sees and the acceptance criterion is out of reach.
+  Views that are painted (not reused) are not culled yet.
+- `Window.snap` got a small bias, see ARCHITECTURE.md. A test compares the pixels of frames
+  built from caches with frames rendered in full; the gallery screenshots did not change.
+- Two tests asserted that every frame renders every view (`WindowTest`'s frame statistics
+  test, `BenchmarksTest` for `bigList / steady`). They now assert what caching does, so
+  "all existing tests pass unchanged" holds for all others.
+
+Left for M2: `Layout` still makes an `Item` per child and reads each child's style, moved
+hitboxes and draw operations are new objects, and the text cache forgets layouts of views that
+were reused for more than two frames.
 
 ### M2 · Allocation diet
 

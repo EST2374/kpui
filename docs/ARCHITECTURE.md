@@ -1,15 +1,16 @@
 # Architecture
 
 kpui follows GPUI's design: application state lives in long-lived entities, the UI is a tree of
-throwaway elements rebuilt every frame, and drawing goes through a display list that a platform
-backend replays. This document explains how the pieces fit, in the order a frame uses them.
+throwaway elements that a view rebuilds whenever it changes, and drawing goes through a display
+list that a platform backend replays. This document explains how the pieces fit, in the order a
+frame uses them.
 
 ## The three layers
 
 ```
  Entity / View          long-lived: your state, observers, coroutines          Entity.kt
         │ render()
- Element tree           per frame: Div, Text, Img, Icon, Canvas, ...            Element.kt, Elements.kt
+ Element tree           per render: Div, Text, Img, Icon, Canvas, ...           Element.kt, Elements.kt
         │ layout() + paint()
  Scene                  per frame: flat list of DrawOps                         Scene.kt
         │ SceneRenderer
@@ -24,15 +25,29 @@ soft-keyboard control. The hosts are `DesktopWindow` (AWT frame + Skiko `SkiaLay
 ## State
 
 `Entity` is the base for anything stateful. `state(initial)` returns a property delegate whose
-setter calls `notifyChanged()`, which runs the entity's observers and then `Kpui.invalidate()`,
-asking every open window for a frame. That is the whole reactivity model: there is no dependency
-tracking, a state change redraws the window. Frames are only produced when something asked for
+setter calls `notify()`. That runs the entity's observers, gives the entity a new `version` and
+asks the windows that show it for a frame. Frames are only produced when something asked for
 one, so an idle UI costs nothing.
 
 `View` adds `render(): Element`. Views embed other views with `child(view)`, which keeps the
 child's state alive for as long as the parent holds the instance.
 
-`globalState` is the same delegate without an owner; `SystemAppearance` and `ThemeManager` use it.
+A window renders a view again when one of these changed since it last did:
+
+- the view itself (`notify()`, so any assignment to one of its `state` properties);
+- another entity whose `state` the view read while it rendered or painted. The delegate's
+  getter records such reads, so a view that shows a model follows it without subscribing;
+- a view embedded in it, however deep. A change therefore renders the view and its ancestors,
+  and none of their other descendants.
+
+`render` is thus expected to be a function of `state` properties. Data it reads that is not one
+(a field a parent assigns, a list changed in place) needs a `notify()` on the view that draws
+it. A view that draws things nobody can watch sets `cacheable = false`: it renders in every
+frame, and every `notify()` anywhere asks its window for one.
+
+`globalState` is the same delegate without an owner; `SystemAppearance` and `ThemeManager` use
+it. Assigning it calls `Kpui.invalidate()`, which renders every view of every window again.
+`Window.refresh()` does the same for one window.
 
 ## A frame, step by step
 
@@ -40,7 +55,8 @@ child's state alive for as long as the parent holds the instance.
 
 1. **Render.** The root view's `render()` runs and returns a new element tree. Builder functions
    such as `div { }` create the element, run the block (which writes into its `Style` and adds
-   children) and append it to the parent.
+   children) and append it to the parent. A view that did not change does not render; see
+   [View caching](#view-caching).
 2. **Layout request.** `element.layout(cx)` walks the tree. Each `Div` pushes its `ElementId`,
    resolves its effective style (base style plus `hover`/`focus`/`active`/disabled refinements
    and `animate` blocks, using interaction state from the previous frame), pushes inherited text
@@ -50,9 +66,10 @@ child's state alive for as long as the parent holds the instance.
 4. **Paint.** `element.paint(origin, cx)` walks the tree again. A `Div` appends its shadows and
    box to the `Scene`, registers a hitbox if it is interactive, pushes a clip and applies its
    scroll offset if it clips or scrolls, paints its children, then draws scrollbars.
-5. **Bookkeeping.** Hover state is recomputed against the new hitboxes, state of elements that
-   were not rendered for two frames is dropped, the text cache rotates, and another frame is
-   requested if an animation is still running.
+5. **Bookkeeping.** Caches of views that are no longer shown are dropped, hover state is
+   recomputed against the new hitboxes, state of elements that were not rendered for two frames
+   is dropped, the text cache rotates, and another frame is requested if an animation is still
+   running.
 
 The host then hands the `Scene` to its `SceneRenderer`.
 
@@ -60,6 +77,45 @@ The host then hands the `Scene` to its `SceneRenderer`.
 many draw operations the scene has. It is opt-in (`@InternalKpuiApi`) and exists for the
 harness in `benchmarks/`; while it is unset the window reads no clocks. `HeadlessWindow`
 offers `frameRequested` and `renderFrame()` to run such a frame loop by hand.
+
+## View caching
+
+Rendering everything in every frame is simple but makes each change cost as much as the whole
+window. So the window keeps, per view, what the three steps produced (`ViewCache`): the element
+tree, its layout nodes, the draw operations and the hitboxes. `ViewElement` uses it like this:
+
+- **Layout request.** If the view is clean (see [State](#state)) and inherits the same text
+  style as before, the kept layout nodes are returned and `render` does not run. Otherwise the
+  view renders and gets a new cache.
+- **Layout.** `Layout` remembers on each node the question and the answer of its last final
+  pass. A kept node that is asked the same again keeps its whole subtree as it is.
+- **Paint.** If the kept nodes were not laid out again, the kept draw operations go into the
+  scene and the kept hitboxes are registered, moved to where the view is now. Operations of a
+  view that lies completely outside the current clip are left out; they would draw nothing.
+  If the view got a different size, the kept elements paint again, still without rendering.
+
+What a clean view shows must not depend on anything but what was checked, so everything else
+that elements look at marks the view stale when it changes: hover, pressed and focus state of
+its elements, their scroll offsets, running animations, and timers such as the caret's blink
+(`requestAnimationFrame` and `requestFrameAfter` do it for the view that calls them). Elements
+that keep data of their own in `ElementState` call `Window.invalidate(id)` after changing it.
+A new window size or scale renders everything again, since elements may use either.
+
+Two details keep a moved view identical to a painted one. Elements snap their edges to device
+pixels one by one, so kept operations are only moved by whole device pixels; a view that moved
+by a fraction is painted again. And `Window.snap` rounds an edge that lies exactly between two
+pixels up, with a small bias, so that the rounding error of a coordinate does not decide which
+way it goes: without it the same box could be a pixel taller at one scroll position than at
+another.
+
+Handlers of a kept view run against elements of an earlier frame. They get the element's
+current position from the event (`event.bounds`), not from what the element saw when it
+painted.
+
+Culling knows the extent of text only vertically (a layout does not say how wide the box is
+that its lines are aligned in), so cached views in a horizontal scroller are all kept in the
+scene. The text cache keeps layouts for two frames only; a view that renders after a long time
+shapes its text again.
 
 ## Identity and element state
 
@@ -130,5 +186,7 @@ layer overrides the previous one.
 ## Threading
 
 Everything runs on the platform's UI thread (the AWT event thread, Android's main thread).
-`Kpui.invalidate()` and therefore `state` assignments are safe from other threads because hosts
-marshal frame requests, but reading and building UI is single-threaded by design.
+`notify()`, `Kpui.invalidate()` and `Window.refresh()`, and therefore `state` assignments, are
+safe from other threads: they only replace a version or set a flag, and hosts marshal the frame
+request. Reading and building UI is single-threaded by design; `Window.invalidate(id)` belongs
+to it. State read on another thread while a view renders is not counted as read by that view.

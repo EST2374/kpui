@@ -67,7 +67,8 @@ div {
 
 **State**, a hybrid of GPUI and Compose: `Entity` for models, `View` for entities that render,
 `var x by state(...)` for fields that redraw on assignment, `observe`/`subscribe`/`emit` between
-entities, and `launch { }` for coroutines tied to an entity.
+entities, and `launch { }` for coroutines tied to an entity. A change renders only the views
+that depend on it; the others are reused from the last frame.
 
 **Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
 traversal, shortcuts such as `onKey("ctrl-s") { }`, text entry with selection and clipboard, and
@@ -111,10 +112,10 @@ button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 | `Scene` and platform renderers | `Scene` and `SceneRenderer` (Skia on desktop, `android.graphics` on Android) |
 | Taffy | an own flexbox engine in `Layout.kt` |
 
-Like GPUI, kpui rebuilds the element tree every frame and keeps state in entities, and it draws
-through a display list, so a custom GPU renderer can replace Skia later without touching elements.
-That renderer, view caching and a Kotlin/Native target are planned but not built yet; see
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Like GPUI, kpui keeps state in entities, rebuilds the elements of a view when it changes and
+reuses unchanged views as a whole, and it draws through a display list, so a custom GPU renderer
+can replace Skia later without touching elements. That renderer and a Kotlin/Native target are
+planned but not built yet; see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building and running
 
