@@ -160,3 +160,6 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS and Web targets, Maven publishing, accessibility
 - no licence has been chosen for the project yet
+
+The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
+IDE, built entirely on kpui; see the editor track in [docs/ROADMAP.md](docs/ROADMAP.md).

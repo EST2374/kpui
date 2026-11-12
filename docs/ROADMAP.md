@@ -5,6 +5,10 @@ a specialised GPU render pipeline, a Kotlin/Native target, no Compose runtime ov
 Tailwind-like fluent styling. This document records how much of that exists today and breaks the
 rest into milestones that a contributor or a coding agent can take one at a time.
 
+The roadmap ends in a flagship application: a code editor in the style of an IntelliJ-like IDE
+([track E](#capstone--kpui-editor-track-e)). It is the end-to-end test of every milestone, in
+the same way that Zed is the reason GPUI exists.
+
 Status as of 2026-11. Update the status table and the milestone checkboxes when a milestone lands.
 
 ## Where we are
@@ -45,6 +49,12 @@ M4 text pipeline ─► M5 GPU renderer ─► M6 Kotlin/Native desktop ─► M
                                             │
 M3 fluent styling (independent)             ├─► M7 IME (JVM + Android parts can start now)
 Layout track L1–L3 (independent)            └─► M8 accessibility (Android part can start now)
+
+Editor track (capstone):
+M1 (+M4 recommended) ─► E0 viewer ─► E1 editing ─► E2 IDE shell ─► E3 language support
+                                       ▲              ▲                       │
+                          M7 IME, multi-line input    popovers, scrollbar     ▼
+                                                      dragging, L1        E4 native (M5, M6, M8)
 ```
 
 ## Milestones
@@ -406,6 +416,68 @@ or a documented explanation and follow-up issue.
 Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with `LayoutTest` cases.
 An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
 the layout engine GPUI uses; decide in L1's PR.
+
+### Capstone · kpui Editor (track E)
+
+- [ ] E0 Viewer · Depends on: M1 (M4 recommended)
+- [ ] E1 Editing · Depends on: E0, M7 (JVM part), multi-line text input
+- [ ] E2 IDE shell · Depends on: E1, popovers/deferred painting, scrollbar dragging (L1 helpful)
+- [ ] E3 Language support · Depends on: E2
+- [ ] E4 Native and polish · Depends on: E3, M5, M6, M8
+
+**Goal.** A code editor with the workflow of an IntelliJ-like IDE, built entirely on kpui. It is
+the acceptance test for the whole roadmap: an editor is the workload kpui's promises are about
+(large text, cheap small changes, fast start), and it forces the known gaps closed (multi-line
+input, IME, popovers, scrollbar dragging, scrolling into view, virtualised trees). GPUI was built
+for Zed; kpui gets its own Zed.
+
+**Scope.** The layout of a modern IDE: tool-window stripes, project tree, editor tabs and
+splits, status bar, a "search everywhere" palette. It has its own name, icons and themes; no
+JetBrains assets, icons or branding. Non-goals: debugger, build-system integration, VCS beyond
+read-only gutter markers (stretch), plugins.
+
+**Rules.**
+- The app lives in `examples/editor/` (KMP, `desktop` target first, `native` from E4).
+- Anything reusable (tree, tabs, split pane, popover, virtualised list, code text area) goes into
+  `kpui-components` or `kpui-core` with tests, not into the example. The editor only composes.
+- Editor-specific logic (buffer, highlighting, LSP) stays in `commonMain` of the example.
+- Each stage adds a benchmark scenario from the real editor to `benchmarks/`.
+
+**E0 · Viewer.**
+- Text buffer as a rope or piece table in `commonMain`; line index for O(log n) line lookup.
+- Virtualised line rendering (only visible lines become elements), gutter with line numbers,
+  monospace metrics, smooth scrolling, opening files from the command line.
+- Syntax highlighting for Kotlin with a small regex/TextMate-like tokenizer, incremental per line.
+- Acceptance: a 100 000-line file opens in under a second and scrolls at display rate; an
+  `editorScroll` benchmark replaces the synthetic `textHeavy` as the reference for M2 and M5.
+
+**E1 · Editing.**
+- Carets and selections (mouse, keyboard, word/line selection), multiple carets, undo/redo with
+  grouping, clipboard, auto-indent, bracket matching, find/replace in file.
+- IME composition from M7 inside the code text area.
+- Tests: buffer and editing operations as common unit tests; caret and selection through
+  `HeadlessWindow`.
+
+**E2 · IDE shell.**
+- Project tree (virtualised, file watching), editor tabs, resizable splits, tool-window stripes,
+  status bar, command palette and go-to-file with fuzzy matching, settings.
+- Light and dark theme through `Theme`/`StyleSheet`; screenshots of the shell in both.
+
+**E3 · Language support.**
+- LSP client in `commonMain` (JSON-RPC over stdio; process spawning provided by the host).
+- Diagnostics with gutter markers and squiggles, completion popup, hover, go to definition,
+  find usages, rename.
+- Highlighting from LSP semantic tokens or tree-sitter; decide in the PR (new dependency, needs a
+  reason). The Kotlin language server to use is also decided there.
+
+**E4 · Native and polish.**
+- Runs as a Kotlin/Native binary with the GPU renderer; cold start, resident memory and frame
+  time against the JVM build in `docs/PERFORMANCE.md`.
+- Editor text, tree and tabs exposed to screen readers (M8).
+
+**Acceptance (track).** The kpui repository can be browsed and edited in the editor for a full
+working day without switching to another editor, and the editor's scenarios are part of
+`./gradlew :benchmarks:run`.
 
 ## Performance expectations
 
