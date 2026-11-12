@@ -44,9 +44,12 @@ work (view caching, GPU renderer, Kotlin/Native, IME, accessibility) is broken i
 
 ## How a frame works (the short version)
 
-`View.render()` builds a fresh tree of `Element`s every frame. `Window.draw` then runs
-`element.layout(cx)` (creates `LayoutNode`s, resolves hover/focus/active styles), `Layout.compute`
-(flexbox), and `element.paint(origin, cx)` (appends `DrawOp`s to the `Scene`, registers hitboxes).
+`View.render()` builds a fresh tree of `Element`s whenever the view changed (a `state`
+assignment, `notify()`, a change of an entity it read, or a change in a view embedded in it);
+an unchanged view is reused from its `ViewCache`, including layout and draw operations.
+`Window.draw` runs `element.layout(cx)` (creates `LayoutNode`s, resolves hover/focus/active
+styles), `Layout.compute` (flexbox), and `element.paint(origin, cx)` (appends `DrawOp`s to the
+`Scene`, registers hitboxes).
 A platform `SceneRenderer` replays the scene. Input goes to the hitboxes of the last painted
 frame. Anything that must survive a frame lives in a `View`/`Entity` or in `ElementState`,
 keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
@@ -56,8 +59,14 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 - **API style.** Lambda DSL with Tailwind-like calls inside the block:
   `div { flex(); gap(8.px); text("Hi") }`. Styling functions are extensions on `Styled` in
   `Styled.kt`; add new ones there so they work on elements, in `hover { }` and in theme rules.
-- **State.** `var x by state(0)` inside an `Entity`/`View`; assignment redraws. Never require
-  callers to invalidate manually. Inputs are controlled (`value` + `onChange`).
+- **State.** `var x by state(0)` inside an `Entity`/`View`; assignment redraws the views that
+  depend on it. Never require callers to invalidate manually. Inputs are controlled (`value` +
+  `onChange`). Everything `render` reads must be a `state` property, or be followed by
+  `notify()`: unchanged views are not rendered again.
+- **Element state.** An element that changes its own `ElementState` (scroll offset, caret, a
+  slot) calls `cx.invalidate(elementId)`, or its view keeps showing the old picture. Handlers
+  take positions from the event (`event.bounds`), not from fields set while painting: a cached
+  view can have moved since.
 - **Events.** A handler consumes its event unless it calls `event.propagate()`.
 - **`@KpuiDsl` scoping.** Inside a nested builder lambda you cannot implicitly reach an outer
   DSL receiver. In framework code, build elements into a local (`val box = Div(); box.apply { }`)
@@ -114,6 +123,6 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 
 Grid layout, baseline alignment and `margin: auto`; multi-line text input and IME composition
 on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
-field into view; view-level render caching; an own GPU renderer behind `SceneRenderer`;
+field into view; an own GPU renderer behind `SceneRenderer`;
 iOS and Wasm targets; publishing to Maven. The larger items have milestones with designs and
 acceptance criteria in `docs/ROADMAP.md`.

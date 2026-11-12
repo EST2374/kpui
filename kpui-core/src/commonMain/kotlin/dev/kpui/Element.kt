@@ -41,34 +41,67 @@ fun ParentElement.children(elements: Iterable<Element>) {
     for (element in elements) child(element)
 }
 
-/** Renders a [View] in place and scopes the ids of everything inside it to that view instance. */
+/**
+ * Shows a [View] in place and scopes the ids of everything inside it to that view instance.
+ *
+ * The window keeps what the view rendered, laid out and painted in a [ViewCache]. If nothing
+ * the view was built from has changed since, this element hands the kept layout nodes to its
+ * parent and the kept draw operations to the scene, and `render` does not run.
+ */
 class ViewElement(val view: View) : Element() {
-    private var content: Element? = null
+    private var cache: ViewCache? = null
 
     override fun buildLayout(cx: Window): LayoutNode {
-        cx.pushId(view)
+        val kept = cx.reusableView(view)
+        val keptNode = kept?.node
+        if (kept != null && keptNode != null) {
+            cache = kept
+            return keptNode
+        }
+        val id = cx.pushId(view)
         try {
-            val stats = cx.frameStats
-            val rendered = if (stats == null) {
-                view.render()
-            } else {
-                val started = cx.nowNanos()
-                view.render().also {
-                    stats.renderNanos += cx.nowNanos() - started
-                    stats.viewsRendered++
+            val fresh = cx.beginView(id, view)
+            cache = fresh
+            try {
+                val stats = cx.frameStats
+                val rendered = if (stats == null) {
+                    view.render()
+                } else {
+                    val started = cx.nowNanos()
+                    view.render().also {
+                        stats.renderNanos += cx.nowNanos() - started
+                        stats.viewsRendered++
+                    }
                 }
+                val laidOut = rendered.layout(cx)
+                fresh.content = rendered
+                fresh.node = laidOut
+                fresh.ready = true
+                return laidOut
+            } finally {
+                cx.endView(fresh)
             }
-            content = rendered
-            return rendered.layout(cx)
         } finally {
             cx.popId()
         }
     }
 
     override fun paint(origin: Point, cx: Window) {
+        val cache = cache ?: return
+        val content = cache.content ?: return
+        val x = origin.x + node.x
+        val y = origin.y + node.y
+        if (cx.replayView(cache, x, y)) return
+        // Either the view rendered in this frame, or its box changed size or moved by a
+        // fraction of a pixel: the elements are still right, what they painted is not.
         cx.pushId(view)
-        content?.paint(origin, cx)
-        cx.popId()
+        cx.beginViewPaint(cache)
+        try {
+            content.paint(origin, cx)
+        } finally {
+            cx.endViewPaint(cache, x, y)
+            cx.popId()
+        }
     }
 }
 

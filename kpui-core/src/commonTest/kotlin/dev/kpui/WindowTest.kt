@@ -47,6 +47,23 @@ private class TestView(private val content: TestView.() -> Element) : View() {
     override fun render(): Element = content()
 }
 
+/** A view that counts how often it renders, to tell a cached frame from a rendered one. */
+private class CountingView(private val content: CountingView.() -> Element) : View() {
+    var value by state(0)
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        return content()
+    }
+}
+
+/** State without UI. [plain] changes without anyone being told. */
+private class Model : Entity() {
+    var value by state(0)
+    val plain = ArrayList<Int>()
+}
+
 class WindowTest {
     private fun window(content: TestView.() -> Element): Triple<Window, TestView, FakeHost> {
         val host = FakeHost()
@@ -322,6 +339,7 @@ class WindowTest {
             assertTrue(stats.renderNanos >= 0 && stats.layoutNanos >= 0 && stats.paintNanos >= 0)
             assertTrue(stats.renderNanos + stats.layoutNanos + stats.paintNanos <= stats.totalNanos)
         }
+        window.refresh()
         val scene = window.redraw()
         assertEquals(1, calls)
         assertEquals(scene.ops.size, ops)
@@ -329,10 +347,280 @@ class WindowTest {
 
         window.redraw()
         assertEquals(2, calls)
-        assertEquals(2, views, "counters start again with every frame")
+        assertEquals(0, views, "counters start again with every frame, and unchanged views do not render")
+        assertEquals(scene.ops.size, ops)
 
         window.onFrameStats = null
         window.redraw()
         assertEquals(2, calls)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // View caching
+    // -----------------------------------------------------------------------------------------
+
+    private fun open(root: View): Pair<Window, FakeHost> {
+        val host = FakeHost()
+        val window = Window(host, root)
+        window.draw(200f, 200f)
+        return window to host
+    }
+
+    private fun Scene.quad(fill: Color) = quads().single { it.fill == fill }
+
+    private fun Scene.texts() = ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+
+    @Test
+    fun aChangeRendersTheViewAndItsAncestorsButNotItsSiblings() {
+        val changing = CountingView { div { size(20.px); bg(rgb(0x100 + value)) } }
+        val sibling = CountingView { div { size(20.px); bg(Color.Black) } }
+        val root = CountingView { div { child(changing); child(sibling) } }
+        val (window, host) = open(root)
+        assertEquals(listOf(1, 1, 1), listOf(root.renders, changing.renders, sibling.renders))
+
+        val frames = host.frames
+        changing.value = 7
+        assertTrue(host.frames > frames)
+        val scene = window.redraw()
+        assertEquals(listOf(2, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
+        assertEquals(Rect(0f, 0f, 20f, 20f), scene.quad(rgb(0x107)).bounds)
+        assertEquals(Rect(0f, 20f, 20f, 20f), scene.quad(Color.Black).bounds)
+
+        // A frame nobody asked for, e.g. because the window was uncovered: same picture, no work.
+        val again = window.redraw()
+        assertEquals(listOf(2, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
+        assertEquals(2, again.quads().size)
+        window.dispose()
+    }
+
+    @Test
+    fun hoverRestylesAnElementInsideACachedView() {
+        val red = rgb(0xFF0000)
+        val green = rgb(0x00FF00)
+        val hoverable = CountingView { div { size(50.px); bg(red); hover { bg(green) } } }
+        val sibling = CountingView { div { size(50.px); bg(Color.Black) } }
+        val (window, _) = open(CountingView { div { child(hoverable); child(sibling) } })
+
+        window.mouseMove(10f, 10f)
+        assertEquals(green, window.redraw().quads().first().fill)
+        window.mouseMove(10f, 150f)
+        assertEquals(red, window.redraw().quads().first().fill)
+        assertEquals(3, hoverable.renders)
+        assertEquals(1, sibling.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewRendersAgainWhenAnEntityItReadChanges() {
+        val model = Model()
+        val reader = CountingView { div { text("value ${model.value}") } }
+        val other = CountingView { div { text("fixed") } }
+        val (window, host) = open(CountingView { div { child(reader); child(other) } })
+
+        val frames = host.frames
+        model.value = 5
+        assertTrue(host.frames > frames)
+        assertTrue("value 5" in window.redraw().texts())
+        assertEquals(2, reader.renders)
+        assertEquals(1, other.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun onlyWindowsThatShowTheChangedEntityAreAskedForAFrame() {
+        val shared = Model()
+        val first = CountingView { div { text("${shared.value}") } }
+        val second = CountingView { div { size(10.px) } }
+        val (firstWindow, firstHost) = open(first)
+        val (secondWindow, secondHost) = open(second)
+        val firstFrames = firstHost.frames
+        val secondFrames = secondHost.frames
+
+        first.value++
+        shared.value++
+        assertTrue(firstHost.frames >= firstFrames + 2)
+        assertEquals(secondFrames, secondHost.frames)
+
+        second.value++
+        assertTrue(secondHost.frames > secondFrames)
+
+        // A window that is gone does not hear from the entities it showed.
+        firstWindow.dispose()
+        val afterDispose = firstHost.frames
+        first.value++
+        shared.value++
+        assertEquals(afterDispose, firstHost.frames)
+        secondWindow.dispose()
+    }
+
+    @Test
+    fun aViewThatIsNotCacheableRendersInEveryFrameAndFollowsEveryChange() {
+        val model = Model()
+        val uncached = CountingView { div { text("${model.plain.size} items") } }
+        uncached.cacheable = false
+        val (window, host) = open(CountingView { div { child(uncached) } })
+
+        model.plain.add(1)
+        val frames = host.frames
+        model.notify()
+        assertTrue(host.frames > frames, "the window cannot know what the view reads, so it draws")
+        assertTrue("1 items" in window.redraw().texts())
+        window.redraw()
+        assertEquals(3, uncached.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun refreshRendersEveryViewAgain() {
+        val inner = CountingView { div { size(10.px) } }
+        val root = CountingView { div { child(inner) } }
+        val (window, host) = open(root)
+        val frames = host.frames
+        window.refresh()
+        assertTrue(host.frames > frames)
+        window.redraw()
+        Kpui.invalidate()
+        window.redraw()
+        assertEquals(listOf(3, 3), listOf(root.renders, inner.renders))
+        // So does a new window size, since elements may depend on it.
+        window.draw(300f, 200f)
+        assertEquals(listOf(4, 4), listOf(root.renders, inner.renders))
+        window.dispose()
+    }
+
+    @Test
+    fun aCachedViewFollowsWhenItIsMoved() {
+        val red = rgb(0xFF0000)
+        val moved = CountingView { div { size(30.px); bg(red); onClick { value++ } } }
+        val root = CountingView {
+            div {
+                div { w(30.px); h((10 + 10 * value).px) }
+                child(moved)
+            }
+        }
+        val (window, _) = open(root)
+        assertEquals(10f, window.redraw().quad(red).bounds.y)
+
+        root.value = 2
+        assertEquals(30f, window.redraw().quad(red).bounds.y)
+        assertEquals(1, moved.renders)
+
+        // Input goes to where the view is now.
+        window.click(5f, 15f)
+        assertEquals(0, moved.value)
+        window.click(5f, 35f)
+        assertEquals(1, moved.value)
+        window.dispose()
+    }
+
+    @Test
+    fun aCachedViewMovedByAFractionOfAPixelIsPaintedAgainWithoutRendering() {
+        val red = rgb(0xFF0000)
+        val moved = CountingView { div { size(30.px); bg(red) } }
+        val root = CountingView {
+            div {
+                div { h((10f + 0.5f * value).px) }
+                child(moved)
+            }
+        }
+        val (window, _) = open(root)
+        root.value = 1
+        // 10.5 snaps to 11, as it does when the view is painted from scratch.
+        assertEquals(Rect(0f, 11f, 30f, 30f), window.redraw().quad(red).bounds)
+        assertEquals(1, moved.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun aCachedViewIsLaidOutAgainWhenItsSpaceChanges() {
+        val red = rgb(0xFF0000)
+        val flexible = CountingView { div { flex1(); h(10.px); bg(red) } }
+        val root = CountingView {
+            div {
+                div {
+                    row(); w(100.px)
+                    div { w((20 * (1 + value)).px); h(10.px) }
+                    child(flexible)
+                }
+            }
+        }
+        val (window, _) = open(root)
+        assertEquals(Rect(20f, 0f, 80f, 10f), window.redraw().quad(red).bounds)
+        root.value = 1
+        assertEquals(Rect(40f, 0f, 60f, 10f), window.redraw().quad(red).bounds)
+        assertEquals(1, flexible.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun elementStateOfACachedViewSurvivesFramesThatDoNotVisitIt() {
+        val list = CountingView {
+            div {
+                size(100.px); overflowYScroll()
+                for (i in 0 until 10) div { h(40.px); bg(rgb(0x100 + i)) }
+            }
+        }
+        val other = CountingView { div { size(10.px); bg(rgb(0x200 + value)) } }
+        val (window, _) = open(CountingView { div { child(list); child(other) } })
+
+        assertTrue(window.scroll(10f, 10f, 0f, 60f))
+        assertEquals(-60f, window.redraw().quad(rgb(0x100)).bounds.y)
+        repeat(5) {
+            other.value++
+            window.redraw()
+        }
+        assertEquals(-60f, window.redraw().quad(rgb(0x100)).bounds.y)
+        assertEquals(2, list.renders, "once at first and once for the scroll")
+        window.dispose()
+    }
+
+    @Test
+    fun cachedViewsOutsideTheClipAreLeftOutOfTheSceneAndComeBack() {
+        val rows = List(10) { index -> CountingView { div { h(40.px); bg(rgb(0x100 + index)); onClick { value++ } } } }
+        val root = CountingView {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    for (row in rows) child(row)
+                }
+            }
+        }
+        val (window, _) = open(root)
+        fun fills(scene: Scene) = scene.quads().map { it.fill }.filter { fill -> rows.indices.any { fill == rgb(0x100 + it) } }
+
+        assertTrue(window.scroll(10f, 10f, 0f, 60f))
+        // Rows 1 to 3 are in view; row 4 starts exactly at the lower edge and is kept to be safe.
+        assertEquals((1..4).map { rgb(0x100 + it) }, fills(window.redraw()))
+        assertEquals(10, rows.sumOf { it.renders })
+
+        // A row that is not drawn still takes input once it is back.
+        assertTrue(window.scroll(10f, 10f, 0f, -60f))
+        val back = window.redraw()
+        assertEquals(0f, back.quad(rgb(0x100)).bounds.y)
+        window.click(10f, 10f)
+        assertEquals(1, rows[0].value)
+        assertEquals(10, rows.sumOf { it.renders })
+        window.dispose()
+    }
+
+    @Test
+    fun aTextInputInAMovedCachedViewPlacesTheCaretWhereItWasClicked() {
+        val field = TestView { div { textInput(text, { text = it }) { w(150.px) } } }
+        field.text = "hello"
+        val root = CountingView {
+            div {
+                row()
+                div { w((20 * value).px); h(10.px) }
+                child(field)
+            }
+        }
+        val (window, _) = open(root)
+        root.value = 1
+        window.redraw()
+        // Characters are 8.4 px wide here and the field now starts at x = 20.
+        window.click(20f + 2 * 8.4f + 1f, 5f)
+        window.textInput("X")
+        assertEquals("heXllo", field.text)
+        window.dispose()
     }
 }

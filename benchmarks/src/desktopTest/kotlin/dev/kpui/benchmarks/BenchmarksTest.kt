@@ -38,10 +38,15 @@ class BenchmarksTest {
         assertEquals(small.firstFrameSamples, first.samples.size)
         val steady = measurement("bigList", "steady")
         assertEquals(small.measuredFrames, steady.samples.size)
-        for (sample in first.samples + steady.samples) {
+        for (sample in first.samples) {
             assertPlausible(sample)
-            // Nothing is cached yet: the root and every row render in every frame.
+            // A new window has nothing cached: the root and every row render.
             assertEquals(small.listRows + 1, sample.viewsRendered)
+        }
+        for (sample in steady.samples) {
+            assertPlausible(sample)
+            // Scrolling renders the list again, and the two rows the pointer left and reached.
+            assertTrue(sample.viewsRendered in 1..3, "rendered ${sample.viewsRendered} views")
         }
     }
 
@@ -49,7 +54,10 @@ class BenchmarksTest {
     fun smallChangeDrawsOneFramePerAssignment() {
         val frames = measurement("smallChange", "frame")
         assertEquals(small.measuredFrames, frames.samples.size)
-        frames.samples.forEach(::assertPlausible)
+        for (sample in frames.samples) {
+            assertPlausible(sample)
+            assertEquals(2, sample.viewsRendered, "the row that changed and the list around it")
+        }
     }
 
     @Test

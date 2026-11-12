@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.concurrent.Volatile
+import kotlin.jvm.JvmName
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
@@ -20,7 +21,8 @@ fun interface Subscription {
  * A piece of application state, GPUI's `Entity`. Subclass it for models (data without UI) and
  * use [View] for entities that render.
  *
- * Declare fields with [state] and every assignment notifies observers and schedules a redraw:
+ * Declare fields with [state] and every assignment notifies observers and redraws the views
+ * that show the entity:
  *
  * ```
  * class Counter : Entity() {
@@ -36,16 +38,61 @@ open class Entity {
     private val ownedSubscriptions = ArrayList<Subscription>()
     private var scope: CoroutineScope? = null
 
-    /** A property that calls [notifyChanged] whenever it is assigned a different value. */
+    /**
+     * Replaced by a new object on every [notify]. A window keeps the one it saw when it rendered
+     * and compares by identity, which cannot miss a change the way a counter incremented from
+     * two threads can.
+     */
+    @Volatile internal var version: Any = Any()
+        private set
+
+    // Windows whose last frame shows this entity: it is a view they rendered, or a view they
+    // rendered read its state. Only the UI thread writes; `notify` reads the list from anywhere.
+    @Volatile private var windows: List<Window> = emptyList()
+    private var windowUses = IntArray(0)
+
+    /** The view cache that recorded a read of this entity last; spares a search for duplicates. */
+    internal var trackedBy: Any? = null
+
+    /** A property that calls [notify] whenever it is assigned a different value. */
     protected fun <T> state(initial: T): StateProperty<T> = StateProperty(this, initial)
 
     /**
-     * Tells observers and all windows that this entity changed. [state] properties call this
-     * for you; call it yourself after mutating something in place, such as a `MutableList`.
+     * Says that this entity changed: runs its observers and redraws the views that depend on
+     * it. Those are the entity itself if it is a [View], and every view that read one of its
+     * [state] properties when it last rendered. Other views are left as they are.
+     *
+     * [state] properties call this for you. Call it yourself after changing something in place,
+     * such as a `MutableList`, and keep such data in the view that draws it: a view that reads
+     * plain fields of another entity cannot know when they change (see [View.cacheable]).
      */
-    fun notifyChanged() {
+    @JvmName("notifyEntity") // `notify()` itself is taken by java.lang.Object on the JVM.
+    fun notify() {
+        version = Any()
         for (observer in observers) observer()
-        Kpui.invalidate()
+        for (window in windows) window.scheduleFrame()
+        Kpui.entityChanged()
+    }
+
+    /** The former name of [notify]. */
+    @Deprecated("Use notify()", ReplaceWith("notify()"))
+    fun notifyChanged() = notify()
+
+    internal fun retainedBy(window: Window) {
+        val index = windows.indexOf(window)
+        if (index >= 0) {
+            windowUses[index]++
+            return
+        }
+        windowUses = windowUses + 1
+        windows = windows + window
+    }
+
+    internal fun releasedBy(window: Window) {
+        val index = windows.indexOf(window)
+        if (index < 0 || --windowUses[index] > 0) return
+        windowUses = IntArray(windowUses.size - 1) { windowUses[if (it < index) it else it + 1] }
+        windows = windows - window
     }
 
     /** Sends [event] to everyone who called [subscribe] on this entity for its type. */
@@ -105,21 +152,27 @@ inline fun <reified E : Any> Entity.subscribe(source: Entity, crossinline handle
 /** The delegate behind [Entity.state] and [globalState]. */
 class StateProperty<T> internal constructor(private val owner: Entity?, private var value: T) :
     ReadWriteProperty<Any?, T> {
-    override fun getValue(thisRef: Any?, property: KProperty<*>): T = value
+    override fun getValue(thisRef: Any?, property: KProperty<*>): T {
+        if (owner != null) Kpui.trackRead(owner)
+        return value
+    }
 
     override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
         if (this.value == value) return
         this.value = value
-        if (owner != null) owner.notifyChanged() else Kpui.invalidate()
+        if (owner != null) owner.notify() else Kpui.invalidate()
     }
 }
 
-/** Reactive state that belongs to no entity, e.g. a top-level setting. Assigning it redraws. */
+/**
+ * Reactive state that belongs to no entity, e.g. a top-level setting. Assigning it renders
+ * every view of every window again, so keep it for things that change rarely, like the theme.
+ */
 fun <T> globalState(initial: T): StateProperty<T> = StateProperty(null, initial)
 
 /**
- * An entity that draws itself. [render] is called every time a frame is produced and returns a
- * fresh element tree, exactly like GPUI's `Render::render`:
+ * An entity that draws itself. [render] returns a fresh element tree, like GPUI's
+ * `Render::render`:
  *
  * ```
  * class Counter : View() {
@@ -132,8 +185,29 @@ fun <T> globalState(initial: T): StateProperty<T> = StateProperty(null, initial)
  *     }
  * }
  * ```
+ *
+ * A window keeps what a view rendered, laid out and painted, and reuses it for as long as the
+ * view is unchanged. [render] runs again after [notify] (so after every [state] assignment),
+ * after a change of a [state] property of another entity that the last [render] read, and when
+ * a view embedded in this one renders again. That makes [render] a function of `state`
+ * properties: whatever else it reads, such as a field a parent sets, must be a `state` property
+ * too, or be followed by [notify].
  */
 abstract class View : Entity() {
+    /**
+     * Set to `false` for a view that draws data the framework cannot watch: plain fields of
+     * other objects, a clock, a global. Such a view renders in every frame its window draws,
+     * and every [notify] of any entity asks that window for a frame, which is how all views
+     * behaved before they were cached.
+     */
+    var cacheable: Boolean = true
+
+    /**
+     * The cache a window made of this view last. Nearly every view is shown once, in one
+     * window, so looking here first spares the window a search by element id.
+     */
+    internal var cache: ViewCache? = null
+
     abstract fun render(): Element
 }
 
@@ -141,11 +215,39 @@ abstract class View : Entity() {
 object Kpui {
     @Volatile private var windows: List<Window> = emptyList()
 
+    // The view whose elements are being built or painted right now, and the thread doing it.
+    // State is read from other threads as well; only reads on that thread belong to the view.
+    @Volatile private var reader: ViewCache? = null
+    @Volatile private var readerThread: Any? = null
+
     internal fun register(window: Window) { windows = windows + window }
     internal fun unregister(window: Window) { windows = windows - window }
 
-    /** Schedules a new frame for every open window. Safe to call from any thread. */
+    /**
+     * Schedules a new frame for every open window and renders all their views again. This is
+     * for changes that can affect anything, like the theme; a change of one entity goes through
+     * [Entity.notify]. Safe to call from any thread.
+     */
     fun invalidate() {
-        for (window in windows) window.requestFrame()
+        for (window in windows) window.refresh()
+    }
+
+    /** Windows showing a view that opted out of caching draw after every change, wherever it was. */
+    internal fun entityChanged() {
+        for (window in windows) if (window.hasUncachedViews) window.scheduleFrame()
+    }
+
+    internal fun setReader(cache: ViewCache?) {
+        if (cache != null) readerThread = currentThread()
+        reader = cache
+    }
+
+    internal fun trackRead(entity: Entity) {
+        val current = reader ?: return
+        if (entity === current.view || currentThread() !== readerThread) return
+        current.dependOn(entity)
     }
 }
+
+/** Identifies the calling thread; compared by identity. */
+internal expect fun currentThread(): Any
