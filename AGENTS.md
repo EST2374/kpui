@@ -33,10 +33,12 @@ kpui-components/   Theme/Palette/StyleSheet and the component set (button, slide
 examples/gallery/  shared demo view (KMP)
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery
-docs/              ARCHITECTURE.md and images for the README
+docs/              ARCHITECTURE.md, ROADMAP.md and images for the README
 ```
 
-Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch.
+Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
+work (view caching, GPU renderer, Kotlin/Native, IME, accessibility) is broken into milestones in
+`docs/ROADMAP.md`; work on one milestone per branch and follow its rules section.
 
 ## How a frame works (the short version)
 
@@ -111,4 +113,5 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 Grid layout, baseline alignment and `margin: auto`; multi-line text input and IME composition
 on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
 field into view; view-level render caching; an own GPU renderer behind `SceneRenderer`;
-iOS and Wasm targets; publishing to Maven.
+iOS and Wasm targets; publishing to Maven. The larger items have milestones with designs and
+acceptance criteria in `docs/ROADMAP.md`.

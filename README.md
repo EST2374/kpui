@@ -113,6 +113,8 @@ button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 
 Like GPUI, kpui rebuilds the element tree every frame and keeps state in entities, and it draws
 through a display list, so a custom GPU renderer can replace Skia later without touching elements.
+That renderer, view caching and a Kotlin/Native target are planned but not built yet; see
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building and running
 
@@ -136,11 +138,11 @@ composite build (`includeBuild`); the composite route is not covered by CI yet.
 kpui-core/         framework: elements, layout, state, input, scene; desktop and Android backends
 kpui-components/   theme system and component set
 examples/          gallery (shared), desktop app, Android app
-docs/              ARCHITECTURE.md
+docs/              ARCHITECTURE.md, ROADMAP.md
 ```
 
 Contributors and coding agents start with [AGENTS.md](AGENTS.md); the internals are described in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), planned work in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
