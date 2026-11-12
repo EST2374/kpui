@@ -302,4 +302,37 @@ class WindowTest {
         assertEquals(Path.Verb.Close, circle.verbs.last())
         assertTrue(circle.verbs.count { it == Path.Verb.Cubic } >= 4)
     }
+
+    @Test
+    fun frameStatsAreReportedOnlyWhileACallbackIsSet() {
+        val inner = TestView { div { size(20.px); bg(Color.Black) } }
+        val (window, _, _) = window {
+            div {
+                div { size(50.px); bg(Color.Black) }
+                child(inner)
+            }
+        }
+        var calls = 0
+        var ops = -1
+        var views = -1
+        window.onFrameStats = { stats ->
+            calls++
+            ops = stats.drawOps
+            views = stats.viewsRendered
+            assertTrue(stats.renderNanos >= 0 && stats.layoutNanos >= 0 && stats.paintNanos >= 0)
+            assertTrue(stats.renderNanos + stats.layoutNanos + stats.paintNanos <= stats.totalNanos)
+        }
+        val scene = window.redraw()
+        assertEquals(1, calls)
+        assertEquals(scene.ops.size, ops)
+        assertEquals(2, views, "the root view and the one it embeds")
+
+        window.redraw()
+        assertEquals(2, calls)
+        assertEquals(2, views, "counters start again with every frame")
+
+        window.onFrameStats = null
+        window.redraw()
+        assertEquals(2, calls)
+    }
 }

@@ -1,0 +1,47 @@
+# Benchmarks
+
+Reproducible numbers for what a frame costs, so that performance claims in the
+[roadmap](../docs/ROADMAP.md) are measured. This is milestone M0; the performance milestones
+(M1, M2, M5, M6, M9) report these numbers before and after in their pull requests.
+
+```bash
+./gradlew :benchmarks:run                          # all scenarios, about a minute
+./gradlew :benchmarks:run -Pscenarios=textHeavy    # a subset, comma-separated
+```
+
+The run prints a Markdown table (paste it into the pull request) and writes one JSON file per
+scenario plus a picture of each measured view to `benchmarks/build/results/`. Run it on a quiet
+machine, and compare only numbers from the same machine: medians repeat within about ±10 %.
+
+## Scenarios
+
+Everything is drawn off-screen through `HeadlessWindow`, with Skia's CPU rasteriser replaying
+the scene.
+
+| Scenario | What is drawn | What is measured |
+| --- | --- | --- |
+| `bigList` | 10 000 rows, each a `View` with three texts and a hover style, in a plain scroll container: nothing is virtualised, every row is built, laid out and painted. 800 × 600. | `firstFrame`: the first frame of a new window (every text is shaped). `steady`: scrolling by one row per frame with the pointer resting on the list, so the hover style moves along. |
+| `smallChange` | The same list. | One `state` assignment in one visible row view, then the frame it causes. |
+| `textHeavy` | An editor-like view: a `uniformList` of 200 visible lines × 120 columns of monospace text split into coloured tokens, with a line-number gutter. 1040 × 3200. | Scrolling by one line per frame. |
+| `idle` | The list again. | 1 000 chances to draw with nothing changing. It must draw no frame; the run fails otherwise. |
+
+## Columns
+
+- **frame**: the whole frame, `Window.draw` plus replaying the scene (median and 95th percentile).
+- **render / layout / paint**: the phases inside `Window.draw`, from `Window.onFrameStats`.
+  `render` is the time inside `View.render()`; `layout` is resolving styles, building layout
+  nodes, measuring text and flexbox; `paint` is emitting draw operations and hitboxes.
+- **replay**: what the frame took beyond `Window.draw`, i.e. the renderer.
+- **alloc/frame**: bytes the UI thread allocated during the frame (JVM heap only; native Skia
+  memory is not counted).
+- **draw ops**, **views**: size of the scene and number of views whose `render()` ran.
+
+Reading the phases costs two clock reads per rendered view, 20 000 per frame in the list
+scenarios. That time is part of `render` and `frame`.
+
+## Layout of the module
+
+`commonMain` holds the views (`Views.kt`), the runner with the scenarios (`Runner.kt`) and the
+report (`Report.kt`); it talks to the platform through `BenchmarkHost`. `desktopMain` implements
+that host and `main`. A native target (M6) adds its own host and reuses the rest. The tests run
+every scenario with small numbers and are part of `./gradlew verify`; the full run is not.

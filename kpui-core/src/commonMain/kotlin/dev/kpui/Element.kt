@@ -48,7 +48,16 @@ class ViewElement(val view: View) : Element() {
     override fun buildLayout(cx: Window): LayoutNode {
         cx.pushId(view)
         try {
-            val rendered = view.render()
+            val stats = cx.frameStats
+            val rendered = if (stats == null) {
+                view.render()
+            } else {
+                val started = cx.nowNanos()
+                view.render().also {
+                    stats.renderNanos += cx.nowNanos() - started
+                    stats.viewsRendered++
+                }
+            }
             content = rendered
             return rendered.layout(cx)
         } finally {

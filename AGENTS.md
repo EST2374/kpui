@@ -16,6 +16,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
+| Frame benchmarks (about a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
 | Compile only | `./gradlew :kpui-core:compileKotlinDesktop :kpui-core:compileAndroidMain` |
 
 There is no system Gradle; always use `./gradlew`. Android needs `local.properties` with
@@ -30,6 +31,7 @@ kpui-core/         the framework
   androidMain/     StaticLayout text, Canvas renderer, KpuiView          -> package dev.kpui.android
   commonTest/      LayoutTest, WindowTest (use a fake text system and host)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
+benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery

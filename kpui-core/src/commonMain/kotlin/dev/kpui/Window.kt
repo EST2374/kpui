@@ -133,6 +133,23 @@ class Window(private val host: WindowHost, private val root: View) {
     var focused: ElementId? = null
         private set
 
+    /**
+     * Called at the end of every [draw] with the timings of that frame. Meant for the benchmark
+     * harness: while it is `null` (the default) the window reads no clocks and counts nothing.
+     * Measuring costs two clock reads per rendered view, which shows up in trees with thousands
+     * of views.
+     */
+    @InternalKpuiApi
+    var onFrameStats: ((FrameStats) -> Unit)? = null
+        set(value) {
+            field = value
+            frameStats = if (value != null) frameStats ?: FrameStats() else null
+        }
+
+    /** Non-null exactly while [onFrameStats] is set; elements add their share during layout. */
+    internal var frameStats: FrameStats? = null
+        private set
+
     init {
         Kpui.register(this)
     }
@@ -174,6 +191,9 @@ class Window(private val host: WindowHost, private val root: View) {
         frameTimeNanos = timeNanos
         frame++
         animating = false
+        val stats = frameStats
+        val started = if (stats != null) nowNanos() else 0L
+        stats?.reset()
 
         scene.clear()
         currentId = null
@@ -185,10 +205,12 @@ class Window(private val host: WindowHost, private val root: View) {
         val rootElement = ViewElement(root)
         val node = rootElement.layout(this)
         Layout.compute(node, width, height)
+        val laidOut = if (stats != null) nowNanos() else 0L
 
         hitboxes = ArrayList()
         hitboxById = HashMap()
         rootElement.paint(Point.Zero, this)
+        val painted = if (stats != null) nowNanos() else 0L
 
         updateHover()
         val focusedId = focused
@@ -197,6 +219,14 @@ class Window(private val host: WindowHost, private val root: View) {
         while (stale.hasNext()) if (stale.next().value.lastFrame < frame - 1) stale.remove()
         text.endFrame()
         if (animating) requestFrame()
+        if (stats != null) {
+            // Views render while the layout tree is built, so their time is taken out of layout.
+            stats.layoutNanos = laidOut - started - stats.renderNanos
+            stats.paintNanos = painted - laidOut
+            stats.totalNanos = nowNanos() - started
+            stats.drawOps = scene.ops.size
+            onFrameStats?.invoke(stats)
+        }
         return scene
     }
 
