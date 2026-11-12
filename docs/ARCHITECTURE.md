@@ -56,6 +56,11 @@ child's state alive for as long as the parent holds the instance.
 
 The host then hands the `Scene` to its `SceneRenderer`.
 
+`Window.onFrameStats` reports how long steps 1, 2–3 and 4 took, how many views rendered and how
+many draw operations the scene has. It is opt-in (`@InternalKpuiApi`) and exists for the
+harness in `benchmarks/`; while it is unset the window reads no clocks. `HeadlessWindow`
+offers `frameRequested` and `renderFrame()` to run such a frame loop by hand.
+
 ## Identity and element state
 
 Elements do not survive a frame, so anything that must (scroll offsets, animation progress, the

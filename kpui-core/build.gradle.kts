@@ -21,6 +21,9 @@ kotlin {
     }
 
     sourceSets {
+        // FrameStats is opt-in for other modules; the framework itself is its implementation.
+        all { languageSettings.optIn("dev.kpui.InternalKpuiApi") }
+
         commonMain.dependencies {
             api(libs.coroutines.core)
         }

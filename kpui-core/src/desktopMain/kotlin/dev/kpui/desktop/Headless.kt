@@ -2,6 +2,7 @@ package dev.kpui.desktop
 
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.Scene
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
@@ -43,7 +44,16 @@ class HeadlessWindow(
     var textInputActive = false
         private set
 
-    private var frameRequested = true
+    /**
+     * Whether something asked for a frame since the last one was drawn. A new window starts with
+     * one pending. A frame loop draws only while this is `true`.
+     */
+    var frameRequested = true
+        private set
+
+    // Created on first use and kept, so drawing many frames does not allocate a bitmap each time.
+    private var surface: Surface? = null
+    private var renderer: SkiaSceneRenderer? = null
 
     override fun requestFrame() { frameRequested = true }
     override fun requestFrameAfter(delayMillis: Long) {}
@@ -57,25 +67,37 @@ class HeadlessWindow(
     }
 
     /**
+     * Draws exactly one frame into the window's off-screen surface, whether or not one was
+     * requested, and returns its scene. Unlike [renderPng] it neither advances the clock nor
+     * encodes an image, which makes it the building block for frame loops and benchmarks.
+     */
+    fun renderFrame(): Scene {
+        val target = surface
+            ?: Surface.makeRasterN32Premul((width * scale).toInt(), (height * scale).toInt()).also { surface = it }
+        val canvas = target.canvas
+        val sceneRenderer = renderer ?: SkiaSceneRenderer(canvas).also { renderer = it }
+        frameRequested = false
+        canvas.clear(background.argb)
+        canvas.save()
+        canvas.scale(scale, scale)
+        val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+        sceneRenderer.render(scene)
+        canvas.restore()
+        return scene
+    }
+
+    /**
      * Draws frames until nothing asks for another one (at most [maxFrames], each advancing the
      * clock by 16 ms) and returns the result as PNG bytes.
      */
     fun renderPng(maxFrames: Int = 60): ByteArray {
-        val surface = Surface.makeRasterN32Premul((width * scale).toInt(), (height * scale).toInt())
-        val canvas = surface.canvas
         var frames = 0
         do {
-            frameRequested = false
-            canvas.clear(background.argb)
-            canvas.save()
-            canvas.scale(scale, scale)
-            val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
-            SkiaSceneRenderer(canvas).render(scene)
-            canvas.restore()
+            renderFrame()
             frames++
             if (frameRequested) timeNanos += 16_000_000L
         } while (frameRequested && frames < maxFrames)
-        val data = surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG, 100)
+        val data = surface!!.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG, 100)
             ?: error("PNG encoding failed")
         return data.bytes
     }
