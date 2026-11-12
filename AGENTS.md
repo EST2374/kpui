@@ -116,4 +116,5 @@ Grid layout, baseline alignment and `margin: auto`; multi-line text input and IM
 on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
 field into view; view-level render caching; an own GPU renderer behind `SceneRenderer`;
 iOS and Wasm targets; publishing to Maven. The larger items have milestones with designs and
-acceptance criteria in `docs/ROADMAP.md`.
+acceptance criteria in `docs/ROADMAP.md`. The end goal that ties them together is a code editor
+in the style of an IntelliJ-like IDE, built on kpui (track E in `docs/ROADMAP.md`).
