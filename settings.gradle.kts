@@ -24,6 +24,7 @@ rootProject.name = "kpui"
 
 include(":kpui-core")
 include(":kpui-components")
+include(":benchmarks")
 include(":examples:gallery")
 include(":examples:desktop")
 include(":examples:android")

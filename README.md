@@ -126,6 +126,7 @@ Requirements: JDK 21 and, for the Android targets, the Android SDK (`ANDROID_HOM
 ./gradlew :examples:desktop:screenshots        # the gallery as PNGs in screenshots/, no window
 ./gradlew :examples:android:assembleDebug      # the gallery as an APK
 ./gradlew verify                               # tests + screenshots + Android build, as in CI
+./gradlew :benchmarks:run                      # frame-cost benchmarks, see benchmarks/README.md
 ```
 
 kpui is not published to a Maven repository yet. To try it in your own code, add a module to
@@ -137,6 +138,7 @@ composite build (`includeBuild`); the composite route is not covered by CI yet.
 ```
 kpui-core/         framework: elements, layout, state, input, scene; desktop and Android backends
 kpui-components/   theme system and component set
+benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), desktop app, Android app
 docs/              ARCHITECTURE.md, ROADMAP.md
 ```

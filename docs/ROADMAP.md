@@ -51,7 +51,7 @@ Layout track L1–L3 (independent)            └─► M8 accessibility (Androi
 
 ### M0 · Benchmark harness
 
-- [ ] Done
+- [x] Done (the optional Compose twin is still open)
 
 **Goal.** Reproducible numbers for frame cost, so every later claim ("faster than Compose", "K/N
 is fine") is measured instead of assumed.
@@ -83,6 +83,13 @@ stable within ±10 % across three runs; `idle` reports zero frames.
 **Optional.** A Compose Desktop twin of `bigList` and `smallChange` in a separate, non-default
 module, for the comparison the project is pitched on. It adds Compose as a dependency of that
 module only.
+
+**As built.** See [benchmarks/README.md](../benchmarks/README.md) for the scenarios and columns.
+Decisions the design left open: the rows of `bigList` are views of their own and the list is
+not virtualised; its steady state is scrolling by one row per frame under a resting pointer,
+because an unchanged frame would measure nothing once M1 caches views; `Window.onFrameStats` is
+public behind the opt-in annotation `@InternalKpuiApi`, since the harness is a module of its
+own; `./gradlew verify` runs every scenario briefly as a test.
 
 ### M1 · Per-view dirty tracking and view caching
 
