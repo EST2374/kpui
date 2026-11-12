@@ -1,0 +1,398 @@
+# Roadmap
+
+kpui was pitched with five advantages over Compose Multiplatform Desktop: an explicit state model,
+a specialised GPU render pipeline, a Kotlin/Native target, no Compose runtime overhead and
+Tailwind-like fluent styling. This document records how much of that exists today and breaks the
+rest into milestones that a contributor or a coding agent can take one at a time.
+
+Status as of 2026-11. Update the status table and the milestone checkboxes when a milestone lands.
+
+## Where we are
+
+| Promise | Status | Evidence |
+| --- | --- | --- |
+| Explicit state model | **Partly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `state` properties call `notifyChanged()` on every assignment, so most updates are implicit. Invalidation is coarse: `Kpui.invalidate()` redraws every open window in full. Views have no dirty flag of their own. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notifyChanged`, `StateProperty`, `Kpui.invalidate`) |
+| Specialised GPU pipeline | **Not started.** The seam exists: `Scene` is a flat display list and `SceneRenderer` is replaceable. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). `DrawOp.Text` carries an opaque, platform-specific `TextLayout`, so a new renderer also needs a new text system. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
+| No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Instead, every frame re-runs `render()` for the whole tree, allocates every element, layout node and draw op again, and lays out and paints everything. Text layouts are the only thing cached across frames. Compose skips unchanged subtrees; kpui does not yet. | [ARCHITECTURE.md](ARCHITECTURE.md) ("A frame, step by step"), `TextLayoutCache` in [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt) |
+| Tailwind-like fluent styling | **Done as a lambda DSL** (`div { flex(); gap(8.px) }`). GPUI-style chaining (`div().flex().gap(2)`) and a spacing scale do not exist. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt) |
+
+Further gaps that the advantages depend on: no desktop IME (Android composing is emulated with
+backspaces in [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt)),
+no accessibility, and no grid layout, baseline alignment or `margin: auto`.
+
+## Rules for working on a milestone
+
+- One milestone per branch (`feat/m1-view-caching`, ...). Split a milestone into several branches
+  if it gets large; never merge two milestones into one branch.
+- Respect "Depends on". A milestone may start before its dependencies land only if the work it
+  needs from them is stubbed behind an interface.
+- [AGENTS.md](../AGENTS.md) applies in full: tests for every behaviour change, look at the
+  screenshots, local commits only.
+- Performance milestones (M1, M2, M5, M6, M9) report the M0 benchmark before and after in the
+  PR description. A change that makes a benchmark worse needs a stated reason.
+- Each new dependency needs a reason in the PR, as AGENTS.md requires. Candidates named in this
+  document are suggestions, not decisions; the milestone lists what has to be decided.
+- `commonMain` stays free of platform types. From M6 on it must also compile for Kotlin/Native,
+  so no `java.*`, no `@JvmStatic`-only APIs and no reflection beyond `KClass.isInstance`.
+
+## Dependency graph
+
+```
+M0 benchmark ─► M1 view caching ─► M2 allocation diet ─────────────┐
+                                                                    ▼
+M4 text pipeline ─► M5 GPU renderer ─► M6 Kotlin/Native desktop ─► M9 K/N performance
+                                            │
+M3 fluent styling (independent)             ├─► M7 IME (JVM + Android parts can start now)
+Layout track L1–L3 (independent)            └─► M8 accessibility (Android part can start now)
+```
+
+## Milestones
+
+### M0 · Benchmark harness
+
+- [ ] Done
+
+**Goal.** Reproducible numbers for frame cost, so every later claim ("faster than Compose", "K/N
+is fine") is measured instead of assumed.
+
+**Design.**
+- New module `benchmarks/` (KMP, `desktop` target first; a native target is added in M6).
+- Scenarios, each driven through `HeadlessWindow` (desktop) or the window abstraction of later
+  targets:
+  1. `bigList`: 10 000 rows of text with hover styles, first frame and steady-state frame.
+  2. `smallChange`: same tree, one `state` assignment in a leaf view, then one frame.
+  3. `textHeavy`: an editor-like view, 200 visible lines × 120 columns, scrolling by one line per
+     frame.
+  4. `idle`: no change; must produce no frame.
+- Measure per scenario: median and p95 frame time split into render / layout / paint / replay,
+  bytes allocated per frame (JVM: `com.sun.management.ThreadMXBean.getThreadAllocatedBytes`),
+  number of `DrawOp`s.
+- Expose phase timings from `Window.draw` through an optional `FrameStats` callback (internal
+  API, zero cost when unset).
+- Output JSON to `benchmarks/build/results/*.json` plus a short table on stdout.
+- Gradle task `./gradlew :benchmarks:run`. Not part of `verify` (too slow), but must compile in
+  `verify`.
+
+**Files.** New `benchmarks/`, [Window.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Window.kt)
+(`FrameStats` hook), `settings.gradle.kts`.
+
+**Acceptance.** All four scenarios run headless on CI hardware in under two minutes; results are
+stable within ±10 % across three runs; `idle` reports zero frames.
+
+**Optional.** A Compose Desktop twin of `bigList` and `smallChange` in a separate, non-default
+module, for the comparison the project is pitched on. It adds Compose as a dependency of that
+module only.
+
+### M1 · Per-view dirty tracking and view caching
+
+- [ ] Done · Depends on: M0
+
+**Goal.** A state change costs work proportional to the views it affects, not to the whole
+window. This is what GPUI does with `cx.notify()` plus cached views, and what makes the "no
+Compose runtime" argument hold up.
+
+**Design.**
+- Each `View` gets a dirty flag and a generation counter. `notifyChanged()` marks the entity's
+  views dirty and requests frames only from windows that painted one of them in the last frame.
+  Windows record the set of views they painted. `Kpui.invalidate()` stays for global changes
+  (theme, appearance) and still redraws everything.
+- Add `fun notify()` on `Entity` as the explicit form (GPUI naming). `notifyChanged()` stays as
+  a deprecated alias for one release; `state` keeps notifying automatically.
+- `ViewElement` caches, per `ElementId`: the rendered element subtree, its `LayoutNode` subtree,
+  the slice of `Scene` ops it emitted (relative to its origin) and its hitboxes. A clean view
+  whose available size and inherited text style are unchanged reuses all of it; its ops are
+  copied into the new scene with an offset.
+- A view is also dirty if a parent passes it different constructor input. Since views are
+  long-lived instances, that is the case only when the parent mutates it; document that props
+  belong in `state` properties.
+- Interaction styles (`hover`, `active`, `focus`) of a cached subtree must still update: a
+  hover change marks the views that own the affected hitboxes dirty.
+- Opt-out: `View.cacheable = false` for views that read external mutable data.
+
+**Files.** [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt),
+[Element.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Element.kt) (`ViewElement`),
+[Window.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Window.kt), [ARCHITECTURE.md](ARCHITECTURE.md)
+(State and Frame sections).
+
+**Acceptance.** `smallChange` frame time and allocations drop by at least 10× against M0; all
+existing tests pass unchanged; screenshots identical.
+
+**Tests.** `WindowTest`: a change in view A does not call `render()` of sibling view B; hover on
+an element inside a cached view updates its style; a second window without the changed view
+gets no frame request.
+
+### M2 · Allocation diet
+
+- [ ] Done · Depends on: M1
+
+**Goal.** Steady-state frames that allocate close to nothing, which matters on the JVM and is
+essential on Kotlin/Native (see [Performance expectations](#performance-expectations)).
+
+**Design.**
+- `Scene` stores ops in a flat, reusable buffer (struct-of-arrays: a `FloatArray` for geometry,
+  an `IntArray` for op kinds, colours and indices, a small object list for layouts, paths and
+  images) instead of one object per `DrawOp`. Keep a read API that renderers iterate without
+  allocating.
+- `LayoutNode`s and resolved `Style`s are pooled per window and recycled at frame end. Layout
+  results of clean subtrees (M1) are reused, not recomputed.
+- Hitboxes go into a reusable array as well.
+- Avoid boxing in hot paths (`Px`, `Point`, `Rect` as value classes or primitive pairs).
+
+**Files.** [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), both renderers,
+[Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt),
+[Window.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Window.kt).
+
+**Acceptance.** `textHeavy` and `bigList` steady-state allocations drop by at least 5× against
+M1; no frame-time regression.
+
+### M3 · Fluent styling
+
+- [ ] Done · Independent
+
+**Goal.** GPUI-style chaining next to the lambda DSL: `div().flex().gap(2).bg(theme.palette.surface)`.
+
+**Design.**
+- Every styling extension in `Styled.kt` returns its receiver (`fun <S : Styled> S.flex(): S`).
+  Inside lambda blocks the return value is ignored, so existing code compiles unchanged.
+- Builder functions get a no-block overload returning the element, plus `.child(...)` /
+  `.children(...)` that return the receiver.
+- Spacing scale: `gap(2)` with an `Int` means "2 steps of `theme.metrics.spacingUnit`"
+  (default 4 px, Tailwind's scale); `gap(8.px)` stays absolute. Same for padding, margin,
+  size and radius.
+- Keep `@KpuiDsl` scoping intact; add a test that chained and block forms produce identical
+  `Style`s.
+
+**Files.** [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt),
+[Elements.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Elements.kt),
+`kpui-components` (`Theme.kt` metrics), README examples.
+
+**Acceptance.** Gallery has one section written in chained style that renders identically to its
+block-style twin; README shows both forms.
+
+### M4 · Platform-neutral text pipeline
+
+- [ ] Done · Independent (prerequisite of M5)
+
+**Goal.** Text that a custom renderer can draw: glyph IDs and positions instead of an opaque
+platform paragraph. This is the largest single piece of work behind the "GPU pipeline" promise.
+
+**Design.**
+- Split `TextSystem` into three layers in `commonMain`:
+  - `FontSystem`: font discovery by family/weight/style, fallback chain per script, font IDs.
+  - `TextShaper`: string + style → `ShapedLine`s of glyph runs (`fontId`, `glyphIds: IntArray`,
+    `positions: FloatArray`, cluster map for caret and hit-testing). Handles BiDi, line breaking
+    (UAX #14), `maxLines`, ellipsis.
+  - `GlyphRasterizer`: (`fontId`, `glyphId`, size, subpixel x-offset 0–3, scale) → alpha mask
+    (or colour bitmap for emoji).
+- `TextLayout` becomes a common class built from `ShapedLine`s; `caretX`/`offsetAt` move to
+  common code and gain multi-line support (needed for multi-line input).
+- New `DrawOp.Glyphs(fontId, size, color, glyphIds, positions)`. `DrawOp.Text` is removed once
+  both renderers draw `Glyphs`.
+- Implementations:
+  - Desktop JVM: Skia (`Shaper`/`TextBlob`/`Font.getPath` or `Font` raster) as the reference
+    implementation, so behaviour and screenshots stay comparable.
+  - Android: keep `StaticLayout` for shaping via `TextLayout`-compatible adapter, or move to
+    `TextRunShaper` (API 31+) behind a version check.
+  - Native (prepared for M6): HarfBuzz for shaping, FreeType for rasterisation, fontconfig on
+    Linux, CoreText/DirectWrite for discovery on macOS/Windows; ICU or a small UAX #14 table for
+    line breaking.
+- `TextLayoutCache` keys stay the same; add a shaped-run cache keyed by (text run, font, size).
+
+**Files.** [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt),
+[TextInput.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/TextInput.kt),
+[SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt),
+[AndroidTextSystem.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/AndroidTextSystem.kt),
+both renderers.
+
+**Acceptance.** Screenshots match the current ones within anti-aliasing noise (pixel diff
+threshold documented in the test); Arabic, Hebrew, CJK and emoji samples in the gallery render
+correctly; caret and selection work on mixed-direction text.
+
+**Tests.** Common shaping tests with a fake shaper (layout of runs, line breaking, ellipsis);
+desktop tests with the Skia implementation for BiDi and fallback.
+
+### M5 · GPU scene renderer
+
+- [ ] Done · Depends on: M4 (M2 strongly recommended)
+
+**Goal.** A `SceneRenderer` built for UI: few pipelines, instanced draws, a glyph atlas. One
+implementation for all desktop platforms.
+
+**Design.**
+- Graphics API: **WebGPU via wgpu-native** (Metal, Vulkan, D3D12 behind one C API). Decide in
+  the PR between [wgpu4k](https://github.com/wgpu4k/wgpu4k) (KMP bindings, beta, K/N desktop not
+  ready yet) and own bindings (Java FFM on JVM 22+, cinterop on K/N). Record the decision in
+  ARCHITECTURE.md.
+- Batching: walk the scene once, group consecutive ops of the same kind between clip/layer
+  boundaries into instance buffers; one draw call per batch.
+- Pipelines (shaders in WGSL, stored in `commonMain` resources):
+  - Quads: rounded rectangle via signed distance field, per-side border widths, solid and
+    gradient fills.
+  - Shadows: analytic Gaussian blur of a rounded rectangle (the approach GPUI uses), no
+    offscreen pass.
+  - Glyphs: textured quads sampling a glyph atlas (R8 for masks, RGBA8 for colour emoji);
+    subpixel positioning via the variants from M4.
+  - Images: textured quads with rounded-corner mask; textures cached per `Image`.
+  - Paths (`DrawOp.Vector`): CPU tessellation to triangles with 4× MSAA or analytic AA;
+    cache tessellations per path and scale.
+- Atlas: shelf/skyline packer, multiple pages, eviction of glyphs unused for N frames.
+- Clips: rectangular clips via scissor; rounded clips via an SDF test in the fragment shaders
+  (clip rect + radii passed per instance); nested clips intersected on the CPU.
+- Opacity layers: offscreen texture only when the layer contains overlapping content, otherwise
+  multiply alpha into the instances.
+- Presentation: the window layer supplies a surface (`WindowHost.createSurface()`); vsync via
+  the swapchain's present mode.
+- Keep the Skia renderer as fallback and as the reference in tests.
+
+**Files.** New `kpui-gpu/` module (KMP, `desktop` target first), `SceneRenderer` contract in
+[Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), desktop host to choose the
+renderer (`KPUI_RENDERER=gpu|skia`).
+
+**Acceptance.** Gallery screenshots from the GPU renderer match Skia within a documented pixel
+threshold in light, dark and phone width; `textHeavy` replay time at least 2× faster than Skia;
+no visible regressions in the desktop app on macOS, Windows and Linux.
+
+**Tests.** Offscreen rendering to a texture and pixel comparison with the Skia renderer per
+`DrawOp` kind; atlas packer unit tests.
+
+### M6 · Kotlin/Native desktop
+
+- [ ] Done · Depends on: M4, M5
+
+**Goal.** A JVM-free desktop app: fast start, low base memory, single native binary.
+
+**Design.**
+- Targets `macosArm64`, `macosX64`, `linuxX64`, `mingwX64` in `kpui-core`, `kpui-components`,
+  `kpui-gpu` and a new `examples/native` app. A shared `desktopNativeMain` source set.
+- Make `commonMain` native-clean: `Entity.launch` must not depend on `Dispatchers.Main`; add a
+  `UiDispatcher` provided by each host (desktop JVM: Swing; Android: Main; native: the host's
+  event loop). `kotlin.concurrent.Volatile` and `TimeSource` already work on native.
+- Windowing, input, clipboard, cursors, HiDPI: decide between
+  - **SDL3 via cinterop** as the first step (one dependency covers all three OSes, including
+    IME events and clipboard), or
+  - native hosts per OS (Cocoa, Win32, Wayland + X11) as GPUI does.
+  Start with SDL3 unless the PR shows a blocker; keep the host behind `WindowHost` so native
+  hosts can replace it per OS later.
+- Text: the native implementation from M4 (HarfBuzz + FreeType + platform font discovery).
+- Images: decoding via stb_image or the platform (ImageIO/WIC) behind `decodeImage`.
+- Packaging: Gradle tasks producing a `.app` bundle, a Linux tarball (later AppImage) and a
+  Windows zip; document binary sizes.
+
+**Files.** All `build.gradle.kts`, new `kpui-core/src/desktopNativeMain`,
+[Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (dispatcher),
+`gradle/libs.versions.toml`, CI workflow (matrix for the three OSes).
+
+**Acceptance.** The gallery runs natively on all three OSes with the same screenshots as the JVM
+build (within the M5 threshold); cold start to first frame and resident memory measured and
+compared with the JVM build in the PR; `./gradlew verify` builds the native targets on the CI
+host.
+
+### M7 · IME
+
+- [ ] Done · JVM and Android parts independent; native part depends on M6
+
+**Goal.** Correct composition for CJK and other IME-driven input on every platform.
+
+**Design.**
+- Common API in [TextInput.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/TextInput.kt):
+  `setComposition(text, cursor)`, `commitComposition(text)`, `cancelComposition()`; the
+  composing range is drawn underlined; the window exposes the caret rectangle of the focused
+  input (`Window.imeCursorRect`) so hosts can place the candidate window.
+- Desktop JVM: `InputMethodRequests` and `InputMethodListener` on the AWT component.
+- Android: replace the backspace emulation in `KpuiView` with real `setComposingText` /
+  `finishComposingText` handling and `CursorAnchorInfo`.
+- Native: SDL3 `SDL_EVENT_TEXT_EDITING` and `SDL_SetTextInputArea` (or TSF, `NSTextInputClient`,
+  `text-input-v3` with native hosts).
+- Multi-line input (a known gap) should land first or together, since it shares caret logic.
+
+**Acceptance.** Japanese (Mozc/Kotoeri/MS-IME) and Chinese Pinyin input work in the gallery on
+every target, with the candidate window next to the caret; documented manual test steps.
+
+**Tests.** `WindowTest`: composition events update the field and the underline range, commit
+and cancel behave as specified.
+
+### M8 · Accessibility
+
+- [ ] Done · Android part independent; native part depends on M6
+
+**Goal.** Screen readers and keyboard users can use kpui apps.
+
+**Design.**
+- Semantics on `Styled`: `role(Role.Button)`, `label("...")`, `value("...")`,
+  `checked(...)`, `disabled`, `onAction(AccessibilityAction.Default) { }`. Components set them by
+  default (button, checkbox, slider, text input, list).
+- During paint, the window builds a semantics tree keyed by `ElementId` (stable across frames)
+  with bounds; it is diffed against the previous frame and only changes are sent to the host.
+- Hosts:
+  - Android: `AccessibilityNodeProvider` on `KpuiView`.
+  - Native: [AccessKit](https://github.com/AccessKit/accesskit) via its C API (UIA, NSAccessibility,
+    AT-SPI).
+  - Desktop JVM: `AccessibleContext` on the AWT component, or AccessKit through JNI if the
+    Java Access Bridge proves too limited.
+- Focus traversal (Tab / Shift+Tab) follows the semantics tree order.
+
+**Acceptance.** TalkBack (Android), VoiceOver (macOS), NVDA (Windows) and Orca (Linux) announce
+and operate every gallery component; documented manual test steps.
+
+**Tests.** Semantics tree snapshot tests in `ComponentsTest`.
+
+### M9 · Kotlin/Native performance
+
+- [ ] Done · Depends on: M0, M2, M6
+
+**Goal.** Verify the native build is not slower than the JVM build per frame, and tune it if it is.
+
+**Design.**
+- Run all M0 scenarios on native and JVM on the same machine; publish the table in
+  `docs/PERFORMANCE.md`.
+- Compare the native GC modes (default concurrent mark & sweep vs `kotlin.native.binary.gc=pmcs`)
+  and allocator settings; record GC pause times from the runtime's GC logging.
+- If per-frame allocation still dominates, move further hot structures to primitive arrays or
+  manual reuse (M2 patterns) rather than tuning the GC.
+
+**Acceptance.** Native steady-state frame time within 1.2× of the JVM build for every scenario,
+or a documented explanation and follow-up issue.
+
+### Layout track (independent)
+
+- [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans).
+- [ ] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`.
+- [ ] L3 `margin: auto` in flex containers.
+
+Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with `LayoutTest` cases.
+An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
+the layout engine GPUI uses; decide in L1's PR.
+
+## Performance expectations
+
+- **Kotlin/Native's GC** is a concurrent mark & sweep collector that is neither generational
+  nor compacting ([Kotlin docs](https://kotlinlang.org/docs/native-memory-manager.html)). The
+  JVM allocates with bump pointers and collects short-lived objects almost for free in its young
+  generation.
+- **kpui's current frame model** allocates and discards the whole element tree, its layout nodes
+  and its draw ops every frame. That is the workload where Kotlin/Native is weakest: community
+  reports put allocation-heavy code at 2–10× slower than the JVM, with unclear methodology
+  ([Slack](https://slack-chats.kotlinlang.org/t/32673186/it-s-been-a-few-years-since-i-was-following-kotlin-native-su),
+  [forum](https://discuss.kotlinlang.org/t/why-is-kotlin-native-much-slower-than-jvm/10226/21)).
+  GPUI avoids the problem in Rust with per-frame arenas and cached views.
+- **Consequence.** Without M1 and M2, a native build would likely be slower per frame than the
+  JVM build. With them, native should win on cold start and base memory and be on par per frame.
+  M9 checks this.
+- **The GPU renderer** mainly saves CPU time per draw call. Skiko already renders on the GPU and
+  Skia caches glyphs, so the gain is largest for text-heavy views (editors) and small for typical
+  forms.
+
+## Prior art and related projects
+
+| Project | Relevance | Status (2026-11) |
+| --- | --- | --- |
+| [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) | The model kpui follows: entities, per-frame elements, own GPU renderer, view caching | Active, part of Zed |
+| [gpui-component](https://github.com/longbridge/gpui-component) | Component set on GPUI with AccessKit; reference for component scope and accessibility | Active, ~20k stars |
+| [Guppy](https://preview.hex.pm/preview/guppy/0.1.0) | Elixir front end rendering through GPUI via native bindings; shows the "bind instead of port" option | Early (0.1/0.2) |
+| [Skiko](https://github.com/JetBrains/skiko) | Current desktop renderer; Kotlin/Native only on macOS officially | Active (JetBrains) |
+| [compose-native](https://github.com/brahmkshatriya/compose-native) | Compose fork on Kotlin/Native for Linux, Windows and macOS; overlaps with M6's goal | Active but young (~3 months, 1.13.0-beta01) |
+| [KMP roadmap, Aug 2025](https://blog.jetbrains.com/kotlin/2025/08/kmp-roadmap-aug-2025/) | No official plan for Compose Desktop on Kotlin/Native | – |
+| [wgpu4k](https://github.com/wgpu4k/wgpu4k) | WebGPU bindings for KMP; candidate for M5 | Beta 0.1.1, K/N desktop in progress |
+| [AccessKit](https://github.com/AccessKit/accesskit) | Cross-platform accessibility with a C API; candidate for M8 | Active |
+| [Taffy](https://github.com/DioxusLabs/taffy) | Layout engine used by GPUI; reference for the layout track | Active |
