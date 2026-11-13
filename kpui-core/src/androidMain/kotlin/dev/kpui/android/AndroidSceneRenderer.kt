@@ -8,14 +8,15 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.Shader
 import android.os.Build
+import dev.kpui.BoxShadow
 import dev.kpui.Color
-import dev.kpui.Corners
-import dev.kpui.DrawOp
 import dev.kpui.Fill
+import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
-import dev.kpui.Rect
 import dev.kpui.Scene
+import dev.kpui.SceneVisitor
+import dev.kpui.TextLayout
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -29,7 +30,7 @@ import android.graphics.Rect as AndroidRect
  * Draws a [Scene] with `android.graphics`, which is Skia underneath. One instance is reused for
  * every frame so the scratch objects below are not reallocated while drawing.
  */
-class AndroidSceneRenderer {
+class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = AndroidPath()
     private val rect = RectF()
@@ -38,47 +39,36 @@ class AndroidSceneRenderer {
     private val radii = FloatArray(8)
     private val blurs = HashMap<Float, BlurMaskFilter>()
 
+    // The canvas of the frame being drawn; Android hands out a new one for every `onDraw`.
+    private var canvas: Canvas? = null
+
     fun render(canvas: Canvas, scene: Scene) {
-        for (op in scene.ops) {
-            when (op) {
-                is DrawOp.Quad -> quad(canvas, op)
-                is DrawOp.Shadow -> shadow(canvas, op)
-                is DrawOp.Text -> {
-                    canvas.save()
-                    canvas.translate(op.x, op.y)
-                    (op.layout as AndroidTextLayout).layout.draw(canvas)
-                    canvas.restore()
-                }
-                is DrawOp.Picture -> picture(canvas, op)
-                is DrawOp.Vector -> vector(canvas, op)
-                is DrawOp.PushClip -> {
-                    canvas.save()
-                    if (op.radii.isZero) {
-                        canvas.clipRect(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom)
-                    } else {
-                        canvas.clipPath(roundRect(op.bounds, op.radii))
-                    }
-                }
-                DrawOp.PopClip -> canvas.restore()
-                is DrawOp.PushLayer -> canvas.saveLayerAlpha(null, (op.opacity * 255f).toInt().coerceIn(0, 255))
-                DrawOp.PopLayer -> canvas.restore()
-            }
+        this.canvas = canvas
+        try {
+            scene.replay(this)
+        } finally {
+            this.canvas = null
         }
     }
 
-    private fun fillRadii(corners: Corners) {
-        radii[0] = corners.topLeft; radii[1] = corners.topLeft
-        radii[2] = corners.topRight; radii[3] = corners.topRight
-        radii[4] = corners.bottomRight; radii[5] = corners.bottomRight
-        radii[6] = corners.bottomLeft; radii[7] = corners.bottomLeft
+    private fun target(): Canvas = canvas ?: error("Scene operations arrive only during render()")
+
+    private fun fillRadii(topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float) {
+        radii[0] = topLeft; radii[1] = topLeft
+        radii[2] = topRight; radii[3] = topRight
+        radii[4] = bottomRight; radii[5] = bottomRight
+        radii[6] = bottomLeft; radii[7] = bottomLeft
     }
 
     /** Fills the shared [path] with a rounded rectangle and returns it. */
-    private fun roundRect(bounds: Rect, corners: Corners): AndroidPath {
+    private fun roundRect(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ): AndroidPath {
         path.rewind()
         path.fillType = AndroidPath.FillType.WINDING
-        rect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
-        fillRadii(corners)
+        rect.set(x, y, x + width, y + height)
+        fillRadii(topLeft, topRight, bottomRight, bottomLeft)
         path.addRoundRect(rect, radii, AndroidPath.Direction.CW)
         return path
     }
@@ -89,7 +79,7 @@ class AndroidSceneRenderer {
         paint.style = Paint.Style.FILL
     }
 
-    private fun applyFill(fill: Fill, bounds: Rect) {
+    private fun applyFill(fill: Fill, x: Float, y: Float, width: Float, height: Float) {
         resetPaint()
         when (fill) {
             is Color -> paint.color = fill.argb
@@ -97,12 +87,13 @@ class AndroidSceneRenderer {
                 val radians = fill.angle * PI.toFloat() / 180f
                 val dx = cos(radians)
                 val dy = sin(radians)
-                val half = abs(bounds.width / 2f * dx) + abs(bounds.height / 2f * dy)
-                val center = bounds.center
+                val half = abs(width / 2f * dx) + abs(height / 2f * dy)
+                val centerX = x + width / 2f
+                val centerY = y + height / 2f
                 paint.color = 0xFF000000.toInt()
                 paint.shader = AndroidLinearGradient(
-                    center.x - dx * half, center.y - dy * half,
-                    center.x + dx * half, center.y + dy * half,
+                    centerX - dx * half, centerY - dy * half,
+                    centerX + dx * half, centerY + dy * half,
                     IntArray(fill.stops.size) { fill.stops[it].color.argb },
                     FloatArray(fill.stops.size) { fill.stops[it].position },
                     Shader.TileMode.CLAMP,
@@ -111,45 +102,57 @@ class AndroidSceneRenderer {
         }
     }
 
-    private fun quad(canvas: Canvas, op: DrawOp.Quad) {
-        if (op.bounds.isEmpty) return
-        op.fill?.let { fill ->
-            applyFill(fill, op.bounds)
-            if (op.radii.isZero) {
-                canvas.drawRect(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom, paint)
+    override fun quad(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        fill: Fill?,
+        borderTop: Float, borderRight: Float, borderBottom: Float, borderLeft: Float,
+        borderColor: Color,
+    ) {
+        if (width <= 0f || height <= 0f) return
+        val canvas = target()
+        if (fill != null) {
+            applyFill(fill, x, y, width, height)
+            if (topLeft == 0f && topRight == 0f && bottomRight == 0f && bottomLeft == 0f) {
+                canvas.drawRect(x, y, x + width, y + height, paint)
             } else {
-                canvas.drawPath(roundRect(op.bounds, op.radii), paint)
+                canvas.drawPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), paint)
             }
         }
-        if (!op.borderWidths.isZero && !op.borderColor.isTransparent) {
+        val hasBorder = borderTop != 0f || borderRight != 0f || borderBottom != 0f || borderLeft != 0f
+        if (hasBorder && !borderColor.isTransparent) {
             resetPaint()
-            paint.color = op.borderColor.argb
-            val ring = roundRect(op.bounds, op.radii)
-            val innerBounds = op.bounds.inset(op.borderWidths)
-            if (!innerBounds.isEmpty) {
+            paint.color = borderColor.argb
+            val ring = roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft)
+            val innerWidth = max(0f, width - borderLeft - borderRight)
+            val innerHeight = max(0f, height - borderTop - borderBottom)
+            if (innerWidth > 0f && innerHeight > 0f) {
                 // Outer and inner outline in one even-odd path leave exactly the border ring.
                 ring.fillType = AndroidPath.FillType.EVEN_ODD
-                inner.set(innerBounds.left, innerBounds.top, innerBounds.right, innerBounds.bottom)
-                fillRadii(op.radii.shrink(op.borderWidths))
+                inner.set(x + borderLeft, y + borderTop, x + borderLeft + innerWidth, y + borderTop + innerHeight)
+                fillRadii(
+                    max(0f, topLeft - max(borderTop, borderLeft)), max(0f, topRight - max(borderTop, borderRight)),
+                    max(0f, bottomRight - max(borderBottom, borderRight)), max(0f, bottomLeft - max(borderBottom, borderLeft)),
+                )
                 ring.addRoundRect(inner, radii, AndroidPath.Direction.CW)
             }
             canvas.drawPath(ring, paint)
         }
     }
 
-    private fun shadow(canvas: Canvas, op: DrawOp.Shadow) {
-        val shadow = op.shadow
+    override fun shadow(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        shadow: BoxShadow,
+    ) {
         if (shadow.color.isTransparent) return
         val spread = shadow.spread
-        val bounds = Rect(
-            op.bounds.x + shadow.offsetX - spread,
-            op.bounds.y + shadow.offsetY - spread,
-            op.bounds.width + 2f * spread,
-            op.bounds.height + 2f * spread,
-        )
-        if (bounds.isEmpty) return
+        val shadowWidth = width + 2f * spread
+        val shadowHeight = height + 2f * spread
+        if (shadowWidth <= 0f || shadowHeight <= 0f) return
+        val canvas = target()
         canvas.save()
-        val box = roundRect(op.bounds, op.radii)
+        val box = roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft)
         if (Build.VERSION.SDK_INT >= 26) {
             canvas.clipOutPath(box)
         } else {
@@ -163,48 +166,92 @@ class AndroidSceneRenderer {
             val radius = max(0.1f, (shadow.blur / 2f - 0.5f) / 0.57735f)
             paint.maskFilter = blurs.getOrPut(radius) { BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
         }
-        val corners = Corners(
-            max(0f, op.radii.topLeft + spread), max(0f, op.radii.topRight + spread),
-            max(0f, op.radii.bottomRight + spread), max(0f, op.radii.bottomLeft + spread),
+        canvas.drawPath(
+            roundRect(
+                x + shadow.offsetX - spread, y + shadow.offsetY - spread, shadowWidth, shadowHeight,
+                max(0f, topLeft + spread), max(0f, topRight + spread),
+                max(0f, bottomRight + spread), max(0f, bottomLeft + spread),
+            ),
+            paint,
         )
-        canvas.drawPath(roundRect(bounds, corners), paint)
         paint.maskFilter = null
         canvas.restore()
     }
 
-    private fun picture(canvas: Canvas, op: DrawOp.Picture) {
-        val bitmap = op.image.platformImage as Bitmap
-        resetPaint()
-        paint.color = 0xFF000000.toInt()
+    override fun text(layout: TextLayout, x: Float, y: Float) {
+        val canvas = target()
         canvas.save()
-        if (!op.radii.isZero) canvas.clipPath(roundRect(op.bounds, op.radii))
-        source.set(op.source.left.toInt(), op.source.top.toInt(), op.source.right.toInt(), op.source.bottom.toInt())
-        rect.set(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom)
-        canvas.drawBitmap(bitmap, source, rect, paint)
+        canvas.translate(x, y)
+        (layout as AndroidTextLayout).layout.draw(canvas)
         canvas.restore()
     }
 
-    private fun vector(canvas: Canvas, op: DrawOp.Vector) {
-        val native = op.path.platformPath as? AndroidPath ?: buildPath(op.path).also { op.path.platformPath = it }
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) {
+        val canvas = target()
+        resetPaint()
+        paint.color = 0xFF000000.toInt()
         canvas.save()
-        canvas.translate(op.x, op.y)
-        canvas.scale(op.scaleX, op.scaleY)
-        op.fill?.let { color ->
+        if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
+            canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
+        }
+        source.set(sourceX.toInt(), sourceY.toInt(), (sourceX + sourceWidth).toInt(), (sourceY + sourceHeight).toInt())
+        rect.set(x, y, x + width, y + height)
+        canvas.drawBitmap(image.platformImage as Bitmap, source, rect, paint)
+        canvas.restore()
+    }
+
+    override fun vector(
+        path: Path,
+        x: Float, y: Float, scaleX: Float, scaleY: Float,
+        fill: Color, stroke: Color, strokeWidth: Float,
+    ) {
+        val canvas = target()
+        val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(scaleX, scaleY)
+        if (!fill.isTransparent) {
             resetPaint()
-            paint.color = color.argb
+            paint.color = fill.argb
             canvas.drawPath(native, paint)
         }
-        op.stroke?.let { color ->
+        if (!stroke.isTransparent) {
             resetPaint()
-            paint.color = color.argb
+            paint.color = stroke.argb
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = op.strokeWidth
+            paint.strokeWidth = strokeWidth
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND
             canvas.drawPath(native, paint)
         }
         canvas.restore()
     }
+
+    override fun pushClip(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) {
+        val canvas = target()
+        canvas.save()
+        if (topLeft == 0f && topRight == 0f && bottomRight == 0f && bottomLeft == 0f) {
+            canvas.clipRect(x, y, x + width, y + height)
+        } else {
+            canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
+        }
+    }
+
+    override fun popClip() { target().restore() }
+
+    override fun pushLayer(opacity: Float) {
+        target().saveLayerAlpha(null, (opacity * 255f).toInt().coerceIn(0, 255))
+    }
+
+    override fun popLayer() { target().restore() }
 
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()

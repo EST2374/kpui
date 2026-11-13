@@ -323,13 +323,14 @@ open class Div : Element(), Styled, ParentElement {
         cx.pushId(key ?: indexInParent)
 
         val layered = s.opacity < 1f
-        if (layered) cx.scene.add(DrawOp.PushLayer(s.opacity))
+        if (layered) cx.scene.pushLayer(s.opacity)
 
         val radii = s.radii.clampTo(bounds.width, bounds.height)
-        for (shadow in s.shadows) cx.scene.add(DrawOp.Shadow(bounds, radii, shadow))
+        val shadows = s.shadows
+        for (i in shadows.indices) cx.scene.shadow(bounds, radii, shadows[i])
         val hasBorder = !s.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.add(DrawOp.Quad(bounds, radii, s.background, s.borderWidths, s.borderColor))
+            cx.scene.quad(bounds, radii, s.background, s.borderWidths, s.borderColor)
         }
 
         val interactive = isInteractive
@@ -359,7 +360,7 @@ open class Div : Element(), Styled, ParentElement {
         if (clips) cx.popClip()
         if (state != null && showScrollbars) paintScrollbars(bounds, state, s, cx)
         if (interactive) cx.popHitbox()
-        if (layered) cx.scene.add(DrawOp.PopLayer)
+        if (layered) cx.scene.popLayer()
 
         if (autoFocus) {
             val focusState = cx.state(elementId)
@@ -384,22 +385,18 @@ open class Div : Element(), Styled, ParentElement {
             val track = inner.height - 2 * inset
             val thumb = max(24f, track * inner.height / (inner.height + state.maxScrollY))
             val offset = (track - thumb) * (state.scrollY / state.maxScrollY)
-            cx.scene.add(
-                DrawOp.Quad(
-                    Rect(inner.right - thickness - inset, inner.y + inset + offset, thickness, thumb),
-                    Corners.all(thickness / 2f), color,
-                ),
+            cx.scene.quad(
+                Rect(inner.right - thickness - inset, inner.y + inset + offset, thickness, thumb),
+                Corners.all(thickness / 2f), color,
             )
         }
         if (state.maxScrollX > 0f) {
             val track = inner.width - 2 * inset
             val thumb = max(24f, track * inner.width / (inner.width + state.maxScrollX))
             val offset = (track - thumb) * (state.scrollX / state.maxScrollX)
-            cx.scene.add(
-                DrawOp.Quad(
-                    Rect(inner.x + inset + offset, inner.bottom - thickness - inset, thumb, thickness),
-                    Corners.all(thickness / 2f), color,
-                ),
+            cx.scene.quad(
+                Rect(inner.x + inset + offset, inner.bottom - thickness - inset, thumb, thickness),
+                Corners.all(thickness / 2f), color,
             )
         }
     }

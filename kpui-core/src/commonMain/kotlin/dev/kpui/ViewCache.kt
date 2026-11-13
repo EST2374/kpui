@@ -60,8 +60,11 @@ internal class ViewCache(
     /** [LayoutNode.layoutPass] of [node] when it was painted: unchanged means same geometry. */
     var paintedPass = 0
 
-    /** Draw operations in window coordinates, valid while the view's box is at ([opsX], [opsY]). */
-    var ops: List<DrawOp> = emptyList()
+    /**
+     * Draw operations in window coordinates, valid while the view's box is at ([opsX], [opsY]);
+     * `null` while the view draws nothing.
+     */
+    var ops: Scene? = null
     var opsX = 0f
     var opsY = 0f
 
@@ -131,6 +134,9 @@ internal class ViewCache(
 
     var outer: ViewCache? = null
     var opStart = 0
+    var floatStart = 0
+    var intStart = 0
+    var objectStart = 0
     var hitboxStart = 0
     var clipDepth = 0
 
@@ -192,11 +198,12 @@ internal class ViewCache(
      */
     fun leftOut(inner: ViewCache, dx: Float, dy: Float, whole: Boolean) {
         val innerHidden = inner.hidden
+        val innerOps = inner.ops
         // A view that draws nothing is not missing from anything.
-        if (innerHidden == null && (!whole || inner.ops.isEmpty())) return
+        if (innerHidden == null && (!whole || innerOps == null || innerOps.size == 0)) return
         val extent = hidden ?: Extent().also { hidden = it }
         if (whole) {
-            if (!inner.inkMeasured) inner.measureInk()
+            if (!inner.inkMeasured) inner.measureInk(innerOps)
             if (inner.inkTop <= inner.inkBottom) {
                 extent.include(
                     inner.inkLeft + dx, inner.inkTop + dy, inner.inkRight + dx, inner.inkBottom + dy,
@@ -214,9 +221,7 @@ internal class ViewCache(
 
     /** Moves [ops] by a whole number of device pixels of a window with the given [scale]. */
     fun translateOps(dx: Float, dy: Float, scale: Float) {
-        val moved = ArrayList<DrawOp>(ops.size)
-        for (i in ops.indices) moved.add(ops[i].translated(dx, dy, scale))
-        ops = moved
+        ops?.translate(dx, dy, scale)
         if (inkMeasured) {
             inkLeft += dx; inkRight += dx
             inkTop += dy; inkBottom += dy
@@ -231,12 +236,13 @@ internal class ViewCache(
     fun drawsInto(area: Rect, dx: Float, dy: Float): Boolean {
         val extent = hidden
         if (extent == null) {
-            if (ops.isEmpty()) return false
-            if (!inkMeasured) measureInk()
+            val scene = ops
+            if (scene == null || scene.size == 0) return false
+            if (!inkMeasured) measureInk(scene)
             if (inkBottom + dy < area.top || inkTop + dy > area.bottom) return false
             return inkUnboundedX || (inkRight + dx >= area.left && inkLeft + dx <= area.right)
         }
-        if (!inkMeasured) measureInk()
+        if (!inkMeasured) measureInk(ops)
         val top = min(inkTop, extent.top)
         val bottom = max(inkBottom, extent.bottom)
         if (top > bottom || bottom + dy < area.top || top + dy > area.bottom) return false
@@ -244,47 +250,57 @@ internal class ViewCache(
         return max(inkRight, extent.right) + dx >= area.left && min(inkLeft, extent.left) + dx <= area.right
     }
 
-    private fun measureInk() {
+    /** Measures what [scene], the view's [ops], draws; nothing if there is none. */
+    private fun measureInk(scene: Scene?) {
         inkMeasured = true
         inkUnboundedX = false
         inkLeft = Float.POSITIVE_INFINITY
         inkTop = Float.POSITIVE_INFINITY
         inkRight = Float.NEGATIVE_INFINITY
         inkBottom = Float.NEGATIVE_INFINITY
-        for (i in ops.indices) {
-            when (val op = ops[i]) {
-                is DrawOp.Quad -> include(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom)
-                is DrawOp.Picture -> include(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom)
-                is DrawOp.Shadow -> {
-                    val shadow = op.shadow
+        if (scene == null) return
+        val f = scene.floats
+        var at = 0
+        var obj = 0
+        for (i in 0 until scene.size) {
+            val kind = scene.kinds[i].toInt()
+            when (kind) {
+                Scene.QUAD, Scene.PICTURE -> include(f[at], f[at + 1], f[at] + f[at + 2], f[at + 1] + f[at + 3])
+                Scene.SHADOW -> {
+                    val shadow = scene.objects[obj] as BoxShadow
                     // A blur reaches about three sigma, and sigma is half the blur radius.
                     val reach = max(0f, shadow.spread) + 2f * shadow.blur + 1f
                     include(
-                        op.bounds.left + shadow.offsetX - reach, op.bounds.top + shadow.offsetY - reach,
-                        op.bounds.right + shadow.offsetX + reach, op.bounds.bottom + shadow.offsetY + reach,
+                        f[at] + shadow.offsetX - reach, f[at + 1] + shadow.offsetY - reach,
+                        f[at] + f[at + 2] + shadow.offsetX + reach, f[at + 1] + f[at + 3] + shadow.offsetY + reach,
                     )
                 }
-                is DrawOp.Text -> {
+                Scene.TEXT -> {
                     // A layout does not say how wide the box is that its lines are aligned in, so
                     // only the vertical extent is known; one line of slack covers tall glyphs.
-                    val line = op.layout.height / max(1, op.layout.lineCount)
-                    inkTop = min(inkTop, op.y - line)
-                    inkBottom = max(inkBottom, op.y + op.layout.height + line)
+                    val layout = scene.objects[obj] as TextLayout
+                    val line = layout.height / max(1, layout.lineCount)
+                    inkTop = min(inkTop, f[at + 1] - line)
+                    inkBottom = max(inkBottom, f[at + 1] + layout.height + line)
                     inkUnboundedX = true
                 }
-                is DrawOp.Vector -> {
-                    val points = op.path.points
-                    val reach = if (op.stroke != null) op.strokeWidth * max(abs(op.scaleX), abs(op.scaleY)) + 1f else 1f
+                Scene.VECTOR -> {
+                    val points = (scene.objects[obj] as Path).points
+                    val scaleX = f[at + 2]
+                    val scaleY = f[at + 3]
+                    // The stroke may be absent; allowing for it anyway only errs on the safe side.
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) + 1f
                     var j = 0
                     while (j + 1 < points.size) {
-                        val x = op.x + points[j] * op.scaleX
-                        val y = op.y + points[j + 1] * op.scaleY
+                        val x = f[at] + points[j] * scaleX
+                        val y = f[at + 1] + points[j + 1] * scaleY
                         include(x - reach, y - reach, x + reach, y + reach)
                         j += 2
                     }
                 }
-                is DrawOp.PushClip, DrawOp.PopClip, is DrawOp.PushLayer, DrawOp.PopLayer -> {}
             }
+            at += Scene.FLOATS[kind]
+            obj += Scene.OBJECTS[kind]
         }
     }
 

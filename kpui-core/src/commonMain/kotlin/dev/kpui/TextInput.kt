@@ -252,25 +252,21 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             cx.pushClip(Rect(bounds.x - 1f, bounds.y - 1f, bounds.width + 2f, bounds.height + 2f))
             if (value.isEmpty() && placeholder.isNotEmpty()) {
                 val hint = textStyle.copy(color = placeholderColor ?: textStyle.color.withAlpha(0.45f))
-                cx.scene.add(DrawOp.Text(cx.text.layout(placeholder, hint, bounds.width, 1, true), bounds.x, bounds.y))
+                cx.scene.text(cx.text.layout(placeholder, hint, bounds.width, 1, true), bounds.x, bounds.y)
             }
             if (focused && hasSelection) {
                 val from = layout.caretX(selectionStart)
                 val to = layout.caretX(selectionEnd)
-                cx.scene.add(
-                    DrawOp.Quad(Rect(textX + from, bounds.y, to - from, bounds.height), Corners.all(2f), selectionColor),
-                )
+                cx.scene.quad(Rect(textX + from, bounds.y, to - from, bounds.height), Corners.all(2f), selectionColor)
             }
-            if (value.isNotEmpty()) cx.scene.add(DrawOp.Text(layout, textX, bounds.y))
+            if (value.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
             if (focused) {
                 val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
                 if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
                     val width = max(1f, 1.5f)
-                    cx.scene.add(
-                        DrawOp.Quad(
-                            Rect(cx.snap(textX + caret), bounds.y, width, bounds.height),
-                            Corners.Zero, caretColor ?: textStyle.color,
-                        ),
+                    cx.scene.quad(
+                        Rect(cx.snap(textX + caret), bounds.y, width, bounds.height),
+                        Corners.Zero, caretColor ?: textStyle.color,
                     )
                 }
                 cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)

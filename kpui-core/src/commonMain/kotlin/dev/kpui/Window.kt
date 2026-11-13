@@ -338,7 +338,7 @@ class Window(private val host: WindowHost, private val root: View) {
             stats.layoutNanos = laidOut - started - stats.renderNanos
             stats.paintNanos = painted - laidOut
             stats.totalNanos = nowNanos() - started
-            stats.drawOps = scene.ops.size
+            stats.drawOps = scene.size
             onFrameStats?.invoke(stats)
         }
         return scene
@@ -391,12 +391,12 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
-        scene.add(DrawOp.PushClip(bounds, radii))
+        scene.pushClip(bounds, radii)
         clips.add(clips.lastOrNull()?.intersect(bounds) ?: bounds)
     }
 
     fun popClip() {
-        scene.add(DrawOp.PopClip)
+        scene.popClip()
         clips.removeAt(clips.lastIndex)
     }
 
@@ -562,7 +562,10 @@ class Window(private val host: WindowHost, private val root: View) {
 
     internal fun beginViewPaint(cache: ViewCache) {
         cache.outer = currentView
-        cache.opStart = scene.ops.size
+        cache.opStart = scene.size
+        cache.floatStart = scene.floatCount
+        cache.intStart = scene.intCount
+        cache.objectStart = scene.objectCount
         cache.hitboxStart = hitboxes.size
         cache.clipDepth = clips.size
         cache.painted = false
@@ -581,8 +584,10 @@ class Window(private val host: WindowHost, private val root: View) {
         if (!complete) return
         if (cache.partial) outer?.leftOut(cache, 0f, 0f, whole = false)
         cache.opsClip = clips.lastOrNull()
-        val ops = scene.ops
-        cache.ops = if (ops.size == cache.opStart) emptyList() else ArrayList(ops.subList(cache.opStart, ops.size))
+        if (scene.size > cache.opStart || cache.ops != null) {
+            val ops = cache.ops ?: Scene().also { cache.ops = it }
+            ops.assign(scene, cache.opStart, cache.floatStart, cache.intStart, cache.objectStart)
+        }
         cache.opsChanged()
         cache.opsX = x
         cache.opsY = y
@@ -644,7 +649,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 cache.opsX = x
                 cache.opsY = y
             }
-            scene.addAll(cache.ops)
+            cache.ops?.let { scene.append(it) }
             if (cache.partial) capturing?.leftOut(cache, 0f, 0f, whole = false)
         } else {
             // The view around this one is being painted and keeps what goes into the scene.

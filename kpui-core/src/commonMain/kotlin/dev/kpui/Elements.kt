@@ -56,7 +56,7 @@ class Text(val content: String) : Element(), Styled {
         // shave off a fraction of a pixel, which would be enough to wrap the last character.
         val width = (node.width - insets.horizontal).coerceAtLeast(0f)
         val layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)
-        cx.scene.add(DrawOp.Text(layout, bounds.x + insets.left, bounds.y + insets.top))
+        cx.scene.text(layout, bounds.x + insets.left, bounds.y + insets.top)
     }
 }
 
@@ -109,7 +109,7 @@ class Img(val image: Image) : Element(), Styled {
                 target = Rect(bounds.x + (bounds.width - tw) / 2f, bounds.y + (bounds.height - th) / 2f, tw, th)
             }
         }
-        cx.scene.add(DrawOp.Picture(image, target, source, style.radii.clampTo(target.width, target.height)))
+        cx.scene.picture(image, target, source, style.radii.clampTo(target.width, target.height))
     }
 }
 
@@ -149,13 +149,11 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
         val x = bounds.x + (bounds.width - side) / 2f
         val y = bounds.y + (bounds.height - side) / 2f
         val stroke = strokeWidth
-        cx.scene.add(
-            DrawOp.Vector(
-                path, x, y, scale, scale,
-                fill = if (stroke == null) color else null,
-                stroke = if (stroke != null) color else null,
-                strokeWidth = stroke ?: 0f,
-            ),
+        cx.scene.vector(
+            path, x, y, scale, scale,
+            fill = if (stroke == null) color else null,
+            stroke = if (stroke != null) color else null,
+            strokeWidth = stroke ?: 0f,
         )
     }
 }
@@ -180,16 +178,14 @@ class PaintScope internal constructor(
         borderWidth: Float = 0f,
         borderColor: Color = Color.Transparent,
     ) {
-        cx.scene.add(
-            DrawOp.Quad(
-                bounds.offset(origin.x, origin.y), Corners.all(radius).clampTo(bounds.width, bounds.height),
-                fill, Edges.all(borderWidth), borderColor,
-            ),
+        cx.scene.quad(
+            bounds.offset(origin.x, origin.y), Corners.all(radius).clampTo(bounds.width, bounds.height),
+            fill, Edges.all(borderWidth), borderColor,
         )
     }
 
     fun path(path: Path, fill: Color? = null, stroke: Color? = null, strokeWidth: Float = 1f) {
-        cx.scene.add(DrawOp.Vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth))
+        cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
     fun line(from: Point, to: Point, color: Color, width: Float = 1f) {
@@ -197,7 +193,7 @@ class PaintScope internal constructor(
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
-        cx.scene.add(DrawOp.Text(cx.text.layout(content, style), origin.x + x, origin.y + y))
+        cx.scene.text(cx.text.layout(content, style), origin.x + x, origin.y + y)
     }
 }
 
