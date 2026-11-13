@@ -9,6 +9,7 @@ import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.basis
 import dev.kpui.bg
+import dev.kpui.bold
 import dev.kpui.border
 import dev.kpui.canvas
 import dev.kpui.child
@@ -40,6 +41,7 @@ import dev.kpui.gap
 import dev.kpui.grow
 import dev.kpui.h
 import dev.kpui.icon
+import dev.kpui.italic
 import dev.kpui.itemsCenter
 import dev.kpui.itemsStart
 import dev.kpui.justifyBetween
@@ -59,6 +61,7 @@ import dev.kpui.size
 import dev.kpui.spacer
 import dev.kpui.text
 import dev.kpui.textColor
+import dev.kpui.underline
 import dev.kpui.uniformList
 import dev.kpui.w
 import dev.kpui.wrap
@@ -168,6 +171,7 @@ class GalleryView : View() {
                 section { todoSection() }
                 section { listSection() }
                 section { chartSection() }
+                section { textSection() }
             }
         }
     }
@@ -322,6 +326,28 @@ class GalleryView : View() {
             if (index % 2 == 1) bg(stripe)
             text("#${index + 1}") { w(64.px); color(muted) }
             text("Row ${index + 1}")
+        }
+    }
+
+    /** Scripts, directions and fonts on one line each: what the text pipeline has to get right. */
+    private fun ParentElement.textSection() = div {
+        col(); gap(12.px)
+        heading("Text", level = 2)
+        caption("Shaped into glyphs once, then broken into lines and drawn run by run.")
+        text("Latin with ligatures and kerning: office, waffle, AVATAR To.")
+        text("Right to left inside left to right: the word שלום is Hebrew, مرحبا is Arabic.")
+        text("Fonts are borrowed per character: 日本語, 한국어, ελληνικά, кириллица and 😀 🎉.")
+        div {
+            row(); wrap(); gap(16.px)
+            text("underlined") { underline() }
+            text("struck out") { lineThrough() }
+            text("italic") { italic() }
+            text("bold") { bold() }
+        }
+        div {
+            w(150.px); p(8.px); rounded(theme.metrics.radius)
+            border(1.px, theme.palette.border)
+            text("A long line is cut off with an ellipsis") { ellipsis() }
         }
     }
 
