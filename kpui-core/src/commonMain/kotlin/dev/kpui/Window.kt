@@ -110,6 +110,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     val text = TextLayoutCache(host.textSystem)
     val scene = Scene()
+    private val layoutEngine = LayoutEngine()
 
     private val clock = TimeSource.Monotonic.markNow()
     private var frame = 0L
@@ -298,7 +299,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         val rootElement = ViewElement(root)
         val node = rootElement.layout(this)
-        Layout.compute(node, width, height)
+        layoutEngine.compute(node, width, height)
         val laidOut = if (stats != null) nowNanos() else 0L
 
         hitboxes.clear()

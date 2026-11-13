@@ -40,10 +40,14 @@ val Float.percent: Fraction get() = Fraction(this / 100f)
 val full: Fraction = Fraction(1f)
 val auto: Auto = Auto
 
-internal fun Length.resolve(parent: Float?): Float? = when (this) {
+/**
+ * The length in pixels, or NaN if it is [Auto] or a fraction of a [parent] size that is itself
+ * unknown (NaN). Layout uses NaN where an API would use `null`, so that no number is boxed.
+ */
+internal fun Length.resolve(parent: Float): Float = when (this) {
     is Px -> value
-    is Fraction -> parent?.let { it * value }
-    Auto -> null
+    is Fraction -> parent * value
+    Auto -> Float.NaN
 }
 
 data class Point(val x: Float, val y: Float) {
