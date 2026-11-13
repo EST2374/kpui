@@ -15,10 +15,10 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 
 | Promise | Status | Evidence |
 | --- | --- | --- |
-| Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity and their ancestors, in the windows that show them (M1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
+| Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Not started.** The seam exists: `Scene` is a flat display list and `SceneRenderer` is replaceable. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). `DrawOp.Text` carries an opaque, platform-specific `TextLayout`, so a new renderer also needs a new text system. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
-| No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. The unit is the view, not the element: a view that changes still allocates all of its elements, layout nodes and draw ops again (M2), and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching"), `TextLayoutCache` in [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt) |
+| No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done as a lambda DSL** (`div { flex(); gap(8.px) }`). GPUI-style chaining (`div().flex().gap(2)`) and a spacing scale do not exist. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt) |
 
 Further gaps that the advantages depend on: no desktop IME (Android composing is emulated with
@@ -154,8 +154,9 @@ Decisions the design left open or that turned out differently:
   every model change would render everything, or views would have to subscribe by hand, which
   AGENTS.md rules out.
 - A dirty view makes its ancestors render too, as in GPUI; siblings and their subtrees are
-  reused. Cleanliness is checked top-down with the versions, so `notify()` needs no lock and
-  no knowledge of the tree.
+  reused. (M2 changed this: the ancestors are laid out again without rendering.) Cleanliness
+  is checked top-down with the versions, so `notify()` needs no lock and no knowledge of the
+  tree.
 - A view with `cacheable = false` renders in every frame, and its window is asked for a frame
   on every `notify()` of any entity. That is the behaviour of all views before M1.
 - `Window.requestFrame()` no longer renders anything again by itself. `Window.refresh()` does,
@@ -183,7 +184,7 @@ were reused for more than two frames.
 
 ### M2 · Allocation diet
 
-- [ ] Done · Depends on: M1
+- [x] Done · Depends on: M1
 
 **Goal.** Steady-state frames that allocate close to nothing, which matters on the JVM and is
 essential on Kotlin/Native (see [Performance expectations](#performance-expectations)).
@@ -204,6 +205,66 @@ essential on Kotlin/Native (see [Performance expectations](#performance-expectat
 
 **Acceptance.** `textHeavy` and `bigList` steady-state allocations drop by at least 5× against
 M1; no frame-time regression.
+
+**As built.** See "What a frame allocates" and "Scene and renderers" in
+[ARCHITECTURE.md](ARCHITECTURE.md). Measured against M1 with its review fixes, on the same
+machine, runs of the two alternating:
+
+| Measurement | M1 | M2 |
+| --- | --- | --- |
+| `bigList / steady` | 4162 kB, 12.6–16.4 ms | 2.1 kB, 10.8–15.4 ms |
+| `smallChange / frame` | 2488 kB, 12.3–14.2 ms | 4.3 kB, 4.0–4.7 ms |
+| `textHeavy / scroll` | 3.4–3.7 MB, 48.2–50.4 ms | 44 kB, 43.2–43.7 ms |
+| `bigList / firstFrame` | 61.7 MB, 1.13–1.24 s | 54.7 MB, 1.12–1.15 s |
+
+The time of `bigList / steady` is the same within what it varies by from run to run; nothing
+got slower. Of a `textHeavy` frame, 40 ms are Skia's CPU rasteriser drawing 2900 paragraphs,
+which this milestone does not touch (M5).
+
+The scene, the hitboxes and layout were done as designed: operations and hitboxes are rows in
+kept arrays, renderers read the scene through `SceneVisitor`, and the layout engine works with
+NaN for unknown lengths, packed sizes and two stacks for flex items and lines. That brought
+`bigList / steady` to 687 kB and `textHeavy` only to 2.3 MB: a scrolled frame still rendered
+its view, and 3100 elements with a `Style` each are more than the target allows before
+anything is laid out. So the larger part of the result comes from something the design did not
+list. Decisions that it left open or that turned out differently:
+
+- **A view renders only when its state changed.** In M1 a stale view (scrolled, hovered,
+  focused, animating) rendered again, and so did every view around a changed one. `render`
+  cannot see any of those causes, so it returned the same elements. Now the elements are kept
+  until the view's own state changes, and are laid out and painted again in between. Each
+  element returns the layout node it has if that still fits, so layout only visits the path to
+  what changed. `uniformList` keeps the rows that stay in view.
+- This changes when `render` runs. A view that reads a plain field of a view it embeds was
+  rendered whenever that view changed, by being its ancestor; now it needs `notify()` itself,
+  as the contract in ARCHITECTURE.md always said. `Window.invalidate(id)` and `requestFrame()`
+  from an element lay out and paint; they no longer render. Custom elements have to stand
+  being laid out more than once (`Div.prepare` replaces children instead of adding to them).
+- Tests that counted `render()` calls now expect fewer: `WindowTest` for a changed child, a
+  hover style and a scroll, `ComponentsTest` for hover in the pixel comparison,
+  `BenchmarksTest` for all three scenarios (0, 1 and 0 views rendered). `LayoutTest` reads the
+  number of kept measurements from a counter instead of a list. All other tests are unchanged.
+- **Layout nodes and styles are not pooled.** A pool has to know when a node is free, and
+  cached views hold nodes across frames. Keeping the node with its element makes the same
+  allocations disappear without that question. Measurements are still stamped with the pass
+  that used them and thinned out only when a later pass first looks at a node.
+- **`Px`, `Point` and `Rect` stay what they are.** They are public API, and the JVM has no
+  value classes with more than one field. The paths that run per element pass floats instead.
+- `DrawOp` remains as the object form of an operation for tests and tools; `Scene.ops` builds
+  the objects on request and `Scene.add(op)` still works. A renderer that walks `Scene.ops`
+  therefore still draws, but allocates; it should implement `SceneVisitor` as both renderers
+  here do.
+- **The text cache no longer forgets what kept views show.** Elements hold the layouts they
+  use; when their view renders again they hand them back to the cache first. This was listed
+  as left over from M1.
+- A view that renders again takes over the scene and hitbox arrays of the cache it replaces.
+- `BenchmarksTest.steadyFramesAllocateLittle` fails if the two scrolling scenarios allocate
+  like before. Bytes per frame are the same on every machine, so this can be a test.
+
+Still open, and not needed for the acceptance: a container looks at every child in every
+frame it is laid out in (this is all that is left of `bigList / steady`; a virtualised list
+does not have the problem), a painted `Div` makes a rectangle and a point, a restyled one
+copies its `Style`, and a first frame allocates nearly as much as before.
 
 ### M3 · Fluent styling
 
@@ -491,12 +552,14 @@ working day without switching to another editor, and the editor's scenarios are 
   nor compacting ([Kotlin docs](https://kotlinlang.org/docs/native-memory-manager.html)). The
   JVM allocates with bump pointers and collects short-lived objects almost for free in its young
   generation.
-- **kpui's current frame model** allocates and discards the whole element tree, its layout nodes
-  and its draw ops every frame. That is the workload where Kotlin/Native is weakest: community
+- **kpui's original frame model** allocated and discarded the whole element tree, its layout
+  nodes and its draw ops every frame. That is the workload where Kotlin/Native is weakest: community
   reports put allocation-heavy code at 2–10× slower than the JVM, with unclear methodology
   ([Slack](https://slack-chats.kotlinlang.org/t/32673186/it-s-been-a-few-years-since-i-was-following-kotlin-native-su),
   [forum](https://discuss.kotlinlang.org/t/why-is-kotlin-native-much-slower-than-jvm/10226/21)).
-  GPUI avoids the problem in Rust with per-frame arenas and cached views.
+  GPUI avoids the problem in Rust with per-frame arenas and cached views. Since M1 and M2 a
+  steady frame allocates kilobytes instead of megabytes; a view whose state changes and a
+  first frame still build everything they show.
 - **Consequence.** Without M1 and M2, a native build would likely be slower per frame than the
   JVM build. With them, native should win on cold start and base memory and be on par per frame.
   M9 checks this.
