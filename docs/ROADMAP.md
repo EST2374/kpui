@@ -19,7 +19,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Specialised GPU pipeline | **Not started.** The seam exists: `Scene` is a flat display list and `SceneRenderer` is replaceable. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). `DrawOp.Text` carries an opaque, platform-specific `TextLayout`, so a new renderer also needs a new text system. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
-| Tailwind-like fluent styling | **Done as a lambda DSL** (`div { flex(); gap(8.px) }`). GPUI-style chaining (`div().flex().gap(2)`) and a spacing scale do not exist. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt) |
+| Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
 Further gaps that the advantages depend on: no desktop IME (Android composing is emulated with
 backspaces in [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt)),
@@ -268,7 +268,7 @@ copies its `Style`, and a first frame allocates nearly as much as before.
 
 ### M3 · Fluent styling
 
-- [ ] Done · Independent
+- [x] Done · Independent
 
 **Goal.** GPUI-style chaining next to the lambda DSL: `div().flex().gap(2).bg(theme.palette.surface)`.
 
@@ -289,6 +289,41 @@ copies its `Style`, and a first frame allocates nearly as much as before.
 
 **Acceptance.** Gallery has one section written in chained style that renders identically to its
 block-style twin; README shows both forms.
+
+**As built.** See "Blocks and chains" in [ARCHITECTURE.md](ARCHITECTURE.md). The gallery's
+counter is the chained section: `CounterView` was rewritten from its block form, and all four
+screenshots are the same files, byte for byte, as before. `ComponentsTest` keeps a pair of
+views with every component in both forms and compares their pixels; `FluentTest` compares the
+styles and trees of the core.
+
+Decisions that the design left open or that turned out differently:
+
+- **The spacing scale is in `kpui-components`, not in `Styled.kt`.** The unit is the theme's
+  (`Metrics.spacingUnit`), and kpui-core does not know themes. The overloads are still
+  extensions on `Styled`, so they work on elements, in `hover { }` and in style rules. The
+  unit is read when the call runs; a theme with another unit redraws everything, as any
+  theme change does.
+- A whole number where pixels were meant now compiles: `gap(8)` is 32 px. That is the price of
+  the scale. On a `Text`, where `size` is the font size, `size(14)` is a compile error.
+- **Builders come in pairs, not with a no-block overload.** The block always had a default, so
+  `div()` existed. What was missing is a builder that does not add: `img`, `icon`, `canvas`,
+  `uniformList`, `spacer`, `textInput` and every component now exist without a receiver as
+  well, or a chain at the root of `render()` could not name them.
+- **`child` returns the parent, so what the builders call is now `ParentElement.add`**, which
+  returns the child. Code that used the result of `child(element)` has to call `add`; inside
+  the repository that was the builders and the components.
+- **An element that is added a second time moves.** Not in the design, and what makes a chain
+  work inside a block: there, `card().child(button("Save"))` adds the button to the block's
+  element before `child` sees it. Without the move it would be in the tree twice.
+- **The functions of `Div` return `Div`**, not the type they were called on (`onClick`,
+  `hover`, `id`, ...). They are members; making them generic would have made them extensions
+  that every file has to import. On a `TextInput`, its own functions (`placeholder`,
+  `onSubmit`) therefore come first in a chain. The styling functions keep the type.
+- `Text.size`/`color`/`weight`, `Icon.stroke`, `Img.fit` and the functions of `TextInput`
+  return their element too, and `surface()` takes its block optionally.
+
+Still open: there is no `when(condition) { }` for chains as GPUI has it (`apply { if ... }`
+does it), and the scale has no half steps (`gap(6.px)` instead of Tailwind's `1.5`).
 
 ### M4 · Platform-neutral text pipeline
 

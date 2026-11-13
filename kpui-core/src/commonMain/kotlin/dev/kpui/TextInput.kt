@@ -67,13 +67,13 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         onFocusChange { restartBlink() }
     }
 
-    fun placeholder(text: String) { placeholder = text }
-    fun placeholderColor(color: Color) { placeholderColor = color }
-    fun selectionColor(color: Color) { selectionColor = color }
-    fun caretColor(color: Color) { caretColor = color }
+    fun placeholder(text: String): TextInput = apply { placeholder = text }
+    fun placeholderColor(color: Color): TextInput = apply { placeholderColor = color }
+    fun selectionColor(color: Color): TextInput = apply { selectionColor = color }
+    fun caretColor(color: Color): TextInput = apply { caretColor = color }
 
     /** Called when Enter is pressed. */
-    fun onSubmit(handler: () -> Unit) { submitHandler = handler }
+    fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
     override fun prepare(cx: Window) {
         window = cx
@@ -88,7 +88,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         edit.anchor = edit.anchor.coerceIn(0, value.length)
         // This runs for every layout of the element, which a blinking caret causes twice a
         // second. The content stays the same element, so that it can keep its layout.
-        if (children.isEmpty()) child(Content())
+        if (children.isEmpty()) add(Content())
     }
 
     // -----------------------------------------------------------------------------------------
@@ -287,6 +287,10 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     }
 }
 
+/** Creates a standalone single-line text editor, see [ParentElement.textInput]. */
+fun textInput(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
+    TextInput(value, onChange).apply(block)
+
 /**
  * Adds a single-line text editor showing [value]. Assign the edited text in [onChange]:
  *
@@ -296,4 +300,4 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
  * ```
  */
 fun ParentElement.textInput(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
-    child(TextInput(value, onChange).apply(block))
+    add(TextInput(value, onChange).apply(block))

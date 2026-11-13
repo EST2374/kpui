@@ -70,6 +70,12 @@ private fun StyleScope.focusRing(palette: Palette) {
 // ---------------------------------------------------------------------------------------------
 // Root and containers
 // ---------------------------------------------------------------------------------------------
+//
+// Every component comes twice, like the builders of kpui-core: without a receiver it makes the
+// element, on `ParentElement` it also adds it to the element whose block it is called in. The
+// second calls the first by its qualified name. Unqualified, the name would mean the function
+// itself there, since an extension of a receiver in scope comes before a plain function; and
+// an extension cannot be called by a qualified name, so that one is the plain function.
 
 private fun Div.applySurface() {
     val current = theme
@@ -88,7 +94,7 @@ private fun Div.applySurface() {
  * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
  * on Android; add your own padding on an inner element.
  */
-fun surface(block: Div.() -> Unit): Div {
+fun surface(block: Div.() -> Unit = {}): Div {
     val root = Div()
     root.applySurface()
     root.block()
@@ -96,7 +102,7 @@ fun surface(block: Div.() -> Unit): Div {
 }
 
 /** A raised box with border and padding. Restyle all cards with the `card` rule. */
-fun ParentElement.card(block: Div.() -> Unit = {}): Div {
+fun card(block: Div.() -> Unit = {}): Div {
     val current = theme
     val card = Div()
     card.bg(current.palette.surface)
@@ -105,11 +111,14 @@ fun ParentElement.card(block: Div.() -> Unit = {}): Div {
     card.p(16.px)
     current.styles.apply(card, "card")
     card.block()
-    return child(card)
+    return card
 }
 
+/** Adds a [card] to this element. */
+fun ParentElement.card(block: Div.() -> Unit = {}): Div = add(dev.kpui.components.card(block))
+
 /** A hairline between sections; [vertical] for use inside a row. */
-fun ParentElement.divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div {
+fun divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div {
     val current = theme
     val line = Div()
     if (vertical) line.w(1.px) else line.h(1.px)
@@ -117,15 +126,19 @@ fun ParentElement.divider(vertical: Boolean = false, block: Div.() -> Unit = {})
     line.bg(current.palette.border)
     current.styles.apply(line, "divider")
     line.block()
-    return child(line)
+    return line
 }
+
+/** Adds a [divider] to this element. */
+fun ParentElement.divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div =
+    add(dev.kpui.components.divider(vertical, block))
 
 // ---------------------------------------------------------------------------------------------
 // Typography
 // ---------------------------------------------------------------------------------------------
 
 /** A title. [level] 1 is the largest, 3 the smallest. */
-fun ParentElement.heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text = text(content) {
+fun heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text = text(content) {
     size(
         when (level) {
             1 -> 24.px
@@ -137,8 +150,12 @@ fun ParentElement.heading(content: String, level: Int = 1, block: Text.() -> Uni
     block()
 }
 
+/** Adds a [heading] to this element. */
+fun ParentElement.heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text =
+    add(dev.kpui.components.heading(content, level, block))
+
 /** Small, muted text for hints and secondary information. */
-fun ParentElement.caption(content: String, block: Text.() -> Unit = {}): Text {
+fun caption(content: String, block: Text.() -> Unit = {}): Text {
     val muted = theme.palette.textMuted
     return text(content) {
         size(12.px)
@@ -146,6 +163,10 @@ fun ParentElement.caption(content: String, block: Text.() -> Unit = {}): Text {
         block()
     }
 }
+
+/** Adds a [caption] to this element. */
+fun ParentElement.caption(content: String, block: Text.() -> Unit = {}): Text =
+    add(dev.kpui.components.caption(content, block))
 
 // ---------------------------------------------------------------------------------------------
 // Button
@@ -162,7 +183,7 @@ enum class ButtonVariant { Default, Primary, Ghost, Danger }
  *
  * Leave [label] out to build the content yourself, e.g. with an `icon(...)`.
  */
-fun ParentElement.button(
+fun button(
     label: String? = null,
     variant: ButtonVariant = ButtonVariant.Default,
     enabled: Boolean = true,
@@ -212,14 +233,22 @@ fun ParentElement.button(
         if (label != null) text(label)
         block()
     }
-    return child(button)
+    return button
 }
+
+/** Adds a [button] to this element. */
+fun ParentElement.button(
+    label: String? = null,
+    variant: ButtonVariant = ButtonVariant.Default,
+    enabled: Boolean = true,
+    block: Div.() -> Unit = {},
+): Div = add(dev.kpui.components.button(label, variant, enabled, block))
 
 // ---------------------------------------------------------------------------------------------
 // Checkbox and radio button
 // ---------------------------------------------------------------------------------------------
 
-private fun ParentElement.toggleRow(
+private fun toggleRow(
     selector: String,
     marked: Boolean,
     markedSelector: String,
@@ -263,7 +292,7 @@ private fun ParentElement.toggleRow(
         if (label != null) text(label)
         style()
     }
-    return child(rowElement)
+    return rowElement
 }
 
 /**
@@ -273,7 +302,7 @@ private fun ParentElement.toggleRow(
  * checkbox(done, "Done") { done = it }
  * ```
  */
-fun ParentElement.checkbox(
+fun checkbox(
     checked: Boolean,
     label: String? = null,
     enabled: Boolean = true,
@@ -281,8 +310,17 @@ fun ParentElement.checkbox(
     onChange: (Boolean) -> Unit,
 ): Div = toggleRow("checkbox", checked, "checked", false, label, enabled, style) { onChange(!checked) }
 
+/** Adds a [checkbox] to this element. */
+fun ParentElement.checkbox(
+    checked: Boolean,
+    label: String? = null,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onChange: (Boolean) -> Unit,
+): Div = add(dev.kpui.components.checkbox(checked, label, enabled, style, onChange))
+
 /** One option of an exclusive choice; [onSelect] runs when it is picked. */
-fun ParentElement.radio(
+fun radio(
     selected: Boolean,
     label: String? = null,
     enabled: Boolean = true,
@@ -290,12 +328,21 @@ fun ParentElement.radio(
     onSelect: () -> Unit,
 ): Div = toggleRow("radio", selected, "selected", true, label, enabled, style) { if (!selected) onSelect() }
 
+/** Adds a [radio] button to this element. */
+fun ParentElement.radio(
+    selected: Boolean,
+    label: String? = null,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onSelect: () -> Unit,
+): Div = add(dev.kpui.components.radio(selected, label, enabled, style, onSelect))
+
 // ---------------------------------------------------------------------------------------------
 // Switch
 // ---------------------------------------------------------------------------------------------
 
 /** An on/off switch whose thumb slides when [checked] changes. */
-fun ParentElement.switch(
+fun switch(
     checked: Boolean,
     enabled: Boolean = true,
     style: Div.() -> Unit = {},
@@ -327,8 +374,16 @@ fun ParentElement.switch(
         }
         style()
     }
-    return child(track)
+    return track
 }
+
+/** Adds a [switch] to this element. */
+fun ParentElement.switch(
+    checked: Boolean,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onChange: (Boolean) -> Unit,
+): Div = add(dev.kpui.components.switch(checked, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Slider
@@ -340,7 +395,7 @@ private const val THUMB = 16f
  * A horizontal slider over [range]. Drag it, click the track, or use the arrow keys while it is
  * focused. With a [step] the value snaps to multiples of it.
  */
-fun ParentElement.slider(
+fun slider(
     value: Float,
     range: ClosedFloatingPointRange<Float> = 0f..1f,
     step: Float = 0f,
@@ -414,8 +469,18 @@ fun ParentElement.slider(
         }
         style()
     }
-    return child(slider)
+    return slider
 }
+
+/** Adds a [slider] to this element. */
+fun ParentElement.slider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float> = 0f..1f,
+    step: Float = 0f,
+    enabled: Boolean = true,
+    style: Div.() -> Unit = {},
+    onChange: (Float) -> Unit,
+): Div = add(dev.kpui.components.slider(value, range, step, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Text field
@@ -428,7 +493,7 @@ fun ParentElement.slider(
  * textField(name, placeholder = "Name") { name = it }
  * ```
  */
-fun ParentElement.textField(
+fun textField(
     value: String,
     placeholder: String = "",
     enabled: Boolean = true,
@@ -455,15 +520,24 @@ fun ParentElement.textField(
         current.styles.apply(this, "textfield")
         style()
     }
-    return child(field)
+    return field
 }
+
+/** Adds a [textField] to this element. */
+fun ParentElement.textField(
+    value: String,
+    placeholder: String = "",
+    enabled: Boolean = true,
+    style: TextInput.() -> Unit = {},
+    onChange: (String) -> Unit,
+): TextInput = add(dev.kpui.components.textField(value, placeholder, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Progress bar
 // ---------------------------------------------------------------------------------------------
 
 /** A bar filled to [progress] (0..1); changes animate. */
-fun ParentElement.progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
+fun progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
     val current = theme
     val palette = current.palette
     val bar = Div()
@@ -481,5 +555,9 @@ fun ParentElement.progressBar(progress: Float, style: Div.() -> Unit = {}): Div 
         }
         style()
     }
-    return child(bar)
+    return bar
 }
+
+/** Adds a [progressBar] to this element. */
+fun ParentElement.progressBar(progress: Float, style: Div.() -> Unit = {}): Div =
+    add(dev.kpui.components.progressBar(progress, style))

@@ -44,6 +44,11 @@ data class Metrics(
     /** Height of buttons and text fields. */
     val controlHeight: Px = 32.px,
     val spacing: Px = 8.px,
+    /**
+     * One step of the spacing scale: `gap(2)`, `p(4)` or `w(10)` with a whole number mean that
+     * many of these, as in Tailwind, whose step is 4 px as well. `gap(8.px)` stays 8 pixels.
+     */
+    val spacingUnit: Px = 4.px,
     val fontSize: Px = 14.px,
     val borderWidth: Px = 1.px,
     /** `null` uses the platform's UI font. */
@@ -211,6 +216,4 @@ object ThemeManager {
 val theme: Theme get() = ThemeManager.current
 
 /** Applies the theme's rules for a class name of your own, like a CSS class or a Qt object name. */
-fun Div.styleClass(name: String) {
-    theme.styles.apply(this, name)
-}
+fun <D : Div> D.styleClass(name: String): D = apply { theme.styles.apply(this, name) }

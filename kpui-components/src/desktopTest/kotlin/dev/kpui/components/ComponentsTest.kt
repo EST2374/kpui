@@ -1,8 +1,10 @@
 package dev.kpui.components
 
 import dev.kpui.Color
+import dev.kpui.Div
 import dev.kpui.DrawOp
 import dev.kpui.Element
+import dev.kpui.FontWeight
 import dev.kpui.Keys
 import dev.kpui.TextStyle
 import dev.kpui.View
@@ -12,14 +14,38 @@ import dev.kpui.col
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaTextSystem
 import dev.kpui.div
+import dev.kpui.flex1
 import dev.kpui.gap
+import dev.kpui.gapX
+import dev.kpui.gapY
 import dev.kpui.h
+import dev.kpui.itemsCenter
+import dev.kpui.m
+import dev.kpui.maxH
+import dev.kpui.maxW
+import dev.kpui.mb
+import dev.kpui.minH
+import dev.kpui.minW
+import dev.kpui.ml
+import dev.kpui.mr
+import dev.kpui.mt
+import dev.kpui.mx
+import dev.kpui.my
 import dev.kpui.overflowYScroll
 import dev.kpui.p
+import dev.kpui.pb
+import dev.kpui.pl
+import dev.kpui.pr
+import dev.kpui.pt
 import dev.kpui.px
+import dev.kpui.py
 import dev.kpui.rgb
 import dev.kpui.rounded
+import dev.kpui.roundedB
+import dev.kpui.roundedFull
+import dev.kpui.roundedT
 import dev.kpui.row
+import dev.kpui.size
 import dev.kpui.sizeFull
 import dev.kpui.text
 import dev.kpui.w
@@ -84,6 +110,57 @@ private class CardPage : View() {
             for (item in cards) child(item)
         }
     }
+}
+
+/** Every component in a block, as most code writes it. [Chained] makes the same in a chain. */
+private class Blocks : View() {
+    var clicks by state(0)
+
+    override fun render(): Element = surface {
+        col(); gap(12.px); p(16.px)
+        heading("Twins", level = 2)
+        card {
+            row(); itemsCenter(); gap(8.px)
+            div { size(32.px); roundedFull(); bg(theme.palette.accent) }
+            div {
+                col(); flex1()
+                text("Ada") { weight(FontWeight.SemiBold) }
+                caption("Engineer")
+            }
+            button("Follow", ButtonVariant.Primary) { onClick { clicks++ } }
+        }
+        divider()
+        checkbox(true, "Check") {}
+        radio(false, "Radio") {}
+        switch(true) {}
+        slider(0.25f, style = { w(200.px) }) {}
+        textField("text", style = { w(200.px) }) {}
+        progressBar(0.5f) { w(200.px) }
+    }
+}
+
+/**
+ * The same in the chained style. There is no block around these calls, so each is the builder
+ * without a receiver, and whole numbers are steps of the theme's spacing unit.
+ */
+private class Chained : View() {
+    var clicks by state(0)
+
+    override fun render(): Element = surface().col().gap(3).p(4)
+        .child(heading("Twins", level = 2))
+        .child(
+            card().row().itemsCenter().gap(2)
+                .child(div().size(8).roundedFull().bg(theme.palette.accent))
+                .child(div().col().flex1().child(text("Ada").weight(FontWeight.SemiBold)).child(caption("Engineer")))
+                .child(button("Follow", ButtonVariant.Primary).onClick { clicks++ }),
+        )
+        .child(divider())
+        .child(checkbox(true, "Check") {})
+        .child(radio(false, "Radio") {})
+        .child(switch(true) {})
+        .child(slider(0.25f) {}.w(50))
+        .child(textField("text") {}.w(50))
+        .child(progressBar(0.5f).w(50))
 }
 
 class ComponentsTest {
@@ -187,6 +264,64 @@ class ComponentsTest {
         assertEquals(Color.Black, buttonQuad().fill)
         assertEquals(0f, buttonQuad().radii.topLeft)
         assertEquals(violet, buttonQuad().borderColor)
+    }
+
+    @Test
+    fun chainedComponentsHaveThePixelsOfTheirBlockTwins() {
+        ThemeManager.mode = ThemeMode.Light
+        val chained = Chained()
+        val blockHost = HeadlessWindow(320, 420) { Blocks() }
+        val chainHost = HeadlessWindow(320, 420) { chained }
+        try {
+            assertTrue(blockHost.renderPng().contentEquals(chainHost.renderPng()), "pixels differ")
+            // Theme rules are applied when the builder runs, so they reach both forms alike.
+            ThemeManager.light = Theme.light().styled {
+                button { roundedFull() }
+                card { rounded(18.px) }
+            }
+            assertTrue(blockHost.renderPng().contentEquals(chainHost.renderPng()), "pixels differ with style rules")
+            // A handler added in the chain is the one a block would have set.
+            chainHost.window.mouseDown(270f, 90f)
+            chainHost.window.mouseUp(270f, 90f)
+            assertEquals(1, chained.clicks)
+        } finally {
+            blockHost.dispose()
+            chainHost.dispose()
+        }
+    }
+
+    @Test
+    fun wholeNumbersAreStepsOfTheThemesSpacingUnit() {
+        ThemeManager.mode = ThemeMode.Light
+        val steps = div().gap(2).gapX(3).gapY(1).size(6).size(7, 8).w(10).h(5).minW(1).minH(2).maxW(30).maxH(20)
+            .p(4).p(1, 3).px(2).py(1).pt(3).pr(4).pb(5).pl(6)
+            .m(1).mx(2).my(3).mt(-1).mr(4).mb(5).ml(6)
+            .rounded(2).roundedT(1).roundedB(3)
+        val pixels = div {
+            gap(8.px); gapX(12.px); gapY(4.px); size(24.px); size(28.px, 32.px); w(40.px); h(20.px)
+            minW(4.px); minH(8.px); maxW(120.px); maxH(80.px)
+            p(16.px); p(4.px, 12.px); px(8.px); py(4.px); pt(12.px); pr(16.px); pb(20.px); pl(24.px)
+            m(4.px); mx(8.px); my(12.px); mt((-4).px); mr(16.px); mb(20.px); ml(24.px)
+            rounded(8.px); roundedT(4.px); roundedB(12.px)
+        }
+        assertEquals(pixels.style, steps.style)
+
+        // The unit is the theme's; a length in pixels is not scaled by it.
+        ThemeManager.light = Theme.light().copy(metrics = Metrics(spacingUnit = 5.px))
+        assertEquals(10f, div().gap(2).style.gapX)
+        assertEquals(8f, div().gap(8.px).style.gapX)
+        // In style rules and state styles too, since those are the same functions.
+        ThemeManager.light = ThemeManager.light.styled { rule("roomy") { p(2) } }
+        assertEquals(10f, div().styleClass("roomy").style.padding.left)
+    }
+
+    @Test
+    fun aComponentInAChainInsideABlockIsAddedOnce() {
+        // In a block every builder adds its element to the block's element; `child` then moves
+        // the button from there into the card.
+        val root = div { card().child(button("Save")) }
+        assertEquals(1, root.children.size)
+        assertEquals(1, (root.children[0] as Div).children.size)
     }
 
     @Test

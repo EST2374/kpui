@@ -28,13 +28,23 @@ class Text(val content: String) : Element(), Styled {
     private var paintedWidth = 0f
 
     /** Font size. */
-    fun size(value: Px) { style.fontSize = value.value }
-    fun color(value: Color) { style.textColor = value }
-    fun weight(value: FontWeight) { style.fontWeight = value }
-    fun maxLines(count: Int) { maxLines = count }
+    fun size(value: Px): Text = apply { style.fontSize = value.value }
+
+    // Without this, a forgotten `.px` would compile: a spacing scale (as kpui-components has
+    // one) adds `size(steps)` for every `Styled`, which sets the size of the box.
+    @Deprecated(
+        "On a text, size() is the font size and takes pixels: size(14.px). Give its box a size with w() and h().",
+        level = DeprecationLevel.ERROR,
+    )
+    @Suppress("UNUSED_PARAMETER")
+    fun size(steps: Int): Text = this
+
+    fun color(value: Color): Text = apply { style.textColor = value }
+    fun weight(value: FontWeight): Text = apply { style.fontWeight = value }
+    fun maxLines(count: Int): Text = apply { maxLines = count }
 
     /** Keeps the text on one line and cuts it off with "…" when it does not fit. */
-    fun ellipsis() { maxLines = 1; ellipsis = true }
+    fun ellipsis(): Text = apply { maxLines = 1; ellipsis = true }
 
     override fun buildLayout(cx: Window): LayoutNode {
         val from = cx.textStyle
@@ -104,7 +114,7 @@ class Img(val image: Image) : Element(), Styled {
     override val style = Style()
     private var fit = ObjectFit.Cover
 
-    fun fit(value: ObjectFit) { fit = value }
+    fun fit(value: ObjectFit): Img = apply { fit = value }
 
     override fun buildLayout(cx: Window): LayoutNode = keptNode ?: LayoutNode(style, measure = { knownW, knownH, availW, _ ->
         val w = image.width.toFloat()
@@ -160,10 +170,10 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
     private var strokeWidth: Float? = null
     private var color = Color.Black
 
-    fun color(value: Color) { style.textColor = value }
+    fun color(value: Color): Icon = apply { style.textColor = value }
 
     /** Draws the outline instead of filling the shape; [width] is in view-box units. */
-    fun stroke(width: Float = 2f) { strokeWidth = width }
+    fun stroke(width: Float = 2f): Icon = apply { strokeWidth = width }
 
     override fun buildLayout(cx: Window): LayoutNode {
         color = style.textColor ?: cx.textStyle.color
@@ -299,10 +309,10 @@ class UniformList(
         builtFrom = from
         builtTo = to
 
-        children.clear()
-        if (from > 0) child(filler("kpui.before", from * itemHeight))
-        for (i in rows.indices) child(rows[i])
-        if (to < count) child(filler("kpui.after", (count - to) * itemHeight))
+        clearChildren()
+        if (from > 0) add(filler("kpui.before", from * itemHeight))
+        for (i in rows.indices) add(rows[i])
+        if (to < count) add(filler("kpui.after", (count - to) * itemHeight))
     }
 
     private fun filler(key: Any, height: Float): Div {
@@ -329,29 +339,59 @@ class UniformList(
 // ---------------------------------------------------------------------------------------------
 // Builder functions
 // ---------------------------------------------------------------------------------------------
+//
+// Each comes twice. The one on `ParentElement` is what a block uses: it adds the element to the
+// element the block belongs to. The one without a receiver only makes the element; it is what
+// is found where there is no block around, at the root of `render()` and in a chain there:
+// `div().row().child(text("Hi")).child(icon(path))`. The block is optional in both.
 
 /** Creates a standalone [Div]; use it as the root of `render()`. */
 fun div(block: Div.() -> Unit = {}): Div = Div().apply(block)
 
 /** Adds a [Div] to this element. */
-fun ParentElement.div(block: Div.() -> Unit = {}): Div = child(Div().apply(block))
+fun ParentElement.div(block: Div.() -> Unit = {}): Div = add(Div().apply(block))
 
+/** Creates a standalone [Text]. */
 fun text(content: String, block: Text.() -> Unit = {}): Text = Text(content).apply(block)
 
-fun ParentElement.text(content: String, block: Text.() -> Unit = {}): Text = child(Text(content).apply(block))
+/** Adds a [Text] to this element. */
+fun ParentElement.text(content: String, block: Text.() -> Unit = {}): Text = add(Text(content).apply(block))
 
-fun ParentElement.img(image: Image, block: Img.() -> Unit = {}): Img = child(Img(image).apply(block))
+/** Creates a standalone [Img]. */
+fun img(image: Image, block: Img.() -> Unit = {}): Img = Img(image).apply(block)
+
+/** Adds an [Img] to this element. */
+fun ParentElement.img(image: Image, block: Img.() -> Unit = {}): Img = add(Img(image).apply(block))
+
+/** Creates a standalone vector icon from SVG path data (the `d` attribute of a `<path>`). */
+fun icon(svgPath: String, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon =
+    Icon(Path.svg(svgPath), viewBox).apply(block)
 
 /** Adds a vector icon from SVG path data (the `d` attribute of a `<path>`). */
 fun ParentElement.icon(svgPath: String, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon =
-    child(Icon(Path.svg(svgPath), viewBox).apply(block))
+    add(Icon(Path.svg(svgPath), viewBox).apply(block))
 
+/** Creates a standalone vector icon. */
+fun icon(path: Path, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon = Icon(path, viewBox).apply(block)
+
+/** Adds a vector icon. */
 fun ParentElement.icon(path: Path, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon =
-    child(Icon(path, viewBox).apply(block))
+    add(Icon(path, viewBox).apply(block))
+
+/** Creates a standalone element that is painted by [draw]. Size it with [block] or in a chain. */
+fun canvas(block: Canvas.() -> Unit = {}, draw: PaintScope.() -> Unit): Canvas = Canvas(draw).apply(block)
 
 /** Adds an element that is painted by [draw]. Size it with [block], e.g. `{ h(120.px) }`. */
 fun ParentElement.canvas(block: Canvas.() -> Unit = {}, draw: PaintScope.() -> Unit): Canvas =
-    child(Canvas(draw).apply(block))
+    add(Canvas(draw).apply(block))
+
+/** Creates a standalone virtualised list, see [ParentElement.uniformList]. */
+fun uniformList(
+    count: Int,
+    itemHeight: Px,
+    block: Div.() -> Unit = {},
+    item: Div.(Int) -> Unit,
+): UniformList = UniformList(count, itemHeight.value, item).apply(block)
 
 /**
  * Adds a virtualised list. [block] styles the list itself (give it a height or `flex1()`),
@@ -368,7 +408,10 @@ fun ParentElement.uniformList(
     itemHeight: Px,
     block: Div.() -> Unit = {},
     item: Div.(Int) -> Unit,
-): UniformList = child(UniformList(count, itemHeight.value, item).apply(block))
+): UniformList = add(UniformList(count, itemHeight.value, item).apply(block))
+
+/** Creates standalone empty space that takes up all free room along a flex container's main axis. */
+fun spacer(): Div = Div().flex1()
 
 /** Adds empty space that takes up all free room along a flex container's main axis. */
-fun ParentElement.spacer(): Div = child(Div().apply { flex1() })
+fun ParentElement.spacer(): Div = add(Div().flex1())

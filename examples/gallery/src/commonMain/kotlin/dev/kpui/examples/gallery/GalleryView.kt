@@ -3,6 +3,7 @@ package dev.kpui.examples.gallery
 import dev.kpui.Div
 import dev.kpui.Element
 import dev.kpui.Entity
+import dev.kpui.FontWeight
 import dev.kpui.ParentElement
 import dev.kpui.Rect
 import dev.kpui.View
@@ -22,6 +23,7 @@ import dev.kpui.components.caption
 import dev.kpui.components.card
 import dev.kpui.components.checkbox
 import dev.kpui.components.divider
+import dev.kpui.components.gap
 import dev.kpui.components.heading
 import dev.kpui.components.progressBar
 import dev.kpui.components.radio
@@ -94,23 +96,28 @@ class TodoList : Entity() {
     }
 }
 
-/** A view of its own, embedded in the gallery with `child(...)`; it keeps its state across frames. */
+/**
+ * A view of its own, embedded in the gallery with `child(...)`; it keeps its state across frames.
+ *
+ * It is written in the chained style, as GPUI code is: every call returns the element, children
+ * are added with `child(...)`, and whole numbers are steps of the theme's spacing unit
+ * (`gap(3)` is 12 px). The rest of the gallery uses blocks; both make the same elements and
+ * can be mixed.
+ */
 class CounterView : View() {
     var count by state(0)
 
-    override fun render(): Element = div {
-        col(); gap(12.px)
-        heading("Counter", level = 2)
-        caption("A separate View with its own state, embedded with child().")
-        div {
-            row(); itemsCenter(); gap(8.px)
-            button("−") { onClick { count-- } }
-            text("$count") { size(22.px); weight(dev.kpui.FontWeight.SemiBold) }
-            button("+") { onClick { count++ } }
-            spacer()
-            button("Reset", ButtonVariant.Ghost, enabled = count != 0) { onClick { count = 0 } }
-        }
-    }
+    override fun render(): Element = div().col().gap(3)
+        .child(heading("Counter", level = 2))
+        .child(caption("A separate View with its own state, embedded with child()."))
+        .child(
+            div().row().itemsCenter().gap(2)
+                .child(button("−").onClick { count-- })
+                .child(text("$count").size(22.px).weight(FontWeight.SemiBold))
+                .child(button("+").onClick { count++ })
+                .child(spacer())
+                .child(button("Reset", ButtonVariant.Ghost, enabled = count != 0).onClick { count = 0 }),
+        )
 }
 
 private val accents = listOf(rgb(0x2F6FEB), rgb(0x7C3AED), rgb(0x0F9D6E), rgb(0xE0672B), rgb(0xDB2777))
