@@ -168,8 +168,37 @@ shrink their children.
 
 ## Text
 
-`TextSystem.layout(text, style, maxWidth, ...)` returns an immutable `TextLayout`; the scene
-stores it and the renderer draws it. Desktop uses Skia's paragraph API, Android `StaticLayout`.
+`TextSystem.layout(text, style, maxWidth, ...)` returns an immutable `TextLayout`. There are two
+kinds of text system.
+
+`ShapedTextSystem` (commonMain) is the one kpui is moving to, and what the desktop uses. It
+stands on two small platform layers and does the rest itself:
+
+```
+FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback
+TextShaper   shape(text, range, fonts, size) -> GlyphRuns; lineBreaks(text, range) -> offsets
+---------------------------------------------------------------------------------------------
+ShapedTextSystem   which font each character comes from, lines, order of right-to-left runs,
+                   alignment, maxLines, ellipsis, line heights  -> ShapedTextLayout
+ShapedTextLayout   lines of GlyphRuns; caretX, offsetAt, lineAt in common code
+```
+
+A `GlyphRun` is glyph ids of one font with a position each, plus the offset in the text every
+glyph stands for. That is all a renderer needs, and all a caret needs. A text is shaped once
+per font and size and kept (`ShapedText`); laying it out at another width, in another colour or
+with another alignment only makes lines of the same runs again. On the desktop `SkiaFonts` asks
+Skia's font manager and `SkiaTextShaper` is HarfBuzz with ICU, both through Skiko. A platform
+that brings these two gets everything else, which is the point for Kotlin/Native (roadmap M6).
+
+Lines are made the way Skia's paragraph module makes them, which the desktop used before:
+whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a wrapped line
+hanging over, a word that fits on no line broken where the line is full. `SkiaTextTest` holds
+the two against each other, in measurements and in pixels.
+
+Android still has the other kind: `AndroidTextSystem` wraps `StaticLayout`, and its layouts are
+opaque. The scene stores such a layout as one operation that only Android's renderer can draw.
+Moving Android to `ShapedTextSystem` is the rest of roadmap M4.
+
 `TextLayoutCache` keeps layouts that were asked for in the current or previous frame, which
 makes rendering a view again affordable: most of its text is the same. A `Text` element keeps
 the layouts it measured and painted with for as long as it lives and asks the cache for
@@ -197,17 +226,27 @@ forwards committed text and emulates composing text with backspaces.
 
 ## Scene and renderers
 
-A scene holds a small set of operations: quad, shadow, text, picture, vector, clip push/pop and
-opacity-layer push/pop. They are not objects. Elements write them with `scene.quad(...)`,
+A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector, clip
+push/pop and opacity-layer push/pop. `scene.text(layout, x, y)` writes a shaped layout as one
+glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
+platform's own kind (Android's, for now) becomes a text operation. They are not objects. Elements write them with `scene.quad(...)`,
 `scene.text(...)` and so on into arrays the scene keeps from frame to frame: a byte per
 operation for its kind, floats for geometry, ints for colours, and an object array for what is
-not a number (text layouts, paths, images, gradients). A cached view keeps its part of the
+not a number (glyph runs, paths, images, gradients). A cached view keeps its part of the
 scene in the same form, moves it in place and appends it with four array copies. A renderer
 implements `SceneVisitor` and gets each operation as plain numbers from `Scene.replay`, which
 allocates nothing. `DrawOp` is the same set as objects, for tests and tools (`Scene.ops`).
 Adding a primitive means adding it to `Scene`, `SceneVisitor`, `DrawOp` and both renderers;
-replacing Skia with a custom GPU renderer means writing a third `SceneRenderer` and a
-`TextSystem`, without touching elements or layout.
+replacing Skia with a custom GPU renderer means writing a third `SceneRenderer`, which gets text
+as glyph ids and positions and needs a way to turn a glyph into pixels, without touching
+elements or layout.
+
+A glyphs operation keeps two points: the corner of the text it belongs to, which elements put
+on a device pixel, and the offset of the run from it. A renderer gets their sum. They are kept
+apart because a baseline can lie exactly half a device pixel below the corner (15 px at a scale
+of 1.5), where the last bit of the sum decides which row the glyphs are rounded to. A cached
+view that moves has to arrive at the same bits as one painted in the new place, and it can
+promise that for a coordinate on a pixel only.
 
 ## What a frame allocates
 

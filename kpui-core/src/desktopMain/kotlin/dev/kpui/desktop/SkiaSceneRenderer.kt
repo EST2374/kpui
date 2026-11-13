@@ -3,6 +3,7 @@ package dev.kpui.desktop
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
+import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
@@ -30,6 +31,7 @@ import org.jetbrains.skia.PathBuilder
 import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
+import org.jetbrains.skia.TextBlob
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
@@ -151,7 +153,16 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
     }
 
     override fun text(layout: TextLayout, x: Float, y: Float) {
-        (layout as SkiaTextLayout).paragraph.paint(canvas, x, y)
+        // The desktop's text system makes shaped layouts only, and those arrive as glyphs.
+        error("A ${layout::class.simpleName} is not a layout of the desktop text system")
+    }
+
+    override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
+        // Built when the run is first drawn and kept with it, for as long as its text is laid out.
+        val blob = run.rendererCache as? TextBlob ?: (textBlob(run) ?: return).also { run.rendererCache = it }
+        resetPaint()
+        paint.color = color.argb
+        canvas.drawTextBlob(blob, x, y, paint)
     }
 
     override fun picture(

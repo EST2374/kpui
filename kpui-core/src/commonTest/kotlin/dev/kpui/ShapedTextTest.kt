@@ -1,0 +1,335 @@
+package dev.kpui
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** One font: 0.8 em above the baseline and 0.2 em below it, lines a tenth of an em thick. */
+private class FakeFonts : FontSystem {
+    override fun font(family: String?, weight: FontWeight, italic: Boolean) = FontId(if (family == "tall") 1 else 0)
+
+    override fun metrics(font: FontId, size: Float): FontMetrics {
+        val scale = if (font.value == 2) 2f else 1f
+        return FontMetrics(
+            ascent = 0.8f * size * scale, descent = 0.2f * size * scale, leading = 0f,
+            underlineOffset = 0.1f * size, strikeoutOffset = 0.3f * size, lineThickness = 0.1f * size,
+        )
+    }
+
+    // `*` and `#` are missing from the fonts 0 and 1 and come from font 2; `?` is in no font.
+    override fun covers(font: FontId, codePoint: Int) = when (codePoint.toChar()) {
+        '*', '#' -> font.value == 2
+        '?' -> false
+        else -> font.value != 2
+    }
+
+    override fun fallback(font: FontId, codePoint: Int) = if (codePoint.toChar() == '?') null else FontId(2)
+}
+
+/**
+ * A shaper for tests. Every character is one glyph half an em wide, with these exceptions that
+ * stand for what real text does:
+ *
+ * - capital letters run right to left, the usual stand-in for Hebrew and Arabic in bidi tests;
+ * - "fi" becomes one glyph, a ligature;
+ * - `#` runs right to left as well. It and `*` are the two characters [FakeFonts] has in
+ *   another font only, which is twice as tall.
+ *
+ * A line may break after a space and after a hyphen.
+ */
+private class FakeShaper : TextShaper {
+    var shaped = 0
+
+    private fun isRtl(char: Char) = char in 'A'..'Z' || char == '#'
+
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+        shaped++
+        val runs = ArrayList<GlyphRun>()
+        var from = start
+        for (font in fonts) {
+            while (from < font.end) {
+                val rtl = isRtl(text[from])
+                var to = from + 1
+                while (to < font.end && isRtl(text[to]) == rtl) to++
+                runs.add(run(text, from, to, font.font, size, rtl))
+                from = to
+            }
+        }
+        return runs
+    }
+
+    private fun run(text: String, from: Int, to: Int, font: FontId, size: Float, rtl: Boolean): GlyphRun {
+        val clusters = ArrayList<Int>()
+        var i = from
+        while (i < to) {
+            clusters.add(i)
+            i += if (text.startsWith("fi", i) && i + 1 < to) 2 else 1
+        }
+        if (rtl) clusters.reverse()
+        val advance = size / 2f
+        return GlyphRun(
+            text, from, to, font, size, if (rtl) 1 else 0,
+            glyphs = IntArray(clusters.size) { text[clusters[it]].code },
+            positions = FloatArray(2 * clusters.size) { if (it % 2 == 0) (it / 2) * advance else 0f },
+            clusters = clusters.toIntArray(),
+            advance = clusters.size * advance,
+        )
+    }
+
+    override fun lineBreaks(text: String, start: Int, end: Int): IntArray =
+        (start + 1 until end).filter { (text[it - 1] == ' ' && text[it] != ' ') || text[it - 1] == '-' }.toIntArray()
+}
+
+/** Lines, carets and the scene of text laid out by common code, on top of a shaper for tests. */
+class ShapedTextTest {
+    private val shaper = FakeShaper()
+    private val system = ShapedTextSystem(FakeFonts(), shaper)
+
+    /** Text at 10 px: every glyph is 5 wide and every line 10 tall, with the baseline at 8. */
+    private fun layout(
+        text: String,
+        maxWidth: Float = Float.POSITIVE_INFINITY,
+        maxLines: Int = Int.MAX_VALUE,
+        ellipsis: Boolean = false,
+        style: TextStyle = TextStyle(fontSize = 10f),
+    ) = system.layout(text, style, maxWidth, maxLines, ellipsis) as ShapedTextLayout
+
+    private fun ShapedTextLayout.texts() = lines.map { text.substring(it.start, it.end) }
+
+    /** What is drawn of a line, left to right: the characters its glyphs came from. */
+    private fun TextLine.drawn() = runs.joinToString("") { run -> run.glyphs.map { it.toChar() }.joinToString("") }
+
+    @Test
+    fun aSingleLineIsAsWideAsItsGlyphs() {
+        val text = layout("hello world")
+        assertEquals(1, text.lineCount)
+        assertEquals(55f, text.width)
+        assertEquals(10f, text.height)
+        assertEquals(8f, text.lines[0].baseline)
+        assertEquals(55f, text.maxIntrinsicWidth)
+        // "hello" and "world" are the longest words, at five glyphs each.
+        assertEquals(25f, text.minIntrinsicWidth)
+    }
+
+    @Test
+    fun linesBreakBetweenWordsAndSpacesHangOver() {
+        // 32 px hold six glyphs: "hello" fits, the space after it hangs over, "world" does not fit.
+        val text = layout("hello world again", maxWidth = 32f)
+        assertEquals(listOf("hello ", "world ", "again"), text.texts())
+        assertEquals(listOf(25f, 25f, 25f), text.lines.map { it.width })
+        assertEquals(listOf(0f, 10f, 20f), text.lines.map { it.top })
+        assertEquals(30f, text.height)
+        assertEquals(25f, text.width)
+        // Exactly as wide as two words and the space between them: both stay on the line.
+        assertEquals(listOf("hello world ", "again"), layout("hello world again", maxWidth = 55f).texts())
+    }
+
+    @Test
+    fun aWordThatIsTooLongIsBrokenWhereTheLineIsFull() {
+        val text = layout("ab abcdefgh", maxWidth = 20f)
+        assertEquals(listOf("ab ", "abcd", "efgh"), text.texts())
+        // Narrower than a glyph: one per line all the same, or layout would never end.
+        assertEquals(listOf("a", "b"), layout("ab", maxWidth = 2f).texts())
+    }
+
+    @Test
+    fun hardBreaksStartLinesAndEmptyLinesHaveHeight() {
+        val text = layout("one\n\nthree\r\nfour\n")
+        assertEquals(listOf("one", "", "three", "four", ""), text.texts())
+        assertEquals(50f, text.height)
+        assertEquals(25f, text.width)
+        assertEquals(0f, layout("").width)
+        assertEquals(10f, layout("").height)
+    }
+
+    @Test
+    fun maxLinesCutsOffAndTheEllipsisSaysSo() {
+        val words = "hello world again"
+        assertEquals(listOf("hello ", "world "), layout(words, maxWidth = 32f, maxLines = 2).texts())
+
+        // On the last line that may be used, as many glyphs as fit next to the ellipsis.
+        val cut = layout(words, maxWidth = 42f, maxLines = 1, ellipsis = true)
+        assertEquals(1, cut.lineCount)
+        assertEquals("hello w…", cut.lines[0].drawn())
+        assertEquals(40f, cut.width)
+        // The space before the ellipsis goes: "hello…", not "hello …".
+        assertEquals("hello…", layout(words, maxWidth = 37f, maxLines = 1, ellipsis = true).lines[0].drawn())
+        // Text that fits is left alone, and so is text that may take any width.
+        assertEquals("hello", layout("hello", maxWidth = 25f, maxLines = 1, ellipsis = true).lines[0].drawn())
+        assertEquals(words, layout(words, maxLines = 1, ellipsis = true).lines[0].drawn())
+        // A second paragraph that is cut off counts as text left over.
+        assertEquals("ab…", layout("ab\ncd", maxWidth = 100f, maxLines = 1, ellipsis = true).lines[0].drawn())
+    }
+
+    @Test
+    fun linesAreAlignedInTheWidthTheyWereGiven() {
+        val centred = layout("ab abcd", maxWidth = 30f, style = TextStyle(fontSize = 10f, align = TextAlign.Center))
+        assertEquals(listOf("ab ", "abcd"), centred.texts())
+        assertEquals(listOf(10f, 5f), centred.lines.map { it.left })
+        val end = layout("ab abcd", maxWidth = 30f, style = TextStyle(fontSize = 10f, align = TextAlign.End))
+        assertEquals(listOf(20f, 10f), end.lines.map { it.left })
+        assertEquals(20f, end.caretX(0))
+        // Without a width there is nothing to align in.
+        assertEquals(0f, layout("ab", style = TextStyle(fontSize = 10f, align = TextAlign.End)).lines[0].left)
+    }
+
+    @Test
+    fun lineHeightAndFallbackFontsMakeLinesTaller() {
+        val spaced = layout("ab\ncd", style = TextStyle(fontSize = 10f, lineHeight = 1.5f))
+        assertEquals(listOf(15f, 15f), spaced.lines.map { it.height })
+        // What is above and below the baseline grows alike: 0.8 of 15 is 12.
+        assertEquals(listOf(12f, 27f), spaced.lines.map { it.baseline })
+
+        // `*` comes from a font twice as tall, in a run of its own.
+        val mixed = layout("a*b\ncd")
+        assertEquals(listOf(FontId(0), FontId(2), FontId(0)), mixed.lines[0].runs.map { it.font })
+        assertEquals(listOf(20f, 10f), mixed.lines.map { it.height })
+        assertEquals(listOf(16f, 28f), mixed.lines.map { it.baseline })
+    }
+
+    @Test
+    fun charactersTheFontLacksComeFromAFallbackAndOnlyThose() {
+        fun fonts(text: String) =
+            layout(text).lines[0].runs.map { run -> run.text.substring(run.start, run.end) to run.font.value }
+        // The space after the borrowed characters is from the font of the text again.
+        assertEquals(listOf("a " to 0, "**" to 2, " b" to 0), fonts("a ** b"))
+        // An accent stays with its letter, whichever font that is from.
+        assertEquals(listOf("a" to 0, "*\u0301*" to 2, "b" to 0), fonts("a*\u0301*b"))
+        assertEquals(listOf("ab\u0301c" to 0), fonts("ab\u0301c"))
+        // What no font has stays in the font of the text, which draws its box for it.
+        assertEquals(listOf("a?b" to 0), fonts("a?b"))
+        assertEquals(listOf("*" to 2, "?" to 0), fonts("*?"))
+    }
+
+    @Test
+    fun theCaretFollowsGlyphsAndDividesLigatures() {
+        val text = layout("a fig")
+        // 'f' and 'i' share a glyph; the caret between them is in its middle.
+        assertEquals(listOf(0f, 5f, 10f, 12.5f, 15f, 20f), (0..5).map { text.caretX(it) })
+        val clicks = listOf(-9f, 2f, 3f, 11f, 12f, 16f, 18f, 99f)
+        assertEquals(listOf(0, 0, 1, 2, 3, 4, 5, 5), clicks.map { text.offsetAt(it, 0f) })
+    }
+
+    @Test
+    fun theCaretKnowsItsLine() {
+        val text = layout("hello world again", maxWidth = 32f)
+        assertEquals(listOf(0, 0, 1, 1, 2, 2), listOf(0, 5, 6, 11, 12, 17).map { text.lineAt(it) })
+        // Offset 6 is where the second line starts, not where the first one ends.
+        assertEquals(0f, text.caretX(6))
+        assertEquals(25f, text.caretX(5))
+        assertEquals(25f, text.caretX(17))
+        assertEquals(listOf(0, 1, 2, 2), listOf(-5f, 10f, 29f, 500f).map { text.lineAtY(it) })
+        assertEquals(8, text.offsetAt(11f, 15f))
+        // Beyond the end of a wrapped line the caret stays before the space it ends with.
+        assertEquals(5, text.offsetAt(500f, 0f))
+        assertEquals(17, text.offsetAt(500f, 25f))
+        // On a line that was not wrapped, trailing spaces can be reached.
+        assertEquals(4, layout("ab  ").offsetAt(500f, 0f))
+    }
+
+    @Test
+    fun rightToLeftRunsAreDrawnReversedAndTheCaretRunsBackwards() {
+        // Capitals run right to left: "abc" then FED (D leftmost) then " gh".
+        val text = layout("abcDEF gh")
+        val line = text.lines[0]
+        assertEquals("abcFED gh", line.drawn())
+        assertEquals(listOf(0, 1, 0), line.runs.map { it.level })
+        assertEquals(listOf(0f, 15f, 30f), line.runX.toList())
+        // Before 'D' the caret is at the right end of the run, after 'F' at its left end.
+        assertEquals(30f, text.caretX(3))
+        assertEquals(25f, text.caretX(4))
+        assertEquals(20f, text.caretX(5))
+        assertEquals(30f, text.caretX(6))
+        assertEquals(40f, text.caretX(8))
+        // A click on the left half of 'F' (drawn at 15..20) puts the caret after it.
+        assertEquals(6, text.offsetAt(16f, 0f))
+        assertEquals(5, text.offsetAt(19f, 0f))
+        assertEquals(4, text.offsetAt(26f, 0f))
+        assertEquals(3, text.offsetAt(29f, 0f))
+    }
+
+    @Test
+    fun aRightToLeftRunThatIsBrokenKeepsItsOrderOnEachLine() {
+        // Six capitals in lines of four glyphs: the first four characters, then the other two.
+        val text = layout("ABCDEF", maxWidth = 20f)
+        assertEquals(listOf("ABCD", "EF"), text.texts())
+        assertEquals(listOf("DCBA", "FE"), text.lines.map { it.drawn() })
+        assertEquals(20f, text.caretX(0))
+        assertEquals(10f, text.caretX(4))
+        // Right-to-left runs next to each other swap places as well: here the font changes.
+        val mixed = layout("AB#CD")
+        assertEquals(3, mixed.lines[0].runs.size)
+        assertEquals("DC#BA", mixed.lines[0].drawn())
+        // Between them, text that runs left to right keeps its place in the middle.
+        assertEquals("BA*DC", layout("AB*CD").lines[0].drawn())
+    }
+
+    @Test
+    fun aLayoutIsPaintedAsGlyphRunsAndLines() {
+        val scene = Scene()
+        val red = rgb(0xFF0000)
+        val style = TextStyle(fontSize = 10f, color = red, underline = true, strikethrough = true)
+        scene.text(layout("ab cd", maxWidth = 12f, style = style), 100f, 50f)
+        val glyphs = scene.ops.filterIsInstance<DrawOp.Glyphs>()
+        assertEquals(listOf("ab ", "cd"), glyphs.map { it.text })
+        assertEquals(listOf(100f, 100f), glyphs.map { it.x })
+        // On the baselines of the two lines.
+        assertEquals(listOf(58f, 68f), glyphs.map { it.y })
+        assertTrue(glyphs.all { it.color == red })
+        // Under and through each line, as wide as what is visible of it.
+        val lines = scene.ops.filterIsInstance<DrawOp.Quad>()
+        assertEquals(
+            listOf(
+                Rect(100f, 58.5f, 10f, 1f), Rect(100f, 54.5f, 10f, 1f),
+                Rect(100f, 68.5f, 10f, 1f), Rect(100f, 64.5f, 10f, 1f),
+            ),
+            lines.map { it.bounds },
+        )
+        assertTrue(lines.all { it.fill == red })
+        // Nothing of it is a text that only one platform could draw.
+        assertTrue(scene.ops.none { it is DrawOp.Text })
+    }
+
+    @Test
+    fun textIsShapedOnceForAllWidthsAndColours() {
+        val words = "hello world again"
+        layout(words)
+        val runs = layout(words).lines[0].runs
+        layout(words, maxWidth = 32f)
+        layout(words, maxWidth = 55f, style = TextStyle(fontSize = 10f, color = rgb(0x00FF00), underline = true))
+        assertEquals(1, shaper.shaped)
+        // A line that holds a whole run uses the run itself, with what a renderer keeps in it.
+        assertSame(runs[0], layout(words, maxWidth = 500f).lines[0].runs[0])
+        // Another size or font is another shape.
+        layout(words, style = TextStyle(fontSize = 12f))
+        layout(words, style = TextStyle(fontSize = 10f, fontFamily = "tall"))
+        assertEquals(3, shaper.shaped)
+    }
+
+    @Test
+    fun aViewPaintsShapedText() {
+        // The whole way: a `Text` element measures and paints with a shaped text system.
+        val host = object : WindowHost {
+            override val textSystem = system
+            override var clipboardText: String? = null
+            override fun requestFrame() {}
+            override fun requestFrameAfter(delayMillis: Long) {}
+            override fun setCursor(cursor: Cursor) {}
+            override fun setTextInputActive(active: Boolean) {}
+        }
+        val view = object : View() {
+            override fun render(): Element = div {
+                div {
+                    w(40.px); textSize(10.px)
+                    text("hello world")
+                }
+            }
+        }
+        val window = Window(host, view)
+        window.draw(200f, 200f)
+        val glyphs = window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
+        assertEquals(listOf("hello ", "world"), glyphs.map { it.text })
+        assertEquals(listOf(8f, 18f), glyphs.map { it.y })
+    }
+}

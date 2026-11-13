@@ -28,6 +28,10 @@ fun main(args: Array<String>) {
     shot("gallery-light", 1100, 760, ThemeMode.Light)
     shot("gallery-dark", 1100, 760, ThemeMode.Dark)
     shot("gallery-phone", 390, 800, ThemeMode.Light)
+    shot("gallery-text", 1100, 760, ThemeMode.Light) { window ->
+        // The last card is below what fits: scroll the page to its end.
+        window.window.scroll(550f, 400f, 0f, 2000f)
+    }
     shot("gallery-interaction", 1100, 760, ThemeMode.Light) { window ->
         // Tab to the first control, activate it twice, then leave the pointer over a button.
         window.window.keyDown(Keys.Tab)
