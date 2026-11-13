@@ -45,11 +45,13 @@ work (view caching, GPU renderer, Kotlin/Native, IME, accessibility) is broken i
 ## How a frame works (the short version)
 
 `View.render()` builds a fresh tree of `Element`s whenever the view changed (a `state`
-assignment, `notify()`, a change of an entity it read, or a change in a view embedded in it);
-an unchanged view is reused from its `ViewCache`, including layout and draw operations.
-`Window.draw` runs `element.layout(cx)` (creates `LayoutNode`s, resolves hover/focus/active
-styles), `Layout.compute` (flexbox), and `element.paint(origin, cx)` (appends `DrawOp`s to the
-`Scene`, registers hitboxes).
+assignment, `notify()`, or a change of an entity it read); an unchanged view is reused from its
+`ViewCache`, including layout and draw operations. A view in which only something the window
+knows about changed (hover, focus, scrolling, an animation, a view inside it) keeps its
+elements and has them laid out and painted again, without `render`.
+`Window.draw` runs `element.layout(cx)` (creates or keeps `LayoutNode`s, resolves
+hover/focus/active styles), the layout engine (flexbox), and `element.paint(origin, cx)`
+(writes draw operations into the `Scene`, registers hitboxes).
 A platform `SceneRenderer` replays the scene. Input goes to the hitboxes of the last painted
 frame. Anything that must survive a frame lives in a `View`/`Entity` or in `ElementState`,
 keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
@@ -67,6 +69,12 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
   slot) calls `cx.invalidate(elementId)`, or its view keeps showing the old picture. Handlers
   take positions from the event (`event.bounds`), not from fields set while painting: a cached
   view can have moved since.
+- **Elements are laid out and painted more than once.** They live until their view renders
+  again. `buildLayout` and `prepare` must give the same result when nothing changed, replace
+  children instead of adding to them, and return `keptNode` when it still fits.
+- **Hot paths do not allocate.** What runs per element or per child in every frame (layout,
+  paint of `Text`, scene, hitboxes) passes floats and writes into kept arrays; no `Float?`,
+  `Rect` or lambda per item there. `BenchmarksTest.steadyFramesAllocateLittle` guards it.
 - **Events.** A handler consumes its event unless it calls `event.propagate()`.
 - **`@KpuiDsl` scoping.** Inside a nested builder lambda you cannot implicitly reach an outer
   DSL receiver. In framework code, build elements into a local (`val box = Div(); box.apply { }`)

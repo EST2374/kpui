@@ -14,8 +14,8 @@ fun interface MeasureFunction {
 }
 
 /**
- * One box in the layout tree. Elements create these every frame, [Layout.compute] fills in the
- * geometry. Positions are relative to the parent's border box.
+ * One box in the layout tree. Elements create these, [Layout.compute] fills in the geometry.
+ * Positions are relative to the parent's border box.
  */
 class LayoutNode(
     val style: Style,
@@ -31,15 +31,19 @@ class LayoutNode(
     var contentWidth = 0f
     var contentHeight = 0f
 
-    internal val cache = ArrayList<CacheEntry>(2)
+    // Answers to earlier measurements, nine numbers each: the bits of the six arguments of the
+    // question (unknown ones as NaN) and of the resulting width and height, and the layout pass
+    // that asked the question last.
+    internal var measured: IntArray? = null
+    internal var measuredCount = 0
 
-    /** The layout pass that looked into [cache] last, see [Layout.compute]. */
+    /** The layout pass that looked into [measured] last, see [Layout.compute]. */
     internal var cachePass = 0
 
-    // The question and the answer of the last final layout pass. A node that a cached view
-    // keeps across frames is usually asked the same again, and then its subtree stays as it is.
-    // `null` arguments are stored as NaN.
-    internal var performed: Size? = null
+    // The question of the last final layout pass; `width` and `height` are its answer. A node
+    // that a cached view keeps across frames is usually asked the same again, and then its
+    // subtree stays as it is. Unknown arguments are stored as NaN.
+    internal var laidOut = false
     internal var performedKnownW = 0f
     internal var performedKnownH = 0f
     internal var performedAvailW = 0f
@@ -52,16 +56,16 @@ class LayoutNode(
      * at the time it painted to know whether the geometry below this node is still the same.
      */
     internal var layoutPass = 0
-}
 
-internal class CacheEntry(
-    val knownW: Float?, val knownH: Float?,
-    val availW: Float, val availH: Float,
-    val parentW: Float?, val parentH: Float?,
-    val result: Size,
-) {
-    /** The layout pass that asked this question last. */
-    var pass = 0
+    /**
+     * Forgets what layout worked out for this node, because its children or something they
+     * depend on changed. An element that keeps its node while its view is not rendered again
+     * calls this instead of making a new node.
+     */
+    internal fun invalidateLayout() {
+        laidOut = false
+        measuredCount = 0
+    }
 }
 
 /**
@@ -70,82 +74,178 @@ internal class CacheEntry(
  * positioning and scroll containers. Sizes follow the border-box model.
  */
 object Layout {
-    /** A node may keep this many measurements without anyone asking whether they are still used. */
-    private const val KEPT_UNCHECKED = 8
+    // Numbers the layout passes. A number only has to differ from that of the pass before on
+    // the same tree, so two threads laying out different trees at once do no harm.
+    internal var passes = 0
 
-    // Numbers the calls of `compute`. A number only has to differ from that of the pass before
-    // on the same tree, so two threads laying out different trees at once do no harm.
-    private var passes = 0
+    /** Sizes and positions [root] and everything below it for a space of [width] by [height]. */
+    fun compute(root: LayoutNode, width: Float, height: Float) = LayoutEngine().compute(root, width, height)
+}
+
+/** Working data of one flex item while its container is laid out. Unknown lengths are NaN. */
+private class Item {
+    var node: LayoutNode? = null
+    var base = 0f
+    var hypothetical = 0f
+    var main = 0f
+    var cross = 0f
+    var minMain = Float.NaN
+    var maxMain = Float.NaN
+    var minCross = Float.NaN
+    var maxCross = Float.NaN
+    var effectiveMin = Float.NaN
+    var marginMainStart = 0f
+    var marginMainEnd = 0f
+    var marginCrossStart = 0f
+    var marginCrossEnd = 0f
+    var specCross = Float.NaN
+    var knownCross = Float.NaN
+    var align = Align.Stretch
+    var stretch = false
+    var contentBased = false
+    var grow = 0f
+    var shrink = 0f
+    var frozen = false
+    var violation = 0f
+    val marginMain get() = marginMainStart + marginMainEnd
+    val marginCross get() = marginCrossStart + marginCrossEnd
+}
+
+/**
+ * The algorithm behind [Layout], with the memory it works in. A [Window] keeps one, so that
+ * laying out a frame allocates nothing once that memory has grown to what its tree needs.
+ *
+ * Inside, a length that is not known is NaN instead of `null`, and a size travels as two floats
+ * packed into a `Long`: boxed numbers and small objects per node were most of what a frame
+ * allocated. Flex items and lines live on two stacks; a container takes what it needs above
+ * what its ancestors hold and gives it back when it is done.
+ */
+internal class LayoutEngine {
+    private var items = arrayOfNulls<Item>(16)
+    private var itemTop = 0
+    private var itemsUsed = 0
+
+    // Per line of a container: the index after its last item, and its cross size.
+    private var lineEnds = IntArray(8)
+    private var lineCross = FloatArray(8)
+    private var lineTop = 0
+
+    // Number of the pass that is running, see [Layout.passes].
+    private var pass = 0
 
     fun compute(root: LayoutNode, width: Float, height: Float) {
-        layoutNode(root, width, height, width, height, width, height, perform = true, pass = ++passes)
-        root.x = 0f
-        root.y = 0f
+        pass = ++Layout.passes
+        // An exception from a measure function can have left the stacks as they were.
+        itemTop = 0
+        lineTop = 0
+        try {
+            layoutNode(root, width, height, width, height, width, height, perform = true)
+            root.x = 0f
+            root.y = 0f
+        } finally {
+            // The items are kept, the nodes they pointed to belong to the frame.
+            for (i in 0 until itemsUsed) items[i]?.node = null
+            itemsUsed = 0
+        }
     }
 
     /**
-     * Called when [pass] looks into the measurements of [node] for the first time. Nodes used
-     * to live for one frame; one that a cached view keeps would collect an entry for every
-     * size its surroundings ever took. So what the pass before did not ask for is dropped here.
-     * Nothing is ever dropped in the middle of a pass: a container asks its children the same
-     * questions several times, and an answer lost in between is computed again at every level
-     * of nesting.
+     * Called when the running pass looks into the measurements of [node] for the first time.
+     * Nodes used to live for one frame; one that a cached view keeps would collect an entry for
+     * every size its surroundings ever took. So what the pass before did not ask for is dropped
+     * here. Nothing is ever dropped in the middle of a pass: a container asks its children the
+     * same questions several times, and an answer lost in between is computed again at every
+     * level of nesting.
      */
-    private fun startPass(node: LayoutNode, pass: Int) {
-        val entries = node.cache
-        if (entries.size > KEPT_UNCHECKED) {
+    private fun startPass(node: LayoutNode) {
+        val known = node.measured
+        if (known != null && node.measuredCount > KEPT_UNCHECKED) {
             val last = node.cachePass
             var kept = 0
-            for (i in entries.indices) {
-                val entry = entries[i]
-                if (entry.pass == last) entries[kept++] = entry
+            for (i in 0 until node.measuredCount) {
+                val at = i * MEASUREMENT
+                if (known[at + 8] != last) continue
+                if (kept != i) known.copyInto(known, kept * MEASUREMENT, at, at + MEASUREMENT)
+                kept++
             }
-            while (entries.size > kept) entries.removeAt(entries.lastIndex)
+            node.measuredCount = kept
         }
         node.cachePass = pass
     }
 
-    private fun same(value: Float?, stored: Float): Boolean = if (value == null) stored.isNaN() else value == stored
+    private fun same(a: Float, b: Float): Boolean = a == b || (a != a && b != b)
 
-    private fun clamp(value: Float, min: Float?, max: Float?): Float {
+    /** [value] within [min] and [max], either of which may be NaN for "no limit". */
+    private fun clamp(value: Float, min: Float, max: Float): Float {
         var r = value
-        if (max != null && r > max) r = max
-        if (min != null && r < min) r = min
+        // Both comparisons are false for NaN, which is what "no limit" needs.
+        if (r > max) r = max
+        if (r < min) r = min
         return r
     }
 
+    /** A limit on the outer size as a limit on the content box, or NaN. */
+    private fun inner(outer: Float, insets: Float): Float = if (outer.isNaN()) Float.NaN else max(0f, outer - insets)
+
+    private fun pack(width: Float, height: Float): Long =
+        (width.toRawBits().toLong() shl 32) or (height.toRawBits().toLong() and 0xFFFFFFFFL)
+
+    private fun widthOf(size: Long): Float = Float.fromBits((size ushr 32).toInt())
+    private fun heightOf(size: Long): Float = Float.fromBits(size.toInt())
+
     private fun layoutNode(
         node: LayoutNode,
-        knownW: Float?, knownH: Float?,
+        knownW: Float, knownH: Float,
         availW: Float, availH: Float,
-        parentW: Float?, parentH: Float?,
+        parentW: Float, parentH: Float,
         perform: Boolean,
-        pass: Int,
-    ): Size {
+    ): Long {
         if (perform) {
             // Asked before anything else, the style included: for a node kept from an earlier
             // frame, the node itself is then all that has to be fetched from memory.
-            val done = node.performed
-            if (done != null && same(knownW, node.performedKnownW) && same(knownH, node.performedKnownH) &&
+            if (node.laidOut && same(knownW, node.performedKnownW) && same(knownH, node.performedKnownH) &&
                 availW == node.performedAvailW && availH == node.performedAvailH &&
                 same(parentW, node.performedParentW) && same(parentH, node.performedParentH)
-            ) return done
+            ) return pack(node.width, node.height)
         }
         val s = node.style
         if (s.display == Display.None) {
-            if (perform) { node.width = 0f; node.height = 0f }
-            return Size.Zero
+            if (perform) {
+                node.width = 0f
+                node.height = 0f
+                // Laid out as far as it goes: an element that keeps the node tells by this flag
+                // whether its parent has to be laid out again.
+                node.laidOut = true
+                node.performedKnownW = knownW
+                node.performedKnownH = knownH
+                node.performedAvailW = availW
+                node.performedAvailH = availH
+                node.performedParentW = parentW
+                node.performedParentH = parentH
+            }
+            return 0L
         }
         if (!perform) {
-            if (node.cachePass != pass) startPass(node, pass)
-            val entries = node.cache
-            for (i in entries.indices) {
-                val e = entries[i]
-                if (e.knownW == knownW && e.knownH == knownH && e.availW == availW && e.availH == availH &&
-                    e.parentW == parentW && e.parentH == parentH
-                ) {
-                    e.pass = pass
-                    return e.result
+            if (node.cachePass != pass) startPass(node)
+            val known = node.measured
+            if (known != null) {
+                // `toBits` gives every NaN the same bits, so "unknown" equals "unknown".
+                val kw = knownW.toBits()
+                val kh = knownH.toBits()
+                val aw = availW.toBits()
+                val ah = availH.toBits()
+                val pw = parentW.toBits()
+                val ph = parentH.toBits()
+                var i = 0
+                val end = node.measuredCount * MEASUREMENT
+                while (i < end) {
+                    if (known[i] == kw && known[i + 1] == kh && known[i + 2] == aw && known[i + 3] == ah &&
+                        known[i + 4] == pw && known[i + 5] == ph
+                    ) {
+                        known[i + 8] = pass
+                        return pack(Float.fromBits(known[i + 6]), Float.fromBits(known[i + 7]))
+                    }
+                    i += MEASUREMENT
                 }
             }
         }
@@ -154,92 +254,114 @@ object Layout {
         val maxW = s.maxWidth.resolve(parentW)
         val minH = s.minHeight.resolve(parentH)
         val maxH = s.maxHeight.resolve(parentH)
-        val w = knownW ?: s.width.resolve(parentW)?.let { clamp(it, minW, maxW) }
-        val h = knownH ?: s.height.resolve(parentH)?.let { clamp(it, minH, maxH) }
-        val pb = s.padding + s.borderWidths
+        val w = if (!knownW.isNaN()) knownW else clamp(s.width.resolve(parentW), minW, maxW)
+        val h = if (!knownH.isNaN()) knownH else clamp(s.height.resolve(parentH), minH, maxH)
 
         val measure = node.measure
         val result = if (measure != null) {
-            val innerW = w?.let { max(0f, it - pb.horizontal) }
-            val innerH = h?.let { max(0f, it - pb.vertical) }
-            var aW = innerW ?: max(0f, availW - pb.horizontal)
-            if (innerW == null && maxW != null) aW = min(aW, max(0f, maxW - pb.horizontal))
-            var aH = innerH ?: max(0f, availH - pb.vertical)
-            if (innerH == null && maxH != null) aH = min(aH, max(0f, maxH - pb.vertical))
-            val m = measure.measure(innerW, innerH, aW, aH)
-            Size(
-                w ?: clamp(m.width + pb.horizontal, minW, maxW),
-                h ?: clamp(m.height + pb.vertical, minH, maxH),
+            val padding = s.padding
+            val border = s.borderWidths
+            val horizontal = (padding.left + border.left) + (padding.right + border.right)
+            val vertical = (padding.top + border.top) + (padding.bottom + border.bottom)
+            val innerW = inner(w, horizontal)
+            val innerH = inner(h, vertical)
+            var aW = if (!innerW.isNaN()) innerW else max(0f, availW - horizontal)
+            if (innerW.isNaN() && !maxW.isNaN()) aW = min(aW, max(0f, maxW - horizontal))
+            var aH = if (!innerH.isNaN()) innerH else max(0f, availH - vertical)
+            if (innerH.isNaN() && !maxH.isNaN()) aH = min(aH, max(0f, maxH - vertical))
+            val m = measure.measure(if (innerW.isNaN()) null else innerW, if (innerH.isNaN()) null else innerH, aW, aH)
+            pack(
+                if (!w.isNaN()) w else clamp(m.width + horizontal, minW, maxW),
+                if (!h.isNaN()) h else clamp(m.height + vertical, minH, maxH),
             )
         } else {
-            layoutContainer(node, w, h, availW, availH, minW, maxW, minH, maxH, perform, pass)
+            // The container's items and lines go on the stacks above those of its ancestors.
+            val itemBase = itemTop
+            val lineBase = lineTop
+            val size = layoutContainer(node, w, h, availW, availH, minW, maxW, minH, maxH, perform)
+            itemTop = itemBase
+            lineTop = lineBase
+            size
         }
 
         if (perform) {
-            node.width = result.width
-            node.height = result.height
-            node.performed = result
-            node.performedKnownW = knownW ?: Float.NaN
-            node.performedKnownH = knownH ?: Float.NaN
+            node.width = widthOf(result)
+            node.height = heightOf(result)
+            node.laidOut = true
+            node.performedKnownW = knownW
+            node.performedKnownH = knownH
             node.performedAvailW = availW
             node.performedAvailH = availH
-            node.performedParentW = parentW ?: Float.NaN
-            node.performedParentH = parentH ?: Float.NaN
+            node.performedParentW = parentW
+            node.performedParentH = parentH
             node.layoutPass++
         } else {
-            val entry = CacheEntry(knownW, knownH, availW, availH, parentW, parentH, result)
-            entry.pass = pass
-            node.cache.add(entry)
+            // Kept for the rest of this pass whatever their number; `startPass` thins them out.
+            var known = node.measured
+            val at = node.measuredCount * MEASUREMENT
+            if (known == null) {
+                known = IntArray(2 * MEASUREMENT)
+                node.measured = known
+            } else if (at == known.size) {
+                known = known.copyOf(known.size * 2)
+                node.measured = known
+            }
+            known[at] = knownW.toBits()
+            known[at + 1] = knownH.toBits()
+            known[at + 2] = availW.toBits()
+            known[at + 3] = availH.toBits()
+            known[at + 4] = parentW.toBits()
+            known[at + 5] = parentH.toBits()
+            known[at + 6] = widthOf(result).toBits()
+            known[at + 7] = heightOf(result).toBits()
+            known[at + 8] = pass
+            node.measuredCount++
         }
         return result
     }
 
-    private class Item(val node: LayoutNode) {
-        var base = 0f
-        var hypothetical = 0f
-        var main = 0f
-        var cross = 0f
-        var minMain: Float? = null
-        var maxMain: Float? = null
-        var minCross: Float? = null
-        var maxCross: Float? = null
-        var effectiveMin: Float? = null
-        var marginMainStart = 0f
-        var marginMainEnd = 0f
-        var marginCrossStart = 0f
-        var marginCrossEnd = 0f
-        var specCross: Float? = null
-        var knownCross: Float? = null
-        var align = Align.Stretch
-        var stretch = false
-        var contentBased = false
-        var grow = 0f
-        var shrink = 0f
-        var frozen = false
-        var violation = 0f
-        val marginMain get() = marginMainStart + marginMainEnd
-        val marginCross get() = marginCrossStart + marginCrossEnd
+    /** The item at [index] of the stack, made on first use and then reused for every frame. */
+    private fun item(index: Int): Item = items[index] ?: Item().also { items[index] = it }
+
+    private fun pushLine(end: Int) {
+        if (lineTop == lineEnds.size) {
+            lineEnds = lineEnds.copyOf(lineTop * 2)
+            lineCross = lineCross.copyOf(lineTop * 2)
+        }
+        lineEnds[lineTop++] = end
     }
+
+    private fun measureItem(
+        item: Item, isRow: Boolean,
+        knownMain: Float, knownCross: Float, availMain: Float, availCross: Float,
+        innerW: Float, innerH: Float,
+    ): Long =
+        if (isRow) layoutNode(item.node!!, knownMain, knownCross, availMain, availCross, innerW, innerH, false)
+        else layoutNode(item.node!!, knownCross, knownMain, availCross, availMain, innerW, innerH, false)
 
     private fun layoutContainer(
         node: LayoutNode,
-        w: Float?, h: Float?,
+        w: Float, h: Float,
         availW: Float, availH: Float,
-        minW: Float?, maxW: Float?, minH: Float?, maxH: Float?,
+        minW: Float, maxW: Float, minH: Float, maxH: Float,
         perform: Boolean,
-        pass: Int,
-    ): Size {
+    ): Long {
         val s = node.style
         val isBlock = s.display == Display.Block
         val isRow = !isBlock && s.direction == FlexDirection.Row
-        val pb = s.padding + s.borderWidths
+        val padding = s.padding
+        val border = s.borderWidths
+        val insetLeft = padding.left + border.left
+        val insetTop = padding.top + border.top
+        val horizontal = insetLeft + (padding.right + border.right)
+        val vertical = insetTop + (padding.bottom + border.bottom)
 
-        val innerW = w?.let { max(0f, it - pb.horizontal) }
-        val innerH = h?.let { max(0f, it - pb.vertical) }
-        var availInnerW = innerW ?: max(0f, availW - pb.horizontal)
-        if (innerW == null && maxW != null) availInnerW = min(availInnerW, max(0f, maxW - pb.horizontal))
-        var availInnerH = innerH ?: max(0f, availH - pb.vertical)
-        if (innerH == null && maxH != null) availInnerH = min(availInnerH, max(0f, maxH - pb.vertical))
+        val innerW = inner(w, horizontal)
+        val innerH = inner(h, vertical)
+        var availInnerW = if (!innerW.isNaN()) innerW else max(0f, availW - horizontal)
+        if (innerW.isNaN() && !maxW.isNaN()) availInnerW = min(availInnerW, max(0f, maxW - horizontal))
+        var availInnerH = if (!innerH.isNaN()) innerH else max(0f, availH - vertical)
+        if (innerH.isNaN() && !maxH.isNaN()) availInnerH = min(availInnerH, max(0f, maxH - vertical))
 
         val mainKnown = if (isRow) innerW else innerH
         val crossKnown = if (isRow) innerH else innerW
@@ -251,28 +373,33 @@ object Layout {
         // Block layout never shrinks its children, and neither does a container that scrolls
         // along its main axis: overflowing is the whole point there.
         val noShrink = isBlock || (if (isRow) s.overflowX else s.overflowY) == Overflow.Scroll
-        val pbMain = if (isRow) pb.horizontal else pb.vertical
-        val pbCross = if (isRow) pb.vertical else pb.horizontal
-        val minInnerMain = (if (isRow) minW else minH)?.let { max(0f, it - pbMain) }
-        val maxInnerMain = (if (isRow) maxW else maxH)?.let { max(0f, it - pbMain) }
-        val minInnerCross = (if (isRow) minH else minW)?.let { max(0f, it - pbCross) }
-        val maxInnerCross = (if (isRow) maxH else maxW)?.let { max(0f, it - pbCross) }
-
-        fun measureItem(item: Item, knownMain: Float?, knownCross: Float?, availMain: Float, availCross: Float): Size =
-            if (isRow) layoutNode(item.node, knownMain, knownCross, availMain, availCross, innerW, innerH, false, pass)
-            else layoutNode(item.node, knownCross, knownMain, availCross, availMain, innerW, innerH, false, pass)
-
-        fun mainOf(size: Size) = if (isRow) size.width else size.height
-        fun crossOf(size: Size) = if (isRow) size.height else size.width
+        val insetMain = if (isRow) horizontal else vertical
+        val insetCross = if (isRow) vertical else horizontal
+        val minInnerMain = inner(if (isRow) minW else minH, insetMain)
+        val maxInnerMain = inner(if (isRow) maxW else maxH, insetMain)
+        val minInnerCross = inner(if (isRow) minH else minW, insetCross)
+        val maxInnerCross = inner(if (isRow) maxH else maxW, insetCross)
 
         // --- 1. Collect in-flow items and determine their flex base size -------------------
-        val items = ArrayList<Item>(node.children.size)
+        val children = node.children
+        val childCount = children.size
+        // Room for every child is taken before the first one is measured: measuring lays out
+        // the child's own children, which take theirs above.
+        val base = itemTop
+        if (base + childCount > items.size) items = items.copyOf(max(base + childCount, items.size * 2))
+        itemTop = base + childCount
+        if (itemTop > itemsUsed) itemsUsed = itemTop
+        val lineBase = lineTop
+
+        var count = 0
         var hasAbsolute = false
-        for (child in node.children) {
+        for (c in 0 until childCount) {
+            val child = children[c]
             val cs = child.style
             if (cs.position == Position.Absolute) hasAbsolute = true
             if (cs.display == Display.None || cs.position == Position.Absolute) continue
-            val item = Item(child)
+            val item = item(base + count++)
+            item.node = child
             val mg = cs.margin
             if (isRow) {
                 item.marginMainStart = mg.left; item.marginMainEnd = mg.right
@@ -285,132 +412,143 @@ object Layout {
             item.maxMain = (if (isRow) cs.maxWidth else cs.maxHeight).resolve(mainKnown)
             item.minCross = (if (isRow) cs.minHeight else cs.minWidth).resolve(crossKnown)
             item.maxCross = (if (isRow) cs.maxHeight else cs.maxWidth).resolve(crossKnown)
-            item.specCross = (if (isRow) cs.height else cs.width).resolve(crossKnown)
-                ?.let { clamp(it, item.minCross, item.maxCross) }
+            item.specCross = clamp((if (isRow) cs.height else cs.width).resolve(crossKnown), item.minCross, item.maxCross)
             item.align = if (isBlock) Align.Stretch else (cs.alignSelf ?: s.alignItems)
-            item.stretch = item.align == Align.Stretch && item.specCross == null
+            item.stretch = item.align == Align.Stretch && item.specCross.isNaN()
             item.grow = if (isBlock) 0f else cs.grow
             item.shrink = if (noShrink) 0f else cs.shrink
-            item.knownCross = item.specCross
-                ?: if (item.stretch && crossKnown != null && !wrap) {
+            item.knownCross = when {
+                !item.specCross.isNaN() -> item.specCross
+                item.stretch && !crossKnown.isNaN() && !wrap ->
                     clamp(max(0f, crossKnown - item.marginCross), item.minCross, item.maxCross)
-                } else null
+                else -> Float.NaN
+            }
 
-            val basis = if (isBlock) null else cs.basis.resolve(mainKnown)
+            val basis = if (isBlock) Float.NaN else cs.basis.resolve(mainKnown)
             val specMain = (if (isRow) cs.width else cs.height).resolve(mainKnown)
+            item.contentBased = false
             item.base = when {
-                basis != null -> basis
-                specMain != null -> specMain
+                !basis.isNaN() -> basis
+                !specMain.isNaN() -> specMain
                 else -> {
                     item.contentBased = true
-                    mainOf(
-                        measureItem(
-                            item, null, item.knownCross,
-                            Float.POSITIVE_INFINITY, max(0f, crossAvail - item.marginCross),
-                        ),
+                    val size = measureItem(
+                        item, isRow, Float.NaN, item.knownCross,
+                        Float.POSITIVE_INFINITY, max(0f, crossAvail - item.marginCross), innerW, innerH,
                     )
+                    if (isRow) widthOf(size) else heightOf(size)
                 }
             }
             item.hypothetical = clamp(item.base, item.minMain, item.maxMain)
             item.main = item.hypothetical
-            items.add(item)
         }
 
         // --- 2. Break into lines ------------------------------------------------------------
-        val lines = ArrayList<List<Item>>()
-        if (!wrap) {
-            lines.add(items)
-        } else {
-            val limit = mainKnown ?: mainAvail
-            var current = ArrayList<Item>()
+        // Line k holds the items from the end of line k - 1 up to lineEnds[lineBase + k].
+        var lineCount = 0
+        if (wrap) {
+            val limit = if (!mainKnown.isNaN()) mainKnown else mainAvail
+            var inLine = 0
             var used = 0f
-            for (item in items) {
+            for (i in 0 until count) {
+                val item = item(base + i)
                 val extent = item.hypothetical + item.marginMain
-                if (current.isNotEmpty() && used + gapMain + extent > limit + 0.01f) {
-                    lines.add(current)
-                    current = ArrayList()
+                if (inLine > 0 && used + gapMain + extent > limit + 0.01f) {
+                    pushLine(i)
+                    lineCount++
+                    inLine = 0
                     used = 0f
                 }
-                used += (if (current.isEmpty()) 0f else gapMain) + extent
-                current.add(item)
+                used += (if (inLine == 0) 0f else gapMain) + extent
+                inLine++
             }
-            lines.add(current)
         }
+        pushLine(count)
+        lineCount++
 
         // --- 3. Resolve flexible lengths along the main axis --------------------------------
-        fun automaticMinimum(item: Item): Float {
-            val cs = item.node.style
-            val overflow = if (isRow) cs.overflowX else cs.overflowY
-            return when {
-                overflow != Overflow.Visible -> 0f
-                !item.contentBased -> 0f
-                isRow -> min(
-                    item.base,
-                    mainOf(measureItem(item, null, item.knownCross, 0f, max(0f, crossAvail - item.marginCross))),
-                )
-                else -> item.base
-            }
-        }
-
         var contentMain = 0f
-        for (line in lines) {
-            val gaps = gapMain * max(0, line.size - 1)
+        var from = 0
+        for (line in 0 until lineCount) {
+            val to = lineEnds[lineBase + line]
+            val gaps = gapMain * max(0, to - from - 1)
             var hypotheticalSum = gaps
-            for (item in line) hypotheticalSum += item.hypothetical + item.marginMain
-            val target = mainKnown ?: clamp(
+            for (i in from until to) {
+                val item = item(base + i)
+                hypotheticalSum += item.hypothetical + item.marginMain
+            }
+            val target = if (!mainKnown.isNaN()) mainKnown else clamp(
                 if (mainAvail.isFinite()) min(hypotheticalSum, mainAvail) else hypotheticalSum,
                 minInnerMain, maxInnerMain,
             )
-            resolveFlexible(line, target, gaps, hypotheticalSum, ::automaticMinimum)
+            resolveFlexible(base + from, base + to, target, gaps, hypotheticalSum, isRow, crossAvail, innerW, innerH)
             var used = gaps
-            for (item in line) used += item.main + item.marginMain
+            for (i in from until to) {
+                val item = item(base + i)
+                used += item.main + item.marginMain
+            }
             contentMain = max(contentMain, used)
+            from = to
         }
-        val innerMain = mainKnown ?: clamp(contentMain, minInnerMain, maxInnerMain)
+        val innerMain = if (!mainKnown.isNaN()) mainKnown else clamp(contentMain, minInnerMain, maxInnerMain)
 
         // --- 4. Cross sizes -----------------------------------------------------------------
-        val lineCross = FloatArray(lines.size)
-        var contentCross = gapCross * max(0, lines.size - 1)
-        for ((index, line) in lines.withIndex()) {
+        var contentCross = gapCross * max(0, lineCount - 1)
+        from = 0
+        for (line in 0 until lineCount) {
+            val to = lineEnds[lineBase + line]
             var extent = 0f
-            for (item in line) {
-                item.cross = item.knownCross ?: clamp(
-                    crossOf(measureItem(item, item.main, null, item.main, max(0f, crossAvail - item.marginCross))),
-                    item.minCross, item.maxCross,
-                )
+            for (i in from until to) {
+                val item = item(base + i)
+                item.cross = if (!item.knownCross.isNaN()) {
+                    item.knownCross
+                } else {
+                    val size = measureItem(
+                        item, isRow, item.main, Float.NaN,
+                        item.main, max(0f, crossAvail - item.marginCross), innerW, innerH,
+                    )
+                    clamp(if (isRow) heightOf(size) else widthOf(size), item.minCross, item.maxCross)
+                }
                 extent = max(extent, item.cross + item.marginCross)
             }
-            lineCross[index] = extent
+            lineCross[lineBase + line] = extent
             contentCross += extent
+            from = to
         }
-        val innerCross = crossKnown ?: clamp(contentCross, minInnerCross, maxInnerCross)
-        if (!wrap) lineCross[0] = innerCross
-        for ((index, line) in lines.withIndex()) {
-            for (item in line) {
+        val innerCross = if (!crossKnown.isNaN()) crossKnown else clamp(contentCross, minInnerCross, maxInnerCross)
+        if (!wrap) lineCross[lineBase] = innerCross
+        from = 0
+        for (line in 0 until lineCount) {
+            val to = lineEnds[lineBase + line]
+            for (i in from until to) {
+                val item = item(base + i)
                 if (item.stretch) {
-                    item.cross = clamp(max(0f, lineCross[index] - item.marginCross), item.minCross, item.maxCross)
+                    item.cross = clamp(max(0f, lineCross[lineBase + line] - item.marginCross), item.minCross, item.maxCross)
                 }
             }
+            from = to
         }
 
-        val outerW = w ?: ((if (isRow) innerMain else innerCross) + pb.horizontal)
-        val outerH = h ?: ((if (isRow) innerCross else innerMain) + pb.vertical)
-        if (!perform) return Size(outerW, outerH)
+        val outerW = if (!w.isNaN()) w else (if (isRow) innerMain else innerCross) + horizontal
+        val outerH = if (!h.isNaN()) h else (if (isRow) innerCross else innerMain) + vertical
+        if (!perform) return pack(outerW, outerH)
 
         // --- 5. Position children -----------------------------------------------------------
-        val finalInnerW = max(0f, outerW - pb.horizontal)
-        val finalInnerH = max(0f, outerH - pb.vertical)
-        val mainStart = if (isRow) pb.left else pb.top
-        var crossCursor = if (isRow) pb.top else pb.left
-        // Boxed once instead of once per child.
-        val childParentW: Float? = finalInnerW
-        val childParentH: Float? = finalInnerH
+        val finalInnerW = max(0f, outerW - horizontal)
+        val finalInnerH = max(0f, outerH - vertical)
+        val mainStart = if (isRow) insetLeft else insetTop
+        var crossCursor = if (isRow) insetTop else insetLeft
         var extentX = 0f
         var extentY = 0f
-        for ((index, line) in lines.withIndex()) {
-            val count = line.size
-            var used = gapMain * max(0, count - 1)
-            for (item in line) used += item.main + item.marginMain
+        from = 0
+        for (line in 0 until lineCount) {
+            val to = lineEnds[lineBase + line]
+            val inLine = to - from
+            var used = gapMain * max(0, inLine - 1)
+            for (i in from until to) {
+                val item = item(base + i)
+                used += item.main + item.marginMain
+            }
             val free = innerMain - used
             var lead = 0f
             var between = gapMain
@@ -418,21 +556,23 @@ object Layout {
                 Justify.Start -> {}
                 Justify.Center -> lead = free / 2f
                 Justify.End -> lead = free
-                Justify.SpaceBetween -> if (count > 1 && free > 0f) between += free / (count - 1)
-                Justify.SpaceAround -> if (count > 0 && free > 0f) {
-                    val space = free / count
+                Justify.SpaceBetween -> if (inLine > 1 && free > 0f) between += free / (inLine - 1)
+                Justify.SpaceAround -> if (inLine > 0 && free > 0f) {
+                    val space = free / inLine
                     lead = space / 2f
                     between += space
                 }
                 Justify.SpaceEvenly -> if (free > 0f) {
-                    val space = free / (count + 1)
+                    val space = free / (inLine + 1)
                     lead = space
                     between += space
                 }
             }
             var mainCursor = mainStart + lead
-            for (item in line) {
-                val crossFree = lineCross[index] - item.cross - item.marginCross
+            val lineExtent = lineCross[lineBase + line]
+            for (i in from until to) {
+                val item = item(base + i)
+                val crossFree = lineExtent - item.cross - item.marginCross
                 val crossOffset = when (item.align) {
                     Align.Center -> crossFree / 2f
                     Align.End -> crossFree
@@ -440,17 +580,17 @@ object Layout {
                 }
                 val mainPos = mainCursor + item.marginMainStart
                 val crossPos = crossCursor + item.marginCrossStart + crossOffset
-                val child = item.node
+                val child = item.node!!
                 // The margins come from the item, not from the child's style: with thousands of
                 // children, every further object fetched per child is what this loop costs.
                 if (isRow) {
-                    layoutNode(child, item.main, item.cross, item.main, item.cross, childParentW, childParentH, true, pass)
+                    layoutNode(child, item.main, item.cross, item.main, item.cross, finalInnerW, finalInnerH, true)
                     child.x = mainPos
                     child.y = crossPos
                     extentX = max(extentX, mainPos + child.width + item.marginMainEnd)
                     extentY = max(extentY, crossPos + child.height + item.marginCrossEnd)
                 } else {
-                    layoutNode(child, item.cross, item.main, item.cross, item.main, childParentW, childParentH, true, pass)
+                    layoutNode(child, item.cross, item.main, item.cross, item.main, finalInnerW, finalInnerH, true)
                     child.x = crossPos
                     child.y = mainPos
                     extentX = max(extentX, crossPos + child.width + item.marginCrossEnd)
@@ -458,17 +598,18 @@ object Layout {
                 }
                 mainCursor += item.main + item.marginMain + between
             }
-            crossCursor += lineCross[index] + gapCross
+            crossCursor += lineExtent + gapCross
+            from = to
         }
-        node.contentWidth = max(outerW, extentX + s.padding.right + s.borderWidths.right)
-        node.contentHeight = max(outerH, extentY + s.padding.bottom + s.borderWidths.bottom)
+        node.contentWidth = max(outerW, extentX + padding.right + border.right)
+        node.contentHeight = max(outerH, extentY + padding.bottom + border.bottom)
 
         // --- 6. Absolutely positioned children, against the padding box ----------------------
-        if (!hasAbsolute) return Size(outerW, outerH)
-        val border = s.borderWidths
-        val boxW = max(0f, outerW - border.horizontal)
-        val boxH = max(0f, outerH - border.vertical)
-        for (child in node.children) {
+        if (!hasAbsolute) return pack(outerW, outerH)
+        val boxW = max(0f, outerW - (border.left + border.right))
+        val boxH = max(0f, outerH - (border.top + border.bottom))
+        for (c in 0 until childCount) {
+            val child = children[c]
             val cs = child.style
             if (cs.display == Display.None || cs.position != Position.Absolute) continue
             val mg = cs.margin
@@ -476,50 +617,84 @@ object Layout {
             val right = cs.right.resolve(boxW)
             val top = cs.top.resolve(boxH)
             val bottom = cs.bottom.resolve(boxH)
-            val knownChildW = cs.width.resolve(boxW)
-                ?: if (left != null && right != null) max(0f, boxW - left - right - mg.horizontal) else null
-            val knownChildH = cs.height.resolve(boxH)
-                ?: if (top != null && bottom != null) max(0f, boxH - top - bottom - mg.vertical) else null
-            val size = layoutNode(child, knownChildW, knownChildH, boxW, boxH, boxW, boxH, true, pass)
+            var knownChildW = cs.width.resolve(boxW)
+            if (knownChildW.isNaN() && !left.isNaN() && !right.isNaN()) {
+                knownChildW = max(0f, boxW - left - right - mg.horizontal)
+            }
+            var knownChildH = cs.height.resolve(boxH)
+            if (knownChildH.isNaN() && !top.isNaN() && !bottom.isNaN()) {
+                knownChildH = max(0f, boxH - top - bottom - mg.vertical)
+            }
+            val size = layoutNode(child, knownChildW, knownChildH, boxW, boxH, boxW, boxH, true)
             child.x = border.left + when {
-                left != null -> left + mg.left
-                right != null -> boxW - right - size.width - mg.right
-                else -> s.padding.left + mg.left
+                !left.isNaN() -> left + mg.left
+                !right.isNaN() -> boxW - right - widthOf(size) - mg.right
+                else -> padding.left + mg.left
             }
             child.y = border.top + when {
-                top != null -> top + mg.top
-                bottom != null -> boxH - bottom - size.height - mg.bottom
-                else -> s.padding.top + mg.top
+                !top.isNaN() -> top + mg.top
+                !bottom.isNaN() -> boxH - bottom - heightOf(size) - mg.bottom
+                else -> padding.top + mg.top
             }
         }
-        return Size(outerW, outerH)
+        return pack(outerW, outerH)
     }
 
-    /** The "resolve flexible lengths" loop of the flexbox spec for a single line. */
+    /** The smallest main size a shrinking item may get when its style gives no minimum. */
+    private fun automaticMinimum(item: Item, isRow: Boolean, crossAvail: Float, innerW: Float, innerH: Float): Float {
+        val cs = item.node!!.style
+        val overflow = if (isRow) cs.overflowX else cs.overflowY
+        return when {
+            overflow != Overflow.Visible -> 0f
+            !item.contentBased -> 0f
+            isRow -> min(
+                item.base,
+                widthOf(
+                    measureItem(
+                        item, true, Float.NaN, item.knownCross, 0f, max(0f, crossAvail - item.marginCross), innerW, innerH,
+                    ),
+                ),
+            )
+            else -> item.base
+        }
+    }
+
+    /**
+     * The "resolve flexible lengths" loop of the flexbox spec for a single line: the items from
+     * [from] up to [to] on the stack.
+     */
     private fun resolveFlexible(
-        line: List<Item>,
+        from: Int, to: Int,
         target: Float,
         gaps: Float,
         hypotheticalSum: Float,
-        automaticMinimum: (Item) -> Float,
+        isRow: Boolean, crossAvail: Float, innerW: Float, innerH: Float,
     ) {
         val growing = target > hypotheticalSum
         if (abs(target - hypotheticalSum) < 0.001f) {
-            for (item in line) item.main = item.hypothetical
+            for (i in from until to) {
+                val item = item(i)
+                item.main = item.hypothetical
+            }
             return
         }
-        for (item in line) {
+        for (i in from until to) {
+            val item = item(i)
             val factor = if (growing) item.grow else item.shrink
             item.main = item.hypothetical
             item.frozen = factor == 0f ||
                 (growing && item.base > item.hypothetical) || (!growing && item.base < item.hypothetical)
-            if (!item.frozen && !growing) item.effectiveMin = item.minMain ?: automaticMinimum(item)
+            if (!item.frozen && !growing) {
+                item.effectiveMin =
+                    if (!item.minMain.isNaN()) item.minMain else automaticMinimum(item, isRow, crossAvail, innerW, innerH)
+            }
         }
-        repeat(line.size + 1) {
+        for (round in 0..to - from) {
             var free = target - gaps
             var factorSum = 0f
             var unfrozen = 0
-            for (item in line) {
+            for (i in from until to) {
+                val item = item(i)
                 free -= item.marginMain + (if (item.frozen) item.main else item.base)
                 if (!item.frozen) {
                     unfrozen++
@@ -528,11 +703,15 @@ object Layout {
             }
             if (unfrozen == 0) return
             if (factorSum <= 0f) {
-                for (item in line) if (!item.frozen) { item.main = item.hypothetical; item.frozen = true }
+                for (i in from until to) {
+                    val item = item(i)
+                    if (!item.frozen) { item.main = item.hypothetical; item.frozen = true }
+                }
                 return
             }
             var totalViolation = 0f
-            for (item in line) {
+            for (i in from until to) {
+                val item = item(i)
                 if (item.frozen) continue
                 val share = if (growing) item.grow / factorSum else item.shrink * item.base / factorSum
                 val raw = item.base + free * share
@@ -543,12 +722,21 @@ object Layout {
                 totalViolation += item.violation
             }
             if (abs(totalViolation) < 0.0001f) return
-            for (item in line) {
+            for (i in from until to) {
+                val item = item(i)
                 if (item.frozen) continue
                 if ((totalViolation > 0f && item.violation > 0f) || (totalViolation < 0f && item.violation < 0f)) {
                     item.frozen = true
                 }
             }
         }
+    }
+
+    private companion object {
+        /** A node may keep this many measurements without anyone asking whether they are still used. */
+        const val KEPT_UNCHECKED = 8
+
+        /** How many numbers one measurement takes. */
+        const val MEASUREMENT = 9
     }
 }

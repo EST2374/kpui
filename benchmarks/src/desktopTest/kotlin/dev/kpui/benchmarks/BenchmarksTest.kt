@@ -45,8 +45,8 @@ class BenchmarksTest {
         }
         for (sample in steady.samples) {
             assertPlausible(sample)
-            // Scrolling renders the list again, and the two rows the pointer left and reached.
-            assertTrue(sample.viewsRendered in 1..3, "rendered ${sample.viewsRendered} views")
+            // Scrolling and the hover style that moves along change nothing `render` can see.
+            assertEquals(0, sample.viewsRendered)
         }
     }
 
@@ -56,7 +56,7 @@ class BenchmarksTest {
         assertEquals(small.measuredFrames, frames.samples.size)
         for (sample in frames.samples) {
             assertPlausible(sample)
-            assertEquals(2, sample.viewsRendered, "the row that changed and the list around it")
+            assertEquals(1, sample.viewsRendered, "the row that changed, not the list around it")
         }
     }
 
@@ -66,10 +66,22 @@ class BenchmarksTest {
         assertEquals(small.measuredFrames, frames.samples.size)
         for (sample in frames.samples) {
             assertPlausible(sample)
-            assertEquals(1, sample.viewsRendered)
+            // The lines that stay in view are kept; the one that scrolls in is built, not rendered.
+            assertEquals(0, sample.viewsRendered)
             // Every visible line paints its number and at least one token.
             assertTrue(sample.drawOps >= 2 * small.editorVisibleLines)
         }
+    }
+
+    @Test
+    fun steadyFramesAllocateLittle() {
+        // Bytes do not depend on how fast the machine is, only on what the frame does. The
+        // limits are several times what the frames need here, and a fraction of what they
+        // took while every scrolled frame rendered its view again (roadmap M2).
+        val list = measurement("bigList", "steady").samples.map { it.allocatedBytes }.sorted()
+        val editor = measurement("textHeavy", "scroll").samples.map { it.allocatedBytes }.sorted()
+        assertTrue(list[list.size / 2] < 16_000, "scrolling ${small.listRows} cached rows allocated $list bytes")
+        assertTrue(editor[editor.size / 2] < 128_000, "scrolling in one new line of text allocated $editor bytes")
     }
 
     @Test

@@ -9,24 +9,36 @@ import kotlin.math.min
  * operations and the hitboxes. While the view is unchanged, the window hands all of that out
  * again instead of rendering, laying out and painting the view (see `ViewElement`).
  *
- * A cache is never updated after a render; a view that renders again gets a new one. That keeps
- * the question "is this still current?" to comparing what was recorded here with the present.
+ * The elements are those of one `render`; a view that renders again gets a new cache. That
+ * keeps the question "does the view have to render?" to comparing what was recorded here with
+ * the present. Layout nodes, operations and hitboxes are replaced whenever the kept elements
+ * are laid out or painted again, which is what happens when only [stale] is set.
  */
 internal class ViewCache(
     val window: Window,
     val view: View,
-    /** Id of the element around the view; with [view] it says where in the window the cache belongs. */
-    val parentId: ElementId?,
+    /** Id of the view's own scope: [view] as a key under the element around it. */
+    val id: ElementId,
     /** [Window] bumps its epoch when everything has to render again. */
     val epoch: Int,
-    /** Text attributes the view inherited; different ones mean different text inside it. */
-    val textStyle: TextStyle,
+    /** Text attributes the view inherited when it was laid out; different ones mean different text inside it. */
+    var textStyle: TextStyle,
 ) {
+    /** Id of the element around the view; with [view] it says where in the window the cache belongs. */
+    val parentId: ElementId? get() = id.parent
+
     /** Taken before `render` runs, so a change that arrives while it runs is not lost. */
     val version: Any = view.version
 
-    /** Set when something only this window knows about changed: hover, focus, scrolling, time. */
+    /**
+     * Set when something only this window knows about changed: hover, focus, scrolling, time.
+     * `render` cannot see any of that, so the elements it returned still stand; they are laid
+     * out and painted again.
+     */
     var stale = false
+
+    /** Counts the layouts of the kept elements; [states] are listed once per pass. */
+    var pass = 0
 
     /** False until render and layout went through; an exception in between leaves a husk. */
     var ready = false
@@ -60,8 +72,11 @@ internal class ViewCache(
     /** [LayoutNode.layoutPass] of [node] when it was painted: unchanged means same geometry. */
     var paintedPass = 0
 
-    /** Draw operations in window coordinates, valid while the view's box is at ([opsX], [opsY]). */
-    var ops: List<DrawOp> = emptyList()
+    /**
+     * Draw operations in window coordinates, valid while the view's box is at ([opsX], [opsY]);
+     * `null` while the view draws nothing.
+     */
+    var ops: Scene? = null
     var opsX = 0f
     var opsY = 0f
 
@@ -77,26 +92,14 @@ internal class ViewCache(
     var registered = true
 
     /**
-     * Hitboxes in paint order, valid while the box is at ([hitboxX], [hitboxY]) under [clip].
-     * They move in every frame the view moves, the operations only when they are visible, which
-     * is why the two keep separate positions.
+     * Hitboxes in paint order, valid while the box is at ([hitboxX], [hitboxY]) under [clip];
+     * `null` while the view has none. They move in every frame the view moves, the operations
+     * only when they are visible, which is why the two keep separate positions.
      */
-    var hitboxes: Array<Hitbox> = NO_HITBOXES
+    var hitboxes: HitboxList? = null
     var hitboxX = 0f
     var hitboxY = 0f
     var clip: Rect? = null
-
-    /**
-     * For each hitbox the index of its parent in [hitboxes], or -1 if that is outside the view;
-     * `null` if all are outside.
-     */
-    var hitboxParents: IntArray? = null
-
-    /**
-     * For each hitbox how many clips of this view's own elements enclose it; `null` if none
-     * does. The visible part of such a hitbox cannot be derived from [clip] alone.
-     */
-    var hitboxDepths: IntArray? = null
 
     // Bounds of everything [ops] draw, measured on first use.
     private var inkMeasured = false
@@ -131,6 +134,9 @@ internal class ViewCache(
 
     var outer: ViewCache? = null
     var opStart = 0
+    var floatStart = 0
+    var intStart = 0
+    var objectStart = 0
     var hitboxStart = 0
     var clipDepth = 0
 
@@ -155,9 +161,24 @@ internal class ViewCache(
         (states ?: ArrayList<ElementState>(2).also { states = it }).add(state)
     }
 
-    /** Whether the view and everything it read are as they were when it rendered. */
+    /**
+     * Starts another layout of the kept elements. They say again which views are embedded in
+     * this one and which element state they use, and what they painted before is void.
+     */
+    fun beginLayout() {
+        children?.clear()
+        states?.clear()
+        pass++
+        stale = false
+        painted = false
+    }
+
+    /**
+     * Whether the view and everything it read are as they were when it rendered, so that
+     * `render` would return the same elements again. Says nothing about [stale].
+     */
     fun isCurrent(): Boolean {
-        if (!ready || stale || !view.cacheable || view.version !== version) return false
+        if (!ready || !view.cacheable || view.version !== version) return false
         val known = dependencies ?: return true
         val versions = dependencyVersions ?: return true
         for (i in known.indices) if (known[i].version !== versions[i]) return false
@@ -177,6 +198,17 @@ internal class ViewCache(
         }
     }
 
+    /**
+     * Takes over the arrays [replaced] kept its operations and hitboxes in. This view is about
+     * to paint about as much as it did before, into memory that is already there.
+     */
+    fun takeBuffersOf(replaced: ViewCache) {
+        ops = replaced.ops
+        hitboxes = replaced.hitboxes
+        replaced.ops = null
+        replaced.hitboxes = null
+    }
+
     fun opsChanged() { inkMeasured = false }
 
     /** Called before the view paints: what it left out last time no longer counts. */
@@ -192,11 +224,12 @@ internal class ViewCache(
      */
     fun leftOut(inner: ViewCache, dx: Float, dy: Float, whole: Boolean) {
         val innerHidden = inner.hidden
+        val innerOps = inner.ops
         // A view that draws nothing is not missing from anything.
-        if (innerHidden == null && (!whole || inner.ops.isEmpty())) return
+        if (innerHidden == null && (!whole || innerOps == null || innerOps.size == 0)) return
         val extent = hidden ?: Extent().also { hidden = it }
         if (whole) {
-            if (!inner.inkMeasured) inner.measureInk()
+            if (!inner.inkMeasured) inner.measureInk(innerOps)
             if (inner.inkTop <= inner.inkBottom) {
                 extent.include(
                     inner.inkLeft + dx, inner.inkTop + dy, inner.inkRight + dx, inner.inkBottom + dy,
@@ -214,9 +247,7 @@ internal class ViewCache(
 
     /** Moves [ops] by a whole number of device pixels of a window with the given [scale]. */
     fun translateOps(dx: Float, dy: Float, scale: Float) {
-        val moved = ArrayList<DrawOp>(ops.size)
-        for (i in ops.indices) moved.add(ops[i].translated(dx, dy, scale))
-        ops = moved
+        ops?.translate(dx, dy, scale)
         if (inkMeasured) {
             inkLeft += dx; inkRight += dx
             inkTop += dy; inkBottom += dy
@@ -231,12 +262,13 @@ internal class ViewCache(
     fun drawsInto(area: Rect, dx: Float, dy: Float): Boolean {
         val extent = hidden
         if (extent == null) {
-            if (ops.isEmpty()) return false
-            if (!inkMeasured) measureInk()
+            val scene = ops
+            if (scene == null || scene.size == 0) return false
+            if (!inkMeasured) measureInk(scene)
             if (inkBottom + dy < area.top || inkTop + dy > area.bottom) return false
             return inkUnboundedX || (inkRight + dx >= area.left && inkLeft + dx <= area.right)
         }
-        if (!inkMeasured) measureInk()
+        if (!inkMeasured) measureInk(ops)
         val top = min(inkTop, extent.top)
         val bottom = max(inkBottom, extent.bottom)
         if (top > bottom || bottom + dy < area.top || top + dy > area.bottom) return false
@@ -244,47 +276,57 @@ internal class ViewCache(
         return max(inkRight, extent.right) + dx >= area.left && min(inkLeft, extent.left) + dx <= area.right
     }
 
-    private fun measureInk() {
+    /** Measures what [scene], the view's [ops], draws; nothing if there is none. */
+    private fun measureInk(scene: Scene?) {
         inkMeasured = true
         inkUnboundedX = false
         inkLeft = Float.POSITIVE_INFINITY
         inkTop = Float.POSITIVE_INFINITY
         inkRight = Float.NEGATIVE_INFINITY
         inkBottom = Float.NEGATIVE_INFINITY
-        for (i in ops.indices) {
-            when (val op = ops[i]) {
-                is DrawOp.Quad -> include(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom)
-                is DrawOp.Picture -> include(op.bounds.left, op.bounds.top, op.bounds.right, op.bounds.bottom)
-                is DrawOp.Shadow -> {
-                    val shadow = op.shadow
+        if (scene == null) return
+        val f = scene.floats
+        var at = 0
+        var obj = 0
+        for (i in 0 until scene.size) {
+            val kind = scene.kinds[i].toInt()
+            when (kind) {
+                Scene.QUAD, Scene.PICTURE -> include(f[at], f[at + 1], f[at] + f[at + 2], f[at + 1] + f[at + 3])
+                Scene.SHADOW -> {
+                    val shadow = scene.objects[obj] as BoxShadow
                     // A blur reaches about three sigma, and sigma is half the blur radius.
                     val reach = max(0f, shadow.spread) + 2f * shadow.blur + 1f
                     include(
-                        op.bounds.left + shadow.offsetX - reach, op.bounds.top + shadow.offsetY - reach,
-                        op.bounds.right + shadow.offsetX + reach, op.bounds.bottom + shadow.offsetY + reach,
+                        f[at] + shadow.offsetX - reach, f[at + 1] + shadow.offsetY - reach,
+                        f[at] + f[at + 2] + shadow.offsetX + reach, f[at + 1] + f[at + 3] + shadow.offsetY + reach,
                     )
                 }
-                is DrawOp.Text -> {
+                Scene.TEXT -> {
                     // A layout does not say how wide the box is that its lines are aligned in, so
                     // only the vertical extent is known; one line of slack covers tall glyphs.
-                    val line = op.layout.height / max(1, op.layout.lineCount)
-                    inkTop = min(inkTop, op.y - line)
-                    inkBottom = max(inkBottom, op.y + op.layout.height + line)
+                    val layout = scene.objects[obj] as TextLayout
+                    val line = layout.height / max(1, layout.lineCount)
+                    inkTop = min(inkTop, f[at + 1] - line)
+                    inkBottom = max(inkBottom, f[at + 1] + layout.height + line)
                     inkUnboundedX = true
                 }
-                is DrawOp.Vector -> {
-                    val points = op.path.points
-                    val reach = if (op.stroke != null) op.strokeWidth * max(abs(op.scaleX), abs(op.scaleY)) + 1f else 1f
+                Scene.VECTOR -> {
+                    val points = (scene.objects[obj] as Path).points
+                    val scaleX = f[at + 2]
+                    val scaleY = f[at + 3]
+                    // The stroke may be absent; allowing for it anyway only errs on the safe side.
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) + 1f
                     var j = 0
                     while (j + 1 < points.size) {
-                        val x = op.x + points[j] * op.scaleX
-                        val y = op.y + points[j + 1] * op.scaleY
+                        val x = f[at] + points[j] * scaleX
+                        val y = f[at + 1] + points[j + 1] * scaleY
                         include(x - reach, y - reach, x + reach, y + reach)
                         j += 2
                     }
                 }
-                is DrawOp.PushClip, DrawOp.PopClip, is DrawOp.PushLayer, DrawOp.PopLayer -> {}
             }
+            at += Scene.FLOATS[kind]
+            obj += Scene.OBJECTS[kind]
         }
     }
 
@@ -293,9 +335,5 @@ internal class ViewCache(
         inkTop = min(inkTop, top)
         inkRight = max(inkRight, right)
         inkBottom = max(inkBottom, bottom)
-    }
-
-    companion object {
-        val NO_HITBOXES = emptyArray<Hitbox>()
     }
 }

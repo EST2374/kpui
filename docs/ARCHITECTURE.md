@@ -1,8 +1,8 @@
 # Architecture
 
 kpui follows GPUI's design: application state lives in long-lived entities, the UI is a tree of
-throwaway elements that a view rebuilds whenever it changes, and drawing goes through a display
-list that a platform backend replays. This document explains how the pieces fit, in the order a
+cheap elements that a view rebuilds whenever its state changes, and drawing goes through a
+display list that a platform backend replays. This document explains how the pieces fit, in the order a
 frame uses them.
 
 ## The three layers
@@ -12,7 +12,7 @@ frame uses them.
         │ render()
  Element tree           per render: Div, Text, Img, Icon, Canvas, ...           Element.kt, Elements.kt
         │ layout() + paint()
- Scene                  per frame: flat list of DrawOps                         Scene.kt
+ Scene                  per frame: draw operations in flat arrays               Scene.kt
         │ SceneRenderer
  Platform               Skia (desktop), android.graphics (Android)              desktopMain, androidMain
 ```
@@ -37,12 +37,16 @@ A window renders a view again when one of these changed since it last did:
 - the view itself (`notify()`, so any assignment to one of its `state` properties);
 - another entity whose `state` the view read while it rendered or painted. The delegate's
   getter records such reads, so a view that shows a model follows it without subscribing;
-- a view embedded in it, however deep. A change therefore renders the view and its ancestors,
-  and none of their other descendants.
+
+Nothing else does. A view embedded in it that changes renders on its own: the elements around
+it only say "this view goes here", and that is still true. And what only the window knows about
+(the pointer hovering, a list scrolling, focus, a running animation) is not visible to `render`
+at all; the elements it returned are laid out and painted again as they are, see
+[View caching](#view-caching).
 
 `render` is thus expected to be a function of `state` properties. Data it reads that is not one
-(a field a parent assigns, a list changed in place) needs a `notify()` on the view that draws
-it. A view that draws things nobody can watch sets `cacheable = false`: it renders in every
+(a field a parent assigns, a list changed in place, a plain field of a view it embeds) needs a
+`notify()` on the view that draws it. A view that draws things nobody can watch sets `cacheable = false`: it renders in every
 frame, and every `notify()` anywhere asks its window for one.
 
 `globalState` is the same delegate without an owner; `SystemAppearance` and `ThemeManager` use
@@ -55,13 +59,14 @@ it. Assigning it calls `Kpui.invalidate()`, which renders every view of every wi
 
 1. **Render.** The root view's `render()` runs and returns a new element tree. Builder functions
    such as `div { }` create the element, run the block (which writes into its `Style` and adds
-   children) and append it to the parent. A view that did not change does not render; see
-   [View caching](#view-caching).
+   children) and append it to the parent. A view whose state did not change does not render:
+   the window kept its elements; see [View caching](#view-caching).
 2. **Layout request.** `element.layout(cx)` walks the tree. Each `Div` pushes its `ElementId`,
    resolves its effective style (base style plus `hover`/`focus`/`active`/disabled refinements
    and `animate` blocks, using interaction state from the previous frame), pushes inherited text
    attributes, and returns a `LayoutNode` holding that style and its children's nodes. Leaves
-   such as `Text` return a node with a `MeasureFunction`.
+   such as `Text` return a node with a `MeasureFunction`. An element that is asked again in a
+   later frame returns the node it has if that still fits.
 3. **Layout.** `Layout.compute` sizes and positions the node tree (see below).
 4. **Paint.** `element.paint(origin, cx)` walks the tree again. A `Div` appends its shadows and
    box to the `Scene`, registers a hitbox if it is interactive, pushes a clip and applies its
@@ -84,9 +89,15 @@ Rendering everything in every frame is simple but makes each change cost as much
 window. So the window keeps, per view, what the three steps produced (`ViewCache`): the element
 tree, its layout nodes, the draw operations and the hitboxes. `ViewElement` uses it like this:
 
-- **Layout request.** If the view is clean (see [State](#state)) and inherits the same text
-  style as before, the kept layout nodes are returned and `render` does not run. Otherwise the
-  view renders and gets a new cache.
+- **Layout request.** One of three things happens.
+  If the view or state it read changed (see [State](#state)), it renders and gets a new cache.
+  If not, but the view is stale (see below), inherits another text style, or has a view inside
+  it for which one of these holds, its kept elements are laid out again: `render` does not run.
+  Each element returns the node it already has unless something it depends on changed: a `Div`
+  whose hover style came or went makes a new node, a `Div` that got another node from a child
+  puts it into its own and marks that for layout, a `Text` only looks at the text style it
+  inherits. So the work follows the path from the root to what changed.
+  Otherwise the kept layout nodes are returned as they are.
 - **Layout.** `Layout` remembers on each node the question and the answer of its last final
   pass. A kept node that is asked the same again keeps its whole subtree as it is. The
   measurements a node collects are never dropped during a pass (a container asks the same
@@ -95,7 +106,7 @@ tree, its layout nodes, the draw operations and the hitboxes. `ViewElement` uses
 - **Paint.** If the kept nodes were not laid out again, the kept draw operations go into the
   scene and the kept hitboxes are registered, moved to where the view is now. Operations of a
   view that lies completely outside the current clip are left out; they would draw nothing.
-  If the view got a different size, the kept elements paint again, still without rendering.
+  If the view got a different size or its elements were laid out again, they paint again.
 
 A view that is painted while views inside it are left out keeps a picture with holes. That
 picture is only right where it was taken: once the view moves or the clip changes, other parts
@@ -108,7 +119,14 @@ that elements look at marks the view stale when it changes: hover, pressed and f
 its elements, their scroll offsets, running animations, and timers such as the caret's blink
 (`requestAnimationFrame` and `requestFrameAfter` do it for the view that calls them). Elements
 that keep data of their own in `ElementState` call `Window.invalidate(id)` after changing it.
-A new window size or scale renders everything again, since elements may use either.
+None of this is something `render` could have read, which is why a stale view keeps its
+elements. A new window size or scale renders everything again, since elements may use either.
+
+Elements therefore live from one `render` of their view to the next, and are laid out and
+painted any number of times in between. `Element.buildLayout` and `Div.prepare` have to give
+the same result when they run again with nothing changed, and should return what they have
+(`keptNode`, the same children) so that the layout below is kept too. `uniformList` does this
+with its rows: scrolling builds the rows that come into view and keeps the others.
 
 Two details keep a moved view identical to a painted one. Elements snap their edges to device
 pixels one by one, so kept operations are only moved by whole device pixels; a view that moved
@@ -123,13 +141,12 @@ painted.
 
 Culling knows the extent of text only vertically (a layout does not say how wide the box is
 that its lines are aligned in), so cached views in a horizontal scroller are all kept in the
-scene. The text cache keeps layouts for two frames only; a view that renders after a long time
-shapes its text again.
+scene.
 
 ## Identity and element state
 
-Elements do not survive a frame, so anything that must (scroll offsets, animation progress, the
-caret of a text input) is stored in `ElementState`, looked up by `ElementId`. An id is the chain
+Elements do not survive a render, so anything that must (scroll offsets, animation progress,
+the caret of a text input) is stored in `ElementState`, looked up by `ElementId`. An id is the chain
 of keys from the root: the value given to `id(...)`, or the element's index among its siblings,
 with every `View` contributing itself as a key. Positional ids are enough for static layouts;
 items of a list that can reorder should get an explicit `id`.
@@ -153,8 +170,11 @@ shrink their children.
 
 `TextSystem.layout(text, style, maxWidth, ...)` returns an immutable `TextLayout`; the scene
 stores it and the renderer draws it. Desktop uses Skia's paragraph API, Android `StaticLayout`.
-`TextLayoutCache` keeps layouts that were used in the current or previous frame, which makes
-rebuilding the tree every frame affordable.
+`TextLayoutCache` keeps layouts that were asked for in the current or previous frame, which
+makes rendering a view again affordable: most of its text is the same. A `Text` element keeps
+the layouts it measured and painted with for as long as it lives and asks the cache for
+nothing in the frames in between. When its view renders again, the old elements hand their
+layouts back to the cache first, however long ago they got them.
 
 `Text` measures at the width layout offers and paints with a layout of exactly the width layout
 decided on. Pixel snapping must not feed back into that width: losing a fraction of a pixel
@@ -162,7 +182,9 @@ there wraps the last character.
 
 ## Input
 
-Hitboxes are registered in paint order with a link to their enclosing hitbox. For pointer input
+Hitboxes are registered in paint order with a link to their enclosing hitbox. They are rows in
+arrays (`HitboxList`), since every interactive element has one in every frame, visible or not;
+an object is made for a hitbox only when an event is delivered to it. For pointer input
 the window finds the topmost hitbox under the pointer and walks up that chain; for keys and text
 it starts at the focused element. A handler consumes the event unless it calls `propagate()`.
 Clicks need press and release on the same element. While a button is held, move and release
@@ -175,10 +197,35 @@ forwards committed text and emulates composing text with backspaces.
 
 ## Scene and renderers
 
-`DrawOp` is a small sealed set: `Quad`, `Shadow`, `Text`, `Picture`, `Vector`, clip push/pop and
-opacity-layer push/pop. A renderer is one function over that list. Adding a primitive means
-adding it to `DrawOp` and to both renderers; replacing Skia with a custom GPU renderer means
-writing a third `SceneRenderer` and a `TextSystem`, without touching elements or layout.
+A scene holds a small set of operations: quad, shadow, text, picture, vector, clip push/pop and
+opacity-layer push/pop. They are not objects. Elements write them with `scene.quad(...)`,
+`scene.text(...)` and so on into arrays the scene keeps from frame to frame: a byte per
+operation for its kind, floats for geometry, ints for colours, and an object array for what is
+not a number (text layouts, paths, images, gradients). A cached view keeps its part of the
+scene in the same form, moves it in place and appends it with four array copies. A renderer
+implements `SceneVisitor` and gets each operation as plain numbers from `Scene.replay`, which
+allocates nothing. `DrawOp` is the same set as objects, for tests and tools (`Scene.ops`).
+Adding a primitive means adding it to `Scene`, `SceneVisitor`, `DrawOp` and both renderers;
+replacing Skia with a custom GPU renderer means writing a third `SceneRenderer` and a
+`TextSystem`, without touching elements or layout.
+
+## What a frame allocates
+
+On Kotlin/Native every allocation costs more than on the JVM, and a frame that makes and drops
+thousands of objects is the workload its collector is worst at (see the roadmap). So the parts
+of a frame that run for everything on screen are written to reuse memory:
+
+- A view that does not render makes no elements, styles or closures; see above.
+- The scene and the hitboxes are rows in arrays that are cleared and filled again.
+- Layout works in a `LayoutEngine` that the window keeps. A length that is not known is NaN
+  instead of a boxed `null`, a size is two floats packed into a `Long`, and the flex items and
+  lines of a container live on stacks that it takes from and gives back to.
+- `Text` paints from the layout it kept, with a few float operations.
+
+What still allocates in a steady frame is what is new in it: the elements of a row that
+scrolls into a `uniformList`, a restyled `Div`'s copy of its style, a rectangle per painted
+`Div`. `./gradlew :benchmarks:run` reports the bytes per frame, and `BenchmarksTest` fails if
+the steady scenarios start allocating like they used to.
 
 ## Components and theming
 

@@ -193,11 +193,13 @@ fun <T> globalState(initial: T): StateProperty<T> = StateProperty(null, initial)
  * ```
  *
  * A window keeps what a view rendered, laid out and painted, and reuses it for as long as the
- * view is unchanged. [render] runs again after [notify] (so after every [state] assignment),
- * after a change of a [state] property of another entity that the last [render] read, and when
- * a view embedded in this one renders again. That makes [render] a function of `state`
- * properties: whatever else it reads, such as a field a parent sets, must be a `state` property
- * too, or be followed by [notify].
+ * view is unchanged. [render] runs again after [notify] (so after every [state] assignment)
+ * and after a change of a [state] property of another entity that the last [render] read. It
+ * does not run because a view embedded in this one changed, nor for anything only the window
+ * knows about, such as the pointer hovering or a list scrolling: the elements it returned are
+ * then laid out and painted again as they are. That makes [render] a function of `state`
+ * properties: whatever else it reads, such as a field a parent sets or a plain field of an
+ * embedded view, must be a `state` property too, or be followed by [notify] on this view.
  */
 abstract class View : Entity() {
     /**

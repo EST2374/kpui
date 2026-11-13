@@ -1,17 +1,19 @@
 package dev.kpui.desktop
 
+import dev.kpui.BoxShadow
 import dev.kpui.Color
-import dev.kpui.Corners
-import dev.kpui.DrawOp
 import dev.kpui.Fill
+import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
-import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.SceneRenderer
+import dev.kpui.SceneVisitor
+import dev.kpui.TextLayout
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ClipMode
@@ -33,41 +35,20 @@ import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
 
 /** Draws a [Scene] with Skia. Create one per canvas; it only holds reusable paints. */
-class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer {
+class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisitor {
     private val paint = Paint().apply { isAntiAlias = true }
     private val blurs = HashMap<Float, MaskFilter>()
 
-    override fun render(scene: Scene) {
-        for (op in scene.ops) {
-            when (op) {
-                is DrawOp.Quad -> quad(op)
-                is DrawOp.Shadow -> shadow(op)
-                is DrawOp.Text -> (op.layout as SkiaTextLayout).paragraph.paint(canvas, op.x, op.y)
-                is DrawOp.Picture -> picture(op)
-                is DrawOp.Vector -> vector(op)
-                is DrawOp.PushClip -> {
-                    canvas.save()
-                    if (op.radii.isZero) canvas.clipRect(op.bounds.toSkia(), ClipMode.INTERSECT, true)
-                    else canvas.clipRRect(rrect(op.bounds, op.radii), ClipMode.INTERSECT, true)
-                }
-                DrawOp.PopClip -> canvas.restore()
-                is DrawOp.PushLayer -> {
-                    val layerPaint = Paint().apply { alpha = (op.opacity * 255f).toInt().coerceIn(0, 255) }
-                    canvas.saveLayer(EVERYTHING, layerPaint)
-                }
-                DrawOp.PopLayer -> canvas.restore()
-            }
-        }
-    }
+    override fun render(scene: Scene) = scene.replay(this)
 
-    private fun Rect.toSkia() = SkiaRect(left, top, right, bottom)
+    private fun rect(x: Float, y: Float, width: Float, height: Float) = SkiaRect(x, y, x + width, y + height)
 
-    private fun rrect(bounds: Rect, radii: Corners): RRect = RRect.makeComplexLTRB(
-        bounds.left, bounds.top, bounds.right, bounds.bottom,
-        floatArrayOf(
-            radii.topLeft, radii.topLeft, radii.topRight, radii.topRight,
-            radii.bottomRight, radii.bottomRight, radii.bottomLeft, radii.bottomLeft,
-        ),
+    private fun rrect(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ): RRect = RRect.makeComplexLTRB(
+        x, y, x + width, y + height,
+        floatArrayOf(topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft),
     )
 
     private fun resetPaint() {
@@ -76,7 +57,7 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer {
         paint.mode = PaintMode.FILL
     }
 
-    private fun applyFill(fill: Fill, bounds: Rect) {
+    private fun applyFill(fill: Fill, x: Float, y: Float, width: Float, height: Float) {
         resetPaint()
         when (fill) {
             is Color -> paint.color = fill.argb
@@ -84,12 +65,13 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer {
                 val radians = fill.angle * PI.toFloat() / 180f
                 val dx = cos(radians)
                 val dy = sin(radians)
-                val half = abs(bounds.width / 2f * dx) + abs(bounds.height / 2f * dy)
-                val center = bounds.center
+                val half = abs(width / 2f * dx) + abs(height / 2f * dy)
+                val centerX = x + width / 2f
+                val centerY = y + height / 2f
                 paint.color = 0xFF000000.toInt()
                 paint.shader = Shader.makeLinearGradient(
-                    center.x - dx * half, center.y - dy * half,
-                    center.x + dx * half, center.y + dy * half,
+                    centerX - dx * half, centerY - dy * half,
+                    centerX + dx * half, centerY + dy * half,
                     Gradient(
                         Gradient.Colors(
                             Array(fill.stops.size) { Color4f(fill.stops[it].color.argb) },
@@ -102,82 +84,146 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer {
         }
     }
 
-    private fun quad(op: DrawOp.Quad) {
-        if (op.bounds.isEmpty) return
-        val outer = rrect(op.bounds, op.radii)
-        op.fill?.let { fill ->
-            applyFill(fill, op.bounds)
+    override fun quad(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        fill: Fill?,
+        borderTop: Float, borderRight: Float, borderBottom: Float, borderLeft: Float,
+        borderColor: Color,
+    ) {
+        if (width <= 0f || height <= 0f) return
+        val outer = rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft)
+        if (fill != null) {
+            applyFill(fill, x, y, width, height)
             canvas.drawRRect(outer, paint)
         }
-        if (!op.borderWidths.isZero && !op.borderColor.isTransparent) {
+        val hasBorder = borderTop != 0f || borderRight != 0f || borderBottom != 0f || borderLeft != 0f
+        if (hasBorder && !borderColor.isTransparent) {
             resetPaint()
-            paint.color = op.borderColor.argb
-            val innerBounds = op.bounds.inset(op.borderWidths)
-            if (innerBounds.isEmpty) canvas.drawRRect(outer, paint)
-            else canvas.drawDRRect(outer, rrect(innerBounds, op.radii.shrink(op.borderWidths)), paint)
+            paint.color = borderColor.argb
+            val innerWidth = max(0f, width - borderLeft - borderRight)
+            val innerHeight = max(0f, height - borderTop - borderBottom)
+            if (innerWidth <= 0f || innerHeight <= 0f) {
+                canvas.drawRRect(outer, paint)
+            } else {
+                // The inner outline's radii shrink by the widths of the two borders they join.
+                val inner = rrect(
+                    x + borderLeft, y + borderTop, innerWidth, innerHeight,
+                    max(0f, topLeft - max(borderTop, borderLeft)), max(0f, topRight - max(borderTop, borderRight)),
+                    max(0f, bottomRight - max(borderBottom, borderRight)), max(0f, bottomLeft - max(borderBottom, borderLeft)),
+                )
+                canvas.drawDRRect(outer, inner, paint)
+            }
         }
     }
 
-    private fun shadow(op: DrawOp.Shadow) {
-        val shadow = op.shadow
+    override fun shadow(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        shadow: BoxShadow,
+    ) {
         if (shadow.color.isTransparent) return
         val spread = shadow.spread
-        val bounds = Rect(
-            op.bounds.x + shadow.offsetX - spread,
-            op.bounds.y + shadow.offsetY - spread,
-            op.bounds.width + 2f * spread,
-            op.bounds.height + 2f * spread,
-        )
-        if (bounds.isEmpty) return
-        val radii = Corners(
-            maxOf(0f, op.radii.topLeft + spread), maxOf(0f, op.radii.topRight + spread),
-            maxOf(0f, op.radii.bottomRight + spread), maxOf(0f, op.radii.bottomLeft + spread),
-        )
+        val shadowWidth = width + 2f * spread
+        val shadowHeight = height + 2f * spread
+        if (shadowWidth <= 0f || shadowHeight <= 0f) return
         canvas.save()
         // The shadow only shows outside the box, even if the box itself is translucent.
-        canvas.clipRRect(rrect(op.bounds, op.radii), ClipMode.DIFFERENCE, true)
+        canvas.clipRRect(
+            rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), ClipMode.DIFFERENCE, true,
+        )
         resetPaint()
         paint.color = shadow.color.argb
         if (shadow.blur > 0f) {
             val sigma = shadow.blur / 2f
             paint.maskFilter = blurs.getOrPut(sigma) { MaskFilter.makeBlur(FilterBlurMode.NORMAL, sigma) }
         }
-        canvas.drawRRect(rrect(bounds, radii), paint)
+        canvas.drawRRect(
+            rrect(
+                x + shadow.offsetX - spread, y + shadow.offsetY - spread, shadowWidth, shadowHeight,
+                max(0f, topLeft + spread), max(0f, topRight + spread),
+                max(0f, bottomRight + spread), max(0f, bottomLeft + spread),
+            ),
+            paint,
+        )
         paint.maskFilter = null
         canvas.restore()
     }
 
-    private fun picture(op: DrawOp.Picture) {
-        val image = op.image.platformImage as SkiaImage
+    override fun text(layout: TextLayout, x: Float, y: Float) {
+        (layout as SkiaTextLayout).paragraph.paint(canvas, x, y)
+    }
+
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) {
         resetPaint()
         paint.color = 0xFF000000.toInt()
         canvas.save()
-        if (!op.radii.isZero) canvas.clipRRect(rrect(op.bounds, op.radii), ClipMode.INTERSECT, true)
-        canvas.drawImageRect(image, op.source.toSkia(), op.bounds.toSkia(), SamplingMode.LINEAR, paint, true)
+        if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
+            canvas.clipRRect(
+                rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), ClipMode.INTERSECT, true,
+            )
+        }
+        canvas.drawImageRect(
+            image.platformImage as SkiaImage,
+            rect(sourceX, sourceY, sourceWidth, sourceHeight), rect(x, y, width, height),
+            SamplingMode.LINEAR, paint, true,
+        )
         canvas.restore()
     }
 
-    private fun vector(op: DrawOp.Vector) {
-        val path = op.path.platformPath as? SkiaPath ?: buildPath(op.path).also { op.path.platformPath = it }
+    override fun vector(
+        path: Path,
+        x: Float, y: Float, scaleX: Float, scaleY: Float,
+        fill: Color, stroke: Color, strokeWidth: Float,
+    ) {
+        val native = path.platformPath as? SkiaPath ?: buildPath(path).also { path.platformPath = it }
         canvas.save()
-        canvas.translate(op.x, op.y)
-        canvas.scale(op.scaleX, op.scaleY)
-        op.fill?.let { color ->
+        canvas.translate(x, y)
+        canvas.scale(scaleX, scaleY)
+        if (!fill.isTransparent) {
             resetPaint()
-            paint.color = color.argb
-            canvas.drawPath(path, paint)
+            paint.color = fill.argb
+            canvas.drawPath(native, paint)
         }
-        op.stroke?.let { color ->
+        if (!stroke.isTransparent) {
             resetPaint()
-            paint.color = color.argb
+            paint.color = stroke.argb
             paint.mode = PaintMode.STROKE
-            paint.strokeWidth = op.strokeWidth
+            paint.strokeWidth = strokeWidth
             paint.strokeCap = PaintStrokeCap.ROUND
             paint.strokeJoin = PaintStrokeJoin.ROUND
-            canvas.drawPath(path, paint)
+            canvas.drawPath(native, paint)
         }
         canvas.restore()
     }
+
+    override fun pushClip(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) {
+        canvas.save()
+        if (topLeft == 0f && topRight == 0f && bottomRight == 0f && bottomLeft == 0f) {
+            canvas.clipRect(rect(x, y, width, height), ClipMode.INTERSECT, true)
+        } else {
+            canvas.clipRRect(
+                rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), ClipMode.INTERSECT, true,
+            )
+        }
+    }
+
+    override fun popClip() { canvas.restore() }
+
+    override fun pushLayer(opacity: Float) {
+        val layerPaint = Paint().apply { alpha = (opacity * 255f).toInt().coerceIn(0, 255) }
+        canvas.saveLayer(EVERYTHING, layerPaint)
+    }
+
+    override fun popLayer() { canvas.restore() }
 
     private fun buildPath(source: Path): SkiaPath {
         val builder = PathBuilder()

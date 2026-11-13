@@ -241,9 +241,15 @@ class ComponentsTest {
         // 33 logical pixels are 49.5 device pixels: the cards are painted again to snap anew.
         page.banner = true
         assertSameAsFull("the cards moved by half a pixel", 0)
-        // The button of the second card is under the pointer now and shows its hover style.
+        // The button of the second card is under the pointer now and shows its hover style. The
+        // card's elements are styled and painted again; `render` has nothing new to say.
         pageHost.window.mouseMove(60f, 200f)
-        assertSameAsFull("the pointer is over a button", 1)
+        assertSameAsFull("the pointer is over a button", 0)
+        // And with the hover style still showing, the page scrolls on by whole and half pixels.
+        assertTrue(pageHost.window.scroll(100f, 100f, 0f, 20f))
+        assertSameAsFull("the page scrolled under the pointer", 0)
+        assertTrue(pageHost.window.scroll(100f, 100f, 0f, 11f))
+        assertSameAsFull("the page scrolled by half a pixel", 0)
         pageHost.dispose()
     }
 }

@@ -3,9 +3,11 @@ package dev.kpui
 import kotlin.math.max
 
 /**
- * A node of the UI tree. Elements are cheap, short-lived objects: a [View] builds a new tree in
- * every `render`, the window lays it out, paints it and throws it away. Anything that must
- * outlive a frame lives in a [View], or in [ElementState] keyed by the element's [ElementId].
+ * A node of the UI tree. Elements are cheap objects that describe what a [View] shows: `render`
+ * builds a new tree, and the window keeps it until the view renders again. In between it lays
+ * the tree out and paints it as often as something only the window knows about changes (hover,
+ * focus, scrolling, an animation). Anything that must outlive a render lives in a [View], or in
+ * [ElementState] keyed by the element's [ElementId].
  */
 abstract class Element {
     /** Layout box of this element; valid once [layout] ran. */
@@ -14,17 +16,35 @@ abstract class Element {
 
     internal var indexInParent = 0
 
-    /** Creates this element's layout subtree. Called once per frame, before [paint]. */
+    /**
+     * Creates or updates this element's layout subtree. Called before [paint], and again in
+     * every later frame in which the element's view is laid out without being rendered.
+     */
     fun layout(cx: Window): LayoutNode = buildLayout(cx).also { node = it }
 
+    /**
+     * Returns the layout node of this element. The same element can be asked more than once,
+     * see [layout]. Return [keptNode] if it is still right: layout then leaves everything
+     * below it as it is, which is what makes a frame cost only as much as changed in it.
+     */
     protected abstract fun buildLayout(cx: Window): LayoutNode
+
+    /** The node an earlier [layout] of this element returned, or `null` if this is the first. */
+    protected val keptNode: LayoutNode? get() = if (::node.isInitialized) node else null
+
+    /**
+     * Called when the view that made this element renders again: the element and everything
+     * below it are about to be replaced. Hands the text layouts they kept back to [cache], see
+     * [TextLayoutCache.remember]. Views embedded below keep their own elements and are left out.
+     */
+    internal open fun keepText(cache: TextLayoutCache) {}
 
     /** Emits draw operations. [origin] is the parent's top-left corner in window coordinates. */
     abstract fun paint(origin: Point, cx: Window)
 
     /** This element's border box in window coordinates, aligned to device pixels. */
     protected fun boundsAt(origin: Point, cx: Window): Rect =
-        cx.snap(Rect(origin.x + node.x, origin.y + node.y, node.width, node.height))
+        cx.snap(origin.x + node.x, origin.y + node.y, node.width, node.height)
 }
 
 /** An element that can have children. The builder functions (`div`, `text`, ...) extend this. */
@@ -52,11 +72,29 @@ class ViewElement(val view: View) : Element() {
     private var cache: ViewCache? = null
 
     override fun buildLayout(cx: Window): LayoutNode {
-        val kept = cx.reusableView(view)
-        val keptNode = kept?.node
-        if (kept != null && keptNode != null) {
+        val kept = cx.keptView(view)
+        val content = kept?.content
+        val laidOut = kept?.node
+        if (kept != null && content != null && laidOut != null) {
             cache = kept
-            return keptNode
+            if (cx.reuseView(kept)) return laidOut
+            // The view need not render, but something only the window knows about changed in
+            // it or in a view inside it: the elements are laid out again.
+            cx.pushId(kept.id)
+            cx.beginViewLayout(kept)
+            var complete = false
+            try {
+                val again = content.layout(cx)
+                kept.node = again
+                complete = true
+                return again
+            } finally {
+                // An exception on the way leaves elements in a state nobody knows: the view
+                // renders next time.
+                if (!complete) kept.ready = false
+                cx.endView(kept)
+                cx.popId()
+            }
         }
         val id = cx.pushId(view)
         try {
@@ -92,9 +130,9 @@ class ViewElement(val view: View) : Element() {
         val x = origin.x + node.x
         val y = origin.y + node.y
         if (cx.replayView(cache, x, y)) return
-        // Either the view rendered in this frame, or its box changed size or moved by a
-        // fraction of a pixel: the elements are still right, what they painted is not.
-        cx.pushId(view)
+        // The view rendered or was laid out in this frame, or its box changed size or moved by
+        // a fraction of a pixel: the elements are still right, what they painted is not.
+        cx.pushId(cache.id)
         cx.beginViewPaint(cache)
         var complete = false
         try {
@@ -124,6 +162,12 @@ open class Div : Element(), Styled, ParentElement {
     val children = ArrayList<Element>()
 
     private var key: Any? = null
+
+    // What the last layout of this element worked out, for the next one to compare with.
+    private var childNodes: ArrayList<LayoutNode>? = null
+    private var inheritedText: TextStyle? = null
+    private var cascadedFrom: Style? = null
+    private var cascadedText: TextStyle? = null
     private var animations: ArrayList<AnimatedStyle>? = null
     private var autoFocus = false
     private var occluding = false
@@ -159,6 +203,10 @@ open class Div : Element(), Styled, ParentElement {
         element.indexInParent = children.size
         children.add(element)
         return element
+    }
+
+    override fun keepText(cache: TextLayoutCache) {
+        for (i in children.indices) children[i].keepText(cache)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -272,14 +320,24 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Hook for subclasses that build their content late, when [elementId] and with it the
-     * element's state are known. Runs at the start of layout.
+     * element's state are known. Runs at the start of every layout of this element, which can
+     * be more than one (see [Element.layout]): replace the children, do not add to them, and
+     * keep those that are still right so that their layout is kept too.
      */
     protected open fun prepare(cx: Window) {}
 
+    /** Whether [elementId] is from an earlier layout and still says where this element is. */
+    private fun hasCurrentId(cx: Window): Boolean {
+        if (!::elementId.isInitialized || elementId.parent !== cx.currentId) return false
+        val own = key
+        return if (own != null) elementId.key == own else (elementId.key as? Int) == indexInParent
+    }
+
     override fun buildLayout(cx: Window): LayoutNode {
-        elementId = cx.pushId(key ?: indexInParent)
+        if (hasCurrentId(cx)) cx.pushId(elementId) else elementId = cx.pushId(key ?: indexInParent)
         try {
             prepare(cx)
+            val previous = keptNode
             var resolved = style
             val animated = animations
             val restyle = if (enabled) {
@@ -304,12 +362,51 @@ open class Div : Element(), Styled, ParentElement {
                     animation.apply(scope, value)
                 }
             }
+            // The same look as last time, computed again: the node made for it then still fits.
+            if (previous != null && resolved !== style && resolved == previous.style) resolved = previous.style
+
             val cascades = resolved.hasTextProperties
-            if (cascades) cx.pushTextStyle(cx.textStyle.refine(resolved))
-            val childNodes = ArrayList<LayoutNode>(children.size)
-            for (child in children) childNodes.add(child.layout(cx))
+            if (cascades) {
+                // Children compare the style they inherit with the one of their last layout,
+                // so they get the same object for as long as it says the same.
+                val inherited = cx.textStyle
+                var cascaded = cascadedText
+                if (cascaded == null || inherited !== inheritedText || resolved !== cascadedFrom) {
+                    val refined = inherited.refine(resolved)
+                    if (cascaded == null || refined != cascaded) cascaded = refined
+                    inheritedText = inherited
+                    cascadedFrom = resolved
+                    cascadedText = cascaded
+                }
+                cx.pushTextStyle(cascaded)
+            }
+
+            val count = children.size
+            var nodes = childNodes
+            val sameCount = nodes != null && nodes.size == count
+            if (nodes == null || !sameCount) nodes = ArrayList(count)
+            // Whether layout has to visit this node again: a child got another node, or the
+            // one it kept has to be laid out itself.
+            var changed = !sameCount
+            for (i in 0 until count) {
+                val childNode = children[i].layout(cx)
+                if (!sameCount) {
+                    nodes.add(childNode)
+                } else if (nodes[i] !== childNode) {
+                    nodes[i] = childNode
+                    changed = true
+                } else if (!childNode.laidOut) {
+                    changed = true
+                }
+            }
             if (cascades) cx.popTextStyle()
-            return LayoutNode(resolved, childNodes)
+            childNodes = nodes
+            if (previous != null && sameCount && previous.style === resolved) {
+                // `nodes` is the list the node already has.
+                if (changed) previous.invalidateLayout()
+                return previous
+            }
+            return LayoutNode(resolved, nodes)
         } finally {
             cx.popId()
         }
@@ -320,16 +417,17 @@ open class Div : Element(), Styled, ParentElement {
         if (s.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         paintedBounds = bounds
-        cx.pushId(key ?: indexInParent)
+        cx.pushId(elementId)
 
         val layered = s.opacity < 1f
-        if (layered) cx.scene.add(DrawOp.PushLayer(s.opacity))
+        if (layered) cx.scene.pushLayer(s.opacity)
 
         val radii = s.radii.clampTo(bounds.width, bounds.height)
-        for (shadow in s.shadows) cx.scene.add(DrawOp.Shadow(bounds, radii, shadow))
+        val shadows = s.shadows
+        for (i in shadows.indices) cx.scene.shadow(bounds, radii, shadows[i])
         val hasBorder = !s.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.add(DrawOp.Quad(bounds, radii, s.background, s.borderWidths, s.borderColor))
+            cx.scene.quad(bounds, radii, s.background, s.borderWidths, s.borderColor)
         }
 
         val interactive = isInteractive
@@ -353,13 +451,13 @@ open class Div : Element(), Styled, ParentElement {
         if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
 
         val childOrigin = Point(bounds.x - scrollX, bounds.y - scrollY)
-        for (child in children) child.paint(childOrigin, cx)
+        for (i in children.indices) children[i].paint(childOrigin, cx)
         paintOverlay(bounds, cx)
 
         if (clips) cx.popClip()
         if (state != null && showScrollbars) paintScrollbars(bounds, state, s, cx)
         if (interactive) cx.popHitbox()
-        if (layered) cx.scene.add(DrawOp.PopLayer)
+        if (layered) cx.scene.popLayer()
 
         if (autoFocus) {
             val focusState = cx.state(elementId)
@@ -384,22 +482,18 @@ open class Div : Element(), Styled, ParentElement {
             val track = inner.height - 2 * inset
             val thumb = max(24f, track * inner.height / (inner.height + state.maxScrollY))
             val offset = (track - thumb) * (state.scrollY / state.maxScrollY)
-            cx.scene.add(
-                DrawOp.Quad(
-                    Rect(inner.right - thickness - inset, inner.y + inset + offset, thickness, thumb),
-                    Corners.all(thickness / 2f), color,
-                ),
+            cx.scene.quad(
+                Rect(inner.right - thickness - inset, inner.y + inset + offset, thickness, thumb),
+                Corners.all(thickness / 2f), color,
             )
         }
         if (state.maxScrollX > 0f) {
             val track = inner.width - 2 * inset
             val thumb = max(24f, track * inner.width / (inner.width + state.maxScrollX))
             val offset = (track - thumb) * (state.scrollX / state.maxScrollX)
-            cx.scene.add(
-                DrawOp.Quad(
-                    Rect(inner.x + inset + offset, inner.bottom - thickness - inset, thumb, thickness),
-                    Corners.all(thickness / 2f), color,
-                ),
+            cx.scene.quad(
+                Rect(inner.x + inset + offset, inner.bottom - thickness - inset, thumb, thickness),
+                Corners.all(thickness / 2f), color,
             )
         }
     }

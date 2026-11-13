@@ -20,7 +20,7 @@ the scene.
 
 | Scenario | What is drawn | What is measured |
 | --- | --- | --- |
-| `bigList` | 10 000 rows, each a `View` with three texts and a hover style, in a plain scroll container: nothing is virtualised, every row is part of the tree. 800 × 600. | `firstFrame`: the first frame of a new window (every text is shaped). `steady`: scrolling by one row per frame with the pointer resting on the list, so the hover style moves along. |
+| `bigList` | 10 000 rows, each a `View` with three texts and a hover style, in a plain scroll container: nothing is virtualised, every row is part of the tree. 800 × 600. | `firstFrame`: the first frame of a new window (every text is shaped). `steady`: scrolling by one row per frame with the pointer resting on the list, so the hover style moves along. Its time varies more between runs than the others (about ±20 %): it is spent fetching 10 000 rows from memory, and where they lie differs from run to run. |
 | `smallChange` | The same list. | One `state` assignment in one visible row view, then the frame it causes. |
 | `textHeavy` | An editor-like view: a `uniformList` of 200 visible lines × 120 columns of monospace text split into coloured tokens, with a line-number gutter. 1040 × 3200. | Scrolling by one line per frame. |
 | `idle` | The list again. | 1 000 chances to draw with nothing changing. It must draw no frame; the run fails otherwise. |
@@ -39,9 +39,14 @@ the scene.
 Reading the phases costs two clock reads per rendered view, 20 000 in the first frame of the
 list scenarios. That time is part of `render` and `frame`.
 
-Since M1 an unchanged view is reused instead of rendered, so `views` is small in every frame
-but the first, and `draw ops` counts only what is inside the clip: reused views outside it are
-left out of the scene.
+Since M1 an unchanged view is reused instead of rendered, and `draw ops` counts only what is
+inside the clip: reused views outside it are left out of the scene. Since M2 a view renders
+only when its state changed, so `views` is 0 for frames that scroll or move a hover style, and
+1 in `smallChange`.
+
+`alloc/frame` is the number the allocation work (M2) is measured by, and unlike the times it
+is the same on every run and machine. The tests check it for the two scrolling scenarios with
+small numbers of rows (`steadyFramesAllocateLittle`).
 
 ## Layout of the module
 

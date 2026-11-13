@@ -217,7 +217,7 @@ class LayoutTest {
     }
 
     private fun mostMeasurements(node: LayoutNode): Int =
-        maxOf(node.cache.size, node.children.maxOfOrNull { mostMeasurements(it) } ?: 0)
+        maxOf(node.measuredCount, node.children.maxOfOrNull { mostMeasurements(it) } ?: 0)
 
     @Test
     fun deepTreesAreMeasuredOncePerQuestion() {
