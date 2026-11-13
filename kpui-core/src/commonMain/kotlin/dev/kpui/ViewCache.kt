@@ -66,6 +66,17 @@ internal class ViewCache(
     var opsY = 0f
 
     /**
+     * True if [ops] lack something: a view inside this one lay outside the clip while this one
+     * was painted and was left out. Such a picture is right only where it was taken, at
+     * ([opsX], [opsY]) under [opsClip]; anywhere else other parts could be the visible ones.
+     */
+    val partial: Boolean get() = hidden != null
+    var opsClip: Rect? = null
+
+    /** False once another cache took this one's place in the window. */
+    var registered = true
+
+    /**
      * Hitboxes in paint order, valid while the box is at ([hitboxX], [hitboxY]) under [clip].
      * They move in every frame the view moves, the operations only when they are visible, which
      * is why the two keep separate positions.
@@ -94,6 +105,27 @@ internal class ViewCache(
     private var inkRight = 0f
     private var inkBottom = 0f
     private var inkUnboundedX = false
+
+    // Bounds of what was left out of a partial picture, so that the view as a whole can still
+    // be told to lie outside a clip. An object of its own because few caches need it, and each
+    // field here is more memory to fetch for all the others.
+    private var hidden: Extent? = null
+
+    private class Extent {
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        var unboundedX = false
+
+        fun include(left: Float, top: Float, right: Float, bottom: Float, unboundedX: Boolean) {
+            this.left = min(this.left, left)
+            this.top = min(this.top, top)
+            this.right = max(this.right, right)
+            this.bottom = max(this.bottom, bottom)
+            if (unboundedX) this.unboundedX = true
+        }
+    }
 
     // --- Scratch values while this view is being laid out or painted ----------------------------
 
@@ -147,6 +179,39 @@ internal class ViewCache(
 
     fun opsChanged() { inkMeasured = false }
 
+    /** Called before the view paints: what it left out last time no longer counts. */
+    fun startCapture() {
+        hidden = null
+    }
+
+    /**
+     * Records that the picture being taken of this view lacks part of [inner], a view inside
+     * it that is ([dx], [dy]) away from where its operations are valid. With [whole], all of
+     * [inner] was left out; otherwise its operations are there and only what it lacks itself
+     * is missing here too.
+     */
+    fun leftOut(inner: ViewCache, dx: Float, dy: Float, whole: Boolean) {
+        val innerHidden = inner.hidden
+        // A view that draws nothing is not missing from anything.
+        if (innerHidden == null && (!whole || inner.ops.isEmpty())) return
+        val extent = hidden ?: Extent().also { hidden = it }
+        if (whole) {
+            if (!inner.inkMeasured) inner.measureInk()
+            if (inner.inkTop <= inner.inkBottom) {
+                extent.include(
+                    inner.inkLeft + dx, inner.inkTop + dy, inner.inkRight + dx, inner.inkBottom + dy,
+                    inner.inkUnboundedX,
+                )
+            }
+        }
+        if (innerHidden != null) {
+            extent.include(
+                innerHidden.left + dx, innerHidden.top + dy, innerHidden.right + dx, innerHidden.bottom + dy,
+                innerHidden.unboundedX,
+            )
+        }
+    }
+
     /** Moves [ops] by a whole number of device pixels of a window with the given [scale]. */
     fun translateOps(dx: Float, dy: Float, scale: Float) {
         val moved = ArrayList<DrawOp>(ops.size)
@@ -159,14 +224,24 @@ internal class ViewCache(
     }
 
     /**
-     * Whether [ops], moved by ([dx], [dy]), can touch [area]. Errs on the side of `true`: the
-     * answer only decides whether operations that would draw nothing are left out of the scene.
+     * Whether the view, moved by ([dx], [dy]), can touch [area] with anything it draws: its
+     * [ops] and what a [partial] picture left out. Errs on the side of `true`: the answer only
+     * decides whether operations that would draw nothing are left out of the scene.
      */
     fun drawsInto(area: Rect, dx: Float, dy: Float): Boolean {
-        if (ops.isEmpty()) return false
+        val extent = hidden
+        if (extent == null) {
+            if (ops.isEmpty()) return false
+            if (!inkMeasured) measureInk()
+            if (inkBottom + dy < area.top || inkTop + dy > area.bottom) return false
+            return inkUnboundedX || (inkRight + dx >= area.left && inkLeft + dx <= area.right)
+        }
         if (!inkMeasured) measureInk()
-        if (inkBottom + dy < area.top || inkTop + dy > area.bottom) return false
-        return inkUnboundedX || (inkRight + dx >= area.left && inkLeft + dx <= area.right)
+        val top = min(inkTop, extent.top)
+        val bottom = max(inkBottom, extent.bottom)
+        if (top > bottom || bottom + dy < area.top || top + dy > area.bottom) return false
+        if (inkUnboundedX || extent.unboundedX) return true
+        return max(inkRight, extent.right) + dx >= area.left && min(inkLeft, extent.left) + dx <= area.right
     }
 
     private fun measureInk() {

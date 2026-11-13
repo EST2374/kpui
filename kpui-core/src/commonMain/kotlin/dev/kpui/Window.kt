@@ -43,6 +43,7 @@ class ElementId internal constructor(val parent: ElementId?, val key: Any) {
 
 /** State that survives while an element with the same [ElementId] keeps being rendered. */
 class ElementState internal constructor() {
+    /** Scroll offsets of a scroll container. After assigning one, call [Window.invalidate] with the element's id. */
     var scrollX = 0f
     var scrollY = 0f
     internal var maxScrollX = 0f
@@ -157,6 +158,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var currentView: ViewCache? = null
     private var liveViews = 0
 
+    /** The thread that is inside [draw] right now; `state` it reads belongs to [currentView]. */
+    @Volatile internal var drawingThread: Any? = null
+        private set
+
     // The pairs of equal ids and of equal text styles compared last. Sibling views all sit
     // under the same two ids and inherit the same two styles, one from the frame they rendered
     // in and one from this frame.
@@ -254,6 +259,9 @@ class Window(private val host: WindowHost, private val root: View) {
         Kpui.unregister(this)
         for (cache in viewCaches.values) cache.release()
         viewCaches.clear()
+        // Only there after a frame that threw before it got to release them.
+        for (i in replacedCaches.indices) replacedCaches[i].release()
+        replacedCaches.clear()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -265,6 +273,16 @@ class Window(private val host: WindowHost, private val root: View) {
      * only to get deterministic animations, e.g. in tests.
      */
     fun draw(width: Float, height: Float, scale: Float = 1f, timeNanos: Long = nowNanos()): Scene {
+        drawingThread = currentThread()
+        try {
+            return drawFrame(width, height, scale, timeNanos)
+        } finally {
+            currentView = null
+            drawingThread = null
+        }
+    }
+
+    private fun drawFrame(width: Float, height: Float, scale: Float, timeNanos: Long): Scene {
         // Elements may look at the size and the scale of the window, and pixel snapping depends
         // on the scale, so a change of either leaves nothing to reuse.
         val resized = width != this.width || height != this.height || scale != this.scale
@@ -444,7 +462,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
     private fun enterView(cache: ViewCache?) {
         currentView = cache
-        Kpui.setReader(cache)
+    }
+
+    /** Called for every `state` read on the thread that draws this window. */
+    internal fun trackRead(entity: Entity) {
+        val view = currentView ?: return
+        if (entity !== view.view) view.dependOn(entity)
     }
 
     /**
@@ -459,6 +482,9 @@ class Window(private val host: WindowHost, private val root: View) {
             // The view is shown a second time, here or in another window.
             cache = viewCaches[ElementId(currentId, view)] ?: return null
         }
+        // Used in this frame already: the view is shown twice under the same element. The two
+        // share an id but need layout nodes of their own, so the second one renders.
+        if (cache.lastFrame == frame) return null
         if (cache.view !== view || !sameTextStyle(cache.textStyle, textStyle) || !isClean(cache)) return null
         keep(cache)
         currentView?.addChild(cache)
@@ -498,7 +524,7 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Elements of a reused view are not visited, so what they would have kept alive is kept here. */
     private fun keep(cache: ViewCache) {
         cache.lastFrame = frame
-        liveViews++
+        if (cache.registered) liveViews++
         val used = cache.states
         if (used != null) for (i in used.indices) used[i].lastFrame = frame
         val children = cache.children
@@ -510,7 +536,13 @@ class Window(private val host: WindowHost, private val root: View) {
         val cache = ViewCache(this, view, id.parent, epoch, textStyle)
         // The entities of the cache this replaces are released at the end of the frame, after
         // the new one took hold of them, so they do not lose and regain the window in between.
-        viewCaches.put(id, cache)?.let { replacedCaches.add(it) }
+        val replaced = viewCaches.put(id, cache)
+        if (replaced != null) {
+            replaced.registered = false
+            replacedCaches.add(replaced)
+            // Counted when it was used earlier in this frame, and not among the caches any more.
+            if (replaced.lastFrame == frame) liveViews--
+        }
         view.cache = cache
         view.retainedBy(this)
         cache.lastFrame = frame
@@ -522,19 +554,33 @@ class Window(private val host: WindowHost, private val root: View) {
         return cache
     }
 
-    internal fun endView(cache: ViewCache) = enterView(cache.outer)
+    internal fun endView(cache: ViewCache) {
+        enterView(cache.outer)
+        // Not kept: the outer cache is replaced sooner or later, and this would hold on to it.
+        cache.outer = null
+    }
 
     internal fun beginViewPaint(cache: ViewCache) {
         cache.outer = currentView
         cache.opStart = scene.ops.size
         cache.hitboxStart = hitboxes.size
         cache.clipDepth = clips.size
+        cache.painted = false
+        cache.startCapture()
         enterView(cache)
     }
 
-    /** Keeps what the view painted between [beginViewPaint] and now, for [replayView]. */
-    internal fun endViewPaint(cache: ViewCache, x: Float, y: Float) {
-        enterView(cache.outer)
+    /**
+     * Keeps what the view painted between [beginViewPaint] and now, for [replayView]. With
+     * [complete] false, painting threw part-way and there is nothing worth keeping.
+     */
+    internal fun endViewPaint(cache: ViewCache, x: Float, y: Float, complete: Boolean) {
+        val outer = cache.outer
+        enterView(outer)
+        cache.outer = null
+        if (!complete) return
+        if (cache.partial) outer?.leftOut(cache, 0f, 0f, whole = false)
+        cache.opsClip = clips.lastOrNull()
         val ops = scene.ops
         cache.ops = if (ops.size == cache.opStart) emptyList() else ArrayList(ops.subList(cache.opStart, ops.size))
         cache.opsChanged()
@@ -587,13 +633,23 @@ class Window(private val host: WindowHost, private val root: View) {
         if (boxesMoved && depths != null) return false
 
         // What lies outside the clip draws nothing, so it does not go into the scene at all.
-        if (cache.drawsInto(clip ?: bounds, opsDx, opsDy)) {
+        val visible = cache.drawsInto(clip ?: bounds, opsDx, opsDy)
+        // A picture that lacks views which were outside the clip cannot be shown anywhere else:
+        // the elements paint, and each view inside is looked at on its own.
+        if (visible && cache.partial && (opsDx != 0f || opsDy != 0f || clip != cache.opsClip)) return false
+        val capturing = currentView
+        if (visible) {
             if (opsDx != 0f || opsDy != 0f) {
                 cache.translateOps(opsDx, opsDy, scale)
                 cache.opsX = x
                 cache.opsY = y
             }
             scene.addAll(cache.ops)
+            if (cache.partial) capturing?.leftOut(cache, 0f, 0f, whole = false)
+        } else {
+            // The view around this one is being painted and keeps what goes into the scene.
+            // It has to know that this part is missing from it.
+            capturing?.leftOut(cache, opsDx, opsDy, whole = true)
         }
 
         val boxes = cache.hitboxes
@@ -643,6 +699,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 val cache = caches.next()
                 if (cache.lastFrame != frame) {
                     caches.remove()
+                    cache.registered = false
                     cache.release()
                 }
             }
