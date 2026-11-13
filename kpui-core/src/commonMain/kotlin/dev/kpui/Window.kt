@@ -82,21 +82,6 @@ private class Animation(var value: Float) {
     var startNanos = 0L
 }
 
-internal class Hitbox(
-    val id: ElementId,
-    val bounds: Rect,
-    val visibleBounds: Rect,
-    /** Assigned again in every frame: a cached view's hitboxes are kept, what encloses them is not. */
-    var parent: Hitbox?,
-    val element: Div,
-) {
-    /** Position in the list of the frame's hitboxes. */
-    var index = 0
-
-    /** Number of clips in effect where it was registered. */
-    var clipDepth = 0
-}
-
 /**
  * A window: owns the root [View], turns it into a [Scene] every frame and routes input to
  * elements. It is platform-independent; a [WindowHost] feeds it events and displays the scene.
@@ -135,13 +120,11 @@ class Window(private val host: WindowHost, private val root: View) {
     private var currentId: ElementId? = null
     private val textStyles = ArrayList<TextStyle>()
     private val clips = ArrayList<Rect>()
-    private var currentHitbox: Hitbox? = null
+    private var currentHitbox = -1
 
-    // Interaction state, carried from frame to frame.
-    private var hitboxes = ArrayList<Hitbox>()
-
-    // Built from `hitboxes` when someone asks for a hitbox by id, which most frames nobody does.
-    private var hitboxIndex: HashMap<ElementId, Hitbox>? = null
+    // Interaction state, carried from frame to frame. The hitboxes are those of the frame
+    // painted last, or of the one being painted as far as it got.
+    private val hitboxes = HitboxList()
     private val states = HashMap<ElementId, ElementState>()
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
@@ -305,7 +288,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         scene.clear()
         currentId = null
-        currentHitbox = null
+        currentHitbox = -1
         enterView(null)
         liveViews = 0
         uncachedViews = false
@@ -318,17 +301,14 @@ class Window(private val host: WindowHost, private val root: View) {
         Layout.compute(node, width, height)
         val laidOut = if (stats != null) nowNanos() else 0L
 
-        // Most frames have about as many hitboxes as the one before; sizing for that spares
-        // growing the list step by step.
-        hitboxes = ArrayList(hitboxes.size)
-        hitboxIndex = null
+        hitboxes.clear()
         rootElement.paint(Point.Zero, this)
         val painted = if (stats != null) nowNanos() else 0L
         dropUnusedViews()
 
         updateHover()
         val focusedId = focused
-        if (focusedId != null && hitbox(focusedId) == null) setFocus(null)
+        if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null)
         val stale = states.entries.iterator()
         while (stale.hasNext()) if (stale.next().value.lastFrame < frame - 1) stale.remove()
         text.endFrame()
@@ -401,30 +381,35 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     internal fun pushHitbox(id: ElementId, bounds: Rect, element: Div) {
-        val visible = clips.lastOrNull()?.intersect(bounds) ?: bounds
-        val hitbox = Hitbox(id, bounds, visible, currentHitbox, element)
-        hitbox.clipDepth = clips.size
-        register(hitbox)
-        currentHitbox = hitbox
+        currentHitbox = hitboxes.add(id, element, bounds, clips.lastOrNull(), currentHitbox, clips.size)
     }
 
-    internal fun popHitbox() { currentHitbox = currentHitbox?.parent }
-
-    private fun register(hitbox: Hitbox) {
-        hitbox.index = hitboxes.size
-        hitboxes.add(hitbox)
-        hitboxIndex = null
+    internal fun popHitbox() {
+        if (currentHitbox >= 0) currentHitbox = hitboxes.parents[currentHitbox]
     }
 
     /** The hitbox the element [id] registered in the last painted frame, or so far in this one. */
     private fun hitbox(id: ElementId): Hitbox? {
-        var index = hitboxIndex
-        if (index == null) {
-            index = HashMap(hitboxes.size * 4 / 3 + 1)
-            for (i in hitboxes.indices) index[hitboxes[i].id] = hitboxes[i]
-            hitboxIndex = index
+        val index = hitboxes.indexOf(id)
+        return if (index < 0) null else hitboxes.hitbox(index)
+    }
+
+    /** The element that registered a hitbox as [id], found without making an object for the hitbox. */
+    private fun elementOf(id: ElementId): Div? {
+        val index = hitboxes.indexOf(id)
+        return if (index < 0) null else hitboxes.elements[index]
+    }
+
+    /** The hitbox at [index] followed by the hitboxes of its interactive ancestors. */
+    private fun chainFrom(index: Int): List<Hitbox> {
+        if (index < 0) return emptyList()
+        val chain = ArrayList<Hitbox>(4)
+        var current = index
+        while (current >= 0) {
+            chain.add(hitboxes.hitbox(current))
+            current = hitboxes.parents[current]
         }
-        return index[id]
+        return chain
     }
 
     /**
@@ -540,8 +525,13 @@ class Window(private val host: WindowHost, private val root: View) {
         if (replaced != null) {
             replaced.registered = false
             replacedCaches.add(replaced)
-            // Counted when it was used earlier in this frame, and not among the caches any more.
-            if (replaced.lastFrame == frame) liveViews--
+            if (replaced.lastFrame == frame) {
+                // Counted when it was used earlier in this frame, and not among the caches any
+                // more. It still paints what it was used for, so its buffers stay with it.
+                liveViews--
+            } else {
+                cache.takeBuffersOf(replaced)
+            }
         }
         view.cache = cache
         view.retainedBy(this)
@@ -592,26 +582,10 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.opsX = x
         cache.opsY = y
 
-        val first = cache.hitboxStart
-        val count = hitboxes.size - first
-        var parents: IntArray? = null
-        var depths: IntArray? = null
-        for (i in 0 until count) {
-            val hitbox = hitboxes[first + i]
-            val parent = hitbox.parent
-            if (parent != null && parent.index >= first) {
-                if (parents == null) parents = IntArray(count) { -1 }
-                parents[i] = parent.index - first
-            }
-            val depth = hitbox.clipDepth - cache.clipDepth
-            if (depth > 0) {
-                if (depths == null) depths = IntArray(count)
-                depths[i] = depth
-            }
+        if (hitboxes.size > cache.hitboxStart || cache.hitboxes != null) {
+            val boxes = cache.hitboxes ?: HitboxList().also { cache.hitboxes = it }
+            boxes.assign(hitboxes, cache.hitboxStart, cache.clipDepth)
         }
-        cache.hitboxes = if (count == 0) ViewCache.NO_HITBOXES else Array(count) { hitboxes[first + it] }
-        cache.hitboxParents = parents
-        cache.hitboxDepths = depths
         cache.hitboxX = x
         cache.hitboxY = y
         cache.clip = clips.lastOrNull()
@@ -633,9 +607,10 @@ class Window(private val host: WindowHost, private val root: View) {
         // the same pixels only if it moves by whole pixels.
         if (!wholePixels(opsDx) || !wholePixels(opsDy) || !wholePixels(boxDx) || !wholePixels(boxDy)) return false
         val clip = clips.lastOrNull()
+        val boxes = cache.hitboxes
         val boxesMoved = boxDx != 0f || boxDy != 0f || clip != cache.clip
-        val depths = cache.hitboxDepths
-        if (boxesMoved && depths != null) return false
+        // What a clip of the view's own leaves visible of a hitbox cannot be worked out here.
+        if (boxesMoved && boxes != null && boxes.hasOwnClips) return false
 
         // What lies outside the clip draws nothing, so it does not go into the scene at all.
         val visible = cache.drawsInto(clip ?: bounds, opsDx, opsDy)
@@ -657,35 +632,14 @@ class Window(private val host: WindowHost, private val root: View) {
             capturing?.leftOut(cache, opsDx, opsDy, whole = true)
         }
 
-        val boxes = cache.hitboxes
-        val parents = cache.hitboxParents
-        if (!boxesMoved) {
-            for (i in boxes.indices) {
-                val hitbox = boxes[i]
-                val parent = parents?.get(i) ?: -1
-                hitbox.parent = if (parent < 0) currentHitbox else boxes[parent]
-                hitbox.clipDepth = clips.size + (depths?.get(i) ?: 0)
-                register(hitbox)
+        if (boxes != null) {
+            if (boxesMoved) {
+                boxes.move(boxDx, boxDy, clip)
+                cache.hitboxX = x
+                cache.hitboxY = y
+                cache.clip = clip
             }
-        } else {
-            // Hitboxes are shared with the caches of enclosing and embedded views, which keep
-            // them for other positions, so moved ones are new objects.
-            val first = hitboxes.size
-            for (i in boxes.indices) {
-                val old = boxes[i]
-                val box = if (boxDx != 0f || boxDy != 0f) old.bounds.offset(boxDx, boxDy) else old.bounds
-                val parent = parents?.get(i) ?: -1
-                val hitbox = Hitbox(
-                    old.id, box, clip?.intersect(box) ?: box,
-                    if (parent < 0) currentHitbox else hitboxes[first + parent], old.element,
-                )
-                hitbox.clipDepth = clips.size
-                register(hitbox)
-            }
-            if (boxes.isNotEmpty()) cache.hitboxes = Array(boxes.size) { hitboxes[first + it] }
-            cache.hitboxX = x
-            cache.hitboxY = y
-            cache.clip = clip
+            hitboxes.append(boxes, currentHitbox, clips.size)
         }
         return true
     }
@@ -730,23 +684,27 @@ class Window(private val host: WindowHost, private val root: View) {
         // Focus styles and carets are part of what the views of both elements painted.
         previous?.let { invalidate(it) }
         id?.let { invalidate(it) }
-        previous?.let { hitbox(it) }?.element?.focusHandler?.invoke(false)
-        val target = id?.let { hitbox(it) }?.element
+        previous?.let { elementOf(it) }?.focusHandler?.invoke(false)
+        val target = id?.let { elementOf(it) }
         target?.focusHandler?.invoke(true)
         host.setTextInputActive(target?.textInputHandler != null)
         requestFrame()
     }
 
     private fun moveFocus(forward: Boolean) {
-        val candidates = hitboxes.filter { it.element.focusable && it.element.enabled }
+        val candidates = ArrayList<ElementId>()
+        for (i in 0 until hitboxes.size) {
+            val element = hitboxes.elements[i] ?: continue
+            if (element.focusable && element.enabled) hitboxes.ids[i]?.let { candidates.add(it) }
+        }
         if (candidates.isEmpty()) return
-        val index = candidates.indexOfFirst { it.id == focused }
+        val index = candidates.indexOfFirst { it == focused }
         val next = when {
             index < 0 -> if (forward) 0 else candidates.lastIndex
             forward -> (index + 1) % candidates.size
             else -> (index - 1 + candidates.size) % candidates.size
         }
-        setFocus(candidates[next].id)
+        setFocus(candidates[next])
     }
 
     // -----------------------------------------------------------------------------------------
@@ -754,18 +712,10 @@ class Window(private val host: WindowHost, private val root: View) {
     // -----------------------------------------------------------------------------------------
 
     /** Hitboxes under [point], innermost first, followed by its interactive ancestors. */
-    private fun chainAt(point: Point): List<Hitbox> {
-        for (i in hitboxes.indices.reversed()) {
-            val hitbox = hitboxes[i]
-            if (hitbox.visibleBounds.contains(point)) return generateSequence(hitbox) { it.parent }.toList()
-        }
-        return emptyList()
-    }
+    private fun chainAt(point: Point): List<Hitbox> = chainFrom(hitboxes.indexAt(point.x, point.y))
 
-    private fun chainOf(id: ElementId?): List<Hitbox> {
-        val hitbox = id?.let { hitbox(it) } ?: return emptyList()
-        return generateSequence(hitbox) { it.parent }.toList()
-    }
+    private fun chainOf(id: ElementId?): List<Hitbox> =
+        if (id == null) emptyList() else chainFrom(hitboxes.indexOf(id))
 
     private inline fun <E : InputEvent> bubble(chain: List<Hitbox>, event: E, handler: (Div) -> ((E) -> Unit)?): Boolean {
         for (hitbox in chain) {
@@ -789,7 +739,7 @@ class Window(private val host: WindowHost, private val root: View) {
             hovered = now
             for (id in before) {
                 if (id in now) continue
-                val element = hitbox(id)?.element ?: continue
+                val element = elementOf(id) ?: continue
                 if (element.redrawsOnHover) invalidate(id)
                 element.hoverHandler?.invoke(false)
             }
@@ -871,7 +821,7 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun releasePress() {
         pressed = emptyList()
         if (active.isNotEmpty()) {
-            for (id in active) if (hitbox(id)?.element?.activeStyle != null) invalidate(id)
+            for (id in active) if (elementOf(id)?.activeStyle != null) invalidate(id)
             active = emptySet()
             requestFrame()
         }
@@ -926,7 +876,12 @@ class Window(private val host: WindowHost, private val root: View) {
     fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false): Boolean {
         val event = KeyEvent(key, modifiers, isRepeat)
         val focusChain = chainOf(focused)
-        val chain = focusChain.ifEmpty { listOfNotNull(hitboxes.firstOrNull { it.parent == null }) }
+        // Without focus, the keys go to the root element, whose hitbox has no parent.
+        val chain = focusChain.ifEmpty {
+            var root = -1
+            for (i in 0 until hitboxes.size) if (hitboxes.parents[i] < 0) { root = i; break }
+            if (root < 0) emptyList() else listOf(hitboxes.hitbox(root))
+        }
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) break

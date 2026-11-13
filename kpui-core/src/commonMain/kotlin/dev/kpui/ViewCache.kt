@@ -80,26 +80,14 @@ internal class ViewCache(
     var registered = true
 
     /**
-     * Hitboxes in paint order, valid while the box is at ([hitboxX], [hitboxY]) under [clip].
-     * They move in every frame the view moves, the operations only when they are visible, which
-     * is why the two keep separate positions.
+     * Hitboxes in paint order, valid while the box is at ([hitboxX], [hitboxY]) under [clip];
+     * `null` while the view has none. They move in every frame the view moves, the operations
+     * only when they are visible, which is why the two keep separate positions.
      */
-    var hitboxes: Array<Hitbox> = NO_HITBOXES
+    var hitboxes: HitboxList? = null
     var hitboxX = 0f
     var hitboxY = 0f
     var clip: Rect? = null
-
-    /**
-     * For each hitbox the index of its parent in [hitboxes], or -1 if that is outside the view;
-     * `null` if all are outside.
-     */
-    var hitboxParents: IntArray? = null
-
-    /**
-     * For each hitbox how many clips of this view's own elements enclose it; `null` if none
-     * does. The visible part of such a hitbox cannot be derived from [clip] alone.
-     */
-    var hitboxDepths: IntArray? = null
 
     // Bounds of everything [ops] draw, measured on first use.
     private var inkMeasured = false
@@ -181,6 +169,17 @@ internal class ViewCache(
             if (entity.trackedBy === this) entity.trackedBy = null
             entity.releasedBy(window)
         }
+    }
+
+    /**
+     * Takes over the arrays [replaced] kept its operations and hitboxes in. This view is about
+     * to paint about as much as it did before, into memory that is already there.
+     */
+    fun takeBuffersOf(replaced: ViewCache) {
+        ops = replaced.ops
+        hitboxes = replaced.hitboxes
+        replaced.ops = null
+        replaced.hitboxes = null
     }
 
     fun opsChanged() { inkMeasured = false }
@@ -309,9 +308,5 @@ internal class ViewCache(
         inkTop = min(inkTop, top)
         inkRight = max(inkRight, right)
         inkBottom = max(inkBottom, bottom)
-    }
-
-    companion object {
-        val NO_HITBOXES = emptyArray<Hitbox>()
     }
 }
