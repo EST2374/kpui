@@ -50,8 +50,9 @@ class ElementState internal constructor() {
     internal var maxScrollY = 0f
     internal var lastFrame = 0L
 
-    /** The view cache that listed this state last, so each lists it once. */
+    /** The view cache that listed this state last, and in which of its layouts, so each lists it once. */
     internal var recordedBy: Any? = null
+    internal var recordedPass = 0
 
     /**
      * Free-form storage for custom elements and components. A change that should show needs
@@ -87,8 +88,10 @@ private class Animation(var value: Float) {
  * elements. It is platform-independent; a [WindowHost] feeds it events and displays the scene.
  *
  * A frame runs in three steps, like in GPUI: `render` builds the element tree, layout sizes it,
- * and paint emits draw operations and registers hitboxes for the next round of input. A view
- * that did not change since the last frame skips all three: the window kept what they produced.
+ * and paint emits draw operations and registers hitboxes for the next round of input. The
+ * window keeps what each step produced per view. A view that did not change since the last
+ * frame skips all three; one in which only something the window knows about changed (hover,
+ * focus, scrolling, an animation) skips `render` and has its kept elements laid out and painted.
  */
 class Window(private val host: WindowHost, private val root: View) {
     var width = 0f
@@ -112,13 +115,17 @@ class Window(private val host: WindowHost, private val root: View) {
     val scene = Scene()
     private val layoutEngine = LayoutEngine()
 
+    // Kept like the elements of any view that does not render again.
+    private val rootElement = ViewElement(root)
+
     private val clock = TimeSource.Monotonic.markNow()
     private var frame = 0L
     private var animating = false
     private var disposed = false
 
     // Tree-walk state, valid during layout and paint.
-    private var currentId: ElementId? = null
+    internal var currentId: ElementId? = null
+        private set
     private val textStyles = ArrayList<TextStyle>()
     private val clips = ArrayList<Rect>()
     private var currentHitbox = -1
@@ -187,8 +194,8 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Asks the host for a frame. Unchanged views are reused in it; to have a view rendered
-     * again, call [Entity.notify] on it, [invalidate] for one of its elements, or [refresh].
-     * An element that calls this while it is laid out or painted gets its view rendered again.
+     * again, call [Entity.notify] on it or [refresh]. An element that calls this while it is
+     * laid out or painted is laid out and painted again in that frame, like after [invalidate].
      */
     fun requestFrame() {
         currentView?.stale = true
@@ -214,9 +221,10 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Has the view that contains the element [id] rendered again in the next frame. Needed after
-     * changing something that `render` does not see as `state`: an [ElementState] or anything
-     * else an element looks up while it is laid out or painted. Call it on the UI thread.
+     * Has the elements of the view that contains the element [id] laid out and painted again
+     * in the next frame. Needed after changing something an element looks up while it is laid
+     * out or painted, such as its [ElementState]. The view's `render` does not run for it: it
+     * cannot see such data, so it would return the same elements. Call it on the UI thread.
      */
     fun invalidate(id: ElementId) {
         var current: ElementId? = id
@@ -297,7 +305,6 @@ class Window(private val host: WindowHost, private val root: View) {
         textStyles.clear()
         textStyles.add(defaultTextStyle)
 
-        val rootElement = ViewElement(root)
         val node = rootElement.layout(this)
         layoutEngine.compute(node, width, height)
         val laidOut = if (stats != null) nowNanos() else 0L
@@ -331,6 +338,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun pushId(key: Any): ElementId = ElementId(currentId, key).also { currentId = it }
 
+    /**
+     * Enters the scope of an element that was laid out before, with the id it got then. The
+     * caller knows that the id still describes where the element is.
+     */
+    internal fun pushId(id: ElementId) { currentId = id }
+
     fun popId() { currentId = currentId?.parent }
 
     val textStyle: TextStyle get() = textStyles.last()
@@ -347,8 +360,9 @@ class Window(private val host: WindowHost, private val root: View) {
         val state = states.getOrPut(id) { ElementState() }
         state.lastFrame = frame
         val view = currentView
-        if (view != null && state.recordedBy !== view) {
+        if (view != null && (state.recordedBy !== view || state.recordedPass != view.pass)) {
             state.recordedBy = view
+            state.recordedPass = view.pass
             view.addState(state)
         }
         return state
@@ -365,10 +379,13 @@ class Window(private val host: WindowHost, private val root: View) {
      */
     fun snap(value: Float): Float = (value * scale + SNAP_BIAS).roundToInt() / scale
 
-    fun snap(rect: Rect): Rect {
-        val left = snap(rect.x)
-        val top = snap(rect.y)
-        return Rect(left, top, snap(rect.right) - left, snap(rect.bottom) - top)
+    fun snap(rect: Rect): Rect = snap(rect.x, rect.y, rect.width, rect.height)
+
+    /** The box with every edge on a device pixel; its size follows from the snapped edges. */
+    fun snap(x: Float, y: Float, width: Float, height: Float): Rect {
+        val left = snap(x)
+        val top = snap(y)
+        return Rect(left, top, snap(x + width) - left, snap(y + height) - top)
     }
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
@@ -457,11 +474,11 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * The cache of [view] as a child of the current element if nothing it was built from
-     * changed, marked as used in this frame together with the views inside it. `null` means the
+     * The cache of [view] as a child of the current element while the elements in it still
+     * stand: neither the view nor anything it read changed since it rendered. `null` means the
      * view has to render. Call it before pushing the view's id.
      */
-    internal fun reusableView(view: View): ViewCache? {
+    internal fun keptView(view: View): ViewCache? {
         // A view without a cache anywhere is new, which is every view of a first frame.
         var cache = view.cache ?: return null
         if (cache.window !== this || !sameId(cache.parentId, currentId)) {
@@ -469,12 +486,34 @@ class Window(private val host: WindowHost, private val root: View) {
             cache = viewCaches[ElementId(currentId, view)] ?: return null
         }
         // Used in this frame already: the view is shown twice under the same element. The two
-        // share an id but need layout nodes of their own, so the second one renders.
+        // share an id but need elements and layout nodes of their own, so the second one renders.
         if (cache.lastFrame == frame) return null
-        if (cache.view !== view || !sameTextStyle(cache.textStyle, textStyle) || !isClean(cache)) return null
+        if (cache.view !== view || cache.epoch != epoch || !cache.isCurrent()) return null
+        return cache
+    }
+
+    /**
+     * Whether the layout nodes in [cache] can be used as they are, because nothing changed in
+     * the view or in a view inside it. If so, the cache is marked as used in this frame
+     * together with those of the views inside it. If not, the kept elements have to be laid
+     * out again, between [beginViewLayout] and [endView].
+     */
+    internal fun reuseView(cache: ViewCache): Boolean {
+        if (!sameTextStyle(cache.textStyle, textStyle) || !isClean(cache)) return false
         keep(cache)
         currentView?.addChild(cache)
-        return cache
+        return true
+    }
+
+    /** Starts laying out the elements [cache] keeps; everything up to [endView] is attributed to it. */
+    internal fun beginViewLayout(cache: ViewCache) {
+        cache.beginLayout()
+        cache.textStyle = textStyle
+        cache.lastFrame = frame
+        if (cache.registered) liveViews++
+        currentView?.addChild(cache)
+        cache.outer = currentView
+        enterView(cache)
     }
 
     private fun sameId(kept: ElementId?, current: ElementId?): Boolean {
@@ -496,7 +535,7 @@ class Window(private val host: WindowHost, private val root: View) {
     /** A view is clean if it and every view inside it are; asked once per frame and cache. */
     private fun isClean(cache: ViewCache): Boolean {
         if (cache.checkedFrame == frame) return cache.checkedClean
-        var clean = cache.epoch == epoch && cache.isCurrent()
+        var clean = cache.epoch == epoch && !cache.stale && cache.isCurrent()
         val children = cache.children
         if (children != null) {
             var i = 0
@@ -519,11 +558,13 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Starts a new cache for [view]; everything up to [endView] is attributed to it. */
     internal fun beginView(id: ElementId, view: View): ViewCache {
-        val cache = ViewCache(this, view, id.parent, epoch, textStyle)
+        val cache = ViewCache(this, view, id, epoch, textStyle)
         // The entities of the cache this replaces are released at the end of the frame, after
         // the new one took hold of them, so they do not lose and regain the window in between.
         val replaced = viewCaches.put(id, cache)
         if (replaced != null) {
+            // Most of the text in the elements that go is in those that come as well.
+            replaced.content?.keepText(text)
             replaced.registered = false
             replacedCaches.add(replaced)
             if (replaced.lastFrame == frame) {

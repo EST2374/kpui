@@ -41,8 +41,10 @@ interface TextLayout {
 }
 
 /**
- * Remembers layouts across frames. Elements are rebuilt every frame, but most text does not
- * change, so a layout is kept as long as it was requested in the current or the previous frame.
+ * Remembers layouts across frames. A view that renders again builds new elements, but most of
+ * its text does not change, so a layout is kept as long as it was requested in the current or
+ * the previous frame. Elements that stay keep their layouts themselves and ask for nothing;
+ * when their view does render again, they hand them back with [remember] first.
  */
 class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private data class Key(
@@ -60,9 +62,25 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
         return layout
     }
 
+    /**
+     * Makes [layout] the answer to the given question for the rest of this frame, unless there
+     * is one already. For an element that kept a layout longer than this cache did and is about
+     * to be replaced by a new element, which will most likely ask for the same.
+     */
+    internal fun remember(
+        text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean, layout: TextLayout,
+    ) {
+        val key = Key(text, style, maxWidth, maxLines, ellipsis)
+        if (key !in current && key !in previous) previous[key] = layout
+    }
+
     /** Call once per frame, after painting. */
     fun endFrame() {
+        // Most frames ask for no layout at all; then there is nothing to move or to forget.
+        if (current.isEmpty() && previous.isEmpty()) return
+        val forgotten = previous
         previous = current
-        current = HashMap()
+        forgotten.clear()
+        current = forgotten
     }
 }

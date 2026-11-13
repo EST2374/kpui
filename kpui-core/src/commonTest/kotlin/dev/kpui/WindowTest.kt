@@ -7,7 +7,11 @@ import kotlin.test.assertTrue
 
 /** Monospace stand-in for a real text system: every character is 0.6 em wide, lines are 1.2 em tall. */
 internal class FakeTextSystem : TextSystem {
+    /** How many layouts were asked for; the window's cache answers repeated questions itself. */
+    var layouts = 0
+
     override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
+        layouts++
         val advance = style.fontSize * 0.6f
         val lineHeight = style.fontSize * (style.lineHeight ?: 1.2f)
         val perLine = if (maxWidth.isFinite()) maxOf(1, (maxWidth / advance).toInt()) else Int.MAX_VALUE
@@ -264,14 +268,24 @@ class WindowTest {
                 }
             }
         }
+        // The first frame does not know how tall the list is and builds for the window's height.
+        assertTrue(built in 5..15, "built $built rows at first")
         built = 0
         window.redraw()
-        assertTrue(built in 5..12, "built $built rows")
+        assertEquals(0, built, "rows that stay in view are kept, with their layout")
         window.scroll(10f, 10f, 0f, 20_000f)
-        built = 0
         val scene = window.redraw()
-        assertTrue(built in 5..15, "built $built rows")
+        assertTrue(built in 5..15, "built $built rows after a jump")
         assertTrue(scene.ops.filterIsInstance<DrawOp.Text>().any { it.layout.text == "Row 1002" })
+
+        // One row further: one row comes into reach and is all that is built.
+        built = 0
+        window.scroll(10f, 10f, 0f, 20f)
+        val next = window.redraw()
+        assertEquals(1, built)
+        val rows = next.ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.y }
+        assertEquals(0f, rows["Row 1001"])
+        assertEquals(20f, rows["Row 1002"])
     }
 
     @Test
@@ -371,7 +385,7 @@ class WindowTest {
     private fun Scene.texts() = ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
 
     @Test
-    fun aChangeRendersTheViewAndItsAncestorsButNotItsSiblings() {
+    fun aChangeRendersTheViewButNeitherTheViewAroundItNorItsSiblings() {
         val changing = CountingView { div { size(20.px); bg(rgb(0x100 + value)) } }
         val sibling = CountingView { div { size(20.px); bg(Color.Black) } }
         val root = CountingView { div { child(changing); child(sibling) } }
@@ -382,13 +396,14 @@ class WindowTest {
         changing.value = 7
         assertTrue(host.frames > frames)
         val scene = window.redraw()
-        assertEquals(listOf(2, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
+        // The root's elements say "this view goes here"; that is still true.
+        assertEquals(listOf(1, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
         assertEquals(Rect(0f, 0f, 20f, 20f), scene.quad(rgb(0x107)).bounds)
         assertEquals(Rect(0f, 20f, 20f, 20f), scene.quad(Color.Black).bounds)
 
         // A frame nobody asked for, e.g. because the window was uncovered: same picture, no work.
         val again = window.redraw()
-        assertEquals(listOf(2, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
+        assertEquals(listOf(1, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
         assertEquals(2, again.quads().size)
         window.dispose()
     }
@@ -405,8 +420,113 @@ class WindowTest {
         assertEquals(green, window.redraw().quads().first().fill)
         window.mouseMove(10f, 150f)
         assertEquals(red, window.redraw().quads().first().fill)
-        assertEquals(3, hoverable.renders)
+        // `render` cannot see the pointer, so the elements it returned are styled again as they are.
+        assertEquals(1, hoverable.renders)
         assertEquals(1, sibling.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewThatGrowsMovesWhatFollowsItWithoutRenderingTheViewAroundIt() {
+        val red = rgb(0xFF0000)
+        val growing = CountingView { div { w(30.px); h((10 + 10 * value).px); bg(Color.Black) } }
+        val below = CountingView { div { size(30.px); bg(red); onClick { value++ } } }
+        val root = CountingView {
+            div {
+                child(growing)
+                div { h(5.px) }
+                child(below)
+            }
+        }
+        val (window, _) = open(root)
+        assertEquals(15f, window.redraw().quad(red).bounds.y)
+
+        growing.value = 2
+        val scene = window.redraw()
+        assertEquals(30f, scene.quad(Color.Black).bounds.height)
+        assertEquals(35f, scene.quad(red).bounds.y)
+        assertEquals(listOf(1, 2, 1), listOf(root.renders, growing.renders, below.renders))
+
+        // Input follows as well.
+        window.click(5f, 40f)
+        assertEquals(1, below.value)
+        window.dispose()
+    }
+
+    @Test
+    fun elementsLaidOutAgainKeepTheirTextAndAskForNoNewLayouts() {
+        val green = rgb(0x00FF00)
+        val view = CountingView {
+            div {
+                textSize(10.px)
+                div { size(50.px); hover { bg(green) } }
+                div { p(4.px); text("some text that is laid out once") }
+                text("and more of it") { w(40.px) }
+            }
+        }
+        val (window, host) = open(view)
+        val texts = window.redraw().texts()
+        val layouts = host.textSystem.layouts
+        // Often enough for the window's own cache of text layouts to have forgotten them.
+        repeat(4) {
+            window.mouseMove(10f, 10f)
+            assertEquals(green, window.redraw().quads().single().fill)
+            window.mouseMove(150f, 150f)
+            assertEquals(texts, window.redraw().texts())
+        }
+        assertEquals(1, view.renders)
+        assertEquals(layouts, host.textSystem.layouts)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewThatRendersAfterALongTimeLaysOutOnlyTheTextThatChanged() {
+        val labelled = CountingView {
+            div {
+                text("a label that stays")
+                text("another one that stays") { w(60.px) }
+                text("count $value")
+            }
+        }
+        val other = CountingView { div { size(10.px); bg(rgb(0x100 + value)) } }
+        val (window, host) = open(CountingView { div { child(labelled); child(other) } })
+        val layouts = host.textSystem.layouts
+        // Frames that reuse the view, more of them than the window's text cache looks back.
+        repeat(4) {
+            other.value++
+            window.redraw()
+        }
+        assertEquals(layouts, host.textSystem.layouts)
+
+        labelled.value = 1
+        assertTrue("count 1" in window.redraw().texts())
+        assertEquals(2, labelled.renders)
+        val added = host.textSystem.layouts - layouts
+        assertTrue(added in 1..2, "$added layouts for one new text, measured and painted")
+        window.dispose()
+    }
+
+    @Test
+    fun aCascadedTextStyleReachesTheElementsOfAKeptView() {
+        val red = rgb(0xFF0000)
+        val label = CountingView { div { text("label") } }
+        val root = CountingView {
+            div {
+                div {
+                    size(60.px); hover { textColor(red) }
+                    child(label)
+                }
+            }
+        }
+        val (window, _) = open(root)
+        fun colour(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Text>().single().layout
+        val plain = colour(window.redraw())
+        window.mouseMove(10f, 10f)
+        val hovered = colour(window.redraw())
+        assertTrue(plain !== hovered, "the text is laid out again in the colour it inherits now")
+        window.mouseMove(150f, 150f)
+        window.redraw()
+        assertEquals(listOf(1, 1), listOf(root.renders, label.renders))
         window.dispose()
     }
 
@@ -570,7 +690,7 @@ class WindowTest {
             window.redraw()
         }
         assertEquals(-60f, window.redraw().quad(rgb(0x100)).bounds.y)
-        assertEquals(2, list.renders, "once at first and once for the scroll")
+        assertEquals(1, list.renders, "scrolling lays out and paints, it does not render")
         window.dispose()
     }
 

@@ -9,24 +9,36 @@ import kotlin.math.min
  * operations and the hitboxes. While the view is unchanged, the window hands all of that out
  * again instead of rendering, laying out and painting the view (see `ViewElement`).
  *
- * A cache is never updated after a render; a view that renders again gets a new one. That keeps
- * the question "is this still current?" to comparing what was recorded here with the present.
+ * The elements are those of one `render`; a view that renders again gets a new cache. That
+ * keeps the question "does the view have to render?" to comparing what was recorded here with
+ * the present. Layout nodes, operations and hitboxes are replaced whenever the kept elements
+ * are laid out or painted again, which is what happens when only [stale] is set.
  */
 internal class ViewCache(
     val window: Window,
     val view: View,
-    /** Id of the element around the view; with [view] it says where in the window the cache belongs. */
-    val parentId: ElementId?,
+    /** Id of the view's own scope: [view] as a key under the element around it. */
+    val id: ElementId,
     /** [Window] bumps its epoch when everything has to render again. */
     val epoch: Int,
-    /** Text attributes the view inherited; different ones mean different text inside it. */
-    val textStyle: TextStyle,
+    /** Text attributes the view inherited when it was laid out; different ones mean different text inside it. */
+    var textStyle: TextStyle,
 ) {
+    /** Id of the element around the view; with [view] it says where in the window the cache belongs. */
+    val parentId: ElementId? get() = id.parent
+
     /** Taken before `render` runs, so a change that arrives while it runs is not lost. */
     val version: Any = view.version
 
-    /** Set when something only this window knows about changed: hover, focus, scrolling, time. */
+    /**
+     * Set when something only this window knows about changed: hover, focus, scrolling, time.
+     * `render` cannot see any of that, so the elements it returned still stand; they are laid
+     * out and painted again.
+     */
     var stale = false
+
+    /** Counts the layouts of the kept elements; [states] are listed once per pass. */
+    var pass = 0
 
     /** False until render and layout went through; an exception in between leaves a husk. */
     var ready = false
@@ -149,9 +161,24 @@ internal class ViewCache(
         (states ?: ArrayList<ElementState>(2).also { states = it }).add(state)
     }
 
-    /** Whether the view and everything it read are as they were when it rendered. */
+    /**
+     * Starts another layout of the kept elements. They say again which views are embedded in
+     * this one and which element state they use, and what they painted before is void.
+     */
+    fun beginLayout() {
+        children?.clear()
+        states?.clear()
+        pass++
+        stale = false
+        painted = false
+    }
+
+    /**
+     * Whether the view and everything it read are as they were when it rendered, so that
+     * `render` would return the same elements again. Says nothing about [stale].
+     */
     fun isCurrent(): Boolean {
-        if (!ready || stale || !view.cacheable || view.version !== version) return false
+        if (!ready || !view.cacheable || view.version !== version) return false
         val known = dependencies ?: return true
         val versions = dependencyVersions ?: return true
         for (i in known.indices) if (known[i].version !== versions[i]) return false

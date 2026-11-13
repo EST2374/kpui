@@ -86,8 +86,9 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         }
         edit.cursor = edit.cursor.coerceIn(0, value.length)
         edit.anchor = edit.anchor.coerceIn(0, value.length)
-        children.clear()
-        child(Content())
+        // This runs for every layout of the element, which a blinking caret causes twice a
+        // second. The content stays the same element, so that it can keep its layout.
+        if (children.isEmpty()) child(Content())
     }
 
     // -----------------------------------------------------------------------------------------
@@ -229,11 +230,21 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     private inner class Content : Element() {
         private val contentStyle = Style(grow = 1f, shrink = 1f, basis = Px.Zero)
 
+        // What the kept node was made for; its size depends on nothing else.
+        private var laidOutValue: String? = null
+        private var laidOutStyle: TextStyle? = null
+
         override fun buildLayout(cx: Window): LayoutNode {
-            textStyle = cx.textStyle
-            val lineHeight = cx.text.layout(value.ifEmpty { "Ag" }, textStyle).height
+            val inherited = cx.textStyle
+            val text = value
+            val kept = keptNode
+            if (kept != null && text == laidOutValue && inherited == laidOutStyle) return kept
+            laidOutValue = text
+            laidOutStyle = inherited
+            textStyle = inherited
+            val lineHeight = cx.text.layout(text.ifEmpty { "Ag" }, inherited).height
             return LayoutNode(contentStyle, measure = { knownW, _, availW, _ ->
-                Size(knownW ?: if (availW.isFinite()) availW else cx.text.layout(value, textStyle).width, lineHeight)
+                Size(knownW ?: if (availW.isFinite()) availW else cx.text.layout(text, inherited).width, lineHeight)
             })
         }
 

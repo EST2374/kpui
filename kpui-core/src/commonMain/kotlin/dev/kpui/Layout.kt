@@ -56,6 +56,16 @@ class LayoutNode(
      * at the time it painted to know whether the geometry below this node is still the same.
      */
     internal var layoutPass = 0
+
+    /**
+     * Forgets what layout worked out for this node, because its children or something they
+     * depend on changed. An element that keeps its node while its view is not rendered again
+     * calls this instead of making a new node.
+     */
+    internal fun invalidateLayout() {
+        laidOut = false
+        measuredCount = 0
+    }
 }
 
 /**
@@ -200,7 +210,19 @@ internal class LayoutEngine {
         }
         val s = node.style
         if (s.display == Display.None) {
-            if (perform) { node.width = 0f; node.height = 0f }
+            if (perform) {
+                node.width = 0f
+                node.height = 0f
+                // Laid out as far as it goes: an element that keeps the node tells by this flag
+                // whether its parent has to be laid out again.
+                node.laidOut = true
+                node.performedKnownW = knownW
+                node.performedKnownH = knownH
+                node.performedAvailW = availW
+                node.performedAvailH = availH
+                node.performedParentW = parentW
+                node.performedParentH = parentH
+            }
             return 0L
         }
         if (!perform) {

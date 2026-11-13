@@ -20,6 +20,13 @@ class Text(val content: String) : Element(), Styled {
     private var ellipsis = false
     private var resolved = TextStyle()
 
+    // What the last layout and paint of this element worked out. A view that is not rendered
+    // again lays out and paints the same element many times, mostly to the same result.
+    private var inherited: TextStyle? = null
+    private var natural: TextLayout? = null
+    private var painted: TextLayout? = null
+    private var paintedWidth = 0f
+
     /** Font size. */
     fun size(value: Px) { style.fontSize = value.value }
     fun color(value: Color) { style.textColor = value }
@@ -30,15 +37,26 @@ class Text(val content: String) : Element(), Styled {
     fun ellipsis() { maxLines = 1; ellipsis = true }
 
     override fun buildLayout(cx: Window): LayoutNode {
-        val textStyle = cx.textStyle.refine(style)
+        val from = cx.textStyle
+        val kept = keptNode
+        // Everything else the node depends on is fixed when the element is built.
+        if (kept != null && (from === inherited || from == inherited)) {
+            inherited = from
+            return kept
+        }
+        inherited = from
+        val textStyle = from.refine(style)
         resolved = textStyle
+        natural = null
+        painted = null
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
                 knownWidth != null -> cx.text.layout(content, textStyle, knownWidth, maxLines, ellipsis)
                 availableWidth.isInfinite() ->
-                    cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false)
+                    cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false).also { natural = it }
                 else -> {
                     val single = cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false)
+                    natural = single
                     val floor = if (ellipsis) 0f else single.minIntrinsicWidth
                     if (single.maxIntrinsicWidth <= availableWidth) single
                     else cx.text.layout(content, textStyle, max(availableWidth, ceil(floor)), maxLines, ellipsis)
@@ -48,15 +66,29 @@ class Text(val content: String) : Element(), Styled {
         })
     }
 
+    override fun keepText(cache: TextLayoutCache) {
+        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, false, it) }
+        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it) }
+    }
+
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
-        val bounds = boundsAt(origin, cx)
-        val insets = style.padding + style.borderWidths
+        // The same numbers as `boundsAt` and adding up the insets give, without the objects:
+        // a page of text paints thousands of these in every frame it scrolls.
+        val padding = style.padding
+        val border = style.borderWidths
+        val left = padding.left + border.left
+        val top = padding.top + border.top
         // Lay out at the width layout decided on, not at the pixel-snapped one: snapping can
         // shave off a fraction of a pixel, which would be enough to wrap the last character.
-        val width = (node.width - insets.horizontal).coerceAtLeast(0f)
-        val layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)
-        cx.scene.text(layout, bounds.x + insets.left, bounds.y + insets.top)
+        val width = (node.width - (left + (padding.right + border.right))).coerceAtLeast(0f)
+        var layout = painted
+        if (layout == null || width != paintedWidth) {
+            layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)
+            painted = layout
+            paintedWidth = width
+        }
+        cx.scene.text(layout, cx.snap(origin.x + node.x) + left, cx.snap(origin.y + node.y) + top)
     }
 }
 
@@ -74,7 +106,7 @@ class Img(val image: Image) : Element(), Styled {
 
     fun fit(value: ObjectFit) { fit = value }
 
-    override fun buildLayout(cx: Window): LayoutNode = LayoutNode(style, measure = { knownW, knownH, availW, _ ->
+    override fun buildLayout(cx: Window): LayoutNode = keptNode ?: LayoutNode(style, measure = { knownW, knownH, availW, _ ->
         val w = image.width.toFloat()
         val h = image.height.toFloat()
         when {
@@ -135,7 +167,7 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
 
     override fun buildLayout(cx: Window): LayoutNode {
         color = style.textColor ?: cx.textStyle.color
-        return LayoutNode(style, measure = { knownW, knownH, _, _ ->
+        return keptNode ?: LayoutNode(style, measure = { knownW, knownH, _, _ ->
             Size(knownW ?: knownH ?: 16f, knownH ?: knownW ?: 16f)
         })
     }
@@ -205,7 +237,7 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
 
     override fun buildLayout(cx: Window): LayoutNode {
         textStyle = cx.textStyle.refine(style)
-        return LayoutNode(style, measure = { knownW, knownH, _, _ -> Size(knownW ?: 0f, knownH ?: 0f) })
+        return keptNode ?: LayoutNode(style, measure = { knownW, knownH, _, _ -> Size(knownW ?: 0f, knownH ?: 0f) })
     }
 
     override fun paint(origin: Point, cx: Window) {
@@ -228,6 +260,14 @@ class UniformList(
     private val itemHeight: Float,
     private val item: Div.(Int) -> Unit,
 ) : Div() {
+    // The rows built so far, for the indices from [builtFrom] up to [builtTo]. The list is laid
+    // out again whenever it scrolls; a row that stays in view is the same element then, with
+    // its layout, and only the rows that come into view are built.
+    private var built = ArrayList<Div>()
+    private var spare = ArrayList<Div>()
+    private var builtFrom = 0
+    private var builtTo = 0
+
     init {
         style.overflowY = Overflow.Scroll
     }
@@ -240,15 +280,28 @@ class UniformList(
         val firstVisible = floor(state.scrollY / itemHeight).toInt()
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil(viewport / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
+        if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
+
+        val rows = spare
+        val build = item
+        for (index in from until to) {
+            if (index >= builtFrom && index < builtTo) {
+                rows.add(built[index - builtFrom])
+            } else {
+                val row = filler(index, itemHeight)
+                row.build(index)
+                rows.add(row)
+            }
+        }
+        spare = built
+        spare.clear()
+        built = rows
+        builtFrom = from
+        builtTo = to
 
         children.clear()
         if (from > 0) child(filler("kpui.before", from * itemHeight))
-        val build = item
-        for (index in from until to) {
-            val row = filler(index, itemHeight)
-            row.build(index)
-            child(row)
-        }
+        for (i in rows.indices) child(rows[i])
         if (to < count) child(filler("kpui.after", (count - to) * itemHeight))
     }
 
