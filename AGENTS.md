@@ -27,9 +27,10 @@ There is no system Gradle; always use `./gradlew`. Android needs `local.properti
 ```
 kpui-core/         the framework
   commonMain/      everything platform-independent (most of the code)
-  desktopMain/     Skia text + renderer, AWT window, HeadlessWindow      -> package dev.kpui.desktop
+  desktopMain/     Skia fonts, shaper + renderer, AWT window, HeadlessWindow -> package dev.kpui.desktop
   androidMain/     StaticLayout text, Canvas renderer, KpuiView          -> package dev.kpui.android
-  commonTest/      LayoutTest, WindowTest (use a fake text system and host)
+  commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
+  desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
 benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
@@ -86,7 +87,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
   DSL receiver. In framework code, build elements into a local (`val box = Div(); box.apply { }`)
   and copy outer values into locals first.
 - **Platform code stays thin.** If logic can live in `commonMain`, it must. Platform source sets
-  only translate: text shaping, drawing a `Scene`, window/input plumbing.
+  only translate: text shaping, drawing a `Scene`, window/input plumbing. For text that means a
+  platform finds fonts (`FontSystem`) and turns characters into glyphs (`TextShaper`); lines,
+  carets and everything else about a layout are in `ShapedText.kt`.
 - **Components** take the theme from `theme`, apply `theme.styles.apply(this, "selector")` after
   the base look and run the caller's block last, so the three layers (palette, style rules,
   instance) override in that order.
@@ -130,6 +133,9 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 - Skiko 0.150: `org.jetbrains.skia.Path` is immutable (build with `PathBuilder`), gradients go
   through `Gradient(Gradient.Colors(...))`. Check signatures with `javap` on the jar in
   `~/.gradle/caches` instead of guessing.
+- Skiko's `Shaper.shape(text, font, options, width, handler)` opens a font manager on every
+  call (12 ms), and `ShapingOptions.withFontMgr` crashes the JVM. Pass the font, bidi, script
+  and language iterators yourself, as `SkiaTextShaper` does (18 µs).
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
 

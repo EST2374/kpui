@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Not started.** The seam exists: `Scene` is a flat display list and `SceneRenderer` is replaceable. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). `DrawOp.Text` carries an opaque, platform-specific `TextLayout`, so a new renderer also needs a new text system. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [Text.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Text.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started with text.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). On Android a text is still an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -366,6 +366,77 @@ correctly; caret and selection work on mixed-direction text.
 
 **Tests.** Common shaping tests with a fake shaper (layout of runs, line breaking, ellipsis);
 desktop tests with the Skia implementation for BiDi and fallback.
+
+**Progress.** The milestone is split, as the rules allow. The first part is built:
+
+- [x] The common model: `FontSystem`, `TextShaper`, `GlyphRun`, and `ShapedTextSystem`, which
+  makes a `ShapedTextLayout` of them. A shaped text is kept and laid out again at any width.
+- [x] `DrawOp.Glyphs` in the scene, the view cache and the desktop renderer.
+- [x] Desktop: `SkiaFonts` and `SkiaTextShaper`; the paragraph module is no longer used.
+- [x] The comparison with the old renderer (`SkiaTextTest`), and a Text card in the gallery
+  with Hebrew, Arabic, CJK, Greek, Cyrillic and emoji (`gallery-text.png`).
+- [ ] Android: a font system and a shaper (`TextRunShaper` from API 31, a fallback below),
+  and `AndroidSceneRenderer.glyphs`. Then `DrawOp.Text` goes, and `TextLayout` becomes the
+  common class instead of an interface with two implementations.
+- [ ] `GlyphRasterizer`. Nothing uses it before M5; Skia and Android draw glyph ids themselves.
+- [ ] `TextInput` on mixed-direction text: the selection is one box from caret to caret, which
+  is wrong across a change of direction. Belongs with multi-line input, which the layout is
+  ready for (`lineAt`, `lineAtY`, a caret per line).
+
+**As built (first part).** See "Text" and "Scene and renderers" in
+[ARCHITECTURE.md](ARCHITECTURE.md). What the design left open or what came out differently:
+
+- **The shaper does not make lines.** The design had it handle line breaking, `maxLines` and
+  the ellipsis. It shapes a paragraph into runs and names the places where a line may break;
+  fitting lines, the order of right-to-left runs (rule L2), alignment, ellipsis and carets are
+  common code. So is the choice of fonts: the font system says whether a font has a character
+  and which other one does, and common code decides which run comes from which. A platform is
+  left with two small interfaces, and the common tests cover the rest with a fake shaper.
+- **There is no `ShapedLine` type from the shaper**; a layout has `TextLine`s of `GlyphRun`s.
+- **`DrawOp.Glyphs` carries the run**, not five loose fields, and a glyphs operation keeps the
+  corner of its text apart from the offset of the run (see ARCHITECTURE.md for why).
+- **Lines are made as Skia's paragraphs made them**, so that nothing moves: the gallery
+  screenshots are the same pixels as before except for the line through struck-out text,
+  which differs by 1 of 255 in its edge pixels (a filled box now, a stroked line before).
+  `SkiaTextTest` compares line breaks, sizes, carets and pixels (at most 3 of 255, at scales
+  1, 1.5 and 2) for 12 texts in 9 styles.
+- Deliberately not the same: an empty text is as tall as a line of its font (a paragraph
+  measured some default font, 16 px instead of 19 at 14 px); a word that fits on no line is
+  always broken where the line is full (a paragraph measured it without its last character
+  and so sometimes moved it down whole, leaving that character on a line of its own); the
+  narrowest width of a text is that of its longest word at any width; an underline is a plain
+  line and no longer leaves gaps at descenders; an emoji comes from the colour emoji font
+  even if a text font has an outline of it.
+- `SkiaTextLayout` is gone from the public API; `SkiaTextSystem` still is the desktop's text
+  system. `ComponentsTest.emptyTextTakesNoWidth` looks for `DrawOp.Glyphs` now, and an empty
+  text draws nothing at all. No other test changed.
+
+Benchmarks, same machine, runs of `main` and the branch alternating (two each):
+
+| Measurement | main | first part of M4 |
+| --- | --- | --- |
+| `bigList / firstFrame` | 883–903 ms, 55.0 MB | 404–406 ms, 89.9 MB |
+| `bigList / steady` | 6.8–8.8 ms, 2088 B | 5.4–7.0 ms, 2120 B |
+| `smallChange / frame` | 3.6–3.7 ms, 4376 B | 5.7–6.6 ms, 4376 B |
+| `textHeavy / scroll` | 39.3–40.1 ms, 44 kB | 38.3–38.4 ms, 44 kB |
+
+Shaping 20 000 texts takes less than half the time it took to build 20 000 paragraphs. The
+first frame allocates more on the JVM's heap: glyph ids, positions and clusters are Kotlin
+arrays now where a paragraph kept them in native memory, and Skiko's shaper hands every run
+over as an array of point objects. That is also the reason for the one number that got worse.
+`smallChange` does nothing with text that it did not do before (a profile shows the time in
+the walk over the 10 000 rows, in `layoutContainer` and `ViewElement.paint`). But 90 MB in the
+first frame make the collector run during it, where 55 MB did not, and it copies the rows to
+new places in another order, after which walking them misses the cache more often. With a
+young generation large enough for the first frame (`-Xmn1200m`) the scenario takes the same
+time on both: 6.0–6.5 ms on the branch, 6.4–6.5 ms on `main`, run alone. The benchmark's
+README already says that these two scenarios depend on where the rows lie.
+
+Still open, besides the unchecked parts: a paragraph always starts left to right (no
+`TextStyle.direction`); the caret can stop between a letter and its combining accent, since
+clusters are characters and not graphemes; line breaks and shaping assume no particular
+language; and the first frame could allocate less if common simple text took a shorter way
+through Skiko than the general one.
 
 ### M5 · GPU scene renderer
 

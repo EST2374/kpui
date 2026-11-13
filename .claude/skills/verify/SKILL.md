@@ -24,6 +24,8 @@ never report success for a step you skipped.
 
    Then open every PNG in `screenshots/` with the Read tool and check them against the change:
    `gallery-light.png`, `gallery-dark.png`, `gallery-phone.png` (390 px wide, single column),
+   `gallery-text.png` (scrolled to the Text card: Hebrew and Arabic read right to left, CJK and
+   emoji are glyphs and not boxes, the last line ends in an ellipsis),
    `gallery-interaction.png` (focus ring on the first button, counter at -2).
    Look for clipped or wrapped text, overlapping boxes, missing borders and wrong colours.
    If the change is not visible in the gallery, add it to

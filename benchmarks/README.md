@@ -48,6 +48,13 @@ only when its state changed, so `views` is 0 for frames that scroll or move a ho
 is the same on every run and machine. The tests check it for the two scrolling scenarios with
 small numbers of rows (`steadyFramesAllocateLittle`).
 
+What the first frame allocates can change the times of the frames after it. If it is more than
+the collector's young generation holds, the collector runs during that frame and copies the
+rows to other places in another order, and the list scenarios, which spend their time fetching
+rows from memory, get slower by up to a factor of two. To tell this from a frame that really
+costs more, run the scenario again with a young generation that holds the first frame:
+`JAVA_TOOL_OPTIONS=-Xmn1200m ./gradlew :benchmarks:run -Pscenarios=smallChange --no-daemon`.
+
 ## Layout of the module
 
 `commonMain` holds the views (`Views.kt`), the runner with the scenarios (`Runner.kt`) and the
