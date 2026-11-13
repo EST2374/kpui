@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 /** Handle returned by [Entity.observe] and [subscribe]; cancel it to stop receiving callbacks. */
 fun interface Subscription {
@@ -47,7 +48,8 @@ open class Entity {
         private set
 
     // Windows whose last frame shows this entity: it is a view they rendered, or a view they
-    // rendered read its state. Only the UI thread writes; `notify` reads the list from anywhere.
+    // rendered read its state. Windows write under `Kpui.exclusive`, since two of them may live
+    // on different threads and show the same model; `notify` reads the list from anywhere.
     @Volatile private var windows: List<Window> = emptyList()
     private var windowUses = IntArray(0)
 
@@ -78,21 +80,22 @@ open class Entity {
     @Deprecated("Use notify()", ReplaceWith("notify()"))
     fun notifyChanged() = notify()
 
-    internal fun retainedBy(window: Window) {
+    internal fun retainedBy(window: Window) = Kpui.exclusive {
         val index = windows.indexOf(window)
         if (index >= 0) {
             windowUses[index]++
-            return
+        } else {
+            windowUses = windowUses + 1
+            windows = windows + window
         }
-        windowUses = windowUses + 1
-        windows = windows + window
     }
 
-    internal fun releasedBy(window: Window) {
+    internal fun releasedBy(window: Window) = Kpui.exclusive {
         val index = windows.indexOf(window)
-        if (index < 0 || --windowUses[index] > 0) return
-        windowUses = IntArray(windowUses.size - 1) { windowUses[if (it < index) it else it + 1] }
-        windows = windows - window
+        if (index >= 0 && --windowUses[index] == 0) {
+            windowUses = IntArray(windowUses.size - 1) { windowUses[if (it < index) it else it + 1] }
+            windows = windows - window
+        }
     }
 
     /** Sends [event] to everyone who called [subscribe] on this entity for its type. */
@@ -150,8 +153,11 @@ inline fun <reified E : Any> Entity.subscribe(source: Entity, crossinline handle
     own(source.subscribe(E::class) { handler(it as E) })
 
 /** The delegate behind [Entity.state] and [globalState]. */
-class StateProperty<T> internal constructor(private val owner: Entity?, private var value: T) :
+class StateProperty<T> internal constructor(private val owner: Entity?, initial: T) :
     ReadWriteProperty<Any?, T> {
+    // Assigned on one thread and read on the UI thread, which must see what was assigned.
+    @Volatile private var value: T = initial
+
     override fun getValue(thisRef: Any?, property: KProperty<*>): T {
         if (owner != null) Kpui.trackRead(owner)
         return value
@@ -215,13 +221,24 @@ abstract class View : Entity() {
 object Kpui {
     @Volatile private var windows: List<Window> = emptyList()
 
-    // The view whose elements are being built or painted right now, and the thread doing it.
-    // State is read from other threads as well; only reads on that thread belong to the view.
-    @Volatile private var reader: ViewCache? = null
-    @Volatile private var readerThread: Any? = null
+    internal val lock = Mutex()
 
-    internal fun register(window: Window) { windows = windows + window }
-    internal fun unregister(window: Window) { windows = windows - window }
+    /**
+     * Runs [block] while no other thread is inside one. For the few places that replace a
+     * shared list by a changed copy, which loses a change when two threads do it at once.
+     * The blocks are a handful of instructions, so waiting means trying again.
+     */
+    internal inline fun <T> exclusive(block: () -> T): T {
+        while (!lock.tryLock()) { /* held for a moment only */ }
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    internal fun register(window: Window) = exclusive { windows = windows + window }
+    internal fun unregister(window: Window) = exclusive { windows = windows - window }
 
     /**
      * Schedules a new frame for every open window and renders all their views again. This is
@@ -237,15 +254,23 @@ object Kpui {
         for (window in windows) if (window.hasUncachedViews) window.scheduleFrame()
     }
 
-    internal fun setReader(cache: ViewCache?) {
-        if (cache != null) readerThread = currentThread()
-        reader = cache
-    }
-
+    /**
+     * Called for every read of a `state` property. The read belongs to the view that the
+     * calling thread is rendering or painting, if it is drawing a window at all. Each window
+     * keeps its own record, so windows drawn on different threads do not mix theirs up, and
+     * state read by a background thread is nobody's.
+     */
     internal fun trackRead(entity: Entity) {
-        val current = reader ?: return
-        if (entity === current.view || currentThread() !== readerThread) return
-        current.dependOn(entity)
+        val open = windows
+        var thread: Any? = null
+        for (i in open.indices) {
+            val drawing = open[i].drawingThread ?: continue
+            if (thread == null) thread = currentThread()
+            if (drawing === thread) {
+                open[i].trackRead(entity)
+                return
+            }
+        }
     }
 }
 

@@ -96,10 +96,12 @@ class ViewElement(val view: View) : Element() {
         // fraction of a pixel: the elements are still right, what they painted is not.
         cx.pushId(view)
         cx.beginViewPaint(cache)
+        var complete = false
         try {
             content.paint(origin, cx)
+            complete = true
         } finally {
-            cx.endViewPaint(cache, x, y)
+            cx.endViewPaint(cache, x, y, complete)
             cx.popId()
         }
     }

@@ -623,4 +623,115 @@ class WindowTest {
         assertEquals("heXllo", field.text)
         window.dispose()
     }
+
+    @Test
+    fun aViewPaintedWhileViewsInsideItWereClippedShowsThemOnceItScrolls() {
+        val rows = List(10) { index -> CountingView { div { h(40.px); bg(rgb(0x100 + index)) } } }
+        val section = CountingView {
+            div {
+                div { h(10.px); bg(rgb(0x300 + value)) }
+                for (row in rows) child(row)
+            }
+        }
+        val (window, _) = open(CountingView { div { div { size(100.px); overflowYScroll(); child(section) } } })
+        fun shown(scene: Scene) = rows.indices.filter { index -> scene.quads().any { it.fill == rgb(0x100 + index) } }
+
+        // The section renders with only its first rows in view, the others are left out.
+        section.value = 1
+        assertEquals(listOf(0, 1, 2), shown(window.redraw()))
+
+        // Scrolling moves the section as a whole. What it painted then lacks the rows that
+        // are in view now (row i spans 10 + 40 i to 50 + 40 i, the view shows 200 to 300).
+        assertTrue(window.scroll(10f, 10f, 0f, 200f))
+        val scrolled = window.redraw()
+        assertEquals(listOf(4, 5, 6, 7), shown(scrolled))
+        assertEquals(-30f, scrolled.quad(rgb(0x104)).bounds.y)
+        assertEquals(10, rows.sumOf { it.renders })
+        assertEquals(2, section.renders)
+
+        // Scrolled back, the first rows are there again.
+        assertTrue(window.scroll(10f, 10f, 0f, -200f))
+        assertEquals(listOf(0, 1, 2), shown(window.redraw()))
+        assertEquals(10, rows.sumOf { it.renders })
+        window.dispose()
+    }
+
+    @Test
+    fun aViewPaintedWhileAViewInsideItWasOffScreenShowsItOnceItMovesUp() {
+        val red = rgb(0xFF0000)
+        val inner = CountingView { div { size(20.px); bg(red) } }
+        val section = CountingView {
+            div {
+                div { h(10.px); bg(rgb(0x300 + value)) }
+                child(inner)
+            }
+        }
+        val root = CountingView {
+            div {
+                div { h((300 - 250 * value).px) }
+                child(section)
+            }
+        }
+        val (window, _) = open(root)
+        // The section renders again while the inner view is below the 200 px of the window.
+        section.value = 1
+        assertEquals(0, window.redraw().quads().count { it.fill == red })
+        root.value = 1
+        assertEquals(Rect(0f, 60f, 20f, 20f), window.redraw().quad(red).bounds)
+        assertEquals(1, inner.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun theSameViewTwiceUnderOneElementIsLaidOutTwice() {
+        val red = rgb(0xFF0000)
+        val twice = CountingView { div { size(20.px); bg(rgb(0xFF0000 + value)) } }
+        val root = CountingView { div { child(twice); child(twice) } }
+        val (window, _) = open(root)
+        fun positions(scene: Scene) = scene.quads().map { it.bounds.y }
+        assertEquals(listOf(0f, 20f), positions(window.redraw()))
+        root.value = 1
+        assertEquals(listOf(0f, 20f), positions(window.redraw()))
+        twice.value = 1
+        val scene = window.redraw()
+        assertEquals(listOf(0f, 20f), positions(scene))
+        assertTrue(scene.quads().all { it.fill == rgb(0xFF0001) })
+        assertTrue(red != rgb(0xFF0001))
+        window.dispose()
+    }
+
+    @Test
+    fun aCacheDoesNotHoldOnToTheCacheAroundIt() {
+        val row = CountingView { div { size(10.px) } }
+        val sibling = CountingView { div { size(10.px); bg(rgb(value)) } }
+        val (window, _) = open(CountingView { div { child(row); child(sibling) } })
+        repeat(3) {
+            sibling.value++
+            window.redraw()
+        }
+        assertEquals(null, row.cache?.outer)
+        assertEquals(null, sibling.cache?.outer)
+        window.dispose()
+    }
+
+    @Test
+    fun aPaintThatThrowsIsNotKeptAsThePictureOfTheView() {
+        val red = rgb(0xFF0000)
+        var fail = true
+        val painter = CountingView {
+            div {
+                div { size(10.px); bg(Color.Black) }
+                canvas({ size(20.px) }) {
+                    if (fail) throw IllegalStateException("not ready")
+                    quad(Rect(0f, 0f, 20f, 20f), red)
+                }
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(painter) } })
+        assertTrue(runCatching { window.draw(200f, 200f) }.isFailure)
+        fail = false
+        assertEquals(Rect(0f, 10f, 20f, 20f), window.draw(200f, 200f).quad(red).bounds)
+        window.dispose()
+    }
 }
