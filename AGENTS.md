@@ -61,6 +61,12 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 - **API style.** Lambda DSL with Tailwind-like calls inside the block:
   `div { flex(); gap(8.px); text("Hi") }`. Styling functions are extensions on `Styled` in
   `Styled.kt`; add new ones there so they work on elements, in `hover { }` and in theme rules.
+- **Everything chains.** The same tree can be written as `div().flex().gap(8.px).child(text("Hi"))`.
+  So a styling function is `fun <S : Styled> S.name(...): S`, a function of an element returns
+  the element, and a builder comes twice: plain (`fun name(...)`, makes the element) and on
+  `ParentElement` (adds it with `add(...)`). See "Blocks and chains" in `docs/ARCHITECTURE.md`.
+  Whole numbers (`gap(2)`) are steps of `theme.metrics.spacingUnit`; those overloads are in
+  `kpui-components/Spacing.kt`.
 - **State.** `var x by state(0)` inside an `Entity`/`View`; assignment redraws the views that
   depend on it. Never require callers to invalidate manually. Inputs are controlled (`value` +
   `onChange`). Everything `render` reads must be a `state` property, or be followed by

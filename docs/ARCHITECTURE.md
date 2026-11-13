@@ -227,9 +227,41 @@ scrolls into a `uniformList`, a restyled `Div`'s copy of its style, a rectangle 
 `Div`. `./gradlew :benchmarks:run` reports the bytes per frame, and `BenchmarksTest` fails if
 the steady scenarios start allocating like they used to.
 
+## Blocks and chains
+
+There are two ways to write the same tree, and they can be mixed:
+
+```kotlin
+div { row(); gap(8.px); text("Name") { bold() }; button("Save") { onClick { save() } } }
+
+div().row().gap(8.px).child(text("Name").bold()).child(button("Save").onClick { save() })
+```
+
+Three things make the second one work, and none of them is a second API:
+
+- **Every call returns what it was called on.** The styling functions are
+  `fun <S : Styled> S.gap(value: Px): S`, so a chain keeps its type; the functions of `Div`
+  (`onClick`, `hover`, `id`, ...) return the `Div`. In a block the result goes unused.
+- **Every builder exists with and without a receiver.** `ParentElement.text(...)` is the one a
+  block finds; it makes the element and adds it to the element the block belongs to, through
+  `ParentElement.add`. Plain `text(...)` only makes it, and is what is found where no block
+  is around: at the root of `render()` and in a chain there. `child(...)` and `children(...)`
+  call `add` and return the parent.
+- **An element has one parent.** Inside a block the builders of a chain are the adding ones, so
+  in `div { card().child(button("Save")) }` the button is first added to the outer `div`.
+  `add` moves an element that already has a parent, as `appendChild` does in the DOM, so
+  `child` takes the button out again and nothing is in the tree twice. That is the only cost
+  of a chain in a block, and it is paid when a view renders, not per frame.
+
+Whole numbers are steps of a spacing scale: `gap(2)` is twice `theme.metrics.spacingUnit`, 8 px
+by default, while `gap(8.px)` is 8 px with any theme. These overloads are in `kpui-components`
+(`Spacing.kt`), where the theme is; kpui-core only knows lengths.
+
 ## Components and theming
 
 `kpui-components` contains no special machinery: components are functions that assemble `Div`s.
+Like the builders of kpui-core, each comes twice: the plain function makes the element, and the
+one on `ParentElement` adds it.
 The Qt-like theming is an ordering convention inside each component:
 
 1. base look from `theme.palette` and `theme.metrics`

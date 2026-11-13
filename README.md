@@ -29,6 +29,17 @@ class Counter : View() {
 }
 ```
 
+The same view in the chained style of GPUI. Every call returns the element, children are added
+with `child(...)`, and a whole number is that many steps of the theme's spacing unit (4 px):
+
+```kotlin
+override fun render() = surface().col().center().gap(3)
+    .child(text("Count: $count").size(20.px))
+    .child(button("+1", ButtonVariant.Primary).onClick { count++ })
+```
+
+Both forms make the same elements and can be mixed, a chain inside a block included.
+
 Desktop:
 
 ```kotlin
@@ -51,10 +62,11 @@ override fun onCreate(savedInstanceState: Bundle?) {
 **Elements** (`kpui-core`): `div`, `text`, `img`, `icon` (SVG path data), `canvas` (custom
 drawing), `uniformList` (virtualised, tested with 100,000 rows), `textInput`.
 
-**Styling**, Tailwind-like, as calls inside the block: flexbox (`flex`, `row`, `col`, `wrap`,
-`gap`, `grow`, `flex1`, `itemsCenter`, `justifyBetween`, ...), sizes in `px` and `percent`,
-padding and margin, `absolute` positioning, backgrounds and gradients, borders, rounded corners,
-shadows, opacity, scrolling, inherited text styles, and state styles:
+**Styling**, Tailwind-like, as calls inside the block or chained: flexbox (`flex`, `row`, `col`,
+`wrap`, `gap`, `grow`, `flex1`, `itemsCenter`, `justifyBetween`, ...), sizes in `px` and
+`percent` or in steps of a spacing scale (`p(4)` is 16 px, `p(16.px)` too), padding and margin,
+`absolute` positioning, backgrounds and gradients, borders, rounded corners, shadows, opacity,
+scrolling, inherited text styles, and state styles:
 
 ```kotlin
 div {
@@ -105,7 +117,7 @@ button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 | --- | --- |
 | `Entity<T>`, `cx.new`, `cx.notify()` | `Entity` subclasses; `state` properties notify for you |
 | `impl Render for T` | `class T : View()` with `render()` |
-| `div().flex().gap_2().child(...)` | `div { flex(); gap(8.px); ... }` |
+| `div().flex().gap_2().child(...)` | `div().flex().gap(2).child(...)`, or as a block: `div { flex(); gap(2); ... }` |
 | `.hover(\|s\| ...)`, `.active(...)` | `hover { }`, `active { }`, `focus { }` |
 | `.id("x")` and element state | `id("x")` and `ElementState` |
 | `uniform_list`, `canvas`, `svg`, `img` | `uniformList`, `canvas`, `icon`, `img` |
