@@ -171,6 +171,12 @@ Decisions the design left open or that turned out differently:
   test, `BenchmarksTest` for `bigList / steady`). They now assert what caching does, so
   "all existing tests pass unchanged" holds for all others.
 
+A review after the merge found, and a follow-up fixed: pictures of views taken while views
+inside them were culled (now marked partial, see ARCHITECTURE.md); a cap on kept measurements
+that emptied a node's cache in the middle of a pass and made deep layouts exponential; the
+same view twice under one element sharing one layout node; and caches holding on to replaced
+caches of their ancestors.
+
 Left for M2: `Layout` still makes an `Item` per child and reads each child's style, moved
 hitboxes and draw operations are new objects, and the text cache forgets layouts of views that
 were reused for more than two frames.

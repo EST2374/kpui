@@ -88,11 +88,20 @@ tree, its layout nodes, the draw operations and the hitboxes. `ViewElement` uses
   style as before, the kept layout nodes are returned and `render` does not run. Otherwise the
   view renders and gets a new cache.
 - **Layout.** `Layout` remembers on each node the question and the answer of its last final
-  pass. A kept node that is asked the same again keeps its whole subtree as it is.
+  pass. A kept node that is asked the same again keeps its whole subtree as it is. The
+  measurements a node collects are never dropped during a pass (a container asks the same
+  questions several times, and a lost answer is computed again at every level of nesting);
+  when a later pass first looks at a node, it drops what the pass before did not use.
 - **Paint.** If the kept nodes were not laid out again, the kept draw operations go into the
   scene and the kept hitboxes are registered, moved to where the view is now. Operations of a
   view that lies completely outside the current clip are left out; they would draw nothing.
   If the view got a different size, the kept elements paint again, still without rendering.
+
+A view that is painted while views inside it are left out keeps a picture with holes. That
+picture is only right where it was taken: once the view moves or the clip changes, other parts
+may be the visible ones. Such a cache is marked partial and remembers the extent of what it
+lacks. It is reused in place, and left out as a whole when even that extent is outside the
+clip; anywhere else its elements paint again, and each view inside is looked at on its own.
 
 What a clean view shows must not depend on anything but what was checked, so everything else
 that elements look at marks the view stale when it changes: hover, pressed and focus state of
@@ -190,3 +199,9 @@ Everything runs on the platform's UI thread (the AWT event thread, Android's mai
 safe from other threads: they only replace a version or set a flag, and hosts marshal the frame
 request. Reading and building UI is single-threaded by design; `Window.invalidate(id)` belongs
 to it. State read on another thread while a view renders is not counted as read by that view.
+
+A window and its views belong to the thread that draws it, but different windows may be drawn
+on different threads, as headless windows in tests or on a server are. Each window records the
+reads of its own thread, and the lists that several windows change (the open windows, the
+windows an entity is shown in) are replaced under a lock. Models may be shared between such
+windows; views may not.
