@@ -33,6 +33,9 @@ class LayoutNode(
 
     internal val cache = ArrayList<CacheEntry>(2)
 
+    /** The layout pass that looked into [cache] last, see [Layout.compute]. */
+    internal var cachePass = 0
+
     // The question and the answer of the last final layout pass. A node that a cached view
     // keeps across frames is usually asked the same again, and then its subtree stays as it is.
     // `null` arguments are stored as NaN.
@@ -56,7 +59,10 @@ internal class CacheEntry(
     val availW: Float, val availH: Float,
     val parentW: Float?, val parentH: Float?,
     val result: Size,
-)
+) {
+    /** The layout pass that asked this question last. */
+    var pass = 0
+}
 
 /**
  * A flexbox layout engine covering the subset GPUI apps use: block and flex containers, rows and
@@ -64,12 +70,39 @@ internal class CacheEntry(
  * positioning and scroll containers. Sizes follow the border-box model.
  */
 object Layout {
-    private const val MAX_MEASUREMENTS = 8
+    /** A node may keep this many measurements without anyone asking whether they are still used. */
+    private const val KEPT_UNCHECKED = 8
+
+    // Numbers the calls of `compute`. A number only has to differ from that of the pass before
+    // on the same tree, so two threads laying out different trees at once do no harm.
+    private var passes = 0
 
     fun compute(root: LayoutNode, width: Float, height: Float) {
-        layoutNode(root, width, height, width, height, width, height, perform = true)
+        layoutNode(root, width, height, width, height, width, height, perform = true, pass = ++passes)
         root.x = 0f
         root.y = 0f
+    }
+
+    /**
+     * Called when [pass] looks into the measurements of [node] for the first time. Nodes used
+     * to live for one frame; one that a cached view keeps would collect an entry for every
+     * size its surroundings ever took. So what the pass before did not ask for is dropped here.
+     * Nothing is ever dropped in the middle of a pass: a container asks its children the same
+     * questions several times, and an answer lost in between is computed again at every level
+     * of nesting.
+     */
+    private fun startPass(node: LayoutNode, pass: Int) {
+        val entries = node.cache
+        if (entries.size > KEPT_UNCHECKED) {
+            val last = node.cachePass
+            var kept = 0
+            for (i in entries.indices) {
+                val entry = entries[i]
+                if (entry.pass == last) entries[kept++] = entry
+            }
+            while (entries.size > kept) entries.removeAt(entries.lastIndex)
+        }
+        node.cachePass = pass
     }
 
     private fun same(value: Float?, stored: Float): Boolean = if (value == null) stored.isNaN() else value == stored
@@ -87,6 +120,7 @@ object Layout {
         availW: Float, availH: Float,
         parentW: Float?, parentH: Float?,
         perform: Boolean,
+        pass: Int,
     ): Size {
         if (perform) {
             // Asked before anything else, the style included: for a node kept from an earlier
@@ -103,12 +137,16 @@ object Layout {
             return Size.Zero
         }
         if (!perform) {
+            if (node.cachePass != pass) startPass(node, pass)
             val entries = node.cache
             for (i in entries.indices) {
                 val e = entries[i]
                 if (e.knownW == knownW && e.knownH == knownH && e.availW == availW && e.availH == availH &&
                     e.parentW == parentW && e.parentH == parentH
-                ) return e.result
+                ) {
+                    e.pass = pass
+                    return e.result
+                }
             }
         }
 
@@ -134,7 +172,7 @@ object Layout {
                 h ?: clamp(m.height + pb.vertical, minH, maxH),
             )
         } else {
-            layoutContainer(node, w, h, availW, availH, minW, maxW, minH, maxH, perform)
+            layoutContainer(node, w, h, availW, availH, minW, maxW, minH, maxH, perform, pass)
         }
 
         if (perform) {
@@ -149,10 +187,9 @@ object Layout {
             node.performedParentH = parentH ?: Float.NaN
             node.layoutPass++
         } else {
-            // Nodes used to live for one frame. One that a cached view keeps would collect an
-            // entry for every size its surroundings ever took.
-            if (node.cache.size >= MAX_MEASUREMENTS) node.cache.clear()
-            node.cache.add(CacheEntry(knownW, knownH, availW, availH, parentW, parentH, result))
+            val entry = CacheEntry(knownW, knownH, availW, availH, parentW, parentH, result)
+            entry.pass = pass
+            node.cache.add(entry)
         }
         return result
     }
@@ -190,6 +227,7 @@ object Layout {
         availW: Float, availH: Float,
         minW: Float?, maxW: Float?, minH: Float?, maxH: Float?,
         perform: Boolean,
+        pass: Int,
     ): Size {
         val s = node.style
         val isBlock = s.display == Display.Block
@@ -221,8 +259,8 @@ object Layout {
         val maxInnerCross = (if (isRow) maxH else maxW)?.let { max(0f, it - pbCross) }
 
         fun measureItem(item: Item, knownMain: Float?, knownCross: Float?, availMain: Float, availCross: Float): Size =
-            if (isRow) layoutNode(item.node, knownMain, knownCross, availMain, availCross, innerW, innerH, false)
-            else layoutNode(item.node, knownCross, knownMain, availCross, availMain, innerW, innerH, false)
+            if (isRow) layoutNode(item.node, knownMain, knownCross, availMain, availCross, innerW, innerH, false, pass)
+            else layoutNode(item.node, knownCross, knownMain, availCross, availMain, innerW, innerH, false, pass)
 
         fun mainOf(size: Size) = if (isRow) size.width else size.height
         fun crossOf(size: Size) = if (isRow) size.height else size.width
@@ -406,13 +444,13 @@ object Layout {
                 // The margins come from the item, not from the child's style: with thousands of
                 // children, every further object fetched per child is what this loop costs.
                 if (isRow) {
-                    layoutNode(child, item.main, item.cross, item.main, item.cross, childParentW, childParentH, true)
+                    layoutNode(child, item.main, item.cross, item.main, item.cross, childParentW, childParentH, true, pass)
                     child.x = mainPos
                     child.y = crossPos
                     extentX = max(extentX, mainPos + child.width + item.marginMainEnd)
                     extentY = max(extentY, crossPos + child.height + item.marginCrossEnd)
                 } else {
-                    layoutNode(child, item.cross, item.main, item.cross, item.main, childParentW, childParentH, true)
+                    layoutNode(child, item.cross, item.main, item.cross, item.main, childParentW, childParentH, true, pass)
                     child.x = crossPos
                     child.y = mainPos
                     extentX = max(extentX, crossPos + child.width + item.marginCrossEnd)
@@ -442,7 +480,7 @@ object Layout {
                 ?: if (left != null && right != null) max(0f, boxW - left - right - mg.horizontal) else null
             val knownChildH = cs.height.resolve(boxH)
                 ?: if (top != null && bottom != null) max(0f, boxH - top - bottom - mg.vertical) else null
-            val size = layoutNode(child, knownChildW, knownChildH, boxW, boxH, boxW, boxH, true)
+            val size = layoutNode(child, knownChildW, knownChildH, boxW, boxH, boxW, boxH, true, pass)
             child.x = border.left + when {
                 left != null -> left + mg.left
                 right != null -> boxW - right - size.width - mg.right

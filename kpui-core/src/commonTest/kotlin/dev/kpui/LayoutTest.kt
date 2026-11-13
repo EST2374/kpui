@@ -195,4 +195,87 @@ class LayoutTest {
         Layout.compute(root, 100f, 20f)
         assertEquals(30f, text.height)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Measurements kept across passes
+    // -----------------------------------------------------------------------------------------
+
+    /** Like text: 60 wide on one line, wraps down to 10 and gets taller as it gets narrower. */
+    private fun textLike(calls: IntArray): LayoutNode = LayoutNode(Style(), measure = { kw, _, aw, _ ->
+        calls[0]++
+        val width = kw ?: aw.coerceIn(10f, 60f)
+        Size(width, if (width >= 60f) 10f else 10f * kotlin.math.ceil(60f / width))
+    })
+
+    /** [depth] containers inside each other, each with two texts next to the inner container. */
+    private fun nested(depth: Int, calls: IntArray, style: Style.(Int) -> Unit): LayoutNode {
+        var node = LayoutNode(Style().apply { style(0) }, listOf(textLike(calls), textLike(calls)))
+        for (level in 1..depth) {
+            node = LayoutNode(Style().apply { style(level) }, listOf(textLike(calls), textLike(calls), node))
+        }
+        return node
+    }
+
+    private fun mostMeasurements(node: LayoutNode): Int =
+        maxOf(node.cache.size, node.children.maxOfOrNull { mostMeasurements(it) } ?: 0)
+
+    @Test
+    fun deepTreesAreMeasuredOncePerQuestion() {
+        // These ask a node more questions in one pass than a small cache holds. An answer that
+        // is dropped in between is computed again at every level, 100 000 times and more here.
+        val layouts = mapOf<String, Style.(Int) -> Unit>(
+            "centred rows" to { display = Display.Flex; alignItems = Align.Center },
+            "wrapping rows" to { display = Display.Flex; wrap = true },
+            "rows and columns" to { level ->
+                display = Display.Flex
+                direction = if (level % 2 == 0) FlexDirection.Row else FlexDirection.Column
+            },
+        )
+        for ((name, style) in layouts) {
+            val calls = IntArray(1)
+            Layout.compute(nested(16, calls, style), 300f, 200f)
+            assertEquals(true, calls[0] < 5_000, "$name: ${calls[0]} measure calls")
+        }
+    }
+
+    @Test
+    fun aTreeLaidOutAgainKeepsOnlyTheMeasurementsItStillUses() {
+        val calls = IntArray(1)
+        val root = nested(8, calls) { display = Display.Flex; alignItems = Align.Center }
+        Layout.compute(root, 300f, 200f)
+        val onePass = mostMeasurements(root)
+
+        // The same question again: nothing is measured, nothing is laid out.
+        calls[0] = 0
+        val passes = root.layoutPass
+        Layout.compute(root, 300f, 200f)
+        assertEquals(0, calls[0])
+        assertEquals(passes, root.layoutPass)
+
+        // A window being resized asks a new question in every frame.
+        for (width in 301..360) Layout.compute(root, width.toFloat(), 200f)
+        assertEquals(true, mostMeasurements(root) <= 2 * onePass + 8, "kept ${mostMeasurements(root)} of $onePass")
+
+        // And what it kept still gives the same layout as a fresh tree.
+        val fresh = nested(8, IntArray(1)) { display = Display.Flex; alignItems = Align.Center }
+        Layout.compute(fresh, 360f, 200f)
+        fun geometry(node: LayoutNode): List<Float> =
+            listOf(node.x, node.y, node.width, node.height) + node.children.flatMap { geometry(it) }
+        assertEquals(geometry(fresh), geometry(root))
+    }
+
+    @Test
+    fun contentExtentIncludesTheMarginsOfTheLastChild() {
+        val wide = box { width = 150.px; height = 20.px; margin = Edges(0f, 7f, 0f, 0f) }
+        val row = box(wide) { display = Display.Flex; width = 100.px; overflowX = Overflow.Scroll }
+        val tall = box { width = 20.px; height = 150.px; margin = Edges(0f, 0f, 9f, 0f) }
+        val column = box(tall) {
+            display = Display.Flex; direction = FlexDirection.Column; height = 100.px; overflowY = Overflow.Scroll
+        }
+        val block = box(box { height = 150.px; margin = Edges(0f, 0f, 5f, 0f) }) { height = 100.px; overflowY = Overflow.Scroll }
+        Layout.compute(box(row, column, block), 400f, 400f)
+        assertEquals(157f, row.contentWidth)
+        assertEquals(159f, column.contentHeight)
+        assertEquals(155f, block.contentHeight)
+    }
 }
