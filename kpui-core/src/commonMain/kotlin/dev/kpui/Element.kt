@@ -16,6 +16,9 @@ abstract class Element {
 
     internal var indexInParent = 0
 
+    /** The element this one was added to, so that adding it somewhere else can take it out. */
+    internal var parent: Div? = null
+
     /**
      * Creates or updates this element's layout subtree. Called before [paint], and again in
      * every later frame in which the element's view is laid out without being rendered.
@@ -50,15 +53,39 @@ abstract class Element {
 /** An element that can have children. The builder functions (`div`, `text`, ...) extend this. */
 @KpuiDsl
 interface ParentElement {
-    /** Appends [element] and returns it. */
-    fun <E : Element> child(element: E): E
+    /**
+     * Appends [element] and returns it; this is what the builder functions call. An element has
+     * one parent: one that is a child of another element already is moved here, as a node of
+     * the DOM is by `appendChild`.
+     *
+     * That is what lets a chain stand inside a block. In `div { div().child(text("Hi")) }` both
+     * builders add what they make to the outer `div`, because that is what they do in a block,
+     * and `child` then takes the text out of it again.
+     */
+    fun <E : Element> add(element: E): E
 }
 
-/** Embeds another view; its `render` result becomes a child of this element. */
-fun ParentElement.child(view: View): ViewElement = child(ViewElement(view))
+/**
+ * Appends [element] and returns this element, for chains: `div().child(text("Hi")).child(icon)`.
+ * Inside a block the builder functions add what they make themselves, so `text("Hi")` is enough
+ * there.
+ */
+fun <P : ParentElement> P.child(element: Element): P = apply { add(element) }
 
-fun ParentElement.children(elements: Iterable<Element>) {
-    for (element in elements) child(element)
+/** Embeds another view; its `render` result becomes a child of this element. */
+fun <P : ParentElement> P.child(view: View): P = apply { add(ViewElement(view)) }
+
+/** Appends a [Text] showing [content]. */
+fun <P : ParentElement> P.child(content: String): P = apply { add(Text(content)) }
+
+/** Appends all [elements] in order and returns this element. */
+fun <P : ParentElement> P.children(elements: Iterable<Element>): P = apply {
+    for (element in elements) add(element)
+}
+
+/** Appends all [elements] in order and returns this element. */
+fun <P : ParentElement> P.children(vararg elements: Element): P = apply {
+    for (element in elements) add(element)
 }
 
 /**
@@ -155,6 +182,9 @@ private class AnimatedStyle(
 /**
  * The universal building block, as in GPUI: a box that lays out children with flexbox, paints
  * a background, border and shadows, clips or scrolls its content and reacts to input.
+ *
+ * Its functions return the element, so that they can be chained like the styling functions.
+ * They return it as a [Div]: on a subclass such as [TextInput], call its own functions first.
  */
 @KpuiDsl
 open class Div : Element(), Styled, ParentElement {
@@ -199,10 +229,36 @@ open class Div : Element(), Styled, ParentElement {
     protected var paintedBounds: Rect = Rect.Zero
         private set
 
-    override fun <E : Element> child(element: E): E {
+    override fun <E : Element> add(element: E): E {
+        val from = element.parent
+        if (from != null) {
+            // The common case of a chain in a block: the builder has just added it here.
+            val last = children.size - 1
+            if (from === this && last >= 0 && children[last] === element) return element
+            from.take(element)
+        }
+        element.parent = this
         element.indexInParent = children.size
         children.add(element)
         return element
+    }
+
+    /** Removes [element] from the children, if it still is one, and renumbers those after it. */
+    private fun take(element: Element) {
+        var at = children.size - 1
+        while (at >= 0 && children[at] !== element) at--
+        if (at < 0) return
+        children.removeAt(at)
+        for (i in at until children.size) children[i].indexInParent = i
+    }
+
+    /**
+     * Removes all children. For subclasses that replace their children in [prepare]; clearing
+     * [children] directly leaves the elements believing they still are in it.
+     */
+    protected fun clearChildren() {
+        for (i in children.indices) children[i].parent = null
+        children.clear()
     }
 
     override fun keepText(cache: TextLayoutCache) {
@@ -218,20 +274,20 @@ open class Div : Element(), Styled, ParentElement {
      * parent is used, which is fine for static layouts; set an id on items of lists that can
      * reorder so scroll position, focus and animations follow the item.
      */
-    fun id(key: Any) { this.key = key }
+    fun id(key: Any): Div = apply { this.key = key }
 
-    fun enabled(value: Boolean) { enabled = value }
+    fun enabled(value: Boolean): Div = apply { enabled = value }
 
     /** Lets the element take keyboard focus by click or Tab. */
-    fun focusable(value: Boolean = true) { focusable = value }
+    fun focusable(value: Boolean = true): Div = apply { focusable = value }
 
     /** Focuses the element when it first appears. */
-    fun autoFocus() { focusable = true; autoFocus = true }
+    fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
-    fun occlude() { occluding = true }
+    fun occlude(): Div = apply { occluding = true }
 
-    fun scrollbars(visible: Boolean) { showScrollbars = visible }
+    fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
 
     // -----------------------------------------------------------------------------------------
     // State-dependent styles
@@ -246,16 +302,16 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     /** Style overrides while the pointer is over the element. Repeated calls add up. */
-    fun hover(block: StyleScope.() -> Unit) { hoverStyle = chain(hoverStyle, block) }
+    fun hover(block: StyleScope.() -> Unit): Div = apply { hoverStyle = chain(hoverStyle, block) }
 
     /** Style overrides while the element is pressed. */
-    fun active(block: StyleScope.() -> Unit) { activeStyle = chain(activeStyle, block) }
+    fun active(block: StyleScope.() -> Unit): Div = apply { activeStyle = chain(activeStyle, block) }
 
     /** Style overrides while the element has keyboard focus. */
-    fun focus(block: StyleScope.() -> Unit) { focusStyle = chain(focusStyle, block) }
+    fun focus(block: StyleScope.() -> Unit): Div = apply { focusStyle = chain(focusStyle, block) }
 
     /** Style overrides while the element is disabled with `enabled(false)`. */
-    fun whenDisabled(block: StyleScope.() -> Unit) { disabledStyle = chain(disabledStyle, block) }
+    fun whenDisabled(block: StyleScope.() -> Unit): Div = apply { disabledStyle = chain(disabledStyle, block) }
 
     /**
      * Animates part of the style. Whenever [target] differs from the value of the previous
@@ -270,36 +326,38 @@ open class Div : Element(), Styled, ParentElement {
         durationMillis: Int = 150,
         easing: Easing = Easing.EaseOut,
         apply: StyleScope.(Float) -> Unit,
-    ) {
+    ): Div {
         val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
         list.add(AnimatedStyle(target, durationMillis, easing, apply))
+        return this
     }
 
     // -----------------------------------------------------------------------------------------
     // Input
     // -----------------------------------------------------------------------------------------
 
-    fun onClick(handler: (ClickEvent) -> Unit) { clickHandler = handler }
-    fun onMouseDown(handler: (MouseEvent) -> Unit) { mouseDownHandler = handler }
-    fun onMouseUp(handler: (MouseEvent) -> Unit) { mouseUpHandler = handler }
+    fun onClick(handler: (ClickEvent) -> Unit): Div = apply { clickHandler = handler }
+    fun onMouseDown(handler: (MouseEvent) -> Unit): Div = apply { mouseDownHandler = handler }
+    fun onMouseUp(handler: (MouseEvent) -> Unit): Div = apply { mouseUpHandler = handler }
 
     /** Called while the pointer moves over the element, and during a drag that started on it. */
-    fun onMouseMove(handler: (MouseEvent) -> Unit) { mouseMoveHandler = handler }
-    fun onHover(handler: (Boolean) -> Unit) { hoverHandler = handler }
-    fun onScrollWheel(handler: (ScrollEvent) -> Unit) { scrollHandler = handler }
-    fun onKeyDown(handler: (KeyEvent) -> Unit) { keyDownHandler = handler }
-    fun onKeyUp(handler: (KeyEvent) -> Unit) { keyUpHandler = handler }
+    fun onMouseMove(handler: (MouseEvent) -> Unit): Div = apply { mouseMoveHandler = handler }
+    fun onHover(handler: (Boolean) -> Unit): Div = apply { hoverHandler = handler }
+    fun onScrollWheel(handler: (ScrollEvent) -> Unit): Div = apply { scrollHandler = handler }
+    fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
+    fun onKeyUp(handler: (KeyEvent) -> Unit): Div = apply { keyUpHandler = handler }
 
     /** Receives typed characters while the element is focused; implies [focusable]. */
-    fun onTextInput(handler: (String) -> Unit) { textInputHandler = handler; focusable = true }
-    fun onFocusChange(handler: (Boolean) -> Unit) { focusHandler = handler }
+    fun onTextInput(handler: (String) -> Unit): Div = apply { textInputHandler = handler; focusable = true }
+    fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
      * Runs [action] when the key combination is pressed while this element or something inside
      * it has focus, e.g. `onKey("ctrl-s") { save() }`. On the root element it acts window-wide.
      */
-    fun onKey(keystroke: String, action: () -> Unit) {
+    fun onKey(keystroke: String, action: () -> Unit): Div {
         shortcuts.add(Keystroke.parse(keystroke) to action)
+        return this
     }
 
     /** Scroll containers show their scrollbars on hover, so they need a frame when it changes. */
