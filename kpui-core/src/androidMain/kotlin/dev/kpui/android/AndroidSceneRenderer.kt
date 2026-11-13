@@ -11,6 +11,7 @@ import android.os.Build
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
+import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
@@ -184,6 +185,12 @@ class AndroidSceneRenderer : SceneVisitor {
         canvas.translate(x, y)
         (layout as AndroidTextLayout).layout.draw(canvas)
         canvas.restore()
+    }
+
+    override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
+        // `AndroidTextSystem` lays text out with `StaticLayout`, which arrives in `text` above.
+        // Glyph runs come with the Android font system and shaper (roadmap M4).
+        error("Glyph runs are not drawn on Android yet; use AndroidTextSystem")
     }
 
     override fun picture(

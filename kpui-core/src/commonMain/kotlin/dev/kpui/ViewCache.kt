@@ -310,6 +310,15 @@ internal class ViewCache(
                     inkBottom = max(inkBottom, f[at + 1] + layout.height + line)
                     inkUnboundedX = true
                 }
+                Scene.GLYPHS -> {
+                    // The font is not at hand here. Ascenders, descenders and what leans out of
+                    // a run to its sides all stay well within one font size of it.
+                    val run = scene.objects[obj] as GlyphRun
+                    val reach = run.size + 1f
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
+                }
                 Scene.VECTOR -> {
                     val points = (scene.objects[obj] as Path).points
                     val scaleX = f[at + 2]

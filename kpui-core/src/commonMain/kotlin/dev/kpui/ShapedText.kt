@@ -1,0 +1,603 @@
+package dev.kpui
+
+import kotlin.math.floor
+import kotlin.math.max
+
+/**
+ * One line of a [ShapedTextLayout]. All positions are relative to the top-left corner of the
+ * layout.
+ */
+class TextLine internal constructor(
+    /** The characters on this line, from [start] up to [end]; spaces it ends with included. */
+    val start: Int,
+    val end: Int,
+    val top: Float,
+    val height: Float,
+    /** Where the glyphs stand, from the top of the layout. */
+    val baseline: Float,
+    /** Where the line begins, which alignment decides. */
+    val left: Float,
+    /** Width of what is visible: the spaces a wrapped line ends with hang over and do not count. */
+    val width: Float,
+    /** The glyphs, from left to right. */
+    val runs: Array<GlyphRun>,
+    /** Where each of [runs] starts, from the left edge of the layout. */
+    val runX: FloatArray,
+    /** The last offset a caret can have on this line. */
+    internal val caretEnd: Int,
+    /**
+     * The baseline before it was put on a whole pixel, measured up from the bottom of the line.
+     * Underline and strikethrough are placed against this one, as Skia's paragraphs do it.
+     */
+    internal val exactBaseline: Float,
+)
+
+/**
+ * A text broken into lines of glyphs, see [ShapedTextSystem]. Unlike the result of a platform's
+ * own text layout it says what it consists of, down to glyph ids and positions, so any renderer
+ * can draw it; painted through [Scene.text], it becomes one [DrawOp.Glyphs] per run.
+ */
+class ShapedTextLayout internal constructor(
+    override val text: String,
+    private val shaped: ShapedText,
+    val lines: Array<TextLine>,
+    val color: Color,
+    private val underline: Boolean,
+    private val strikethrough: Boolean,
+    private val metrics: FontMetrics,
+) : TextLayout {
+    override val width: Float
+    override val height: Float
+    override val lineCount: Int get() = lines.size
+    override val minIntrinsicWidth: Float get() = shaped.minIntrinsicWidth
+    override val maxIntrinsicWidth: Float get() = shaped.maxIntrinsicWidth
+
+    // A colour is boxed where a `Fill` is asked for; once here instead of once per frame.
+    private val fill: Fill = color
+
+    init {
+        var widest = 0f
+        for (line in lines) widest = max(widest, line.width)
+        width = widest
+        val last = lines[lines.size - 1]
+        height = last.top + last.height
+    }
+
+    /** The index in [lines] of the line a caret at [offset] is on. */
+    fun lineAt(offset: Int): Int {
+        var index = lines.size - 1
+        while (index > 0 && lines[index].start > offset) index--
+        return index
+    }
+
+    /** The index in [lines] of the line at the height [y]; the first or last one outside of them. */
+    fun lineAtY(y: Float): Int {
+        var index = 0
+        while (index + 1 < lines.size && y >= lines[index].top + lines[index].height) index++
+        return index
+    }
+
+    /**
+     * Horizontal position of the caret before the character at [offset], on the line it is on
+     * ([lineAt]); in text that runs right to left that is the right side of the character.
+     */
+    override fun caretX(offset: Int): Float {
+        val line = lines[lineAt(offset)]
+        val runs = line.runs
+        var last = -1
+        var first = -1
+        for (i in runs.indices) {
+            val run = runs[i]
+            // The ellipsis stands for no characters of this text.
+            if (run.text !== text) continue
+            if (offset >= run.start && offset < run.end) return line.runX[i] + run.caret(offset)
+            if (last < 0 || run.end > runs[last].end) last = i
+            if (first < 0 || run.start < runs[first].start) first = i
+        }
+        if (last < 0) return line.left
+        // Outside of all runs: before the first character of the line or after its last.
+        return if (offset < runs[first].start) line.runX[first] + runs[first].caret(runs[first].start)
+        else line.runX[last] + runs[last].caret(runs[last].end)
+    }
+
+    override fun offsetAt(x: Float, y: Float): Int {
+        val line = lines[lineAtY(y)]
+        val runs = line.runs
+        if (runs.isEmpty()) return line.start
+        var index = 0
+        while (index + 1 < runs.size && x >= line.runX[index + 1]) index++
+        val run = runs[index]
+        if (run.text !== text) return line.caretEnd
+        return run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd)
+    }
+
+    /** Writes the glyphs, and the lines under or through them, with the top-left corner at ([x], [y]). */
+    internal fun paint(scene: Scene, x: Float, y: Float) {
+        for (l in lines.indices) {
+            val line = lines[l]
+            val runs = line.runs
+            for (i in runs.indices) {
+                if (runs[i].glyphs.isNotEmpty()) scene.glyphs(runs[i], x, y, line.runX[i], line.baseline, color)
+            }
+            if (line.width <= 0f || !(underline || strikethrough)) continue
+            val thickness = metrics.lineThickness
+            val top = y + line.exactBaseline - thickness / 2f
+            if (underline) scene.fill(x + line.left, top + metrics.underlineOffset, line.width, thickness, fill)
+            if (strikethrough) scene.fill(x + line.left, top - metrics.strikeoutOffset, line.width, thickness, fill)
+        }
+    }
+}
+
+/**
+ * A text shaped once, without regard to any width: its paragraphs (what hard line breaks
+ * separate) as runs of glyphs. Laying it out at another width only breaks these into lines
+ * again; the expensive part is kept.
+ */
+internal class ShapedText(val paragraphs: Array<ShapedParagraph>) {
+    /** Width of the text with no line broken that does not have to be. */
+    val maxIntrinsicWidth: Float
+
+    private var widestWord = Float.NaN
+
+    /**
+     * Width of the longest stretch that cannot be broken: the narrowest the text can get. Found
+     * when it is first asked for, which for most text is never.
+     */
+    val minIntrinsicWidth: Float
+        get() {
+            if (widestWord.isNaN()) {
+                var widest = 0f
+                for (paragraph in paragraphs) widest = max(widest, paragraph.widestWord())
+                widestWord = widest
+            }
+            return widestWord
+        }
+
+    init {
+        var widest = 0f
+        for (paragraph in paragraphs) widest = max(widest, paragraph.advance)
+        maxIntrinsicWidth = widest
+    }
+}
+
+/** The part of a text between two hard line breaks, as glyph runs in the order of the text. */
+internal class ShapedParagraph(
+    val text: String,
+    val start: Int,
+    val end: Int,
+    val runs: List<GlyphRun>,
+    private val shaper: TextShaper,
+) {
+    // Where a line can end at all, and how wide the text is up to there: the offset at which
+    // each cluster starts, in the order of the text, and the sum of the widths of those before
+    // it. Both end with an entry for the end of the paragraph. A label that fits on its line
+    // is never asked for either, so they are made when a line is first measured or broken.
+    private var clusterOffsets: IntArray? = null
+    private var clusterWidths: FloatArray? = null
+
+    private var breakOffsets: IntArray? = null
+
+    /** Where a line may be broken, asked for only when one has to be. */
+    private val breaks: IntArray
+        get() = breakOffsets ?: shaper.lineBreaks(text, start, end).also { breakOffsets = it }
+
+    /** Width of the whole paragraph on one line. */
+    val advance: Float
+
+    init {
+        var sum = 0f
+        for (i in runs.indices) sum += runs[i].advance
+        advance = sum
+    }
+
+    private val offsets: IntArray
+        get() {
+            if (clusterOffsets == null) measureClusters()
+            return clusterOffsets!!
+        }
+
+    private val widths: FloatArray
+        get() {
+            if (clusterWidths == null) measureClusters()
+            return clusterWidths!!
+        }
+
+    private fun measureClusters() {
+        var count = 1
+        for (run in runs) count += run.glyphs.size
+        val at = IntArray(count)
+        val before = FloatArray(count)
+        var n = 0
+        var sum = 0f
+        for (run in runs) {
+            val clusters = run.clusters
+            val glyphs = clusters.size
+            if (run.isRtl) {
+                var after = glyphs
+                while (after > 0) {
+                    var first = after - 1
+                    while (first > 0 && clusters[first - 1] == clusters[first]) first--
+                    at[n] = clusters[first]
+                    before[n++] = sum
+                    sum += max(0f, run.x(after) - run.x(first))
+                    after = first
+                }
+            } else {
+                var first = 0
+                while (first < glyphs) {
+                    var after = first + 1
+                    while (after < glyphs && clusters[after] == clusters[first]) after++
+                    at[n] = clusters[first]
+                    before[n++] = sum
+                    sum += max(0f, run.x(after) - run.x(first))
+                    first = after
+                }
+            }
+        }
+        at[n] = end
+        // The same number as [advance], which was added up run by run.
+        before[n++] = advance
+        clusterOffsets = if (n == count) at else at.copyOf(n)
+        clusterWidths = if (n == count) before else before.copyOf(n)
+    }
+
+    /** The index of the last entry of [offsets] that is not after [offset]. */
+    private fun boundary(offset: Int): Int {
+        val offsets = offsets
+        var low = 0
+        var high = offsets.size - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (offsets[middle] <= offset) low = middle else high = middle - 1
+        }
+        return low
+    }
+
+    /** Width of the text of this paragraph before [offset]. */
+    fun widthBefore(offset: Int): Float {
+        if (offset <= start) return 0f
+        if (offset >= end) return advance
+        val offsets = offsets
+        val widths = widths
+        val index = boundary(offset)
+        val from = offsets[index]
+        if (from >= offset || index + 1 >= offsets.size) return widths[index]
+        // Inside a cluster, a ligature for instance: its characters share the width evenly.
+        return widths[index] + (widths[index + 1] - widths[index]) * (offset - from) / (offsets[index + 1] - from)
+    }
+
+    /** [to] without the spaces before it, which hang over the end of a line. */
+    fun trimmed(from: Int, to: Int): Int {
+        var result = to
+        while (result > from && isBreakingSpace(text[result - 1])) result--
+        return result
+    }
+
+    private fun visibleWidth(from: Int, to: Int): Float = widthBefore(trimmed(from, to)) - widthBefore(from)
+
+    /**
+     * Where a line that starts at [from] and is [maxWidth] wide ends: after as many words as
+     * fit. A word that is too long for a line of its own is broken where the line is full.
+     */
+    fun fit(from: Int, maxWidth: Float): Int {
+        if (from >= end) return end
+        val limit = maxWidth + SLACK
+        if (visibleWidth(from, end) <= limit) return end
+        val breaks = breaks
+        var next = 0
+        while (next < breaks.size && breaks[next] <= from) next++
+        var best = -1
+        while (next < breaks.size && breaks[next] < end && visibleWidth(from, breaks[next]) <= limit) {
+            best = breaks[next++]
+        }
+        val wordEnd = if (next < breaks.size) breaks[next] else end
+        // An empty line takes what fits of a word, and one glyph even if that does not.
+        if (best < 0) return max(fitClusters(from, maxWidth, wordEnd), offsets[boundary(from) + 1])
+        // A word too long for any line is broken somewhere in any case. Then it starts on this
+        // line if more than one glyph of it fits here, as in a Skia paragraph, and not on a
+        // line of its own.
+        if (visibleWidth(best, wordEnd) > limit) {
+            val cut = fitClusters(from, maxWidth, wordEnd)
+            if (boundary(cut) - boundary(best) > 1) return cut
+        }
+        return best
+    }
+
+    /** The furthest offset up to [until] at which the text from [from] is at most [maxWidth] wide. */
+    fun fitClusters(from: Int, maxWidth: Float, until: Int = end): Int {
+        val base = widthBefore(from)
+        val offsets = offsets
+        val widths = widths
+        var index = boundary(from)
+        var cut = from
+        val limit = base + maxWidth + SLACK
+        while (index + 1 < offsets.size && offsets[index + 1] <= until && widths[index + 1] <= limit) {
+            index++
+            cut = offsets[index]
+        }
+        return cut
+    }
+
+    /** Width of the widest stretch between two places where a line may break. */
+    fun widestWord(): Float {
+        var widest = 0f
+        var from = start
+        for (to in breaks) {
+            if (to <= from || to >= end) continue
+            widest = max(widest, visibleWidth(from, to))
+            from = to
+        }
+        return max(widest, visibleWidth(from, end))
+    }
+
+    private companion object {
+        /** Rounding in sums of advances must not push a text over the width it was measured at. */
+        const val SLACK = 0.01f
+    }
+}
+
+/** Whether a line can end after [char] with it hanging over: a space, but not a non-breaking one. */
+private fun isBreakingSpace(char: Char): Boolean =
+    char == ' ' || char == '\t' || char == '　' || char == ' ' || char == ' ' ||
+        (char in ' '..' ' && char != ' ')
+
+/**
+ * Lays text out with the two platform layers below it: a [FontSystem] and a [TextShaper]. What
+ * a platform does is find fonts and turn characters into glyphs. Everything about lines is done
+ * here, the same for all: breaking them at a width, the order of right-to-left runs, alignment,
+ * `maxLines`, the ellipsis, and where the caret is.
+ *
+ * A text is shaped once and kept, so measuring it at one width and painting it at another
+ * shapes it only the first time.
+ */
+class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextShaper) : TextSystem {
+    private data class Key(val text: String, val font: FontId, val size: Float)
+
+    // Two generations: when the newer one is full, the older one is dropped. What is still in
+    // use moves over as it is asked for.
+    private var recent = HashMap<Key, ShapedText>()
+    private var older = HashMap<Key, ShapedText>()
+    private val ellipses = HashMap<Key, GlyphRun>()
+
+    override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
+        val font = fonts.font(style.fontFamily, style.fontWeight, style.italic)
+        val metrics = fonts.metrics(font, style.fontSize)
+        val shaped = shape(text, font, style.fontSize)
+        val bounded = maxWidth.isFinite()
+        val paragraphs = shaped.paragraphs
+        val lines = ArrayList<TextLine>(paragraphs.size)
+        var top = 0f
+
+        outer@ for (index in paragraphs.indices) {
+            val paragraph = paragraphs[index]
+            var from = paragraph.start
+            while (true) {
+                val isLast = lines.size + 1 >= maxLines
+                var to = if (bounded) paragraph.fit(from, maxWidth) else paragraph.end
+                var dots: GlyphRun? = null
+                if (isLast && ellipsis && bounded && (to < paragraph.end || index + 1 < paragraphs.size)) {
+                    // Text is left over: as much as fits next to the ellipsis, wherever that ends.
+                    val run = ellipsis(font, style.fontSize)
+                    to = paragraph.trimmed(from, paragraph.fitClusters(from, maxWidth - run.advance))
+                    dots = run
+                }
+                val line = line(paragraph, from, to, dots, top, style, font, metrics, maxWidth)
+                lines.add(line)
+                top += line.height
+                if (isLast) break@outer
+                if (to >= paragraph.end) break
+                from = to
+            }
+        }
+        return ShapedTextLayout(
+            text, shaped, lines.toTypedArray(), style.color, style.underline, style.strikethrough, metrics,
+        )
+    }
+
+    private fun line(
+        paragraph: ShapedParagraph,
+        from: Int,
+        to: Int,
+        dots: GlyphRun?,
+        top: Float,
+        style: TextStyle,
+        font: FontId,
+        metrics: FontMetrics,
+        maxWidth: Float,
+    ): TextLine {
+        val pieces = ArrayList<GlyphRun>(paragraph.runs.size + 1)
+        for (run in paragraph.runs) {
+            if (run.end > from && run.start < to) pieces.add(run.slice(from, to))
+        }
+        if (dots != null) pieces.add(dots)
+        val runs = pieces.toTypedArray()
+        reorder(runs)
+
+        // Without glyphs a line is as tall as one in the font the text starts with.
+        var ascent = if (runs.isEmpty()) ascent(metrics, style) else 0f
+        var descent = if (runs.isEmpty()) descent(metrics, style) else 0f
+        val runX = FloatArray(runs.size)
+        var x = 0f
+        for (i in runs.indices) {
+            val run = runs[i]
+            runX[i] = x
+            x += run.advance
+            val own = if (run.font == font) metrics else fonts.metrics(run.font, run.size)
+            ascent = max(ascent, ascent(own, style))
+            descent = max(descent, descent(own, style))
+        }
+
+        val visibleEnd = paragraph.trimmed(from, to)
+        val width = paragraph.widthBefore(visibleEnd) - paragraph.widthBefore(from) + (dots?.advance ?: 0f)
+        val left = if (!maxWidth.isFinite()) 0f else when (style.align) {
+            TextAlign.Start -> 0f
+            TextAlign.Center -> (maxWidth - width) / 2f
+            TextAlign.End -> maxWidth - width
+        }
+        if (left != 0f) for (i in runX.indices) runX[i] += left
+        // A line broken for its width takes its trailing spaces along, where no caret goes.
+        val wrapped = dots != null || to < paragraph.end
+        val height = floor(ascent + descent + 0.5f)
+        return TextLine(
+            start = from,
+            end = to,
+            top = top,
+            // Whole pixels, as Skia's paragraphs have them, which is what the layouts of the
+            // other platform look like too: text stays as sharp on the second line as on the first.
+            height = height,
+            baseline = top + floor(ascent + 0.5f),
+            left = left,
+            width = width,
+            runs = runs,
+            runX = runX,
+            caretEnd = if (wrapped) visibleEnd else to,
+            exactBaseline = top + height - descent,
+        )
+    }
+
+    /** Distance from the top of a line to its baseline for [metrics]: half the leading is above it. */
+    private fun ascent(metrics: FontMetrics, style: TextStyle): Float {
+        val natural = metrics.ascent + metrics.leading / 2f
+        return natural * heightScale(metrics, style)
+    }
+
+    private fun descent(metrics: FontMetrics, style: TextStyle): Float {
+        val natural = metrics.descent + metrics.leading / 2f
+        return natural * heightScale(metrics, style)
+    }
+
+    /** A line height given as a multiple of the font size stretches what is above and below alike. */
+    private fun heightScale(metrics: FontMetrics, style: TextStyle): Float {
+        val multiplier = style.lineHeight ?: return 1f
+        val natural = metrics.ascent + metrics.descent + metrics.leading
+        return if (natural > 0f) multiplier * style.fontSize / natural else 1f
+    }
+
+    /**
+     * Puts the runs of a line, given in the order of the text, into the order they are read
+     * in: rule L2 of the Unicode bidirectional algorithm. From the highest level down to the
+     * lowest odd one, every stretch of runs at that level or above is reversed.
+     */
+    private fun reorder(runs: Array<GlyphRun>) {
+        if (runs.size < 2) return
+        var highest = 0
+        var lowestOdd = Int.MAX_VALUE
+        for (run in runs) {
+            if (run.level > highest) highest = run.level
+            if (run.isRtl && run.level < lowestOdd) lowestOdd = run.level
+        }
+        if (lowestOdd == Int.MAX_VALUE) return
+        for (level in highest downTo lowestOdd) {
+            var i = 0
+            while (i < runs.size) {
+                if (runs[i].level < level) {
+                    i++
+                    continue
+                }
+                var end = i
+                while (end + 1 < runs.size && runs[end + 1].level >= level) end++
+                var a = i
+                var b = end
+                while (a < b) {
+                    val swapped = runs[a]
+                    runs[a++] = runs[b]
+                    runs[b--] = swapped
+                }
+                i = end + 1
+            }
+        }
+    }
+
+    private fun ellipsis(font: FontId, size: Float): GlyphRun = ellipses.getOrPut(Key(ELLIPSIS, font, size)) {
+        shaper.shape(ELLIPSIS, 0, ELLIPSIS.length, fontRuns(ELLIPSIS, 0, ELLIPSIS.length, font), size).firstOrNull()
+            ?: GlyphRun(ELLIPSIS, 0, ELLIPSIS.length, font, size, 0, IntArray(0), FloatArray(0), IntArray(0), 0f)
+    }
+
+    private fun shape(text: String, font: FontId, size: Float): ShapedText {
+        val key = Key(text, font, size)
+        recent[key]?.let { return it }
+        val shaped = older[key] ?: ShapedText(paragraphs(text, font, size))
+        if (recent.size >= GENERATION) {
+            val dropped = older
+            older = recent
+            dropped.clear()
+            recent = dropped
+        }
+        recent[key] = shaped
+        return shaped
+    }
+
+    private fun paragraphs(text: String, font: FontId, size: Float): Array<ShapedParagraph> {
+        val result = ArrayList<ShapedParagraph>(1)
+        var start = 0
+        while (true) {
+            val newline = text.indexOf('\n', start)
+            val next = if (newline < 0) text.length else newline
+            // A carriage return before the line feed belongs to the break, not to the line.
+            val end = if (newline > start && text[newline - 1] == '\r') newline - 1 else next
+            val runs = when {
+                end > start -> shaper.shape(text, start, end, fontRuns(text, start, end, font), size)
+                else -> emptyList()
+            }
+            result.add(ShapedParagraph(text, start, end, runs, shaper))
+            if (newline < 0) break
+            start = newline + 1
+        }
+        return result.toTypedArray()
+    }
+
+    /**
+     * Which font each character from [start] up to [end] comes from: [font] wherever it has a
+     * glyph, and otherwise a face the font system finds for the character. So a word in a
+     * script the font lacks comes from another font, and the space after it from this one again.
+     */
+    private fun fontRuns(text: String, start: Int, end: Int, font: FontId): List<FontRun> {
+        var runs: ArrayList<FontRun>? = null
+        var current = font
+        var i = start
+        while (i < end) {
+            val first = text[i]
+            val pair = first.isHighSurrogate() && i + 1 < end && text[i + 1].isLowSurrogate()
+            val codePoint = when {
+                pair -> 0x10000 + ((first.code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00)
+                else -> first.code
+            }
+            val wanted = when {
+                // What joins on to the character before it comes from the same font, or an
+                // accent would not sit on its letter and an emoji sequence would fall apart.
+                i > start && joins(first, codePoint) -> current
+                fonts.covers(font, codePoint) -> font
+                current != font && fonts.covers(current, codePoint) -> current
+                else -> fonts.fallback(font, codePoint) ?: font
+            }
+            if (wanted != current) {
+                if (i > start) {
+                    if (runs == null) runs = ArrayList()
+                    runs.add(FontRun(i, current))
+                }
+                current = wanted
+            }
+            i += if (pair) 2 else 1
+        }
+        if (runs == null) return listOf(FontRun(end, current))
+        runs.add(FontRun(end, current))
+        return runs
+    }
+
+    /** Combining marks, the joiner of emoji sequences, variation selectors and skin tones. */
+    private fun joins(char: Char, codePoint: Int): Boolean {
+        if (codePoint == 0x200D || codePoint in 0xFE00..0xFE0F || codePoint in 0x1F3FB..0x1F3FF) return true
+        if (codePoint in 0xE0100..0xE01EF) return true
+        if (codePoint > 0xFFFF) return false
+        val category = char.category
+        return category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK ||
+            category == CharCategory.ENCLOSING_MARK
+    }
+
+    private companion object {
+        const val ELLIPSIS = "…"
+
+        /** How many shaped texts one generation holds. */
+        const val GENERATION = 2048
+    }
+}

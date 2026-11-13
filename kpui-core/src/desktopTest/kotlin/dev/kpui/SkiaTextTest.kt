@@ -1,0 +1,319 @@
+package dev.kpui
+
+import dev.kpui.desktop.SkiaFonts
+import dev.kpui.desktop.SkiaSceneRenderer
+import dev.kpui.desktop.SkiaTextSystem
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontSlant
+import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.FontWidth
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.paragraph.Alignment
+import org.jetbrains.skia.paragraph.DecorationLineStyle
+import org.jetbrains.skia.paragraph.DecorationStyle
+import org.jetbrains.skia.paragraph.FontCollection
+import org.jetbrains.skia.paragraph.Paragraph
+import org.jetbrains.skia.paragraph.ParagraphBuilder
+import org.jetbrains.skia.paragraph.ParagraphStyle
+import org.jetbrains.skia.paragraph.RectHeightMode
+import org.jetbrains.skia.paragraph.RectWidthMode
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import org.jetbrains.skia.paragraph.TextStyle as SkiaTextStyle
+
+/**
+ * The desktop text system against the one it replaced. Until roadmap M4 the desktop laid text
+ * out and drew it with Skia's paragraph module; now HarfBuzz shapes it, common code breaks the
+ * lines and the renderer draws glyph runs. The paragraph module is still in Skiko, so it serves
+ * as the reference here: the same text must take the same room and leave the same pixels.
+ */
+class SkiaTextTest {
+    private val system = SkiaTextSystem()
+    private val fonts = FontCollection().apply { setDefaultFontManager(FontMgr.default) }
+
+    /** What `SkiaTextSystem.layout` did before M4, kept word for word. */
+    private fun reference(
+        text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean,
+    ): Paragraph {
+        val bounded = maxWidth.isFinite()
+        val textStyle = SkiaTextStyle().apply {
+            color = style.color.argb
+            fontSize = style.fontSize
+            fontStyle = FontStyle(
+                style.fontWeight.value,
+                FontWidth.NORMAL,
+                if (style.italic) FontSlant.ITALIC else FontSlant.UPRIGHT,
+            )
+            fontFamilies = style.fontFamily?.let { arrayOf(it, *FAMILIES) } ?: FAMILIES
+            style.lineHeight?.let { height = it }
+            if (style.underline || style.strikethrough) {
+                decorationStyle = DecorationStyle(
+                    style.underline, false, style.strikethrough, true,
+                    style.color.argb, DecorationLineStyle.SOLID, 1f,
+                )
+            }
+        }
+        val paragraphStyle = ParagraphStyle().apply {
+            alignment = if (!bounded) Alignment.START else when (style.align) {
+                TextAlign.Start -> Alignment.START
+                TextAlign.Center -> Alignment.CENTER
+                TextAlign.End -> Alignment.END
+            }
+            if (maxLines != Int.MAX_VALUE) maxLinesCount = maxLines
+            if (ellipsis && bounded) this.ellipsis = "…"
+            this.textStyle = textStyle
+        }
+        val paragraph = ParagraphBuilder(paragraphStyle, fonts).pushStyle(textStyle).addText(text).build()
+        paragraph.layout(if (bounded) maxWidth else 1_000_000f)
+        return paragraph
+    }
+
+    private fun shaped(text: String, style: TextStyle, maxWidth: Float = Float.POSITIVE_INFINITY) =
+        system.layout(text, style, maxWidth) as ShapedTextLayout
+
+    private val texts = listOf(
+        "Hello world",
+        "kpui Gallery",
+        "A base look you restyle in layers: palette, style rules, single instances.",
+        "100,000 rows; only the visible ones are built each frame.",
+        "Port GPUI's element tree",
+        "Ag",
+        "fi fl ffi office waffle",
+        "two\nlines and a third that wraps around somewhere",
+        "hyphen-ated words-with-breaks and/or slashes",
+        "über naïve café, déjà vu",
+        "price: \$1,234.56 (approx.) — 40 %",
+        "AVATAR Type To. WAVE",
+    )
+
+    private val styles = listOf(
+        TextStyle(),
+        TextStyle(fontSize = 12f, color = rgb(0x6A707C)),
+        TextStyle(fontSize = 15f, fontWeight = FontWeight.Medium),
+        TextStyle(fontSize = 18f, fontWeight = FontWeight.SemiBold),
+        TextStyle(fontSize = 24f, fontWeight = FontWeight.Bold),
+        TextStyle(fontSize = 22f, italic = true),
+        TextStyle(fontSize = 13f, lineHeight = 1.5f),
+        TextStyle(fontSize = 14f, strikethrough = true, color = rgb(0x2F6FEB)),
+        TextStyle(fontSize = 14f, fontFamily = "monospace"),
+    )
+
+    private val widths = listOf(Float.POSITIVE_INFINITY, 317.5f, 200f, 120f, 64f)
+
+    private fun assertClose(expected: Float, actual: Float, what: String) {
+        assertTrue(abs(expected - actual) <= 0.02f, "$what: expected $expected but was $actual")
+    }
+
+    @Test
+    fun textTakesTheRoomItTookAsASkiaParagraph() {
+        for (style in styles) for (text in texts) for (width in widths) {
+            val what = "'$text' at ${style.fontSize} px, weight ${style.fontWeight.value}, in $width"
+            val old = reference(text, style, width, Int.MAX_VALUE, false)
+            val new = shaped(text, style, width)
+            assertClose(old.maxIntrinsicWidth, new.maxIntrinsicWidth, "widest width of $what")
+            // Where a word is wider than the line, the two part ways, see the next test.
+            if (breaksAWord(new, width)) continue
+            assertEquals(old.lineNumber, new.lineCount, "lines of $what")
+            val oldLines = old.lineMetrics
+            assertEquals(oldLines.map { it.startIndex }, new.lines.map { it.start }, "line starts of $what")
+            assertEquals(old.height, new.height, "height of $what")
+            assertClose(old.longestLine, new.width, "width of $what")
+            assertClose(old.minIntrinsicWidth, new.minIntrinsicWidth, "narrowest width of $what")
+            for (i in oldLines.indices) assertClose(oldLines[i].width.toFloat(), new.lines[i].width, "line $i of $what")
+        }
+    }
+
+    /** Whether [layout] holds a word that does not fit on a line [width] wide. */
+    private fun breaksAWord(layout: ShapedTextLayout, width: Float) = layout.minIntrinsicWidth > width
+
+    @Test
+    fun aWordTooLongForALineIsBrokenWhereTheLineIsFull() {
+        // It starts on the line it comes up on and goes on for as many lines as it takes, as it
+        // did in a Skia paragraph.
+        for ((text, width) in listOf(
+            "ab abcdefghijklmnopqrstuvwxyz cd" to 64f,
+            "abcdefghijklmnop abcdefghijklmnopqrstuvwxyz cd" to 120f,
+            "abcdefghijklmnopqrstuvwxyz" to 64f,
+        )) {
+            val old = reference(text, TextStyle(), width, Int.MAX_VALUE, false)
+            val new = shaped(text, TextStyle(), width)
+            assertEquals(old.lineMetrics.map { it.startIndex }, new.lines.map { it.start }, "line starts of '$text'")
+            assertTrue(new.lines.all { it.width <= width })
+        }
+        // Not the same in one case, on purpose. A paragraph measured such a word without its last
+        // character. One that was too long by less than that was not broken where the line was
+        // full but moved to the next line, and its last character to a line of its own:
+        // "single |instances|." where there is now "single ins|tances.".
+        val text = "single instances."
+        val width = shaped("instances", TextStyle()).width + 2f
+        val old = reference(text, TextStyle(), width, Int.MAX_VALUE, false)
+        val new = shaped(text, TextStyle(), width)
+        assertEquals(listOf(0, 7, 16), old.lineMetrics.map { it.startIndex })
+        assertEquals(2, new.lineCount)
+        assertEquals(0, new.lines[0].start)
+        assertTrue(new.lines[1].start in 8..15, "the word is broken inside")
+    }
+
+    @Test
+    fun theCaretIsWhereItWasInASkiaParagraph() {
+        for (style in styles) for (text in texts) {
+            if ('\n' in text) continue
+            val old = reference(text, style, Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
+            val new = shaped(text, style)
+            for (offset in 0..text.length) {
+                // How the text field found the caret before: the right edge of all that precedes it.
+                var right = 0f
+                if (offset > 0) {
+                    for (box in old.getRectsForRange(0, offset, RectHeightMode.MAX, RectWidthMode.TIGHT)) {
+                        if (box.rect.right > right) right = box.rect.right
+                    }
+                }
+                assertClose(right, new.caretX(offset), "caret at $offset of '$text' at ${style.fontSize} px")
+            }
+            var x = -3f
+            while (x < new.width + 6f) {
+                // Not where a hair decides: in the very middle of a glyph.
+                if (new.offsetAt(x - 0.05f, 2f) == new.offsetAt(x + 0.05f, 2f)) {
+                    assertEquals(
+                        old.getGlyphPositionAtCoordinate(x, 2f).position.coerceIn(0, text.length), new.offsetAt(x, 2f),
+                        "offset at $x of '$text' at ${style.fontSize} px",
+                    )
+                }
+                x += 2.3f
+            }
+        }
+    }
+
+    private fun pixels(width: Int, height: Int, scale: Float, draw: (org.jetbrains.skia.Canvas) -> Unit): ByteArray {
+        val surface = Surface.makeRasterN32Premul(width, height)
+        val canvas = surface.canvas
+        canvas.clear(0xFFFFFFFF.toInt())
+        canvas.scale(scale, scale)
+        draw(canvas)
+        val bitmap = Bitmap()
+        bitmap.allocN32Pixels(width, height)
+        surface.readPixels(bitmap, 0, 0)
+        return bitmap.readPixels()!!
+    }
+
+    /**
+     * The threshold of the comparison with the old renderer, per colour channel of a pixel, on
+     * the scale from 0 to 255. Glyphs come out identical: the same glyph ids at the same
+     * positions from the same rasteriser. What differs is the line through struck-out text,
+     * which is a filled box now and was a stroked line; the two round the coverage of its
+     * edges differently by one step. Three steps leave room for another platform's build of
+     * Skia and are far below what an eye can tell (a glyph moved by a tenth of a pixel changes
+     * its edge pixels by 25).
+     */
+    private val tolerance = 3
+
+    @Test
+    fun glyphRunsLeaveThePixelsOfASkiaParagraph() {
+        var compared = 0
+        // 2 is a high-density display; at 1.5 the baseline of most lines falls between pixels.
+        val scales = listOf(1f, 1.5f, 2f)
+        for (scale in scales) for (style in styles) for (text in texts) for (width in listOf(317.5f, 120f)) {
+            val old = reference(text, style, width, Int.MAX_VALUE, false)
+            val new = shaped(text, style, width)
+            if (breaksAWord(new, width)) continue
+            val w = (330 * scale).toInt()
+            val h = ((new.height + 12f) * scale).toInt()
+            // Not at a whole pixel: positions between pixels must agree as well.
+            val x = 4.25f
+            val y = 5.5f
+            val before = pixels(w, h, scale) { old.paint(it, x, y) }
+            val after = pixels(w, h, scale) { canvas ->
+                val scene = Scene()
+                scene.text(new, x, y)
+                SkiaSceneRenderer(canvas).render(scene)
+            }
+            var worst = 0
+            var ink = 0
+            for (i in before.indices) {
+                val difference = abs((before[i].toInt() and 0xFF) - (after[i].toInt() and 0xFF))
+                if (difference > worst) worst = difference
+                if (before[i] != 0xFF.toByte()) ink++
+            }
+            assertTrue(ink > 0, "'$text' drew nothing")
+            assertTrue(
+                worst <= tolerance,
+                "'$text' at ${style.fontSize} px, weight ${style.fontWeight.value}, scale $scale, in $width: " +
+                    "a pixel differs by $worst",
+            )
+            compared++
+        }
+        // All but the few in which a word is wider than the narrow width.
+        assertTrue(compared > 3 * styles.size * texts.size * 2 * 9 / 10, "only $compared pictures were compared")
+    }
+
+    @Test
+    fun emptyTextHasTheHeightOfALineAndNoWidth() {
+        for (style in styles) {
+            val new = shaped("", style)
+            // Of a line in its own font. A Skia paragraph without text measured some default
+            // font instead, which made an empty text 3 px lower than its neighbours at 14 px.
+            assertEquals(shaped("Ag", style).height, new.height)
+            assertEquals(0f, new.width)
+            assertEquals(0f, new.maxIntrinsicWidth)
+            assertEquals(0f, new.caretX(0))
+        }
+    }
+
+    /** Whether the fonts of this machine have a glyph for every character of [text]. */
+    private fun covered(layout: ShapedTextLayout) =
+        layout.lines.all { line -> line.runs.all { run -> run.glyphs.none { it == 0 } } }
+
+    @Test
+    fun hebrewRunsRightToLeftBetweenLatinText() {
+        val text = "abc אבג def"
+        val layout = shaped(text, TextStyle())
+        // A machine without a Hebrew font draws boxes; there is nothing to check on it.
+        if (!covered(layout)) return
+        val runs = layout.lines[0].runs
+        val hebrew = runs.single { it.isRtl }
+        assertEquals(4, hebrew.start)
+        assertEquals(7, hebrew.end)
+        // Its glyphs are in the order they are drawn in: the last character first.
+        assertEquals(listOf(6, 5, 4), hebrew.clusters.toList())
+        // The caret before its first character is at its right end, the one after its last at its left.
+        assertTrue(layout.caretX(4) > layout.caretX(5))
+        assertTrue(layout.caretX(5) > layout.caretX(6))
+        val left = layout.lines[0].runX[runs.indexOf(hebrew)]
+        assertClose(left + hebrew.advance, layout.caretX(4), "the caret before the Hebrew word")
+        // And a click finds the character that is drawn there.
+        val middle = (layout.caretX(5) + layout.caretX(6)) / 2f
+        assertTrue(layout.offsetAt(middle + 0.5f, 2f) == 5 && layout.offsetAt(middle - 0.5f, 2f) == 6)
+        // The same as a Skia paragraph makes of it.
+        val old = reference(text, TextStyle(), Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
+        assertClose(old.longestLine, layout.width, "width")
+    }
+
+    @Test
+    fun charactersTheFontLacksComeFromAnotherOne() {
+        val primary = SkiaFonts.font(null, FontWeight.Normal, false)
+        for (text in listOf("a 日本語 b", "a 😀 b", "a אבג b", "a مرحبا b")) {
+            val layout = shaped(text, TextStyle())
+            if (!covered(layout)) continue
+            val runs = layout.lines[0].runs
+            if (runs.all { it.font == primary }) continue
+            assertEquals(primary, runs.minBy { it.start }.font, "the Latin start of '$text'")
+            val other = runs.first { it.font != primary }
+            assertNotEquals(primary, other.font)
+            assertTrue(other.advance > 0f)
+            // Together the runs cover the text without a gap.
+            assertEquals(text.length, runs.sumOf { it.end - it.start }, "characters of '$text'")
+            // Within a pixel of the paragraph: the two do not agree on which font the space
+            // next to a borrowed character comes from.
+            val old = reference(text, TextStyle(), Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
+            assertTrue(abs(old.longestLine - layout.width) < 1f, "width of '$text'")
+        }
+    }
+
+    private companion object {
+        val FAMILIES = arrayOf("Inter", "Noto Sans", "Segoe UI", "Helvetica Neue", "Roboto", "sans-serif")
+    }
+}

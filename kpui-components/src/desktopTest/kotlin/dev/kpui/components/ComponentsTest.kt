@@ -344,10 +344,11 @@ class ComponentsTest {
         val row = HeadlessWindow(320, 100) { EmptyTextRow() }
         try {
             row.renderPng()
-            val texts = row.window.scene.ops.filterIsInstance<DrawOp.Text>()
-            assertEquals(listOf("", "visible"), texts.map { it.layout.text })
-            // The sibling starts where the empty text does instead of far off-screen.
-            assertEquals(listOf(0f, 0f), texts.map { it.x })
+            // The empty text draws nothing, and its sibling starts where it does instead of far
+            // off-screen.
+            val texts = row.window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
+            assertEquals(listOf("visible"), texts.map { it.text })
+            assertEquals(listOf(0f), texts.map { it.x })
         } finally {
             row.dispose()
         }

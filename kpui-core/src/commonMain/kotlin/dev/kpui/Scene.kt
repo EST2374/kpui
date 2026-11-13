@@ -20,7 +20,7 @@ expect fun decodeImage(bytes: ByteArray): Image
  * The operations are not objects. Their numbers sit side by side in arrays that the scene keeps
  * from frame to frame, so a frame that draws as much as the one before allocates nothing here:
  * one byte per operation for its kind, its geometry in a `FloatArray`, colours in an `IntArray`
- * and what cannot be a number (a text layout, a path, an image, a gradient) in an object array.
+ * and what cannot be a number (a glyph run, a path, an image, a gradient) in an object array.
  * Write with [quad], [text] and their siblings, read with [replay]. [ops] gives the same content
  * as [DrawOp] objects for tests and tools.
  */
@@ -79,12 +79,54 @@ class Scene {
         objects[objectCount++] = shadow
     }
 
-    /** A laid-out text with its top-left corner at ([x], [y]). */
+    /**
+     * A laid-out text with its top-left corner at ([x], [y]). A [ShapedTextLayout] is written as
+     * what it consists of, [glyphs] and the lines under or through them; any other layout is
+     * one operation that only the renderer of its platform can draw.
+     */
     fun text(layout: TextLayout, x: Float, y: Float) {
+        if (layout is ShapedTextLayout) {
+            layout.paint(this, x, y)
+            return
+        }
         val at = begin(TEXT)
         floats[at] = x
         floats[at + 1] = y
         objects[objectCount++] = layout
+    }
+
+    /** The glyphs of [run] in [color], the run starting at [x] with its baseline at [y]. */
+    fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) = glyphs(run, x, y, 0f, 0f, color)
+
+    /**
+     * Glyphs at ([offsetX], [offsetY]) from the corner ([x], [y]) of the text they belong to.
+     * The two are kept apart because the corner is on a device pixel and the run is not: the
+     * baseline of a line can be exactly half a pixel below it, where the last bit of a float
+     * decides which way the glyphs are rounded. A cached view that moves must end up with the
+     * very numbers painting it anew gives, which [translate] can promise for the corner only.
+     */
+    internal fun glyphs(run: GlyphRun, x: Float, y: Float, offsetX: Float, offsetY: Float, color: Color) {
+        val at = begin(GLYPHS)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = offsetX
+        f[at + 3] = offsetY
+        ints[intCount++] = color.argb
+        objects[objectCount++] = run
+    }
+
+    /** A plain box, for callers that have its numbers and would make a [Rect] only to pass them. */
+    internal fun fill(x: Float, y: Float, width: Float, height: Float, fill: Fill) {
+        val at = begin(QUAD)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = width
+        f[at + 3] = height
+        f.fill(0f, at + 4, at + 12)
+        ints[intCount++] = Color.Transparent.argb
+        objects[objectCount++] = fill
     }
 
     /** The part [source] of [image], scaled into [bounds]. */
@@ -148,6 +190,7 @@ class Scene {
             is DrawOp.Quad -> quad(op.bounds, op.radii, op.fill, op.borderWidths, op.borderColor)
             is DrawOp.Shadow -> shadow(op.bounds, op.radii, op.shadow)
             is DrawOp.Text -> text(op.layout, op.x, op.y)
+            is DrawOp.Glyphs -> glyphs(op.run, op.x, op.y, op.color)
             is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii)
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
@@ -214,6 +257,9 @@ class Scene {
                     objects[obj] as BoxShadow,
                 )
                 TEXT -> visitor.text(objects[obj] as TextLayout, f[at], f[at + 1])
+                GLYPHS -> visitor.glyphs(
+                    objects[obj] as GlyphRun, f[at] + f[at + 2], f[at + 1] + f[at + 3], Color(ints[int]),
+                )
                 PICTURE -> visitor.picture(
                     objects[obj] as Image,
                     f[at], f[at + 1], f[at + 2], f[at + 3],
@@ -274,6 +320,10 @@ class Scene {
 
                 override fun text(layout: TextLayout, x: Float, y: Float) {
                     result.add(DrawOp.Text(layout, x, y))
+                }
+
+                override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
+                    result.add(DrawOp.Glyphs(run, x, y, color))
                 }
 
                 override fun picture(
@@ -393,7 +443,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, VECTOR -> {
+                TEXT, GLYPHS, VECTOR -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -419,11 +469,12 @@ class Scene {
         const val POP_CLIP = 6
         const val PUSH_LAYER = 7
         const val POP_LAYER = 8
+        const val GLYPHS = 9
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1)
 
         private const val ON_PIXEL = 0.001f
 
@@ -458,7 +509,11 @@ interface SceneVisitor {
         shadow: BoxShadow,
     )
 
+    /** A text that only the platform that laid it out can draw, with its top-left corner at ([x], [y]). */
     fun text(layout: TextLayout, x: Float, y: Float)
+
+    /** The glyphs of [run], which starts at [x] with its baseline at [y]. */
+    fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color)
 
     /** The `source` part of [image], scaled into the box. */
     fun picture(
@@ -506,7 +561,17 @@ sealed interface DrawOp {
     /** A drop shadow behind a box. */
     class Shadow(val bounds: Rect, val radii: Corners, val shadow: BoxShadow) : DrawOp
 
+    /** A text in the form its platform laid it out in; a [ShapedTextLayout] is drawn as [Glyphs]. */
     class Text(val layout: TextLayout, val x: Float, val y: Float) : DrawOp
+
+    /**
+     * Glyphs of one font: [run] says which, in what size and where, relative to ([x], [y]), the
+     * start of the run on its baseline.
+     */
+    class Glyphs(val run: GlyphRun, val x: Float, val y: Float, val color: Color) : DrawOp {
+        /** The characters the glyphs stand for. */
+        val text: String get() = run.text.substring(run.start, run.end)
+    }
 
     class Picture(val image: Image, val bounds: Rect, val source: Rect, val radii: Corners) : DrawOp
 
