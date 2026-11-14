@@ -171,8 +171,8 @@ shrink their children.
 `TextSystem.layout(text, style, maxWidth, ...)` returns an immutable `TextLayout`. There are two
 kinds of text system.
 
-`ShapedTextSystem` (commonMain) is the one kpui is moving to, and what the desktop uses. It
-stands on two small platform layers and does the rest itself:
+`ShapedTextSystem` (commonMain) is the one kpui is moving to. The desktop uses it, and Android
+from version 12 on. It stands on two small platform layers and does the rest itself:
 
 ```
 FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback
@@ -195,9 +195,21 @@ whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a 
 hanging over, a word that fits on no line broken where the line is full. `SkiaTextTest` holds
 the two against each other, in measurements and in pixels.
 
-Android still has the other kind: `AndroidTextSystem` wraps `StaticLayout`, and its layouts are
-opaque. The scene stores such a layout as one operation that only Android's renderer can draw.
-Moving Android to `ShapedTextSystem` is the rest of roadmap M4.
+On Android the two layers are `AndroidFonts` and `AndroidTextShaper`, on top of
+`TextRunShaper` and `Canvas.drawGlyphs`, which exist from Android 12 (API 31). Android differs
+from the desktop in two ways, and both stay inside the platform code:
+
+- A `Typeface` falls back to other fonts by itself. So `AndroidFonts` claims to cover every
+  character, the shaper is asked with one font, and its runs come back in the font files that
+  were really used. Common code chooses no fonts there.
+- The system gives the glyphs of a run and the width of each character, but not which glyph
+  belongs to which character. `clustersFromAdvances` (commonMain, so it can be tested) matches
+  them by position: a glyph belongs to the cluster in whose stretch of the line it starts.
+
+Before Android 12 there is no way to ask for glyphs. There `androidTextSystem()` returns the
+other kind of text system: `AndroidTextSystem` wraps `StaticLayout`, and its layouts are opaque.
+The scene stores such a layout as one text operation that only Android's renderer can draw.
+This is why `TextLayout` is still an interface and the scene still has a text operation.
 
 `TextLayoutCache` keeps layouts that were asked for in the current or previous frame, which
 makes rendering a view again affordable: most of its text is the same. A `Text` element keeps
@@ -229,7 +241,7 @@ forwards committed text and emulates composing text with backspaces.
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector, clip
 push/pop and opacity-layer push/pop. `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
-platform's own kind (Android's, for now) becomes a text operation. They are not objects. Elements write them with `scene.quad(...)`,
+platform's own kind (Android before version 12) becomes a text operation. They are not objects. Elements write them with `scene.quad(...)`,
 `scene.text(...)` and so on into arrays the scene keeps from frame to frame: a byte per
 operation for its kind, floats for geometry, ints for colours, and an object array for what is
 not a number (glyph runs, paths, images, gradients). A cached view keeps its part of the

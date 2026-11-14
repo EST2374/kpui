@@ -28,7 +28,8 @@ There is no system Gradle; always use `./gradlew`. Android needs `local.properti
 kpui-core/         the framework
   commonMain/      everything platform-independent (most of the code)
   desktopMain/     Skia fonts, shaper + renderer, AWT window, HeadlessWindow -> package dev.kpui.desktop
-  androidMain/     StaticLayout text, Canvas renderer, KpuiView          -> package dev.kpui.android
+  androidMain/     fonts + shaper (API 31+), StaticLayout text below, Canvas renderer, KpuiView
+                                                                         -> package dev.kpui.android
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
