@@ -33,6 +33,7 @@ import android.graphics.Rect as AndroidRect
  */
 class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glyphPaint = Paint(TEXT_PAINT_FLAGS)
     private val path = AndroidPath()
     private val rect = RectF()
     private val inner = RectF()
@@ -188,9 +189,19 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
-        // `AndroidTextSystem` lays text out with `StaticLayout`, which arrives in `text` above.
-        // Glyph runs come with the Android font system and shaper (roadmap M4).
-        error("Glyph runs are not drawn on Android yet; use AndroidTextSystem")
+        // Glyph runs are made from Android 12 on only, see `androidTextSystem`; before that
+        // the canvas could not draw glyphs by their ids either.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            error("Glyph runs need Android 12; use AndroidTextSystem")
+        }
+        val font = AndroidFonts.apply(run.font, run.size, glyphPaint) ?: return
+        glyphPaint.color = color.argb
+        val canvas = target()
+        // The positions of a run are relative to its start, and the canvas takes them as they are.
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.drawGlyphs(run.glyphs, 0, run.positions, 0, run.glyphs.size, font, glyphPaint)
+        canvas.restore()
     }
 
     override fun picture(

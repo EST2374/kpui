@@ -40,7 +40,7 @@ class AndroidTextSystem : TextSystem {
         }
 
     override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+        val paint = TextPaint(TEXT_PAINT_FLAGS).apply {
             color = style.color.argb
             textSize = style.fontSize
             typeface = typeface(style)
