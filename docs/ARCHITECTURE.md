@@ -264,11 +264,12 @@ promise that for a coordinate on a pixel only.
 
 ## The GPU renderer (roadmap M5, in progress)
 
-`kpui-gpu` holds what a GPU renderer does before it talks to a graphics API. None of it needs
-one, so all of it is common code and tested on any machine.
+Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none
+of it needs one, so it is common code, tested on any machine. `kpui-wgpu` draws what it makes
+with WebGPU.
 
 ```
-Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► (graphics API, not yet)
+Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► WgpuRenderer (kpui-wgpu)
               │                                                └─► CpuRenderer (tests)
               └─► GlyphAtlas ◄─ GlyphRasterizer (SkiaGlyphRasterizer on the desktop)
 ```
@@ -302,8 +303,34 @@ Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► (g
   within 0.3 of 255 per channel. The largest differences are at small rounded corners, where
   Skia draws an arc as a chain of straight pieces and the distance field follows the arc.
 
-Paths, images and a graphics API to draw a `GpuFrame` with are the parts still to come; see
-roadmap M5.
+### kpui-wgpu
+
+WebGPU through [wgpu-native](https://github.com/gfx-rs/wgpu-native) (Vulkan, Metal, D3D12
+behind one C API), reached with Java's foreign function interface. The module is built with
+JDK 25 and needs Java 22 or later to run; the rest of kpui stays on 17.
+
+- **Bindings** (`Ffi.kt`) are written by hand from the `webgpu.h` of the pinned release
+  (v29.0.1.1): each struct as a `CStruct`, which lays its fields out as a C compiler does, and
+  each function as a method handle. The header changes between releases; moving to another
+  one means comparing the structs anew. The build downloads the release archive for the
+  machine it runs on and checks it against GitHub's checksum (`fetchWgpuNative`).
+- **`WgpuContext`** opens the instance, an adapter and a device; errors the device reports are
+  collected from a callback and thrown after each frame.
+- **`WgpuRenderer`** draws a `GpuFrame` into a texture. The instances of each kind go into a
+  storage buffer as they are; a draw command is one draw call of six vertices per instance,
+  whose fragment shader is the CPU reference's math (`Shaders.WGSL` in `kpui-gpu`). Atlas
+  pages are textures, updated where they changed. A layer is drawn into a texture of its own
+  and then onto what is below it with its opacity.
+- **`OffscreenTarget`** is a texture to draw into without a window, and the way back to the
+  CPU for tests.
+
+The GPU's pixels are the CPU reference's within 2 of 255 (`WgpuRendererTest`), and those are
+Skia's within the thresholds above. The text-heavy benchmark scene, 19 000 glyphs at a scale of
+2, takes 7.6 ms on the GPU (an integrated Intel Arc, Vulkan), batching and waiting for the GPU
+included, and 119 ms with Skia's CPU rasteriser.
+
+Still to come: drawing into a window (a surface for the AWT window, presentation, a switch
+between renderers), paths and images; see roadmap M5.
 
 ## What a frame allocates
 

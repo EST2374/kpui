@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances for a GPU renderer and checks the pipelines against Skia on the CPU (M5, part 1), without a graphics API yet. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, offscreen so far: 16 times as fast as Skia on the text-heavy benchmark (M5, parts 1 and 2). Drawing into a window is next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -511,15 +511,18 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
 **Tests.** Offscreen rendering to a texture and pixel comparison with the Skia renderer per
 `DrawOp` kind; atlas packer unit tests.
 
-**Progress.** Split into three parts, as the rules allow:
+**Progress.** Split into parts, as the rules allow:
 
 - [x] Part 1, without a graphics API: the `kpui-gpu` module with the instance formats, batching
   (`SceneBatcher`), the glyph atlas and its packer, the Skia glyph rasterizer, and
   `CpuRenderer`, which runs the pipelines' math on the CPU and is held against the Skia
   renderer per kind of operation and for the whole gallery.
-- [ ] Part 2: paths (tessellation, the icons) and images.
-- [ ] Part 3: the graphics API. Device and surface, the shaders written from `CpuRenderer`,
-  uploading atlas pages, layers as textures, presentation, `KPUI_RENDERER`, the benchmarks.
+- [x] Part 2, drawing offscreen: the `kpui-wgpu` module with bindings to wgpu-native through
+  Java's FFM, the shaders, `WgpuRenderer` and `OffscreenTarget`. Checked against the CPU
+  reference; the text-heavy scene draws 16 times as fast as with Skia.
+- [ ] Part 3, drawing into a window: a WebGPU surface for the AWT window, presentation and
+  vsync, `KPUI_RENDERER=gpu|skia`, and the benchmarks run on the GPU.
+- [ ] Part 4: paths (tessellation, the icons) and images.
 
 **As built (part 1).** See "The GPU renderer" in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -547,18 +550,31 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
   scene whose first operation was a layer threw, and a layer at the moment the array grew
   lost its opacity. Fixed in `kpui-core`, with a test.
 
-**To decide before part 3: the graphics API binding.** The design names WebGPU through
-wgpu-native and leaves open how to reach it. What this means in practice:
+**As built (part 2).** See "kpui-wgpu" in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-| | Own bindings (Java FFM) | wgpu4k |
-| --- | --- | --- |
-| New dependency | wgpu-native binaries per OS, fetched like Skiko's runtime | wgpu4k and wgpu-native |
-| JVM | 22 or later for the GPU renderer (the rest stays on 17) | 22 or later as well |
-| Kotlin/Native (M6) | cinterop on the same C header | when its native desktop targets are ready |
-| Work | bindings for the few dozen functions used | a beta API to follow |
-
-Recommended: own FFM bindings, because they keep the dependency to the C library itself and
-the same header serves M6.
+- **Own bindings through Java's FFM**, decided for this part over wgpu4k: the only new
+  dependency is wgpu-native itself, and the same C header serves Kotlin/Native in M6. The
+  bindings cover the 45 functions kpui uses. wgpu-native is fetched from its GitHub release
+  for the machine the build runs on, pinned to v29.0.1.1 and checked against the checksum
+  GitHub lists; the archives for Linux x86-64, macOS on Apple silicon and Windows x86-64 are
+  known to the build.
+- **A module of its own on Java 22 or later**: the FFM API is final from 22 on, and kpui's
+  other modules, the Android ones among them, stay on 17. `kpui-wgpu` is built with JDK 25
+  (`jvmToolchain(25)`, bytecode for 22); CI installs JDK 25 next to 21.
+- **Instances in storage buffers**, read by index in the vertex and fragment shaders, rather
+  than vertex buffers with attributes: a layout of 13 `vec4`s per quad does not fit the
+  attribute limits, and the format stays the one `kpui-gpu` writes, untouched.
+- **The shaders are the CPU reference, translated**, and live next to it in `kpui-gpu`
+  (`Shaders.WGSL`). The GPU and the CPU agree within 2 of 255 on the test scenes and the
+  gallery, and most pixels are the same to the bit.
+- **Opacity layers** that overlap are drawn into a texture as large as the frame, one per depth,
+  and drawn onto what is below them with their opacity: a pass ends and another begins.
+- Measured, the acceptance's 2×: the scene of `textHeavy` at a scale of 2 (2080 × 6400 device
+  pixels, 19 281 glyphs) takes 7.6 ms with batching and waiting for the GPU, against 118.7 ms
+  for Skia's CPU rasteriser (`ReplayCostTest`, Intel Arc integrated GPU on Vulkan, Linux).
+- Not checked yet: macOS and Windows (the code is the same, the binaries are fetched), and CI,
+  where the runners have no GPU and Mesa's software Vulkan is installed to stand in for one.
+  Where no adapter opens, the tests of `kpui-wgpu` say so and pass.
 
 ### M6 · Kotlin/Native desktop
 
