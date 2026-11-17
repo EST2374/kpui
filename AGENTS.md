@@ -37,7 +37,7 @@ kpui-core/         the framework
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
-kpui-gpu/          the GPU renderer in the making (M5): batching, glyph atlas, CPU reference, shaders
+kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
@@ -157,7 +157,7 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 
 Grid layout, baseline alignment and `margin: auto`; multi-line text input and IME composition
 on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
-field into view; an own GPU renderer behind `SceneRenderer`;
+field into view; the GPU renderer's windows on macOS and Windows (M5b, deferred);
 iOS and Wasm targets; publishing to Maven. The larger items have milestones with designs and
 acceptance criteria in `docs/ROADMAP.md`. The end goal that ties them together is a code editor
 in the style of an IntelliJ-like IDE, built on kpui (track E in `docs/ROADMAP.md`).

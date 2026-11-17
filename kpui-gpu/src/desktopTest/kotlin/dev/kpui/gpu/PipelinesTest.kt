@@ -312,21 +312,28 @@ class PipelinesTest {
         return Image(width, height, image)
     }
 
+    /** The gallery as the screenshots show it: light, dark, and at the width of a phone. */
     @Test
     fun theGallery() {
-        ThemeManager.mode = ThemeMode.Light
-        val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
+        gallery("gallery", 1100, 760, ThemeMode.Light)
+        gallery("gallery-dark", 1100, 760, ThemeMode.Dark)
+        gallery("gallery-phone", 390, 800, ThemeMode.Light)
+    }
+
+    private fun gallery(name: String, width: Int, height: Int, mode: ThemeMode) {
+        ThemeManager.mode = mode
+        val host = HeadlessWindow(width, height, scale = 2f) { GalleryView() }
         try {
             host.renderPng()
             val scene = host.window.scene
             val frame = GpuFrame()
-            assertSame(scene, 2200, 1520, 2f, "gallery", frame)
+            assertSame(scene, width * 2, height * 2, 2f, name, frame)
             // Everything the gallery draws, its icons included.
             assertEquals(0, frame.skipped)
-            println("PIPELINE gallery: ${scene.size} operations, ${frame.drawCalls} draw calls")
+            println("PIPELINE $name: ${scene.size} operations, ${frame.drawCalls} draw calls")
             // Icons are masks on pages of their own (see GlyphAtlas.mask), so where an icon sits
             // in a button next to its label, the two take a draw call each.
-            assertTrue(frame.drawCalls <= 28, "${frame.drawCalls} draw calls")
+            assertTrue(frame.drawCalls <= 28, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
