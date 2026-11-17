@@ -386,10 +386,10 @@ desktop tests with the Skia implementation for BiDi and fallback.
 - [x] `TextInput` on mixed-direction text: `TextLayout.selectionBoxes` gives one box per
   stretch of one direction and line, and the field draws each (`gallery-selection.png`). A
   layout of `StaticLayout` (Android before 12) keeps one box from caret to caret.
-- [ ] The arrow keys move the caret through the text in its logical order, so in a word that
-  reads right to left, Right moves it to the left on screen. Moving by what is on screen needs
-  a caret that knows on which side of a change of direction it stands; that belongs with
-  multi-line input, which the layout is ready for (`lineAt`, `lineAtY`, a caret per line).
+- [x] The arrow keys move the caret by what is on screen, also through a word that reads right
+  to left (`TextLayout.moveCaret`). A `Caret` knows on which side of a change of direction it
+  stands (`upstream`), so a click next to a word, typing and Home leave it where it was put.
+  Ctrl with an arrow still moves by words through the text; selections stay ranges of the text.
 
 **As built (first part).** See "Text" and "Scene and renderers" in
 [ARCHITECTURE.md](ARCHITECTURE.md). What the design left open or what came out differently:
