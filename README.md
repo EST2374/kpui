@@ -48,6 +48,10 @@ fun main() = application {
 }
 ```
 
+Windows draw with Skia. With `kpui-wgpu` on the class path (Java 22 or later) and
+`KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland), see
+[the roadmap](docs/ROADMAP.md) (M5).
+
 Android, in any `Activity`:
 
 ```kotlin

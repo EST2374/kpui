@@ -338,8 +338,20 @@ Skia's within the thresholds above. The text-heavy benchmark scene, 19 000 glyph
 2, takes 7.6 ms on the GPU (an integrated Intel Arc, Vulkan), batching and waiting for the GPU
 included, and 119 ms with Skia's CPU rasteriser.
 
-Still to come: drawing into a window (a surface for the AWT window, presentation, a switch
-between renderers), paths and images; see roadmap M5.
+**Windows.** `DesktopWindow` draws through a `DesktopSurface`: an AWT component that shows the
+frames and takes the input. Skia's (`SkiaDesktopSurface`, Skiko's layer) is the default.
+Another module brings its own with a `DesktopSurfaceFactory`, found by `ServiceLoader` and
+picked by name with `KPUI_RENDERER` (or the property `kpui.renderer`); one that cannot draw
+here returns `null`, and the window draws with Skia after saying why. `kpui-wgpu`'s, `gpu`,
+puts a WebGPU surface on the X11 window of an AWT `Canvas`, through an X11 connection of its
+own, presents in step with the display and draws on the UI thread. AWT does not publish the
+native window behind a component, so it is read from AWT's internals, which takes
+`--add-opens=java.desktop/java.awt=ALL-UNNAMED` and
+`--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED`. The atlas of a window and its device
+outlive frames; one device serves all windows.
+
+Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), paths and images;
+see roadmap M5.
 
 ## What a frame allocates
 

@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, offscreen so far: 16 times as fast as Skia on the text-heavy benchmark (M5, parts 1 and 2). Drawing into a window is next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, 16 times as fast as Skia on the text-heavy benchmark, in windows on Linux with `KPUI_RENDERER=gpu` (M5, parts 1 to 3). Paths, images and macOS and Windows windows are next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -520,8 +520,13 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
 - [x] Part 2, drawing offscreen: the `kpui-wgpu` module with bindings to wgpu-native through
   Java's FFM, the shaders, `WgpuRenderer` and `OffscreenTarget`. Checked against the CPU
   reference; the text-heavy scene draws 16 times as fast as with Skia.
-- [ ] Part 3, drawing into a window: a WebGPU surface for the AWT window, presentation and
-  vsync, `KPUI_RENDERER=gpu|skia`, and the benchmarks run on the GPU.
+- [x] Part 3, drawing into a window, on Linux (X11 and XWayland): `DesktopSurface` in the
+  desktop host, `KPUI_RENDERER=gpu|skia`, a WebGPU surface on the AWT window, presentation
+  in step with the display, resizing. The gallery runs with `KPUI_RENDERER=gpu`.
+- [ ] macOS and Windows surfaces (a `CAMetalLayer` for the AWT view, an `HWND`); until then
+  `KPUI_RENDERER=gpu` falls back to Skia there, with a message.
+- [ ] The benchmarks run on the GPU. The `benchmarks` module is on Java 17 and cannot use
+  `kpui-wgpu`; `ReplayCostTest` measures the acceptance's scene meanwhile.
 - [ ] Part 4: paths (tessellation, the icons) and images.
 
 **As built (part 1).** See "The GPU renderer" in [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -575,6 +580,34 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
 - Not checked yet: macOS and Windows (the code is the same, the binaries are fetched), and CI,
   where the runners have no GPU and Mesa's software Vulkan is installed to stand in for one.
   Where no adapter opens, the tests of `kpui-wgpu` say so and pass.
+
+**As built (part 3).** See "Windows" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- **The switch is a service, not a dependency.** `kpui-core` defines `DesktopSurface` and
+  `DesktopSurfaceFactory`; `kpui-wgpu` registers its factory in `META-INF/services`. The core
+  stays on Java 17 and knows nothing of WebGPU, and an application opts in by putting
+  `kpui-wgpu` on its class path. Without `KPUI_RENDERER`, or where the GPU surface cannot
+  start, windows draw with Skia.
+- **wgpu-native goes into `kpui-wgpu`'s jar** and is unpacked into a temporary directory when
+  the first device opens, as Skiko does with Skia. The property `kpui.wgpu.library` still
+  overrides it.
+- **The desktop example runs on Java 22 or later** (built with JDK 25) and has `kpui-wgpu` on
+  its class path, with the JVM options it needs set in `applicationDefaultJvmArgs`.
+- **The X11 window is reached through AWT's internals** (`Component.peer`,
+  `XBaseWindow.getWindow`), as there is no public API, and drawn into through an X11 connection
+  of the surface's own, so that Vulkan never shares AWT's.
+- **Frames are drawn on the UI thread**, and presenting in step with the display can hold it
+  for up to a frame. A thread of its own for rendering is left for when it shows.
+- Checked on Linux with Hyprland (XWayland, Vulkan on an integrated Intel GPU): the gallery in
+  a window with `KPUI_RENDERER=gpu` matches the same window drawn with Skia, but for the icons
+  (paths, part 4), on average within 0.016 of 255 per channel. One difference is unexplained:
+  underlines in the window lie 0.09 pixels apart from Skia's, although offscreen the GPU, the
+  CPU reference and Skia draw such lines alike (`linesThinnerThanAPixel`). Shrinking the
+  window sets the surface up anew and the gallery reflows to one column.
+- **Lines thinner than a pixel** came out too heavy: coverage was the distance to the nearest
+  edge, which counts only one of the two edges an underline has inside a pixel. It is now at
+  most the area of the pixel inside the box, on the CPU and in the shader; offscreen it is
+  Skia's to the bit.
 
 ### M6 · Kotlin/Native desktop
 
