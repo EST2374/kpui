@@ -19,13 +19,17 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          # 25 builds kpui-wgpu (Java's foreign function interface); the last one is the default.
+          java-version: |
+            25
+            21
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Skia's CPU rasteriser still links against libGL and needs fonts to draw text.
+      # Skia's CPU rasteriser still links against libGL and needs fonts to draw text. The runners
+      # have no GPU: Mesa's software Vulkan (lavapipe) stands in for one for kpui-wgpu's tests.
       - name: Install rendering dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
 
       - name: Tests, screenshots and Android build
         run: ./gradlew verify --stacktrace
