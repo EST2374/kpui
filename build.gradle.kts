@@ -13,7 +13,7 @@ allprojects {
 // One entry point for everything CI checks: tests, headless screenshots and the Android build.
 tasks.register("verify") {
     group = "verification"
-    description = "Runs all tests, renders the gallery screenshots and builds the Android example."
+    description = "Runs all tests, renders the gallery screenshots, builds the Android example and the native libraries."
     dependsOn(
         ":kpui-core:desktopTest",
         ":kpui-components:desktopTest",
@@ -25,4 +25,12 @@ tasks.register("verify") {
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
     )
+    // Kotlin/Native (roadmap M6): the common tests run on Linux; Windows and macOS libraries are
+    // cross-compiled, which is as far as a Linux host gets with them.
+    dependsOn(":kpui-core:linuxX64Test", ":kpui-gpu:linuxX64Test")
+    for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu")) {
+        for (target in listOf("LinuxX64", "MingwX64", "MacosArm64", "MacosX64")) {
+            dependsOn("$module:compileKotlin$target")
+        }
+    }
 }

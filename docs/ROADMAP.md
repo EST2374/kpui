@@ -17,7 +17,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
+| Kotlin/Native target | **Started** (M6, part 1). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. There is no native window, text system or image decoder yet: the desktop host is still AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
@@ -755,6 +755,23 @@ moving between screens of different scales keep working.
 build (within the M5 threshold); cold start to first frame and resident memory measured and
 compared with the JVM build in the PR; `./gradlew verify` builds the native targets on the CI
 host.
+
+**Progress.** Split into parts, as the rules allow:
+
+- [x] Part 1, native-clean common code: the four targets in `kpui-core`, `kpui-components` and
+  `kpui-gpu`, a `desktopNativeMain` source set for what they share, and `Kpui.uiDispatcher`
+  in place of `Dispatchers.Main` (the JVM desktop and Android keep `Dispatchers.Main` as their
+  default; a native host sets its event loop's dispatcher). The common tests of `kpui-core` and
+  `kpui-gpu` run on `linuxX64`; the Windows and macOS libraries are cross-compiled on Linux,
+  and `verify` does both. `decodeImage` throws on native until part 3.
+- [ ] Part 2, the host: SDL3 through cinterop behind `WindowHost` (window, input, clipboard,
+  cursors, HiDPI, the UI dispatcher on its event loop), on Linux first.
+- [ ] Part 3, text and images: HarfBuzz + FreeType with fontconfig (DirectWrite and CoreText
+  for font discovery on the other two) behind `FontSystem`/`TextShaper`, and `decodeImage`.
+- [ ] Part 4, drawing: `kpui-gpu`'s pipelines through wgpu-native's C header, and an
+  `examples/native` gallery whose screenshots match the JVM build's.
+- [ ] Part 5, macOS and Windows: running there, packaging (`.app`, tarball, zip), the CI
+  matrix, start-up time and memory compared with the JVM build.
 
 ### M7 · IME
 

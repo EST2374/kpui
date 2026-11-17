@@ -11,6 +11,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | --- | --- |
 | Everything CI runs | `./gradlew verify` |
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
+| The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -34,6 +35,7 @@ kpui-core/         the framework
   desktopMain/     Skia fonts, shaper + renderer, AWT window, HeadlessWindow -> package dev.kpui.desktop
   androidMain/     fonts + shaper (API 31+), StaticLayout text below, Canvas renderer, KpuiView
                                                                          -> package dev.kpui.android
+  desktopNativeMain/  what the Kotlin/Native targets (Linux, Windows, macOS) share (M6)
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
@@ -150,6 +152,11 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   (`Ffi.kt`, the header is in `kpui-wgpu/build/wgpu-native/`): changing the version means
   comparing every struct used. Call the method handles with `invoke`, not `invokeExact`;
   a function that returns a struct takes a `SegmentAllocator` first.
+- Kotlin/Native targets are `linuxX64`, `mingwX64`, `macosArm64`, `macosX64` in the three
+  library modules; their code goes in `desktopNativeMain`. A Linux host runs only the Linux
+  tests and cross-compiles the rest; the `macos*Test` tasks are disabled there. Coroutines
+  that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
+  not exist on the native desktop.
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
 
