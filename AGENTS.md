@@ -12,6 +12,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Everything CI runs | `./gradlew verify` |
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
+| Native text and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -40,6 +41,7 @@ kpui-core/         the framework
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
+kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), headless window (M6)
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
@@ -157,6 +159,11 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   tests and cross-compiles the rest; the `macos*Test` tasks are disabled there. Coroutines
   that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
   not exist on the native desktop.
+- `kpui-native` links the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (headers via
+  `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
+  from the headers on the build machine, so code must not depend on a field's signedness that
+  changed between versions (FreeType 2.14 made outline counts unsigned): assign with `convert()`.
+  ICU's functions are reached through the wrappers in `text.def`, which hide its versioned names.
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
 

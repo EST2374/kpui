@@ -28,7 +28,9 @@ tasks.register("verify") {
     // Kotlin/Native (roadmap M6): the common tests run on Linux; Windows and macOS libraries are
     // cross-compiled, which is as far as a Linux host gets with them.
     dependsOn(":kpui-core:linuxX64Test", ":kpui-gpu:linuxX64Test")
-    for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu")) {
+    // Text with HarfBuzz, FreeType, fontconfig and ICU, and the gallery against the screenshots.
+    dependsOn(":kpui-native:linuxX64Test")
+    for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
         for (target in listOf("LinuxX64", "MingwX64", "MacosArm64", "MacosX64")) {
             dependsOn("$module:compileKotlin$target")
         }
