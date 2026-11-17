@@ -8,6 +8,8 @@ import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.gpu.SkiaGlyphRasterizer
+import dev.kpui.gpu.SkiaPathRasterizer
+import dev.kpui.gpu.skiaImageStore
 import java.awt.Canvas
 import java.awt.Component
 import java.awt.Graphics
@@ -73,8 +75,9 @@ class WgpuDesktopSurface internal constructor(
     override val component: Component get() = canvas
 
     private val pending = AtomicBoolean(false)
-    private val atlas = GlyphAtlas(SkiaGlyphRasterizer())
-    private val batcher = SceneBatcher(atlas)
+    private val atlas = GlyphAtlas(SkiaGlyphRasterizer(), paths = SkiaPathRasterizer())
+    private val images = skiaImageStore()
+    private val batcher = SceneBatcher(atlas, images)
     private val frame = GpuFrame()
     private var renderer: WgpuRenderer? = null
 
@@ -165,7 +168,7 @@ class WgpuDesktopSurface internal constructor(
             else alphaModes.firstOrNull() ?: Enums.CompositeAlphaMode_Auto
             lib.surfaceCapabilitiesFreeMembers.invoke(capabilities)
         }
-        renderer = WgpuRenderer(context, atlas, format)
+        renderer = WgpuRenderer(context, atlas, format, images)
         context.checkErrors()
         return true
     }

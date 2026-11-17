@@ -75,6 +75,25 @@ object GlyphInstance {
     const val SIZE = 20
 }
 
+/**
+ * The layout of an image instance: a part of an image ([SOURCE], in its pixels) scaled into a box
+ * with rounded corners, sampled between pixels (bilinear) as the Skia renderer does it.
+ */
+object ImageInstance {
+    /** x, y, width, height on screen. */
+    const val BOUNDS = 0
+
+    /** x, y, width, height of the part of the image shown, in its pixels. */
+    const val SOURCE = 4
+    const val RADII = 8
+    const val CLIP_RECT = 12
+    const val CLIP_RADII = 16
+
+    /** The opacity the image is drawn with, then three unused. */
+    const val OPACITY = 20
+    const val SIZE = 24
+}
+
 /** A growing array of instances of [stride] floats each, kept from frame to frame. */
 class InstanceBuffer(val stride: Int) {
     /** The instances one after the other. Only the first [count] are valid. */
@@ -116,8 +135,12 @@ class GpuFrame {
     val quads = InstanceBuffer(QuadInstance.SIZE)
     val shadows = InstanceBuffer(ShadowInstance.SIZE)
     val glyphs = InstanceBuffer(GlyphInstance.SIZE)
+    val images = InstanceBuffer(ImageInstance.SIZE)
 
-    /** Operations of the scene that this renderer cannot draw yet (paths, pictures). */
+    /**
+     * Operations of the scene that could not be drawn: platform text layouts, and paths and
+     * images where the batcher has no [PathRasterizer] or [ImageStore] for them.
+     */
     var skipped = 0
         internal set
 
@@ -131,10 +154,13 @@ class GpuFrame {
     var commandCount = 0
         private set
 
-    /** What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [BEGIN_LAYER] or [END_LAYER]. */
+    /** What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES], [BEGIN_LAYER] or [END_LAYER]. */
     fun kind(index: Int): Int = kinds[index]
 
-    /** For [DRAW_GLYPHS], the atlas page to sample, see [GlyphAtlas.page]. */
+    /**
+     * For [DRAW_GLYPHS], the atlas page to sample ([GlyphAtlas.pages]); for [DRAW_IMAGES], the
+     * number of the image in the [ImageStore].
+     */
     fun texture(index: Int): Int = textures[index]
 
     /** The first instance a draw command draws, in the buffer of its kind. */
@@ -150,7 +176,7 @@ class GpuFrame {
     val drawCalls: Int
         get() {
             var calls = 0
-            for (i in 0 until commandCount) if (kinds[i] <= DRAW_GLYPHS) calls++
+            for (i in 0 until commandCount) if (isDraw(kinds[i])) calls++
             return calls
         }
 
@@ -160,6 +186,7 @@ class GpuFrame {
         quads.clear()
         shadows.clear()
         glyphs.clear()
+        images.clear()
         skipped = 0
         commandCount = 0
     }
@@ -185,9 +212,13 @@ class GpuFrame {
         const val DRAW_QUADS = 0
         const val DRAW_SHADOWS = 1
         const val DRAW_GLYPHS = 2
+        const val DRAW_IMAGES = 3
 
         /** What follows up to the matching [END_LAYER] is drawn into a texture of its own first. */
-        const val BEGIN_LAYER = 3
-        const val END_LAYER = 4
+        const val BEGIN_LAYER = 4
+        const val END_LAYER = 5
+
+        /** Whether a command of [kind] is a draw call, not the start or end of a layer. */
+        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES
     }
 }

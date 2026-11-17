@@ -2,11 +2,13 @@ package dev.kpui.wgpu
 
 import dev.kpui.BoxShadow
 import dev.kpui.Corners
-import dev.kpui.DrawOp
 import dev.kpui.Edges
+import dev.kpui.Image
+import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextStyle
+import dev.kpui.components.Icons
 import dev.kpui.components.ThemeManager
 import dev.kpui.components.ThemeMode
 import dev.kpui.desktop.HeadlessWindow
@@ -17,9 +19,14 @@ import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.gpu.SkiaGlyphRasterizer
+import dev.kpui.gpu.SkiaPathRasterizer
+import dev.kpui.gpu.skiaImageStore
 import dev.kpui.linearGradient
 import dev.kpui.rgb
 import dev.kpui.rgba
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Surface
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.AfterTest
@@ -33,10 +40,11 @@ import kotlin.test.assertTrue
  */
 class WgpuRendererTest {
     private val context = WgpuContext.open()
-    private val atlas = GlyphAtlas(SkiaGlyphRasterizer())
-    private val batcher = SceneBatcher(atlas)
+    private val atlas = GlyphAtlas(SkiaGlyphRasterizer(), paths = SkiaPathRasterizer())
+    private val images = skiaImageStore()
+    private val batcher = SceneBatcher(atlas, images)
     private val text = SkiaTextSystem()
-    private val renderer = context?.let { WgpuRenderer(it, atlas) }
+    private val renderer = context?.let { WgpuRenderer(it, atlas, images = images) }
 
     @AfterTest
     fun close() {
@@ -75,7 +83,7 @@ class WgpuRendererTest {
         val frame = GpuFrame()
         batcher.batch(scene, scale, width, height, frame)
         val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
-        CpuRenderer(atlas).render(frame, cpu)
+        CpuRenderer(atlas, images).render(frame, cpu)
         val gpu = OffscreenTarget(context, width, height).use { target ->
             renderer.render(frame, target.view, clear = floatArrayOf(1f, 1f, 1f, 1f))
             target.read()
@@ -122,14 +130,51 @@ class WgpuRendererTest {
     }
 
     @Test
+    fun pathsAndImages() {
+        val photo = checkerboard(48, 32)
+        val scene = Scene().apply {
+            vector(Path.svg(Icons.Check), 10f, 10f, 0.75f, 0.75f, null, rgb(0x2F6FEB), 2.5f)
+            vector(Path.svg(Icons.Close), 40.3f, 10.6f, 0.75f, 0.75f, null, rgb(0x1B1D21), 2f)
+            val star = Path().moveTo(12f, 0f).lineTo(15f, 9f).lineTo(24f, 9f).lineTo(17f, 14f)
+                .lineTo(20f, 23f).lineTo(12f, 17f).lineTo(4f, 23f).lineTo(7f, 14f).lineTo(0f, 9f).close()
+            vector(star, 80f, 6f, 1.5f, 1.5f, rgb(0xE0672B), rgb(0x1B1D21), 1f)
+            picture(photo, Rect(130f, 10f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
+            picture(photo, Rect(190.5f, 6.25f, 120f, 80f), Rect(0f, 0f, 48f, 32f), Corners.all(12f))
+            picture(photo, Rect(10f, 60f, 60f, 60f), Rect(8f, 8f, 16f, 16f), Corners.all(30f))
+            pushClip(Rect(80f, 70f, 90f, 60f), Corners.all(10f))
+            picture(photo, Rect(70f, 60f, 110f, 80f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
+            popClip()
+            pushLayer(0.5f)
+            picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
+            vector(star, 250f, 100f, 1f, 1f, rgb(0x0F9D6E), null, 0f)
+            popLayer()
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            check("paths-images-$scale", scene, (320 * scale).toInt(), (150 * scale).toInt(), scale)
+        }
+    }
+
+    /** A checkerboard of eight pixels, its right quarter half transparent. */
+    private fun checkerboard(width: Int, height: Int): Image {
+        val surface = Surface.makeRaster(ImageInfo.makeN32Premul(width, height))
+        val paint = Paint()
+        for (y in 0 until height step 8) {
+            for (x in 0 until width step 8) {
+                val alpha = if (x >= width * 3 / 4) 0x80 else 0xFF
+                paint.color = (alpha shl 24) or (if ((x / 8 + y / 8) % 2 == 0) 0x2F6FEB else 0xE0672B)
+                surface.canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(x.toFloat(), y.toFloat(), 8f, 8f), paint)
+            }
+        }
+        return Image(width, height, surface.makeImageSnapshot())
+    }
+
+    @Test
     fun theGallery() {
         ThemeManager.mode = ThemeMode.Light
         val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
         try {
             host.renderPng()
-            val scene = Scene()
-            for (op in host.window.scene.ops) if (op !is DrawOp.Vector) scene.add(op)
-            check("gallery", scene, 2200, 1520, 2f)
+            check("gallery", host.window.scene, 2200, 1520, 2f)
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System

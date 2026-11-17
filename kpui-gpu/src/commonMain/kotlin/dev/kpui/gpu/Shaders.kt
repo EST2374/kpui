@@ -5,7 +5,8 @@ package dev.kpui.gpu
  * check on the CPU is what the GPU draws. Kept in common code, where any backend can reach it.
  *
  * Bindings: group 0 holds the viewport (its size in device pixels) and the instances of the
- * draw call's kind as an array of `vec4`s; group 1 the texture an atlas page or a layer is in.
+ * draw call's kind as an array of `vec4`s; group 1 the texture an atlas page, an image or a
+ * layer is in.
  * Every instance is drawn as two triangles over its box; the fragment shader works out what
  * covers each pixel and returns a premultiplied colour, blended with `one, one - src alpha`.
  */
@@ -18,6 +19,8 @@ object Shaders {
     const val GLYPH_VERTEX = "glyph_vertex"
     const val GLYPH_FRAGMENT = "glyph_fragment"
     const val COLOR_GLYPH_FRAGMENT = "color_glyph_fragment"
+    const val IMAGE_VERTEX = "image_vertex"
+    const val IMAGE_FRAGMENT = "image_fragment"
     const val LAYER_VERTEX = "layer_vertex"
     const val LAYER_FRAGMENT = "layer_fragment"
 
@@ -291,6 +294,45 @@ fn color_glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let clip = clip_coverage(p, instances[base + 3u], instances[base + 4u]);
     // Colour glyphs bring their own colour, premultiplied; the text's alpha still applies.
     return tile_texel(base, p) * (instances[base + 2u].a * clip);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity.
+// ---------------------------------------------------------------------------------------------
+
+@vertex
+fn image_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
+    let b = instances[i * 6u];
+    return place(b.xy - vec2<f32>(1.0), b.xy + b.zw + vec2<f32>(1.0), v, i);
+}
+
+fn image_texel(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
+    return textureLoad(page, clamp(vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1)), 0);
+}
+
+@fragment
+fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let base = input.instance * 6u;
+    let p = input.position.xy;
+    let b = instances[base];
+    let source = instances[base + 1u];
+    let clip = clip_coverage(p, instances[base + 3u], instances[base + 4u]);
+    let cover = box_coverage(p, b.xy, b.xy + b.zw, instances[base + 2u]) * clip * instances[base + 5u].x;
+    if (cover <= 0.0) {
+        discard;
+    }
+    // Bilinear by hand, from inside the source rectangle only (Skia's strict drawing): the
+    // same samples on every GPU, and the same as CpuRenderer's.
+    let lo = source.xy + vec2<f32>(0.5);
+    let hi = max(lo, source.xy + source.zw - vec2<f32>(0.5));
+    let uv = clamp(source.xy + (p - b.xy) / b.zw * source.zw, lo, hi) - vec2<f32>(0.5);
+    let f = floor(uv);
+    let w = uv - f;
+    let i = vec2<i32>(f);
+    let size = vec2<i32>(textureDimensions(page));
+    let top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
+    let low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
+    return mix(top, low, w.y) * cover;
 }
 
 // ---------------------------------------------------------------------------------------------

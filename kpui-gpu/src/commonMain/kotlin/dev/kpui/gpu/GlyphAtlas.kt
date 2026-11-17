@@ -1,7 +1,9 @@
 package dev.kpui.gpu
 
 import dev.kpui.FontId
+import dev.kpui.Path
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Packs rectangles into a page of [width] by [height] pixels, bottom-left first along a skyline:
@@ -172,6 +174,32 @@ interface GlyphRasterizer {
 }
 
 /**
+ * Draws paths into bitmaps for the [GlyphAtlas]: how much of each pixel a path covers, filled or
+ * stroked. Each platform has one; on the desktop it is Skia, so that a path has the pixels the
+ * Skia renderer gives it.
+ */
+interface PathRasterizer {
+    /**
+     * Draws [path], scaled by ([scaleX], [scaleY]) and moved by ([subpixelX], [subpixelY]) (each
+     * 0, 0.25, 0.5 or 0.75), into [into] as one byte of coverage per pixel. With [stroke] the
+     * outline is drawn, [strokeWidth] wide in the path's units, with round caps and joins, as
+     * the Skia renderer strokes; otherwise the path is filled. [GlyphBitmap.left] and
+     * [GlyphBitmap.top] place the bitmap relative to the path's origin, as for a glyph.
+     * Returns false if nothing is covered.
+     */
+    fun rasterize(
+        path: Path,
+        scaleX: Float,
+        scaleY: Float,
+        subpixelX: Float,
+        subpixelY: Float,
+        stroke: Boolean,
+        strokeWidth: Float,
+        into: GlyphBitmap,
+    ): Boolean
+}
+
+/**
  * The glyphs a GPU renderer draws from, in pages of [pageSize] square pixels: one byte per pixel
  * for ordinary glyphs, four for colour ones. A glyph is drawn into a page the first time it is
  * asked for, at one of four positions between two pixels ([SUBPIXELS]), and taken from there
@@ -184,9 +212,14 @@ class GlyphAtlas(
     private val rasterizer: GlyphRasterizer,
     val pageSize: Int = 1024,
     private val keepFrames: Int = 60,
+    private val paths: PathRasterizer? = null,
 ) {
-    /** One page of the atlas. */
-    class Page internal constructor(val id: Int, val color: Boolean, size: Int) {
+    /**
+     * One page of the atlas. Pages hold glyphs, colour glyphs or the masks of paths ([masks]),
+     * never a mix: paths drawn by a canvas can change in every frame, and their pages are
+     * emptied a few frames after their last use, which would drop glyphs that are still drawn.
+     */
+    class Page internal constructor(val id: Int, val color: Boolean, size: Int, val masks: Boolean = false) {
         /** The pixels, row after row: one byte each, or four (RGBA, premultiplied) for colour. */
         val pixels = ByteArray(size * size * (if (color) 4 else 1))
         internal val packer = AtlasPacker(size, size)
@@ -213,6 +246,9 @@ class GlyphAtlas(
     /** The pages, by [Page.id]. */
     val pages: List<Page> get() = pageList
 
+    /** Whether paths can be drawn into the atlas: a [PathRasterizer] was given. */
+    val drawsPaths: Boolean get() = paths != null
+
     private var frame = 0L
     private val bitmap = GlyphBitmap()
     private val keys = LongIntMap()
@@ -238,6 +274,114 @@ class GlyphAtlas(
     }
 
     /**
+     * The tiles of [path] scaled by ([scaleX], [scaleY]) device pixels per unit, its origin at
+     * subpixel position ([subpixelX], [subpixelY]) (0 to 3, quarters of a pixel), filled or, with
+     * [stroke], stroked [strokeWidth] wide; drawn first if need be. A mask larger than a page is
+     * cut into tiles; each is placed by its own [tileLeft] and [tileTop]. Returns `null` if the
+     * path covers nothing or no [PathRasterizer] was given.
+     *
+     * A path is known by its identity and its [Path.revision]: a path that changes is drawn anew.
+     */
+    fun mask(
+        path: Path,
+        scaleX: Float,
+        scaleY: Float,
+        subpixelX: Int,
+        subpixelY: Int,
+        stroke: Boolean,
+        strokeWidth: Float,
+    ): IntArray? {
+        val rasterizer = paths ?: return null
+        val key = maskKey.set(path, scaleX, scaleY, subpixelX, subpixelY, stroke, strokeWidth)
+        val known = masks[key]
+        if (known != null) {
+            for (tile in known) pageList[tilePages[tile]].lastUsed = frame
+            return known.takeIf { it.isNotEmpty() }
+        }
+        val drawn = rasterizer.rasterize(
+            path, scaleX, scaleY, subpixelX / SUBPIXELS.toFloat(), subpixelY / SUBPIXELS.toFloat(),
+            stroke, strokeWidth, bitmap,
+        )
+        val stored = key.copy()
+        if (!drawn || bitmap.width <= 0 || bitmap.height <= 0) {
+            masks[stored] = NO_TILES
+            return null
+        }
+        // Cut into pieces that fit a page with their margin of one pixel.
+        val piece = pageSize - 1
+        val tiles = IntArray(((bitmap.width + piece - 1) / piece) * ((bitmap.height + piece - 1) / piece))
+        var n = 0
+        var y = 0
+        while (y < bitmap.height) {
+            val h = min(piece, bitmap.height - y)
+            var x = 0
+            while (x < bitmap.width) {
+                val w = min(piece, bitmap.width - x)
+                val (page, position) = place(w, h, color = false, masks = true)!!
+                val px = position ushr 16
+                val py = position and 0xFFFF
+                copy(bitmap, x, y, w, h, page, px, py)
+                val index = newTile()
+                tileXs[index] = px
+                tileYs[index] = py
+                tileWidths[index] = w
+                tileHeights[index] = h
+                tileLefts[index] = bitmap.left + x
+                tileTops[index] = bitmap.top + y
+                tilePages[index] = page.id
+                page.lastUsed = frame
+                tiles[n++] = index
+                x += w
+            }
+            y += h
+        }
+        masks[stored] = tiles
+        return tiles
+    }
+
+    /** What a path's mask is known by: the path itself, its revision and how it is drawn. */
+    private data class MaskKey(
+        var path: Path? = null,
+        var revision: Int = 0,
+        var scaleX: Float = 0f,
+        var scaleY: Float = 0f,
+        var subpixels: Int = 0,
+        var stroke: Boolean = false,
+        var strokeWidth: Float = 0f,
+    ) {
+        fun set(path: Path, scaleX: Float, scaleY: Float, subpixelX: Int, subpixelY: Int, stroke: Boolean, width: Float) =
+            apply {
+                this.path = path
+                revision = path.revision
+                this.scaleX = scaleX
+                this.scaleY = scaleY
+                subpixels = subpixelX * SUBPIXELS + subpixelY
+                this.stroke = stroke
+                strokeWidth = if (stroke) width else 0f
+            }
+
+        // Paths compare by identity: two paths with the same points are drawn the same, but
+        // finding that out costs more than drawing the second.
+        override fun equals(other: Any?): Boolean = other is MaskKey && other.path === path &&
+            other.revision == revision && other.scaleX == scaleX && other.scaleY == scaleY &&
+            other.subpixels == subpixels && other.stroke == stroke && other.strokeWidth == strokeWidth
+
+        override fun hashCode(): Int {
+            var h = path.hashCode()
+            h = 31 * h + revision
+            h = 31 * h + scaleX.toRawBits()
+            h = 31 * h + scaleY.toRawBits()
+            h = 31 * h + subpixels
+            h = 31 * h + (if (stroke) 1 else 0)
+            return 31 * h + strokeWidth.toRawBits()
+        }
+    }
+
+    // Looked up with one key that is filled in each time; a copy goes into the map.
+    private val maskKey = MaskKey()
+    private val masks = HashMap<MaskKey, IntArray>()
+
+    /**
      * The tile of [glyph] of [font] at [size] device pixels with its origin at subpixel
      * position [subpixel] (0 to 3, quarters of a pixel), for text of the colour [argb], drawing
      * it first if need be. Returns the tile's index for the accessors below, or -1 if the glyph
@@ -261,14 +405,14 @@ class GlyphAtlas(
             keys.put(key, NO_PIXELS)
             return -1
         }
-        val (page, position) = place(bitmap.width, bitmap.height, bitmap.color) ?: run {
+        val (page, position) = place(bitmap.width, bitmap.height, bitmap.color, masks = false) ?: run {
             // Larger than a page: such a glyph is not drawn, rather than drawn wrong.
             keys.put(key, NO_PIXELS)
             return -1
         }
         val x = position ushr 16
         val y = position and 0xFFFF
-        copy(bitmap, page, x, y)
+        copy(bitmap, 0, 0, bitmap.width, bitmap.height, page, x, y)
         val index = newTile()
         tileXs[index] = x
         tileYs[index] = y
@@ -296,25 +440,29 @@ class GlyphAtlas(
     /** The id of the page the tile is in, see [pages]. */
     fun tilePage(tile: Int): Int = tilePages[tile]
 
-    private fun place(width: Int, height: Int, color: Boolean): Pair<Page, Int>? {
+    private fun place(width: Int, height: Int, color: Boolean, masks: Boolean): Pair<Page, Int>? {
         // One pixel of space around each glyph, so that sampling one never reaches the next.
         val w = width + 1
         val h = height + 1
         for (page in pageList) {
-            if (page.color != color) continue
+            if (page.color != color || page.masks != masks) continue
             val at = page.packer.allocate(w, h)
             if (at >= 0) return page to at
         }
         var oldest: Page? = null
         for (page in pageList) {
-            if (page.color == color && (oldest == null || page.lastUsed < oldest.lastUsed)) oldest = page
+            if (page.color != color || page.masks != masks) continue
+            if (oldest == null || page.lastUsed < oldest.lastUsed) oldest = page
         }
-        if (oldest != null && oldest.lastUsed <= frame - keepFrames) {
+        // Masks of paths that were not drawn for a few frames go: a canvas that animates makes
+        // new ones in every frame. Glyphs are kept longer, they come back.
+        val keep = if (masks) MASK_FRAMES else keepFrames
+        if (oldest != null && oldest.lastUsed <= frame - keep) {
             evict(oldest)
             val at = oldest.packer.allocate(w, h)
             if (at >= 0) return oldest to at
         }
-        val page = Page(pageList.size, color, pageSize)
+        val page = Page(pageList.size, color, pageSize, masks)
         pageList.add(page)
         val at = page.packer.allocate(w, h)
         return if (at >= 0) page to at else null
@@ -326,6 +474,18 @@ class GlyphAtlas(
         page.pixels.fill(0)
         page.touch(0, 0, pageSize, pageSize)
         keys.removeIf { tile -> tile >= 0 && tilePages[tile] == page.id }
+        val stale = masks.entries.filter { (_, tiles) -> tiles.any { tilePages[it] == page.id } }
+        for ((key, tiles) in stale) {
+            masks.remove(key)
+            // The pieces of a large mask on other pages go with it.
+            for (tile in tiles) {
+                if (tilePages[tile] != page.id && tilePages[tile] >= 0) {
+                    tilePages[tile] = -1
+                    if (freeCount == freeTiles.size) freeTiles = freeTiles.copyOf(freeCount * 2)
+                    freeTiles[freeCount++] = tile
+                }
+            }
+        }
         for (i in 0 until tileCount) {
             if (tilePages[i] == page.id) {
                 tilePages[i] = -1
@@ -347,17 +507,24 @@ class GlyphAtlas(
         return tileCount++
     }
 
-    private fun copy(bitmap: GlyphBitmap, page: Page, x: Int, y: Int) {
+    /** Copies the part of [bitmap] from ([fromX], [fromY]), [w] by [h], to ([x], [y]) in [page]. */
+    private fun copy(bitmap: GlyphBitmap, fromX: Int, fromY: Int, w: Int, h: Int, page: Page, x: Int, y: Int) {
         val bytes = if (bitmap.color) 4 else 1
-        val row = bitmap.width * bytes
-        for (r in 0 until bitmap.height) {
-            bitmap.pixels.copyInto(page.pixels, ((y + r) * pageSize + x) * bytes, r * row, r * row + row)
+        val stride = bitmap.width * bytes
+        val row = w * bytes
+        for (r in 0 until h) {
+            val from = (fromY + r) * stride + fromX * bytes
+            bitmap.pixels.copyInto(page.pixels, ((y + r) * pageSize + x) * bytes, from, from + row)
         }
-        page.touch(x, y, x + bitmap.width, y + bitmap.height)
+        page.touch(x, y, x + w, y + h)
     }
 
     private companion object {
         const val NO_PIXELS = -1
+        val NO_TILES = IntArray(0)
+
+        /** Frames after which a page of path masks that was not drawn from can be emptied. */
+        const val MASK_FRAMES = 3
 
         /**
          * How many brightness steps glyphs are drawn in. Skia's own glyph cache has as many for

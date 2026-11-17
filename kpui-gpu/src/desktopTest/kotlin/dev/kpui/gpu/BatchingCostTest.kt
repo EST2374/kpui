@@ -21,7 +21,7 @@ class BatchingCostTest {
         try {
             host.renderFrame()
             val scene = host.window.scene
-            val atlas = GlyphAtlas(SkiaGlyphRasterizer())
+            val atlas = GlyphAtlas(SkiaGlyphRasterizer(), paths = SkiaPathRasterizer())
             val batcher = SceneBatcher(atlas)
             val frame = GpuFrame()
             // The first run draws the glyphs into the atlas and grows the arrays.

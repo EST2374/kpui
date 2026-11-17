@@ -8,6 +8,7 @@ import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.gpu.SkiaGlyphRasterizer
+import dev.kpui.gpu.SkiaPathRasterizer
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
 import kotlin.test.Test
@@ -40,7 +41,7 @@ class ReplayCostTest {
                 surface.flushAndSubmit()
             }
 
-            val atlas = GlyphAtlas(SkiaGlyphRasterizer())
+            val atlas = GlyphAtlas(SkiaGlyphRasterizer(), paths = SkiaPathRasterizer())
             val batcher = SceneBatcher(atlas)
             val frame = GpuFrame()
             val renderer = WgpuRenderer(context, atlas)

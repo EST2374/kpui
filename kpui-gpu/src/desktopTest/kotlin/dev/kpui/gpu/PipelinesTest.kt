@@ -5,11 +5,14 @@ import dev.kpui.Color
 import dev.kpui.Corners
 import dev.kpui.Edges
 import dev.kpui.FontWeight
+import dev.kpui.Image
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextAlign
 import dev.kpui.TextStyle
 import dev.kpui.DrawOp
+import dev.kpui.Path
+import dev.kpui.components.Icons
 import dev.kpui.components.ThemeManager
 import dev.kpui.components.ThemeMode
 import dev.kpui.desktop.HeadlessWindow
@@ -21,6 +24,7 @@ import dev.kpui.rgb
 import dev.kpui.rgba
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
 import java.io.File
 import kotlin.math.abs
@@ -42,9 +46,10 @@ import kotlin.test.assertTrue
  * The pictures of each run are in `kpui-gpu/build/pipelines`.
  */
 class PipelinesTest {
-    private val atlas = GlyphAtlas(SkiaGlyphRasterizer())
-    private val batcher = SceneBatcher(atlas)
-    private val renderer = CpuRenderer(atlas)
+    private val atlas = GlyphAtlas(SkiaGlyphRasterizer(), paths = SkiaPathRasterizer())
+    private val images = skiaImageStore()
+    private val batcher = SceneBatcher(atlas, images)
+    private val renderer = CpuRenderer(atlas, images)
     private val text = SkiaTextSystem()
 
     /** The scene through Skia, as premultiplied ARGB. */
@@ -234,20 +239,94 @@ class PipelinesTest {
     }
 
     @Test
+    fun paths() {
+        check("paths", 320, 200) {
+            // The icons of the components: outlines with round caps and joins.
+            val check = Path.svg(Icons.Check)
+            val close = Path.svg(Icons.Close)
+            vector(check, 10f, 10f, 0.5f, 0.5f, null, rgb(0x2F6FEB), 3f)
+            vector(close, 30.3f, 10.6f, 0.75f, 0.75f, null, rgb(0x1B1D21), 2.5f)
+            vector(Path.svg(Icons.Plus), 60f, 10f, 1f, 1f, null, rgb(0xD63B30), 2f)
+            // Filled shapes: a star, and a circle of arcs, partly transparent.
+            val star = Path().moveTo(12f, 0f).lineTo(15f, 9f).lineTo(24f, 9f).lineTo(17f, 14f)
+                .lineTo(20f, 23f).lineTo(12f, 17f).lineTo(4f, 23f).lineTo(7f, 14f).lineTo(0f, 9f).close()
+            vector(star, 100f, 10f, 2f, 2f, rgb(0xE0672B), rgb(0x1B1D21), 1f)
+            val circle = Path().moveTo(0f, 20f).arcTo(20f, 20f, 0f, false, true, 40f, 20f)
+                .arcTo(20f, 20f, 0f, false, true, 0f, 20f).close()
+            vector(circle, 170.5f, 12.25f, 1f, 1f, rgba(0x7C3AED99), null, 0f)
+            // A hairline, as a canvas draws its lines.
+            vector(Path().moveTo(0f, 0f).lineTo(300f, 0f), 10f, 80.5f, 1f, 1f, null, rgb(0x6A707C), 1f)
+            // Inside a rounded clip.
+            pushClip(Rect(220f, 10f, 80f, 60f), Corners.all(12f))
+            vector(star, 210f, 0f, 4f, 4f, rgb(0x0F9D6E), null, 0f)
+            popClip()
+            // Wider than an atlas page at a scale of 2: drawn in pieces.
+            vector(Path().moveTo(0f, 0f).lineTo(600f, 30f), 10f, 120f, 1f, 1f, null, rgb(0x2F6FEB), 4f)
+        }
+    }
+
+    @Test
+    fun pictures() {
+        val photo = testImage(64, 48)
+        val frame = check("images", 320, 200) {
+            // As large as it is, on whole and on fractional pixels.
+            picture(photo, Rect(10f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero)
+            picture(photo, Rect(84.5f, 10.25f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero)
+            // Enlarged and reduced, so that the samples fall between texels.
+            picture(photo, Rect(160f, 10f, 150f, 110f), Rect(0f, 0f, 64f, 48f), Corners.all(16f))
+            picture(photo, Rect(10f, 70f, 40f, 30f), Rect(0f, 0f, 64f, 48f), Corners.Zero)
+            // Part of it, enlarged: nothing from beyond the part may bleed in.
+            picture(photo, Rect(60f, 70f, 80f, 80f), Rect(16f, 8f, 20f, 20f), Corners.all(40f))
+            // Under a rounded clip and in a layer.
+            pushClip(Rect(10f, 130f, 120f, 60f), Corners.all(14f))
+            picture(photo, Rect(0f, 120f, 140f, 80f), Rect(0f, 0f, 64f, 48f), Corners.Zero)
+            popClip()
+            pushLayer(0.5f)
+            picture(photo, Rect(160f, 130f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.all(6f))
+            popLayer()
+        }
+        assertEquals(0, frame.skipped)
+        // All of them one image: one draw call, but for the layer, whose opacity they take.
+        val kinds = (0 until frame.commandCount).map { frame.kind(it) }
+        assertEquals(listOf(GpuFrame.DRAW_IMAGES), kinds.distinct())
+    }
+
+    /**
+     * An image with sharp edges between colours and transparent parts, so that what the sampling
+     * does shows: a checkerboard of eight pixels, its light squares shaded from square to square,
+     * and its right quarter half transparent.
+     */
+    private fun testImage(width: Int, height: Int): Image {
+        val surface = Surface.makeRaster(ImageInfo.makeN32Premul(width, height))
+        val paint = Paint()
+        for (y in 0 until height step 8) {
+            for (x in 0 until width step 8) {
+                val dark = (x / 8 + y / 8) % 2 == 0
+                val alpha = if (x >= width * 3 / 4) 0x80 else 0xFF
+                val rgb = if (dark) 0x2F6FEB else ((0xC0 + y) shl 16) or ((0x40 + 2 * x) shl 8) or 0x2B
+                paint.color = (alpha shl 24) or (rgb and 0xFFFFFF)
+                surface.canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(x.toFloat(), y.toFloat(), 8f, 8f), paint)
+            }
+        }
+        val image = surface.makeImageSnapshot()
+        return Image(width, height, image)
+    }
+
+    @Test
     fun theGallery() {
-        // The whole gallery, but for its icons: paths are the next part of the milestone.
         ThemeManager.mode = ThemeMode.Light
         val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
         try {
             host.renderPng()
-            val scene = Scene()
-            var icons = 0
-            for (op in host.window.scene.ops) if (op is DrawOp.Vector) icons++ else scene.add(op)
+            val scene = host.window.scene
             val frame = GpuFrame()
             assertSame(scene, 2200, 1520, 2f, "gallery", frame)
+            // Everything the gallery draws, its icons included.
             assertEquals(0, frame.skipped)
-            println("PIPELINE gallery: ${scene.size} operations, $icons icons left out, ${frame.drawCalls} draw calls")
-            assertTrue(frame.drawCalls <= 24, "${frame.drawCalls} draw calls")
+            println("PIPELINE gallery: ${scene.size} operations, ${frame.drawCalls} draw calls")
+            // Icons are masks on pages of their own (see GlyphAtlas.mask), so where an icon sits
+            // in a button next to its label, the two take a draw call each.
+            assertTrue(frame.drawCalls <= 28, "${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
