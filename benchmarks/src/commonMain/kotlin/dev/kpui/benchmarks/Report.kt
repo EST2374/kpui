@@ -22,6 +22,7 @@ private val Metrics = listOf(
     Metric("layoutNanos") { it.layoutNanos },
     Metric("paintNanos") { it.paintNanos },
     Metric("replayNanos") { it.replayNanos },
+    Metric("waitNanos") { it.waitNanos },
     Metric("allocatedBytes") { it.allocatedBytes },
     Metric("drawOps") { it.drawOps.toLong() },
     Metric("viewsRendered") { it.viewsRendered.toLong() },
@@ -77,7 +78,7 @@ private fun quote(text: String): String = buildString {
  */
 fun List<ScenarioResult>.toTable(): String {
     val header = listOf(
-        "scenario", "frames", "frame ms", "p95 ms", "render", "layout", "paint", "replay", "alloc/frame", "draw ops", "views",
+        "scenario", "frames", "frame ms", "p95 ms", "render", "layout", "paint", "replay", "gpu wait", "alloc/frame", "draw ops", "views",
     )
     val rows = ArrayList<List<String>>()
     for (result in this) {
@@ -99,6 +100,7 @@ fun List<ScenarioResult>.toTable(): String {
                     millis(median { it.layoutNanos }),
                     millis(median { it.paintNanos }),
                     millis(median { it.replayNanos }),
+                    millis(median { it.waitNanos }),
                     bytes(median { it.allocatedBytes }),
                     median { it.drawOps.toLong() }.toString(),
                     median { it.viewsRendered.toLong() }.toString(),

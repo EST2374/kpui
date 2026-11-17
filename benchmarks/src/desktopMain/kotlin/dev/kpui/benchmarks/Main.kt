@@ -7,7 +7,10 @@ import java.io.File
 import java.lang.management.ManagementFactory
 import kotlin.system.exitProcess
 
-/** Runs the scenarios on the JVM, off-screen, with Skia's CPU rasteriser doing the replay. */
+/**
+ * Runs the scenarios on the JVM, off-screen, with Skia's CPU rasteriser doing the replay.
+ * [GpuBenchmarkHost] replays with WebGPU instead.
+ */
 class DesktopBenchmarkHost : BenchmarkHost {
     // The standard ThreadMXBean has no allocation counter; HotSpot's extension of it does.
     private val threads = ManagementFactory.getThreadMXBean() as? com.sun.management.ThreadMXBean
@@ -33,20 +36,42 @@ class DesktopBenchmarkWindow(val headless: HeadlessWindow) : BenchmarkWindow {
     override fun dispose() = headless.dispose()
 }
 
+/** A picture of what [window] shows, as the host that opened it draws it. */
+private fun screenshot(window: BenchmarkWindow, file: File) = when (window) {
+    is DesktopBenchmarkWindow -> window.headless.screenshot(file)
+    is GpuBenchmarkHost.GpuBenchmarkWindow -> window.screenshot(file)
+    else -> error("No pictures from ${window::class.simpleName}")
+}
+
 /**
  * `./gradlew :benchmarks:run` ends up here. Arguments: the directory for the JSON results,
- * then optionally the names of the scenarios to run (default: all).
+ * then optionally the names of the scenarios to run (default: all). With `KPUI_RENDERER=gpu`
+ * (or the system property `kpui.renderer`) the scenes are replayed with WebGPU, and the results
+ * go into the directory's `gpu` folder.
  */
 fun main(args: Array<String>) {
-    val directory = File(args.firstOrNull() ?: "build/results")
+    val wanted = System.getenv("KPUI_RENDERER") ?: System.getProperty("kpui.renderer") ?: "skia"
+    val gpu = when (wanted) {
+        "skia" -> null
+        "gpu" -> GpuBenchmarkHost.open() ?: run {
+            System.err.println("FAILED: no WebGPU adapter to replay the scenes with.")
+            exitProcess(1)
+        }
+        else -> {
+            System.err.println("FAILED: unknown renderer '$wanted'; choose skia or gpu.")
+            exitProcess(1)
+        }
+    }
+    val base = File(args.firstOrNull() ?: "build/results")
+    val directory = if (gpu != null) File(base, "gpu") else base
     directory.mkdirs()
-    val runner = BenchmarkRunner(DesktopBenchmarkHost())
+    val runner = BenchmarkRunner(gpu ?: DesktopBenchmarkHost())
     val selected = args.drop(1).ifEmpty { runner.scenarios }
     val environment = linkedMapOf(
         "runtime" to "JVM ${System.getProperty("java.vm.name")} ${System.getProperty("java.vm.version")}",
         "os" to "${System.getProperty("os.name")} ${System.getProperty("os.arch")}",
         "processors" to Runtime.getRuntime().availableProcessors().toString(),
-        "renderer" to "Skia CPU raster (HeadlessWindow)",
+        "renderer" to (gpu?.description ?: "Skia CPU raster (HeadlessWindow)"),
     )
 
     val started = System.nanoTime()
@@ -58,10 +83,11 @@ fun main(args: Array<String>) {
     // A picture of each view that was measured, to check that the numbers describe what they
     // claim to.
     for (scenario in selected.distinctBy(runner::viewOf)) {
-        val window = runner.open(scenario) as DesktopBenchmarkWindow
-        window.headless.screenshot(File(directory, "${runner.viewOf(scenario)}-view.png"))
+        val window = runner.open(scenario)
+        screenshot(window, File(directory, "${runner.viewOf(scenario)}-view.png"))
         window.dispose()
     }
+    gpu?.close()
 
     println()
     print(results.toTable())
