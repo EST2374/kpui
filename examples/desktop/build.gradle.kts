@@ -8,22 +8,32 @@ plugins {
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
 
+// The app runs on Java 22 or later because it can draw with WebGPU (KPUI_RENDERER=gpu), and
+// kpui-wgpu needs Java's foreign function interface for that. kpui's libraries stay on 17.
 kotlin {
-    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    jvmToolchain(25)
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_22) }
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_22
 }
 
 dependencies {
     implementation(project(":examples:gallery"))
     runtimeOnly(skikoRuntime)
+    runtimeOnly(project(":kpui-wgpu"))
 }
 
 application {
     mainClass.set("dev.kpui.examples.desktop.MainKt")
+    // What the WebGPU renderer needs: calls into wgpu-native, and the X11 window behind the
+    // AWT canvas, which AWT does not publish. Harmless when drawing with Skia.
+    applicationDefaultJvmArgs = listOf(
+        "--enable-native-access=ALL-UNNAMED",
+        "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
+        "--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED",
+    )
 }
 
 // Renders the gallery without opening a window and writes PNGs to <repo>/screenshots.
