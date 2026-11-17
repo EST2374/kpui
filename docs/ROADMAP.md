@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, 16 times as fast as Skia on the text-heavy benchmark, in windows on Linux with `KPUI_RENDERER=gpu`, paths and images included (M5, parts 1 to 4). macOS and Windows windows are next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, 16 times as fast as Skia on the text-heavy benchmark, in windows on Linux with `KPUI_RENDERER=gpu`, paths and images included, and in the benchmarks (M5, parts 1 to 4). macOS and Windows windows are next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -525,8 +525,8 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
   in step with the display, resizing. The gallery runs with `KPUI_RENDERER=gpu`.
 - [ ] macOS and Windows surfaces (a `CAMetalLayer` for the AWT view, an `HWND`); until then
   `KPUI_RENDERER=gpu` falls back to Skia there, with a message.
-- [ ] The benchmarks run on the GPU. The `benchmarks` module is on Java 17 and cannot use
-  `kpui-wgpu`; `ReplayCostTest` measures the acceptance's scene meanwhile.
+- [x] The benchmarks run on the GPU: `KPUI_RENDERER=gpu ./gradlew :benchmarks:run`, with the
+  time spent waiting for the GPU in a column of its own.
 - [x] Part 4: paths (the icons) and images, as masks in the atlas and as a fourth kind of
   instance. Nothing in the gallery is left out any more.
 
@@ -643,6 +643,45 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
 - Not done: images stay in the store and on the GPU for as long as the renderer lives. Letting
   go of images a window no longer shows needs a notion of their lifetime that `Image` does
   not have yet.
+
+**As built (benchmarks on the GPU).** See [benchmarks/README.md](../benchmarks/README.md).
+
+- **The `benchmarks` module moved to Java 22** (built with JDK 25), as `kpui-wgpu` is, and
+  `KPUI_RENDERER=gpu` replays its scenes with `GpuBenchmarkHost`: the same views and the same
+  text shaping, batched and drawn with WebGPU into a texture, then waited for. One device,
+  atlas and renderer serve all windows of a run, as Skia's glyph cache does for Skia's.
+- **Waiting for the GPU is a column of its own** (`gpu wait`), apart from `replay`, which is
+  now the renderer's work on the calling thread. A window does not wait, it presents and goes
+  on; the frame column includes the wait all the same.
+- `BatchingCostTest` and `ReplayCostTest` moved into the module, out of `kpui-gpu` and
+  `kpui-wgpu`, so that no library module depends on one on Java 22, not even in its tests.
+- Moving from JDK 21 to 25 leaves Skia's numbers where they were: on `main` with JDK 21 the
+  `textHeavy` frame took 40.1 ms and its replay 38.1, against 40.2 and 38.2 here.
+- Measured, medians of three runs each, taken in turn with `JAVA_TOOL_OPTIONS=-Xmn1200m`
+  (Intel Arc integrated GPU on Vulkan, Linux, JDK 25), in milliseconds:
+
+  | Scenario | Skia replay | GPU replay | GPU wait | Skia frame | GPU frame |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | `bigList / firstFrame` | 31.5 | 6.1 | 0.64 | 382 | 350 |
+  | `bigList / steady` | 1.28 | 1.27 | 0.73 | 4.62 | 5.60 |
+  | `smallChange / frame` | 1.13 | 0.93 | 0.75 | 4.36 | 5.24 |
+  | `textHeavy / scroll` | 38.2 | 3.9 | 1.62 | 40.2 | 7.0 |
+
+  The acceptance's 2× for `textHeavy` holds in the benchmark itself: its replay takes 5.5 ms
+  with the wait instead of 38.2, and the whole frame 7.0 ms instead of 40.2.
+- **Small frames are not faster on the GPU.** The list's frames, some 70 operations, cost the
+  UI thread about what Skia's take, and then wait 0.75 ms for the GPU. Their layout also takes
+  0.3 to 0.5 ms longer than with Skia, though it does the same; my reading is that the thread
+  sleeps while it waits and the next frame starts on a cooled-down core. Recording and
+  submitting a frame takes 0.2 ms when frames follow each other directly, but 0.9 ms with 6 ms
+  of other work between them: wgpu-native and the driver run with cold caches. Fewer uploads
+  per frame and a thread of its own for rendering are the levers; both are left for when a
+  real window shows the cost.
+- Found on the way: batching looked up every glyph of every text run in the atlas, and drew it
+  there, before it asked whether the glyph showed. The first frame of the list, 30 000 runs of
+  which a few dozen show, took 21 ms to batch; runs, paths and images outside the frame or
+  their clip are now left out whole first, and it takes 1.0 ms. Glyphs that never show no
+  longer fill the atlas either.
 
 ### M6 · Kotlin/Native desktop
 

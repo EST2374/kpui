@@ -19,7 +19,8 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
-| Frame benchmarks (about a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
+| Frame benchmarks (under half a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
+| The same, replayed with WebGPU (results in `benchmarks/build/results/gpu/`) | `KPUI_RENDERER=gpu ./gradlew :benchmarks:run` |
 | Compile only | `./gradlew :kpui-core:compileKotlinDesktop :kpui-core:compileAndroidMain` |
 
 There is no system Gradle; always use `./gradlew`. Android needs `local.properties` with
@@ -142,8 +143,9 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 - Skiko's `Shaper.shape(text, font, options, width, handler)` opens a font manager on every
   call (12 ms), and `ShapingOptions.withFontMgr` crashes the JVM. Pass the font, bidi, script
   and language iterators yourself, as `SkiaTextShaper` does (18 µs).
-- `kpui-wgpu` and the desktop example need JDK 25 installed (Gradle finds it as a toolchain);
-  their bytecode targets 22. The libraries stay on 17.
+- `kpui-wgpu`, `benchmarks` and the desktop example need JDK 25 installed (Gradle finds it as
+  a toolchain); their bytecode targets 22. The libraries stay on 17, so no library module may
+  depend on these three, not even in its tests.
   Its bindings follow the `webgpu.h` of the pinned wgpu-native release field by field
   (`Ffi.kt`, the header is in `kpui-wgpu/build/wgpu-native/`): changing the version means
   comparing every struct used. Call the method handles with `invoke`, not `invokeExact`;

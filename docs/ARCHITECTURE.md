@@ -294,7 +294,10 @@ Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► Wg
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
   across the window and keep everything below from joining it. The gallery's 192 operations
-  become 26 draw calls; the editor of the benchmarks, some 19 000 glyphs, two.
+  become 26 draw calls; the editor of the benchmarks, some 19 000 glyphs, two. Text runs,
+  paths and images outside the frame or their clip are left out before anything of them is
+  looked up or drawn into the atlas: the first frame of a list of 10 000 rows has 30 000 text
+  runs, of which a few dozen show.
 - **Clips** go with every instance (a box and its corner radii) instead of being a scissor
   per draw call, so they never end a batch, and rounded clips cost nothing extra. Nested clips
   are intersected on the CPU; a corner of the result is rounded if a clip it comes from is
@@ -352,7 +355,9 @@ JDK 25 and needs Java 22 or later to run; the rest of kpui stays on 17.
 The GPU's pixels are the CPU reference's within 2 of 255 (`WgpuRendererTest`), and those are
 Skia's within the thresholds above. The text-heavy benchmark scene, 19 000 glyphs at a scale of
 2, takes 7.6 ms on the GPU (an integrated Intel Arc, Vulkan), batching and waiting for the GPU
-included, and 119 ms with Skia's CPU rasteriser.
+included, and 119 ms with Skia's CPU rasteriser. The benchmarks replay with either
+(`KPUI_RENDERER=gpu ./gradlew :benchmarks:run`): see their README for the columns and the
+roadmap (M5) for the numbers.
 
 **Windows.** `DesktopWindow` draws through a `DesktopSurface`: an AWT component that shows the
 frames and takes the input. Skia's (`SkiaDesktopSurface`, Skiko's layer) is the default.
