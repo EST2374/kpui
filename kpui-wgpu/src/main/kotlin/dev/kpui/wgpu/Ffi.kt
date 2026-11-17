@@ -206,6 +206,18 @@ internal object Structs {
     )
     val TexelCopyBufferLayout = CStruct("offset" to U64, "bytesPerRow" to U32, "rowsPerImage" to U32)
     val TexelCopyBufferInfo = CStruct("layout" to TexelCopyBufferLayout, "buffer" to PTR)
+
+    val SurfaceDescriptor = CStruct("nextInChain" to PTR, "label" to StringView)
+    val SurfaceSourceXlibWindow = CStruct("chain" to ChainedStruct, "display" to PTR, "window" to U64)
+    val SurfaceCapabilities = CStruct(
+        "nextInChain" to PTR, "usages" to FLAGS, "formatCount" to SIZE, "formats" to PTR,
+        "presentModeCount" to SIZE, "presentModes" to PTR, "alphaModeCount" to SIZE, "alphaModes" to PTR,
+    )
+    val SurfaceConfiguration = CStruct(
+        "nextInChain" to PTR, "device" to PTR, "format" to ENUM, "usage" to FLAGS, "width" to U32, "height" to U32,
+        "viewFormatCount" to SIZE, "viewFormats" to PTR, "alphaMode" to ENUM, "presentMode" to ENUM,
+    )
+    val SurfaceTexture = CStruct("nextInChain" to PTR, "texture" to PTR, "status" to ENUM)
 }
 
 /** Values of the enums and flags of `webgpu.h` that kpui uses. */
@@ -253,6 +265,14 @@ internal object Enums {
     const val LoadOp_Load = 1
     const val LoadOp_Clear = 2
     const val StoreOp_Store = 1
+
+    const val SType_SurfaceSourceXlibWindow = 6
+    const val TextureFormat_BGRA8Unorm = 0x1B
+    const val PresentMode_Fifo = 1
+    const val CompositeAlphaMode_Auto = 0
+    const val CompositeAlphaMode_Opaque = 1
+    const val SurfaceTexture_SuccessOptimal = 1
+    const val SurfaceTexture_SuccessSuboptimal = 2
 
     const val DEPTH_SLICE_UNDEFINED = -1
     const val WHOLE_SIZE = -1L
@@ -313,6 +333,16 @@ internal class WgpuLibrary(path: Path) {
     val bufferMapAsync = function("wgpuBufferMapAsync", future, PTR, FLAGS, SIZE, SIZE, callbackInfo)
     val bufferGetConstMappedRange = function("wgpuBufferGetConstMappedRange", PTR, PTR, SIZE, SIZE)
     val bufferUnmap = function("wgpuBufferUnmap", null, PTR)
+
+    val instanceCreateSurface = function("wgpuInstanceCreateSurface", PTR, PTR, PTR)
+    val surfaceGetCapabilities = function("wgpuSurfaceGetCapabilities", ENUM, PTR, PTR, PTR)
+    val surfaceCapabilitiesFreeMembers =
+        function("wgpuSurfaceCapabilitiesFreeMembers", null, Structs.SurfaceCapabilities.layout)
+    val surfaceConfigure = function("wgpuSurfaceConfigure", null, PTR, PTR)
+    val surfaceGetCurrentTexture = function("wgpuSurfaceGetCurrentTexture", null, PTR, PTR)
+    val surfacePresent = function("wgpuSurfacePresent", ENUM, PTR)
+    val surfaceUnconfigure = function("wgpuSurfaceUnconfigure", null, PTR)
+    val surfaceRelease = function("wgpuSurfaceRelease", null, PTR)
 
     // Every object is released with a function of its own type.
     val instanceRelease = function("wgpuInstanceRelease", null, PTR)

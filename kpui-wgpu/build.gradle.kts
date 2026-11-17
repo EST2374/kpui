@@ -93,6 +93,15 @@ val fetchWgpuNative by tasks.registering(FetchWgpuNative::class) {
     destination.set(layout.buildDirectory.dir("wgpu-native/$wgpuVersion"))
 }
 
+// The library goes into the module's jar, as Skiko's does, so that an application that depends
+// on kpui-wgpu needs nothing else: WgpuContext unpacks it when it first opens a device.
+tasks.processResources {
+    from(fetchWgpuNative.map { it.destination.dir("lib") }) {
+        include(wgpuLibraryName)
+        into("dev/kpui/wgpu/native")
+    }
+}
+
 tasks.test {
     dependsOn(fetchWgpuNative)
     val library = fetchWgpuNative.flatMap { it.destination.file("lib/$wgpuLibraryName") }

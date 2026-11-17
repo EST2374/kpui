@@ -113,9 +113,31 @@ class WgpuContext private constructor(
     }
 
     companion object {
-        /** Where the library is: the system property `kpui.wgpu.library`, which the build sets for tests. */
-        fun defaultLibrary(): Path? =
-            System.getProperty("kpui.wgpu.library")?.let { Path.of(it) }?.takeIf { Files.exists(it) }
+        /**
+         * Where the library is: the system property `kpui.wgpu.library` if it is set, else the copy
+         * in this module's jar, unpacked into a temporary directory once per process.
+         */
+        fun defaultLibrary(): Path? {
+            System.getProperty("kpui.wgpu.library")?.let { return Path.of(it).takeIf { path -> Files.exists(path) } }
+            return unpacked
+        }
+
+        private val unpacked: Path? by lazy {
+            val os = System.getProperty("os.name").lowercase()
+            val name = when {
+                os.contains("win") -> "wgpu_native.dll"
+                os.contains("mac") -> "libwgpu_native.dylib"
+                else -> "libwgpu_native.so"
+            }
+            val resource = WgpuContext::class.java.getResourceAsStream("/dev/kpui/wgpu/native/$name")
+                ?: return@lazy null
+            val directory = Files.createTempDirectory("kpui-wgpu")
+            val file = directory.resolve(name)
+            resource.use { Files.copy(it, file) }
+            file.toFile().deleteOnExit()
+            directory.toFile().deleteOnExit()
+            file
+        }
 
         /**
          * Opens a device, or returns `null` if the library is missing or no adapter is there (a
