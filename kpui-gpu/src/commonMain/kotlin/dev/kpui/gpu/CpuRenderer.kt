@@ -1,0 +1,400 @@
+package dev.kpui.gpu
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Draws a [GpuFrame] on the CPU, pixel by pixel, with the math of the GPU renderer's shaders:
+ * the shaders are this code, written once more in a shading language. It is far too slow for a
+ * window, and that is not what it is for. It is the reference the tests hold against the Skia
+ * renderer, on machines without a GPU too (CI), and the place where the math of a pipeline is
+ * worked out and checked before it goes into a shader.
+ *
+ * Pixels are premultiplied ARGB, eight bits a channel, as Skia keeps them; each draw is blended
+ * over what is there and rounded to eight bits, also as Skia does it. Coverage of an edge is
+ * the signed distance to it, clamped to one pixel: half a pixel either side.
+ */
+class CpuRenderer(private val atlas: GlyphAtlas) {
+    private val layers = ArrayList<IntArray>()
+
+    /** Draws [frame] over [target], which holds `frame.width * frame.height` pixels. */
+    fun render(frame: GpuFrame, target: IntArray) {
+        require(target.size >= frame.width * frame.height) { "The target is smaller than the frame" }
+        var depth = 0
+        var current = target
+        for (c in 0 until frame.commandCount) {
+            when (frame.kind(c)) {
+                GpuFrame.DRAW_QUADS -> for (i in 0 until frame.count(c)) quad(frame, frame.first(c) + i, current)
+                GpuFrame.DRAW_SHADOWS -> for (i in 0 until frame.count(c)) shadow(frame, frame.first(c) + i, current)
+                GpuFrame.DRAW_GLYPHS -> {
+                    val page = atlas.pages[frame.texture(c)]
+                    for (i in 0 until frame.count(c)) glyph(frame, frame.first(c) + i, page, current)
+                }
+                GpuFrame.BEGIN_LAYER -> {
+                    if (layers.size <= depth) layers.add(IntArray(frame.width * frame.height))
+                    val layer = layers[depth]
+                    if (layer.size < frame.width * frame.height) layers[depth] = IntArray(frame.width * frame.height)
+                    layers[depth].fill(0)
+                    layerOpacity[depth] = frame.opacity(c)
+                    depth++
+                    current = layers[depth - 1]
+                }
+                GpuFrame.END_LAYER -> {
+                    if (depth == 0) continue
+                    depth--
+                    val layer = layers[depth]
+                    current = if (depth == 0) target else layers[depth - 1]
+                    composite(layer, current, layerOpacity[depth], frame.width * frame.height)
+                }
+            }
+        }
+    }
+
+    private val layerOpacity = FloatArray(64)
+
+    private fun composite(layer: IntArray, onto: IntArray, opacity: Float, size: Int) {
+        for (i in 0 until size) {
+            val p = layer[i]
+            if (p == 0) continue
+            blend(
+                onto, i,
+                ((p ushr 16) and 0xFF) / 255f * opacity, ((p ushr 8) and 0xFF) / 255f * opacity,
+                (p and 0xFF) / 255f * opacity, ((p ushr 24) and 0xFF) / 255f * opacity,
+            )
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Quads
+    // -----------------------------------------------------------------------------------------
+
+    private fun quad(frame: GpuFrame, index: Int, target: IntArray) {
+        val d = frame.quads.data
+        val at = index * QuadInstance.SIZE
+        val x = d[at]
+        val y = d[at + 1]
+        val right = x + d[at + 2]
+        val bottom = y + d[at + 3]
+        val tl = d[at + 4]
+        val tr = d[at + 5]
+        val br = d[at + 6]
+        val bl = d[at + 7]
+        val bt = d[at + 8]
+        val brw = d[at + 9]
+        val bb = d[at + 10]
+        val blw = d[at + 11]
+        val borderAlpha = d[at + QuadInstance.BORDER_COLOR + 3]
+        val hasBorder = borderAlpha > 0f && (bt > 0f || brw > 0f || bb > 0f || blw > 0f)
+        // The inner edge of the border; its corners are rounded less by the widths that meet there.
+        val ix0 = x + blw
+        val iy0 = y + bt
+        val ix1 = right - brw
+        val iy1 = bottom - bb
+        val innerEmpty = ix1 <= ix0 || iy1 <= iy0
+        val itl = max(0f, tl - max(bt, blw))
+        val itr = max(0f, tr - max(bt, brw))
+        val ibr = max(0f, br - max(bb, brw))
+        val ibl = max(0f, bl - max(bb, blw))
+
+        val clipAt = at + QuadInstance.CLIP_RECT
+        forPixels(frame, d, clipAt, x - 1f, y - 1f, right + 1f, bottom + 1f) { px, py, clip, pixel ->
+            val outer = coverage(roundedBox(px, py, x, y, right, bottom, tl, tr, br, bl))
+            if (outer <= 0f) return@forPixels
+            fillAt(d, at, px, py)
+            var r = fr * fa * outer
+            var g = fg * fa * outer
+            var b = fb * fa * outer
+            var a = fa * outer
+            if (hasBorder) {
+                val inner = if (innerEmpty) 0f else coverage(roundedBox(px, py, ix0, iy0, ix1, iy1, itl, itr, ibr, ibl))
+                val cover = outer * (1f - inner) * borderAlpha
+                // The border is drawn over the fill, as two draws would be.
+                val keep = 1f - cover
+                r = d[at + 12] * cover + r * keep
+                g = d[at + 13] * cover + g * keep
+                b = d[at + 14] * cover + b * keep
+                a = cover + a * keep
+            }
+            blend(target, pixel, r * clip, g * clip, b * clip, a * clip)
+        }
+    }
+
+    // The fill colour of the pixel being drawn, not premultiplied; set by [fillAt].
+    private var fr = 0f
+    private var fg = 0f
+    private var fb = 0f
+    private var fa = 0f
+
+    /** The fill of the quad at [at] for the point ([px], [py]): its one colour, or the gradient there. */
+    private fun fillAt(d: FloatArray, at: Int, px: Float, py: Float) {
+        val count = d[at + QuadInstance.STOP_COUNT].toInt()
+        val colors = at + QuadInstance.STOP_COLORS
+        if (count <= 1) {
+            fr = d[colors]; fg = d[colors + 1]; fb = d[colors + 2]; fa = d[colors + 3]
+            return
+        }
+        val x0 = d[at + QuadInstance.GRADIENT]
+        val y0 = d[at + QuadInstance.GRADIENT + 1]
+        val dx = d[at + QuadInstance.GRADIENT + 2] - x0
+        val dy = d[at + QuadInstance.GRADIENT + 3] - y0
+        val length = dx * dx + dy * dy
+        val t = if (length > 0f) ((px - x0) * dx + (py - y0) * dy) / length else 0f
+        val positions = at + QuadInstance.STOP_POSITIONS
+        if (t <= d[positions]) {
+            fr = d[colors]; fg = d[colors + 1]; fb = d[colors + 2]; fa = d[colors + 3]
+            return
+        }
+        for (i in 1 until count) {
+            val p1 = d[positions + i]
+            if (t <= p1) {
+                val p0 = d[positions + i - 1]
+                val k = if (p1 > p0) (t - p0) / (p1 - p0) else 1f
+                val c0 = colors + 4 * (i - 1)
+                val c1 = colors + 4 * i
+                fr = d[c0] + (d[c1] - d[c0]) * k
+                fg = d[c0 + 1] + (d[c1 + 1] - d[c0 + 1]) * k
+                fb = d[c0 + 2] + (d[c1 + 2] - d[c0 + 2]) * k
+                fa = d[c0 + 3] + (d[c1 + 3] - d[c0 + 3]) * k
+                return
+            }
+        }
+        val last = colors + 4 * (count - 1)
+        fr = d[last]; fg = d[last + 1]; fb = d[last + 2]; fa = d[last + 3]
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Shadows
+    // -----------------------------------------------------------------------------------------
+
+    private fun shadow(frame: GpuFrame, index: Int, target: IntArray) {
+        val d = frame.shadows.data
+        val at = index * ShadowInstance.SIZE
+        val x = d[at]
+        val y = d[at + 1]
+        val right = x + d[at + 2]
+        val bottom = y + d[at + 3]
+        val sigma = d[at + ShadowInstance.SIGMA]
+        val reach = 3f * sigma + 1f
+        val hx = d[at + ShadowInstance.HOLE]
+        val hy = d[at + ShadowInstance.HOLE + 1]
+        val hr = hx + d[at + ShadowInstance.HOLE + 2]
+        val hb = hy + d[at + ShadowInstance.HOLE + 3]
+        val r = d[at + 8]
+        val g = d[at + 9]
+        val b = d[at + 10]
+        val a = d[at + 11]
+        val clipAt = at + ShadowInstance.CLIP_RECT
+        forPixels(frame, d, clipAt, x - reach, y - reach, right + reach, bottom + reach) { px, py, clip, pixel ->
+            val hole = coverage(
+                roundedBox(px, py, hx, hy, hr, hb, d[at + 28], d[at + 29], d[at + 30], d[at + 31]),
+            )
+            if (hole >= 1f) return@forPixels
+            val shade = if (sigma < MIN_SIGMA) {
+                coverage(roundedBox(px, py, x, y, right, bottom, d[at + 4], d[at + 5], d[at + 6], d[at + 7]))
+            } else {
+                val centerX = (x + right) / 2f
+                val centerY = (y + bottom) / 2f
+                // Each quarter of the box blurs with the radius of its own corner.
+                val corner = if (px < centerX) {
+                    if (py < centerY) d[at + 4] else d[at + 7]
+                } else {
+                    if (py < centerY) d[at + 5] else d[at + 6]
+                }
+                blurredBox(px - centerX, py - centerY, (right - x) / 2f, (bottom - y) / 2f, sigma, corner)
+            }
+            val cover = shade * (1f - hole) * clip * a
+            if (cover <= 0f) return@forPixels
+            blend(target, pixel, r * cover, g * cover, b * cover, cover)
+        }
+    }
+
+    /**
+     * How much of a box of half size ([halfWidth], [halfHeight]) with corners of [corner],
+     * blurred with a Gaussian of [sigma], covers the point ([x], [y]) from its centre. Exact
+     * along x, with the error function; sampled in four steps along y. This is Evan Wallace's
+     * method, the one GPUI uses: no texture and no second pass.
+     */
+    private fun blurredBox(
+        x: Float,
+        y: Float,
+        halfWidth: Float,
+        halfHeight: Float,
+        sigma: Float,
+        corner: Float,
+    ): Float {
+        val radius = min(corner, min(halfWidth, halfHeight))
+        val low = y - halfHeight
+        val high = y + halfHeight
+        val start = (-3f * sigma).coerceIn(low, high)
+        val end = (3f * sigma).coerceIn(low, high)
+        val step = (end - start) / 4f
+        var sampleY = start + step * 0.5f
+        var value = 0f
+        for (i in 0 until 4) {
+            value += blurredRow(x, y - sampleY, sigma, radius, halfWidth, halfHeight) * gaussian(sampleY, sigma) * step
+            sampleY += step
+        }
+        return value.coerceIn(0f, 1f)
+    }
+
+    private fun blurredRow(
+        x: Float,
+        y: Float,
+        sigma: Float,
+        corner: Float,
+        halfWidth: Float,
+        halfHeight: Float,
+    ): Float {
+        val delta = min(halfHeight - corner - abs(y), 0f)
+        val curved = halfWidth - corner + sqrt(max(0f, corner * corner - delta * delta))
+        val scale = sqrt(0.5f) / sigma
+        return 0.5f * (erf((x + curved) * scale) - erf((x - curved) * scale))
+    }
+
+    private fun gaussian(x: Float, sigma: Float): Float =
+        exp(-(x * x) / (2f * sigma * sigma)) / (sqrt(2f * PI.toFloat()) * sigma)
+
+    /** The error function, to within 0.0005: Abramowitz and Stegun 7.1.27. */
+    private fun erf(x: Float): Float {
+        val a = abs(x)
+        var t = 1f + (0.278393f + (0.230389f + 0.078108f * (a * a)) * a) * a
+        t *= t
+        val value = 1f - 1f / (t * t)
+        return if (x < 0f) -value else value
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Glyphs
+    // -----------------------------------------------------------------------------------------
+
+    private fun glyph(frame: GpuFrame, index: Int, page: GlyphAtlas.Page, target: IntArray) {
+        val d = frame.glyphs.data
+        val at = index * GlyphInstance.SIZE
+        val x = d[at]
+        val y = d[at + 1]
+        val tileX = d[at + GlyphInstance.TILE].toInt()
+        val tileY = d[at + GlyphInstance.TILE + 1].toInt()
+        val r = d[at + 8]
+        val g = d[at + 9]
+        val b = d[at + 10]
+        val a = d[at + 11]
+        val size = atlas.pageSize
+        val pixels = page.pixels
+        forPixels(frame, d, at + GlyphInstance.CLIP_RECT, x, y, x + d[at + 2], y + d[at + 3]) { px, py, clip, pixel ->
+            // The tile shows texel for pixel: the instance is on whole pixels.
+            val u = tileX + floor(px - x).toInt()
+            val v = tileY + floor(py - y).toInt()
+            if (page.color) {
+                val texel = 4 * (v * size + u)
+                val k = a * clip / 255f
+                val alpha = (pixels[texel + 3].toInt() and 0xFF) * k
+                if (alpha <= 0f) return@forPixels
+                blend(
+                    target, pixel,
+                    (pixels[texel].toInt() and 0xFF) * k, (pixels[texel + 1].toInt() and 0xFF) * k,
+                    (pixels[texel + 2].toInt() and 0xFF) * k, alpha,
+                )
+            } else {
+                val cover = (pixels[v * size + u].toInt() and 0xFF) / 255f * a * clip
+                if (cover <= 0f) return@forPixels
+                blend(target, pixel, r * cover, g * cover, b * cover, cover)
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Shared
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Calls [shade] for each pixel of the box from ([left], [top]) to ([right], [bottom]) that
+     * is in the frame and in the clip stored at [clipAt] in [data], with the pixel's centre,
+     * how much of it the clip leaves, and its index in the target.
+     */
+    private inline fun forPixels(
+        frame: GpuFrame,
+        data: FloatArray,
+        clipAt: Int,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        shade: (Float, Float, Float, Int) -> Unit,
+    ) {
+        val cl = data[clipAt]
+        val ct = data[clipAt + 1]
+        val cr = data[clipAt + 2]
+        val cb = data[clipAt + 3]
+        val rounded = data[clipAt + 4] > 0f || data[clipAt + 5] > 0f || data[clipAt + 6] > 0f || data[clipAt + 7] > 0f
+        val x0 = max(floor(max(left, cl - 1f)).toInt(), 0)
+        val y0 = max(floor(max(top, ct - 1f)).toInt(), 0)
+        val x1 = min(ceil(min(right, cr + 1f)).toInt(), frame.width)
+        val y1 = min(ceil(min(bottom, cb + 1f)).toInt(), frame.height)
+        for (py in y0 until y1) {
+            val cy = py + 0.5f
+            for (px in x0 until x1) {
+                val cx = px + 0.5f
+                val clip = if (rounded) {
+                    val distance = roundedBox(
+                        cx, cy, cl, ct, cr, cb, data[clipAt + 4], data[clipAt + 5], data[clipAt + 6], data[clipAt + 7],
+                    )
+                    coverage(distance)
+                } else {
+                    // A clip on whole pixels is all or nothing; one between them covers in part.
+                    (min(cx + 0.5f, cr) - max(cx - 0.5f, cl)).coerceIn(0f, 1f) *
+                        (min(cy + 0.5f, cb) - max(cy - 0.5f, ct)).coerceIn(0f, 1f)
+                }
+                if (clip > 0f) shade(cx, cy, clip, py * frame.width + px)
+            }
+        }
+    }
+
+    private companion object {
+        /** Below this a shadow's blur is too small to show: its edge is drawn sharp. */
+        const val MIN_SIGMA = 0.05f
+
+        /**
+         * Signed distance from ([px], [py]) to a box from ([x0], [y0]) to ([x1], [y1]) whose
+         * corners are rounded by the given radii, each clamped to half the shorter side.
+         * Negative inside.
+         */
+        fun roundedBox(
+            px: Float, py: Float, x0: Float, y0: Float, x1: Float, y1: Float,
+            tl: Float, tr: Float, br: Float, bl: Float,
+        ): Float {
+            val halfWidth = (x1 - x0) / 2f
+            val halfHeight = (y1 - y0) / 2f
+            val qx = px - (x0 + x1) / 2f
+            val qy = py - (y0 + y1) / 2f
+            val corner = if (qx < 0f) (if (qy < 0f) tl else bl) else (if (qy < 0f) tr else br)
+            val radius = min(corner, min(halfWidth, halfHeight))
+            val dx = abs(qx) - halfWidth + radius
+            val dy = abs(qy) - halfHeight + radius
+            val outside = sqrt(max(dx, 0f) * max(dx, 0f) + max(dy, 0f) * max(dy, 0f))
+            return outside + min(max(dx, dy), 0f) - radius
+        }
+
+        /** How much of a pixel lies inside an edge at signed [distance] from its centre. */
+        fun coverage(distance: Float): Float = (0.5f - distance).coerceIn(0f, 1f)
+
+        /** Draws a premultiplied colour over pixel [index] of [target] and rounds to eight bits. */
+        fun blend(target: IntArray, index: Int, r: Float, g: Float, b: Float, a: Float) {
+            val dst = target[index]
+            val keep = 1f - a
+            val outA = a * 255f + ((dst ushr 24) and 0xFF) * keep
+            val outR = r * 255f + ((dst ushr 16) and 0xFF) * keep
+            val outG = g * 255f + ((dst ushr 8) and 0xFF) * keep
+            val outB = b * 255f + (dst and 0xFF) * keep
+            target[index] = (channel(outA) shl 24) or (channel(outR) shl 16) or (channel(outG) shl 8) or channel(outB)
+        }
+
+        private fun channel(value: Float): Int = value.roundToInt().coerceIn(0, 255)
+    }
+}

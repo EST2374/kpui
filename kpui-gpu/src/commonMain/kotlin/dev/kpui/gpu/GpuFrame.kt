@@ -1,0 +1,193 @@
+package dev.kpui.gpu
+
+/**
+ * The layout of a quad instance: a box with rounded corners, borders of their own width on each
+ * side, and a fill of one colour or a gradient of up to [MAX_STOPS] stops. Offsets are in floats
+ * and every group starts on a multiple of four, as a GPU buffer of `vec4`s wants it. Positions
+ * and sizes are in device pixels; colours are RGBA from 0 to 1, not premultiplied.
+ */
+object QuadInstance {
+    /** x, y, width, height. */
+    const val BOUNDS = 0
+
+    /** Corner radii: top left, top right, bottom right, bottom left. */
+    const val RADII = 4
+
+    /** Border widths: top, right, bottom, left. */
+    const val BORDER_WIDTHS = 8
+    const val BORDER_COLOR = 12
+
+    /** The clip, see [ClipStack]: a box (left, top, right, bottom) and its corner radii. */
+    const val CLIP_RECT = 16
+    const val CLIP_RADII = 20
+
+    /** Start and end of the gradient line: x0, y0, x1, y1. Unused for one colour. */
+    const val GRADIENT = 24
+
+    /** Where the stops are on the gradient line, from 0 to 1. */
+    const val STOP_POSITIONS = 28
+
+    /** RGBA of each stop; a fill of one colour is one stop. */
+    const val STOP_COLORS = 32
+
+    /** How many stops there are, from 1 to [MAX_STOPS]. */
+    const val STOP_COUNT = 48
+    const val SIZE = 52
+    const val MAX_STOPS = 4
+}
+
+/**
+ * The layout of a shadow instance: a box with rounded corners, blurred, and left out where the
+ * box it belongs to ([HOLE]) is, as the Skia renderer does it.
+ */
+object ShadowInstance {
+    /** The shadow's box before blurring, offset and spread included: x, y, width, height. */
+    const val BOUNDS = 0
+    const val RADII = 4
+    const val COLOR = 8
+
+    /** The standard deviation of the blur in device pixels; 0 is a sharp edge. */
+    const val SIGMA = 12
+    const val CLIP_RECT = 16
+    const val CLIP_RADII = 20
+
+    /** The box that casts the shadow, x, y, width, height, where none of it shows. */
+    const val HOLE = 24
+    const val HOLE_RADII = 28
+    const val SIZE = 32
+}
+
+/**
+ * The layout of a glyph instance: a rectangle of whole device pixels that shows a tile of the
+ * glyph atlas pixel for pixel.
+ */
+object GlyphInstance {
+    /** x, y, width, height on screen. */
+    const val BOUNDS = 0
+
+    /** x, y of the tile in its atlas page, then two unused; the size is the one of [BOUNDS]. */
+    const val TILE = 4
+
+    /** The text colour. A colour glyph (an emoji) brings its own and takes only the alpha. */
+    const val COLOR = 8
+    const val CLIP_RECT = 12
+    const val CLIP_RADII = 16
+    const val SIZE = 20
+}
+
+/** A growing array of instances of [stride] floats each, kept from frame to frame. */
+class InstanceBuffer(val stride: Int) {
+    /** The instances one after the other. Only the first [count] are valid. */
+    var data = FloatArray(stride * 64)
+        private set
+
+    var count = 0
+        internal set
+
+    internal fun clear() { count = 0 }
+
+    /** Makes room for one more instance and returns where its floats start. */
+    internal fun add(): Int {
+        val at = count * stride
+        if (at + stride > data.size) data = data.copyOf(maxOf(at + stride, data.size * 2))
+        count++
+        return at
+    }
+
+    internal fun ensureCount(instances: Int) {
+        if (instances * stride > data.size) data = data.copyOf(maxOf(instances * stride, data.size * 2))
+        count = instances
+    }
+}
+
+/**
+ * What a GPU renderer draws for one frame: a list of commands in the order they are drawn, and
+ * the instances the draw commands take their slices of. [SceneBatcher] fills it; a renderer
+ * makes one draw call per draw command. Kept from frame to frame, so that a frame like the one
+ * before allocates nothing.
+ */
+class GpuFrame {
+    /** Size of the frame in device pixels. */
+    var width = 0
+        internal set
+    var height = 0
+        internal set
+
+    val quads = InstanceBuffer(QuadInstance.SIZE)
+    val shadows = InstanceBuffer(ShadowInstance.SIZE)
+    val glyphs = InstanceBuffer(GlyphInstance.SIZE)
+
+    /** Operations of the scene that this renderer cannot draw yet (paths, pictures). */
+    var skipped = 0
+        internal set
+
+    private var kinds = IntArray(64)
+    private var textures = IntArray(64)
+    private var firsts = IntArray(64)
+    private var counts = IntArray(64)
+    private var opacities = FloatArray(64)
+
+    /** Number of commands. */
+    var commandCount = 0
+        private set
+
+    /** What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [BEGIN_LAYER] or [END_LAYER]. */
+    fun kind(index: Int): Int = kinds[index]
+
+    /** For [DRAW_GLYPHS], the atlas page to sample, see [GlyphAtlas.page]. */
+    fun texture(index: Int): Int = textures[index]
+
+    /** The first instance a draw command draws, in the buffer of its kind. */
+    fun first(index: Int): Int = firsts[index]
+
+    /** How many instances a draw command draws. */
+    fun count(index: Int): Int = counts[index]
+
+    /** For [BEGIN_LAYER]: the opacity the layer is drawn with onto what is below it. */
+    fun opacity(index: Int): Float = opacities[index]
+
+    /** Number of draw calls, the measure of how well a scene was batched. */
+    val drawCalls: Int
+        get() {
+            var calls = 0
+            for (i in 0 until commandCount) if (kinds[i] <= DRAW_GLYPHS) calls++
+            return calls
+        }
+
+    internal fun clear(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        quads.clear()
+        shadows.clear()
+        glyphs.clear()
+        skipped = 0
+        commandCount = 0
+    }
+
+    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float) {
+        if (commandCount == kinds.size) {
+            val size = commandCount * 2
+            kinds = kinds.copyOf(size)
+            textures = textures.copyOf(size)
+            firsts = firsts.copyOf(size)
+            counts = counts.copyOf(size)
+            opacities = opacities.copyOf(size)
+        }
+        kinds[commandCount] = kind
+        textures[commandCount] = texture
+        firsts[commandCount] = first
+        counts[commandCount] = count
+        opacities[commandCount] = opacity
+        commandCount++
+    }
+
+    companion object {
+        const val DRAW_QUADS = 0
+        const val DRAW_SHADOWS = 1
+        const val DRAW_GLYPHS = 2
+
+        /** What follows up to the matching [END_LAYER] is drawn into a texture of its own first. */
+        const val BEGIN_LAYER = 3
+        const val END_LAYER = 4
+    }
+}

@@ -250,8 +250,10 @@ forwards committed text and emulates composing text with backspaces.
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector, clip
 push/pop and opacity-layer push/pop. `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
-platform's own kind (Android before version 12) becomes a text operation. They are not objects. Elements write them with `scene.quad(...)`,
-`scene.text(...)` and so on into arrays the scene keeps from frame to frame: a byte per
+platform's own kind (Android before version 12) becomes a text operation.
+
+Operations are not objects. Elements write them with `scene.quad(...)`, `scene.text(...)` and
+so on into arrays the scene keeps from frame to frame: a byte per
 operation for its kind, floats for geometry, ints for colours, and an object array for what is
 not a number (glyph runs, paths, images, gradients). A cached view keeps its part of the
 scene in the same form, moves it in place and appends it with four array copies. A renderer
@@ -268,6 +270,49 @@ apart because a baseline can lie exactly half a device pixel below the corner (1
 of 1.5), where the last bit of the sum decides which row the glyphs are rounded to. A cached
 view that moves has to arrive at the same bits as one painted in the new place, and it can
 promise that for a coordinate on a pixel only.
+
+## The GPU renderer (roadmap M5, in progress)
+
+`kpui-gpu` holds what a GPU renderer does before it talks to a graphics API. None of it needs
+one, so all of it is common code and tested on any machine.
+
+```
+Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► (graphics API, not yet)
+              │                                                └─► CpuRenderer (tests)
+              └─► GlyphAtlas ◄─ GlyphRasterizer (SkiaGlyphRasterizer on the desktop)
+```
+
+- **Instances.** Three kinds so far, each a fixed number of floats in device pixels, in groups
+  of four as a GPU buffer of `vec4`s wants them: quads (rounded box, a border width per side,
+  a colour or a gradient of up to four stops), shadows (rounded box, blur, and the box that
+  casts it, where the shadow is left out) and glyphs (a tile of the atlas, texel for pixel).
+  `QuadInstance`, `ShadowInstance` and `GlyphInstance` name the offsets.
+- **Batching.** An instance joins the last draw command of its kind and texture if nothing
+  drawn after that command overlaps it: drawing it earlier changes nothing then. Where
+  commands are is kept as up to eight boxes each, not one, or a heading's text would reach
+  across the window and keep everything below from joining it. The gallery's 185 operations
+  become 23 draw calls; the editor of the benchmarks, some 19 000 glyphs, two.
+- **Clips** go with every instance (a box and its corner radii) instead of being a scissor
+  per draw call, so they never end a batch, and rounded clips cost nothing extra. Nested clips
+  are intersected on the CPU; a corner of the result is rounded if a clip it comes from is
+  rounded there.
+- **Opacity layers** need a texture of their own only if something in them overlaps something
+  else in them; otherwise each instance takes the opacity, which gives the same pixels. A
+  disabled button (text on a box) is a layer; two boxes side by side are not.
+- **Glyph atlas.** Pages of 1024 × 1024, one byte per pixel, four for colour glyphs, packed
+  along a skyline. A glyph is drawn at one of four positions between two pixels and in one of
+  eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so
+  the mask depends on it. When the pages are full, the one used longest ago is emptied, unless
+  it was used in the last 60 frames.
+- **`CpuRenderer`** runs the pipelines pixel by pixel with the math the shaders will have:
+  signed distances for boxes and clips, Evan Wallace's error-function blur for shadows (the
+  method GPUI uses, no second pass). `kpui-gpu`'s tests hold it against the Skia renderer
+  for each kind of operation at the scales 1, 1.5 and 2 and for the whole gallery: on average
+  within 0.3 of 255 per channel. The largest differences are at small rounded corners, where
+  Skia draws an arc as a chain of straight pieces and the distance field follows the arc.
+
+Paths, images and a graphics API to draw a `GpuFrame` with are the parts still to come; see
+roadmap M5.
 
 ## What a frame allocates
 

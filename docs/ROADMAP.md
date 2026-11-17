@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Started with text.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances for a GPU renderer and checks the pipelines against Skia on the CPU (M5, part 1), without a graphics API yet. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -382,7 +382,8 @@ desktop tests with the Skia implementation for BiDi and fallback.
   31, or until those versions get runs that are drawn as strings (`Canvas.drawTextRun`) and
   measured with `Paint.getTextRunAdvances`. That would need a device of such a version to
   test on.
-- [ ] `GlyphRasterizer`. Nothing uses it before M5; Skia and Android draw glyph ids themselves.
+- [x] `GlyphRasterizer`, with M5's first part: in `kpui-gpu`, drawn by Skia on the desktop
+  (`SkiaGlyphRasterizer`). It takes the brightness of the text as well, see M5.
 - [x] `TextInput` on mixed-direction text: `TextLayout.selectionBoxes` gives one box per
   stretch of one direction and line, and the field draws each (`gallery-selection.png`). A
   layout of `StaticLayout` (Android before 12) keeps one box from caret to caret.
@@ -509,6 +510,55 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
 
 **Tests.** Offscreen rendering to a texture and pixel comparison with the Skia renderer per
 `DrawOp` kind; atlas packer unit tests.
+
+**Progress.** Split into three parts, as the rules allow:
+
+- [x] Part 1, without a graphics API: the `kpui-gpu` module with the instance formats, batching
+  (`SceneBatcher`), the glyph atlas and its packer, the Skia glyph rasterizer, and
+  `CpuRenderer`, which runs the pipelines' math on the CPU and is held against the Skia
+  renderer per kind of operation and for the whole gallery.
+- [ ] Part 2: paths (tessellation, the icons) and images.
+- [ ] Part 3: the graphics API. Device and surface, the shaders written from `CpuRenderer`,
+  uploading atlas pages, layers as textures, presentation, `KPUI_RENDERER`, the benchmarks.
+
+**As built (part 1).** See "The GPU renderer" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- **Clips travel with each instance** (a box and its corner radii) instead of a scissor per
+  draw call, which the design proposed for rectangular clips. A clip then never ends a
+  batch, and rounded clips need nothing else. The cost is eight floats per instance.
+- **Batching looks back** up to 32 commands instead of joining only consecutive operations of
+  one kind: an instance joins the last command of its kind if nothing drawn since overlaps
+  it. A command remembers where its instances are as up to eight boxes. With one box the
+  gallery took 35 draw calls, with eight it takes 23 for 185 operations.
+- **Gradients have up to four stops** in an instance; one with more is sampled at four even
+  steps.
+- **Glyph tiles depend on the brightness of the text**, in eight steps. Skia corrects a mask
+  for how light the text is (light text on dark comes out thinner than dark on light with
+  the same coverage); without the steps, grey and white text differed by up to 88 of 255.
+- **`CpuRenderer` is in commonMain**, not only in the tests: it is the reference for the
+  shaders of part 3 and lets machines without a GPU, CI among them, test the pipelines.
+- The threshold of the comparison is in `PipelinesTest`: on average at most 0.3 of 255 per
+  channel, more than 8 in at most 1 % of the pixels, nowhere more than 96. Measured: the
+  gallery 0.024, 0.06 %, 79; single kinds at most 0.24, 0.65 %, 75. The largest differences
+  are at small rounded corners, where Skia rasterises an arc as straight pieces.
+- Batching the editor of the benchmarks (19 000 glyphs) takes 2 ms and allocates nothing in
+  a frame like the one before (`BatchingCostTest`): two draw calls.
+- Found on the way: `Scene.pushLayer` read the array of floats before making room in it, so a
+  scene whose first operation was a layer threw, and a layer at the moment the array grew
+  lost its opacity. Fixed in `kpui-core`, with a test.
+
+**To decide before part 3: the graphics API binding.** The design names WebGPU through
+wgpu-native and leaves open how to reach it. What this means in practice:
+
+| | Own bindings (Java FFM) | wgpu4k |
+| --- | --- | --- |
+| New dependency | wgpu-native binaries per OS, fetched like Skiko's runtime | wgpu4k and wgpu-native |
+| JVM | 22 or later for the GPU renderer (the rest stays on 17) | 22 or later as well |
+| Kotlin/Native (M6) | cinterop on the same C header | when its native desktop targets are ready |
+| Work | bindings for the few dozen functions used | a beta API to follow |
+
+Recommended: own FFM bindings, because they keep the dependency to the C library itself and
+the same header serves M6.
 
 ### M6 · Kotlin/Native desktop
 

@@ -17,6 +17,7 @@ tasks.register("verify") {
     dependsOn(
         ":kpui-core:desktopTest",
         ":kpui-components:desktopTest",
+        ":kpui-gpu:desktopTest",
         // Compiles the benchmarks and runs each scenario briefly; the real run is :benchmarks:run.
         ":benchmarks:desktopTest",
         ":examples:desktop:screenshots",

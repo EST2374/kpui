@@ -1,0 +1,649 @@
+package dev.kpui.gpu
+
+import dev.kpui.BoxShadow
+import dev.kpui.Color
+import dev.kpui.Fill
+import dev.kpui.GlyphRun
+import dev.kpui.Image
+import dev.kpui.LinearGradient
+import dev.kpui.Path
+import dev.kpui.Scene
+import dev.kpui.SceneVisitor
+import dev.kpui.TextLayout
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Turns a [Scene] into a [GpuFrame]: instances in a few kinds, and as few draw calls as the
+ * order of drawing allows. Walks the scene once and allocates nothing in a frame like the one
+ * before, apart from what the [atlas] draws of glyphs it has not seen.
+ *
+ * - **Batching.** An instance joins the last draw command of its kind and texture if nothing
+ *   drawn since overlaps it, looking back up to [LOOKBACK] commands. Drawing it earlier then
+ *   changes nothing on screen, and a form of buttons and labels, which alternates boxes and
+ *   text, becomes one draw call for the boxes and one for the text.
+ * - **Clips** travel with each instance (a box and its corner radii, see [QuadInstance.CLIP_RECT])
+ *   instead of a scissor rectangle per draw call, so that a clip does not end a batch. Nested
+ *   clips are intersected here. A corner of the result is rounded if one of the clips it comes
+ *   from has a rounded corner there; a rounded clip whose corner is cut off by another clip
+ *   loses it, which in a UI is a rounded box with a scrolling list inside, and right.
+ *   Instances that lie outside their clip are left out.
+ * - **Opacity layers** are drawn into a texture of their own only when what is in them
+ *   overlaps: otherwise each instance takes the layer's opacity, which gives the same pixels.
+ * - Coordinates are multiplied by the window's scale here: a frame is in device pixels.
+ */
+class SceneBatcher(private val atlas: GlyphAtlas) {
+    private val walker = Walker()
+    private var frame: GpuFrame? = null
+    private var scale = 1f
+    private var width = 0
+    private var height = 0
+
+    // The clips in effect, eight floats each (left, top, right, bottom and four radii); the top
+    // one is what instances get.
+    private var clips = FloatArray(8 * 16)
+    private var clipDepth = 0
+
+    // Instances in the order they arrive, with the command each belongs to.
+    private val quads = InstanceBuffer(QuadInstance.SIZE)
+    private val shadows = InstanceBuffer(ShadowInstance.SIZE)
+    private val glyphs = InstanceBuffer(GlyphInstance.SIZE)
+    private var quadCommands = IntArray(256)
+    private var shadowCommands = IntArray(64)
+    private var glyphCommands = IntArray(1024)
+
+    // Commands so far: kind, texture, how many instances, and for draws where they are: up to
+    // [AREAS] boxes, each around instances that lie together. One box around all of them would
+    // reach from a heading across a whole window and stop everything after it from batching.
+    private var kinds = IntArray(64)
+    private var textures = IntArray(64)
+    private var counts = IntArray(64)
+    private var opacities = FloatArray(64)
+    private var areas = FloatArray(4 * AREAS * 64)
+    private var areaCounts = IntArray(64)
+    private var commands = 0
+
+    /** Commands before this one are not looked at for batching: a layer begins or ends there. */
+    private var segmentStart = 0
+
+    // Open layers, five ints each: their begin command, the instance counts when they began,
+    // and the segment start outside them.
+    private var layers = IntArray(5 * 8)
+    private var layerDepth = 0
+
+    // Scratch space for the overlap test of a layer.
+    private var boxes = FloatArray(4 * 64)
+    private var cursor = IntArray(64)
+    private val stopColors = IntArray(QuadInstance.MAX_STOPS)
+    private val stopPositions = FloatArray(QuadInstance.MAX_STOPS)
+
+    /**
+     * Fills [into] with what [scene] draws, in a window of [width] by [height] device pixels and
+     * [scale] device pixels to a logical one.
+     */
+    fun batch(scene: Scene, scale: Float, width: Int, height: Int, into: GpuFrame) {
+        this.scale = scale
+        this.width = width
+        this.height = height
+        clipDepth = 0
+        layerDepth = 0
+        commands = 0
+        segmentStart = 0
+        quads.clear()
+        shadows.clear()
+        glyphs.clear()
+        into.clear(width, height)
+        frame = into
+        atlas.beginFrame()
+        scene.replay(walker)
+        // A scene that is not balanced closes what it left open.
+        while (layerDepth > 0) walker.popLayer()
+        frame = null
+        finish(into)
+    }
+
+    /** What the scene is replayed into; it writes instances and commands. */
+    private inner class Walker : SceneVisitor {
+        // -----------------------------------------------------------------------------------------
+        // Clips
+        // -----------------------------------------------------------------------------------------
+
+        override fun pushClip(
+            x: Float, y: Float, width: Float, height: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        ) {
+            val s = scale
+            val left = x * s
+            val top = y * s
+            val right = (x + width) * s
+            val bottom = (y + height) * s
+            if ((clipDepth + 1) * 8 > clips.size) clips = clips.copyOf(clips.size * 2)
+            val at = clipDepth * 8
+            val c = clips
+            if (clipDepth == 0) {
+                c[at] = left; c[at + 1] = top; c[at + 2] = right; c[at + 3] = bottom
+                c[at + 4] = topLeft * s; c[at + 5] = topRight * s
+                c[at + 6] = bottomRight * s; c[at + 7] = bottomLeft * s
+            } else {
+                val outer = at - 8
+                val l = max(c[outer], left)
+                val t = max(c[outer + 1], top)
+                val r = max(l, min(c[outer + 2], right))
+                val b = max(t, min(c[outer + 3], bottom))
+                c[at] = l; c[at + 1] = t; c[at + 2] = r; c[at + 3] = b
+                // A corner of the intersection is rounded as much as the clips that have a corner there.
+                c[at + 4] = corner(l, t, left, top, topLeft * s, c[outer], c[outer + 1], c[outer + 4])
+                c[at + 5] = corner(r, t, right, top, topRight * s, c[outer + 2], c[outer + 1], c[outer + 5])
+                c[at + 6] = corner(r, b, right, bottom, bottomRight * s, c[outer + 2], c[outer + 3], c[outer + 6])
+                c[at + 7] = corner(l, b, left, bottom, bottomLeft * s, c[outer], c[outer + 3], c[outer + 7])
+            }
+            clipDepth++
+        }
+
+        /**
+         * The radius of the corner ([x], [y]) of an intersection of two clips, the new one with its
+         * corner at ([x1], [y1]) rounded by [r1] and the one around it with ([x2], [y2]) and [r2].
+         */
+        private fun corner(
+            x: Float, y: Float, x1: Float, y1: Float, r1: Float, x2: Float, y2: Float, r2: Float,
+        ): Float {
+            var radius = 0f
+            if (abs(x - x1) < CORNER && abs(y - y1) < CORNER) radius = r1
+            if (abs(x - x2) < CORNER && abs(y - y2) < CORNER) radius = max(radius, r2)
+            return radius
+        }
+
+        override fun popClip() {
+            if (clipDepth > 0) clipDepth--
+        }
+
+        private fun clipLeft() = if (clipDepth == 0) -NO_CLIP else clips[(clipDepth - 1) * 8]
+        private fun clipTop() = if (clipDepth == 0) -NO_CLIP else clips[(clipDepth - 1) * 8 + 1]
+        private fun clipRight() = if (clipDepth == 0) NO_CLIP else clips[(clipDepth - 1) * 8 + 2]
+        private fun clipBottom() = if (clipDepth == 0) NO_CLIP else clips[(clipDepth - 1) * 8 + 3]
+
+        /** Whether a box can show anything: inside the clip and inside the frame. */
+        private fun visible(left: Float, top: Float, right: Float, bottom: Float): Boolean =
+            right > max(clipLeft(), 0f) && left < min(clipRight(), width.toFloat()) &&
+                bottom > max(clipTop(), 0f) && top < min(clipBottom(), height.toFloat())
+
+        /** Writes the clip in effect at [at] in [data]: box, then radii. */
+        private fun writeClip(data: FloatArray, at: Int) {
+            if (clipDepth == 0) {
+                data[at] = -NO_CLIP; data[at + 1] = -NO_CLIP; data[at + 2] = NO_CLIP; data[at + 3] = NO_CLIP
+                data[at + 4] = 0f; data[at + 5] = 0f; data[at + 6] = 0f; data[at + 7] = 0f
+            } else {
+                clips.copyInto(data, at, (clipDepth - 1) * 8, clipDepth * 8)
+            }
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Primitives
+        // -----------------------------------------------------------------------------------------
+
+        override fun quad(
+            x: Float, y: Float, width: Float, height: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            fill: Fill?,
+            borderTop: Float, borderRight: Float, borderBottom: Float, borderLeft: Float,
+            borderColor: Color,
+        ) {
+            if (width <= 0f || height <= 0f) return
+            val hasBorder = (borderTop != 0f || borderRight != 0f || borderBottom != 0f || borderLeft != 0f) &&
+                !borderColor.isTransparent
+            if (fill == null && !hasBorder) return
+            val s = scale
+            val left = x * s
+            val top = y * s
+            val w = width * s
+            val h = height * s
+            // One pixel more on each side for the smoothed edge.
+            if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return
+            val command = place(GpuFrame.DRAW_QUADS, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
+            val at = quads.add()
+            quadCommands = recordCommand(quadCommands, quads.count - 1, command)
+            val d = quads.data
+            d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
+            d[at + 4] = topLeft * s; d[at + 5] = topRight * s; d[at + 6] = bottomRight * s; d[at + 7] = bottomLeft * s
+            if (hasBorder) {
+                d[at + 8] = borderTop * s; d[at + 9] = borderRight * s
+                d[at + 10] = borderBottom * s; d[at + 11] = borderLeft * s
+            } else {
+                d[at + 8] = 0f; d[at + 9] = 0f; d[at + 10] = 0f; d[at + 11] = 0f
+            }
+            writeColor(d, at + QuadInstance.BORDER_COLOR, if (hasBorder) borderColor.argb else 0)
+            writeClip(d, at + QuadInstance.CLIP_RECT)
+            writeFill(d, at, fill, left, top, w, h)
+        }
+
+        private fun writeFill(d: FloatArray, at: Int, fill: Fill?, x: Float, y: Float, w: Float, h: Float) {
+            when (fill) {
+                null, is Color -> {
+                    d.fill(0f, at + QuadInstance.GRADIENT, at + QuadInstance.STOP_COLORS)
+                    writeColor(d, at + QuadInstance.STOP_COLORS, (fill as Color?)?.argb ?: 0)
+                    d.fill(0f, at + QuadInstance.STOP_COLORS + 4, at + QuadInstance.STOP_COUNT)
+                    d[at + QuadInstance.STOP_COUNT] = 1f
+                }
+                is LinearGradient -> {
+                    // The same line as the Skia renderer: through the centre, as long as the box is
+                    // in that direction.
+                    val radians = fill.angle * PI.toFloat() / 180f
+                    val dx = cos(radians)
+                    val dy = sin(radians)
+                    val half = abs(w / 2f * dx) + abs(h / 2f * dy)
+                    val cx = x + w / 2f
+                    val cy = y + h / 2f
+                    d[at + QuadInstance.GRADIENT] = cx - dx * half
+                    d[at + QuadInstance.GRADIENT + 1] = cy - dy * half
+                    d[at + QuadInstance.GRADIENT + 2] = cx + dx * half
+                    d[at + QuadInstance.GRADIENT + 3] = cy + dy * half
+                    val count = stops(fill)
+                    for (i in 0 until QuadInstance.MAX_STOPS) {
+                        val k = min(i, count - 1)
+                        d[at + QuadInstance.STOP_POSITIONS + i] = stopPositions[k]
+                        writeColor(d, at + QuadInstance.STOP_COLORS + 4 * i, stopColors[k])
+                    }
+                    d[at + QuadInstance.STOP_COUNT] = count.toFloat()
+                }
+            }
+        }
+
+        /**
+         * The stops of [gradient] in [stopColors] and [stopPositions]. One with more than an instance
+         * holds is sampled at as many even steps instead, which is close for smooth gradients.
+         */
+        private fun stops(gradient: LinearGradient): Int {
+            val source = gradient.stops
+            if (source.isEmpty()) {
+                stopColors[0] = 0
+                stopPositions[0] = 0f
+                return 1
+            }
+            if (source.size <= QuadInstance.MAX_STOPS) {
+                for (i in source.indices) {
+                    stopColors[i] = source[i].color.argb
+                    stopPositions[i] = source[i].position
+                }
+                return source.size
+            }
+            val n = QuadInstance.MAX_STOPS
+            for (i in 0 until n) {
+                val t = i / (n - 1).toFloat()
+                stopPositions[i] = t
+                stopColors[i] = sample(gradient, t)
+            }
+            return n
+        }
+
+        private fun sample(gradient: LinearGradient, t: Float): Int {
+            val stops = gradient.stops
+            if (t <= stops[0].position) return stops[0].color.argb
+            for (i in 1 until stops.size) {
+                val a = stops[i - 1]
+                val b = stops[i]
+                if (t <= b.position) {
+                    val span = b.position - a.position
+                    return a.color.mix(b.color, if (span > 0f) (t - a.position) / span else 1f).argb
+                }
+            }
+            return stops[stops.size - 1].color.argb
+        }
+
+        override fun shadow(
+            x: Float, y: Float, width: Float, height: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            shadow: BoxShadow,
+        ) {
+            if (shadow.color.isTransparent) return
+            val s = scale
+            val spread = shadow.spread * s
+            val left = (x + shadow.offsetX) * s - spread
+            val top = (y + shadow.offsetY) * s - spread
+            val w = width * s + 2f * spread
+            val h = height * s + 2f * spread
+            if (w <= 0f || h <= 0f) return
+            val sigma = max(0f, shadow.blur / 2f) * s
+            // A Gaussian is as good as nothing beyond three standard deviations.
+            val reach = 3f * sigma + 1f
+            if (!visible(left - reach, top - reach, left + w + reach, top + h + reach)) return
+            val command = place(GpuFrame.DRAW_SHADOWS, 0, left - reach, top - reach, left + w + reach, top + h + reach)
+            val at = shadows.add()
+            shadowCommands = recordCommand(shadowCommands, shadows.count - 1, command)
+            val d = shadows.data
+            d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
+            d[at + 4] = max(0f, topLeft * s + spread); d[at + 5] = max(0f, topRight * s + spread)
+            d[at + 6] = max(0f, bottomRight * s + spread); d[at + 7] = max(0f, bottomLeft * s + spread)
+            writeColor(d, at + ShadowInstance.COLOR, shadow.color.argb)
+            d[at + ShadowInstance.SIGMA] = sigma
+            d[at + 13] = 0f; d[at + 14] = 0f; d[at + 15] = 0f
+            writeClip(d, at + ShadowInstance.CLIP_RECT)
+            d[at + 24] = x * s; d[at + 25] = y * s; d[at + 26] = width * s; d[at + 27] = height * s
+            d[at + 28] = topLeft * s; d[at + 29] = topRight * s
+            d[at + 30] = bottomRight * s; d[at + 31] = bottomLeft * s
+        }
+
+        // Neither a layout only its platform can draw, nor images and paths yet: counted, not drawn.
+        override fun text(layout: TextLayout, x: Float, y: Float) { frame?.let { it.skipped++ } }
+
+        override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
+            if (color.isTransparent) return
+            val s = scale
+            val size = run.size * s
+            val ids = run.glyphs
+            val positions = run.positions
+            for (i in ids.indices) {
+                val gx = (x + positions[2 * i]) * s
+                val gy = (y + positions[2 * i + 1]) * s
+                // A quarter of a pixel apart horizontally, whole pixels vertically, as Skia places them.
+                val quarters = floor(gx * SUBPIXELS + 0.5f).toInt()
+                val pixelX = quarters.floorDiv(SUBPIXELS)
+                val subpixel = quarters - pixelX * SUBPIXELS
+                val pixelY = floor(gy + 0.5f).toInt()
+                val tile = atlas.tile(run.font, ids[i], size, subpixel, color.argb)
+                if (tile < 0) continue
+                val left = (pixelX + atlas.tileLeft(tile)).toFloat()
+                val top = (pixelY + atlas.tileTop(tile)).toFloat()
+                val w = atlas.tileWidth(tile).toFloat()
+                val h = atlas.tileHeight(tile).toFloat()
+                if (!visible(left, top, left + w, top + h)) continue
+                val command = place(GpuFrame.DRAW_GLYPHS, atlas.tilePage(tile), left, top, left + w, top + h)
+                val at = glyphs.add()
+                glyphCommands = recordCommand(glyphCommands, glyphs.count - 1, command)
+                val d = glyphs.data
+                d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
+                d[at + 4] = atlas.tileX(tile).toFloat(); d[at + 5] = atlas.tileY(tile).toFloat()
+                d[at + 6] = 0f; d[at + 7] = 0f
+                writeColor(d, at + GlyphInstance.COLOR, color.argb)
+                writeClip(d, at + GlyphInstance.CLIP_RECT)
+            }
+        }
+
+        override fun picture(
+            image: Image,
+            x: Float, y: Float, width: Float, height: Float,
+            sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        ) { frame?.let { it.skipped++ } }
+
+        override fun vector(
+            path: Path,
+            x: Float, y: Float, scaleX: Float, scaleY: Float,
+            fill: Color, stroke: Color, strokeWidth: Float,
+        ) { frame?.let { it.skipped++ } }
+
+        // -----------------------------------------------------------------------------------------
+        // Layers
+        // -----------------------------------------------------------------------------------------
+
+        override fun pushLayer(opacity: Float) {
+            val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)
+            opacities[begin] = opacity
+            if ((layerDepth + 1) * 5 > layers.size) layers = layers.copyOf(layers.size * 2)
+            val at = layerDepth * 5
+            layers[at] = begin
+            layers[at + 1] = quads.count
+            layers[at + 2] = shadows.count
+            layers[at + 3] = glyphs.count
+            layers[at + 4] = segmentStart
+            layerDepth++
+            segmentStart = commands
+        }
+
+        override fun popLayer() {
+            if (layerDepth == 0) return
+            layerDepth--
+            val at = layerDepth * 5
+            val begin = layers[at]
+            var nested = false
+            for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
+            if (!nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3])) {
+                // Nothing in the layer is drawn over anything else in it: each instance can take the
+                // opacity itself, and the layer is not needed.
+                fade(layers[at + 1], layers[at + 2], layers[at + 3], opacities[begin])
+                kinds[begin] = NONE
+                segmentStart = layers[at + 4]
+            } else {
+                addCommand(GpuFrame.END_LAYER, 0)
+                segmentStart = commands
+            }
+        }
+
+        /** Whether any two instances added since the given counts cover a pixel in common. */
+        private fun overlaps(quadStart: Int, shadowStart: Int, glyphStart: Int): Boolean {
+            val n = (quads.count - quadStart) + (shadows.count - shadowStart) + (glyphs.count - glyphStart)
+            if (n < 2) return false
+            if (n > MAX_FADED) return true
+            if (boxes.size < 4 * n) boxes = FloatArray(4 * n)
+            var k = 0
+            for (i in quadStart until quads.count) k = box(quads.data, i * QuadInstance.SIZE, 0f, k)
+            for (i in shadowStart until shadows.count) {
+                val at = i * ShadowInstance.SIZE
+                k = box(shadows.data, at, 3f * shadows.data[at + ShadowInstance.SIGMA] + 1f, k)
+            }
+            for (i in glyphStart until glyphs.count) k = box(glyphs.data, i * GlyphInstance.SIZE, 0f, k)
+            val b = boxes
+            for (i in 0 until n) {
+                for (j in i + 1 until n) {
+                    if (b[4 * i] < b[4 * j + 2] && b[4 * j] < b[4 * i + 2] &&
+                        b[4 * i + 1] < b[4 * j + 3] && b[4 * j + 1] < b[4 * i + 3]
+                    ) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        private fun box(data: FloatArray, at: Int, grow: Float, k: Int): Int {
+            boxes[4 * k] = data[at] - grow
+            boxes[4 * k + 1] = data[at + 1] - grow
+            boxes[4 * k + 2] = data[at] + data[at + 2] + grow
+            boxes[4 * k + 3] = data[at + 1] + data[at + 3] + grow
+            return k + 1
+        }
+
+        private fun fade(quadStart: Int, shadowStart: Int, glyphStart: Int, opacity: Float) {
+            for (i in quadStart until quads.count) {
+                val at = i * QuadInstance.SIZE
+                quads.data[at + QuadInstance.BORDER_COLOR + 3] *= opacity
+                for (s in 0 until QuadInstance.MAX_STOPS) {
+                    quads.data[at + QuadInstance.STOP_COLORS + 4 * s + 3] *= opacity
+                }
+            }
+            for (i in shadowStart until shadows.count) {
+                shadows.data[i * ShadowInstance.SIZE + ShadowInstance.COLOR + 3] *= opacity
+            }
+            for (i in glyphStart until glyphs.count) {
+                glyphs.data[i * GlyphInstance.SIZE + GlyphInstance.COLOR + 3] *= opacity
+            }
+        }
+
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Batching
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The command an instance of [kind] and [texture] covering the given box joins: the last of
+     * its kind and texture, if nothing drawn after it overlaps the box, or a new one.
+     */
+    private fun place(kind: Int, texture: Int, left: Float, top: Float, right: Float, bottom: Float): Int {
+        var i = commands - 1
+        var looked = 0
+        while (i >= segmentStart && looked < LOOKBACK) {
+            val k = kinds[i]
+            if (k == NONE) {
+                i--
+                continue
+            }
+            if (k == kind && textures[i] == texture) {
+                grow(i, left, top, right, bottom)
+                counts[i]++
+                return i
+            }
+            if (k > GpuFrame.DRAW_GLYPHS) break
+            if (covers(i, left, top, right, bottom)) break
+            i--
+            looked++
+        }
+        val command = addCommand(kind, texture)
+        grow(command, left, top, right, bottom)
+        counts[command] = 1
+        return command
+    }
+
+    /** Whether one of the areas of [command] overlaps the box. */
+    private fun covers(command: Int, left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        val a = areas
+        var at = 4 * AREAS * command
+        for (n in 0 until areaCounts[command]) {
+            if (left < a[at + 2] && a[at] < right && top < a[at + 3] && a[at + 1] < bottom) return true
+            at += 4
+        }
+        return false
+    }
+
+    /**
+     * Adds the box to the areas of [command]: to one it touches, as a new one while there are
+     * fewer than [AREAS], or else to the one it makes grow least.
+     */
+    private fun grow(command: Int, left: Float, top: Float, right: Float, bottom: Float) {
+        val a = areas
+        val base = 4 * AREAS * command
+        val count = areaCounts[command]
+        var target = -1
+        for (n in 0 until count) {
+            val at = base + 4 * n
+            // Touching counts: the next glyph of a line belongs with the ones before it.
+            if (left <= a[at + 2] + 1f && a[at] - 1f <= right && top <= a[at + 3] + 1f && a[at + 1] - 1f <= bottom) {
+                target = n
+                break
+            }
+        }
+        if (target < 0 && count < AREAS) {
+            val at = base + 4 * count
+            a[at] = left; a[at + 1] = top; a[at + 2] = right; a[at + 3] = bottom
+            areaCounts[command] = count + 1
+            return
+        }
+        if (target < 0) {
+            var least = Float.MAX_VALUE
+            for (n in 0 until count) {
+                val at = base + 4 * n
+                val merged = (max(a[at + 2], right) - min(a[at], left)) * (max(a[at + 3], bottom) - min(a[at + 1], top))
+                val grown = merged - (a[at + 2] - a[at]) * (a[at + 3] - a[at + 1])
+                if (grown < least) {
+                    least = grown
+                    target = n
+                }
+            }
+        }
+        val at = base + 4 * target
+        a[at] = min(a[at], left)
+        a[at + 1] = min(a[at + 1], top)
+        a[at + 2] = max(a[at + 2], right)
+        a[at + 3] = max(a[at + 3], bottom)
+    }
+
+    private fun addCommand(kind: Int, texture: Int): Int {
+        if (commands == kinds.size) {
+            val size = commands * 2
+            kinds = kinds.copyOf(size)
+            textures = textures.copyOf(size)
+            counts = counts.copyOf(size)
+            opacities = opacities.copyOf(size)
+            areas = areas.copyOf(4 * AREAS * size)
+            areaCounts = areaCounts.copyOf(size)
+        }
+        kinds[commands] = kind
+        textures[commands] = texture
+        counts[commands] = 0
+        opacities[commands] = 1f
+        areaCounts[commands] = 0
+        return commands++
+    }
+
+    private fun recordCommand(into: IntArray, instance: Int, command: Int): IntArray {
+        val array = if (instance < into.size) into else into.copyOf(max(instance + 1, into.size * 2))
+        array[instance] = command
+        return array
+    }
+
+    /** Copies the commands into [frame], each with the instances of its kind in one slice. */
+    private fun finish(frame: GpuFrame) {
+        if (cursor.size < commands) cursor = IntArray(max(commands, cursor.size * 2))
+        var quadNext = 0
+        var shadowNext = 0
+        var glyphNext = 0
+        for (c in 0 until commands) {
+            when (val kind = kinds[c]) {
+                NONE -> {}
+                GpuFrame.DRAW_QUADS -> {
+                    cursor[c] = quadNext
+                    frame.addCommand(kind, 0, quadNext, counts[c], 1f)
+                    quadNext += counts[c]
+                }
+                GpuFrame.DRAW_SHADOWS -> {
+                    cursor[c] = shadowNext
+                    frame.addCommand(kind, 0, shadowNext, counts[c], 1f)
+                    shadowNext += counts[c]
+                }
+                GpuFrame.DRAW_GLYPHS -> {
+                    cursor[c] = glyphNext
+                    frame.addCommand(kind, textures[c], glyphNext, counts[c], 1f)
+                    glyphNext += counts[c]
+                }
+                else -> frame.addCommand(kind, 0, 0, 0, opacities[c])
+            }
+        }
+        scatter(quads, quadCommands, frame.quads)
+        scatter(shadows, shadowCommands, frame.shadows)
+        scatter(glyphs, glyphCommands, frame.glyphs)
+    }
+
+    /** Copies [from] into [to] so that the instances of each command are next to each other. */
+    private fun scatter(from: InstanceBuffer, commandOf: IntArray, to: InstanceBuffer) {
+        to.ensureCount(from.count)
+        val stride = from.stride
+        val source = from.data
+        val target = to.data
+        for (i in 0 until from.count) {
+            val c = commandOf[i]
+            val slot = cursor[c]++
+            source.copyInto(target, slot * stride, i * stride, i * stride + stride)
+        }
+    }
+
+    private companion object {
+        /** A command that was a layer's start until the layer turned out not to be needed. */
+        const val NONE = -1
+
+        /** How many commands back an instance may join one, see [place]. */
+        const val LOOKBACK = 32
+
+        /** How many boxes a command keeps of where its instances are, see [grow]. */
+        const val AREAS = 8
+
+        /** A layer with more instances than this is drawn as a layer, without testing them. */
+        const val MAX_FADED = 256
+
+        /** Stands for "no clip": far beyond any window. */
+        const val NO_CLIP = 1e9f
+
+        /** How close two corners must be to count as the same, in device pixels. */
+        const val CORNER = 0.5f
+
+        fun writeColor(data: FloatArray, at: Int, argb: Int) {
+            data[at] = ((argb ushr 16) and 0xFF) / 255f
+            data[at + 1] = ((argb ushr 8) and 0xFF) / 255f
+            data[at + 2] = (argb and 0xFF) / 255f
+            data[at + 3] = ((argb ushr 24) and 0xFF) / 255f
+        }
+    }
+}

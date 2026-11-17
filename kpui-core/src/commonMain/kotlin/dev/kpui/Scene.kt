@@ -177,7 +177,9 @@ class Scene {
 
     /** Draws everything up to the matching [popLayer] as a group with the given [opacity]. */
     fun pushLayer(opacity: Float) {
-        floats[begin(PUSH_LAYER)] = opacity
+        // `begin` may replace the array: it must run before the array is read.
+        val at = begin(PUSH_LAYER)
+        floats[at] = opacity
     }
 
     fun popLayer() {
