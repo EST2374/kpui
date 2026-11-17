@@ -280,19 +280,21 @@ with WebGPU.
 ```
 Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► WgpuRenderer (kpui-wgpu)
               │                                                └─► CpuRenderer (tests)
-              └─► GlyphAtlas ◄─ GlyphRasterizer (SkiaGlyphRasterizer on the desktop)
+              ├─► GlyphAtlas ◄─ GlyphRasterizer, PathRasterizer (Skia's on the desktop)
+              └─► ImageStore ◄─ the pixels of an Image (skiaImageStore on the desktop)
 ```
 
-- **Instances.** Three kinds so far, each a fixed number of floats in device pixels, in groups
-  of four as a GPU buffer of `vec4`s wants them: quads (rounded box, a border width per side,
-  a colour or a gradient of up to four stops), shadows (rounded box, blur, and the box that
-  casts it, where the shadow is left out) and glyphs (a tile of the atlas, texel for pixel).
-  `QuadInstance`, `ShadowInstance` and `GlyphInstance` name the offsets.
+- **Instances.** Four kinds, each a fixed number of floats in device pixels, in groups of four
+  as a GPU buffer of `vec4`s wants them: quads (rounded box, a border width per side, a colour
+  or a gradient of up to four stops), shadows (rounded box, blur, and the box that casts it,
+  where the shadow is left out), glyphs (a tile of the atlas, texel for pixel) and images
+  (a rounded box, the part of the image it shows, an opacity). `QuadInstance`,
+  `ShadowInstance`, `GlyphInstance` and `ImageInstance` name the offsets.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
-  across the window and keep everything below from joining it. The gallery's 185 operations
-  become 23 draw calls; the editor of the benchmarks, some 19 000 glyphs, two.
+  across the window and keep everything below from joining it. The gallery's 192 operations
+  become 26 draw calls; the editor of the benchmarks, some 19 000 glyphs, two.
 - **Clips** go with every instance (a box and its corner radii) instead of being a scissor
   per draw call, so they never end a batch, and rounded clips cost nothing extra. Nested clips
   are intersected on the CPU; a corner of the result is rounded if a clip it comes from is
@@ -305,6 +307,19 @@ Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► Wg
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so
   the mask depends on it. When the pages are full, the one used longest ago is emptied, unless
   it was used in the last 60 frames.
+- **Paths are masks in the atlas**, not triangles: a `PathRasterizer` (Skia's on the desktop)
+  draws a path filled or stroked, at its scale and at a quarter of a pixel, into a mask, and
+  the mask is drawn like a glyph of the path's colour. A path is known by its identity and its
+  `Path.revision`, which every change to it counts up, so a path that changes is drawn anew.
+  Masks are on pages of their own, emptied after three frames without use rather than 60: a
+  canvas that animates makes new ones in every frame, and they should not push glyphs out. A
+  mask larger than a page is cut into tiles. An icon next to a label then takes a draw call of
+  its own, as the two are on different pages.
+- **Images** are numbered by an `ImageStore`, which reads their pixels once, premultiplied;
+  one draw command holds the pictures of one image. The pipeline samples bilinearly, by hand
+  from four texels, and only inside the part of the image shown, as Skia's strict drawing
+  does: enlarged, the edge of the part does not take colour from beyond it. Images larger
+  than 8192 pixels a side, WebGPU's guaranteed limit, are left out and counted as skipped.
 - **`CpuRenderer`** runs the pipelines pixel by pixel with the math the shaders will have:
   signed distances for boxes and clips, Evan Wallace's error-function blur for shadows (the
   method GPUI uses, no second pass). `kpui-gpu`'s tests hold it against the Skia renderer
@@ -328,8 +343,9 @@ JDK 25 and needs Java 22 or later to run; the rest of kpui stays on 17.
 - **`WgpuRenderer`** draws a `GpuFrame` into a texture. The instances of each kind go into a
   storage buffer as they are; a draw command is one draw call of six vertices per instance,
   whose fragment shader is the CPU reference's math (`Shaders.WGSL` in `kpui-gpu`). Atlas
-  pages are textures, updated where they changed. A layer is drawn into a texture of its own
-  and then onto what is below it with its opacity.
+  pages are textures, updated where they changed; an image becomes a texture the first time a
+  frame draws it, and stays one while the renderer lives. A layer is drawn into a texture of
+  its own and then onto what is below it with its opacity.
 - **`OffscreenTarget`** is a texture to draw into without a window, and the way back to the
   CPU for tests.
 
@@ -350,8 +366,8 @@ native window behind a component, so it is read from AWT's internals, which take
 `--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED`. The atlas of a window and its device
 outlive frames; one device serves all windows.
 
-Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), paths and images;
-see roadmap M5.
+Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), and letting go of
+images a window no longer shows; see roadmap M5.
 
 ## What a frame allocates
 

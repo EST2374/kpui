@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, 16 times as fast as Skia on the text-heavy benchmark, in windows on Linux with `KPUI_RENDERER=gpu` (M5, parts 1 to 3). Paths, images and macOS and Windows windows are next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`); `kpui-gpu` batches a scene into instances and `kpui-wgpu` draws them with WebGPU, 16 times as fast as Skia on the text-heavy benchmark, in windows on Linux with `KPUI_RENDERER=gpu`, paths and images included (M5, parts 1 to 4). macOS and Windows windows are next. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -527,7 +527,8 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
   `KPUI_RENDERER=gpu` falls back to Skia there, with a message.
 - [ ] The benchmarks run on the GPU. The `benchmarks` module is on Java 17 and cannot use
   `kpui-wgpu`; `ReplayCostTest` measures the acceptance's scene meanwhile.
-- [ ] Part 4: paths (tessellation, the icons) and images.
+- [x] Part 4: paths (the icons) and images, as masks in the atlas and as a fourth kind of
+  instance. Nothing in the gallery is left out any more.
 
 **As built (part 1).** See "The GPU renderer" in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -608,6 +609,40 @@ no visible regressions in the desktop app on macOS, Windows and Linux.
   edge, which counts only one of the two edges an underline has inside a pixel. It is now at
   most the area of the pixel inside the box, on the CPU and in the shader; offscreen it is
   Skia's to the bit.
+
+**As built (part 4).** See "Paths are masks in the atlas" and "Images" in
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+- **Paths are drawn into the atlas as masks, not tessellated**, against the design. A UI's
+  paths are icons and small drawings, a few dozen pixels across, drawn again and again at the
+  same size: a mask is made once and then costs what a glyph costs, it comes out as Skia
+  draws the path (same rasteriser, same round caps and joins), and it needs no new pipeline,
+  no MSAA target and no triangulation that would have to handle self-intersections and both
+  fill rules. Masks are kept per path, scale, quarter pixel and stroke width. Tessellation
+  remains the way for large paths that change in every frame, should a canvas need it.
+- **A path knows when it changed**: `Path.revision`, counted up by every call that adds to
+  it, so the atlas can key masks by the path object without hashing its points.
+- **Mask pages of their own**, emptied after three frames without use (glyph pages after 60),
+  so that an animating canvas does not push the text out of the atlas. The price is a draw
+  call more where an icon sits next to its label: the gallery, now with its icons, takes 26
+  draw calls for 192 operations (23 for 185 without them).
+- **Masks larger than a page** (1024 pixels a side) are cut into tiles; a line 1200 pixels
+  long is drawn without a seam (`PipelinesTest.paths`).
+- **Images are bilinear by hand**: four `textureLoad`s and the weights in the shader, without
+  a sampler, so that every GPU samples as the CPU reference does, and only inside the part of
+  the image shown, as Skia's strict drawing does. Pixels are read once into an `ImageStore`,
+  premultiplied, and an image is a texture from the first frame that draws it on.
+- Measured against Skia (`PipelinesTest`): paths on average within 0.043 of 255 per channel,
+  images within 0.14, the gallery with its icons within 0.024; the GPU is the CPU reference's
+  within 1 on the paths and images scene (`WgpuRendererTest.pathsAndImages`) and within 2 on
+  the gallery. In a window with `KPUI_RENDERER=gpu` the gallery is the Skia window's within
+  0.0046 on average, icons included (0.016 before, with the icons missing).
+- Found on the way: Skiko's `Surface` was read after `close()` when the glyph rasteriser's
+  scratch surface grew, which reads freed memory; the path rasteriser crashed the JVM with
+  the same pattern. Both read the size first now.
+- Not done: images stay in the store and on the GPU for as long as the renderer lives. Letting
+  go of images a window no longer shows needs a notion of their lifetime that `Image` does
+  not have yet.
 
 ### M6 · Kotlin/Native desktop
 
