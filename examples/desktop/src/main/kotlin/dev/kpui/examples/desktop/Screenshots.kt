@@ -34,8 +34,10 @@ fun main(args: Array<String>) {
         window.window.scroll(550f, 400f, 0f, 2000f)
     }
     shot("gallery-selection", 1100, 760, ThemeMode.Light) { window ->
-        // Text in two directions in the name field, selected from inside the Latin into the
-        // Hebrew: the highlight is two boxes, "c " and the first Hebrew letter at the right end.
+        // Text in two directions in the name field, and six steps to the right on screen from
+        // its start with Shift held: through "abc ", into the Hebrew word at its left end and two
+        // letters on. That selects the first six characters of the text, "abc " and the two
+        // letters at the right end of the word: two highlights, with the caret between them.
         window.window.mouseDown(827f, 132f)
         window.window.mouseUp(827f, 132f)
         window.window.textInput("abc שלום def")

@@ -6,6 +6,9 @@ import kotlin.math.min
 private class EditState {
     var cursor = 0
     var anchor = 0
+
+    /** Which side of a change of direction the cursor is drawn on, see [Caret.upstream]. */
+    var upstream = false
     var scroll = 0f
     var blinkStart = 0L
     var initialised = false
@@ -53,16 +56,22 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         onTextInput { typed -> insert(typed.filter { it != '\n' && it != '\r' && it != '\t' }) }
         onKeyDown { event -> handleKey(event) }
         onMouseDown { event ->
-            val offset = offsetAt(event)
+            val caret = caretAt(event)
+            val offset = caret.offset
             when {
                 event.clickCount == 2 -> selectWordAt(offset)
                 event.clickCount >= 3 -> select(0, value.length)
-                event.modifiers.shift -> select(edit.anchor, offset)
-                else -> select(offset, offset)
+                event.modifiers.shift -> select(edit.anchor, offset, caret.upstream)
+                else -> select(offset, offset, caret.upstream)
             }
         }
         onMouseMove { event ->
-            if (event.isDragging) select(edit.anchor, offsetAt(event)) else event.propagate()
+            if (event.isDragging) {
+                val caret = caretAt(event)
+                select(edit.anchor, caret.offset, caret.upstream)
+            } else {
+                event.propagate()
+            }
         }
         onFocusChange { restartBlink() }
     }
@@ -106,16 +115,23 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         cx.invalidate(elementId)
     }
 
-    private fun select(anchor: Int, cursor: Int) {
+    private fun select(anchor: Int, cursor: Int, upstream: Boolean = false) {
         edit.anchor = anchor.coerceIn(0, value.length)
         edit.cursor = cursor.coerceIn(0, value.length)
+        edit.upstream = upstream
         restartBlink()
     }
 
-    private fun replace(start: Int, end: Int, replacement: String) {
+    /**
+     * Puts [replacement] in place of the characters from [start] up to [end]. [upstream] keeps
+     * the caret with the text before it, see [Caret.upstream]: after typing, next to what was
+     * typed, even where that ends a run of one direction and the next run is elsewhere.
+     */
+    private fun replace(start: Int, end: Int, replacement: String, upstream: Boolean) {
         val updated = value.substring(0, start) + replacement + value.substring(end)
         edit.cursor = start + replacement.length
         edit.anchor = edit.cursor
+        edit.upstream = upstream
         restartBlink()
         if (updated != value) {
             edit.pending = updated
@@ -125,15 +141,30 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     private fun insert(typed: String) {
         if (typed.isEmpty()) return
-        replace(selectionStart, selectionEnd, typed)
+        replace(selectionStart, selectionEnd, typed, upstream = true)
     }
 
-    private fun offsetAt(event: MouseEvent): Int {
-        val cx = window ?: return 0
+    private fun caretAt(event: MouseEvent): Caret {
+        val cx = window ?: return Caret(0)
         val layout = cx.text.layout(value, textStyle)
         // Measured from where the element is now: a cached view can have moved since it painted.
         val x = event.position.x - event.bounds.x - contentInset
-        return layout.offsetAt(x + edit.scroll, 0f).coerceIn(0, value.length)
+        val caret = layout.caretAt(x + edit.scroll, 0f)
+        return if (caret.offset in 0..value.length) caret else Caret(caret.offset.coerceIn(0, value.length))
+    }
+
+    /** Moves the cursor one character to the left or right on screen, see [TextLayout.moveCaret]. */
+    private fun step(cx: Window, rightward: Boolean, extend: Boolean) {
+        val next = cx.text.layout(value, textStyle).moveCaret(Caret(edit.cursor, edit.upstream), rightward)
+        move(next.offset, extend, next.upstream)
+    }
+
+    /** Ends a selection at its left or right end on screen, which need not be its start or end. */
+    private fun collapse(cx: Window, rightward: Boolean) {
+        val layout = cx.text.layout(value, textStyle)
+        val cursorX = layout.caretX(Caret(edit.cursor, edit.upstream))
+        val anchorX = layout.caretX(Caret(edit.anchor))
+        if ((anchorX > cursorX) == rightward) move(edit.anchor, false) else move(edit.cursor, false, edit.upstream)
     }
 
     /** Steps over a surrogate pair as one character. */
@@ -171,35 +202,39 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         select(start, end)
     }
 
-    private fun move(target: Int, extend: Boolean) {
-        if (extend) select(edit.anchor, target) else select(target, target)
+    private fun move(target: Int, extend: Boolean, upstream: Boolean = false) {
+        if (extend) select(edit.anchor, target, upstream) else select(target, target, upstream)
     }
 
     private fun handleKey(event: KeyEvent) {
         val cx = window ?: return
         val mods = event.modifiers
         when (event.key) {
+            // Deleting backwards leaves the caret with the text before it, forwards where it was.
             Keys.Backspace -> when {
-                hasSelection -> replace(selectionStart, selectionEnd, "")
-                mods.primary -> replace(wordStart(edit.cursor), edit.cursor, "")
-                else -> replace(previousOffset(edit.cursor), edit.cursor, "")
+                hasSelection -> replace(selectionStart, selectionEnd, "", upstream = false)
+                mods.primary -> replace(wordStart(edit.cursor), edit.cursor, "", upstream = true)
+                else -> replace(previousOffset(edit.cursor), edit.cursor, "", upstream = true)
             }
             Keys.Delete -> when {
-                hasSelection -> replace(selectionStart, selectionEnd, "")
-                mods.primary -> replace(edit.cursor, wordEnd(edit.cursor), "")
-                else -> replace(edit.cursor, nextOffset(edit.cursor), "")
+                hasSelection -> replace(selectionStart, selectionEnd, "", upstream = false)
+                mods.primary -> replace(edit.cursor, wordEnd(edit.cursor), "", edit.upstream)
+                else -> replace(edit.cursor, nextOffset(edit.cursor), "", edit.upstream)
             }
+            // The arrows move by what is on screen, also through text that reads right to left.
+            // By words they move through the text, which is the same in text of one direction.
             Keys.Left -> when {
                 mods.primary -> move(wordStart(edit.cursor), mods.shift)
-                hasSelection && !mods.shift -> move(selectionStart, false)
-                else -> move(previousOffset(edit.cursor), mods.shift)
+                hasSelection && !mods.shift -> collapse(cx, rightward = false)
+                else -> step(cx, rightward = false, extend = mods.shift)
             }
             Keys.Right -> when {
                 mods.primary -> move(wordEnd(edit.cursor), mods.shift)
-                hasSelection && !mods.shift -> move(selectionEnd, false)
-                else -> move(nextOffset(edit.cursor), mods.shift)
+                hasSelection && !mods.shift -> collapse(cx, rightward = true)
+                else -> step(cx, rightward = true, extend = mods.shift)
             }
-            Keys.Home -> move(0, mods.shift)
+            // The start of the line on its left, also when a word that reads right to left begins it.
+            Keys.Home -> move(0, mods.shift, upstream = true)
             Keys.End -> move(value.length, mods.shift)
             Keys.Enter -> {
                 val submit = submitHandler
@@ -212,7 +247,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             "x" -> if (mods.primary) {
                 if (hasSelection) {
                     cx.clipboardText = value.substring(selectionStart, selectionEnd)
-                    replace(selectionStart, selectionEnd, "")
+                    replace(selectionStart, selectionEnd, "", upstream = false)
                 }
             } else event.propagate()
             "v" -> if (mods.primary) {
@@ -254,7 +289,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             val focused = cx.isFocused(elementId)
             val layout = cx.text.layout(value, textStyle)
 
-            val caret = layout.caretX(edit.cursor)
+            val caret = layout.caretX(Caret(edit.cursor, edit.upstream))
             if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
             if (caret - edit.scroll < 0f) edit.scroll = caret
             edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))

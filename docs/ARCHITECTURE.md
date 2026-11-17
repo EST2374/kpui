@@ -180,7 +180,8 @@ TextShaper   shape(text, range, fonts, size) -> GlyphRuns; lineBreaks(text, rang
 ---------------------------------------------------------------------------------------------
 ShapedTextSystem   which font each character comes from, lines, order of right-to-left runs,
                    alignment, maxLines, ellipsis, line heights  -> ShapedTextLayout
-ShapedTextLayout   lines of GlyphRuns; caretX, offsetAt, lineAt, selectionBoxes in common code
+ShapedTextLayout   lines of GlyphRuns; carets, hit-testing, caret movement and selections
+                   in common code
 ```
 
 A `GlyphRun` is glyph ids of one font with a position each, plus the offset in the text every
@@ -189,6 +190,14 @@ per font and size and kept (`ShapedText`); laying it out at another width, in an
 with another alignment only makes lines of the same runs again. On the desktop `SkiaFonts` asks
 Skia's font manager and `SkiaTextShaper` is HarfBuzz with ICU, both through Skiko. A platform
 that brings these two gets everything else, which is the point for Kotlin/Native (roadmap M6).
+
+Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
+4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset
+and the side it belongs to (`upstream`: with the text before it). Clicks, typing, Home and the
+arrow keys set the side, so the caret stays where the user put it; `moveCaret` walks the places
+a caret can stand on a line from left to right, which in a right-to-left run is backwards
+through the text. A selection is still a range of the text, so on screen it can be two
+stretches (`selectionBoxes`).
 
 Lines are made the way Skia's paragraph module makes them, which the desktop used before:
 whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a wrapped line
