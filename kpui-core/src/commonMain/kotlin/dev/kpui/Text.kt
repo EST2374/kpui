@@ -21,6 +21,18 @@ interface TextSystem {
     ): TextLayout
 }
 
+/**
+ * Where a text caret stands: before the character at [offset].
+ *
+ * Where text changes direction, one offset is at two places on screen. In "abc אבג", offset 4
+ * is after "abc " (where the Latin ends, at the left end of the Hebrew word) and before "א" (at
+ * the right end of the word, where it starts). [upstream] picks the first: the caret goes with
+ * the text before it. At the start of a line it means the start of the line in the direction
+ * the paragraph runs, the left edge, whatever character comes first. Everywhere else both
+ * sides are the same place, and [upstream] makes no difference.
+ */
+data class Caret(val offset: Int, val upstream: Boolean = false)
+
 /** Immutable, platform-specific result of a text layout; painted through the scene. */
 interface TextLayout {
     val text: String
@@ -41,6 +53,31 @@ interface TextLayout {
 
     /** Character offset closest to the given point. */
     fun offsetAt(x: Float, y: Float): Int
+
+    /** Horizontal position of [caret], on the side of a change of direction it says. */
+    fun caretX(caret: Caret): Float = caretX(caret.offset)
+
+    /** The caret closest to the given point, with the side of the text it was put next to. */
+    fun caretAt(x: Float, y: Float): Caret = Caret(offsetAt(x, y))
+
+    /**
+     * Where [caret] goes when it moves one character to the right, or to the left, on screen.
+     * In a word that runs right to left that is backwards through the text. This default knows
+     * no directions and steps through the text, over surrogate pairs as one character.
+     */
+    fun moveCaret(caret: Caret, rightward: Boolean): Caret {
+        val offset = caret.offset
+        val next = if (rightward) {
+            if (offset >= text.length) return Caret(text.length)
+            val pair = offset + 1 < text.length && text[offset].isHighSurrogate() && text[offset + 1].isLowSurrogate()
+            offset + if (pair) 2 else 1
+        } else {
+            if (offset <= 0) return Caret(0)
+            val pair = offset >= 2 && text[offset - 1].isLowSurrogate() && text[offset - 2].isHighSurrogate()
+            offset - if (pair) 2 else 1
+        }
+        return Caret(next)
+    }
 
     /**
      * The boxes that cover the characters from [start] up to [end], to draw a selection behind:

@@ -315,6 +315,36 @@ class SkiaTextTest {
     }
 
     @Test
+    fun theCaretWalksAcrossHebrewByWhatIsOnScreen() {
+        val text = "abc אבג def"
+        val layout = shaped(text, TextStyle())
+        if (!covered(layout)) return
+        fun walk(from: Caret, rightward: Boolean): List<Caret> {
+            val seen = arrayListOf(from)
+            while (true) {
+                val next = layout.moveCaret(seen.last(), rightward)
+                if (next == seen.last()) return seen
+                seen.add(next)
+            }
+        }
+        val right = walk(Caret(0, upstream = true), rightward = true)
+        val xs = right.map { layout.caretX(it) }
+        // Every step goes right, and the walk ends at the right end of the line.
+        for (i in 1 until xs.size) assertTrue(xs[i] > xs[i - 1], "step $i of ${right.map { it.offset }} goes left")
+        assertClose(layout.width, xs.last(), "the end of the walk")
+        // Each place between two letters comes once: 11 characters and two ends make 12 places,
+        // and the two places where the Hebrew word meets the Latin have two offsets each.
+        assertEquals(12, right.size)
+        // Inside the Hebrew word the offsets count down.
+        val offsets = right.map { it.offset }
+        assertTrue(offsets.windowed(2).any { (a, b) -> a == 6 && b == 5 }, "offsets $offsets")
+        // The way back passes the same places.
+        val left = walk(right.last(), rightward = false).map { layout.caretX(it) }
+        assertEquals(xs.size, left.size)
+        for (i in xs.indices) assertClose(xs[i], left[left.size - 1 - i], "place $i on the way back")
+    }
+
+    @Test
     fun charactersTheFontLacksComeFromAnotherOne() {
         val primary = SkiaFonts.font(null, FontWeight.Normal, false)
         for (text in listOf("a 日本語 b", "a 😀 b", "a אבג b", "a مرحبا b")) {

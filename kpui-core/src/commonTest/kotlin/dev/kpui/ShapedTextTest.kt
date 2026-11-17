@@ -375,11 +375,101 @@ class ShapedTextTest {
         window.mouseDown(5f, 5f)
         window.mouseUp(5f, 5f)
         window.keyDown(Keys.Home)
+        // Five steps to the right on screen: past 'abc', to the left end of FED, and two letters
+        // into it, which is backwards through the text, to before 'E' (offset 4).
         repeat(5) { window.keyDown(Keys.Right, Modifiers(shift = true)) }
         window.draw(200f, 200f)
-        // 'abc' and D, E: two boxes with F between them, not one from 'a' to the caret.
+        // The selection is 'abc' and D, the characters 0 to 4: two boxes with F and E between
+        // them, not one from 'a' to the caret.
         val boxes = window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill == selection }.map { it.bounds }
-        assertEquals(listOf(Rect(0f, 0f, 15f, 10f), Rect(20f, 0f, 10f, 10f)), boxes)
+        assertEquals(listOf(Rect(0f, 0f, 15f, 10f), Rect(25f, 0f, 5f, 10f)), boxes)
+    }
+
+    @Test
+    fun theCaretMovesByWhatIsOnScreen() {
+        // Drawn as abc FED " gh"; where two runs meet, one place has two offsets.
+        val text = layout("abcDEF gh")
+        fun walk(from: Caret, rightward: Boolean): List<Pair<Int, Float>> {
+            val seen = ArrayList<Pair<Int, Float>>()
+            var caret = from
+            while (true) {
+                val next = text.moveCaret(caret, rightward)
+                if (next == caret) return seen
+                caret = next
+                seen.add(caret.offset to text.caretX(caret))
+            }
+        }
+        // From the left end every place on the line comes once, from left to right; inside FED
+        // the offsets count down.
+        assertEquals(
+            listOf(1 to 5f, 2 to 10f, 3 to 15f, 5 to 20f, 4 to 25f, 3 to 30f, 7 to 35f, 8 to 40f, 9 to 45f),
+            walk(Caret(0, upstream = true), rightward = true),
+        )
+        // And back, to the left end.
+        assertEquals(
+            listOf(8 to 40f, 7 to 35f, 6 to 30f, 4 to 25f, 5 to 20f, 6 to 15f, 2 to 10f, 1 to 5f, 0 to 0f),
+            walk(Caret(9), rightward = false),
+        )
+    }
+
+    @Test
+    fun aCaretAtTheEdgeOfARunStaysWhereItWasPut() {
+        val text = layout("abcDEF gh")
+        // Offset 3 is after 'c' (upstream, at 15) and before D (at 30, where FED starts).
+        assertEquals(15f, text.caretX(Caret(3, upstream = true)))
+        assertEquals(30f, text.caretX(Caret(3)))
+        assertEquals(30f, text.caretX(3))
+        // A click just after 'c' puts the caret there, not at the other end of FED.
+        assertEquals(Caret(3, upstream = true), text.caretAt(14f, 5f))
+        // A click on the right half of D, at the right end of FED, is before D.
+        assertEquals(Caret(3), text.caretAt(29f, 5f))
+        // Past either end of the line: its start on the left, the end of the text on the right.
+        assertEquals(Caret(0), text.caretAt(-5f, 5f))
+        assertEquals(Caret(9), text.caretAt(99f, 5f))
+    }
+
+    @Test
+    fun theEndOfATextThatEndsRightToLeftIsAtTheRightEndOfTheLine() {
+        // "ab" then CD drawn as DC: the end of the text, offset 4, is at the right of the line,
+        // where a letter typed in a paragraph that runs left to right goes, not at the left of DC.
+        val text = layout("abCD")
+        assertEquals(20f, text.caretX(4))
+        assertEquals(10f, text.caretX(Caret(4, upstream = true)))
+        // And a text that starts right to left: its start is the left end of the line for an
+        // upstream caret, before C at the right end of DC for the other one.
+        val starting = layout("CDab")
+        assertEquals(0f, starting.caretX(Caret(0, upstream = true)))
+        assertEquals(10f, starting.caretX(Caret(0)))
+    }
+
+    @Test
+    fun theArrowsMoveTheCaretOfATextInputAcrossALine() {
+        val view = object : View() {
+            var value by state("abcDEF gh")
+
+            override fun render(): Element = div {
+                textSize(10.px)
+                textInput(value, { value = it }) { w(150.px) }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        window.mouseDown(14f, 5f)
+        window.mouseUp(14f, 5f)
+        // The click put the caret after 'c'. One step right is the left end of FED, which is
+        // the same place, so the caret goes on into the word: between F and E on screen, which
+        // is before F in the text.
+        window.keyDown(Keys.Right)
+        window.textInput("x")
+        assertEquals("abcDExF gh", view.value)
+        // Home goes to the left end of the line, and what is typed there starts the text.
+        window.keyDown(Keys.Home)
+        window.textInput(">")
+        assertEquals(">abcDExF gh", view.value)
+        // End goes to the end of the text.
+        window.keyDown(Keys.End)
+        window.textInput("!")
+        assertEquals(">abcDExF gh!", view.value)
     }
 
     private fun host() = object : WindowHost {

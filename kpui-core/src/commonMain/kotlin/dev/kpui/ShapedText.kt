@@ -77,6 +77,16 @@ class ShapedTextLayout internal constructor(
         return index
     }
 
+    /**
+     * The index in [lines] of the line [caret] is on: an upstream caret at the start of a line
+     * that was wrapped belongs to the end of the line before.
+     */
+    fun lineAt(caret: Caret): Int {
+        val index = lineAt(caret.offset)
+        val wrapped = index > 0 && lines[index].start == caret.offset && lines[index - 1].end == caret.offset
+        return if (caret.upstream && wrapped) index - 1 else index
+    }
+
     /** The index in [lines] of the line at the height [y]; the first or last one outside of them. */
     fun lineAtY(y: Float): Int {
         var index = 0
@@ -88,23 +98,147 @@ class ShapedTextLayout internal constructor(
      * Horizontal position of the caret before the character at [offset], on the line it is on
      * ([lineAt]); in text that runs right to left that is the right side of the character.
      */
-    override fun caretX(offset: Int): Float {
-        val line = lines[lineAt(offset)]
+    override fun caretX(offset: Int): Float = caretX(lines[lineAt(offset)], offset)
+
+    override fun caretX(caret: Caret): Float {
+        val offset = caret.offset
+        val line = lines[lineAt(caret)]
+        if (caret.upstream) {
+            val runs = line.runs
+            for (i in runs.indices) {
+                val run = runs[i]
+                // At the end of a run: the side of the text before the offset.
+                if (run.text === text && run.end == offset && run.start < offset) {
+                    return line.runX[i] + run.caret(offset)
+                }
+            }
+            if (offset == line.start) return leftEdge(line)
+        }
+        return caretX(line, offset)
+    }
+
+    /** Where the caret before the character at [offset] is on [line], next to that character. */
+    private fun caretX(line: TextLine, offset: Int): Float {
         val runs = line.runs
-        var last = -1
         var first = -1
         for (i in runs.indices) {
             val run = runs[i]
             // The ellipsis stands for no characters of this text.
             if (run.text !== text) continue
             if (offset >= run.start && offset < run.end) return line.runX[i] + run.caret(offset)
-            if (last < 0 || run.end > runs[last].end) last = i
             if (first < 0 || run.start < runs[first].start) first = i
         }
-        if (last < 0) return line.left
-        // Outside of all runs: before the first character of the line or after its last.
-        return if (offset < runs[first].start) line.runX[first] + runs[first].caret(runs[first].start)
-        else line.runX[last] + runs[last].caret(runs[last].end)
+        if (first < 0) return line.left
+        // Before all characters of the line, or after them: the end of a paragraph, which is at
+        // the right end of the line in a paragraph that runs left to right, whichever run ends it.
+        return if (offset < runs[first].start) leftEdge(line) else rightEdge(line)
+    }
+
+    /** Where the glyphs of [line] that stand for this text begin on the left. */
+    private fun leftEdge(line: TextLine): Float {
+        var left = Float.NaN
+        for (i in line.runs.indices) {
+            if (line.runs[i].text === text && !(line.runX[i] >= left)) left = line.runX[i]
+        }
+        return if (left.isNaN()) line.left else left
+    }
+
+    /** Where the glyphs of [line] that stand for this text end on the right. */
+    private fun rightEdge(line: TextLine): Float {
+        var right = Float.NaN
+        for (i in line.runs.indices) {
+            val end = line.runX[i] + line.runs[i].advance
+            if (line.runs[i].text === text && !(end <= right)) right = end
+        }
+        return if (right.isNaN()) line.left else right
+    }
+
+    override fun caretAt(x: Float, y: Float): Caret {
+        val line = lines[lineAtY(y)]
+        val runs = line.runs
+        if (x >= rightEdge(line)) return Caret(line.caretEnd)
+        if (x <= leftEdge(line)) {
+            val stops = stops(line)
+            return Caret(stops.offsets[0], stops.upstream[0])
+        }
+        var index = 0
+        while (index + 1 < runs.size && x >= line.runX[index + 1]) index++
+        val run = runs[index]
+        if (run.text !== text) return Caret(line.caretEnd)
+        val offset = run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd)
+        // A click near the end of a run puts the caret there, not at the start of the run that
+        // continues the text, which may be at the other end of the line.
+        return Caret(offset, upstream = offset == run.end && offset > run.start)
+    }
+
+    override fun moveCaret(caret: Caret, rightward: Boolean): Caret {
+        val index = lineAt(caret)
+        val stops = stops(lines[index])
+        val x = caretX(caret)
+        // The stop the caret is at: the nearest on screen, and of those at the same place, the
+        // one with its offset and side.
+        var at = 0
+        var atDistance = Float.MAX_VALUE
+        var atMismatch = Int.MAX_VALUE
+        for (i in 0 until stops.count) {
+            val distance = abs(stops.xs[i] - x).let { if (it < JOIN) 0f else it }
+            val mismatch =
+                (if (stops.offsets[i] != caret.offset) 2 else 0) + (if (stops.upstream[i] != caret.upstream) 1 else 0)
+            if (distance < atDistance || (distance == atDistance && mismatch < atMismatch)) {
+                at = i
+                atDistance = distance
+                atMismatch = mismatch
+            }
+        }
+        // The next place on screen. Where two runs meet, two stops are at the same place; the
+        // caret does not stop twice there.
+        val step = if (rightward) 1 else -1
+        var next = at + step
+        while (next in 0 until stops.count && abs(stops.xs[next] - stops.xs[at]) < JOIN) next += step
+        if (next in 0 until stops.count) return Caret(stops.offsets[next], stops.upstream[next])
+        // Past the end of the line: on to the next one, or back to the one before.
+        if (rightward && index + 1 < lines.size) {
+            val following = stops(lines[index + 1])
+            return Caret(following.offsets[0], following.upstream[0])
+        }
+        if (!rightward && index > 0) {
+            val before = stops(lines[index - 1])
+            return Caret(before.offsets[before.count - 1], before.upstream[before.count - 1])
+        }
+        return caret
+    }
+
+    /** The places on [line] where a caret can stand, from left to right. */
+    private class Stops(val offsets: IntArray, val upstream: BooleanArray, val xs: FloatArray, val count: Int)
+
+    private fun stops(line: TextLine): Stops {
+        val runs = line.runs
+        var size = 0
+        for (run in runs) if (run.text === text) size += run.end - run.start + 1
+        if (size == 0) return Stops(intArrayOf(line.start), booleanArrayOf(false), floatArrayOf(line.left), 1)
+        val offsets = IntArray(size)
+        val upstream = BooleanArray(size)
+        val xs = FloatArray(size)
+        var count = 0
+        for (i in runs.indices) {
+            val run = runs[i]
+            if (run.text !== text) continue
+            // Left to right on screen: backwards through a run that reads right to left.
+            for (k in 0..run.end - run.start) {
+                val offset = if (run.isRtl) run.end - k else run.start + k
+                // No caret among the spaces a wrapped line ends with, nor inside a surrogate pair.
+                if (offset > line.caretEnd) continue
+                val inPair = offset > run.start && offset < run.end &&
+                    text[offset].isLowSurrogate() && text[offset - 1].isHighSurrogate()
+                if (inPair) continue
+                offsets[count] = offset
+                upstream[count] = offset == run.end && offset > run.start
+                xs[count] = line.runX[i] + run.caret(offset)
+                count++
+            }
+        }
+        if (count == 0) return Stops(intArrayOf(line.start), booleanArrayOf(false), floatArrayOf(leftEdge(line)), 1)
+        return Stops(offsets, upstream, xs, count)
     }
 
     override fun offsetAt(x: Float, y: Float): Int {
