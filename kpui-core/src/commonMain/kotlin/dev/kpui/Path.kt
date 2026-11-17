@@ -23,6 +23,13 @@ class Path {
     /** Cache slot for the renderer's native path object. */
     var platformPath: Any? = null
 
+    /**
+     * Counts the changes to this path. A renderer that keeps something it made of the path (a
+     * mask of its pixels, say) knows from it whether that still fits.
+     */
+    var revision = 0
+        private set
+
     private var lastX = 0f
     private var lastY = 0f
     private var startX = 0f
@@ -32,18 +39,21 @@ class Path {
         verbs.add(Verb.Move); points.add(x); points.add(y)
         lastX = x; lastY = y; startX = x; startY = y
         platformPath = null
+        revision++
     }
 
     fun lineTo(x: Float, y: Float): Path = apply {
         verbs.add(Verb.Line); points.add(x); points.add(y)
         lastX = x; lastY = y
         platformPath = null
+        revision++
     }
 
     fun quadTo(cx: Float, cy: Float, x: Float, y: Float): Path = apply {
         verbs.add(Verb.Quad); points.add(cx); points.add(cy); points.add(x); points.add(y)
         lastX = x; lastY = y
         platformPath = null
+        revision++
     }
 
     fun cubicTo(c1x: Float, c1y: Float, c2x: Float, c2y: Float, x: Float, y: Float): Path = apply {
@@ -51,12 +61,14 @@ class Path {
         points.add(c1x); points.add(c1y); points.add(c2x); points.add(c2y); points.add(x); points.add(y)
         lastX = x; lastY = y
         platformPath = null
+        revision++
     }
 
     fun close(): Path = apply {
         verbs.add(Verb.Close)
         lastX = startX; lastY = startY
         platformPath = null
+        revision++
     }
 
     /** SVG elliptical arc from the current point, converted to cubic curves. */
