@@ -184,6 +184,10 @@ interface TextShaper {
      * Shapes the characters of [text] from [start] up to [end], which contain no line break,
      * in the given [fonts]: these cover the range without a gap, in the order of the text.
      * Returns runs in that order too. A new run starts where the font or the direction changes.
+     *
+     * A platform whose fonts find stand-ins by themselves (Android's do) has a [FontSystem]
+     * that claims to cover everything, gets one font here and returns runs in the fonts that
+     * were really used.
      */
     fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun>
 
@@ -193,4 +197,66 @@ interface TextShaper {
      * a space stays at the end of its line.
      */
     fun lineBreaks(text: String, start: Int, end: Int): IntArray
+}
+
+/**
+ * Finds out which character each glyph of a run stands for, for a platform that does not say:
+ * Android gives the glyphs of a run with their positions, and the width of every character,
+ * but not which belongs to which. Both lay the run out along the same line, so a glyph belongs
+ * to the cluster in whose stretch of the line it starts.
+ *
+ * [advances] holds one width per character from [start] on, [count] of them, in the order of
+ * the text; a character that forms a cluster with the one before it (the second letter of a
+ * ligature, an accent) has the width 0. [glyphX] are the left edges of the glyphs from the
+ * left end of the run, ascending, also in a run that reads right to left ([rtl]).
+ *
+ * Returns the offset of the first character of its cluster for every glyph, in the order
+ * [GlyphRun.clusters] asks for.
+ */
+internal fun clustersFromAdvances(
+    start: Int,
+    advances: FloatArray,
+    count: Int,
+    rtl: Boolean,
+    glyphX: FloatArray,
+    glyphCount: Int,
+): IntArray {
+    val clusters = IntArray(glyphCount)
+    if (count == 0) return clusters
+    var total = 0f
+    for (i in 0 until count) total += advances[i]
+    // A glyph can start a hair before its cluster: positions are sums of rounded numbers.
+    val slack = 0.01f + total / count * 0.05f
+
+    if (!rtl) {
+        var char = 0
+        var before = 0f
+        for (glyph in 0 until glyphCount) {
+            // Move on while the next cluster starts at or before the glyph.
+            while (true) {
+                var next = char + 1
+                while (next < count && advances[next] == 0f) next++
+                if (next >= count || before + advances[char] > glyphX[glyph] + slack) break
+                before += advances[char]
+                char = next
+            }
+            clusters[glyph] = start + char
+        }
+        return clusters
+    }
+
+    // Right to left: the first character is at the right end, and glyphs come from the left,
+    // so the characters are walked backwards. `left` is where the cluster of `char` starts.
+    var char = count - 1
+    while (char > 0 && advances[char] == 0f) char--
+    var left = 0f
+    for (glyph in 0 until glyphCount) {
+        while (char > 0 && left + advances[char] <= glyphX[glyph] + slack) {
+            left += advances[char]
+            char--
+            while (char > 0 && advances[char] == 0f) char--
+        }
+        clusters[glyph] = start + char
+    }
+    return clusters
 }

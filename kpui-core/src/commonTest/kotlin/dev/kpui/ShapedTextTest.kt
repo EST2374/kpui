@@ -308,6 +308,29 @@ class ShapedTextTest {
     }
 
     @Test
+    fun glyphsAreMatchedToCharactersByWhereTheyStart() {
+        fun clusters(start: Int, advances: List<Float>, rtl: Boolean, vararg glyphX: Float) =
+            clustersFromAdvances(start, advances.toFloatArray(), advances.size, rtl, glyphX, glyphX.size).toList()
+
+        // One glyph per character.
+        assertEquals(listOf(10, 11, 12), clusters(10, listOf(5f, 5f, 5f), false, 0f, 5f, 10f))
+        // "afib": 'f' and 'i' are one glyph, so 'i' has no width of its own.
+        assertEquals(listOf(0, 1, 3), clusters(0, listOf(5f, 8f, 0f, 5f), false, 0f, 5f, 13f))
+        // A letter with an accent on it: two glyphs for one cluster, the accent drawn back over it.
+        assertEquals(listOf(0, 1, 1, 3), clusters(0, listOf(5f, 6f, 0f, 5f), false, 0f, 5f, 8.5f, 11f))
+        // A glyph that starts a little before its cluster still belongs to it.
+        assertEquals(listOf(0, 1), clusters(0, listOf(5f, 5f), false, 0f, 4.8f))
+
+        // Right to left: the first character is the rightmost glyph.
+        assertEquals(listOf(12, 11, 10), clusters(10, listOf(5f, 5f, 5f), true, 0f, 5f, 10f))
+        // With a ligature of the first two characters, which is then the wide glyph on the right.
+        assertEquals(listOf(2, 0), clusters(0, listOf(8f, 0f, 5f), true, 0f, 5f))
+        // And with a mark on the last character, which is the leftmost.
+        assertEquals(listOf(1, 1, 0), clusters(0, listOf(5f, 6f, 0f), true, 0f, 2f, 6f))
+        assertEquals(emptyList(), clusters(0, emptyList(), false))
+    }
+
+    @Test
     fun aViewPaintsShapedText() {
         // The whole way: a `Text` element measures and paints with a shaped text system.
         val host = object : WindowHost {

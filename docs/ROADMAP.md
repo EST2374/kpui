@@ -16,7 +16,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Started with text.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). On Android a text is still an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
+| Specialised GPU pipeline | **Started with text.** `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (first part of M4). So it is on Android from version 12 on; older versions keep an opaque `StaticLayout`. Both renderers use general-purpose 2D APIs (Skia, `android.graphics`). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), [SkiaTextSystem.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaTextSystem.kt), [SkiaSceneRenderer.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/SkiaSceneRenderer.kt) |
 | Kotlin/Native target | **Not started.** Targets are `jvm("desktop")` and Android only. The desktop host is AWT + Skiko `SkiaLayer`, and `Entity.launch` uses `Dispatchers.Main` (provided by `kotlinx-coroutines-swing` on desktop). | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Application.kt](../kpui-core/src/desktopMain/kotlin/dev/kpui/desktop/Application.kt) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -375,9 +375,13 @@ desktop tests with the Skia implementation for BiDi and fallback.
 - [x] Desktop: `SkiaFonts` and `SkiaTextShaper`; the paragraph module is no longer used.
 - [x] The comparison with the old renderer (`SkiaTextTest`), and a Text card in the gallery
   with Hebrew, Arabic, CJK, Greek, Cyrillic and emoji (`gallery-text.png`).
-- [ ] Android: a font system and a shaper (`TextRunShaper` from API 31, a fallback below),
-  and `AndroidSceneRenderer.glyphs`. Then `DrawOp.Text` goes, and `TextLayout` becomes the
-  common class instead of an interface with two implementations.
+- [x] Android from version 12 (API 31): `AndroidFonts`, `AndroidTextShaper` on
+  `TextRunShaper`, and `AndroidSceneRenderer.glyphs` on `Canvas.drawGlyphs`.
+- [ ] Android before version 12 keeps `StaticLayout`, because it has no way to ask for glyphs.
+  `DrawOp.Text` and the `TextLayout` interface stay for as long as it does: until `minSdk` is
+  31, or until those versions get runs that are drawn as strings (`Canvas.drawTextRun`) and
+  measured with `Paint.getTextRunAdvances`. That would need a device of such a version to
+  test on.
 - [ ] `GlyphRasterizer`. Nothing uses it before M5; Skia and Android draw glyph ids themselves.
 - [ ] `TextInput` on mixed-direction text: the selection is one box from caret to caret, which
   is wrong across a change of direction. Belongs with multi-line input, which the layout is
@@ -431,6 +435,26 @@ new places in another order, after which walking them misses the cache more ofte
 young generation large enough for the first frame (`-Xmn1200m`) the scenario takes the same
 time on both: 6.0–6.5 ms on the branch, 6.4–6.5 ms on `main`, run alone. The benchmark's
 README already says that these two scenarios depend on where the rows lie.
+
+**As built (Android).** Checked on an emulator (Pixel 8, API 37) against the build before it:
+the gallery has the same layout and the same line breaks as with `StaticLayout`, down to where
+every box is; text pixels differ at glyph edges. Typing into a field puts the caret where the
+glyphs are, inside a ligature too.
+
+- **Fonts are not chosen in common code on Android.** A `Typeface` already stands for the
+  font and all its fallbacks, and the system's choice (by locale, for emoji) is better than
+  one made from outside. `TextShaper.shape` therefore may return runs in other fonts than it
+  was given, and `AndroidFonts.covers` is always true.
+- **Clusters are worked out from positions**, since `PositionedGlyphs` has none
+  (`clustersFromAdvances`). They are grapheme clusters: an accent belongs to its letter.
+- **A line with characters from a fallback font can be taller than its neighbours**, as on
+  the desktop: the line takes the tallest of its fonts. `StaticLayout` kept every line at the
+  height of the first font. In the gallery this shows in the Text card, which is about 12 px taller.
+- Roboto reports an underline without a thickness; the thickness of the strikethrough is used
+  for both lines then. Before Android 13 the system does not say when it emboldens or slants
+  a font that has no such file; such text is drawn plain there.
+- Not tested: Android 12 to 16 (only the API 37 image was at hand), and versions before 12,
+  whose code did not change.
 
 Still open, besides the unchecked parts: a paragraph always starts left to right (no
 `TextStyle.direction`); the caret can stop between a letter and its combining accent, since

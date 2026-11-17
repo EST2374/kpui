@@ -24,6 +24,7 @@ import dev.kpui.Cursor
 import dev.kpui.Edges
 import dev.kpui.Modifiers
 import dev.kpui.SystemAppearance
+import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import kotlin.math.abs
@@ -51,7 +52,7 @@ class KpuiView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : AndroidView(context, attrs), WindowHost {
-    override val textSystem = AndroidTextSystem()
+    override val textSystem: TextSystem = androidTextSystem()
 
     private val density = resources.displayMetrics.density
     private val renderer = AndroidSceneRenderer()
