@@ -69,6 +69,19 @@ fn coverage(distance: f32) -> f32 {
     return clamp(0.5 - distance, 0.0, 1.0);
 }
 
+// How much of the pixel at p a rounded box covers: at most the area of the pixel inside its
+// rectangle, which is exact for straight edges and boxes thinner than a pixel, while the
+// distance shapes the rounded corners. See CpuRenderer.boxCoverage.
+fn box_coverage(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, r: vec4<f32>) -> f32 {
+    let x = clamp(min(p.x + 0.5, hi.x) - max(p.x - 0.5, lo.x), 0.0, 1.0);
+    let y = clamp(min(p.y + 0.5, hi.y) - max(p.y - 0.5, lo.y), 0.0, 1.0);
+    let area = x * y;
+    if (area <= 0.0) {
+        return 0.0;
+    }
+    return min(area, coverage(rounded_box(p, lo, hi, r)));
+}
+
 // How much of the pixel at p a clip (left, top, right, bottom and radii) leaves.
 fn clip_coverage(p: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
     if (any(radii > vec4<f32>(0.0))) {
@@ -132,7 +145,7 @@ fn quad_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let lo = b.xy;
     let hi = b.xy + b.zw;
     let radii = instances[base + 1u];
-    let outer = coverage(rounded_box(p, lo, hi, radii));
+    let outer = box_coverage(p, lo, hi, radii);
     if (outer <= 0.0) {
         return vec4<f32>(0.0);
     }
@@ -149,7 +162,7 @@ fn quad_fragment(input: Varyings) -> @location(0) vec4<f32> {
             let meet = vec4<f32>(
                 max(widths.x, widths.w), max(widths.x, widths.y), max(widths.z, widths.y), max(widths.z, widths.w),
             );
-            inner = coverage(rounded_box(p, inner_lo, inner_hi, max(vec4<f32>(0.0), radii - meet)));
+            inner = box_coverage(p, inner_lo, inner_hi, max(vec4<f32>(0.0), radii - meet));
         }
         // The border is drawn over the fill, as two draws would be.
         let cover = outer * (1.0 - inner) * border.a;
@@ -216,7 +229,7 @@ fn shadow_fragment(input: Varyings) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let hole_box = instances[base + 6u];
-    let hole = coverage(rounded_box(p, hole_box.xy, hole_box.xy + hole_box.zw, instances[base + 7u]));
+    let hole = box_coverage(p, hole_box.xy, hole_box.xy + hole_box.zw, instances[base + 7u]);
     if (hole >= 1.0) {
         return vec4<f32>(0.0);
     }
@@ -227,7 +240,7 @@ fn shadow_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let sigma = instances[base + 3u].x;
     var shade = 0.0;
     if (sigma < 0.05) {
-        shade = coverage(rounded_box(p, lo, hi, r));
+        shade = box_coverage(p, lo, hi, r);
     } else {
         let center = (lo + hi) * 0.5;
         // Each quarter of the box blurs with the radius of its own corner.

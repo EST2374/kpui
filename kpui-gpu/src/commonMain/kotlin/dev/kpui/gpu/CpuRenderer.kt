@@ -105,7 +105,7 @@ class CpuRenderer(private val atlas: GlyphAtlas) {
 
         val clipAt = at + QuadInstance.CLIP_RECT
         forPixels(frame, d, clipAt, x - 1f, y - 1f, right + 1f, bottom + 1f) { px, py, clip, pixel ->
-            val outer = coverage(roundedBox(px, py, x, y, right, bottom, tl, tr, br, bl))
+            val outer = boxCoverage(px, py, x, y, right, bottom, tl, tr, br, bl)
             if (outer <= 0f) return@forPixels
             fillAt(d, at, px, py)
             var r = fr * fa * outer
@@ -113,7 +113,7 @@ class CpuRenderer(private val atlas: GlyphAtlas) {
             var b = fb * fa * outer
             var a = fa * outer
             if (hasBorder) {
-                val inner = if (innerEmpty) 0f else coverage(roundedBox(px, py, ix0, iy0, ix1, iy1, itl, itr, ibr, ibl))
+                val inner = if (innerEmpty) 0f else boxCoverage(px, py, ix0, iy0, ix1, iy1, itl, itr, ibr, ibl)
                 val cover = outer * (1f - inner) * borderAlpha
                 // The border is drawn over the fill, as two draws would be.
                 val keep = 1f - cover
@@ -192,12 +192,10 @@ class CpuRenderer(private val atlas: GlyphAtlas) {
         val a = d[at + 11]
         val clipAt = at + ShadowInstance.CLIP_RECT
         forPixels(frame, d, clipAt, x - reach, y - reach, right + reach, bottom + reach) { px, py, clip, pixel ->
-            val hole = coverage(
-                roundedBox(px, py, hx, hy, hr, hb, d[at + 28], d[at + 29], d[at + 30], d[at + 31]),
-            )
+            val hole = boxCoverage(px, py, hx, hy, hr, hb, d[at + 28], d[at + 29], d[at + 30], d[at + 31])
             if (hole >= 1f) return@forPixels
             val shade = if (sigma < MIN_SIGMA) {
-                coverage(roundedBox(px, py, x, y, right, bottom, d[at + 4], d[at + 5], d[at + 6], d[at + 7]))
+                boxCoverage(px, py, x, y, right, bottom, d[at + 4], d[at + 5], d[at + 6], d[at + 7])
             } else {
                 val centerX = (x + right) / 2f
                 val centerY = (y + bottom) / 2f
@@ -383,6 +381,23 @@ class CpuRenderer(private val atlas: GlyphAtlas) {
 
         /** How much of a pixel lies inside an edge at signed [distance] from its centre. */
         fun coverage(distance: Float): Float = (0.5f - distance).coerceIn(0f, 1f)
+
+        /**
+         * How much of the pixel centred at ([px], [py]) a rounded box covers. The distance to
+         * the nearest edge says it well where one edge crosses the pixel, and only there: a box
+         * thinner than a pixel, an underline, has two, and would come out too heavy. So it is
+         * at most the area of the pixel inside the box's rectangle, which is exact for straight
+         * edges and corners, while the distance shapes the rounded ones.
+         */
+        fun boxCoverage(
+            px: Float, py: Float, x0: Float, y0: Float, x1: Float, y1: Float,
+            tl: Float, tr: Float, br: Float, bl: Float,
+        ): Float {
+            val area = (min(px + 0.5f, x1) - max(px - 0.5f, x0)).coerceIn(0f, 1f) *
+                (min(py + 0.5f, y1) - max(py - 0.5f, y0)).coerceIn(0f, 1f)
+            if (area <= 0f) return 0f
+            return min(area, coverage(roundedBox(px, py, x0, y0, x1, y1, tl, tr, br, bl)))
+        }
 
         /** Draws a premultiplied colour over pixel [index] of [target] and rounds to eight bits. */
         fun blend(target: IntArray, index: Int, r: Float, g: Float, b: Float, a: Float) {

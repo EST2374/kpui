@@ -112,6 +112,16 @@ class WgpuRendererTest {
     }
 
     @Test
+    fun linesThinnerThanAPixel() {
+        // An underline at a scale of 1: 0.7 pixels, between two rows of pixels.
+        val scene = Scene().apply {
+            for (i in 0 until 8) quad(Rect(4f, 4f + i * 4.13f, 60f, 0.7f), Corners.Zero, rgb(0x1B1D21))
+            quad(Rect(70.4f, 4f, 0.6f, 30f), Corners.Zero, rgb(0x1B1D21))
+        }
+        check("lines", scene, 80, 40, 1f)
+    }
+
+    @Test
     fun theGallery() {
         ThemeManager.mode = ThemeMode.Light
         val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
