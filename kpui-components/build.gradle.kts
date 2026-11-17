@@ -20,6 +20,15 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
     }
 
+    // Kotlin/Native desktop (roadmap M6). What all four share lives in desktopNativeMain.
+    linuxX64()
+    mingwX64()
+    macosArm64()
+    macosX64()
+    applyDefaultHierarchyTemplate {
+        common { group("desktopNative") { withNative() } }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(project(":kpui-core"))

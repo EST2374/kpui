@@ -5,8 +5,8 @@ import kotlin.jvm.JvmName
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -130,12 +130,12 @@ open class Entity {
     }
 
     /**
-     * Starts a coroutine on the UI thread that is cancelled when this entity is [release]d.
-     * Switch to another dispatcher inside it for blocking work; assigning [state] properties
-     * from the coroutine redraws as usual.
+     * Starts a coroutine on the UI thread ([Kpui.uiDispatcher]) that is cancelled when this
+     * entity is [release]d. Switch to another dispatcher inside it for blocking work; assigning
+     * [state] properties from the coroutine redraws as usual.
      */
     protected fun launch(block: suspend CoroutineScope.() -> Unit): Job {
-        val current = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope = it }
+        val current = scope ?: CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { scope = it }
         return current.launch(block = block)
     }
 
@@ -223,6 +223,20 @@ abstract class View : Entity() {
 object Kpui {
     @Volatile private var windows: List<Window> = emptyList()
 
+    @Volatile internal var hostDispatcher: CoroutineDispatcher? = null
+
+    /**
+     * The dispatcher of the thread that handles input and draws, on which [Entity.launch] runs
+     * its coroutines. On the JVM desktop and on Android it is `Dispatchers.Main` (Swing's event
+     * thread, Android's main looper). Hosts without one, the Kotlin/Native desktop for instance,
+     * set their event loop's dispatcher here before the first entity launches anything; so may
+     * tests. Reading it on a platform where nothing provides one fails with an explanation.
+     */
+    var uiDispatcher: CoroutineDispatcher
+        get() = hostDispatcher ?: platformUiDispatcher()
+            ?: error("No UI dispatcher: the host must set Kpui.uiDispatcher before Entity.launch is used")
+        set(value) { hostDispatcher = value }
+
     internal val lock = Mutex()
 
     /**
@@ -278,3 +292,6 @@ object Kpui {
 
 /** Identifies the calling thread; compared by identity. */
 internal expect fun currentThread(): Any
+
+/** The platform's own UI dispatcher, or null where the host has to provide [Kpui.uiDispatcher]. */
+internal expect fun platformUiDispatcher(): CoroutineDispatcher?

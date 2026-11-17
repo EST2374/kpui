@@ -1,9 +1,13 @@
 package dev.kpui
 
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.yield
 
 /** Monospace stand-in for a real text system: every character is 0.6 em wide, lines are 1.2 em tall. */
 internal class FakeTextSystem : TextSystem {
@@ -68,6 +72,22 @@ private class Model : Entity() {
     val plain = ArrayList<Int>()
 }
 
+/** A UI thread for tests: runs what was dispatched to it only when asked to. */
+private class QueueDispatcher : CoroutineDispatcher() {
+    val queue = ArrayDeque<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) { queue.addLast(block) }
+
+    fun runAll() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+}
+
+/** Counts up from a coroutine, as an entity that loads something would assign its result. */
+private class Loader : Entity() {
+    var value by state(0)
+
+    fun start() = launch { value = 1; yield(); value = 2 }
+}
+
 class WindowTest {
     private fun window(content: TestView.() -> Element): Triple<Window, TestView, FakeHost> {
         val host = FakeHost()
@@ -85,6 +105,31 @@ class WindowTest {
     private fun Window.redraw() = draw(200f, 200f)
 
     private fun Scene.quads() = ops.filterIsInstance<DrawOp.Quad>()
+
+    @Test
+    fun launchRunsOnTheDispatcherTheHostProvides() {
+        val ui = QueueDispatcher()
+        Kpui.uiDispatcher = ui
+        try {
+            val counter = Loader()
+            val (window, _, host) = window { div { text("${counter.value}") } }
+            counter.start()
+            // Nothing runs on the caller's thread: the coroutine waits for the UI thread.
+            assertEquals(0, counter.value)
+            val before = host.frames
+            ui.runAll()
+            assertEquals(2, counter.value)
+            assertTrue(host.frames > before)
+            window.dispose()
+
+            counter.start()
+            counter.release()
+            ui.runAll()
+            assertEquals(2, counter.value, "a released entity's coroutines are cancelled")
+        } finally {
+            Kpui.hostDispatcher = null
+        }
+    }
 
     @Test
     fun clickRunsTheHandlerAndStateChangeRequestsAFrame() {
