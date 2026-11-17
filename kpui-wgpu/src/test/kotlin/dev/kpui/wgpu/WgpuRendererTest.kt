@@ -168,13 +168,20 @@ class WgpuRendererTest {
         return Image(width, height, surface.makeImageSnapshot())
     }
 
+    /** The gallery as the screenshots show it: light, dark, and at the width of a phone. */
     @Test
     fun theGallery() {
-        ThemeManager.mode = ThemeMode.Light
-        val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
+        gallery("gallery", 1100, 760, ThemeMode.Light)
+        gallery("gallery-dark", 1100, 760, ThemeMode.Dark)
+        gallery("gallery-phone", 390, 800, ThemeMode.Light)
+    }
+
+    private fun gallery(name: String, width: Int, height: Int, mode: ThemeMode) {
+        ThemeManager.mode = mode
+        val host = HeadlessWindow(width, height, scale = 2f) { GalleryView() }
         try {
             host.renderPng()
-            check("gallery", host.window.scene, 2200, 1520, 2f)
+            check(name, host.window.scene, width * 2, height * 2, 2f)
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
