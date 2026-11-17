@@ -26,6 +26,8 @@ never report success for a step you skipped.
    `gallery-light.png`, `gallery-dark.png`, `gallery-phone.png` (390 px wide, single column),
    `gallery-text.png` (scrolled to the Text card: Hebrew and Arabic read right to left, CJK and
    emoji are glyphs and not boxes, the last line ends in an ellipsis),
+   `gallery-selection.png` (the name field holds "abc שלום def" with the first six characters
+   selected: two highlights, "abc " and the two rightmost Hebrew letters, the caret between them),
    `gallery-interaction.png` (focus ring on the first button, counter at -2).
    Look for clipped or wrapped text, overlapping boxes, missing borders and wrong colours.
    If the change is not visible in the gallery, add it to

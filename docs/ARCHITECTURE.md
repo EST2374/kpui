@@ -180,7 +180,7 @@ TextShaper   shape(text, range, fonts, size) -> GlyphRuns; lineBreaks(text, rang
 ---------------------------------------------------------------------------------------------
 ShapedTextSystem   which font each character comes from, lines, order of right-to-left runs,
                    alignment, maxLines, ellipsis, line heights  -> ShapedTextLayout
-ShapedTextLayout   lines of GlyphRuns; caretX, offsetAt, lineAt in common code
+ShapedTextLayout   lines of GlyphRuns; caretX, offsetAt, lineAt, selectionBoxes in common code
 ```
 
 A `GlyphRun` is glyph ids of one font with a position each, plus the offset in the text every

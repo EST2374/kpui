@@ -383,9 +383,13 @@ desktop tests with the Skia implementation for BiDi and fallback.
   measured with `Paint.getTextRunAdvances`. That would need a device of such a version to
   test on.
 - [ ] `GlyphRasterizer`. Nothing uses it before M5; Skia and Android draw glyph ids themselves.
-- [ ] `TextInput` on mixed-direction text: the selection is one box from caret to caret, which
-  is wrong across a change of direction. Belongs with multi-line input, which the layout is
-  ready for (`lineAt`, `lineAtY`, a caret per line).
+- [x] `TextInput` on mixed-direction text: `TextLayout.selectionBoxes` gives one box per
+  stretch of one direction and line, and the field draws each (`gallery-selection.png`). A
+  layout of `StaticLayout` (Android before 12) keeps one box from caret to caret.
+- [ ] The arrow keys move the caret through the text in its logical order, so in a word that
+  reads right to left, Right moves it to the left on screen. Moving by what is on screen needs
+  a caret that knows on which side of a change of direction it stands; that belongs with
+  multi-line input, which the layout is ready for (`lineAt`, `lineAtY`, a caret per line).
 
 **As built (first part).** See "Text" and "Scene and renderers" in
 [ARCHITECTURE.md](ARCHITECTURE.md). What the design left open or what came out differently:
