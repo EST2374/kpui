@@ -293,6 +293,28 @@ class SkiaTextTest {
     }
 
     @Test
+    fun aSelectionFromLatinIntoHebrewIsTwoBoxes() {
+        val layout = shaped("abc אבג def", TextStyle())
+        if (!covered(layout)) return
+        // From "c" to the first Hebrew letter: "c " where the Latin ends, which is the left edge
+        // of the Hebrew word, and "א" at its right end, which is where it starts.
+        val runs = layout.lines[0].runs
+        val hebrewLeft = layout.lines[0].runX[runs.indexOf(runs.single { it.isRtl })]
+        val boxes = layout.selectionBoxes(2, 5).toList()
+        assertEquals(8, boxes.size)
+        assertClose(layout.caretX(2), boxes[0], "left of c")
+        assertClose(hebrewLeft - layout.caretX(2), boxes[2], "width of 'c '")
+        assertClose(layout.caretX(5), boxes[4], "left of the first Hebrew letter")
+        assertClose(layout.caretX(4) - layout.caretX(5), boxes[6], "width of the first Hebrew letter")
+        assertTrue(boxes[4] > boxes[0] + boxes[2], "the two boxes do not touch")
+        // The whole text is one box as wide as the line.
+        val all = layout.selectionBoxes(0, 11).toList()
+        assertEquals(4, all.size)
+        assertClose(layout.width, all[2], "the whole line")
+        assertEquals(layout.height, all[3])
+    }
+
+    @Test
     fun charactersTheFontLacksComeFromAnotherOne() {
         val primary = SkiaFonts.font(null, FontWeight.Normal, false)
         for (text in listOf("a 日本語 b", "a 😀 b", "a אבג b", "a مرحبا b")) {

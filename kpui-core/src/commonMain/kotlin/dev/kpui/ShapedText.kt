@@ -1,7 +1,14 @@
 package dev.kpui
 
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
+
+private val NO_BOXES = FloatArray(0)
+
+/** How close two stretches of a selection must be to make one box: rounding, not a gap. */
+private const val JOIN = 0.01f
 
 /**
  * One line of a [ShapedTextLayout]. All positions are relative to the top-left corner of the
@@ -109,6 +116,49 @@ class ShapedTextLayout internal constructor(
         val run = runs[index]
         if (run.text !== text) return line.caretEnd
         return run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd)
+    }
+
+    override fun selectionBoxes(start: Int, end: Int): FloatArray {
+        if (end <= start) return NO_BOXES
+        var boxes = NO_BOXES
+        var count = 0
+        fun add(left: Float, line: TextLine, right: Float) {
+            if (count + 4 > boxes.size) boxes = boxes.copyOf(maxOf(8, boxes.size * 2))
+            boxes[count++] = left
+            boxes[count++] = line.top
+            boxes[count++] = right - left
+            boxes[count++] = line.height
+        }
+        for (line in lines) {
+            if (line.end <= start || line.start >= end) continue
+            val runs = line.runs
+            // Runs are in the order they are drawn in: a stretch that ends where the next one
+            // starts grows by it, so that text in one direction makes one box.
+            var left = Float.NaN
+            var right = Float.NaN
+            for (i in runs.indices) {
+                val run = runs[i]
+                // The ellipsis stands for no characters of this text.
+                if (run.text !== text) continue
+                val from = max(start, run.start)
+                val to = min(end, run.end)
+                if (from >= to) continue
+                // Within one run the characters of a range are one stretch, whichever way it reads.
+                val a = line.runX[i] + run.caret(from)
+                val b = line.runX[i] + run.caret(to)
+                val runLeft = min(a, b)
+                val runRight = max(a, b)
+                if (!left.isNaN() && abs(runLeft - right) < JOIN) {
+                    right = runRight
+                    continue
+                }
+                if (!left.isNaN()) add(left, line, right)
+                left = runLeft
+                right = runRight
+            }
+            if (!left.isNaN()) add(left, line, right)
+        }
+        return if (count == boxes.size) boxes else boxes.copyOf(count)
     }
 
     /** Writes the glyphs, and the lines under or through them, with the top-left corner at ([x], [y]). */

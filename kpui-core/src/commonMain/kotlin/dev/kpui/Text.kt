@@ -1,8 +1,11 @@
 package dev.kpui
 
+import kotlin.math.abs
+import kotlin.math.min
+
 /**
- * Shapes and measures text. Each platform provides one: Skia's paragraph API on desktop,
- * `StaticLayout` on Android.
+ * Shapes and measures text. [ShapedTextSystem] is the one for the desktop and for Android from
+ * version 12 on; older Android versions have one around `StaticLayout`.
  */
 interface TextSystem {
     /**
@@ -38,6 +41,23 @@ interface TextLayout {
 
     /** Character offset closest to the given point. */
     fun offsetAt(x: Float, y: Float): Int
+
+    /**
+     * The boxes that cover the characters from [start] up to [end], to draw a selection behind:
+     * four numbers each (left, top, width, height), from the top-left corner of the layout.
+     *
+     * Where text changes direction, characters that follow each other in the text are not next
+     * to each other on screen, and one range is several stretches: in "abc אבג", the range from
+     * "c" to the first Hebrew letter is "c" at the left end of the Hebrew word and "א" at its
+     * right end. A layout that knows its runs returns one box per stretch and line. This default
+     * knows only carets and returns one box from caret to caret, over the whole height.
+     */
+    fun selectionBoxes(start: Int, end: Int): FloatArray {
+        if (end <= start) return FloatArray(0)
+        val from = caretX(start)
+        val to = caretX(end)
+        return floatArrayOf(min(from, to), 0f, abs(to - from), height)
+    }
 }
 
 /**

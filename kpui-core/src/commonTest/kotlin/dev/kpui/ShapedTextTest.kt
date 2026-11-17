@@ -331,16 +331,69 @@ class ShapedTextTest {
     }
 
     @Test
+    fun aSelectionIsOneBoxPerStretchOfOneDirection() {
+        // Drawn as abc FED " gh": 'c' at 10..15, D at 25..30, E at 20..25, F at 15..20.
+        val text = layout("abcDEF gh")
+        // From 'c' to 'E': 'c' on the left of the Hebrew-like word, D and E at its right end.
+        assertEquals(listOf(10f, 0f, 5f, 10f, 20f, 0f, 10f, 10f), text.selectionBoxes(2, 5).toList())
+        // From 'F' on: the left end of the word, then the text after it.
+        assertEquals(listOf(15f, 0f, 5f, 10f, 30f, 0f, 10f, 10f), text.selectionBoxes(5, 8).toList())
+        // The whole word, and the whole line, are one stretch each.
+        assertEquals(listOf(15f, 0f, 15f, 10f), text.selectionBoxes(3, 6).toList())
+        assertEquals(listOf(0f, 0f, 45f, 10f), text.selectionBoxes(0, 9).toList())
+        assertEquals(emptyList(), text.selectionBoxes(4, 4).toList())
+    }
+
+    @Test
+    fun aSelectionCoversTheLinesItRunsOver() {
+        // "hello |world |again": the spaces at the end of a line are selected with it.
+        val text = layout("hello world again", maxWidth = 32f)
+        assertEquals(
+            listOf(15f, 0f, 15f, 10f, 0f, 10f, 30f, 10f, 0f, 20f, 10f, 10f),
+            text.selectionBoxes(3, 14).toList(),
+        )
+        // Half a ligature is half its glyph, as the caret has it.
+        assertEquals(listOf(12.5f, 0f, 7.5f, 10f), layout("a fig").selectionBoxes(3, 5).toList())
+        // What the ellipsis replaces is not on screen, and the ellipsis is no character of the text.
+        val cut = layout("hello world again", maxWidth = 42f, maxLines = 1, ellipsis = true)
+        assertEquals(listOf(0f, 0f, 35f, 10f), cut.selectionBoxes(0, 17).toList())
+    }
+
+    @Test
+    fun aTextInputHighlightsEachStretchOfASelection() {
+        val selection = rgb(0x00FF00)
+        val view = object : View() {
+            var value by state("abcDEF gh")
+
+            override fun render(): Element = div {
+                textSize(10.px)
+                textInput(value, { value = it }) { w(150.px); selectionColor(selection) }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        window.mouseDown(5f, 5f)
+        window.mouseUp(5f, 5f)
+        window.keyDown(Keys.Home)
+        repeat(5) { window.keyDown(Keys.Right, Modifiers(shift = true)) }
+        window.draw(200f, 200f)
+        // 'abc' and D, E: two boxes with F between them, not one from 'a' to the caret.
+        val boxes = window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill == selection }.map { it.bounds }
+        assertEquals(listOf(Rect(0f, 0f, 15f, 10f), Rect(20f, 0f, 10f, 10f)), boxes)
+    }
+
+    private fun host() = object : WindowHost {
+        override val textSystem = system
+        override var clipboardText: String? = null
+        override fun requestFrame() {}
+        override fun requestFrameAfter(delayMillis: Long) {}
+        override fun setCursor(cursor: Cursor) {}
+        override fun setTextInputActive(active: Boolean) {}
+    }
+
+    @Test
     fun aViewPaintsShapedText() {
         // The whole way: a `Text` element measures and paints with a shaped text system.
-        val host = object : WindowHost {
-            override val textSystem = system
-            override var clipboardText: String? = null
-            override fun requestFrame() {}
-            override fun requestFrameAfter(delayMillis: Long) {}
-            override fun setCursor(cursor: Cursor) {}
-            override fun setTextInputActive(active: Boolean) {}
-        }
         val view = object : View() {
             override fun render(): Element = div {
                 div {
@@ -349,7 +402,7 @@ class ShapedTextTest {
                 }
             }
         }
-        val window = Window(host, view)
+        val window = Window(host(), view)
         window.draw(200f, 200f)
         val glyphs = window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
         assertEquals(listOf("hello ", "world"), glyphs.map { it.text })

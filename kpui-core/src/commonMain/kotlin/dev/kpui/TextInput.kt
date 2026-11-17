@@ -266,9 +266,16 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
                 cx.scene.text(cx.text.layout(placeholder, hint, bounds.width, 1, true), bounds.x, bounds.y)
             }
             if (focused && hasSelection) {
-                val from = layout.caretX(selectionStart)
-                val to = layout.caretX(selectionEnd)
-                cx.scene.quad(Rect(textX + from, bounds.y, to - from, bounds.height), Corners.all(2f), selectionColor)
+                // More than one box where the selection crosses a change of direction.
+                val boxes = layout.selectionBoxes(selectionStart, selectionEnd)
+                var i = 0
+                while (i + 3 < boxes.size) {
+                    cx.scene.quad(
+                        Rect(textX + boxes[i], bounds.y + boxes[i + 1], boxes[i + 2], boxes[i + 3]),
+                        Corners.all(2f), selectionColor,
+                    )
+                    i += 4
+                }
             }
             if (value.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
             if (focused) {
