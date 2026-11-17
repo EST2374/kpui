@@ -13,6 +13,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
+| WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
 | One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
 | Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
@@ -34,7 +35,8 @@ kpui-core/         the framework
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
-kpui-gpu/          the GPU renderer in the making (M5): batching, glyph atlas, CPU reference
+kpui-gpu/          the GPU renderer in the making (M5): batching, glyph atlas, CPU reference, shaders
+kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
 examples/desktop/  JVM app + the `screenshots` task
@@ -139,6 +141,11 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 - Skiko's `Shaper.shape(text, font, options, width, handler)` opens a font manager on every
   call (12 ms), and `ShapingOptions.withFontMgr` crashes the JVM. Pass the font, bidi, script
   and language iterators yourself, as `SkiaTextShaper` does (18 µs).
+- `kpui-wgpu` needs JDK 25 installed (Gradle finds it as a toolchain); its bytecode targets 22.
+  Its bindings follow the `webgpu.h` of the pinned wgpu-native release field by field
+  (`Ffi.kt`, the header is in `kpui-wgpu/build/wgpu-native/`): changing the version means
+  comparing every struct used. Call the method handles with `invoke`, not `invokeExact`;
+  a function that returns a struct takes a `SegmentAllocator` first.
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
 
