@@ -50,7 +50,7 @@ fun main() = application {
 
 Windows draw with Skia. With `kpui-wgpu` on the class path (Java 22 or later) and
 `KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland), see
-[the roadmap](docs/ROADMAP.md) (M5).
+[the roadmap](docs/ROADMAP.md) (M5, and M5b for macOS and Windows).
 
 Android, in any `Activity`:
 
@@ -129,9 +129,10 @@ button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 | Taffy | an own flexbox engine in `Layout.kt` |
 
 Like GPUI, kpui keeps state in entities, rebuilds the elements of a view when it changes and
-reuses unchanged views as a whole, and it draws through a display list, so a custom GPU renderer
-can replace Skia later without touching elements. That renderer and a Kotlin/Native target are
-planned but not built yet; see [docs/ROADMAP.md](docs/ROADMAP.md).
+reuses unchanged views as a whole, and it draws through a display list, so a GPU renderer of its
+own can replace Skia without touching elements. That renderer exists, on WebGPU and for now on
+Linux (`kpui-gpu`, `kpui-wgpu`); a Kotlin/Native target is planned but not built yet; see
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building and running
 
@@ -155,7 +156,7 @@ composite build (`includeBuild`); the composite route is not covered by CI yet.
 ```
 kpui-core/         framework: elements, layout, state, input, scene; desktop and Android backends
 kpui-components/   theme system and component set
-kpui-gpu/          GPU renderer in the making: batching, glyph atlas, shaders and their CPU reference
+kpui-gpu/          the GPU renderer: batching, glyph atlas, shaders and their CPU reference
 kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), desktop app, Android app

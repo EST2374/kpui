@@ -260,9 +260,8 @@ scene in the same form, moves it in place and appends it with four array copies.
 implements `SceneVisitor` and gets each operation as plain numbers from `Scene.replay`, which
 allocates nothing. `DrawOp` is the same set as objects, for tests and tools (`Scene.ops`).
 Adding a primitive means adding it to `Scene`, `SceneVisitor`, `DrawOp` and both renderers;
-replacing Skia with a custom GPU renderer means writing a third `SceneRenderer`, which gets text
-as glyph ids and positions and needs a way to turn a glyph into pixels, without touching
-elements or layout.
+the GPU renderer below is such a third renderer, which gets text as glyph ids and positions and
+turns glyphs into pixels itself, without touching elements or layout.
 
 A glyphs operation keeps two points: the corner of the text it belongs to, which elements put
 on a device pixel, and the offset of the run from it. A renderer gets their sum. They are kept
@@ -271,7 +270,7 @@ of 1.5), where the last bit of the sum decides which row the glyphs are rounded 
 view that moves has to arrive at the same bits as one painted in the new place, and it can
 promise that for a coordinate on a pixel only.
 
-## The GPU renderer (roadmap M5, in progress)
+## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none
 of it needs one, so it is common code, tested on any machine. `kpui-wgpu` draws what it makes
@@ -371,8 +370,8 @@ native window behind a component, so it is read from AWT's internals, which take
 `--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED`. The atlas of a window and its device
 outlive frames; one device serves all windows.
 
-Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), and letting go of
-images a window no longer shows; see roadmap M5.
+Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), deferred to
+roadmap M5b, and letting go of images a window no longer shows.
 
 ## What a frame allocates
 
