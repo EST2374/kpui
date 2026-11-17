@@ -27,7 +27,6 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation(skikoRuntime)
     testImplementation(project(":examples:gallery"))
-    testImplementation(project(":benchmarks"))
 }
 
 // wgpu-native is not on Maven Central: its release archives are fetched from GitHub, the one

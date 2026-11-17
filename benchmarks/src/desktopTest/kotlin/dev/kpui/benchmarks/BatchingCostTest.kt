@@ -1,8 +1,11 @@
-package dev.kpui.gpu
+package dev.kpui.benchmarks
 
-import dev.kpui.benchmarks.EditorView
-import dev.kpui.benchmarks.LINE_HEIGHT
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.SceneBatcher
+import dev.kpui.gpu.SkiaGlyphRasterizer
+import dev.kpui.gpu.SkiaPathRasterizer
 import java.lang.management.ManagementFactory
 import kotlin.test.Test
 import kotlin.test.assertTrue

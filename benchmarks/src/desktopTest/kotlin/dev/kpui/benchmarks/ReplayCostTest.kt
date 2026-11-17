@@ -1,7 +1,5 @@
-package dev.kpui.wgpu
+package dev.kpui.benchmarks
 
-import dev.kpui.benchmarks.EditorView
-import dev.kpui.benchmarks.LINE_HEIGHT
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaSceneRenderer
 import dev.kpui.gpu.GlyphAtlas
@@ -9,6 +7,9 @@ import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.gpu.SkiaGlyphRasterizer
 import dev.kpui.gpu.SkiaPathRasterizer
+import dev.kpui.wgpu.OffscreenTarget
+import dev.kpui.wgpu.WgpuContext
+import dev.kpui.wgpu.WgpuRenderer
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
 import kotlin.test.Test
