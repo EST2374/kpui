@@ -69,24 +69,45 @@ class ApplicationScope internal constructor() {
     }
 }
 
-/** A native window: an AWT frame with a Skia surface, driving a platform-independent [Window]. */
-class DesktopWindow internal constructor(
-    title: String,
-    width: Int,
-    height: Int,
-    resizable: Boolean,
-    private val background: Color,
-    root: View,
-    private val onClosed: () -> Unit,
-) : WindowHost {
-    override val textSystem = SkiaTextSystem()
+/**
+ * Where a [DesktopWindow] draws its frames: an AWT component that shows them and takes the
+ * window's input. The default draws with Skia ([SkiaDesktopSurface]); another module can bring
+ * its own through a [DesktopSurfaceFactory], as `kpui-wgpu` does with WebGPU.
+ */
+interface DesktopSurface {
+    /** The component that shows the frames; the window puts it into its frame and listens to it. */
+    val component: java.awt.Component
 
-    val frame = JFrame(title)
+    /**
+     * Draws a frame soon, on the UI thread. The surface asks [Window.draw] for the scene, at the
+     * size of its component and the scale of the screen it is on.
+     */
+    fun requestFrame()
+
+    /** Releases what the surface holds; the window is closed. */
+    fun dispose()
+}
+
+/**
+ * Makes [DesktopSurface]s of one kind. Factories are found with [java.util.ServiceLoader] and
+ * picked by [name] with the environment variable `KPUI_RENDERER` or the system property
+ * `kpui.renderer`; without either, windows draw with Skia.
+ */
+interface DesktopSurfaceFactory {
+    /** What `KPUI_RENDERER` names this kind by, `gpu` for instance. */
+    val name: String
+
+    /**
+     * A surface for [window], filled with [background] where nothing is drawn, or `null` if this
+     * kind cannot draw here: no GPU, or a platform it does not know yet.
+     */
+    fun create(window: Window, background: Color): DesktopSurface?
+}
+
+/** The surface windows draw with unless `KPUI_RENDERER` names another: Skia through Skiko. */
+class SkiaDesktopSurface(private val window: Window, private val background: Color) : DesktopSurface {
     private val layer = SkiaLayer()
-    val window = Window(this, root)
-
-    private var timer: Timer? = null
-    private var timerDeadline = Long.MAX_VALUE
+    override val component: java.awt.Component get() = layer
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -100,17 +121,72 @@ class DesktopWindow internal constructor(
                 canvas.restore()
             }
         }
+    }
+
+    override fun requestFrame() {
+        if (SwingUtilities.isEventDispatchThread()) layer.needRedraw()
+        else SwingUtilities.invokeLater { layer.needRedraw() }
+    }
+
+    override fun dispose() = layer.dispose()
+}
+
+/**
+ * The surface `KPUI_RENDERER` (or the system property `kpui.renderer`) asks for, if a factory of
+ * that name is on the class path and can draw here; Skia otherwise.
+ */
+private fun surfaceFor(window: Window, background: Color): DesktopSurface {
+    val wanted = System.getenv("KPUI_RENDERER") ?: System.getProperty("kpui.renderer")
+    if (wanted != null && wanted != "skia") {
+        val factory = java.util.ServiceLoader.load(DesktopSurfaceFactory::class.java).firstOrNull { it.name == wanted }
+        val surface = try {
+            factory?.create(window, background)
+        } catch (failure: Throwable) {
+            System.err.println("kpui: the renderer '$wanted' failed to start: $failure")
+            null
+        }
+        if (surface != null) return surface
+        val reason = if (factory == null) "no renderer named '$wanted' is on the class path" else "'$wanted' cannot draw here"
+        System.err.println("kpui: $reason; drawing with Skia")
+    }
+    return SkiaDesktopSurface(window, background)
+}
+
+/** A native window: an AWT frame with a [DesktopSurface], driving a platform-independent [Window]. */
+class DesktopWindow internal constructor(
+    title: String,
+    width: Int,
+    height: Int,
+    resizable: Boolean,
+    private val background: Color,
+    root: View,
+    private val onClosed: () -> Unit,
+) : WindowHost {
+    override val textSystem = SkiaTextSystem()
+
+    val frame = JFrame(title)
+    val window = Window(this, root)
+
+    /** What the frames are drawn with. */
+    val surface: DesktopSurface = surfaceFor(window, background)
+    private val layer = surface.component
+
+    private var timer: Timer? = null
+    private var timerDeadline = Long.MAX_VALUE
+
+    init {
         installInput()
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
         frame.isResizable = resizable
         frame.contentPane.preferredSize = Dimension(width, height)
-        layer.attachTo(frame.contentPane)
+        frame.contentPane.layout = java.awt.BorderLayout()
+        frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
         frame.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
                 timer?.stop()
                 window.dispose()
-                layer.dispose()
+                surface.dispose()
                 onClosed()
             }
         })
@@ -118,7 +194,7 @@ class DesktopWindow internal constructor(
         frame.setLocationRelativeTo(null)
         frame.isVisible = true
         layer.requestFocusInWindow()
-        layer.needRedraw()
+        surface.requestFrame()
     }
 
     fun close() {
@@ -129,10 +205,7 @@ class DesktopWindow internal constructor(
     // WindowHost
     // -----------------------------------------------------------------------------------------
 
-    override fun requestFrame() {
-        if (SwingUtilities.isEventDispatchThread()) layer.needRedraw()
-        else SwingUtilities.invokeLater { layer.needRedraw() }
-    }
+    override fun requestFrame() = surface.requestFrame()
 
     override fun requestFrameAfter(delayMillis: Long) {
         val deadline = System.currentTimeMillis() + delayMillis
@@ -143,7 +216,7 @@ class DesktopWindow internal constructor(
         timer = Timer(delayMillis.coerceAtLeast(1L).toInt()) {
             timer = null
             timerDeadline = Long.MAX_VALUE
-            layer.needRedraw()
+            surface.requestFrame()
         }.apply {
             isRepeats = false
             start()
