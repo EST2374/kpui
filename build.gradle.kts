@@ -18,6 +18,8 @@ tasks.register("verify") {
         ":kpui-core:desktopTest",
         ":kpui-components:desktopTest",
         ":kpui-gpu:desktopTest",
+        // Draws on the GPU where there is one (or a software Vulkan); skips its checks otherwise.
+        ":kpui-wgpu:test",
         // Compiles the benchmarks and runs each scenario briefly; the real run is :benchmarks:run.
         ":benchmarks:desktopTest",
         ":examples:desktop:screenshots",
