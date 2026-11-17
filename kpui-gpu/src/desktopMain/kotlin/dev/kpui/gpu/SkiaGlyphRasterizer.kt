@@ -88,9 +88,10 @@ class SkiaGlyphRasterizer : GlyphRasterizer {
     private fun surfaceFor(width: Int, height: Int, color: Boolean): Surface {
         val current = if (color) colorSurface else surface
         if (current != null && current.width >= width && current.height >= height) return current
+        // Its size is read before it is closed: a closed surface has no size to give.
+        val w = max(width, current?.width ?: 0).coerceAtLeast(64)
+        val h = max(height, current?.height ?: 0).coerceAtLeast(64)
         current?.close()
-        val w = max(width, (current?.width ?: 0) + 0).coerceAtLeast(64)
-        val h = max(height, (current?.height ?: 0) + 0).coerceAtLeast(64)
         val made = Surface.makeRaster(if (color) ImageInfo.makeN32Premul(w, h) else ImageInfo.makeA8(w, h))
         if (color) colorSurface = made else surface = made
         return made

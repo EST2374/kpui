@@ -5,6 +5,8 @@ import dev.kpui.Color
 import dev.kpui.Corners
 import dev.kpui.FontId
 import dev.kpui.GlyphRun
+import dev.kpui.Image
+import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.rgb
@@ -34,10 +36,37 @@ internal class BlockRasterizer : GlyphRasterizer {
     }
 }
 
+/** Every path mask is a block of 8 by 8 pixels; it counts what it is asked for. */
+internal class BlockPathRasterizer : PathRasterizer {
+    var requests = 0
+
+    override fun rasterize(
+        path: Path,
+        scaleX: Float,
+        scaleY: Float,
+        subpixelX: Float,
+        subpixelY: Float,
+        stroke: Boolean,
+        strokeWidth: Float,
+        into: GlyphBitmap,
+    ): Boolean {
+        requests++
+        into.reset(8, 8, color = false)
+        into.left = 0
+        into.top = 0
+        into.pixels.fill(0xFF.toByte(), 0, 64)
+        return true
+    }
+}
+
 class BatchingTest {
     private val rasterizer = BlockRasterizer()
-    private val atlas = GlyphAtlas(rasterizer, pageSize = 256)
-    private val batcher = SceneBatcher(atlas)
+    private val paths = BlockPathRasterizer()
+    private val atlas = GlyphAtlas(rasterizer, pageSize = 256, paths = paths)
+    private val photo = Image(4, 4, "photo")
+    private val icon = Image(2, 2, "icon")
+    private val images = ImageStore { ByteArray(it.width * it.height * 4) }
+    private val batcher = SceneBatcher(atlas, images)
     private val frame = GpuFrame()
     private val black = Color.Black
 
@@ -57,7 +86,7 @@ class BatchingTest {
     /** The commands as letters: Q, S, G with their instance counts, [ and ] for layers. */
     private fun commands(): String = (0 until frame.commandCount).joinToString(" ") {
         val kind = frame.kind(it)
-        listOf("Q", "S", "G", "[", "]")[kind] + (if (kind <= GpuFrame.DRAW_GLYPHS) "${frame.count(it)}" else "")
+        listOf("Q", "S", "G", "I", "[", "]")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
     }
 
     @Test
@@ -208,5 +237,83 @@ class BatchingTest {
         assertEquals(2, frame.glyphs.count)
         batch { glyphs(run(3, firstGlyph = 0), 10f, 30f, black) }
         assertEquals(3, rasterizer.requests.size)
+    }
+
+    @Test
+    fun picturesOfOneImageShareADrawCall() {
+        batch {
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+            picture(icon, Rect(60f, 10f, 20f, 20f), Rect(0f, 0f, 2f, 2f), Corners.Zero)
+            picture(photo, Rect(90f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.all(4f))
+        }
+        assertEquals("I2 I1", commands())
+        assertEquals(images.id(photo), frame.texture(0))
+        assertEquals(images.id(icon), frame.texture(1))
+        // In device pixels, with the source in texels as it was given.
+        batch(scale = 2f) { picture(photo, Rect(10f, 10f, 40f, 40f), Rect(1f, 1f, 2f, 2f), Corners.all(4f)) }
+        val d = frame.images.data
+        assertEquals(listOf(20f, 20f, 80f, 80f, 1f, 1f, 2f, 2f, 8f), (0..8).map { d[it] })
+        assertEquals(1f, d[ImageInstance.OPACITY])
+    }
+
+    @Test
+    fun picturesTakeTheOpacityOfALayerAroundThem() {
+        batch {
+            pushLayer(0.5f)
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+            popLayer()
+        }
+        assertEquals("I1", commands())
+        assertEquals(0.5f, frame.images.data[ImageInstance.OPACITY])
+        // Over a box inside the layer, the picture needs the layer.
+        batch {
+            pushLayer(0.5f)
+            quad(Rect(0f, 0f, 60f, 60f), Corners.Zero, black)
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+            popLayer()
+        }
+        assertEquals("[ Q1 I1 ]", commands())
+    }
+
+    @Test
+    fun withoutPixelsAPictureIsSkipped() {
+        SceneBatcher(atlas).batch(
+            Scene().apply { picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero) },
+            1f, 400, 300, frame,
+        )
+        assertEquals(0, frame.commandCount)
+        assertEquals(1, frame.skipped)
+    }
+
+    @Test
+    fun pathMasksAreKeptUntilThePathChanges() {
+        val check = Path().moveTo(0f, 4f).lineTo(3f, 7f).lineTo(8f, 0f)
+        batch { vector(check, 10f, 10f, 1f, 1f, null, black, 2f) }
+        assertEquals("G1", commands())
+        assertEquals(1, paths.requests)
+        // The same path at the same place and size: the mask is in the atlas already.
+        batch { vector(check, 10f, 10f, 1f, 1f, null, black, 2f) }
+        assertEquals(1, paths.requests)
+        // Another quarter of a pixel, another size, a fill: each a mask of its own.
+        batch {
+            vector(check, 10.25f, 10f, 1f, 1f, null, black, 2f)
+            vector(check, 10f, 40f, 2f, 2f, null, black, 2f)
+            vector(check, 10f, 80f, 1f, 1f, black, null, 0f)
+        }
+        assertEquals(4, paths.requests)
+        // A path that changed is drawn anew, though it is the same object.
+        check.lineTo(8f, 8f)
+        batch { vector(check, 10f, 10f, 1f, 1f, null, black, 2f) }
+        assertEquals(5, paths.requests)
+    }
+
+    @Test
+    fun withoutAPathRasterizerPathsAreSkipped() {
+        SceneBatcher(GlyphAtlas(rasterizer, pageSize = 256)).batch(
+            Scene().apply { vector(Path().moveTo(0f, 0f).lineTo(8f, 8f), 10f, 10f, 1f, 1f, null, black, 1f) },
+            1f, 400, 300, frame,
+        )
+        assertEquals(0, frame.commandCount)
+        assertEquals(1, frame.skipped)
     }
 }

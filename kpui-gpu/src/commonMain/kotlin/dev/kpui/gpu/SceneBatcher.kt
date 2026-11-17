@@ -37,7 +37,7 @@ import kotlin.math.sin
  *   overlaps: otherwise each instance takes the layer's opacity, which gives the same pixels.
  * - Coordinates are multiplied by the window's scale here: a frame is in device pixels.
  */
-class SceneBatcher(private val atlas: GlyphAtlas) {
+class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore? = null) {
     private val walker = Walker()
     private var frame: GpuFrame? = null
     private var scale = 1f
@@ -53,7 +53,9 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
     private val quads = InstanceBuffer(QuadInstance.SIZE)
     private val shadows = InstanceBuffer(ShadowInstance.SIZE)
     private val glyphs = InstanceBuffer(GlyphInstance.SIZE)
+    private val pictures = InstanceBuffer(ImageInstance.SIZE)
     private var quadCommands = IntArray(256)
+    private var pictureCommands = IntArray(16)
     private var shadowCommands = IntArray(64)
     private var glyphCommands = IntArray(1024)
 
@@ -71,9 +73,9 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
     /** Commands before this one are not looked at for batching: a layer begins or ends there. */
     private var segmentStart = 0
 
-    // Open layers, five ints each: their begin command, the instance counts when they began,
-    // and the segment start outside them.
-    private var layers = IntArray(5 * 8)
+    // Open layers, LAYER ints each: their begin command, the instance counts of the four kinds
+    // when they began, and the segment start outside them.
+    private var layers = IntArray(LAYER * 8)
     private var layerDepth = 0
 
     // Scratch space for the overlap test of a layer.
@@ -97,6 +99,7 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
         quads.clear()
         shadows.clear()
         glyphs.clear()
+        pictures.clear()
         into.clear(width, height)
         frame = into
         atlas.beginFrame()
@@ -346,21 +349,26 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
                 val pixelY = floor(gy + 0.5f).toInt()
                 val tile = atlas.tile(run.font, ids[i], size, subpixel, color.argb)
                 if (tile < 0) continue
-                val left = (pixelX + atlas.tileLeft(tile)).toFloat()
-                val top = (pixelY + atlas.tileTop(tile)).toFloat()
-                val w = atlas.tileWidth(tile).toFloat()
-                val h = atlas.tileHeight(tile).toFloat()
-                if (!visible(left, top, left + w, top + h)) continue
-                val command = place(GpuFrame.DRAW_GLYPHS, atlas.tilePage(tile), left, top, left + w, top + h)
-                val at = glyphs.add()
-                glyphCommands = recordCommand(glyphCommands, glyphs.count - 1, command)
-                val d = glyphs.data
-                d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
-                d[at + 4] = atlas.tileX(tile).toFloat(); d[at + 5] = atlas.tileY(tile).toFloat()
-                d[at + 6] = 0f; d[at + 7] = 0f
-                writeColor(d, at + GlyphInstance.COLOR, color.argb)
-                writeClip(d, at + GlyphInstance.CLIP_RECT)
+                glyph(tile, pixelX, pixelY, color)
             }
+        }
+
+        /** An instance showing [tile] of the atlas with its origin at pixel ([pixelX], [pixelY]). */
+        private fun glyph(tile: Int, pixelX: Int, pixelY: Int, color: Color) {
+            val left = (pixelX + atlas.tileLeft(tile)).toFloat()
+            val top = (pixelY + atlas.tileTop(tile)).toFloat()
+            val w = atlas.tileWidth(tile).toFloat()
+            val h = atlas.tileHeight(tile).toFloat()
+            if (!visible(left, top, left + w, top + h)) return
+            val command = place(GpuFrame.DRAW_GLYPHS, atlas.tilePage(tile), left, top, left + w, top + h)
+            val at = glyphs.add()
+            glyphCommands = recordCommand(glyphCommands, glyphs.count - 1, command)
+            val d = glyphs.data
+            d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
+            d[at + 4] = atlas.tileX(tile).toFloat(); d[at + 5] = atlas.tileY(tile).toFloat()
+            d[at + 6] = 0f; d[at + 7] = 0f
+            writeColor(d, at + GlyphInstance.COLOR, color.argb)
+            writeClip(d, at + GlyphInstance.CLIP_RECT)
         }
 
         override fun picture(
@@ -368,13 +376,62 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
             x: Float, y: Float, width: Float, height: Float,
             sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
-        ) { frame?.let { it.skipped++ } }
+        ) {
+            if (width <= 0f || height <= 0f || sourceWidth <= 0f || sourceHeight <= 0f) return
+            val id = images?.id(image) ?: -1
+            if (id < 0) {
+                frame?.let { it.skipped++ }
+                return
+            }
+            val s = scale
+            val left = x * s
+            val top = y * s
+            val w = width * s
+            val h = height * s
+            if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return
+            val command = place(GpuFrame.DRAW_IMAGES, id, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
+            val at = pictures.add()
+            pictureCommands = recordCommand(pictureCommands, pictures.count - 1, command)
+            val d = pictures.data
+            d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
+            d[at + 4] = sourceX; d[at + 5] = sourceY; d[at + 6] = sourceWidth; d[at + 7] = sourceHeight
+            d[at + 8] = topLeft * s; d[at + 9] = topRight * s; d[at + 10] = bottomRight * s; d[at + 11] = bottomLeft * s
+            writeClip(d, at + ImageInstance.CLIP_RECT)
+            d[at + ImageInstance.OPACITY] = 1f
+            d[at + 21] = 0f; d[at + 22] = 0f; d[at + 23] = 0f
+        }
 
+        // A path is drawn as a mask in the atlas, as a glyph is: the fill and the outline each
+        // a mask of their own, in the order the Skia renderer draws them.
         override fun vector(
             path: Path,
             x: Float, y: Float, scaleX: Float, scaleY: Float,
             fill: Color, stroke: Color, strokeWidth: Float,
-        ) { frame?.let { it.skipped++ } }
+        ) {
+            if (!fill.isTransparent) mask(path, x, y, scaleX, scaleY, false, 0f, fill)
+            if (!stroke.isTransparent) mask(path, x, y, scaleX, scaleY, true, strokeWidth, stroke)
+        }
+
+        private fun mask(
+            path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float,
+            stroke: Boolean, strokeWidth: Float, color: Color,
+        ) {
+            if (!atlas.drawsPaths) {
+                frame?.let { it.skipped++ }
+                return
+            }
+            val s = scale
+            // Quarters of a pixel in both directions: a path has no baseline to stand on.
+            val quartersX = floor(x * s * SUBPIXELS + 0.5f).toInt()
+            val quartersY = floor(y * s * SUBPIXELS + 0.5f).toInt()
+            val pixelX = quartersX.floorDiv(SUBPIXELS)
+            val pixelY = quartersY.floorDiv(SUBPIXELS)
+            val tiles = atlas.mask(
+                path, scaleX * s, scaleY * s, quartersX - pixelX * SUBPIXELS, quartersY - pixelY * SUBPIXELS,
+                stroke, strokeWidth,
+            ) ?: return
+            for (tile in tiles) glyph(tile, pixelX, pixelY, color)
+        }
 
         // -----------------------------------------------------------------------------------------
         // Layers
@@ -383,13 +440,14 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
         override fun pushLayer(opacity: Float) {
             val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)
             opacities[begin] = opacity
-            if ((layerDepth + 1) * 5 > layers.size) layers = layers.copyOf(layers.size * 2)
-            val at = layerDepth * 5
+            if ((layerDepth + 1) * LAYER > layers.size) layers = layers.copyOf(layers.size * 2)
+            val at = layerDepth * LAYER
             layers[at] = begin
             layers[at + 1] = quads.count
             layers[at + 2] = shadows.count
             layers[at + 3] = glyphs.count
-            layers[at + 4] = segmentStart
+            layers[at + 4] = pictures.count
+            layers[at + 5] = segmentStart
             layerDepth++
             segmentStart = commands
         }
@@ -397,16 +455,16 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
         override fun popLayer() {
             if (layerDepth == 0) return
             layerDepth--
-            val at = layerDepth * 5
+            val at = layerDepth * LAYER
             val begin = layers[at]
             var nested = false
             for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
-            if (!nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3])) {
+            if (!nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4])) {
                 // Nothing in the layer is drawn over anything else in it: each instance can take the
                 // opacity itself, and the layer is not needed.
-                fade(layers[at + 1], layers[at + 2], layers[at + 3], opacities[begin])
+                fade(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], opacities[begin])
                 kinds[begin] = NONE
-                segmentStart = layers[at + 4]
+                segmentStart = layers[at + 5]
             } else {
                 addCommand(GpuFrame.END_LAYER, 0)
                 segmentStart = commands
@@ -414,8 +472,9 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
         }
 
         /** Whether any two instances added since the given counts cover a pixel in common. */
-        private fun overlaps(quadStart: Int, shadowStart: Int, glyphStart: Int): Boolean {
-            val n = (quads.count - quadStart) + (shadows.count - shadowStart) + (glyphs.count - glyphStart)
+        private fun overlaps(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int): Boolean {
+            val n = (quads.count - quadStart) + (shadows.count - shadowStart) + (glyphs.count - glyphStart) +
+                (pictures.count - pictureStart)
             if (n < 2) return false
             if (n > MAX_FADED) return true
             if (boxes.size < 4 * n) boxes = FloatArray(4 * n)
@@ -426,6 +485,7 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
                 k = box(shadows.data, at, 3f * shadows.data[at + ShadowInstance.SIGMA] + 1f, k)
             }
             for (i in glyphStart until glyphs.count) k = box(glyphs.data, i * GlyphInstance.SIZE, 0f, k)
+            for (i in pictureStart until pictures.count) k = box(pictures.data, i * ImageInstance.SIZE, 0f, k)
             val b = boxes
             for (i in 0 until n) {
                 for (j in i + 1 until n) {
@@ -447,7 +507,7 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
             return k + 1
         }
 
-        private fun fade(quadStart: Int, shadowStart: Int, glyphStart: Int, opacity: Float) {
+        private fun fade(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int, opacity: Float) {
             for (i in quadStart until quads.count) {
                 val at = i * QuadInstance.SIZE
                 quads.data[at + QuadInstance.BORDER_COLOR + 3] *= opacity
@@ -460,6 +520,9 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
             }
             for (i in glyphStart until glyphs.count) {
                 glyphs.data[i * GlyphInstance.SIZE + GlyphInstance.COLOR + 3] *= opacity
+            }
+            for (i in pictureStart until pictures.count) {
+                pictures.data[i * ImageInstance.SIZE + ImageInstance.OPACITY] *= opacity
             }
         }
 
@@ -487,7 +550,7 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
                 counts[i]++
                 return i
             }
-            if (k > GpuFrame.DRAW_GLYPHS) break
+            if (!GpuFrame.isDraw(k)) break
             if (covers(i, left, top, right, bottom)) break
             i--
             looked++
@@ -581,6 +644,7 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
         var quadNext = 0
         var shadowNext = 0
         var glyphNext = 0
+        var pictureNext = 0
         for (c in 0 until commands) {
             when (val kind = kinds[c]) {
                 NONE -> {}
@@ -599,12 +663,18 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
                     frame.addCommand(kind, textures[c], glyphNext, counts[c], 1f)
                     glyphNext += counts[c]
                 }
+                GpuFrame.DRAW_IMAGES -> {
+                    cursor[c] = pictureNext
+                    frame.addCommand(kind, textures[c], pictureNext, counts[c], 1f)
+                    pictureNext += counts[c]
+                }
                 else -> frame.addCommand(kind, 0, 0, 0, opacities[c])
             }
         }
         scatter(quads, quadCommands, frame.quads)
         scatter(shadows, shadowCommands, frame.shadows)
         scatter(glyphs, glyphCommands, frame.glyphs)
+        scatter(pictures, pictureCommands, frame.images)
     }
 
     /** Copies [from] into [to] so that the instances of each command are next to each other. */
@@ -626,6 +696,9 @@ class SceneBatcher(private val atlas: GlyphAtlas) {
 
         /** How many commands back an instance may join one, see [place]. */
         const val LOOKBACK = 32
+
+        /** Ints per open layer, see [layers]. */
+        const val LAYER = 6
 
         /** How many boxes a command keeps of where its instances are, see [grow]. */
         const val AREAS = 8

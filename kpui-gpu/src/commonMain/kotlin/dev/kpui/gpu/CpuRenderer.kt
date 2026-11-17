@@ -20,8 +20,10 @@ import kotlin.math.sqrt
  * Pixels are premultiplied ARGB, eight bits a channel, as Skia keeps them; each draw is blended
  * over what is there and rounded to eight bits, also as Skia does it. Coverage of an edge is
  * the signed distance to it, clamped to one pixel: half a pixel either side.
+ *
+ * [images] has the pixels of the frame's images; the [SceneBatcher] must have used the same.
  */
-class CpuRenderer(private val atlas: GlyphAtlas) {
+class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore? = null) {
     private val layers = ArrayList<IntArray>()
 
     /** Draws [frame] over [target], which holds `frame.width * frame.height` pixels. */
@@ -36,6 +38,11 @@ class CpuRenderer(private val atlas: GlyphAtlas) {
                 GpuFrame.DRAW_GLYPHS -> {
                     val page = atlas.pages[frame.texture(c)]
                     for (i in 0 until frame.count(c)) glyph(frame, frame.first(c) + i, page, current)
+                }
+                GpuFrame.DRAW_IMAGES -> {
+                    val store = images ?: continue
+                    val id = frame.texture(c)
+                    for (i in 0 until frame.count(c)) image(frame, frame.first(c) + i, store, id, current)
                 }
                 GpuFrame.BEGIN_LAYER -> {
                     if (layers.size <= depth) layers.add(IntArray(frame.width * frame.height))
@@ -304,6 +311,68 @@ class CpuRenderer(private val atlas: GlyphAtlas) {
                 if (cover <= 0f) return@forPixels
                 blend(target, pixel, r * cover, g * cover, b * cover, cover)
             }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Images
+    // -----------------------------------------------------------------------------------------
+
+    private fun image(frame: GpuFrame, index: Int, store: ImageStore, id: Int, target: IntArray) {
+        val d = frame.images.data
+        val at = index * ImageInstance.SIZE
+        val x = d[at]
+        val y = d[at + 1]
+        val width = d[at + 2]
+        val height = d[at + 3]
+        val right = x + width
+        val bottom = y + height
+        val sx = d[at + ImageInstance.SOURCE]
+        val sy = d[at + ImageInstance.SOURCE + 1]
+        val sw = d[at + ImageInstance.SOURCE + 2]
+        val sh = d[at + ImageInstance.SOURCE + 3]
+        val opacity = d[at + ImageInstance.OPACITY]
+        val pixels = store.pixels(id)
+        val imageWidth = store.width(id)
+        val imageHeight = store.height(id)
+        // Samples are taken from inside the source rectangle only, as Skia's strict drawing
+        // does: the texels at its edge repeat beyond it instead of what lies next to it.
+        val u0 = sx + 0.5f
+        val u1 = max(u0, sx + sw - 0.5f)
+        val v0 = sy + 0.5f
+        val v1 = max(v0, sy + sh - 0.5f)
+        forPixels(frame, d, at + ImageInstance.CLIP_RECT, x - 1f, y - 1f, right + 1f, bottom + 1f) { px, py, clip, pixel ->
+            val shape = boxCoverage(
+                px, py, x, y, right, bottom,
+                d[at + ImageInstance.RADII], d[at + ImageInstance.RADII + 1],
+                d[at + ImageInstance.RADII + 2], d[at + ImageInstance.RADII + 3],
+            )
+            val cover = shape * clip * opacity
+            if (cover <= 0f) return@forPixels
+            // Bilinear: the four texels around the point of the source under the pixel's centre.
+            val u = (sx + (px - x) / width * sw).coerceIn(u0, u1) - 0.5f
+            val v = (sy + (py - y) / height * sh).coerceIn(v0, v1) - 0.5f
+            val fu = floor(u)
+            val fv = floor(v)
+            val wx = u - fu
+            val wy = v - fv
+            val ix0 = fu.toInt().coerceIn(0, imageWidth - 1)
+            val ix1 = (fu.toInt() + 1).coerceIn(0, imageWidth - 1)
+            val iy0 = fv.toInt().coerceIn(0, imageHeight - 1)
+            val iy1 = (fv.toInt() + 1).coerceIn(0, imageHeight - 1)
+            val t00 = 4 * (iy0 * imageWidth + ix0)
+            val t10 = 4 * (iy0 * imageWidth + ix1)
+            val t01 = 4 * (iy1 * imageWidth + ix0)
+            val t11 = 4 * (iy1 * imageWidth + ix1)
+            val k = cover / 255f
+            fun sample(c: Int): Float {
+                val top = (pixels[t00 + c].toInt() and 0xFF) * (1f - wx) + (pixels[t10 + c].toInt() and 0xFF) * wx
+                val low = (pixels[t01 + c].toInt() and 0xFF) * (1f - wx) + (pixels[t11 + c].toInt() and 0xFF) * wx
+                return (top * (1f - wy) + low * wy) * k
+            }
+            val a = sample(3)
+            if (a <= 0f) return@forPixels
+            blend(target, pixel, sample(0), sample(1), sample(2), a)
         }
     }
 

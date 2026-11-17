@@ -2,7 +2,7 @@ package dev.kpui.wgpu
 
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
-import dev.kpui.gpu.InstanceBuffer
+import dev.kpui.gpu.ImageStore
 import dev.kpui.gpu.Shaders
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
@@ -10,16 +10,19 @@ import java.lang.foreign.ValueLayout
 import kotlin.math.max
 
 /**
- * Draws [GpuFrame]s with WebGPU: one pipeline per kind of instance, the atlas pages as textures,
- * and a texture per open layer. Instances go to the GPU as they are, in storage buffers, and each
- * draw command of the frame becomes one draw call of six vertices per instance.
+ * Draws [GpuFrame]s with WebGPU: one pipeline per kind of instance, the atlas pages and the
+ * images as textures, and a texture per open layer. Instances go to the GPU as they are, in
+ * storage buffers, and each draw command of the frame becomes one draw call of six vertices per
+ * instance.
  *
- * [format] is the format of the textures it draws into (RGBA8 for offscreen targets).
+ * [format] is the format of the textures it draws into (RGBA8 for offscreen targets). [images]
+ * has the pixels of the frames' images; the [dev.kpui.gpu.SceneBatcher] must use the same.
  */
 class WgpuRenderer(
     private val context: WgpuContext,
     private val atlas: GlyphAtlas,
     private val format: Int = Enums.TextureFormat_RGBA8Unorm,
+    private val images: ImageStore? = null,
 ) : AutoCloseable {
     private val lib = context.lib
     private val device = context.device
@@ -37,6 +40,7 @@ class WgpuRenderer(
     private val shadowPipeline: MemorySegment
     private val glyphPipeline: MemorySegment
     private val colorGlyphPipeline: MemorySegment
+    private val imagePipeline: MemorySegment
     private val layerPipeline: MemorySegment
 
     private val viewport = buffer(16, Enums.BufferUsage_Uniform or Enums.BufferUsage_CopyDst)
@@ -65,11 +69,14 @@ class WgpuRenderer(
     private val quads = Instances()
     private val shadows = Instances()
     private val glyphs = Instances()
+    private val pictures = Instances()
     private val layerOpacities = Instances()
     private var opacities = FloatArray(4 * 16)
 
-    // Textures of the atlas pages, by page id, and of the layers, by depth.
+    // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
+    // by depth.
     private val pageTextures = ArrayList<Texture>()
+    private val imageTextures = ArrayList<Texture?>()
     private val layerTextures = ArrayList<Texture>()
 
     private class Texture(
@@ -114,6 +121,7 @@ class WgpuRenderer(
             shadowPipeline = pipeline(scope, plainLayout, Shaders.SHADOW_VERTEX, Shaders.SHADOW_FRAGMENT)
             glyphPipeline = pipeline(scope, texturedLayout, Shaders.GLYPH_VERTEX, Shaders.GLYPH_FRAGMENT)
             colorGlyphPipeline = pipeline(scope, texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
+            imagePipeline = pipeline(scope, texturedLayout, Shaders.IMAGE_VERTEX, Shaders.IMAGE_FRAGMENT)
             layerPipeline = pipeline(scope, texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
         }
         context.checkErrors()
@@ -129,8 +137,10 @@ class WgpuRenderer(
         quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
+        pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
+            if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
                 if (4 * layers >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
                 opacities[4 * layers] = frame.opacity(c)
@@ -157,6 +167,10 @@ class WgpuRenderer(
                         val page = atlas.pages[frame.texture(c)]
                         val pipeline = if (page.color) colorGlyphPipeline else glyphPipeline
                         draw(pass, pipeline, glyphs.group, pageTextures[page.id].group, frame.first(c), frame.count(c))
+                    }
+                    GpuFrame.DRAW_IMAGES -> {
+                        val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                        draw(pass, imagePipeline, pictures.group, texture.group, frame.first(c), frame.count(c))
                     }
                     GpuFrame.BEGIN_LAYER -> {
                         endPass(pass)
@@ -264,6 +278,34 @@ class WgpuRenderer(
             }
         }
         atlas.markUploaded()
+    }
+
+    /** The texture of image [id], made and filled the first time a frame draws the image. */
+    private fun imageTexture(id: Int): Texture? {
+        val store = images ?: return null
+        while (imageTextures.size <= id) imageTextures.add(null)
+        imageTextures[id]?.let { return it }
+        val width = store.width(id)
+        val height = store.height(id)
+        val made = texture(
+            width, height, Enums.TextureFormat_RGBA8Unorm,
+            Enums.TextureUsage_TextureBinding or Enums.TextureUsage_CopyDst,
+        )
+        val row = width * 4
+        val data = staging(row.toLong() * height)
+        MemorySegment.copy(store.pixels(id), 0, data, ValueLayout.JAVA_BYTE, 0L, row * height)
+        Arena.ofConfined().use { scope ->
+            val destination = Structs.TexelCopyTextureInfo.allocate(scope)
+            Structs.TexelCopyTextureInfo.write(destination).ptr("texture", made.texture)
+                .int("aspect", Enums.TextureAspect_All)
+            val layout = Structs.TexelCopyBufferLayout.allocate(scope)
+            Structs.TexelCopyBufferLayout.write(layout).int("bytesPerRow", row).int("rowsPerImage", height)
+            val size = Structs.Extent3D.allocate(scope)
+            Structs.Extent3D.write(size).int("width", width).int("height", height).int("depthOrArrayLayers", 1)
+            lib.queueWriteTexture.invoke(queue, destination, data, row.toLong() * height, layout, size)
+        }
+        imageTextures[id] = made
+        return made
     }
 
     private fun newPageTexture(page: GlyphAtlas.Page): Texture = texture(
@@ -380,14 +422,16 @@ class WgpuRenderer(
     override fun close() {
         for (texture in pageTextures) release(texture)
         for (texture in layerTextures) release(texture)
-        for (instances in listOf(quads, shadows, glyphs, layerOpacities)) {
+        for (texture in imageTextures) texture?.let { release(it) }
+        for (instances in listOf(quads, shadows, glyphs, pictures, layerOpacities)) {
             if (instances.buffer != MemorySegment.NULL) {
                 lib.bindGroupRelease.invoke(instances.group)
                 lib.bufferRelease.invoke(instances.buffer)
             }
         }
         lib.bufferRelease.invoke(viewport)
-        for (pipeline in listOf(quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, layerPipeline)) {
+        val pipelines = listOf(quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, layerPipeline)
+        for (pipeline in pipelines) {
             lib.renderPipelineRelease.invoke(pipeline)
         }
         lib.pipelineLayoutRelease.invoke(plainLayout)

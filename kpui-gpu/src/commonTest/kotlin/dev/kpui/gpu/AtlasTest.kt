@@ -1,6 +1,7 @@
 package dev.kpui.gpu
 
 import dev.kpui.FontId
+import dev.kpui.Path
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -87,5 +88,31 @@ class AtlasTest {
         val before = rasterizer.requests.size
         atlas.tile(font, 1, 10f, 0, 0)
         assertEquals(before + 1, rasterizer.requests.size)
+    }
+
+    @Test
+    fun pathMasksHavePagesOfTheirOwnThatAreEmptiedSooner() {
+        val paths = BlockPathRasterizer()
+        // A page of 16 by 16 holds one mask of 8 by 8 with its margin, so each needs a page.
+        val atlas = GlyphAtlas(BlockRasterizer(), pageSize = 16, keepFrames = 60, paths = paths)
+        val a = Path().moveTo(0f, 0f).lineTo(8f, 8f)
+        val b = Path().moveTo(0f, 8f).lineTo(8f, 0f)
+        val c = Path().moveTo(0f, 4f).lineTo(8f, 4f)
+        atlas.beginFrame()
+        val glyph = atlas.tile(FontId(0), 1, 10f, 0, 0)
+        val tiles = atlas.mask(a, 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)!!
+        assertEquals(1, tiles.size)
+        assertTrue(atlas.pages[atlas.tilePage(tiles[0])].masks)
+        assertTrue(!atlas.pages[atlas.tilePage(glyph)].masks)
+        atlas.beginFrame()
+        atlas.mask(b, 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)
+        assertEquals(3, atlas.pages.size)
+        // Three frames without drawing a: its page is taken for c, where a glyph page would be kept.
+        repeat(3) { atlas.beginFrame() }
+        atlas.mask(c, 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)
+        assertEquals(3, atlas.pages.size)
+        assertEquals(3, paths.requests)
+        atlas.mask(a, 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)
+        assertEquals(4, paths.requests)
     }
 }
