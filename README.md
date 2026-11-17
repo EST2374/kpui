@@ -48,6 +48,10 @@ fun main() = application {
 }
 ```
 
+Windows draw with Skia. With `kpui-wgpu` on the class path (Java 22 or later) and
+`KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland), see
+[the roadmap](docs/ROADMAP.md) (M5).
+
 Android, in any `Activity`:
 
 ```kotlin
@@ -151,7 +155,8 @@ composite build (`includeBuild`); the composite route is not covered by CI yet.
 ```
 kpui-core/         framework: elements, layout, state, input, scene; desktop and Android backends
 kpui-components/   theme system and component set
-kpui-gpu/          GPU renderer in the making: batching, glyph atlas, CPU reference of the shaders
+kpui-gpu/          GPU renderer in the making: batching, glyph atlas, shaders and their CPU reference
+kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), desktop app, Android app
 docs/              ARCHITECTURE.md, ROADMAP.md

@@ -1,0 +1,422 @@
+package dev.kpui.wgpu
+
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.InstanceBuffer
+import dev.kpui.gpu.Shaders
+import java.lang.foreign.Arena
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+import kotlin.math.max
+
+/**
+ * Draws [GpuFrame]s with WebGPU: one pipeline per kind of instance, the atlas pages as textures,
+ * and a texture per open layer. Instances go to the GPU as they are, in storage buffers, and each
+ * draw command of the frame becomes one draw call of six vertices per instance.
+ *
+ * [format] is the format of the textures it draws into (RGBA8 for offscreen targets).
+ */
+class WgpuRenderer(
+    private val context: WgpuContext,
+    private val atlas: GlyphAtlas,
+    private val format: Int = Enums.TextureFormat_RGBA8Unorm,
+) : AutoCloseable {
+    private val lib = context.lib
+    private val device = context.device
+    private val queue = context.queue
+
+    // Kept for the renderer's life: pipelines, layouts, buffers, textures.
+    private val arena = Arena.ofShared()
+
+    private val module: MemorySegment
+    private val instanceLayout: MemorySegment
+    private val textureLayout: MemorySegment
+    private val plainLayout: MemorySegment
+    private val texturedLayout: MemorySegment
+    private val quadPipeline: MemorySegment
+    private val shadowPipeline: MemorySegment
+    private val glyphPipeline: MemorySegment
+    private val colorGlyphPipeline: MemorySegment
+    private val layerPipeline: MemorySegment
+
+    private val viewport = buffer(16, Enums.BufferUsage_Uniform or Enums.BufferUsage_CopyDst)
+
+    /** A storage buffer of instances and the bind group that shows it to the shaders. */
+    private inner class Instances {
+        var buffer: MemorySegment = MemorySegment.NULL
+        var size = 0L
+        var group: MemorySegment = MemorySegment.NULL
+
+        fun upload(data: FloatArray, floats: Int) {
+            val bytes = max(floats * 4L, 256L)
+            if (bytes > size) {
+                if (buffer != MemorySegment.NULL) {
+                    lib.bindGroupRelease.invoke(group)
+                    lib.bufferRelease.invoke(buffer)
+                }
+                size = max(bytes, size * 2)
+                buffer = buffer(size, Enums.BufferUsage_Storage or Enums.BufferUsage_CopyDst)
+                group = bindGroup(instanceLayout, viewport to 16L, buffer to Enums.WHOLE_SIZE)
+            }
+            if (floats > 0) write(buffer, data, floats)
+        }
+    }
+
+    private val quads = Instances()
+    private val shadows = Instances()
+    private val glyphs = Instances()
+    private val layerOpacities = Instances()
+    private var opacities = FloatArray(4 * 16)
+
+    // Textures of the atlas pages, by page id, and of the layers, by depth.
+    private val pageTextures = ArrayList<Texture>()
+    private val layerTextures = ArrayList<Texture>()
+
+    private class Texture(
+        val texture: MemorySegment,
+        val view: MemorySegment,
+        val group: MemorySegment,
+        val width: Int,
+        val height: Int,
+    )
+
+    // Scratch memory for what is written to the GPU, grown as needed and kept.
+    private var staging: MemorySegment = MemorySegment.NULL
+
+    init {
+        Arena.ofConfined().use { scope ->
+            val source = Structs.ShaderSourceWGSL.allocate(scope)
+            Structs.ShaderSourceWGSL.write(source).int("chain.sType", Enums.SType_ShaderSourceWGSL)
+                .string("code", Shaders.WGSL, scope)
+            val descriptor = Structs.ShaderModuleDescriptor.allocate(scope)
+            Structs.ShaderModuleDescriptor.write(descriptor).ptr("nextInChain", source)
+            module = lib.deviceCreateShaderModule.invoke(device, descriptor) as MemorySegment
+
+            val instanceEntries = Structs.BindGroupLayoutEntry.allocate(scope, 2)
+            Structs.BindGroupLayoutEntry.write(instanceEntries, 0).int("binding", 0)
+                .long("visibility", Enums.ShaderStage_Vertex or Enums.ShaderStage_Fragment)
+                .int("buffer.type", Enums.BufferBindingType_Uniform)
+            Structs.BindGroupLayoutEntry.write(instanceEntries, 1).int("binding", 1)
+                .long("visibility", Enums.ShaderStage_Vertex or Enums.ShaderStage_Fragment)
+                .int("buffer.type", Enums.BufferBindingType_ReadOnlyStorage)
+            instanceLayout = bindGroupLayout(scope, instanceEntries, 2)
+
+            val textureEntries = Structs.BindGroupLayoutEntry.allocate(scope)
+            Structs.BindGroupLayoutEntry.write(textureEntries).int("binding", 0)
+                .long("visibility", Enums.ShaderStage_Fragment)
+                .int("texture.sampleType", Enums.TextureSampleType_Float)
+                .int("texture.viewDimension", Enums.TextureViewDimension_2D)
+            textureLayout = bindGroupLayout(scope, textureEntries, 1)
+
+            plainLayout = pipelineLayout(scope, instanceLayout)
+            texturedLayout = pipelineLayout(scope, instanceLayout, textureLayout)
+            quadPipeline = pipeline(scope, plainLayout, Shaders.QUAD_VERTEX, Shaders.QUAD_FRAGMENT)
+            shadowPipeline = pipeline(scope, plainLayout, Shaders.SHADOW_VERTEX, Shaders.SHADOW_FRAGMENT)
+            glyphPipeline = pipeline(scope, texturedLayout, Shaders.GLYPH_VERTEX, Shaders.GLYPH_FRAGMENT)
+            colorGlyphPipeline = pipeline(scope, texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
+            layerPipeline = pipeline(scope, texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
+        }
+        context.checkErrors()
+    }
+
+    /**
+     * Draws [frame] into the texture behind [target], a view of a texture of [format] as large
+     * as the frame. With a [clear] colour (premultiplied RGBA, 0 to 1) the target is filled with
+     * it first; without, the frame is drawn over what is there.
+     */
+    fun render(frame: GpuFrame, target: MemorySegment, clear: FloatArray? = null) {
+        uploadAtlas()
+        quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
+        shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
+        glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
+        var layers = 0
+        for (c in 0 until frame.commandCount) {
+            if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
+                if (4 * layers >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                opacities[4 * layers] = frame.opacity(c)
+                layers++
+            }
+        }
+        layerOpacities.upload(opacities, 4 * max(layers, 1))
+        write(viewport, floatArrayOf(frame.width.toFloat(), frame.height.toFloat(), 0f, 0f), 4)
+
+        Arena.ofConfined().use { scope ->
+            val encoder = lib.deviceCreateCommandEncoder.invoke(device, MemorySegment.NULL) as MemorySegment
+            // The targets of the passes: the frame's, then one texture per layer that is open.
+            val targets = ArrayList<MemorySegment>()
+            targets.add(target)
+            var pass = beginPass(scope, encoder, target, clear)
+            var layer = 0
+            val layerIndices = ArrayList<Int>()
+            for (c in 0 until frame.commandCount) {
+                when (frame.kind(c)) {
+                    GpuFrame.DRAW_QUADS -> draw(pass, quadPipeline, quads.group, null, frame.first(c), frame.count(c))
+                    GpuFrame.DRAW_SHADOWS ->
+                        draw(pass, shadowPipeline, shadows.group, null, frame.first(c), frame.count(c))
+                    GpuFrame.DRAW_GLYPHS -> {
+                        val page = atlas.pages[frame.texture(c)]
+                        val pipeline = if (page.color) colorGlyphPipeline else glyphPipeline
+                        draw(pass, pipeline, glyphs.group, pageTextures[page.id].group, frame.first(c), frame.count(c))
+                    }
+                    GpuFrame.BEGIN_LAYER -> {
+                        endPass(pass)
+                        val texture = layerTexture(targets.size - 1, frame.width, frame.height)
+                        targets.add(texture.view)
+                        layerIndices.add(layer++)
+                        pass = beginPass(scope, encoder, texture.view, TRANSPARENT)
+                    }
+                    GpuFrame.END_LAYER -> {
+                        if (targets.size < 2) continue
+                        endPass(pass)
+                        targets.removeAt(targets.size - 1)
+                        val texture = layerTextures[targets.size - 1]
+                        pass = beginPass(scope, encoder, targets[targets.size - 1], null)
+                        val index = layerIndices.removeAt(layerIndices.size - 1)
+                        draw(pass, layerPipeline, layerOpacities.group, texture.group, index, 1)
+                    }
+                }
+            }
+            endPass(pass)
+            submit(scope, encoder)
+        }
+        context.checkErrors()
+    }
+
+    private fun draw(
+        pass: MemorySegment,
+        pipeline: MemorySegment,
+        instances: MemorySegment,
+        texture: MemorySegment?,
+        first: Int,
+        count: Int,
+    ) {
+        lib.renderPassSetPipeline.invoke(pass, pipeline)
+        lib.renderPassSetBindGroup.invoke(pass, 0, instances, 0L, MemorySegment.NULL)
+        if (texture != null) lib.renderPassSetBindGroup.invoke(pass, 1, texture, 0L, MemorySegment.NULL)
+        lib.renderPassDraw.invoke(pass, 6, count, 0, first)
+    }
+
+    private fun beginPass(
+        scope: Arena,
+        encoder: MemorySegment,
+        view: MemorySegment,
+        clear: FloatArray?,
+    ): MemorySegment {
+        val attachment = Structs.RenderPassColorAttachment.allocate(scope)
+        val w = Structs.RenderPassColorAttachment.write(attachment).ptr("view", view)
+            .int("depthSlice", Enums.DEPTH_SLICE_UNDEFINED)
+            .int("loadOp", if (clear != null) Enums.LoadOp_Clear else Enums.LoadOp_Load)
+            .int("storeOp", Enums.StoreOp_Store)
+        if (clear != null) {
+            w.double("clearValue.r", clear[0].toDouble()).double("clearValue.g", clear[1].toDouble())
+                .double("clearValue.b", clear[2].toDouble()).double("clearValue.a", clear[3].toDouble())
+        }
+        val descriptor = Structs.RenderPassDescriptor.allocate(scope)
+        Structs.RenderPassDescriptor.write(descriptor)
+            .long("colorAttachmentCount", 1).ptr("colorAttachments", attachment)
+        return lib.commandEncoderBeginRenderPass.invoke(encoder, descriptor) as MemorySegment
+    }
+
+    private fun endPass(pass: MemorySegment) {
+        lib.renderPassEnd.invoke(pass)
+        lib.renderPassRelease.invoke(pass)
+    }
+
+    internal fun submit(scope: Arena, encoder: MemorySegment) {
+        val commands = lib.commandEncoderFinish.invoke(encoder, MemorySegment.NULL) as MemorySegment
+        val list = scope.allocate(ValueLayout.ADDRESS)
+        list.set(ValueLayout.ADDRESS, 0, commands)
+        lib.queueSubmit.invoke(queue, 1L, list)
+        lib.commandBufferRelease.invoke(commands)
+        lib.commandEncoderRelease.invoke(encoder)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Textures
+    // -----------------------------------------------------------------------------------------
+
+    /** Brings the pages of the atlas to the GPU: new pages as textures, changed parts as uploads. */
+    private fun uploadAtlas() {
+        for (page in atlas.pages) {
+            while (pageTextures.size <= page.id) pageTextures.add(newPageTexture(atlas.pages[pageTextures.size]))
+            val dirty = page.dirty
+            if (dirty[2] <= dirty[0]) continue
+            val bytes = if (page.color) 4 else 1
+            val width = dirty[2] - dirty[0]
+            val height = dirty[3] - dirty[1]
+            val row = width * bytes
+            val data = staging(row.toLong() * height)
+            for (y in 0 until height) {
+                MemorySegment.copy(
+                    page.pixels, ((dirty[1] + y) * atlas.pageSize + dirty[0]) * bytes,
+                    data, ValueLayout.JAVA_BYTE, y.toLong() * row, row,
+                )
+            }
+            Arena.ofConfined().use { scope ->
+                val destination = Structs.TexelCopyTextureInfo.allocate(scope)
+                Structs.TexelCopyTextureInfo.write(destination).ptr("texture", pageTextures[page.id].texture)
+                    .int("origin.x", dirty[0]).int("origin.y", dirty[1]).int("aspect", Enums.TextureAspect_All)
+                val layout = Structs.TexelCopyBufferLayout.allocate(scope)
+                Structs.TexelCopyBufferLayout.write(layout).int("bytesPerRow", row).int("rowsPerImage", height)
+                val size = Structs.Extent3D.allocate(scope)
+                Structs.Extent3D.write(size).int("width", width).int("height", height).int("depthOrArrayLayers", 1)
+                lib.queueWriteTexture.invoke(queue, destination, data, row.toLong() * height, layout, size)
+            }
+        }
+        atlas.markUploaded()
+    }
+
+    private fun newPageTexture(page: GlyphAtlas.Page): Texture = texture(
+        atlas.pageSize, atlas.pageSize,
+        if (page.color) Enums.TextureFormat_RGBA8Unorm else Enums.TextureFormat_R8Unorm,
+        Enums.TextureUsage_TextureBinding or Enums.TextureUsage_CopyDst,
+    )
+
+    private fun layerTexture(depth: Int, width: Int, height: Int): Texture {
+        val existing = layerTextures.getOrNull(depth)
+        if (existing != null && existing.width == width && existing.height == height) return existing
+        existing?.let { release(it) }
+        val usage = Enums.TextureUsage_RenderAttachment or Enums.TextureUsage_TextureBinding
+        val made = texture(width, height, format, usage)
+        if (depth < layerTextures.size) layerTextures[depth] = made else layerTextures.add(made)
+        return made
+    }
+
+    private fun texture(width: Int, height: Int, format: Int, usage: Long): Texture {
+        val (texture, view) = createTexture(context, width, height, format, usage)
+        val group = bindGroup(textureLayout, view)
+        return Texture(texture, view, group, width, height)
+    }
+
+    private fun release(texture: Texture) {
+        lib.bindGroupRelease.invoke(texture.group)
+        lib.textureViewRelease.invoke(texture.view)
+        lib.textureRelease.invoke(texture.texture)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Objects
+    // -----------------------------------------------------------------------------------------
+
+    private fun buffer(size: Long, usage: Long): MemorySegment = Arena.ofConfined().use { scope ->
+        val descriptor = Structs.BufferDescriptor.allocate(scope)
+        Structs.BufferDescriptor.write(descriptor).long("usage", usage).long("size", size)
+        lib.deviceCreateBuffer.invoke(device, descriptor) as MemorySegment
+    }
+
+    private fun write(buffer: MemorySegment, data: FloatArray, floats: Int) {
+        val bytes = floats * 4L
+        val target = staging(bytes)
+        MemorySegment.copy(data, 0, target, ValueLayout.JAVA_FLOAT, 0, floats)
+        lib.queueWriteBuffer.invoke(queue, buffer, 0L, target, bytes)
+    }
+
+    /** Scratch memory of at least [bytes]; the queue copies what it is given before it returns. */
+    private fun staging(bytes: Long): MemorySegment {
+        if (staging.byteSize() < bytes) staging = arena.allocate(max(bytes, staging.byteSize() * 2), 16)
+        return staging
+    }
+
+    private fun bindGroupLayout(scope: Arena, entries: MemorySegment, count: Long): MemorySegment {
+        val descriptor = Structs.BindGroupLayoutDescriptor.allocate(scope)
+        Structs.BindGroupLayoutDescriptor.write(descriptor).long("entryCount", count).ptr("entries", entries)
+        return lib.deviceCreateBindGroupLayout.invoke(device, descriptor) as MemorySegment
+    }
+
+    private fun pipelineLayout(scope: Arena, vararg groups: MemorySegment): MemorySegment {
+        val list = scope.allocate(ValueLayout.ADDRESS, groups.size.toLong())
+        for ((i, group) in groups.withIndex()) list.setAtIndex(ValueLayout.ADDRESS, i.toLong(), group)
+        val descriptor = Structs.PipelineLayoutDescriptor.allocate(scope)
+        Structs.PipelineLayoutDescriptor.write(descriptor).long("bindGroupLayoutCount", groups.size.toLong())
+            .ptr("bindGroupLayouts", list)
+        return lib.deviceCreatePipelineLayout.invoke(device, descriptor) as MemorySegment
+    }
+
+    private fun pipeline(scope: Arena, layout: MemorySegment, vertex: String, fragment: String): MemorySegment {
+        val blend = Structs.BlendState.allocate(scope)
+        Structs.BlendState.write(blend)
+            .int("color.operation", Enums.BlendOperation_Add).int("color.srcFactor", Enums.BlendFactor_One)
+            .int("color.dstFactor", Enums.BlendFactor_OneMinusSrcAlpha)
+            .int("alpha.operation", Enums.BlendOperation_Add).int("alpha.srcFactor", Enums.BlendFactor_One)
+            .int("alpha.dstFactor", Enums.BlendFactor_OneMinusSrcAlpha)
+        val target = Structs.ColorTargetState.allocate(scope)
+        Structs.ColorTargetState.write(target).int("format", format).ptr("blend", blend)
+            .long("writeMask", Enums.ColorWriteMask_All)
+        val fragmentState = Structs.FragmentState.allocate(scope)
+        Structs.FragmentState.write(fragmentState).ptr("module", module).string("entryPoint", fragment, scope)
+            .long("targetCount", 1).ptr("targets", target)
+        val descriptor = Structs.RenderPipelineDescriptor.allocate(scope)
+        Structs.RenderPipelineDescriptor.write(descriptor).ptr("layout", layout)
+            .ptr("vertex.module", module).string("vertex.entryPoint", vertex, scope)
+            .int("primitive.topology", Enums.PrimitiveTopology_TriangleList)
+            .int("primitive.frontFace", Enums.FrontFace_CCW).int("primitive.cullMode", Enums.CullMode_None)
+            .int("multisample.count", 1).int("multisample.mask", -1)
+            .ptr("fragment", fragmentState)
+        return lib.deviceCreateRenderPipeline.invoke(device, descriptor) as MemorySegment
+    }
+
+    private fun bindGroup(layout: MemorySegment, vararg buffers: Pair<MemorySegment, Long>): MemorySegment =
+        Arena.ofConfined().use { scope ->
+            val entries = Structs.BindGroupEntry.allocate(scope, buffers.size.toLong())
+            for ((i, entry) in buffers.withIndex()) {
+                Structs.BindGroupEntry.write(entries, i.toLong()).int("binding", i).ptr("buffer", entry.first)
+                    .long("size", entry.second)
+            }
+            val descriptor = Structs.BindGroupDescriptor.allocate(scope)
+            Structs.BindGroupDescriptor.write(descriptor).ptr("layout", layout)
+                .long("entryCount", buffers.size.toLong()).ptr("entries", entries)
+            lib.deviceCreateBindGroup.invoke(device, descriptor) as MemorySegment
+        }
+
+    private fun bindGroup(layout: MemorySegment, view: MemorySegment): MemorySegment = Arena.ofConfined().use { scope ->
+        val entries = Structs.BindGroupEntry.allocate(scope)
+        Structs.BindGroupEntry.write(entries).int("binding", 0).ptr("textureView", view)
+        val descriptor = Structs.BindGroupDescriptor.allocate(scope)
+        Structs.BindGroupDescriptor.write(descriptor)
+            .ptr("layout", layout).long("entryCount", 1).ptr("entries", entries)
+        lib.deviceCreateBindGroup.invoke(device, descriptor) as MemorySegment
+    }
+
+    override fun close() {
+        for (texture in pageTextures) release(texture)
+        for (texture in layerTextures) release(texture)
+        for (instances in listOf(quads, shadows, glyphs, layerOpacities)) {
+            if (instances.buffer != MemorySegment.NULL) {
+                lib.bindGroupRelease.invoke(instances.group)
+                lib.bufferRelease.invoke(instances.buffer)
+            }
+        }
+        lib.bufferRelease.invoke(viewport)
+        for (pipeline in listOf(quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, layerPipeline)) {
+            lib.renderPipelineRelease.invoke(pipeline)
+        }
+        lib.pipelineLayoutRelease.invoke(plainLayout)
+        lib.pipelineLayoutRelease.invoke(texturedLayout)
+        lib.bindGroupLayoutRelease.invoke(instanceLayout)
+        lib.bindGroupLayoutRelease.invoke(textureLayout)
+        lib.shaderModuleRelease.invoke(module)
+        arena.close()
+    }
+
+    private companion object {
+        val TRANSPARENT = floatArrayOf(0f, 0f, 0f, 0f)
+    }
+}
+
+/** Creates a 2D texture and a view of all of it. */
+internal fun createTexture(
+    context: WgpuContext,
+    width: Int,
+    height: Int,
+    format: Int,
+    usage: Long,
+): Pair<MemorySegment, MemorySegment> =
+    Arena.ofConfined().use { scope ->
+        val descriptor = Structs.TextureDescriptor.allocate(scope)
+        Structs.TextureDescriptor.write(descriptor).long("usage", usage).int("dimension", Enums.TextureDimension_2D)
+            .int("size.width", width).int("size.height", height).int("size.depthOrArrayLayers", 1)
+            .int("format", format).int("mipLevelCount", 1).int("sampleCount", 1)
+        val texture = context.lib.deviceCreateTexture.invoke(context.device, descriptor) as MemorySegment
+        val view = context.lib.textureCreateView.invoke(texture, MemorySegment.NULL) as MemorySegment
+        texture to view
+    }

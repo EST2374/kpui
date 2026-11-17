@@ -138,6 +138,10 @@ class PipelinesTest {
             dev.kpui.linearGradient(45f, 0f to rgb(0x2F6FEB), 0.5f to rgb(0xFFFFFF), 1f to rgba(0xE0672B40)),
         )
         quad(Rect(270f, 120f, 40f, 70f), Corners.Zero, linearGradient(90f, rgb(0x000000), rgb(0xFFFFFF)))
+        // Lines thinner than a pixel, as underlines are at a scale of 1, between pixels.
+        quad(Rect(10f, 185.3f, 120f, 0.7f), Corners.Zero, rgb(0x1B1D21))
+        quad(Rect(140.5f, 160f, 0.6f, 30f), Corners.Zero, rgb(0x1B1D21))
+        quad(Rect(150f, 170.25f, 100f, 1.5f), Corners.all(0.75f), rgb(0x2F6FEB))
     } }
 
     @Test

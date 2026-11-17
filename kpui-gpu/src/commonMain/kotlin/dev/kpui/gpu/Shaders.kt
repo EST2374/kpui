@@ -1,0 +1,311 @@
+package dev.kpui.gpu
+
+/**
+ * The shaders of the GPU renderer, in WGSL: [CpuRenderer] line for line, so that what the tests
+ * check on the CPU is what the GPU draws. Kept in common code, where any backend can reach it.
+ *
+ * Bindings: group 0 holds the viewport (its size in device pixels) and the instances of the
+ * draw call's kind as an array of `vec4`s; group 1 the texture an atlas page or a layer is in.
+ * Every instance is drawn as two triangles over its box; the fragment shader works out what
+ * covers each pixel and returns a premultiplied colour, blended with `one, one - src alpha`.
+ */
+object Shaders {
+    /** Entry points, in pairs of vertex and fragment shader. */
+    const val QUAD_VERTEX = "quad_vertex"
+    const val QUAD_FRAGMENT = "quad_fragment"
+    const val SHADOW_VERTEX = "shadow_vertex"
+    const val SHADOW_FRAGMENT = "shadow_fragment"
+    const val GLYPH_VERTEX = "glyph_vertex"
+    const val GLYPH_FRAGMENT = "glyph_fragment"
+    const val COLOR_GLYPH_FRAGMENT = "color_glyph_fragment"
+    const val LAYER_VERTEX = "layer_vertex"
+    const val LAYER_FRAGMENT = "layer_fragment"
+
+    val WGSL: String = """
+struct Viewport {
+    size: vec2<f32>,
+    unused: vec2<f32>,
+}
+
+@group(0) @binding(0) var<uniform> viewport: Viewport;
+@group(0) @binding(1) var<storage, read> instances: array<vec4<f32>>;
+@group(1) @binding(0) var page: texture_2d<f32>;
+
+struct Varyings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) instance: u32,
+}
+
+// Corner v (0 to 5) of the two triangles of a box from lo to hi, in clip space.
+fn place(lo: vec2<f32>, hi: vec2<f32>, v: u32, instance: u32) -> Varyings {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    );
+    let p = mix(lo, hi, corners[v]);
+    var out: Varyings;
+    out.position = vec4<f32>(p.x / viewport.size.x * 2.0 - 1.0, 1.0 - p.y / viewport.size.y * 2.0, 0.0, 1.0);
+    out.instance = instance;
+    return out;
+}
+
+// Signed distance to a box from lo to hi with corner radii r (top left, top right, bottom
+// right, bottom left), each clamped to half the shorter side. Negative inside.
+fn rounded_box(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, r: vec4<f32>) -> f32 {
+    let half = (hi - lo) * 0.5;
+    let q = p - (lo + hi) * 0.5;
+    var corner = r.z;
+    if (q.x < 0.0) {
+        if (q.y < 0.0) { corner = r.x; } else { corner = r.w; }
+    } else if (q.y < 0.0) {
+        corner = r.y;
+    }
+    let radius = min(corner, min(half.x, half.y));
+    let d = abs(q) - half + vec2<f32>(radius);
+    return length(max(d, vec2<f32>(0.0))) + min(max(d.x, d.y), 0.0) - radius;
+}
+
+fn coverage(distance: f32) -> f32 {
+    return clamp(0.5 - distance, 0.0, 1.0);
+}
+
+// How much of the pixel at p a rounded box covers: at most the area of the pixel inside its
+// rectangle, which is exact for straight edges and boxes thinner than a pixel, while the
+// distance shapes the rounded corners. See CpuRenderer.boxCoverage.
+fn box_coverage(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, r: vec4<f32>) -> f32 {
+    let x = clamp(min(p.x + 0.5, hi.x) - max(p.x - 0.5, lo.x), 0.0, 1.0);
+    let y = clamp(min(p.y + 0.5, hi.y) - max(p.y - 0.5, lo.y), 0.0, 1.0);
+    let area = x * y;
+    if (area <= 0.0) {
+        return 0.0;
+    }
+    return min(area, coverage(rounded_box(p, lo, hi, r)));
+}
+
+// How much of the pixel at p a clip (left, top, right, bottom and radii) leaves.
+fn clip_coverage(p: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
+    if (any(radii > vec4<f32>(0.0))) {
+        return coverage(rounded_box(p, rect.xy, rect.zw, radii));
+    }
+    let x = clamp(min(p.x + 0.5, rect.z) - max(p.x - 0.5, rect.x), 0.0, 1.0);
+    let y = clamp(min(p.y + 0.5, rect.w) - max(p.y - 0.5, rect.y), 0.0, 1.0);
+    return x * y;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Quads: 13 vec4s. Bounds, radii, border widths (top, right, bottom, left), border colour,
+// clip, clip radii, gradient line, stop positions, four stop colours, stop count.
+// ---------------------------------------------------------------------------------------------
+
+@vertex
+fn quad_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
+    let b = instances[i * 13u];
+    return place(b.xy - vec2<f32>(1.0), b.xy + b.zw + vec2<f32>(1.0), v, i);
+}
+
+fn fill_at(base: u32, p: vec2<f32>) -> vec4<f32> {
+    let count = u32(instances[base + 12u].x);
+    if (count <= 1u) {
+        return instances[base + 8u];
+    }
+    let line = instances[base + 6u];
+    let d = line.zw - line.xy;
+    let length2 = dot(d, d);
+    var t = 0.0;
+    if (length2 > 0.0) {
+        t = dot(p - line.xy, d) / length2;
+    }
+    let positions = instances[base + 7u];
+    if (t <= positions.x) {
+        return instances[base + 8u];
+    }
+    for (var k = 1u; k < count; k++) {
+        let p1 = positions[k];
+        if (t <= p1) {
+            let p0 = positions[k - 1u];
+            var f = 1.0;
+            if (p1 > p0) {
+                f = (t - p0) / (p1 - p0);
+            }
+            return mix(instances[base + 7u + k], instances[base + 8u + k], f);
+        }
+    }
+    return instances[base + 7u + count];
+}
+
+@fragment
+fn quad_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let base = input.instance * 13u;
+    let p = input.position.xy;
+    let clip = clip_coverage(p, instances[base + 4u], instances[base + 5u]);
+    if (clip <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let b = instances[base];
+    let lo = b.xy;
+    let hi = b.xy + b.zw;
+    let radii = instances[base + 1u];
+    let outer = box_coverage(p, lo, hi, radii);
+    if (outer <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let fill = fill_at(base, p);
+    var color = vec4<f32>(fill.rgb * fill.a, fill.a) * outer;
+    let widths = instances[base + 2u];
+    let border = instances[base + 3u];
+    if (border.a > 0.0 && any(widths > vec4<f32>(0.0))) {
+        // The inner edge of the border; its corners are rounded less by the widths that meet there.
+        let inner_lo = lo + vec2<f32>(widths.w, widths.x);
+        let inner_hi = hi - vec2<f32>(widths.y, widths.z);
+        var inner = 0.0;
+        if (inner_hi.x > inner_lo.x && inner_hi.y > inner_lo.y) {
+            let meet = vec4<f32>(
+                max(widths.x, widths.w), max(widths.x, widths.y), max(widths.z, widths.y), max(widths.z, widths.w),
+            );
+            inner = box_coverage(p, inner_lo, inner_hi, max(vec4<f32>(0.0), radii - meet));
+        }
+        // The border is drawn over the fill, as two draws would be.
+        let cover = outer * (1.0 - inner) * border.a;
+        color = vec4<f32>(border.rgb * cover, cover) + color * (1.0 - cover);
+    }
+    return color * clip;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shadows: 8 vec4s. Bounds, radii, colour, sigma, clip, clip radii, the box casting it, its radii.
+// ---------------------------------------------------------------------------------------------
+
+@vertex
+fn shadow_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
+    let b = instances[i * 8u];
+    let reach = 3.0 * instances[i * 8u + 3u].x + 1.0;
+    return place(b.xy - vec2<f32>(reach), b.xy + b.zw + vec2<f32>(reach), v, i);
+}
+
+// The error function, to within 0.0005: Abramowitz and Stegun 7.1.27.
+fn erf(x: f32) -> f32 {
+    let a = abs(x);
+    var t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    t = t * t;
+    let value = 1.0 - 1.0 / (t * t);
+    return select(value, -value, x < 0.0);
+}
+
+fn gaussian(x: f32, sigma: f32) -> f32 {
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (sqrt(2.0 * 3.14159265) * sigma);
+}
+
+fn blurred_row(x: f32, y: f32, sigma: f32, corner: f32, half: vec2<f32>) -> f32 {
+    let delta = min(half.y - corner - abs(y), 0.0);
+    let curved = half.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    let scale = sqrt(0.5) / sigma;
+    return 0.5 * (erf((x + curved) * scale) - erf((x - curved) * scale));
+}
+
+// A box of half size `half` with corners of `corner`, blurred with a Gaussian of `sigma`, at p
+// from its centre: exact along x, four samples along y. Evan Wallace's method, as in GPUI.
+fn blurred_box(p: vec2<f32>, half: vec2<f32>, sigma: f32, corner: f32) -> f32 {
+    let radius = min(corner, min(half.x, half.y));
+    let low = p.y - half.y;
+    let high = p.y + half.y;
+    let start = clamp(-3.0 * sigma, low, high);
+    let end = clamp(3.0 * sigma, low, high);
+    let step = (end - start) / 4.0;
+    var y = start + step * 0.5;
+    var value = 0.0;
+    for (var i = 0; i < 4; i++) {
+        value += blurred_row(p.x, p.y - y, sigma, radius, half) * gaussian(y, sigma) * step;
+        y += step;
+    }
+    return clamp(value, 0.0, 1.0);
+}
+
+@fragment
+fn shadow_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let base = input.instance * 8u;
+    let p = input.position.xy;
+    let clip = clip_coverage(p, instances[base + 4u], instances[base + 5u]);
+    if (clip <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let hole_box = instances[base + 6u];
+    let hole = box_coverage(p, hole_box.xy, hole_box.xy + hole_box.zw, instances[base + 7u]);
+    if (hole >= 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let b = instances[base];
+    let lo = b.xy;
+    let hi = b.xy + b.zw;
+    let r = instances[base + 1u];
+    let sigma = instances[base + 3u].x;
+    var shade = 0.0;
+    if (sigma < 0.05) {
+        shade = box_coverage(p, lo, hi, r);
+    } else {
+        let center = (lo + hi) * 0.5;
+        // Each quarter of the box blurs with the radius of its own corner.
+        var corner = r.z;
+        if (p.x < center.x) {
+            if (p.y < center.y) { corner = r.x; } else { corner = r.w; }
+        } else if (p.y < center.y) {
+            corner = r.y;
+        }
+        shade = blurred_box(p - center, (hi - lo) * 0.5, sigma, corner);
+    }
+    let color = instances[base + 2u];
+    let cover = shade * (1.0 - hole) * clip * color.a;
+    return vec4<f32>(color.rgb * cover, cover);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Glyphs: 5 vec4s. Bounds on whole pixels, tile in the atlas page, colour, clip, clip radii.
+// ---------------------------------------------------------------------------------------------
+
+@vertex
+fn glyph_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
+    let b = instances[i * 5u];
+    return place(b.xy, b.xy + b.zw, v, i);
+}
+
+// The texel of the tile under p: the tile shows texel for pixel.
+fn tile_texel(base: u32, p: vec2<f32>) -> vec4<f32> {
+    let b = instances[base];
+    let tile = instances[base + 1u].xy;
+    return textureLoad(page, vec2<i32>(tile + floor(p - b.xy)), 0);
+}
+
+@fragment
+fn glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let base = input.instance * 5u;
+    let p = input.position.xy;
+    let clip = clip_coverage(p, instances[base + 3u], instances[base + 4u]);
+    let color = instances[base + 2u];
+    let cover = tile_texel(base, p).r * color.a * clip;
+    return vec4<f32>(color.rgb * cover, cover);
+}
+
+@fragment
+fn color_glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let base = input.instance * 5u;
+    let p = input.position.xy;
+    let clip = clip_coverage(p, instances[base + 3u], instances[base + 4u]);
+    // Colour glyphs bring their own colour, premultiplied; the text's alpha still applies.
+    return tile_texel(base, p) * (instances[base + 2u].a * clip);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer.
+// ---------------------------------------------------------------------------------------------
+
+@vertex
+fn layer_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
+    return place(vec2<f32>(0.0), viewport.size, v, i);
+}
+
+@fragment
+fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let opacity = instances[input.instance].x;
+    return textureLoad(page, vec2<i32>(floor(input.position.xy)), 0) * opacity;
+}
+"""
+}
