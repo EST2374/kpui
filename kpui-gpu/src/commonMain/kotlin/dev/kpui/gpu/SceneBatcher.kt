@@ -330,12 +330,18 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             d[at + 30] = bottomRight * s; d[at + 31] = bottomLeft * s
         }
 
-        // Neither a layout only its platform can draw, nor images and paths yet: counted, not drawn.
+        // A layout only its platform can draw: counted, not drawn.
         override fun text(layout: TextLayout, x: Float, y: Float) { frame?.let { it.skipped++ } }
 
         override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
             if (color.isTransparent) return
             val s = scale
+            // A run outside the frame or the clip is left out whole, before its glyphs are looked
+            // up and drawn into the atlas: a list scrolled by holds thousands. An em of room up,
+            // down and to the sides, and two above, covers what glyphs reach beyond the run's
+            // advance and its baseline (accents, descenders, swashes).
+            val em = run.size
+            if (!visible((x - em) * s, (y - 2f * em) * s, (x + run.advance + em) * s, (y + em) * s)) return
             val size = run.size * s
             val ids = run.glyphs
             val positions = run.positions
@@ -378,17 +384,18 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         ) {
             if (width <= 0f || height <= 0f || sourceWidth <= 0f || sourceHeight <= 0f) return
-            val id = images?.id(image) ?: -1
-            if (id < 0) {
-                frame?.let { it.skipped++ }
-                return
-            }
             val s = scale
             val left = x * s
             val top = y * s
             val w = width * s
             val h = height * s
+            // Before the store reads the image's pixels: an image never shown is never read.
             if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return
+            val id = images?.id(image) ?: -1
+            if (id < 0) {
+                frame?.let { it.skipped++ }
+                return
+            }
             val command = place(GpuFrame.DRAW_IMAGES, id, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
             val at = pictures.add()
             pictureCommands = recordCommand(pictureCommands, pictures.count - 1, command)
@@ -408,8 +415,40 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             x: Float, y: Float, scaleX: Float, scaleY: Float,
             fill: Color, stroke: Color, strokeWidth: Float,
         ) {
+            if (fill.isTransparent && stroke.isTransparent) return
+            val outline = if (stroke.isTransparent) 0f else strokeWidth
+            if (!pathVisible(path, x, y, scaleX, scaleY, outline)) return
             if (!fill.isTransparent) mask(path, x, y, scaleX, scaleY, false, 0f, fill)
             if (!stroke.isTransparent) mask(path, x, y, scaleX, scaleY, true, strokeWidth, stroke)
+        }
+
+        /**
+         * Whether [path] can reach into the frame and the clip, before it is drawn into the
+         * atlas: the box of its points, which holds its curves too, widened by half its outline
+         * and the pixel its smooth edge takes.
+         */
+        private fun pathVisible(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, outline: Float): Boolean {
+            val p = path.points
+            if (p.size < 2) return false
+            var x0 = p[0]
+            var x1 = x0
+            var y0 = p[1]
+            var y1 = y0
+            var i = 2
+            while (i + 1 < p.size) {
+                val px = p[i]
+                val py = p[i + 1]
+                if (px < x0) x0 = px else if (px > x1) x1 = px
+                if (py < y0) y0 = py else if (py > y1) y1 = py
+                i += 2
+            }
+            val s = scale
+            val reach = outline / 2f * max(abs(scaleX), abs(scaleY)) * s + 2f
+            val left = (x + min(x0 * scaleX, x1 * scaleX)) * s - reach
+            val right = (x + max(x0 * scaleX, x1 * scaleX)) * s + reach
+            val top = (y + min(y0 * scaleY, y1 * scaleY)) * s - reach
+            val bottom = (y + max(y0 * scaleY, y1 * scaleY)) * s + reach
+            return visible(left, top, right, bottom)
         }
 
         private fun mask(
