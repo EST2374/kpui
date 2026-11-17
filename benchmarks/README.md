@@ -5,18 +5,26 @@ Reproducible numbers for what a frame costs, so that performance claims in the
 (M1, M2, M5, M6, M9) report these numbers before and after in their pull requests.
 
 ```bash
-./gradlew :benchmarks:run                          # all scenarios, about a minute
+./gradlew :benchmarks:run                          # all scenarios, under half a minute
 ./gradlew :benchmarks:run -Pscenarios=textHeavy    # a subset, comma-separated
+KPUI_RENDERER=gpu ./gradlew :benchmarks:run        # replayed with WebGPU (or -Prenderer=gpu)
 ```
 
 The run prints a Markdown table (paste it into the pull request) and writes one JSON file per
-scenario plus a picture of each measured view to `benchmarks/build/results/`. Run it on a quiet
-machine, and compare only numbers from the same machine: medians repeat within about ±10 %.
+scenario plus a picture of each measured view to `benchmarks/build/results/`, or to its `gpu`
+folder for the GPU. Run it on a quiet machine, and compare only numbers from the same machine:
+medians repeat within about ±10 %.
+
+The module runs on Java 22 or later and is built with JDK 25, as `kpui-wgpu` is (Java's
+foreign function interface); Gradle finds the JDK as a toolchain.
 
 ## Scenarios
 
-Everything is drawn off-screen through `HeadlessWindow`, with Skia's CPU rasteriser replaying
-the scene.
+Everything is drawn off-screen. By default `HeadlessWindow` draws, with Skia's CPU rasteriser
+replaying the scene. With `KPUI_RENDERER=gpu`, `GpuBenchmarkHost` batches the scene for the
+GPU renderer, draws it with WebGPU into a texture as large as the window and waits until the
+GPU is done; text is shaped by Skia in both, so only the replay differs. The run fails if there
+is no WebGPU adapter, or if the GPU renderer would leave an operation out.
 
 | Scenario | What is drawn | What is measured |
 | --- | --- | --- |
@@ -31,7 +39,11 @@ the scene.
 - **render / layout / paint**: the phases inside `Window.draw`, from `Window.onFrameStats`.
   `render` is the time inside `View.render()`; `layout` is resolving styles, building layout
   nodes, measuring text and flexbox; `paint` is emitting draw operations and hitboxes.
-- **replay**: what the frame took beyond `Window.draw`, i.e. the renderer.
+- **replay**: what the frame took beyond `Window.draw` on the calling thread, i.e. the
+  renderer. For the GPU: batching, uploading, recording and submitting the draw calls.
+- **gpu wait**: how long the frame then waited for the GPU to finish; 0 with Skia. A window
+  does not wait (it presents the frame and goes on), so this is latency, not work of the UI
+  thread. The frame column includes it.
 - **alloc/frame**: bytes the UI thread allocated during the frame (JVM heap only; native Skia
   memory is not counted).
 - **draw ops**, **views**: size of the scene and number of views whose `render()` ran.
@@ -59,5 +71,9 @@ costs more, run the scenario again with a young generation that holds the first 
 
 `commonMain` holds the views (`Views.kt`), the runner with the scenarios (`Runner.kt`) and the
 report (`Report.kt`); it talks to the platform through `BenchmarkHost`. `desktopMain` implements
-that host and `main`. A native target (M6) adds its own host and reuses the rest. The tests run
-every scenario with small numbers and are part of `./gradlew verify`; the full run is not.
+that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). A native target (M6) adds its
+own host and reuses the rest. The tests run every scenario with small numbers, on the GPU too
+where there is an adapter, and are part of `./gradlew verify`; the full run is not. Two tests
+measure the GPU renderer on the editor of `textHeavy` at a scale of 2: `BatchingCostTest`
+(batching allocates nothing in a frame like the one before) and `ReplayCostTest` (the GPU at
+least twice as fast as Skia).

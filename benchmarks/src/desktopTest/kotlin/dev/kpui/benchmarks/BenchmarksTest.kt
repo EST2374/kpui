@@ -28,6 +28,7 @@ class BenchmarksTest {
         assertTrue(sample.drawOps > 0)
         assertTrue(sample.renderNanos >= 0 && sample.layoutNanos >= 0 && sample.paintNanos >= 0)
         assertTrue(sample.replayNanos >= 0, "replay is what the frame took beyond Window.draw")
+        assertEquals(0L, sample.waitNanos, "Skia draws on the CPU: nothing to wait for")
         assertTrue(sample.renderNanos + sample.layoutNanos + sample.paintNanos <= sample.frameNanos)
         assertTrue(sample.allocatedBytes > 0, "HotSpot reports per-thread allocation")
     }
@@ -123,5 +124,36 @@ class BenchmarksTest {
         assertTrue(table[2].startsWith("| idle / ticks"))
         assertTrue(table[3].startsWith("| textHeavy / scroll"))
         assertEquals(1, table.map { it.length }.distinct().size, "columns line up")
+    }
+
+    @Test
+    fun theScenariosRunOnTheGpuToo() {
+        val host = GpuBenchmarkHost.open() ?: return println("WGPU no adapter: skipped")
+        try {
+            val gpu = BenchmarkRunner(host, small)
+            for (scenario in listOf("bigList", "smallChange", "textHeavy")) {
+                for (measurement in gpu.run(scenario).measurements) {
+                    assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
+                    for (sample in measurement.samples) {
+                        assertTrue(sample.drawOps > 0)
+                        assertTrue(sample.replayNanos > 0, "the replay batches, uploads and submits")
+                        assertTrue(sample.waitNanos > 0, "the frame waits for the GPU")
+                    }
+                }
+            }
+            assertEquals(0, gpu.run("idle").measurements.single().samples.size)
+            // The picture of a view, as the GPU drew it: the editor's white page with text on it.
+            val file = kotlin.io.path.createTempFile("editor", ".png").toFile()
+            val window = gpu.open("textHeavy") as GpuBenchmarkHost.GpuBenchmarkWindow
+            window.screenshot(file)
+            window.dispose()
+            val picture = javax.imageio.ImageIO.read(file)
+            val colours = HashSet<Int>()
+            for (y in 0 until picture.height step 3) for (x in 0 until picture.width step 3) colours.add(picture.getRGB(x, y))
+            assertTrue(colours.size > 20, "${colours.size} colours: the text was not drawn")
+            file.delete()
+        } finally {
+            host.close()
+        }
     }
 }

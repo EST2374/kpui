@@ -316,4 +316,24 @@ class BatchingTest {
         assertEquals(0, frame.commandCount)
         assertEquals(1, frame.skipped)
     }
+
+    @Test
+    fun whatIsOutsideTheFrameIsNotDrawnIntoTheAtlas() {
+        // Runs, paths and pictures far below the frame and beside a clip, as in a long list.
+        batch {
+            for (i in 0 until 50) glyphs(run(4, firstGlyph = 1 + i * 4), 10f, 1000f + i * 20f, black)
+            vector(Path().moveTo(0f, 0f).lineTo(8f, 8f), 10f, 2000f, 1f, 1f, null, black, 2f)
+            pushClip(Rect(0f, 0f, 100f, 100f), Corners.Zero)
+            glyphs(run(4, firstGlyph = 300), 200f, 50f, black)
+            picture(photo, Rect(200f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+            popClip()
+        }
+        assertEquals(0, frame.commandCount)
+        assertEquals(0, rasterizer.requests.size)
+        assertEquals(0, paths.requests)
+        assertEquals(0, images.count)
+        // A run that reaches into the frame from just below its edge is drawn.
+        batch { glyphs(run(2), 10f, 302f, black) }
+        assertEquals(2, rasterizer.requests.size)
+    }
 }

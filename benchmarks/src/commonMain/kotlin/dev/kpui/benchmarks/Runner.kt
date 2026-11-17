@@ -38,6 +38,12 @@ interface BenchmarkWindow {
     /** Draws one frame and replays its scene with the platform renderer. */
     fun renderFrame()
 
+    /**
+     * How long the last frame waited for the GPU to finish drawing it, in nanoseconds; 0 for a
+     * renderer that draws on the CPU. A window would present instead of waiting.
+     */
+    val waitNanos: Long get() = 0L
+
     fun dispose()
 }
 
@@ -60,13 +66,18 @@ class BenchmarkConfig(
     val idleTicks: Int = 1_000,
 )
 
-/** One measured frame. Times are nanoseconds; [allocatedBytes] is `-1` when unknown. */
+/**
+ * One measured frame. Times are nanoseconds; [allocatedBytes] is `-1` when unknown.
+ * [replayNanos] is the work of the renderer on the calling thread, [waitNanos] the time it then
+ * waited for the GPU.
+ */
 class FrameSample(
     val frameNanos: Long,
     val renderNanos: Long,
     val layoutNanos: Long,
     val paintNanos: Long,
     val replayNanos: Long,
+    val waitNanos: Long,
     val allocatedBytes: Long,
     val drawOps: Int,
     val viewsRendered: Int,
@@ -265,13 +276,16 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         target.renderFrame()
         val frameNanos = host.nanoTime() - started
         val allocatedAfter = host.allocatedBytes()
+        val waitNanos = target.waitNanos
         return FrameSample(
             frameNanos = frameNanos,
             renderNanos = renderNanos,
             layoutNanos = layoutNanos,
             paintNanos = paintNanos,
-            // Whatever the frame took beyond Window.draw is the host replaying the scene.
-            replayNanos = frameNanos - drawNanos,
+            // Whatever the frame took beyond Window.draw is the host replaying the scene, and
+            // waiting for the GPU if it draws with one.
+            replayNanos = frameNanos - drawNanos - waitNanos,
+            waitNanos = waitNanos,
             allocatedBytes = if (allocatedBefore < 0L) -1L else allocatedAfter - allocatedBefore,
             drawOps = drawOps,
             viewsRendered = viewsRendered,

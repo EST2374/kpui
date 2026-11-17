@@ -25,10 +25,9 @@ kotlin {
         getByName("desktopTest").dependencies {
             implementation(kotlin("test"))
             implementation(skikoRuntime)
-            // The gallery is the scene the pipelines are checked on as a whole, the editor of the
-            // benchmarks the one batching is timed on.
+            // The gallery is the scene the pipelines are checked on as a whole. What batching
+            // costs is measured in the benchmarks module, on the editor of its scenarios.
             implementation(project(":examples:gallery"))
-            implementation(project(":benchmarks"))
         }
     }
 }
