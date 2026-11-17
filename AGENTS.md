@@ -12,6 +12,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Everything CI runs | `./gradlew verify` |
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
+| GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
 | Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
@@ -33,6 +34,7 @@ kpui-core/         the framework
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
+kpui-gpu/          the GPU renderer in the making (M5): batching, glyph atlas, CPU reference
 benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
 examples/desktop/  JVM app + the `screenshots` task
