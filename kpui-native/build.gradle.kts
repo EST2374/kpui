@@ -7,6 +7,9 @@ plugins {
 // images and writes screenshots. The system's own copies are linked (see the .def files), their
 // headers found with pkg-config. Linux only for now: the bindings are made from the headers of
 // the machine that builds, and Windows and macOS come with their hosts.
+// wgpu-native is fetched once for the build by the root project (gradle/wgpu-native.gradle.kts).
+val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
+
 val nativeLibraries = listOf("freetype2", "harfbuzz", "fontconfig", "icu-uc", "libpng")
 
 // Without pkg-config or the libraries the build still configures; only this module's tasks fail.
@@ -26,6 +29,17 @@ kotlin {
             packageName("dev.kpui.native.c")
             // Headers in /usr/include itself (fontconfig, ICU) come after the sysroot's C library.
             compilerOpts(pkgConfig(nativeLibraries, "--cflags") + listOf("-idirafter", "/usr/include"))
+        }
+        // The GPU renderer: wgpu-native, as kpui-wgpu uses it on the JVM (roadmap M6, part 4).
+        compilations.getByName("main").cinterops.create("wgpu") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/wgpu.def"))
+            packageName("dev.kpui.native.wgpu")
+            compilerOpts("-I${wgpuNativeDirectory.resolve("include")}")
+        }
+        // The library is found where the root project put it, and where a program finds it at
+        // run time: next to the program, else in that directory (for tests and development).
+        binaries.all {
+            linkerOpts("-L${wgpuNativeDirectory.resolve("lib")}", "-rpath", "\$ORIGIN", "-rpath", "${wgpuNativeDirectory.resolve("lib")}")
         }
         // The host: windows and input through SDL3 (roadmap M6, part 3).
         compilations.getByName("main").cinterops.create("sdl") {
@@ -56,3 +70,4 @@ kotlin {
 
 // The gallery test compares with the JVM's screenshots; where both run, these come first.
 tasks.named("linuxX64Test") { mustRunAfter(":examples:desktop:screenshots") }
+tasks.matching { it.name == "cinteropWgpuLinuxX64" }.configureEach { dependsOn(":fetchWgpuNative") }

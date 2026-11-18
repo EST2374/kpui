@@ -13,7 +13,8 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
-| Run the native gallery (an SDL3 window, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
+| Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
+| What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 --args=--bench` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -42,7 +43,7 @@ kpui-core/         the framework
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
-kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, headless window (M6)
+kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
@@ -153,8 +154,8 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   a toolchain); their bytecode targets 22. The libraries stay on 17, so no library module may
   depend on these three, not even in its tests.
   Its bindings follow the `webgpu.h` of the pinned wgpu-native release field by field
-  (`Ffi.kt`, the header is in `kpui-wgpu/build/wgpu-native/`): changing the version means
-  comparing every struct used. Call the method handles with `invoke`, not `invokeExact`;
+  (`Ffi.kt`; the header is in `build/wgpu-native/`, fetched by the root project for kpui-wgpu
+  and kpui-native): changing the version means comparing every struct used. Call the method handles with `invoke`, not `invokeExact`;
   a function that returns a struct takes a `SegmentAllocator` first.
 - Kotlin/Native targets are `linuxX64`, `mingwX64`, `macosArm64`, `macosX64` in the three
   library modules; their code goes in `desktopNativeMain`. A Linux host runs only the Linux
@@ -168,8 +169,12 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   ICU's functions are reached through the wrappers in `text.def`, which hide its versioned names.
 - `kpui-native`'s host needs SDL3 3.4. CI builds 3.4.18 from source into `/usr/local`, without
   X11 and Wayland (`SDL_UNIX_CONSOLE_BUILD`): its tests use SDL's offscreen driver and push SDL
-  events, so they need no screen. On the native desktop `decodeImage` goes through `NativeImageDecoder`, which
-  `kpui-native` fills (PNG only so far).
+  events, so they need no screen. On the native desktop `decodeImage` goes through
+  `NativeImageDecoder`, which `kpui-native` fills (PNG only so far).
+- Native windows draw with WebGPU (wgpu-native through cinterop, `wgpu.def`); `KPUI_RENDERER=cpu`
+  forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
+  callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
+  `kpui-native`'s public API (they need an opt-in); make such members `internal`.
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
 

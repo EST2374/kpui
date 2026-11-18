@@ -19,6 +19,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 /**
  * The SDL host with SDL's offscreen video driver, so it runs without a screen (in CI too):
@@ -80,6 +81,8 @@ class SdlWindowTest {
 
     @Test
     fun theFrameReachesTheWindow() {
+        // SDL's offscreen driver has no surface for WebGPU: the frames are drawn on the CPU.
+        assertFalse(host.drawsWithGpu)
         // Inside the red box, and outside it on the window's white.
         assertEquals(0xFFD63B30.toInt(), host.shownPixel(50, 50))
         assertEquals(0xFFFFFFFF.toInt(), host.shownPixel(150, 150))

@@ -15,6 +15,7 @@ import dev.kpui.gpu.SceneBatcher
 import dev.kpui.native.sdl.*
 import kotlinx.cinterop.*
 import kotlin.concurrent.Volatile
+import platform.posix.getenv
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -22,8 +23,10 @@ import kotlin.math.roundToInt
  * A window of the native desktop: an SDL3 window driving a platform-independent [Window], as
  * `DesktopWindow` does with AWT on the JVM. Open one with [ApplicationScope.window].
  *
- * Until the GPU renderer draws natively (roadmap M6, part 4), frames are drawn on the CPU with
- * the pipelines' reference ([CpuRenderer]) and shown as one texture through SDL's renderer.
+ * Frames are drawn with WebGPU ([WgpuRenderer]) into a surface on the window's Wayland surface
+ * or X11 window. Where there is no WebGPU adapter, with SDL's offscreen driver (tests), or with
+ * `KPUI_RENDERER=cpu`, they are drawn on the CPU with the pipelines' reference ([CpuRenderer])
+ * and shown as one texture through SDL's renderer, which is far slower.
  *
  * Sizes and positions given to the [Window] are logical pixels: SDL's window coordinates times
  * the window's pixel density, divided by the scale of its display. Where the density is the
@@ -44,8 +47,22 @@ class SdlWindow internal constructor(
     val window: Window
 
     private val sdl: CPointer<cnames.structs.SDL_Window>
-    private val renderer: CPointer<cnames.structs.SDL_Renderer>
     internal val id: UInt
+
+    /** The GPU's way to the window, or null where frames are drawn on the CPU. */
+    private val gpu: WgpuWindowSurface?
+
+    /** SDL's renderer, which shows the CPU's frames; null when the GPU draws. */
+    private val renderer: CPointer<cnames.structs.SDL_Renderer>?
+
+    /** What the window is filled with before a frame: [background], premultiplied, 0 to 1. */
+    private val clear = floatArrayOf(
+        background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
+        background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
+    )
+
+    /** Whether the frames are drawn by the GPU, not on the CPU. */
+    val drawsWithGpu: Boolean get() = gpu != null
 
     private var texture: CPointer<SDL_Texture>? = null
     private var textureWidth = 0
@@ -55,7 +72,7 @@ class SdlWindow internal constructor(
     private val atlas = GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer())
     private val images = ImageStore { it.platformImage as? ByteArray }
     private val batcher = SceneBatcher(atlas, images)
-    private val cpu = CpuRenderer(atlas, images)
+    private val cpu by lazy { CpuRenderer(atlas, images) }
     private val frame = GpuFrame()
 
     /** Whether a frame was asked for and not drawn yet. Set from any thread. */
@@ -80,14 +97,21 @@ class SdlWindow internal constructor(
             SDL_SetWindowSize(sdl, (width * factor).roundToInt(), (height * factor).roundToInt())
             SDL_SetWindowPosition(sdl, SDL_WINDOWPOS_CENTERED.toInt(), SDL_WINDOWPOS_CENTERED.toInt())
         }
-        renderer = SDL_CreateRenderer(sdl, null) ?: error("SDL could not make a renderer: ${sdlError()}")
-        // Presenting waits for the screen, which paces drawing while something animates.
-        SDL_SetRenderVSync(renderer, 1)
+        gpu = if (getenv("KPUI_RENDERER")?.toKString() == "cpu") null else WgpuWindowSurface.create(sdl, atlas, images)
+        renderer = if (gpu != null) {
+            null
+        } else {
+            val made = SDL_CreateRenderer(sdl, null) ?: error("SDL could not make a renderer: ${sdlError()}")
+            // Presenting waits for the screen, which paces drawing while something animates.
+            SDL_SetRenderVSync(made, 1)
+            made
+        }
         id = SDL_GetWindowID(sdl)
         window = Window(this, root)
         loop.register(this)
-        drawIfWanted(nowMillis())
+        // Shown before the first frame: on Wayland a surface takes no picture before it is a window.
         SDL_ShowWindow(sdl)
+        drawIfWanted(nowMillis())
     }
 
     /** Closes the window; the application ends with its last one. */
@@ -97,8 +121,9 @@ class SdlWindow internal constructor(
         loop.unregister(this)
         if (textInput) SDL_StopTextInput(sdl)
         window.dispose()
+        gpu?.close()
         texture?.let { SDL_DestroyTexture(it) }
-        SDL_DestroyRenderer(renderer)
+        renderer?.let { SDL_DestroyRenderer(it) }
         SDL_DestroyWindow(sdl)
     }
 
@@ -166,6 +191,11 @@ class SdlWindow internal constructor(
         val scale = scale()
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
+        gpu?.let {
+            // A surface that lost its size gives no texture; it is set up anew and drawn again.
+            if (!it.present(frame, clear)) requestFrame()
+            return@memScoped
+        }
         if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
         pixels.fill(background.argb)
         cpu.render(frame, pixels)
@@ -177,6 +207,8 @@ class SdlWindow internal constructor(
 
     /** Shows the last frame again, as after the window was uncovered. */
     private fun present() {
+        if (gpu != null) return requestFrame()
+        val renderer = renderer ?: return
         val shown = texture ?: return
         SDL_RenderClear(renderer)
         SDL_RenderTexture(renderer, shown, null, null)
@@ -188,6 +220,7 @@ class SdlWindow internal constructor(
      * `0xAARRGGBB`: what reached the screen, through the texture. For tests.
      */
     internal fun shownPixel(x: Int, y: Int): Int = memScoped {
+        val renderer = renderer ?: return 0
         val shown = texture ?: return 0
         SDL_RenderClear(renderer)
         SDL_RenderTexture(renderer, shown, null, null)
@@ -208,7 +241,7 @@ class SdlWindow internal constructor(
         texture?.let { if (textureWidth == width && textureHeight == height) return it }
         texture?.let { SDL_DestroyTexture(it) }
         val made = SDL_CreateTexture(
-            renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, width, height,
+            renderer!!, SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, width, height,
         ) ?: error("SDL could not make a texture: ${sdlError()}")
         SDL_SetTextureBlendMode(made, SDL_BLENDMODE_NONE)
         SDL_SetTextureScaleMode(made, SDL_SCALEMODE_NEAREST)

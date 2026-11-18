@@ -1,0 +1,158 @@
+package dev.kpui.native
+
+import dev.kpui.BoxShadow
+import dev.kpui.Corners
+import dev.kpui.Edges
+import dev.kpui.Image
+import dev.kpui.Path
+import dev.kpui.Rect
+import dev.kpui.Scene
+import dev.kpui.TextStyle
+import dev.kpui.components.Icons
+import dev.kpui.components.ThemeManager
+import dev.kpui.components.ThemeMode
+import dev.kpui.examples.gallery.GalleryView
+import dev.kpui.gpu.CpuRenderer
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.SceneBatcher
+import dev.kpui.linearGradient
+import dev.kpui.rgb
+import dev.kpui.rgba
+import platform.posix.mkdir
+import kotlin.math.abs
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * The GPU renderer on Kotlin/Native against the CPU run of the same shaders, as kpui-wgpu's test
+ * does on the JVM: what the GPU draws must be what [CpuRenderer] computes. Skipped where there is
+ * no WebGPU adapter. The pictures are in `kpui-native/build/wgpu`.
+ */
+class WgpuRendererTest {
+    private val context = WgpuContext.shared
+    private val atlas = GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer())
+    private val images = ImageStore { it.platformImage as? ByteArray }
+    private val batcher = SceneBatcher(atlas, images)
+    private val text = NativeTextSystem()
+
+    // One renderer for the atlas: it uploads what changed in the pages, so a second one would
+    // lack the glyphs the first one was given.
+    private val renderer = context?.let { WgpuRenderer(it, atlas, images = images) }
+
+    @AfterTest
+    fun close() {
+        renderer?.close()
+    }
+
+    private class Difference(val worst: Int, val over: Int, val mean: Double)
+
+    private fun compare(a: IntArray, b: IntArray): Difference {
+        var worst = 0
+        var over = 0
+        var sum = 0L
+        for (i in a.indices) {
+            var d = 0
+            for (shift in 0 until 32 step 8) {
+                d = maxOf(d, abs(((a[i] ushr shift) and 0xFF) - ((b[i] ushr shift) and 0xFF)))
+            }
+            worst = maxOf(worst, d)
+            if (d > 2) over++
+            sum += d
+        }
+        return Difference(worst, over, sum.toDouble() / a.size)
+    }
+
+    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float) {
+        val context = context ?: return println("WGPU no adapter: $name skipped")
+        val renderer = renderer!!
+        val frame = GpuFrame()
+        batcher.batch(scene, scale, width, height, frame)
+        val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
+        CpuRenderer(atlas, images).render(frame, cpu)
+        val target = OffscreenTarget(context, width, height)
+        renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
+        val gpu = target.read()
+        target.close()
+        mkdir("build/wgpu", 0x1EDu)
+        writePng("build/wgpu/$name-cpu.png", Pixels(width, height, cpu))
+        writePng("build/wgpu/$name-gpu.png", Pixels(width, height, gpu))
+        val difference = compare(cpu, gpu)
+        println("WGPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
+        assertTrue(difference.worst <= 2, "$name: the GPU differs from the CPU by up to ${difference.worst}")
+    }
+
+    @Test
+    fun primitives() {
+        val scene = Scene().apply {
+            quad(Rect(10f, 10f, 80f, 40f), Corners.all(8f), rgb(0xD63B30))
+            quad(Rect(100f, 10f, 80f, 40f), Corners(12f, 0f, 12f, 0f), rgb(0xF0F1F3), Edges(1f, 3f, 5f, 2f), rgb(0x1B1D21))
+            quad(Rect(190f, 10f, 120f, 40f), Corners.all(4f), linearGradient(30f, rgb(0x7C3AED), rgba(0xDB277740)))
+            shadow(Rect(20f, 80f, 60f, 60f), Corners.all(8f), BoxShadow(rgba(0, 0, 0, 0.4f), 0f, 4f, 12f, 0f))
+            quad(Rect(20f, 80f, 60f, 60f), Corners.all(8f), rgb(0xFFFFFF))
+            pushClip(Rect(100f, 80f, 120f, 70f), Corners.all(16f))
+            quad(Rect(90f, 70f, 200f, 200f), Corners.Zero, rgb(0x0F9D6E))
+            text(text.layout("clipped text", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 110f, 100f)
+            popClip()
+            pushLayer(0.5f)
+            quad(Rect(230f, 80f, 80f, 32f), Corners.all(6f), rgb(0x2F6FEB))
+            text(text.layout("Layer", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 250f, 88f)
+            popLayer()
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            check("primitives-$scale", scene, (320 * scale).toInt(), (160 * scale).toInt(), scale)
+        }
+    }
+
+    @Test
+    fun pathsAndImages() {
+        val photo = checkerboard(48, 32)
+        val scene = Scene().apply {
+            vector(Path.svg(Icons.Check), 10f, 10f, 0.75f, 0.75f, null, rgb(0x2F6FEB), 2.5f)
+            val star = Path().moveTo(12f, 0f).lineTo(15f, 9f).lineTo(24f, 9f).lineTo(17f, 14f)
+                .lineTo(20f, 23f).lineTo(12f, 17f).lineTo(4f, 23f).lineTo(7f, 14f).lineTo(0f, 9f).close()
+            vector(star, 80f, 6f, 1.5f, 1.5f, rgb(0xE0672B), rgb(0x1B1D21), 1f)
+            picture(photo, Rect(130f, 10f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
+            picture(photo, Rect(190.5f, 6.25f, 120f, 80f), Rect(0f, 0f, 48f, 32f), Corners.all(12f))
+            pushLayer(0.5f)
+            picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
+            popLayer()
+        }
+        for (scale in listOf(1f, 2f)) {
+            check("paths-images-$scale", scene, (320 * scale).toInt(), (150 * scale).toInt(), scale)
+        }
+    }
+
+    /** A checkerboard of eight pixels, its right quarter half transparent; RGBA, premultiplied. */
+    private fun checkerboard(width: Int, height: Int): Image {
+        val pixels = ByteArray(width * height * 4)
+        for (y in 0 until height) for (x in 0 until width) {
+            val color = if ((x / 8 + y / 8) % 2 == 0) 0x2F6FEB else 0xE0672B
+            val alpha = if (x >= width * 3 / 4) 0x80 else 0xFF
+            val at = 4 * (y * width + x)
+            pixels[at] = ((color ushr 16 and 0xFF) * alpha / 255).toByte()
+            pixels[at + 1] = ((color ushr 8 and 0xFF) * alpha / 255).toByte()
+            pixels[at + 2] = ((color and 0xFF) * alpha / 255).toByte()
+            pixels[at + 3] = alpha.toByte()
+        }
+        return Image(width, height, pixels)
+    }
+
+    /** The gallery as the screenshots show it, light and dark. */
+    @Test
+    fun theGallery() {
+        for ((name, mode) in listOf("gallery" to ThemeMode.Light, "gallery-dark" to ThemeMode.Dark)) {
+            ThemeManager.mode = mode
+            val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
+            try {
+                host.render()
+                check(name, host.window.scene, 2200, 1520, 2f)
+            } finally {
+                host.dispose()
+                ThemeManager.mode = ThemeMode.System
+            }
+        }
+    }
+}

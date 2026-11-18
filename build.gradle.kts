@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.android.application) apply false
 }
 
+// wgpu-native, fetched once for kpui-wgpu and kpui-native.
+apply(from = "gradle/wgpu-native.gradle.kts")
+
 allprojects {
     group = "dev.kpui"
     version = "0.1.0-SNAPSHOT"

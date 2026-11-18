@@ -132,8 +132,8 @@ Like GPUI, kpui keeps state in entities, rebuilds the elements of a view when it
 reuses unchanged views as a whole, and it draws through a display list, so a GPU renderer of its
 own can replace Skia without touching elements. That renderer exists, on WebGPU and for now on
 Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on Linux the
-gallery runs as a native program in an SDL3 window (`kpui-native`, `examples/native`), drawn on
-the CPU until the GPU renderer runs natively; see [docs/ROADMAP.md](docs/ROADMAP.md).
+gallery runs as a native program in an SDL3 window drawn with WebGPU (`kpui-native`,
+`examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building and running
 
@@ -159,8 +159,9 @@ kpui-core/         framework: elements, layout, state, input, scene; desktop and
 kpui-components/   theme system and component set
 kpui-gpu/          the GPU renderer: batching, glyph atlas, shaders and their CPU reference
 kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
+kpui-native/       Kotlin/Native on Linux: text, SDL3 windows, the WebGPU renderer
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
-examples/          gallery (shared), desktop app, Android app
+examples/          gallery (shared), desktop app, Android app, native app
 docs/              ARCHITECTURE.md, ROADMAP.md
 ```
 
