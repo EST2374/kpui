@@ -1,0 +1,123 @@
+# wgpu-native, the WebGPU implementation kpui-wgpu uses on the JVM, for the GPU renderer on the
+# native desktop. Its headers and library are fetched by the root project (see build.gradle.kts).
+headers = webgpu/webgpu.h webgpu/wgpu.h
+headerFilter = webgpu/**
+linkerOpts = -lwgpu_native
+
+---
+
+#include <stdio.h>
+#include <string.h>
+
+/*
+ * wgpu answers requests through callbacks that take a WGPUStringView by value, which Kotlin/Native
+ * callbacks cannot. These functions make the requests and wait for the answers here in C, so
+ * that Kotlin calls plain functions. The renderer runs on one thread; device errors, which can
+ * come from any thread, keep only the first one until it is taken.
+ */
+
+typedef struct {
+    volatile int done;
+    int status;
+    void *handle;
+    char message[1024];
+} KpuiWgpuAnswer;
+
+static KpuiWgpuAnswer kpui_wgpu_answer;
+static char kpui_wgpu_error[2048];
+static volatile int kpui_wgpu_has_error;
+
+static void kpui_wgpu_copy(char *out, size_t size, WGPUStringView view) {
+    size_t n = 0;
+    if (view.data != NULL) {
+        n = view.length == WGPU_STRLEN ? strlen(view.data) : view.length;
+        if (n >= size) n = size - 1;
+        memcpy(out, view.data, n);
+    }
+    out[n] = 0;
+}
+
+static void kpui_wgpu_on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void *u1, void *u2) {
+    kpui_wgpu_answer.status = (int) status;
+    kpui_wgpu_answer.handle = adapter;
+    kpui_wgpu_copy(kpui_wgpu_answer.message, sizeof kpui_wgpu_answer.message, message);
+    kpui_wgpu_answer.done = 1;
+}
+
+static void kpui_wgpu_on_device(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void *u1, void *u2) {
+    kpui_wgpu_answer.status = (int) status;
+    kpui_wgpu_answer.handle = device;
+    kpui_wgpu_copy(kpui_wgpu_answer.message, sizeof kpui_wgpu_answer.message, message);
+    kpui_wgpu_answer.done = 1;
+}
+
+static void kpui_wgpu_on_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *u1, void *u2) {
+    kpui_wgpu_answer.status = (int) status;
+    kpui_wgpu_copy(kpui_wgpu_answer.message, sizeof kpui_wgpu_answer.message, message);
+    kpui_wgpu_answer.done = 1;
+}
+
+static void kpui_wgpu_on_error(WGPUDevice const *device, WGPUErrorType type, WGPUStringView message, void *u1, void *u2) {
+    if (kpui_wgpu_has_error) return;
+    char text[1900];
+    kpui_wgpu_copy(text, sizeof text, message);
+    snprintf(kpui_wgpu_error, sizeof kpui_wgpu_error, "error %d: %s", (int) type, text);
+    kpui_wgpu_has_error = 1;
+}
+
+/* An adapter (compatible with surface, unless it is NULL), or NULL if there is none. */
+static WGPUAdapter kpui_wgpu_request_adapter(WGPUInstance instance, WGPUSurface surface) {
+    WGPURequestAdapterOptions options;
+    memset(&options, 0, sizeof options);
+    options.compatibleSurface = surface;
+    WGPURequestAdapterCallbackInfo info;
+    memset(&info, 0, sizeof info);
+    info.mode = WGPUCallbackMode_AllowSpontaneous;
+    info.callback = kpui_wgpu_on_adapter;
+    kpui_wgpu_answer.done = 0;
+    wgpuInstanceRequestAdapter(instance, &options, info);
+    while (!kpui_wgpu_answer.done) wgpuInstanceProcessEvents(instance);
+    if (kpui_wgpu_answer.status != WGPURequestAdapterStatus_Success) return NULL;
+    return (WGPUAdapter) kpui_wgpu_answer.handle;
+}
+
+/* A device of adapter with the default limits, its errors kept for kpui_wgpu_take_error; NULL if refused. */
+static WGPUDevice kpui_wgpu_request_device(WGPUInstance instance, WGPUAdapter adapter) {
+    WGPUDeviceDescriptor descriptor;
+    memset(&descriptor, 0, sizeof descriptor);
+    descriptor.uncapturedErrorCallbackInfo.callback = kpui_wgpu_on_error;
+    WGPURequestDeviceCallbackInfo info;
+    memset(&info, 0, sizeof info);
+    info.mode = WGPUCallbackMode_AllowSpontaneous;
+    info.callback = kpui_wgpu_on_device;
+    kpui_wgpu_answer.done = 0;
+    wgpuAdapterRequestDevice(adapter, &descriptor, info);
+    while (!kpui_wgpu_answer.done) wgpuInstanceProcessEvents(instance);
+    if (kpui_wgpu_answer.status != WGPURequestDeviceStatus_Success) return NULL;
+    return (WGPUDevice) kpui_wgpu_answer.handle;
+}
+
+/* Maps size bytes of buffer for reading and waits for it; returns whether that worked. */
+static int kpui_wgpu_map_read(WGPUInstance instance, WGPUDevice device, WGPUBuffer buffer, size_t size) {
+    WGPUBufferMapCallbackInfo info;
+    memset(&info, 0, sizeof info);
+    info.mode = WGPUCallbackMode_AllowSpontaneous;
+    info.callback = kpui_wgpu_on_mapped;
+    kpui_wgpu_answer.done = 0;
+    wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size, info);
+    while (!kpui_wgpu_answer.done) {
+        wgpuDevicePoll(device, 1, NULL);
+        wgpuInstanceProcessEvents(instance);
+    }
+    return kpui_wgpu_answer.status == WGPUMapAsyncStatus_Success;
+}
+
+/* The message of the last request that failed. */
+static const char *kpui_wgpu_message(void) { return kpui_wgpu_answer.message; }
+
+/* The first error the device reported since the last call, or NULL; taking it clears it. */
+static const char *kpui_wgpu_take_error(void) {
+    if (!kpui_wgpu_has_error) return NULL;
+    kpui_wgpu_has_error = 0;
+    return kpui_wgpu_error;
+}

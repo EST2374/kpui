@@ -343,8 +343,9 @@ JDK 25 and needs Java 22 or later to run; the rest of kpui stays on 17.
 - **Bindings** (`Ffi.kt`) are written by hand from the `webgpu.h` of the pinned release
   (v29.0.1.1): each struct as a `CStruct`, which lays its fields out as a C compiler does, and
   each function as a method handle. The header changes between releases; moving to another
-  one means comparing the structs anew. The build downloads the release archive for the
-  machine it runs on and checks it against GitHub's checksum (`fetchWgpuNative`).
+  one means comparing the structs anew. The root project downloads the release archive for the
+  machine it runs on and checks it against GitHub's checksum (`fetchWgpuNative` in
+  `gradle/wgpu-native.gradle.kts`), once for kpui-wgpu and kpui-native.
 - **`WgpuContext`** opens the instance, an adapter and a device; errors the device reports are
   collected from a callback and thrown after each frame.
 - **`WgpuRenderer`** draws a `GpuFrame` into a texture. The instances of each kind go into a
@@ -377,6 +378,18 @@ outlive frames; one device serves all windows.
 
 Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), deferred to
 roadmap M5b, and letting go of images a window no longer shows.
+
+### On Kotlin/Native
+
+`kpui-native` draws with the same renderer: `WgpuContext`, `WgpuRenderer` and
+`OffscreenTarget` there are kpui-wgpu's, written against cinterop's bindings of the same header
+(`wgpu.def`) instead of hand-made ones. wgpu answers requests through callbacks that take a
+`WGPUStringView` by value, which Kotlin/Native callbacks cannot; small C functions in `wgpu.def`
+make those requests and wait for the answers. `SdlWindow` puts a surface on the SDL window's
+Wayland surface or X11 window (`WgpuWindowSurface`), shown before the first frame because a
+Wayland surface takes no picture before it is a window. Without an adapter, with SDL's
+offscreen driver or with `KPUI_RENDERER=cpu` it draws with the CPU reference instead, through
+an SDL texture.
 
 ## What a frame allocates
 
