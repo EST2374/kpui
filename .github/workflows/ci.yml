@@ -34,21 +34,23 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
           pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev
 
-      # SDL3 for kpui-native's window host; Ubuntu 24.04 has no package of it. Built once per
-      # version and kept; the tests use SDL's offscreen driver, so no display backend is needed.
+      # SDL3 for kpui-native's window host, at the version its bindings are made from locally.
+      # Built once per version and kept. The tests use SDL's offscreen driver, so it is built
+      # without X11 and Wayland, whose development packages the runner does not have.
       - name: Cache SDL3
         id: sdl3
         uses: actions/cache@v4
         with:
           path: ~/sdl3
-          key: sdl3-release-3.4.18-${{ runner.os }}
+          key: sdl3-release-3.4.18-console-${{ runner.os }}
 
       - name: Build SDL3
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch release-3.4.18 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$HOME/sdl3" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+            -DCMAKE_INSTALL_PREFIX="$HOME/sdl3" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+            -DSDL_UNIX_CONSOLE_BUILD=ON
           cmake --build "$RUNNER_TEMP/sdl/build" --parallel
           cmake --install "$RUNNER_TEMP/sdl/build"
 

@@ -780,7 +780,7 @@ host.
   (Wayland's pixel density as X11's content scale) and the system's dark theme. `decodeImage`
   reads PNG through libpng (`NativeImageDecoder`; other formats are open). `examples/native` is
   the gallery as a 2.8 MB native program. Tests drive the host through SDL's offscreen driver,
-  in CI too, which builds SDL 3.4.18 from source (Ubuntu 24.04 has no package). Frames are
+  in CI too, which builds SDL 3.4.18 from source without a display backend. Frames are
   drawn with `kpui-gpu`'s CPU reference until part 4: a gallery frame at twice the resolution
   takes 367 ms, so the window works but lags; that is part 4's to fix, not this part's.
 - [ ] Part 4, drawing: `kpui-gpu`'s pipelines through wgpu-native's C header into the SDL

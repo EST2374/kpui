@@ -166,9 +166,9 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   from the headers on the build machine, so code must not depend on a field's signedness that
   changed between versions (FreeType 2.14 made outline counts unsigned): assign with `convert()`.
   ICU's functions are reached through the wrappers in `text.def`, which hide its versioned names.
-- `kpui-native`'s host needs SDL3 (3.4; Ubuntu 24.04 has no package, so CI builds 3.4.18 from
-  source into `/usr/local`). Its tests use SDL's offscreen driver and push SDL events, so they
-  need no screen. On the native desktop `decodeImage` goes through `NativeImageDecoder`, which
+- `kpui-native`'s host needs SDL3 3.4. CI builds 3.4.18 from source into `/usr/local`, without
+  X11 and Wayland (`SDL_UNIX_CONSOLE_BUILD`): its tests use SDL's offscreen driver and push SDL
+  events, so they need no screen. On the native desktop `decodeImage` goes through `NativeImageDecoder`, which
   `kpui-native` fills (PNG only so far).
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
