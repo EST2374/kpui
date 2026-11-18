@@ -17,6 +17,12 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
     }
 
+    // Kotlin/Native desktop (roadmap M6).
+    linuxX64()
+    mingwX64()
+    macosArm64()
+    macosX64()
+
     sourceSets {
         commonMain.dependencies {
             api(project(":kpui-components"))

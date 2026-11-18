@@ -1,0 +1,53 @@
+# FreeType draws glyphs and outlines, HarfBuzz shapes, fontconfig finds fonts, ICU splits text
+# into directions and finds line breaks, libpng reads and writes PNG.
+headers = ft2build.h freetype/freetype.h freetype/ftoutln.h freetype/ftstroke.h freetype/ftbitmap.h \
+    freetype/ftsynth.h freetype/tttables.h freetype/ftmodapi.h freetype/ftlcdfil.h \
+    hb.h hb-ft.h hb-ot.h fontconfig/fontconfig.h png.h
+headerFilter = ft2build.h freetype/** hb.h hb-*.h fontconfig/** png.h pngconf.h pnglibconf.h
+# The system's libraries (Arch and Fedora keep them in /usr/lib, Debian and Ubuntu in the
+# multiarch directory). They are newer than the glibc of Kotlin/Native's sysroot and need symbols
+# only the system's glibc has, which the program runs with: those are left for run time.
+linkerOpts = -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib -lfreetype -lharfbuzz -lfontconfig -licuuc -lpng16 \
+    --allow-shlib-undefined
+
+---
+
+#include <unicode/ubidi.h>
+#include <unicode/ubrk.h>
+
+/*
+ * ICU's functions carry its version in their names (ubidi_open_78) by way of macros, which the
+ * bindings cannot follow. These wrappers call them by their plain names, so the bindings work
+ * with whichever ICU the system has.
+ */
+
+static inline void *kpui_bidi_open(void) { return ubidi_open(); }
+
+static inline void kpui_bidi_close(void *bidi) { ubidi_close((UBiDi *) bidi); }
+
+/* Splits text into runs of one direction; paragraphLevel 0 is left to right. Returns 0 on success. */
+static inline int kpui_bidi_set(void *bidi, const uint16_t *text, int32_t length, int paragraphLevel) {
+    UErrorCode error = U_ZERO_ERROR;
+    ubidi_setPara((UBiDi *) bidi, (const UChar *) text, length, (UBiDiLevel) paragraphLevel, NULL, &error);
+    return U_FAILURE(error) ? (int) error : 0;
+}
+
+/* The end of the run of one level that starts at start, and that level through level. */
+static inline int32_t kpui_bidi_run(void *bidi, int32_t start, int *level) {
+    int32_t limit = 0;
+    UBiDiLevel found = 0;
+    ubidi_getLogicalRun((const UBiDi *) bidi, start, &limit, &found);
+    *level = found;
+    return limit;
+}
+
+/* A line break iterator over text; NULL if ICU has no data for it. */
+static inline void *kpui_breaks_open(const uint16_t *text, int32_t length) {
+    UErrorCode error = U_ZERO_ERROR;
+    UBreakIterator *it = ubrk_open(UBRK_LINE, "en", (const UChar *) text, length, &error);
+    return U_FAILURE(error) ? NULL : it;
+}
+
+static inline int32_t kpui_breaks_next(void *breaks) { return ubrk_next((UBreakIterator *) breaks); }
+
+static inline void kpui_breaks_close(void *breaks) { ubrk_close((UBreakIterator *) breaks); }

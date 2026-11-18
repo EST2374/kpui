@@ -189,7 +189,9 @@ glyph stands for. That is all a renderer needs, and all a caret needs. A text is
 per font and size and kept (`ShapedText`); laying it out at another width, in another colour or
 with another alignment only makes lines of the same runs again. On the desktop `SkiaFonts` asks
 Skia's font manager and `SkiaTextShaper` is HarfBuzz with ICU, both through Skiko. A platform
-that brings these two gets everything else, which is the point for Kotlin/Native (roadmap M6).
+that brings these two gets everything else, which is the point for Kotlin/Native (roadmap M6):
+there `kpui-native` brings `FreeTypeFonts` (fontconfig and FreeType) and `HarfBuzzShaper`
+(HarfBuzz with ICU) through cinterop, the same libraries Skia uses on Linux.
 
 Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
 4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset
