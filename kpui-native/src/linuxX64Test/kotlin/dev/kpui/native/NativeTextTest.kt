@@ -63,10 +63,13 @@ class NativeTextTest {
 
     @Test
     fun charactersTheFontLacksAreFoundElsewhere() {
-        val han = 0x65E5 // 日
-        if (fonts.covers(regular, han)) return
-        val other = assertNotNull(fonts.fallback(regular, han), "no font on this machine has 日")
-        assertTrue(fonts.covers(other, han))
+        // Hebrew: Latin UI fonts lack it, and fonts-noto-core, which CI installs for the gallery's
+        // screenshots, has it in a font of its own. (CJK is not there, so it cannot be the test.)
+        val alef = 0x05D0
+        if (fonts.covers(regular, alef)) return
+        val other = assertNotNull(fonts.fallback(regular, alef), "no font on this machine has א")
+        assertNotEquals(regular, other)
+        assertTrue(fonts.covers(other, alef))
     }
 
     @Test
