@@ -20,7 +20,10 @@ frame uses them.
 `Window` (Window.kt) drives all of it and is platform-independent. A `WindowHost` connects it to
 a platform: it supplies the `TextSystem`, schedules frames, and exposes cursor, clipboard and
 soft-keyboard control. The hosts are `DesktopWindow` (AWT frame + Skiko `SkiaLayer`),
-`KpuiView` (an Android `View`) and `HeadlessWindow` (in-memory rendering for tests and CI).
+`KpuiView` (an Android `View`), `SdlWindow` (an SDL3 window on the Kotlin/Native desktop, in
+`kpui-native`) and `HeadlessWindow` (in-memory rendering for tests and CI, on the JVM and
+natively). A host also provides `Kpui.uiDispatcher`, the thread `Entity.launch` runs on:
+`Dispatchers.Main` on the JVM and Android, the SDL event loop natively.
 
 ## State
 

@@ -1,0 +1,330 @@
+package dev.kpui.native
+
+import dev.kpui.Color
+import dev.kpui.Cursor
+import dev.kpui.Modifiers
+import dev.kpui.MouseButton
+import dev.kpui.View
+import dev.kpui.Window
+import dev.kpui.WindowHost
+import dev.kpui.gpu.CpuRenderer
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.SceneBatcher
+import dev.kpui.native.sdl.*
+import kotlinx.cinterop.*
+import kotlin.concurrent.Volatile
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * A window of the native desktop: an SDL3 window driving a platform-independent [Window], as
+ * `DesktopWindow` does with AWT on the JVM. Open one with [ApplicationScope.window].
+ *
+ * Until the GPU renderer draws natively (roadmap M6, part 4), frames are drawn on the CPU with
+ * the pipelines' reference ([CpuRenderer]) and shown as one texture through SDL's renderer.
+ *
+ * Sizes and positions given to the [Window] are logical pixels: SDL's window coordinates times
+ * the window's pixel density, divided by the scale of its display. Where the density is the
+ * scale (Wayland, macOS) the coordinates are logical already; on X11 they are pixels.
+ */
+class SdlWindow internal constructor(
+    private val loop: EventLoop,
+    title: String,
+    width: Int,
+    height: Int,
+    resizable: Boolean,
+    private val background: Color,
+    root: View,
+) : WindowHost {
+    override val textSystem = NativeTextSystem()
+
+    /** The platform-independent window; it receives this window's input. */
+    val window: Window
+
+    private val sdl: CPointer<cnames.structs.SDL_Window>
+    private val renderer: CPointer<cnames.structs.SDL_Renderer>
+    internal val id: UInt
+
+    private var texture: CPointer<SDL_Texture>? = null
+    private var textureWidth = 0
+    private var textureHeight = 0
+    private var pixels = IntArray(0)
+
+    private val atlas = GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer())
+    private val images = ImageStore { it.platformImage as? ByteArray }
+    private val batcher = SceneBatcher(atlas, images)
+    private val cpu = CpuRenderer(atlas, images)
+    private val frame = GpuFrame()
+
+    /** Whether a frame was asked for and not drawn yet. Set from any thread. */
+    @Volatile
+    internal var frameRequested = true
+        private set
+
+    /** When [requestFrameAfter] wants the next frame, in [nowMillis]; `Long.MAX_VALUE` if it does not. */
+    internal var deadline = Long.MAX_VALUE
+        private set
+
+    private var closed = false
+    private var textInput = false
+
+    init {
+        val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
+        sdl = SDL_CreateWindow(title, width, height, flags) ?: error("SDL could not open a window: ${sdlError()}")
+        // SDL counts the size in the screen's coordinates, which on X11 are pixels; a window of
+        // 960 logical pixels on a screen scaled by 2 is 1920 of them there.
+        val factor = SDL_GetWindowDisplayScale(sdl).takeIf { it > 0f }?.div(density()) ?: 1f
+        if (abs(factor - 1f) > 0.01f) {
+            SDL_SetWindowSize(sdl, (width * factor).roundToInt(), (height * factor).roundToInt())
+            SDL_SetWindowPosition(sdl, SDL_WINDOWPOS_CENTERED.toInt(), SDL_WINDOWPOS_CENTERED.toInt())
+        }
+        renderer = SDL_CreateRenderer(sdl, null) ?: error("SDL could not make a renderer: ${sdlError()}")
+        // Presenting waits for the screen, which paces drawing while something animates.
+        SDL_SetRenderVSync(renderer, 1)
+        id = SDL_GetWindowID(sdl)
+        window = Window(this, root)
+        loop.register(this)
+        drawIfWanted(nowMillis())
+        SDL_ShowWindow(sdl)
+    }
+
+    /** Closes the window; the application ends with its last one. */
+    fun close() {
+        if (closed) return
+        closed = true
+        loop.unregister(this)
+        if (textInput) SDL_StopTextInput(sdl)
+        window.dispose()
+        texture?.let { SDL_DestroyTexture(it) }
+        SDL_DestroyRenderer(renderer)
+        SDL_DestroyWindow(sdl)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // WindowHost
+    // -----------------------------------------------------------------------------------------
+
+    override fun requestFrame() {
+        frameRequested = true
+        if (!loop.isLoopThread) loop.wake()
+    }
+
+    override fun requestFrameAfter(delayMillis: Long) {
+        // The earliest wins; later ones are asked for again by the frame it causes.
+        val at = nowMillis() + delayMillis.coerceAtLeast(0)
+        if (at < deadline) deadline = at
+        if (!loop.isLoopThread) loop.wake()
+    }
+
+    override fun setCursor(cursor: Cursor) {
+        SDL_SetCursor(cursors.getOrPut(cursor) { SDL_CreateSystemCursor(systemCursor(cursor)) })
+    }
+
+    override fun setTextInputActive(active: Boolean) {
+        if (active == textInput) return
+        textInput = active
+        if (active) SDL_StartTextInput(sdl) else SDL_StopTextInput(sdl)
+    }
+
+    override var clipboardText: String?
+        get() {
+            val text = SDL_GetClipboardText() ?: return null
+            try {
+                return text.toKString().takeIf { it.isNotEmpty() }
+            } finally {
+                SDL_free(text)
+            }
+        }
+        set(value) {
+            SDL_SetClipboardText(value ?: "")
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Drawing
+    // -----------------------------------------------------------------------------------------
+
+    /** Draws a frame if one was asked for, or the time [requestFrameAfter] named has come. */
+    internal fun drawIfWanted(now: Long) {
+        if (closed) return
+        if (deadline <= now) {
+            deadline = Long.MAX_VALUE
+            frameRequested = true
+        }
+        if (!frameRequested) return
+        frameRequested = false
+        draw()
+    }
+
+    private fun draw() = memScoped {
+        val w = alloc<IntVar>()
+        val h = alloc<IntVar>()
+        SDL_GetWindowSizeInPixels(sdl, w.ptr, h.ptr)
+        val pixelWidth = w.value.coerceAtLeast(1)
+        val pixelHeight = h.value.coerceAtLeast(1)
+        val scale = scale()
+        val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
+        batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
+        if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
+        pixels.fill(background.argb)
+        cpu.render(frame, pixels)
+        val target = textureFor(pixelWidth, pixelHeight)
+        // 0xAARRGGBB in an Int is ARGB8888 in SDL's terms; the pixels are opaque where it counts.
+        pixels.usePinned { SDL_UpdateTexture(target, null, it.addressOf(0), pixelWidth * 4) }
+        present()
+    }
+
+    /** Shows the last frame again, as after the window was uncovered. */
+    private fun present() {
+        val shown = texture ?: return
+        SDL_RenderClear(renderer)
+        SDL_RenderTexture(renderer, shown, null, null)
+        SDL_RenderPresent(renderer)
+    }
+
+    /**
+     * The colour SDL's renderer shows at the window pixel ([x], [y]) for the last frame, as
+     * `0xAARRGGBB`: what reached the screen, through the texture. For tests.
+     */
+    internal fun shownPixel(x: Int, y: Int): Int = memScoped {
+        val shown = texture ?: return 0
+        SDL_RenderClear(renderer)
+        SDL_RenderTexture(renderer, shown, null, null)
+        val surface = SDL_RenderReadPixels(renderer, null) ?: error("SDL could not read pixels: ${sdlError()}")
+        try {
+            val r = alloc<UByteVar>()
+            val g = alloc<UByteVar>()
+            val b = alloc<UByteVar>()
+            val a = alloc<UByteVar>()
+            check(SDL_ReadSurfacePixel(surface, x, y, r.ptr, g.ptr, b.ptr, a.ptr)) { sdlError() }
+            (a.value.toInt() shl 24) or (r.value.toInt() shl 16) or (g.value.toInt() shl 8) or b.value.toInt()
+        } finally {
+            SDL_DestroySurface(surface)
+        }
+    }
+
+    private fun textureFor(width: Int, height: Int): CPointer<SDL_Texture> {
+        texture?.let { if (textureWidth == width && textureHeight == height) return it }
+        texture?.let { SDL_DestroyTexture(it) }
+        val made = SDL_CreateTexture(
+            renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, width, height,
+        ) ?: error("SDL could not make a texture: ${sdlError()}")
+        SDL_SetTextureBlendMode(made, SDL_BLENDMODE_NONE)
+        SDL_SetTextureScaleMode(made, SDL_SCALEMODE_NEAREST)
+        texture = made
+        textureWidth = width
+        textureHeight = height
+        return made
+    }
+
+    /** The display's scale: logical pixels to the window's pixels. */
+    private fun scale(): Float = SDL_GetWindowDisplayScale(sdl).takeIf { it > 0f } ?: 1f
+
+    /** The window's pixels per unit of SDL's window coordinates. */
+    private fun density(): Float = SDL_GetWindowPixelDensity(sdl).takeIf { it > 0f } ?: 1f
+
+    // -----------------------------------------------------------------------------------------
+    // Input
+    // -----------------------------------------------------------------------------------------
+
+    internal fun handle(event: SDL_Event) {
+        val toLogical = density() / scale()
+        when (event.type) {
+            SDL_EVENT_WINDOW_CLOSE_REQUESTED -> close()
+            SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_RESIZED,
+            SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
+            SDL_EVENT_WINDOW_EXPOSED -> present()
+            SDL_EVENT_WINDOW_MOUSE_LEAVE -> window.mouseExit()
+            SDL_EVENT_MOUSE_MOTION -> window.mouseMove(event.motion.x * toLogical, event.motion.y * toLogical, modifiers())
+            SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP -> {
+                val b = event.button
+                val button = when (b.button.toInt()) {
+                    SDL_BUTTON_RIGHT -> MouseButton.Right
+                    SDL_BUTTON_MIDDLE -> MouseButton.Middle
+                    else -> MouseButton.Left
+                }
+                val clicks = b.clicks.toInt().coerceAtLeast(1)
+                if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                    window.mouseDown(b.x * toLogical, b.y * toLogical, button, modifiers(), clicks)
+                } else {
+                    window.mouseUp(b.x * toLogical, b.y * toLogical, button, modifiers(), clicks)
+                }
+            }
+            SDL_EVENT_MOUSE_WHEEL -> {
+                val wheel = event.wheel
+                val flip = if (wheel.direction == SDL_MouseWheelDirection.SDL_MOUSEWHEEL_FLIPPED) -1f else 1f
+                // SDL counts a notch away from the user as +1; kpui scrolls the content down for a
+                // positive delta, as the JVM host does for a notch towards the user.
+                val dx = wheel.x * flip * WHEEL_STEP
+                val dy = -wheel.y * flip * WHEEL_STEP
+                val modifiers = modifiers()
+                val x = wheel.mouse_x * toLogical
+                val y = wheel.mouse_y * toLogical
+                if (modifiers.shift && dx == 0f) window.scroll(x, y, dy, 0f, modifiers) else window.scroll(x, y, dx, dy, modifiers)
+            }
+            SDL_EVENT_KEY_DOWN -> {
+                val key = keyName(event.key.key) ?: return
+                window.keyDown(key, modifiers(event.key.mod.toUInt()), event.key.repeat)
+            }
+            SDL_EVENT_KEY_UP -> {
+                val key = keyName(event.key.key) ?: return
+                window.keyUp(key, modifiers(event.key.mod.toUInt()))
+            }
+            SDL_EVENT_TEXT_INPUT -> {
+                val text = event.text.text?.toKString() ?: return
+                if (text.isNotEmpty()) window.textInput(text)
+            }
+        }
+    }
+
+    private fun modifiers(mod: UInt = SDL_GetModState().toUInt()): Modifiers = Modifiers(
+        control = mod and SDL_KMOD_CTRL != 0u,
+        shift = mod and SDL_KMOD_SHIFT != 0u,
+        alt = mod and SDL_KMOD_ALT != 0u,
+        meta = mod and SDL_KMOD_GUI != 0u,
+    )
+
+    private companion object {
+        /** Logical pixels scrolled per wheel notch, as on the JVM. */
+        const val WHEEL_STEP = 48f
+
+        val cursors = HashMap<Cursor, CPointer<cnames.structs.SDL_Cursor>?>()
+
+        fun systemCursor(cursor: Cursor): SDL_SystemCursor = when (cursor) {
+            Cursor.Default -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_DEFAULT
+            Cursor.Pointer -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_POINTER
+            Cursor.Text -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_TEXT
+            Cursor.Grab, Cursor.Grabbing -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_MOVE
+            Cursor.ResizeHorizontal -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_EW_RESIZE
+            Cursor.ResizeVertical -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_NS_RESIZE
+            Cursor.NotAllowed -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_NOT_ALLOWED
+        }
+    }
+}
+
+/** kpui's name for an SDL key code, the one the JVM host gives the same key; null for modifier keys. */
+internal fun keyName(key: UInt): String? = when (key) {
+    SDLK_RETURN, SDLK_KP_ENTER -> "enter"
+    SDLK_ESCAPE -> "escape"
+    SDLK_BACKSPACE -> "backspace"
+    SDLK_DELETE -> "delete"
+    SDLK_TAB -> "tab"
+    SDLK_SPACE -> "space"
+    SDLK_LEFT -> "left"
+    SDLK_RIGHT -> "right"
+    SDLK_UP -> "up"
+    SDLK_DOWN -> "down"
+    SDLK_HOME -> "home"
+    SDLK_END -> "end"
+    SDLK_PAGEUP -> "pageup"
+    SDLK_PAGEDOWN -> "pagedown"
+    SDLK_INSERT -> "insert"
+    in SDLK_F1..SDLK_F12 -> "f${key - SDLK_F1 + 1u}"
+    else -> when {
+        // Keys without a character have the scancode bit; the others are their character.
+        key and SDLK_SCANCODE_MASK != 0u || key < 32u -> null
+        key < 0x10000u -> key.toInt().toChar().lowercaseChar().toString()
+        else -> null
+    }
+}
