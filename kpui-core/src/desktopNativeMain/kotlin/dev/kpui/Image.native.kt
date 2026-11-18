@@ -1,9 +1,22 @@
 package dev.kpui
 
+import kotlin.concurrent.Volatile
+
 /**
- * Not available yet on the native desktop: decoding comes with its host (stb_image or the
- * platform's codecs, roadmap M6). Until then images fail where they are decoded, not where
- * they are drawn.
+ * Decodes images on the native desktop. kpui-core links no image library of its own, so the
+ * module that brings the platform installs a decoder here before images are decoded
+ * (`kpui-native` reads PNG with libpng). An [Image] it returns carries its pixels in
+ * [Image.platformImage] as a `ByteArray`: RGBA, premultiplied, row after row, which is what the
+ * GPU renderer's image store takes.
  */
-actual fun decodeImage(bytes: ByteArray): Image =
-    throw UnsupportedOperationException("decodeImage is not implemented on Kotlin/Native yet (roadmap M6)")
+object NativeImageDecoder {
+    /** Turns the bytes of an image file into an [Image]; throws [IllegalArgumentException] if it cannot. */
+    @Volatile
+    var decode: ((ByteArray) -> Image)? = null
+}
+
+actual fun decodeImage(bytes: ByteArray): Image {
+    val decoder = NativeImageDecoder.decode
+        ?: throw UnsupportedOperationException("No image decoder installed: set NativeImageDecoder.decode (kpui-native does)")
+    return decoder(bytes)
+}

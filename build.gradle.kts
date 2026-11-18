@@ -28,8 +28,11 @@ tasks.register("verify") {
     // Kotlin/Native (roadmap M6): the common tests run on Linux; Windows and macOS libraries are
     // cross-compiled, which is as far as a Linux host gets with them.
     dependsOn(":kpui-core:linuxX64Test", ":kpui-gpu:linuxX64Test")
-    // Text with HarfBuzz, FreeType, fontconfig and ICU, and the gallery against the screenshots.
+    // Text with HarfBuzz, FreeType, fontconfig and ICU, the gallery against the screenshots, and
+    // the SDL3 host with SDL's offscreen driver.
     dependsOn(":kpui-native:linuxX64Test")
+    // The gallery as a native program with an SDL3 window.
+    dependsOn(":examples:native:linkDebugExecutableLinuxX64")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
         for (target in listOf("LinuxX64", "MingwX64", "MacosArm64", "MacosX64")) {
             dependsOn("$module:compileKotlin$target")

@@ -131,10 +131,9 @@ button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 Like GPUI, kpui keeps state in entities, rebuilds the elements of a view when it changes and
 reuses unchanged views as a whole, and it draws through a display list, so a GPU renderer of its
 own can replace Skia without touching elements. That renderer exists, on WebGPU and for now on
-Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on Linux text
-and offscreen drawing work natively (`kpui-native`), but a native window host is not built yet;
-see
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on Linux the
+gallery runs as a native program in an SDL3 window (`kpui-native`, `examples/native`), drawn on
+the CPU until the GPU renderer runs natively; see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building and running
 

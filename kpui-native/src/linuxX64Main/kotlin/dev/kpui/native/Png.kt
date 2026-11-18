@@ -1,5 +1,7 @@
 package dev.kpui.native
 
+import dev.kpui.Image
+import dev.kpui.NativeImageDecoder
 import dev.kpui.native.c.*
 import kotlinx.cinterop.*
 import platform.posix.memset
@@ -28,18 +30,7 @@ fun readPng(path: String): Pixels? = memScoped {
 
 /** Writes premultiplied `0xAARRGGBB` pixels, the CPU renderer's, to a PNG file. Returns whether it worked. */
 fun writePng(path: String, pixels: Pixels): Boolean = memScoped {
-    val straight = IntArray(pixels.argb.size) { i ->
-        val p = pixels.argb[i]
-        val a = p ushr 24
-        when (a) {
-            0xFF -> p
-            0 -> 0
-            else -> {
-                fun channel(shift: Int) = ((((p ushr shift) and 0xFF) * 255 + a / 2) / a).coerceAtMost(255) shl shift
-                (a shl 24) or channel(16) or channel(8) or channel(0)
-            }
-        }
-    }
+    val straight = unpremultiplied(pixels)
     val image = alloc<png_image>()
     memset(image.ptr, 0, sizeOf<png_image>().convert())
     image.version = PNG_IMAGE_VERSION.convert()
@@ -47,4 +38,75 @@ fun writePng(path: String, pixels: Pixels): Boolean = memScoped {
     image.height = pixels.height.convert()
     image.format = PNG_FORMAT_BGRA
     straight.usePinned { png_image_write_to_file(image.ptr, path, 0, it.addressOf(0), 0, null) } != 0
+}
+
+/** PNG keeps colours apart from alpha; the renderers keep them multiplied by it. */
+private fun unpremultiplied(pixels: Pixels): IntArray = IntArray(pixels.argb.size) { i ->
+    val p = pixels.argb[i]
+    val a = p ushr 24
+    when (a) {
+        0xFF -> p
+        0 -> 0
+        else -> {
+            fun channel(shift: Int) = ((((p ushr shift) and 0xFF) * 255 + a / 2) / a).coerceAtMost(255) shl shift
+            (a shl 24) or channel(16) or channel(8) or channel(0)
+        }
+    }
+}
+
+/**
+ * Decodes PNG bytes into an [Image] whose [Image.platformImage] is RGBA, premultiplied, as
+ * [dev.kpui.NativeImageDecoder] asks. Throws [IllegalArgumentException] for anything else.
+ */
+fun decodePng(bytes: ByteArray): Image = memScoped {
+    require(bytes.isNotEmpty()) { "No image data" }
+    val image = alloc<png_image>()
+    memset(image.ptr, 0, sizeOf<png_image>().convert())
+    image.version = PNG_IMAGE_VERSION.convert()
+    // libpng reads from the bytes until the image is finished, so they stay pinned throughout.
+    val pixels = bytes.usePinned { source ->
+        val opened = png_image_begin_read_from_memory(image.ptr, source.addressOf(0), bytes.size.convert())
+        require(opened != 0) { "Not a PNG image (only PNG is decoded on the native desktop so far)" }
+        image.format = PNG_FORMAT_RGBA
+        val out = ByteArray(image.width.toInt() * image.height.toInt() * 4)
+        val ok = out.usePinned { png_image_finish_read(image.ptr, null, it.addressOf(0), 0, null) }
+        png_image_free(image.ptr)
+        require(ok != 0) { "The PNG image is damaged" }
+        out
+    }
+    val width = image.width.toInt()
+    val height = image.height.toInt()
+    for (i in 0 until width * height) {
+        val a = pixels[4 * i + 3].toInt() and 0xFF
+        if (a == 0xFF) continue
+        for (c in 0 until 3) {
+            val v = pixels[4 * i + c].toInt() and 0xFF
+            pixels[4 * i + c] = ((v * a + 127) / 255).toByte()
+        }
+    }
+    Image(width, height, pixels)
+}
+
+/** Makes [decodePng] what `decodeImage` uses on the native desktop. */
+fun installNativeImageDecoder() {
+    NativeImageDecoder.decode = ::decodePng
+}
+
+/** Encodes premultiplied `0xAARRGGBB` pixels as a PNG file's bytes. */
+fun encodePng(pixels: Pixels): ByteArray = memScoped {
+    val straight = unpremultiplied(pixels)
+    val image = alloc<png_image>()
+    memset(image.ptr, 0, sizeOf<png_image>().convert())
+    image.version = PNG_IMAGE_VERSION.convert()
+    image.width = pixels.width.convert()
+    image.height = pixels.height.convert()
+    image.format = PNG_FORMAT_BGRA
+    val size = alloc<ULongVar>()
+    straight.usePinned { png_image_write_to_memory(image.ptr, null, size.ptr, 0, it.addressOf(0), 0, null) }
+    val out = ByteArray(size.value.toInt())
+    val ok = out.usePinned { o ->
+        straight.usePinned { png_image_write_to_memory(image.ptr, o.addressOf(0), size.ptr, 0, it.addressOf(0), 0, null) }
+    }
+    check(ok != 0) { "PNG encoding failed" }
+    out
 }

@@ -9,6 +9,7 @@ import dev.kpui.WindowHost
 import dev.kpui.gpu.CpuRenderer
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.ImageStore
 import dev.kpui.gpu.SceneBatcher
 
 /**
@@ -30,7 +31,13 @@ class HeadlessWindow(
     override var clipboardText: String? = null
 
     /** The platform-independent window; send input to it with `mouseDown`, `keyDown`, ... */
-    val window = Window(this, root())
+    val window: Window
+
+    init {
+        // Images decoded for the view are what this window draws.
+        installNativeImageDecoder()
+        window = Window(this, root())
+    }
 
     /** Simulated time, so animations are reproducible. Move it with [advance]. */
     var timeNanos = 0L
@@ -46,8 +53,9 @@ class HeadlessWindow(
         private set
 
     private val atlas = GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer())
-    private val batcher = SceneBatcher(atlas)
-    private val renderer = CpuRenderer(atlas)
+    private val images = ImageStore { it.platformImage as? ByteArray }
+    private val batcher = SceneBatcher(atlas, images)
+    private val renderer = CpuRenderer(atlas, images)
     private val frame = GpuFrame()
     private val pixelWidth = (width * scale).toInt()
     private val pixelHeight = (height * scale).toInt()
