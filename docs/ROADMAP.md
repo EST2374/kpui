@@ -17,7 +17,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 4). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms). Windows and macOS are part 5; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
@@ -795,9 +795,24 @@ host.
   is fetched once for the build by the root project (`gradle/wgpu-native.gradle.kts`) for
   kpui-wgpu and kpui-native; programs find its library next to them or where the build put it.
   The gallery program is 3.0 MB, plus wgpu-native's 9.3 MB library.
-- [ ] Part 5, macOS and Windows: font discovery there (DirectWrite, CoreText) or fontconfig
-  shipped along, running there, packaging (`.app`, tarball, zip), the CI matrix, start-up time
-  and memory compared with the JVM build.
+- [x] Part 5, packaging and start-up on Linux. `./gradlew :examples:native:linuxTarball` packs
+  the gallery (stripped: 2.4 MB, and without the symbols that name the build machine's paths)
+  and wgpu-native's library into a 4.2 MB tarball; release programs look for the library next
+  to themselves only. The rest comes from the system in the versions it was linked against
+  (ICU by its major version), so the tarball runs on the distribution it was built on; an
+  AppImage or bundled libraries would lift that. With `--startup` the native and the JVM
+  gallery end after their first frame (`FirstFrameProbe`). Warm starts, median of five, on the
+  machine of the numbers above:
+
+  | Gallery | Start to first frame | Peak resident memory |
+  | --- | --- | --- |
+  | Native, WebGPU | 198 ms | 97 MB |
+  | JVM, Skia | 1123 ms | 211 MB |
+  | JVM, WebGPU (`KPUI_RENDERER=gpu`) | 1409 ms | 232 MB |
+
+- [ ] Part 6, macOS and Windows: font discovery there (DirectWrite, CoreText) or fontconfig
+  shipped along, SDL3 and wgpu-native's surfaces there, running there, packaging (`.app`,
+  zip), and the CI matrix. It needs a Mac and a Windows machine, as M5b does.
 
 ### M7 · IME
 

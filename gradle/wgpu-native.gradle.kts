@@ -60,7 +60,7 @@ abstract class FetchWgpuNative : DefaultTask() {
     }
 }
 
-val fetchWgpuNative by tasks.registering(FetchWgpuNative::class) {
+tasks.register<FetchWgpuNative>("fetchWgpuNative") {
     description = "Downloads wgpu-native $wgpuVersion for this machine."
     val checksum = wgpuArchives[wgpuPlatform]
     onlyIf("wgpu-native has a release for this machine") { checksum != null }

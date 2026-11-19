@@ -1,10 +1,13 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
 // The gallery as a native program (roadmap M6): no JVM, one binary and wgpu-native's library.
-// Linux for now. Run it with ./gradlew :examples:native:runReleaseExecutableLinuxX64, or with
-// --args=--bench for what a frame costs.
+// Linux for now. Run it with ./gradlew :examples:native:runReleaseExecutableLinuxX64, with
+// --args=--bench for what a frame costs or --args=--startup for its start; pack it with
+// ./gradlew :examples:native:linuxTarball.
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 
 kotlin {
@@ -12,13 +15,17 @@ kotlin {
         binaries.executable {
             entryPoint = "dev.kpui.examples.native.main"
             baseName = "kpui-gallery"
-            // wgpu-native next to the program, else where the build fetched it (see kpui-native).
+            // wgpu-native next to the program. Debug builds also look where the build fetched it;
+            // release builds, which are packaged, name no directory of the machine they were built on.
             val lib = wgpuNativeDirectory.resolve("lib")
-            linkerOpts("-L$lib", "-rpath", "\$ORIGIN", "-rpath", "$lib")
+            linkerOpts("-L$lib", "-rpath", "\$ORIGIN")
+            if (buildType == NativeBuildType.DEBUG) linkerOpts("-rpath", "$lib")
         }
     }
 
     sourceSets {
+        all { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
+
         commonMain.dependencies {
             implementation(project(":kpui-native"))
             implementation(project(":examples:gallery"))
@@ -27,3 +34,38 @@ kotlin {
 }
 
 tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative") }
+
+// The release program run from the build finds wgpu-native where the build fetched it.
+tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {
+    (this as AbstractExecTask<*>).environment("LD_LIBRARY_PATH", wgpuNativeDirectory.resolve("lib").absolutePath)
+}
+
+// The program without its symbols, which name the files it was built from by their paths on the
+// machine that built it; a quarter smaller too. Stack traces lose their function names.
+val stripProgram = tasks.register<Exec>("stripProgram") {
+    description = "Strips the release program of the native gallery for packing."
+    dependsOn("linkReleaseExecutableLinuxX64")
+    val program = layout.buildDirectory.file("bin/linuxX64/releaseExecutable/kpui-gallery.kexe").get().asFile
+    val stripped = layout.buildDirectory.file("dist/stripped/kpui-gallery").get().asFile
+    inputs.file(program)
+    outputs.file(stripped)
+    commandLine("sh", "-c", "mkdir -p '${stripped.parent}' && strip -o '$stripped' '$program'")
+}
+
+// The gallery to run elsewhere: the program and wgpu-native's library next to it, where the
+// program looks first. The system brings SDL3, FreeType, HarfBuzz, fontconfig, ICU and libpng,
+// in the versions it was linked against: in practice, the distribution it was built on.
+tasks.register<Tar>("linuxTarball") {
+    group = "distribution"
+    description = "Packs the native gallery and wgpu-native into build/dist/kpui-gallery-linux-x86_64.tar.gz."
+    dependsOn(":fetchWgpuNative")
+    from(stripProgram) {
+        // Archives get the same permissions everywhere; a program needs to be executable.
+        filePermissions { unix("rwxr-xr-x") }
+    }
+    from(wgpuNativeDirectory.resolve("lib")) { include("libwgpu_native.so") }
+    into("kpui-gallery")
+    compression = Compression.GZIP
+    archiveFileName.set("kpui-gallery-linux-x86_64.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("dist"))
+}
