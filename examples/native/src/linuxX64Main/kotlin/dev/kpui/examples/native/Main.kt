@@ -1,5 +1,6 @@
 package dev.kpui.examples.native
 
+import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
@@ -12,18 +13,48 @@ import dev.kpui.native.OffscreenTarget
 import dev.kpui.native.WgpuContext
 import dev.kpui.native.WgpuRenderer
 import dev.kpui.native.application
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.toKString
+import platform.posix.fclose
+import platform.posix.fgets
+import platform.posix.fopen
+import kotlin.system.exitProcess
 import kotlin.time.TimeSource
 
 /**
  * The gallery in a window. With `--bench` it draws the gallery offscreen instead, frame after
  * frame at the size of the window and twice its resolution, and prints what a frame costs on the
- * CPU and on the GPU.
+ * CPU and on the GPU. With `--startup` it ends after its first frame and prints the memory it
+ * held then, for comparing its start with the JVM program's (roadmap M6).
  */
 fun main(args: Array<String>) {
     if ("--bench" in args) return bench()
+    val startup = "--startup" in args
     application {
-        window(title = "kpui Gallery", width = 1100, height = 760) { GalleryView() }
+        window(title = "kpui Gallery", width = 1100, height = 760) {
+            if (startup) FirstFrameProbe(GalleryView()) { reportAndExit() } else GalleryView()
+        }
     }
+}
+
+/** Prints the resident memory now and at most so far, and ends the program. */
+private fun reportAndExit() {
+    val file = fopen("/proc/self/status", "r")
+    val memory = ArrayList<String>()
+    if (file != null) {
+        memScoped {
+            val line = allocArray<ByteVar>(256)
+            while (fgets(line, 256, file) != null) {
+                val text = line.toKString().trim()
+                if (text.startsWith("VmRSS") || text.startsWith("VmHWM")) memory.add(text.replace(Regex("\\s+"), " "))
+            }
+        }
+        fclose(file)
+    }
+    println("first frame: ${memory.joinToString(", ")}")
+    exitProcess(0)
 }
 
 private fun bench() {

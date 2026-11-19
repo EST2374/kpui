@@ -15,6 +15,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 --args=--bench` |
+| Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -155,8 +156,9 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   depend on these three, not even in its tests.
   Its bindings follow the `webgpu.h` of the pinned wgpu-native release field by field
   (`Ffi.kt`; the header is in `build/wgpu-native/`, fetched by the root project for kpui-wgpu
-  and kpui-native): changing the version means comparing every struct used. Call the method handles with `invoke`, not `invokeExact`;
-  a function that returns a struct takes a `SegmentAllocator` first.
+  and kpui-native): changing the version means comparing every struct used. Call the method
+  handles with `invoke`, not `invokeExact`; a function that returns a struct takes a
+  `SegmentAllocator` first.
 - Kotlin/Native targets are `linuxX64`, `mingwX64`, `macosArm64`, `macosX64` in the three
   library modules; their code goes in `desktopNativeMain`. A Linux host runs only the Linux
   tests and cross-compiles the rest; the `macos*Test` tasks are disabled there. Coroutines
@@ -175,6 +177,10 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
+- Native release programs find `libwgpu_native.so` next to themselves only (no path of the
+  build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
+  and tests also look in `build/wgpu-native/`. Both examples end after their first frame with
+  `--startup` and print their memory: that is how the start-up numbers in the roadmap are made.
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
 
