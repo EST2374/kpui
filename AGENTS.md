@@ -14,7 +14,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
-| What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 --args=--bench` |
+| What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
@@ -179,7 +179,8 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
-  and tests also look in `build/wgpu-native/`. Both examples end after their first frame with
+  and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without
+  Gradle's `--args`; pass the program's arguments as `-PrunArgs="..."`. Both examples end after their first frame with
   `--startup` and print their memory: that is how the start-up numbers in the roadmap are made.
 - Skiko needs a native runtime per OS; `gradle/skiko-runtime.gradle.kts` picks it for the
   current machine. Libraries expose only `skiko-awt`.
