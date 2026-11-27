@@ -29,6 +29,15 @@ private val Metrics = listOf(
 )
 
 /**
+ * Collections during the frames of [samples] and their pauses in all, or `null` where the host
+ * cannot tell. Totals, not medians: most frames see no collection, and the median would hide the
+ * few that do.
+ */
+private fun collected(samples: List<FrameSample>): Collections? =
+    if (samples.isEmpty() || samples.any { it.collections < 0L }) null
+    else Collections(samples.sumOf { it.collections }, samples.sumOf { it.collectionPauseNanos })
+
+/**
  * The result of one scenario as a JSON document. [environment] describes the machine and
  * runtime, since numbers from different ones cannot be compared.
  */
@@ -53,6 +62,11 @@ fun ScenarioResult.toJson(environment: Map<String, String>): String = buildStrin
             append(",\n      ").append(quote(metric.key)).append(": {\"median\": ").append(summary.median)
             append(", \"p95\": ").append(summary.p95).append("}")
         }
+        val collections = collected(measurement.samples)
+        if (collections != null) {
+            append(",\n      \"collections\": {\"count\": ").append(collections.count)
+            append(", \"pauseNanos\": ").append(collections.pauseNanos).append("}")
+        }
         append("\n    }")
     }
     append("\n  ]\n}\n")
@@ -74,11 +88,13 @@ private fun quote(text: String): String = buildString {
 
 /**
  * All results as a Markdown table, ready to paste into a pull request. Times are medians in
- * milliseconds, with the 95th percentile of the whole frame next to its median.
+ * milliseconds, with the 95th percentile of the whole frame next to its median. `gc pauses` is
+ * the number of collections during the measured frames and how many milliseconds they stopped
+ * the program in all.
  */
 fun List<ScenarioResult>.toTable(): String {
     val header = listOf(
-        "scenario", "frames", "frame ms", "p95 ms", "render", "layout", "paint", "replay", "gpu wait", "alloc/frame", "draw ops", "views",
+        "scenario", "frames", "frame ms", "p95 ms", "render", "layout", "paint", "replay", "gpu wait", "alloc/frame", "gc pauses", "draw ops", "views",
     )
     val rows = ArrayList<List<String>>()
     for (result in this) {
@@ -102,6 +118,7 @@ fun List<ScenarioResult>.toTable(): String {
                     millis(median { it.replayNanos }),
                     millis(median { it.waitNanos }),
                     bytes(median { it.allocatedBytes }),
+                    collected(samples)?.let { "${it.count} / ${millis(it.pauseNanos)}" } ?: "n/a",
                     median { it.drawOps.toLong() }.toString(),
                     median { it.viewsRendered.toLong() }.toString(),
                 ),

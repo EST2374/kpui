@@ -24,6 +24,20 @@ class DesktopBenchmarkHost : BenchmarkHost {
     override fun allocatedBytes(): Long = threads?.getThreadAllocatedBytes(thread.threadId()) ?: -1L
 
     override fun collectGarbage() = System.gc()
+
+    // G1's young and full collections stop the program; its concurrent cycles mostly do not, and
+    // their bean counts the time they run beside it. Collection times are whole milliseconds.
+    private val pausing = ManagementFactory.getGarbageCollectorMXBeans().filter { "Concurrent" !in it.name }
+
+    override fun collections(): Collections {
+        var count = 0L
+        var millis = 0L
+        for (collector in pausing) {
+            count += collector.collectionCount.coerceAtLeast(0L)
+            millis += collector.collectionTime.coerceAtLeast(0L)
+        }
+        return Collections(count, millis * 1_000_000L)
+    }
 }
 
 /** A [BenchmarkWindow] on top of [HeadlessWindow]. */

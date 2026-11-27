@@ -9,7 +9,7 @@ import dev.kpui.Window
 
 /**
  * What the harness needs from a platform. The desktop implementation wraps `HeadlessWindow`;
- * a native target (M6) adds its own without touching the scenarios.
+ * the native one (M9) draws with `kpui-native`, without touching the scenarios.
  */
 interface BenchmarkHost {
     /** Opens an off-screen window of the given size in logical pixels that shows [root]. */
@@ -26,7 +26,17 @@ interface BenchmarkHost {
      * build a whole window, so that one does not pay for cleaning up after the previous one.
      */
     fun collectGarbage()
+
+    /**
+     * Collections of the garbage collector that ended so far, and how long they stopped the
+     * program in all, in nanoseconds; `null` where the platform cannot tell. Read around each
+     * frame, outside the time and allocation measured, as reading may allocate.
+     */
+    fun collections(): Collections? = null
 }
+
+/** Running totals of a garbage collector, as [BenchmarkHost.collections] reports them. */
+class Collections(val count: Long, val pauseNanos: Long)
 
 /** An off-screen window as the harness drives it. */
 interface BenchmarkWindow {
@@ -81,6 +91,10 @@ class FrameSample(
     val allocatedBytes: Long,
     val drawOps: Int,
     val viewsRendered: Int,
+    /** Collections that ended during the frame, `-1` when unknown. */
+    val collections: Long = -1L,
+    /** How long those collections stopped the program, `-1` when unknown. */
+    val collectionPauseNanos: Long = -1L,
 )
 
 /** The frames of one measurement within a scenario, e.g. `bigList` / `steady`. */
@@ -271,11 +285,13 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     }
 
     private fun measureFrame(target: BenchmarkWindow): FrameSample {
+        val collectedBefore = host.collections()
         val allocatedBefore = host.allocatedBytes()
         val started = host.nanoTime()
         target.renderFrame()
         val frameNanos = host.nanoTime() - started
         val allocatedAfter = host.allocatedBytes()
+        val collectedAfter = host.collections()
         val waitNanos = target.waitNanos
         return FrameSample(
             frameNanos = frameNanos,
@@ -289,6 +305,12 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             allocatedBytes = if (allocatedBefore < 0L) -1L else allocatedAfter - allocatedBefore,
             drawOps = drawOps,
             viewsRendered = viewsRendered,
+            collections = if (collectedBefore == null || collectedAfter == null) -1L else collectedAfter.count - collectedBefore.count,
+            collectionPauseNanos = if (collectedBefore == null || collectedAfter == null) {
+                -1L
+            } else {
+                collectedAfter.pauseNanos - collectedBefore.pauseNanos
+            },
         )
     }
 

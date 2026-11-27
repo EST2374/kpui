@@ -8,6 +8,8 @@ Reproducible numbers for what a frame costs, so that performance claims in the
 ./gradlew :benchmarks:run                          # all scenarios, under half a minute
 ./gradlew :benchmarks:run -Pscenarios=textHeavy    # a subset, comma-separated
 KPUI_RENDERER=gpu ./gradlew :benchmarks:run        # replayed with WebGPU (or -Prenderer=gpu)
+./gradlew :benchmarks:runNative                    # on Kotlin/Native, replayed with WebGPU
+./gradlew :benchmarks:runNative -Pgc=pmcs          # linked with another collector (or -Pallocator=std)
 ```
 
 The run prints a Markdown table (paste it into the pull request) and writes one JSON file per
@@ -16,7 +18,11 @@ folder for the GPU. Run it on a quiet machine, and compare only numbers from the
 medians repeat within about ±10 %.
 
 The module runs on Java 22 or later and is built with JDK 25, as `kpui-wgpu` is (Java's
-foreign function interface); Gradle finds the JDK as a toolchain.
+foreign function interface); Gradle finds the JDK as a toolchain. Its native program (M9) is a
+release build for `linuxX64` that draws with `kpui-native`; its results go to
+`benchmarks/build/results/native/`, and with `KPUI_RENDERER=cpu` (the CPU reference, slow by
+design) to its `cpu` folder. How the two compare, and how to measure them fairly on a laptop
+with performance and efficiency cores, is in [docs/PERFORMANCE.md](../docs/PERFORMANCE.md).
 
 ## Scenarios
 
@@ -45,7 +51,11 @@ is no WebGPU adapter, or if the GPU renderer would leave an operation out.
   does not wait (it presents the frame and goes on), so this is latency, not work of the UI
   thread. The frame column includes it.
 - **alloc/frame**: bytes the UI thread allocated during the frame (JVM heap only; native Skia
-  memory is not counted).
+  memory is not counted). `n/a` on Kotlin/Native, whose runtime counts no allocated bytes.
+- **gc pauses**: collections that ended during the measured frames and how many milliseconds
+  they stopped the program in all, e.g. `2 / 0.31`. On the JVM from the collectors that pause
+  (G1's young and full collections, in whole milliseconds); on Kotlin/Native from the
+  runtime's statistics of its last collection, read after every frame.
 - **draw ops**, **views**: size of the scene and number of views whose `render()` ran.
 
 Reading the phases costs two clock reads per rendered view, 20 000 in the first frame of the
@@ -71,9 +81,11 @@ costs more, run the scenario again with a young generation that holds the first 
 
 `commonMain` holds the views (`Views.kt`), the runner with the scenarios (`Runner.kt`) and the
 report (`Report.kt`); it talks to the platform through `BenchmarkHost`. `desktopMain` implements
-that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). A native target (M6) adds its
-own host and reuses the rest. The tests run every scenario with small numbers, on the GPU too
-where there is an adapter, and are part of `./gradlew verify`; the full run is not. Two tests
+that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). `linuxX64Main` does the same for
+Kotlin/Native (`NativeHost.kt`, `Main.kt`): WebGPU through `kpui-native`, text from HarfBuzz
+and FreeType, as in a native window. The tests run every scenario with small numbers, on the GPU too
+where there is an adapter, on the JVM and on Kotlin/Native (`NativeBenchmarksTest`), and are
+part of `./gradlew verify`; the full runs are not. Two tests
 measure the GPU renderer on the editor of `textHeavy` at a scale of 2: `BatchingCostTest`
 (batching allocates nothing in a frame like the one before) and `ReplayCostTest` (the GPU at
 least twice as fast as Skia).
