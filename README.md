@@ -146,6 +146,7 @@ Requirements: JDK 21 and, for the Android targets, the Android SDK (`ANDROID_HOM
 ./gradlew :examples:android:assembleDebug      # the gallery as an APK
 ./gradlew verify                               # tests + screenshots + Android build, as in CI
 ./gradlew :benchmarks:run                      # frame-cost benchmarks, see benchmarks/README.md
+./gradlew :benchmarks:runNative                # the same on Kotlin/Native, see docs/PERFORMANCE.md
 ```
 
 kpui is not published to a Maven repository yet. To try it in your own code, add a module to

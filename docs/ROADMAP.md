@@ -17,7 +17,7 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
@@ -865,7 +865,7 @@ and operate every gallery component; documented manual test steps.
 
 ### M9 · Kotlin/Native performance
 
-- [ ] Done · Depends on: M0, M2, M6
+- [x] Done · Depends on: M0, M2, M6
 
 **Goal.** Verify the native build is not slower than the JVM build per frame, and tune it if it is.
 
@@ -879,6 +879,20 @@ and operate every gallery component; documented manual test steps.
 
 **Acceptance.** Native steady-state frame time within 1.2× of the JVM build for every scenario,
 or a documented explanation and follow-up issue.
+
+**Result** (Linux, details in [PERFORMANCE.md](PERFORMANCE.md)). `./gradlew :benchmarks:runNative`
+runs the M0 scenarios as a native program that draws with WebGPU, and the report has a column
+for the collector's pauses on both runtimes. Against the JVM with the same renderer, a native
+frame takes 0.65× (`bigList` scrolling) to 1.12× (`smallChange`) as long, and a first frame
+0.89×. The UI work of `smallChange`, laying out and painting a list of 10 000 kept rows, is
+1.3× the JVM's: the JIT inlines the small calls of that walk, Kotlin/Native leaves many of them
+calls. The ones the profile pointed at were removed (`smallChange` 6.6 → 5.9 ms natively);
+what remains is spread over the walk, and the follow-up is to stop walking kept children that
+did not change. The default collector is the right one: its pauses are about 10 µs, `pmcs` and
+`stwms` stop the program for about 6 ms per collection, and steady frames collect with none of
+them. `malloc` as the allocator makes frames 3 to 4 times slower, a higher LLVM inline
+threshold a third slower. On laptops with efficiency cores, measurements are pinned to the
+performance cores, or they jump between two results.
 
 ### Layout track (independent)
 
@@ -968,7 +982,8 @@ working day without switching to another editor, and the editor's scenarios are 
   first frame still build everything they show.
 - **Consequence.** Without M1 and M2, a native build would likely be slower per frame than the
   JVM build. With them, native should win on cold start and base memory and be on par per frame.
-  M9 checks this.
+  M9 confirmed it: on par or faster in three scenarios, 1.12× in the one that walks 10 000 kept
+  views, and first frames are faster despite slower allocation ([PERFORMANCE.md](PERFORMANCE.md)).
 - **The GPU renderer** mainly saves CPU time per draw call. Skiko already renders on the GPU and
   Skia caches glyphs, so the gain is largest for text-heavy views (editors) and small for typical
   forms.
