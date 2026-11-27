@@ -6,7 +6,7 @@ plugins {
 
 // The gallery as a native program (roadmap M6): no JVM, one binary and wgpu-native's library.
 // Linux for now. Run it with ./gradlew :examples:native:runReleaseExecutableLinuxX64, with
-// --args=--bench for what a frame costs or --args=--startup for its start; pack it with
+// -PrunArgs=--bench for what a frame costs or -PrunArgs=--startup for its start; pack it with
 // ./gradlew :examples:native:linuxTarball.
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 
@@ -38,6 +38,13 @@ tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchW
 // The release program run from the build finds wgpu-native where the build fetched it.
 tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {
     (this as AbstractExecTask<*>).environment("LD_LIBRARY_PATH", wgpuNativeDirectory.resolve("lib").absolutePath)
+}
+
+// A native run task is a plain Exec task, which has no --args option (only JavaExec does), so
+// the program's arguments come in as a property: -PrunArgs="--bench".
+val runArgs = providers.gradleProperty("runArgs").orNull?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
+tasks.matching { it.name.startsWith("run") && it.name.endsWith("ExecutableLinuxX64") }.configureEach {
+    (this as AbstractExecTask<*>).args(runArgs)
 }
 
 // The program without its symbols, which name the files it was built from by their paths on the
