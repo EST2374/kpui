@@ -162,15 +162,33 @@ internal class HitboxList {
         val count = view.size
         if (count == 0) return
         val first = size
-        reserve(first + count)
-        view.ids.copyInto(ids, first, 0, count)
-        view.elements.copyInto(elements, first, 0, count)
-        view.hashes.copyInto(hashes, first, 0, count)
-        view.rects.copyInto(rects, first * 8, 0, count * 8)
+        if (first + count > parents.size) reserve(first + count)
+        // One loop over arrays held in locals rather than a copyInto per array: a cached view has
+        // a box or two, and on Kotlin/Native each copyInto is a call with checks that costs
+        // more than the copy, as does reading a property again in every step (M9).
+        val toIds = ids
+        val toElements = elements
+        val toHashes = hashes
+        val toParents = parents
+        val toDepths = clipDepths
+        val toRects = rects
+        val fromIds = view.ids
+        val fromElements = view.elements
+        val fromHashes = view.hashes
+        val fromParents = view.parents
+        val fromDepths = view.clipDepths
+        val fromRects = view.rects
         for (i in 0 until count) {
-            val inner = view.parents[i]
-            parents[first + i] = if (inner < 0) parent else first + inner
-            clipDepths[first + i] = clipDepth + view.clipDepths[i]
+            val to = first + i
+            toIds[to] = fromIds[i]
+            toElements[to] = fromElements[i]
+            toHashes[to] = fromHashes[i]
+            val inner = fromParents[i]
+            toParents[to] = if (inner < 0) parent else first + inner
+            toDepths[to] = clipDepth + fromDepths[i]
+            val at = to * 8
+            val from = i * 8
+            for (k in 0 until 8) toRects[at + k] = fromRects[from + k]
         }
         size = first + count
     }

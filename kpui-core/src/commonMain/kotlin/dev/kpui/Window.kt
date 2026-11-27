@@ -127,7 +127,13 @@ class Window(private val host: WindowHost, private val root: View) {
     internal var currentId: ElementId? = null
         private set
     private val textStyles = ArrayList<TextStyle>()
+
+    // The last of textStyles, asked for by every view in every frame: a field, not a list call.
+    private var currentTextStyle = defaultTextStyle
     private val clips = ArrayList<Rect>()
+
+    // The last of clips, or null: asked for by every cached view that is painted.
+    private var currentClip: Rect? = null
     private var currentHitbox = -1
 
     // Interaction state, carried from frame to frame. The hitboxes are those of the frame
@@ -302,8 +308,10 @@ class Window(private val host: WindowHost, private val root: View) {
         liveViews = 0
         uncachedViews = false
         clips.clear()
+        currentClip = null
         textStyles.clear()
         textStyles.add(defaultTextStyle)
+        currentTextStyle = defaultTextStyle
 
         val node = rootElement.layout(this)
         layoutEngine.compute(node, width, height)
@@ -346,11 +354,17 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun popId() { currentId = currentId?.parent }
 
-    val textStyle: TextStyle get() = textStyles.last()
+    val textStyle: TextStyle get() = currentTextStyle
 
-    fun pushTextStyle(style: TextStyle) { textStyles.add(style) }
+    fun pushTextStyle(style: TextStyle) {
+        textStyles.add(style)
+        currentTextStyle = style
+    }
 
-    fun popTextStyle() { textStyles.removeAt(textStyles.lastIndex) }
+    fun popTextStyle() {
+        textStyles.removeAt(textStyles.lastIndex)
+        currentTextStyle = textStyles[textStyles.lastIndex]
+    }
 
     fun isHovered(id: ElementId): Boolean = id in hovered
     fun isActive(id: ElementId): Boolean = id in active
@@ -390,16 +404,19 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         scene.pushClip(bounds, radii)
-        clips.add(clips.lastOrNull()?.intersect(bounds) ?: bounds)
+        val clip = currentClip?.intersect(bounds) ?: bounds
+        clips.add(clip)
+        currentClip = clip
     }
 
     fun popClip() {
         scene.popClip()
         clips.removeAt(clips.lastIndex)
+        currentClip = if (clips.isEmpty()) null else clips[clips.lastIndex]
     }
 
     internal fun pushHitbox(id: ElementId, bounds: Rect, element: Div) {
-        currentHitbox = hitboxes.add(id, element, bounds, clips.lastOrNull(), currentHitbox, clips.size)
+        currentHitbox = hitboxes.add(id, element, bounds, currentClip, currentHitbox, clips.size)
     }
 
     internal fun popHitbox() {
@@ -539,7 +556,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val children = cache.children
         if (children != null) {
             var i = 0
-            while (clean && i < children.size) clean = isClean(children[i++])
+            val count = cache.childCount
+            while (clean && i < count) clean = isClean(children[i++]!!)
         }
         cache.checkedFrame = frame
         cache.checkedClean = clean
@@ -553,7 +571,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val used = cache.states
         if (used != null) for (i in used.indices) used[i].lastFrame = frame
         val children = cache.children
-        if (children != null) for (i in children.indices) keep(children[i])
+        if (children != null) for (i in 0 until cache.childCount) keep(children[i]!!)
     }
 
     /** Starts a new cache for [view]; everything up to [endView] is attributed to it. */
@@ -615,7 +633,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.outer = null
         if (!complete) return
         if (cache.partial) outer?.leftOut(cache, 0f, 0f, whole = false)
-        cache.opsClip = clips.lastOrNull()
+        cache.opsClip = currentClip
         if (scene.size > cache.opStart || cache.ops != null) {
             val ops = cache.ops ?: Scene().also { cache.ops = it }
             ops.assign(scene, cache.opStart, cache.floatStart, cache.intStart, cache.objectStart)
@@ -630,7 +648,7 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         cache.hitboxX = x
         cache.hitboxY = y
-        cache.clip = clips.lastOrNull()
+        cache.clip = currentClip
         cache.paintedPass = cache.node?.layoutPass ?: 0
         cache.painted = true
     }
@@ -648,7 +666,7 @@ class Window(private val host: WindowHost, private val root: View) {
         // Elements snap their edges to device pixels one by one. Moving what they drew gives
         // the same pixels only if it moves by whole pixels.
         if (!wholePixels(opsDx) || !wholePixels(opsDy) || !wholePixels(boxDx) || !wholePixels(boxDy)) return false
-        val clip = clips.lastOrNull()
+        val clip = currentClip
         val boxes = cache.hitboxes
         val boxesMoved = boxDx != 0f || boxDy != 0f || clip != cache.clip
         // What a clip of the view's own leaves visible of a hitbox cannot be worked out here.
