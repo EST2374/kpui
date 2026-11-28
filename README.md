@@ -140,6 +140,29 @@ Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on
 gallery runs as a native program in an SDL3 window drawn with WebGPU (`kpui-native`,
 `examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## When kpui, when Compose
+
+Measured against Compose Desktop drawing the same views off-screen, on the same JVM and with the
+same Skia rasteriser ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#kpui-against-compose)):
+
+| Scenario | kpui | Compose |
+| --- | ---: | ---: |
+| Scroll 10 000 rows that are all in the tree | 5.1 ms | 188 ms |
+| Scroll the same rows in a virtualised list (latency) | 1.2 ms | 3.6 ms |
+| First frame of a new window with a virtualised list | 3.2 ms | 48 ms |
+| Scroll an editor of 200 × 120 characters | 39 ms | 40 ms |
+| Bytes allocated per scrolled editor frame | 44 kB | 13 kB |
+
+**Take kpui** for text- and data-heavy desktop tools (editors, log viewers, database clients),
+for large trees that are not a lazy list, where kpui keeps what did not change, for a native
+desktop program without a JVM (Linux today), and when you want rendering you can reason about:
+`render` runs when a view's state changed, never for hover or scrolling.
+
+**Take Compose** for forms and business apps, for iOS and the web, and whenever you need what
+its ecosystem brings: Material, navigation, accessibility, tooling, libraries and a team that
+already knows it. With lazy lists and ordinary screens it is close to kpui in speed, and kpui is
+young: not on Maven yet, no accessibility, no macOS or Windows native windows.
+
 ## Building and running
 
 Requirements: JDK 21 and, for the Android targets, the Android SDK (`ANDROID_HOME` or

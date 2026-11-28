@@ -1,8 +1,8 @@
 # Performance
 
 What a frame costs on the JVM and on Kotlin/Native, measured with the scenarios of
-[benchmarks/README.md](../benchmarks/README.md) (roadmap M0), and what was learnt making the native
-build keep up (M9). Start-up and memory are in the roadmap (M6, part 5) and repeated below.
+[benchmarks/README.md](../benchmarks/README.md) (roadmap M0), how that compares with Compose
+Desktop drawing the same views (P1), and what was learnt making the native build keep up (M9). Start-up and memory are in the roadmap (M6, part 5) and repeated below.
 
 ## How to measure
 
@@ -11,6 +11,7 @@ build keep up (M9). Start-up and memory are in the roadmap (M6, part 5) and repe
 KPUI_RENDERER=gpu ./gradlew :benchmarks:run        # JVM, WebGPU replays
 ./gradlew :benchmarks:runNative                    # Kotlin/Native, WebGPU replays
 ./gradlew :benchmarks:runNative -Pgc=pmcs          # linked with another collector
+./gradlew :benchmarks:run :benchmarks:compose:run   # JVM, the same views in Compose Desktop beside kpui's
 ```
 
 All three run the same scenarios from `commonMain`. The JVM with WebGPU and the native program
@@ -31,6 +32,64 @@ KPUI_RENDERER=gpu taskset -c 0-11 ./gradlew --no-daemon :benchmarks:run
 `--no-daemon` matters for the JVM: the benchmark's JVM is forked by Gradle and inherits its
 affinity, which a daemon started earlier does not have. Compare numbers from one sitting only;
 the power profile (and whether the machine runs on battery) moves all of them.
+
+## kpui against Compose
+
+`benchmarks/compose` draws the views of the scenarios with Compose Desktop 1.12.2 (foundation
+only), off-screen in an `ImageComposeScene`, which like kpui's `HeadlessWindow` draws with Skia's
+CPU rasteriser on the calling thread; both use Skiko 0.150.2, the same fonts and the same window
+sizes, and the list draws pixel for pixel the same picture. What differs in how the two are
+driven is in [benchmarks/README.md](../benchmarks/README.md) ("The Compose twin"). Each list
+scenario runs twice: with the tree kpui's scenario has (a plain scrolling column, every row in
+it) and with the rows virtualised, `uniformList` in kpui and `LazyColumn` in Compose, which is
+what either would be written with.
+
+Measured on 2026-11-28 on the laptop described above, in its low-power profile, pinned to the
+performance cores, OpenJDK 25.0.5, a 2 GB heap for both; each number is the mean of the medians
+of two runs, in milliseconds. *Latency* is input to pixels: handling the scroll event or the
+state assignment, plus the frame it causes.
+
+| Scenario | kpui frame | Compose frame | kpui latency | Compose latency | kpui alloc | Compose alloc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bigList` / `firstFrame` | 363 | 2 959 | – | – | 89.7 MB | 979 MB |
+| `bigList` / `steady` | 5.05 | 188 | 5.09 | 188 | 2.1 kB | 9.7 kB |
+| `smallChange` / `frame` | 3.69 | 168 | 3.70 | 169 | 4.4 kB | 8.1 kB |
+| `bigList` / `firstFrameLazy` | 3.23 | 48.1 | – | – | 255 kB | 1.07 MB |
+| `bigList` / `steadyLazy` | 1.21 | 1.92 | 1.22 | 3.55 | 14 kB | 12 kB |
+| `smallChange` / `frameLazy` | 0.93 | 1.10 | 0.93 | 1.14 | 5.8 kB | 8.8 kB |
+| `textHeavy` / `scroll` | 39.1 | 40.2 | 39.1 | 44.3 | 44 kB | 13 kB |
+
+What the numbers say:
+
+- **A tree with every row in it is where kpui's design shows most.** kpui keeps the views that
+  did not change and leaves what is outside the clip out of the scene; it still walks the
+  10 000 kept views, so a frame takes 4–5 ms instead of the 1 ms of the virtualised list. In
+  Compose the rows outside the viewport cost 170–210 ms per frame (the two runs of `steady`
+  measured 211 and 166), against 2 ms for the same picture from a `LazyColumn`.
+  Building the 10 000 rows allocates 979 MB in Compose, so the first frame runs 21 collections
+  that stop it for 2.3 s of its 3 s; kpui allocates 90 MB and collects nothing. Nobody writes a
+  list like this in Compose, but the same holds for any large tree that is not a lazy list: a
+  form, a document, a canvas of many nodes.
+- **Virtualised, the two are close.** Scrolling, kpui's frame takes two thirds of Compose's
+  time and its latency a third (a `LazyColumn` composes the row that comes into view while it
+  handles the scroll, before the frame); a small change takes 15 % less time. The first frame
+  of a new window differs most: Compose takes 48 ms (37 ms after 30 warm-up windows instead of
+  two, so it is not the JIT), kpui 3.2 ms. Where Compose's fixed cost per window goes was not
+  investigated.
+- **Where Compose does better: allocation in the editor.** `textHeavy` is a tie in time,
+  because Skia's CPU rasteriser drawing 2 900 texts into a 1040 × 3200 picture is 97 % of
+  kpui's frame (its `replay`) and evidently most of Compose's; Compose then needs 4 ms more
+  latency for the line it composes while scrolling. But Compose allocates 13 kB per frame there against kpui's 44 kB,
+  and slightly less in `steadyLazy`.
+- **Not measured.** Drawing on the GPU (a Compose window draws with Skia's GPU back end, kpui
+  with Skia or with WebGPU, which takes `textHeavy` from 40 ms to 7 ms); latency in a real window,
+  where both wait for the display's next refresh and Compose animates wheel scrolling over
+  several frames; Android; start-up and memory of a whole application; and Compose code
+  optimised beyond the plain version (stable lambdas, `graphicsLayer`, an `AnnotatedString` per
+  editor line instead of a text per token).
+
+The full tables, with `n/a` where Compose reports no phases, come from the two commands above;
+`:benchmarks:compose:run` prints the side-by-side table when kpui's results are there.
 
 ## Native against the JVM
 
@@ -161,5 +220,9 @@ first frame is still shorter natively.
   rather than narrow it.
 - **Hitboxes of a kept view in fewer objects.** A row view keeps its hitbox in six arrays of
   one entry each, and appending them is a sixth of a `smallChange` frame natively.
+- **Latency in a real window.** The harness measures input to pixels off-screen. A window adds
+  the wait for the display and, with Compose, wheel animation; measuring that needs the
+  platform's event time stamps and the time a frame is presented, in AWT and SDL hosts and in a
+  Compose window.
 - **Allocated bytes on Kotlin/Native.** The runtime counts none, so `alloc/frame` is `n/a`
   natively and `steadyFramesAllocateLittle` guards the JVM only.

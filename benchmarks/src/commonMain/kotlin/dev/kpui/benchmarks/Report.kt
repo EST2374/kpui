@@ -26,7 +26,13 @@ private val Metrics = listOf(
     Metric("allocatedBytes") { it.allocatedBytes },
     Metric("drawOps") { it.drawOps.toLong() },
     Metric("viewsRendered") { it.viewsRendered.toLong() },
+    Metric("inputNanos") { it.inputNanos },
+    Metric("latencyNanos", ::latency),
 )
+
+/** Input-to-pixel latency of [sample]: the input that caused it and the frame, `-1` without input. */
+private fun latency(sample: FrameSample): Long =
+    if (sample.inputNanos < 0L) -1L else sample.inputNanos + sample.frameNanos
 
 /**
  * Collections during the frames of [samples] and their pauses in all, or `null` where the host
@@ -39,7 +45,8 @@ private fun collected(samples: List<FrameSample>): Collections? =
 
 /**
  * The result of one scenario as a JSON document. [environment] describes the machine and
- * runtime, since numbers from different ones cannot be compared.
+ * runtime, since numbers from different ones cannot be compared. A metric the host cannot
+ * measure (the phases of a Compose frame, the latency of a frame no input caused) is `-1`.
  */
 fun ScenarioResult.toJson(environment: Map<String, String>): String = buildString {
     append("{\n")
@@ -88,19 +95,23 @@ private fun quote(text: String): String = buildString {
 
 /**
  * All results as a Markdown table, ready to paste into a pull request. Times are medians in
- * milliseconds, with the 95th percentile of the whole frame next to its median. `gc pauses` is
+ * milliseconds, with the 95th percentile of the whole frame next to its median. `latency` is
+ * input to pixels: handling the input that caused the frame, and the frame. `gc pauses` is
  * the number of collections during the measured frames and how many milliseconds they stopped
- * the program in all.
+ * the program in all. What a host cannot measure shows as `n/a`.
  */
 fun List<ScenarioResult>.toTable(): String {
     val header = listOf(
-        "scenario", "frames", "frame ms", "p95 ms", "render", "layout", "paint", "replay", "gpu wait", "alloc/frame", "gc pauses", "draw ops", "views",
+        "scenario", "frames", "frame ms", "p95 ms", "latency", "render", "layout", "paint", "replay", "gpu wait", "alloc/frame", "gc pauses", "draw ops", "views",
     )
     val rows = ArrayList<List<String>>()
     for (result in this) {
         for (measurement in result.measurements) {
             val samples = measurement.samples
             fun median(value: (FrameSample) -> Long) = summarize(samples.map(value)).median
+            // A metric is unknown when any frame lacks it; a median of a mix would mislead.
+            fun time(value: (FrameSample) -> Long) = if (samples.any { value(it) < 0L }) "n/a" else millis(median(value))
+            fun count(value: (FrameSample) -> Long) = if (samples.any { value(it) < 0L }) "n/a" else median(value).toString()
             val label = "${result.name} / ${measurement.name}"
             if (samples.isEmpty()) {
                 rows.add(listOf(label, "0") + List(header.size - 2) { "–" })
@@ -112,15 +123,16 @@ fun List<ScenarioResult>.toTable(): String {
                     samples.size.toString(),
                     millis(median { it.frameNanos }),
                     millis(summarize(samples.map { it.frameNanos }).p95),
-                    millis(median { it.renderNanos }),
-                    millis(median { it.layoutNanos }),
-                    millis(median { it.paintNanos }),
-                    millis(median { it.replayNanos }),
-                    millis(median { it.waitNanos }),
+                    time(::latency),
+                    time { it.renderNanos },
+                    time { it.layoutNanos },
+                    time { it.paintNanos },
+                    time { it.replayNanos },
+                    time { it.waitNanos },
                     bytes(median { it.allocatedBytes }),
                     collected(samples)?.let { "${it.count} / ${millis(it.pauseNanos)}" } ?: "n/a",
-                    median { it.drawOps.toLong() }.toString(),
-                    median { it.viewsRendered.toLong() }.toString(),
+                    count { it.drawOps.toLong() },
+                    count { it.viewsRendered.toLong() },
                 ),
             )
         }
