@@ -174,7 +174,7 @@ and where kpui stands against Compose and GPUI in [docs/ASSESSMENT.md](docs/ASSE
 ## Status
 
 Version 0.1, an early but working foundation. Verified so far: the test suites, headless
-rendering on Linux, and the gallery on an Android 16 emulator (rendering, taps, text entry with
+rendering on Linux, and the gallery on an Android emulator and a phone (rendering, taps, text entry with
 the soft keyboard, drag scrolling, theme switching). Not there yet:
 
 - grid layout, baseline alignment, `margin: auto`
@@ -182,8 +182,16 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - popovers, tooltips, menus and dialogs (need deferred painting)
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS and Web targets, Maven publishing, accessibility
-- no licence has been chosen for the project yet
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in
 [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Contributing and licence
+
+Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how, and
+[SECURITY.md](SECURITY.md) how to report a vulnerability privately.
+
+kpui is licensed under the [Apache License, Version 2.0](LICENSE). Unless you state otherwise,
+any contribution you submit for inclusion in kpui is licensed under the same terms, without
+additional conditions.
