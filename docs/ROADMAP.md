@@ -941,7 +941,7 @@ the layout engine GPUI uses; decide in L1's PR.
 ### Input track (independent)
 
 - [ ] I1 Multi-line text input
-- [ ] I2 Scrolling into view and scrollbar dragging
+- [x] I2 Scrolling into view and scrollbar dragging
 - [ ] I3 Popovers and an overlay layer
 - [ ] I4 Touch gestures in common code
 - [ ] I5 Touch text selection · Depends on: I3, I4
@@ -969,6 +969,17 @@ them.
   `paintScrollbars`) get hitboxes: dragging the thumb scrolls in proportion, a press on the track
   pages.
 - Tests: `WindowTest`, including a caret below the fold and a safe area that shrinks the window.
+- **Done.** `Window.scrollIntoView(id, rect)` runs after paint with that frame's positions and
+  draws the frame again, so the old position never shows; it keeps a margin of 8 logical
+  pixels where there is room. Focus moved by Tab or `Window.focus` scrolls into view, a press
+  does not (the element would move from under the pointer before the release). `TextInput` asks
+  for its caret whenever an edit, a selection or a composition moves it, once it has focus. A
+  smaller window or a larger `SystemAppearance.safeArea` shows the focused element again
+  (`revealFocused`), in common code, so no host has to: on a Galaxy S24 Ultra a field in the
+  lower half stays above the soft keyboard. Thumbs drag, the track pages, and only a scrollbar
+  that was painted takes a press, so touches on a list's edge are unchanged. It takes up what
+  the phone fixes of #31 started (focus on a touch's release, `revealFocused` called by
+  `KpuiView`) and replaces its scrolling with this one. Eleven cases in `WindowTest`.
 
 **I3 · Popovers and an overlay layer.**
 - Deferred painting: an element can paint into an overlay that the window draws after the tree,
