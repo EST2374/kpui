@@ -52,6 +52,18 @@ at all; the elements it returned are laid out and painted again as they are, see
 `notify()` on the view that draws it. A view that draws things nobody can watch sets `cacheable = false`: it renders in every
 frame, and every `notify()` anywhere asks its window for one.
 
+### The window's size
+
+`render` may ask how large its window is: `windowSize()` (logical pixels) or
+`windowSizeClass()` (`Compact`, `Medium`, `Expanded`, from `Kpui.breakpoints`, Material's 600
+and 840 by default). Both read `state` of the window's `WindowInfo`, which the window updates at
+the start of every frame, so a view that asks depends on it like on any entity and renders
+again when it changes; views that do not ask are reused through a resize. Size and size class
+are two entities, because a view depends on whole entities: one that only asks for the class
+then renders when a resize crosses a breakpoint, not on every pixel. The update does not ask
+for a frame of its own, as the frame it happens in renders those views already. Outside a
+frame (a test calling `render()`) the answers are those of a window of no size.
+
 ### Passing data to a child view
 
 A constructor argument or a plain field of a child view is read once: when the parent renders
@@ -177,7 +189,9 @@ its elements, their scroll offsets, running animations, and timers such as the c
 (`requestAnimationFrame` and `requestFrameAfter` do it for the view that calls them). Elements
 that keep data of their own in `ElementState` call `Window.invalidate(id)` after changing it.
 None of this is something `render` could have read, which is why a stale view keeps its
-elements. A new window size or scale renders everything again, since elements may use either.
+elements. A new scale renders everything again, since pixel snapping depends on it. A new
+window size does not: layout asks the kept nodes again with the new room, and views whose
+`render` looks at the size read it as state (see "The window's size" under [State](#state)).
 
 Elements therefore live from one `render` of their view to the next, and are laid out and
 painted any number of times in between. `Element.buildLayout` and `Div.prepare` have to give

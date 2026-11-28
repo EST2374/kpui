@@ -1144,10 +1144,60 @@ class WindowTest {
         Kpui.invalidate()
         window.redraw()
         assertEquals(listOf(3, 3), listOf(root.renders, inner.renders))
-        // So does a new window size, since elements may depend on it.
+        // So does a new scale, since pixel snapping depends on it; a new size does not (D2).
         window.draw(300f, 200f)
+        assertEquals(listOf(3, 3), listOf(root.renders, inner.renders))
+        window.draw(300f, 200f, scale = 2f)
         assertEquals(listOf(4, 4), listOf(root.renders, inner.renders))
         window.dispose()
+    }
+
+    @Test
+    fun onlyViewsThatReadTheWindowSizeRenderWhenItChanges() {
+        val reader = CountingView { div { text("${windowSize().width.toInt()} wide") } }
+        val other = CountingView { div { size(10.px) } }
+        val root = CountingView { div { child(reader); child(other) } }
+        val (window, _) = open(root)
+        assertEquals(listOf(1, 1, 1), listOf(root.renders, reader.renders, other.renders))
+        val scene = window.draw(300f, 200f)
+        assertEquals(listOf(1, 2, 1), listOf(root.renders, reader.renders, other.renders))
+        assertTrue(scene.ops.any { it is DrawOp.Text && it.layout.text == "300 wide" })
+        // The same size again is no change.
+        window.draw(300f, 200f)
+        assertEquals(2, reader.renders)
+        assertEquals(Size(300f, 200f), window.info.size)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewThatReadsTheSizeClassRendersOnlyWhenItChanges() {
+        val classes = ArrayList<SizeClass>()
+        val reader = CountingView { div { classes.add(windowSizeClass()) } }
+        val (window, _) = open(reader)
+        window.draw(400f, 200f)
+        window.draw(599f, 200f)
+        window.draw(600f, 200f)
+        window.draw(839f, 200f)
+        window.draw(840f, 200f)
+        window.draw(2000f, 200f)
+        assertEquals(listOf(SizeClass.Compact, SizeClass.Medium, SizeClass.Expanded), classes)
+        try {
+            // New breakpoints render every view again, and this one is medium now.
+            Kpui.breakpoints = Breakpoints(medium = 1000f, expanded = 3000f)
+            window.draw(2000f, 200f)
+            assertEquals(SizeClass.Medium, classes.last())
+        } finally {
+            Kpui.breakpoints = Breakpoints()
+        }
+        window.dispose()
+    }
+
+    @Test
+    fun outsideAFrameTheWindowHasNoSize() {
+        assertEquals(Size(0f, 0f), windowSize())
+        assertEquals(SizeClass.Compact, windowSizeClass())
+        assertEquals(SizeClass.Expanded, Breakpoints().classOf(900f))
+        assertTrue(runCatching { Breakpoints(medium = 900f, expanded = 600f) }.isFailure)
     }
 
     @Test

@@ -328,6 +328,12 @@ object Kpui {
      */
     val keymap = Keymap()
 
+    /**
+     * Where the window size classes begin, for every window ([windowSizeClass]). Assigning it
+     * renders every view again.
+     */
+    var breakpoints: Breakpoints by globalState(Breakpoints())
+
     internal val lock = Mutex()
 
     /**

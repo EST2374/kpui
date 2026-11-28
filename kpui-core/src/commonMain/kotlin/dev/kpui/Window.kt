@@ -121,6 +121,12 @@ class Window(private val host: WindowHost, private val root: View) {
     var scale = 1f
         private set
 
+    /**
+     * The window's size and size class as state, for views ([windowSize], [windowSizeClass])
+     * and handlers. Updated at the start of every frame.
+     */
+    val info = WindowInfo()
+
     /** Time of the frame being drawn, from a monotonic clock. */
     var frameTimeNanos = 0L
         private set
@@ -302,6 +308,8 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Called by [Entity.notify] for every window that shows the entity. */
     internal fun notified(entity: Entity) {
+        // Updated at the start of a frame, whose views then see it: no frame more for that.
+        if (info.owns(entity) && drawingThread === currentThread()) return
         // A child view that its owner's render hands new data is laid out later in this very
         // frame, and renders then; another frame would find nothing to do. Not so for the
         // stale-read check, which comes after the frame.
@@ -354,10 +362,13 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     private fun drawFrame(width: Float, height: Float, scale: Float, timeNanos: Long): Scene {
-        // Elements may look at the size and the scale of the window, and pixel snapping depends
-        // on the scale, so a change of either leaves nothing to reuse.
-        val resized = width != this.width || height != this.height || scale != this.scale
+        // Pixel snapping depends on the scale, so a change of it leaves nothing to reuse. A new
+        // size does not: layout asks the kept nodes again, and views that read the size
+        // ([windowSize], [windowSizeClass]) depend on [info], which changes with it.
+        val resized = width != this.width || height != this.height
+        val rescaled = scale != this.scale
         if (resized) bounds = Rect(0f, 0f, width, height)
+        info.update(width, height, Kpui.breakpoints)
         // Less room than before, by a smaller window or more system UI over it (the soft keyboard
         // opening): what has focus may have gone out of view, and comes back.
         val area = SystemAppearance.safeArea
@@ -374,7 +385,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (refreshRequested) {
             refreshRequested = false
             epoch++
-        } else if (resized) {
+        } else if (rescaled) {
             epoch++
         }
         this.width = width
