@@ -81,6 +81,15 @@ class Text(val content: String) : Element(), Styled {
         painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it) }
     }
 
+    override val kind: String get() = "text"
+
+    override fun describe(into: MutableList<String>) {
+        into.add("content=\"$content\"")
+        into.add("style=$style")
+        if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
+        if (ellipsis) into.add("ellipsis")
+    }
+
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         // The same numbers as `boundsAt` and adding up the insets give, without the objects:
@@ -115,6 +124,15 @@ class Img(val image: Image) : Element(), Styled {
     private var fit = ObjectFit.Cover
 
     fun fit(value: ObjectFit): Img = apply { fit = value }
+
+    override val kind: String get() = "img"
+
+    override fun describe(into: MutableList<String>) {
+        // An image has no equality of its own: the same object, or another one.
+        into.add("image=${image.width}x${image.height}@${image.hashCode()}")
+        into.add("style=$style")
+        into.add("fit=$fit")
+    }
 
     override fun buildLayout(cx: Window): LayoutNode = keptNode ?: LayoutNode(style, measure = { knownW, knownH, availW, _ ->
         val w = image.width.toFloat()
@@ -174,6 +192,16 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
 
     /** Draws the outline instead of filling the shape; [width] is in view-box units. */
     fun stroke(width: Float = 2f): Icon = apply { strokeWidth = width }
+
+    override val kind: String get() = "icon"
+
+    override fun describe(into: MutableList<String>) {
+        // `icon(svg)` parses the path anew in every render: its outline is what counts.
+        into.add("path=${path.verbs.size} verbs #${path.verbs.hashCode() * 31 + path.points.hashCode()}")
+        into.add("viewBox=$viewBox")
+        into.add("style=$style")
+        if (strokeWidth != null) into.add("stroke=$strokeWidth")
+    }
 
     override fun buildLayout(cx: Window): LayoutNode {
         color = style.textColor ?: cx.textStyle.color
@@ -245,6 +273,13 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
     override val style = Style()
     private var textStyle = TextStyle()
 
+    override val kind: String get() = "canvas"
+
+    // What it draws is a lambda, which cannot be compared.
+    override fun describe(into: MutableList<String>) {
+        into.add("style=$style")
+    }
+
     override fun buildLayout(cx: Window): LayoutNode {
         textStyle = cx.textStyle.refine(style)
         return keptNode ?: LayoutNode(style, measure = { knownW, knownH, _, _ -> Size(knownW ?: 0f, knownH ?: 0f) })
@@ -280,6 +315,17 @@ class UniformList(
 
     init {
         style.overflowY = Overflow.Scroll
+    }
+
+    override val kind: String get() = "uniformList"
+
+    // The rows are built while the list is laid out, from [item], which cannot be compared.
+    override val renderedChildren: List<Element> get() = emptyList()
+
+    override fun describe(into: MutableList<String>) {
+        into.add("count=$count")
+        into.add("itemHeight=$itemHeight")
+        super.describe(into)
     }
 
     override fun prepare(cx: Window) {

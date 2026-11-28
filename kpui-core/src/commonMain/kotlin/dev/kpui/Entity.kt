@@ -72,9 +72,12 @@ open class Entity {
     fun notify() {
         version = Any()
         for (observer in observers) observer()
-        for (window in windows) window.scheduleFrame()
+        for (window in windows) window.notified(this)
         Kpui.entityChanged()
     }
+
+    /** Whether a window shows this entity, or shows a view that read its state. */
+    internal val shown: Boolean get() = windows.isNotEmpty()
 
     /** The former name of [notify]. */
     @Deprecated("Use notify()", ReplaceWith("notify()"))
@@ -200,6 +203,10 @@ fun <T> globalState(initial: T): StateProperty<T> = StateProperty(null, initial)
  * then laid out and painted again as they are. That makes [render] a function of `state`
  * properties: whatever else it reads, such as a field a parent sets or a plain field of an
  * embedded view, must be a `state` property too, or be followed by [notify] on this view.
+ *
+ * A parent hands data to a child view with `child(key, create) { it.prop = value }`: the
+ * update block assigns the child's `state` properties, so the child renders again when, and
+ * only when, a value differs. [Kpui.staleReadCheck] finds views that read something else.
  */
 abstract class View : Entity() {
     /**
@@ -216,7 +223,84 @@ abstract class View : Entity() {
      */
     internal var cache: ViewCache? = null
 
+    // The views this one shows with `child(key, create, update)`, by key. It owns them: each
+    // lives while a window shows it and is released when none does any more (see [hidden]).
+    @Volatile private var keyed: KeyedViews? = null
+
+    // The view that made this one for `child(key, ...)`, and the key it made it for.
+    private var owner: View? = null
+    private var ownerKey: Any? = null
+
     abstract fun render(): Element
+
+    /** The view this one made for `child(key, ...)` under [key], if it still has it. */
+    internal fun keyedChild(key: Any): View? = keyed?.locked { it[key] }
+
+    /** Takes [child] in as the view for [key]; one made for the key before is released. */
+    internal fun adopt(key: Any, child: View) {
+        child.owner = this
+        child.ownerKey = key
+        val views = keyed ?: Kpui.exclusive { keyed ?: KeyedViews().also { keyed = it } }
+        val replaced = views.locked { it.put(key, child) }
+        if (replaced != null && replaced !== child) {
+            replaced.owner = null
+            replaced.release()
+        }
+    }
+
+    /**
+     * Called when a window let go of this view. A view made by `child(key, ...)` that no window
+     * shows any more is gone from its owner's elements: the owner forgets and releases it, and
+     * makes a new one if the key comes back.
+     */
+    internal fun hidden() {
+        val parent = owner ?: return
+        val key = ownerKey ?: return
+        val siblings = parent.keyed ?: return
+        val gone = siblings.locked {
+            if (shown || it[key] !== this) {
+                false
+            } else {
+                it.remove(key)
+                true
+            }
+        }
+        if (gone) {
+            owner = null
+            ownerKey = null
+            release()
+        }
+    }
+
+    /** Also releases the views this one made with `child(key, ...)`. */
+    override fun release() {
+        super.release()
+        val children = keyed?.locked { views -> views.values.toList().also { views.clear() } } ?: return
+        for (child in children) {
+            child.owner = null
+            child.release()
+        }
+    }
+}
+
+/**
+ * The views one view made with `child(key, ...)`. Behind a lock of their own rather than
+ * [Kpui.exclusive]: looking a key up runs its `equals` and `hashCode`, which are the caller's
+ * code and might read `state`, and a read takes `Kpui.exclusive` to record itself.
+ */
+private class KeyedViews {
+    private val lock = Mutex()
+    private val views = HashMap<Any, View>()
+
+    inline fun <T> locked(block: (HashMap<Any, View>) -> T): T {
+        // Two threads meet here only if two windows on them show the same view.
+        while (!lock.tryLock()) { /* held for a moment only */ }
+        try {
+            return block(views)
+        } finally {
+            lock.unlock()
+        }
+    }
 }
 
 /** Process-wide runtime: keeps track of open windows so state changes can redraw them. */
@@ -277,17 +361,40 @@ object Kpui {
      * state read by a background thread is nobody's.
      */
     internal fun trackRead(entity: Entity) {
+        windowDrawingHere()?.trackRead(entity)
+    }
+
+    /** The window the calling thread is drawing, or `null` if it is drawing none. */
+    internal fun windowDrawingHere(): Window? {
         val open = windows
         var thread: Any? = null
         for (i in open.indices) {
             val drawing = open[i].drawingThread ?: continue
             if (thread == null) thread = currentThread()
-            if (drawing === thread) {
-                open[i].trackRead(entity)
-                return
-            }
+            if (drawing === thread) return open[i]
         }
+        return null
     }
+
+    /**
+     * A debug aid that finds `render` functions which read something other than `state`: a
+     * plain field, a constructor argument a parent passed, a global. Such a view is reused
+     * while that data changes, and goes on showing the old elements without an error.
+     *
+     * While this is set, every window renders each view it reused a second time at the end of
+     * the frame and compares the elements with those it kept. If they differ, it calls this with
+     * the view and the first difference, once per view until the view renders again. It costs a
+     * render of every reused view in every frame, so leave it `null` (the default) in release
+     * builds; set it in debug builds and tests:
+     *
+     * ```
+     * Kpui.staleReadCheck = { println(it.message) }   // or fail(it.message) in a test
+     * ```
+     *
+     * Lambdas (handlers, what a [Canvas] draws) cannot be compared; whether there is one can.
+     * A view that counts its renders (a test that checks caching) counts the second ones too.
+     */
+    @Volatile var staleReadCheck: ((StaleRead) -> Unit)? = null
 }
 
 /** Identifies the calling thread; compared by identity. */

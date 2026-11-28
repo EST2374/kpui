@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.reflect.KClass
 
 /**
  * A node of the UI tree. Elements are cheap objects that describe what a [View] shows: `render`
@@ -43,6 +44,19 @@ abstract class Element {
      */
     internal open fun keepText(cache: TextLayoutCache) {}
 
+    /** What `Kpui.staleReadCheck` calls this kind of element in a path, such as `div`. */
+    internal open val kind: String get() = "element"
+
+    /**
+     * For `Kpui.staleReadCheck`: what this element, without its children, was built with, as
+     * `name=value` entries that a second render of an unchanged view repeats. Lambdas are new
+     * objects in every render, so only whether there is one goes in.
+     */
+    internal open fun describe(into: MutableList<String>) {}
+
+    /** For `Kpui.staleReadCheck`: the children `render` gave this element, not those it makes itself. */
+    internal open val renderedChildren: List<Element> get() = emptyList()
+
     /** Emits draw operations. [origin] is the parent's top-left corner in window coordinates. */
     abstract fun paint(origin: Point, cx: Window)
 
@@ -73,8 +87,52 @@ interface ParentElement {
  */
 fun <P : ParentElement> P.child(element: Element): P = apply { add(element) }
 
-/** Embeds another view; its `render` result becomes a child of this element. */
+/**
+ * Embeds another view; its `render` result becomes a child of this element. The caller keeps
+ * [view] and its state. To show views made from data, one per item, use the `child` that takes
+ * a key: it keeps them for you and hands them their data.
+ */
 fun <P : ParentElement> P.child(view: View): P = apply { add(ViewElement(view)) }
+
+/**
+ * Embeds a view that the view being rendered owns: [create] makes it the first time [key]
+ * comes up, and later renders that ask for [key] get the same instance, with its state.
+ * [update] runs in every render and hands the child its data by assigning its `state`
+ * properties, so the child renders again when, and only when, a value differs:
+ *
+ * ```
+ * class MessageRow : View() {
+ *     var message by state(Message.Empty)
+ *     var expanded by state(false)          // the row's own state, kept across renders
+ *     override fun render() = div { text(message.text); onClick { expanded = !expanded } }
+ * }
+ *
+ * override fun render() = div {
+ *     for (message in model.messages) child(message.id, ::MessageRow) { it.message = message }
+ * }
+ * ```
+ *
+ * A constructor argument or a plain field is read once and never updates; pass data through
+ * [update] instead. A keyed view lives while a window shows it: one whose key a render leaves
+ * out, or that leaves the visible part of a `uniformList`, is released (see [Entity.release]),
+ * and the key makes a new one when it comes back. Keep a view in a field of the parent and
+ * embed it with `child(view)` when its state must outlast that. Keys are compared with `equals`
+ * and must be unique among the children of one view; a key that comes up with another type of
+ * view gets a new one. Outside a window's frame (a test calling `render()` directly) every call
+ * makes a new view.
+ */
+inline fun <P : ParentElement, reified V : View> P.child(
+    key: Any,
+    noinline create: () -> V,
+    noinline update: (V) -> Unit = {},
+): P = apply { add(keyedView(key, V::class, create, update)) }
+
+/** The element for `child(key, create, update)`; not inline, so that it may use internals. */
+@PublishedApi
+internal fun <V : View> keyedView(key: Any, type: KClass<V>, create: () -> V, update: (V) -> Unit): ViewElement {
+    val view = Kpui.windowDrawingHere()?.keyedChild(key, type, create, update) ?: create().also(update)
+    return ViewElement(view).also { it.key = key }
+}
 
 /** Appends a [Text] showing [content]. */
 fun <P : ParentElement> P.child(content: String): P = apply { add(Text(content)) }
@@ -98,6 +156,11 @@ fun <P : ParentElement> P.children(vararg elements: Element): P = apply {
  */
 class ViewElement(val view: View) : Element() {
     private var cache: ViewCache? = null
+
+    /** The key of `child(key, create, update)` that made this element, if one did. */
+    internal var key: Any? = null
+
+    override val kind: String get() = "view " + (view::class.simpleName ?: "View")
 
     override fun buildLayout(cx: Window): LayoutNode {
         val kept = cx.keptView(view)
@@ -270,6 +333,45 @@ open class Div : Element(), Styled, ParentElement {
 
     override fun keepText(cache: TextLayoutCache) {
         for (i in children.indices) children[i].keepText(cache)
+    }
+
+    override val kind: String get() = "div"
+
+    override val renderedChildren: List<Element> get() = children
+
+    /** What [id] set, for `Kpui.staleReadCheck` to name the element by. */
+    internal val idKey: Any? get() = key
+
+    override fun describe(into: MutableList<String>) {
+        if (key != null) into.add("id=$key")
+        into.add("style=$style")
+        if (!enabled) into.add("enabled=false")
+        if (focusable) into.add("focusable")
+        if (autoFocus) into.add("autoFocus")
+        if (occluding) into.add("occlude")
+        if (!showScrollbars) into.add("scrollbars=false")
+        if (sticksToBottom) into.add("stickToBottom")
+        if (scrollHandle != null) into.add("trackScroll")
+        // What a refinement sets is known only by running it, on a style of its own.
+        describeRefinement("hover", hoverStyle, into)
+        describeRefinement("active", activeStyle, into)
+        describeRefinement("focus", focusStyle, into)
+        describeRefinement("focusVisible", focusVisibleStyle, into)
+        describeRefinement("disabled", disabledStyle, into)
+        animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
+        if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
+        val handlers = listOf(
+            "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
+            "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
+            "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
+            "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
+            "onFocus" to focusHandler, "onBack" to backHandler,
+        )
+        for ((name, handler) in handlers) if (handler != null) into.add(name)
+    }
+
+    private fun describeRefinement(name: String, block: (StyleScope.() -> Unit)?, into: MutableList<String>) {
+        if (block != null) into.add("$name=" + StyleScope(Style()).apply(block).style)
     }
 
     // -----------------------------------------------------------------------------------------

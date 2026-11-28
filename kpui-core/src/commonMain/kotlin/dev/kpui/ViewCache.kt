@@ -70,6 +70,12 @@ internal class ViewCache(
     var checkedFrame = 0L
     var checkedClean = false
 
+    /** The frame in which the view rendered these elements. */
+    var renderedFrame = 0L
+
+    /** Set once `Kpui.staleReadCheck` heard about this view, so that it hears only once. */
+    var staleReported = false
+
     var content: Element? = null
     var node: LayoutNode? = null
 
@@ -206,12 +212,14 @@ internal class ViewCache(
     fun release() {
         if (view.cache === this) view.cache = null
         view.releasedBy(window)
+        view.hidden()
         val known = dependencies ?: return
         for (i in known.indices) {
             val entity = known[i]
             // The mark would otherwise keep this cache, and with it the view's elements, alive.
             if (entity.trackedBy === this) entity.trackedBy = null
             entity.releasedBy(window)
+            if (entity is View) entity.hidden()
         }
     }
 

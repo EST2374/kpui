@@ -2,6 +2,8 @@ package dev.kpui.examples.apps
 
 import dev.kpui.DrawOp
 import dev.kpui.Keys
+import dev.kpui.Kpui
+import dev.kpui.StaleRead
 import dev.kpui.components.Theme
 import dev.kpui.components.ThemeManager
 import dev.kpui.desktop.HeadlessWindow
@@ -13,6 +15,7 @@ import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.installMusicTheme
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +29,14 @@ import kotlin.test.assertTrue
  */
 class AppsTest {
     private var host: HeadlessWindow? = null
+
+    // Every frame of these tests also checks that the apps' views render only from state.
+    private val staleReads = ArrayList<StaleRead>()
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
 
     private fun open(width: Int, height: Int, view: () -> dev.kpui.View): HeadlessWindow =
         HeadlessWindow(width, height) { view() }.also { host = it; it.renderPng() }
@@ -41,6 +52,8 @@ class AppsTest {
         host?.dispose()
         ThemeManager.light = Theme.light()
         ThemeManager.dark = Theme.dark()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
     // -----------------------------------------------------------------------------------------
