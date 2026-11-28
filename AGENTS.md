@@ -56,6 +56,7 @@ examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md and images for the README
+site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
