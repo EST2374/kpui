@@ -321,6 +321,13 @@ object Kpui {
             ?: error("No UI dispatcher: the host must set Kpui.uiDispatcher before Entity.launch is used")
         set(value) { hostDispatcher = value }
 
+    /**
+     * The key bindings of every window: an app adds its defaults here at start, and a user's
+     * keymap after them, which overrides them. A window's own [Window.keymap] comes after this
+     * one. Change it on the UI thread.
+     */
+    val keymap = Keymap()
+
     internal val lock = Mutex()
 
     /**

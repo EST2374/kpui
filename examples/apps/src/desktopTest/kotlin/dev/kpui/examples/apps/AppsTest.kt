@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.DrawOp
 import dev.kpui.Keys
 import dev.kpui.Kpui
+import dev.kpui.Modifiers
 import dev.kpui.StaleRead
 import dev.kpui.components.Theme
 import dev.kpui.components.ThemeManager
@@ -13,6 +14,10 @@ import dev.kpui.examples.apps.chat.installChatTheme
 import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
+import dev.kpui.examples.apps.music.NextTrack
+import dev.kpui.examples.apps.music.PreviousTrack
+import dev.kpui.examples.apps.music.TogglePlayback
+import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.music.installMusicTheme
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -53,6 +58,7 @@ class AppsTest {
         ThemeManager.light = Theme.light()
         ThemeManager.dark = Theme.dark()
         Kpui.staleReadCheck = null
+        Kpui.keymap.clear()
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
@@ -254,6 +260,40 @@ class AppsTest {
         window.renderPng()
         assertEquals(Page.Home, model.page)
         assertFalse(window.window.back())
+    }
+
+    @Test
+    fun keysAndActionsDriveThePlayerButNotTheSearchField() {
+        installMusicTheme()
+        installMusicKeys()
+        installMusicKeys()
+        val model = MusicModel(realTime = false)
+        val window = open(1280, 800) { MusicView(model) }
+        val ctrl = Modifiers(control = true)
+
+        // Nothing has focus: the keys go to the player at the root.
+        assertTrue(window.window.keyDown(Keys.Space))
+        assertTrue(model.playing)
+        window.window.keyDown(Keys.Right, ctrl)
+        window.window.keyDown(Keys.Right, ctrl)
+        assertEquals(2, model.index)
+        assertTrue(window.window.dispatch(PreviousTrack))
+        assertEquals(1, model.index)
+        assertEquals(listOf(TogglePlayback::class, NextTrack::class, PreviousTrack::class), window.window.availableActions())
+        assertEquals(listOf("space"), window.window.keyBindingsFor(TogglePlayback).map { it.toString() })
+
+        // In the search field Space types a space and leaves the player alone.
+        model.open(Page.Search)
+        window.renderPng()
+        val placeholder = window.window.scene.ops.firstNotNullOf { op ->
+            (op as? DrawOp.Glyphs)?.takeIf { "What do you want" in it.text }
+        }
+        window.click(placeholder.x + 20f, placeholder.y - 5f)
+        window.window.keyDown(Keys.Space)
+        window.window.textInput(" ")
+        window.renderPng()
+        assertEquals(" ", model.search)
+        assertTrue(model.playing)
     }
 
     @Test

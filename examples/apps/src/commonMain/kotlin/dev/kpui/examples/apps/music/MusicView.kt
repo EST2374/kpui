@@ -106,12 +106,22 @@ class MusicView(
     private val compact: Boolean = false,
 ) : View() {
 
+    companion object {
+        /** The key context of the whole player, where [musicKeymap]'s bindings apply. */
+        const val KEY_CONTEXT = "MusicPlayer"
+    }
+
     override fun render(): Element = surface {
         val colors = if (theme.isDark) MusicColors.Dark else MusicColors.Light
         col()
         bg(colors.window)
         // Back (the gesture, the mouse's side button) returns to the page before.
         if (model.canGoBack) onBack { model.back() }
+        // Keys reach these through musicKeymap, without focus too: they then go to the root.
+        keyContext(KEY_CONTEXT)
+        onAction<TogglePlayback> { model.togglePlay() }
+        onAction<NextTrack> { model.next() }
+        onAction<PreviousTrack> { model.previous() }
         if (compact) {
             div {
                 flex1(); col(); overflowYScroll(); bg(colors.panel)

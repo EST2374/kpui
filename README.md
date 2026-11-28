@@ -91,8 +91,9 @@ views with `child(item.id, ::Row) { it.item = item }`, and `Kpui.staleReadCheck`
 `render` that read anything but state.
 
 **Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
-traversal (scrolled into view, rings only for keyboard focus), shortcuts such as
-`onKey("ctrl-s") { }`, text entry with selection and clipboard, and the Android soft keyboard,
+traversal (scrolled into view, rings only for keyboard focus), typed actions with key contexts
+and rebindable keymaps (`onAction<Save> { }`, `"ctrl-k ctrl-s"` sequences, as in GPUI),
+shortcuts such as `onKey("escape") { }`, text entry with selection and clipboard, and the Android soft keyboard,
 which keeps the focused field in view. On Android, text follows the system's font size.
 
 **Components** (`kpui-components`): `button`, `checkbox`, `radio`, `switch`, `slider`,

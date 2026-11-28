@@ -98,7 +98,8 @@ object Keys {
 
 /**
  * A key combination such as `"ctrl-s"`, `"cmd-shift-p"` or `"escape"`, written the way GPUI
- * key bindings are. `primary` matches Control or Command, whichever the platform uses.
+ * key bindings are. `primary` matches Control or Command, whichever the platform uses. Several
+ * typed one after another make a [KeySequence].
  */
 class Keystroke private constructor(
     val key: String,
@@ -108,6 +109,7 @@ class Keystroke private constructor(
     private val meta: Boolean,
     private val primary: Boolean,
 ) {
+    /** Whether [event] is this keystroke: the same key with exactly these modifiers. */
     fun matches(event: KeyEvent): Boolean {
         if (event.key != key) return false
         val m = event.modifiers
@@ -119,26 +121,50 @@ class Keystroke private constructor(
         return m.shift == shift && m.alt == alt
     }
 
+    /** The keystroke as a keymap writes it, modifiers in a fixed order: `"ctrl-shift-p"`. */
+    override fun toString(): String = buildString {
+        if (primary) append("primary-")
+        if (control) append("ctrl-")
+        if (alt) append("alt-")
+        if (shift) append("shift-")
+        if (meta) append("cmd-")
+        append(key)
+    }
+
     companion object {
+        /**
+         * Reads modifiers and a key joined by `-`, e.g. `"ctrl-shift-p"`; the minus key is
+         * written as itself (`"ctrl--"`). Throws [IllegalArgumentException] on an unknown modifier.
+         */
         fun parse(source: String): Keystroke {
-            val parts = source.lowercase().split('-').filter { it.isNotEmpty() }
-            require(parts.isNotEmpty()) { "Empty keystroke" }
+            val text = source.trim().lowercase()
+            require(text.isNotEmpty()) { "Empty keystroke" }
+            // The minus key is written as itself: "-", "ctrl--".
+            val split = when {
+                text == "-" -> -1
+                text.endsWith("--") -> text.length - 2
+                else -> text.lastIndexOf('-')
+            }
+            val key = text.substring(split + 1)
+            require(key.isNotEmpty()) { "No key in keystroke '$source'" }
             var control = false
             var shift = false
             var alt = false
             var meta = false
             var primary = false
-            for (part in parts.dropLast(1)) {
-                when (part) {
-                    "ctrl", "control" -> control = true
-                    "shift" -> shift = true
-                    "alt", "option" -> alt = true
-                    "cmd", "meta", "super", "win" -> meta = true
-                    "primary", "mod" -> primary = true
-                    else -> throw IllegalArgumentException("Unknown modifier '$part' in keystroke '$source'")
+            if (split > 0) {
+                for (part in text.substring(0, split).split('-')) {
+                    when (part) {
+                        "ctrl", "control" -> control = true
+                        "shift" -> shift = true
+                        "alt", "option" -> alt = true
+                        "cmd", "meta", "super", "win" -> meta = true
+                        "primary", "mod" -> primary = true
+                        else -> throw IllegalArgumentException("Unknown modifier '$part' in keystroke '$source'")
+                    }
                 }
             }
-            return Keystroke(parts.last(), control, shift, alt, meta, primary)
+            return Keystroke(key, control, shift, alt, meta, primary)
         }
     }
 }
