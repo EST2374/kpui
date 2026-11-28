@@ -21,6 +21,7 @@ java {
 
 dependencies {
     implementation(project(":examples:gallery"))
+    implementation(project(":examples:apps"))
     runtimeOnly(skikoRuntime)
     runtimeOnly(project(":kpui-wgpu"))
 }
@@ -34,6 +35,18 @@ application {
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
         "--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED",
     )
+}
+
+// The example apps in a window: `./gradlew :examples:desktop:runChat` or `runMusic`.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music")) {
+    tasks.register<JavaExec>(task) {
+        group = "application"
+        description = "Runs the $app example app."
+        classpath = sourceSets["main"].runtimeClasspath
+        mainClass.set(application.mainClass)
+        jvmArgs(application.applicationDefaultJvmArgs)
+        args("--app=$app")
+    }
 }
 
 // Renders the gallery without opening a window and writes PNGs to <repo>/screenshots.

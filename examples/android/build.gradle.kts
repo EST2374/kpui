@@ -24,4 +24,5 @@ android {
 
 dependencies {
     implementation(project(":examples:gallery"))
+    implementation(project(":examples:apps"))
 }

@@ -2,22 +2,38 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.Keys
 import dev.kpui.Modifiers
+import dev.kpui.View
+import dev.kpui.components.Theme
 import dev.kpui.components.ThemeManager
 import dev.kpui.components.ThemeMode
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.chat.ChatModel
+import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.installChatTheme
+import dev.kpui.examples.apps.music.MusicModel
+import dev.kpui.examples.apps.music.MusicView
+import dev.kpui.examples.apps.music.Page
+import dev.kpui.examples.apps.music.installMusicTheme
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
 
 /**
- * Renders the gallery off-screen. Run it with `./gradlew :examples:desktop:screenshots` to see
+ * Renders the gallery and the example apps off-screen. Run it with `./gradlew :examples:desktop:screenshots` to see
  * what a change looks like without opening a window, in light and dark and at phone width.
  */
 fun main(args: Array<String>) {
     val directory = File(args.firstOrNull() ?: "screenshots")
 
-    fun shot(name: String, width: Int, height: Int, mode: ThemeMode, interact: (HeadlessWindow) -> Unit = {}) {
+    fun shot(
+        name: String,
+        width: Int,
+        height: Int,
+        mode: ThemeMode,
+        view: () -> View = { GalleryView() },
+        interact: (HeadlessWindow) -> Unit = {},
+    ) {
         ThemeManager.mode = mode
-        val window = HeadlessWindow(width, height, scale = 2f) { GalleryView() }
+        val window = HeadlessWindow(width, height, scale = 2f) { view() }
         window.renderPng()
         interact(window)
         val file = File(directory, "$name.png")
@@ -59,4 +75,52 @@ fun main(args: Array<String>) {
         window.window.keyDown(Keys.Enter)
         window.advance(300)
     }
+
+    appShots(::shot)
+}
+
+private typealias Shot = (String, Int, Int, ThemeMode, () -> View, (HeadlessWindow) -> Unit) -> Unit
+
+/**
+ * The chat and the music player. Their models keep their own time (`realTime = false`), so a
+ * shot shows the same moment every run. The apps change the global theme, which is put back at
+ * the end.
+ */
+private fun appShots(shot: Shot) {
+    installChatTheme()
+    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(realTime = false)) }) {}
+    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(realTime = false)) }) {}
+    val sent = ChatModel(realTime = false)
+    shot("chat-typing", 1200, 780, ThemeMode.Light, { ChatView(sent) }) { window ->
+        // Into the composer at the bottom of the conversation, a message, Enter, and a second
+        // and a half: the other side has read it and is typing.
+        window.window.mouseDown(800f, 752f)
+        window.window.mouseUp(800f, 752f)
+        window.window.textInput("Is that the one by the lake?")
+        window.window.keyDown(Keys.Enter)
+        sent.advance(1_500)
+        window.renderPng()
+    }
+    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false), compact = true) }) {}
+    val phone = ChatModel(realTime = false).apply { select(1) }
+    shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, compact = true) }) {}
+
+    installMusicTheme()
+    shot("music-dark", 1280, 800, ThemeMode.Dark, { MusicView(playingModel()) }) {}
+    val list = playingModel().apply { open(Page.OfPlaylist(1)) }
+    shot("music-playlist", 1280, 800, ThemeMode.Dark, { MusicView(list) }) {}
+    val light = playingModel().apply { open(Page.OfPlaylist(3)) }
+    shot("music-light", 1280, 800, ThemeMode.Light, { MusicView(light) }) {}
+    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel(), compact = true) }) {}
+    val phoneList = playingModel().apply { open(Page.OfPlaylist(1)) }
+    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList, compact = true) }) {}
+
+    ThemeManager.light = Theme.light()
+    ThemeManager.dark = Theme.dark()
+}
+
+/** A player 1:23 into the second song of the first playlist. */
+private fun playingModel() = MusicModel(realTime = false).apply {
+    play(1, 1)
+    advance(83_000)
 }

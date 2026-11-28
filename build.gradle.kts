@@ -27,6 +27,7 @@ tasks.register("verify") {
         ":benchmarks:desktopTest",
         // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
         ":benchmarks:linuxX64Test",
+        ":examples:apps:desktopTest",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
     )

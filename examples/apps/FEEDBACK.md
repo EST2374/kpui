@@ -1,0 +1,77 @@
+# Feedback from building the example apps
+
+Notes taken while an AI agent (Claude) built `examples/apps`, a chat app and a music player.
+They cover what was hard, what had to be worked around and what helped. The point is to make
+kpui easier to use for agents, and for people, who learn the framework from its code instead of
+from experience. Every point names where it came up and what would have helped.
+
+## Gaps in the framework
+
+1. **`render()` does not know the window's size.** A real app needs a different layout on a
+   phone (list *or* conversation) than on the desktop (list *and* conversation). Flex-wrap is
+   enough for the gallery's cards but not for whole screens. Workaround: the host passes a
+   `compact` flag into the view. That is wrong when a desktop window is made narrow.
+   *Would help:* the window's size (or a size class) as reactive state that `render` may read,
+   like `ThemeManager.current`.
+2. **No scrolling from code.** A chat has to stay at its newest message and jump there after
+   sending. On `main` the scroll offset lives in private `ElementState` and nothing can set it
+   (no `scrollToEnd`, no "stick to bottom", no reversed scroll container). The branch
+   `feat/i2-scroll-into-view` may cover part of this. Workaround: none. On the Pixel 8 emulator
+   the keyboard alone is enough: it shrinks the conversation, the conversation stays scrolled to
+   the top, and the message just sent and the reply are below the visible area. Of all the gaps,
+   this one makes a chat app feel broken.
+3. **Time in tests.** `HeadlessWindow.advance` moves the frame clock, but coroutines started
+   with `Entity.launch` + `delay` follow the real clock on `Dispatchers.Main`. So a model with
+   timers (a reply after two seconds, a playing track) cannot be tested through the window.
+   Workaround: each model keeps its own virtual time, `advance(millis)`, which a coroutine
+   drives in the app and tests call directly. *Would help:* a frame-clock-based timer API
+   (`cx.after(ms)` / `Entity.every(ms)`) that `HeadlessWindow.advance` drives, or a
+   documented test dispatcher.
+
+## Things that took searching
+
+4. **Finding elements in tests.** `ComponentsTest` clicks fixed coordinates (`click(30f, 30f)`).
+   An agent cannot see the layout, so it either guesses pixels or reads them off a screenshot.
+   *Would help:* a lookup in `HeadlessWindow`, e.g. `window.boundsOf(id)` or
+   `clickText("Send")`, using the element ids and hitboxes that already exist.
+5. **The theme is global.** `ThemeManager.light/dark` is process-wide state, so an app that
+   wants its own colours overwrites it. `Screenshots.kt` renders several apps in one process
+   and has to reset the theme between them. *Would help:* a theme per window, or per subtree
+   (`themed(theme) { ... }`).
+   On Android it is worse: the gallery, the chat and the player are three activities in one
+   process, so each `onCreate` has to install its theme and the gallery has to put the default
+   back.
+6. **Fill or outline is the caller's call for every icon.** `icon(path)` fills,
+   `icon(path) { stroke() }` draws the outline, and the path data does not say which one it was
+   drawn for. A wrong guess shows up only in a screenshot (a filled "search" glass is a black
+   disc). Workaround: comments in `AppIcons`, and a `stroke` flag on every helper that takes a
+   path. *Would help:* an `IconData(path, stroked)` type instead of a bare string.
+7. **`center()` does nothing on a plain `div`.** A `div` is a block until `row()`, `col()` or
+   `flex()` makes it a flex container, so `size(40.px); roundedFull(); center()` puts the
+   initials in an avatar at the top left, without an error. In CSS the same mistake behaves the
+   same way, so an agent (or a person) who knows CSS makes it too. It was the only bug in the
+   first screenshots, in eleven places. The gallery always writes `row(); center()`, but nothing
+   says it has to. *Would help:* let `center()`/`items*()`/`justify*()` make the box a flex
+   container when it is a block (Tailwind cannot do this, kpui can), or at least say so in their
+   KDoc.
+
+## Smaller things
+
+- No horizontal "shelf" (a row of cards that scrolls sideways and snaps). `overflowXScroll()`
+  works with Shift + wheel (the AWT host turns it into a sideways delta), a touchpad and touch.
+  A plain wheel over the row scrolls the page, which is right, but nothing hints that the row
+  scrolls at all once its scrollbar is hidden. That one has to be found in `Application.kt`.
+- `Text` wraps inside `maxW(Fraction(0.65f))` and the bubble shrinks to fit its text, as it
+  should. That just worked, which is not a given in layout engines.
+
+## What made it easy
+
+- The Tailwind-like names (`row()`, `gap()`, `p()`, `roundedFull()`) are guessable, and
+  `grep '^fun <S : Styled>' Styled.kt` lists them all in one go.
+- `Text.size(Int)` is a deprecated error with a message that says what to write instead. That
+  is exactly the kind of guard rail that helps an agent who guesses.
+- Both apps compiled almost at the first try (one name clash: a `private set` property and a
+  function `setPlaying` have the same JVM signature, which is Kotlin, not kpui), and the
+  screenshot task made every layout mistake visible within a minute.
+- `AGENTS.md` (commands table, "Toolchain facts that are easy to get wrong") saved several
+  wrong turns. The gallery is a good, compact reference for each component's signature.
