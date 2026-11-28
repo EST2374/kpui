@@ -141,6 +141,9 @@ internal class EventLoop private constructor() {
         fun start(videoDriver: String? = null): EventLoop {
             current?.let { return it }
             if (videoDriver != null) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, videoDriver)
+            // Text fields show what an input method composes themselves, underlined at the caret;
+            // without this, SDL asks input methods to show it in a window of their own.
+            SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition")
             check(SDL_Init(SDL_INIT_VIDEO)) { "SDL could not start: ${sdlError()}" }
             installNativeImageDecoder()
             val loop = EventLoop()
@@ -154,7 +157,7 @@ internal class EventLoop private constructor() {
 
         private val WINDOW_EVENTS = SDL_EVENT_WINDOW_FIRST..SDL_EVENT_WINDOW_LAST
         private val INPUT_EVENTS = setOf(
-            SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT,
+            SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_TEXT_EDITING,
             SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL,
         )
     }

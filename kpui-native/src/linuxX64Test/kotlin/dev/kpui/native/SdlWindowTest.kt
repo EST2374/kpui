@@ -2,6 +2,7 @@ package dev.kpui.native
 
 import dev.kpui.Element
 import dev.kpui.Kpui
+import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.bg
 import dev.kpui.div
@@ -37,6 +38,8 @@ class SdlWindowTest {
                 bg(rgb(0xD63B30))
                 onClick { log.add("click") }
                 onTextInput { log.add("text $it") }
+                onComposition { log.add("compose ${it.text} ${it.cursor}" + if (it.isCommit) " commit" else "") }
+                caretBounds { Rect(10f, 20f, 1f, 16f) }
                 onKeyDown { log.add("key ${it.key}" + if (it.modifiers.control) " ctrl" else "") }
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
             }
@@ -103,6 +106,33 @@ class SdlWindowTest {
         // Outside the box: nobody's click, and the box loses focus.
         click(150f, 150f)
         assertEquals(listOf("click", "text é", "key a ctrl", "key left", "scroll 0.0 48.0"), probe.log)
+    }
+
+    @Test
+    fun whatAnInputMethodComposesReachesTheFocusedElement() {
+        click(50f, 50f)
+        memScoped {
+            fun compose(composed: String, start: Int) = send(SDL_EVENT_TEXT_EDITING) {
+                edit.text = composed.cstr.ptr
+                edit.start = start
+                edit.length = 0
+            }
+            compose("にほ", 1)
+            // SDL counts the caret in characters; an emoji is two of Kotlin's.
+            compose("a😀b", 2)
+            compose("日本語", -1)
+            val committed = "日本語".cstr.ptr
+            send(SDL_EVENT_TEXT_INPUT) { text.text = committed }
+        }
+        assertEquals(
+            listOf("click", "compose にほ 1", "compose a😀b 3", "compose 日本語 3", "compose 日本語 3 commit"),
+            probe.log,
+        )
+        // After a frame SDL knows where the caret is, for the candidate window.
+        loop.step(0)
+        assertEquals(listOf(10, 20, 1, 16), host.sdlInputArea())
+        assertEquals(3, utf16Offset("a😀b", 2))
+        assertEquals(4, utf16Offset("a😀b", 9))
     }
 
     @Test
