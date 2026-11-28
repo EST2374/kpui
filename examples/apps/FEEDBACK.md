@@ -13,6 +13,8 @@ from experience. Every point names where it came up and what would have helped.
    `compact` flag into the view. That is wrong when a desktop window is made narrow.
    *Would help:* the window's size (or a size class) as reactive state that `render` may read,
    like `ThemeManager.current`.
+   *Done (D2):* `windowSizeClass()` in `render`; the views lost their `compact` parameter and
+   change layout when a desktop window is made narrow (`AppsTest`).
 2. **No scrolling from code.** A chat has to stay at its newest message and jump there after
    sending. On `main` the scroll offset lives in private `ElementState` and nothing can set it
    (no `scrollToEnd`, no "stick to bottom", no reversed scroll container). The branch

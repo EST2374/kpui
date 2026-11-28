@@ -23,14 +23,22 @@ import org.jetbrains.skia.Surface
  * [width] and [height] are logical pixels; [scale] multiplies the resolution of the output.
  */
 class HeadlessWindow(
-    val width: Int,
-    val height: Int,
+    width: Int,
+    height: Int,
     val scale: Float = 1f,
     private val background: Color = Color.White,
     root: () -> View,
 ) : WindowHost {
     override val textSystem = SkiaTextSystem()
     override var clipboardText: String? = null
+
+    /** Width in logical pixels; change it with [resize]. */
+    var width: Int = width
+        private set
+
+    /** Height in logical pixels; change it with [resize]. */
+    var height: Int = height
+        private set
 
     /** The platform-independent window; send input to it with `mouseDown`, `keyDown`, ... */
     val window = Window(this, root())
@@ -59,6 +67,20 @@ class HeadlessWindow(
     override fun requestFrameAfter(delayMillis: Long) {}
     override fun setCursor(cursor: Cursor) { this.cursor = cursor }
     override fun setTextInputActive(active: Boolean) { textInputActive = active }
+
+    /**
+     * Gives the window a new size, as a user dragging its edge would, and asks for a frame.
+     * Views that read the size ([dev.kpui.windowSize], [dev.kpui.windowSizeClass]) render again.
+     */
+    fun resize(width: Int, height: Int) {
+        if (width == this.width && height == this.height) return
+        this.width = width
+        this.height = height
+        surface?.close()
+        surface = null
+        renderer = null
+        frameRequested = true
+    }
 
     /** Moves the simulated clock forward. */
     fun advance(millis: Long) {

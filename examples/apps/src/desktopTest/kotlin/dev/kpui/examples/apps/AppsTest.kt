@@ -24,6 +24,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -128,7 +129,7 @@ class AppsTest {
     fun onAPhoneTheListAndTheConversationTakeTurns() {
         installChatTheme()
         val model = ChatModel(realTime = false)
-        val window = open(390, 800) { ChatView(model, compact = true) }
+        val window = open(390, 800) { ChatView(model) }
 
         window.click(195f, rowY(0))
         assertEquals(1, model.selectedId)
@@ -147,6 +148,28 @@ class AppsTest {
         assertFalse(window.window.back())
     }
 
+    @Test
+    fun aChatWindowMadeNarrowTurnsIntoThePhoneLayout() {
+        installChatTheme()
+        val model = ChatModel(realTime = false)
+        val window = open(1200, 780) { ChatView(model) }
+        // Wide: the list and the first conversation side by side, without a way back.
+        assertNotNull(window.baselineOf("Search"))
+        assertNotNull(window.baselineOf(model.chats.first().name))
+        assertFalse(window.window.handlesBack)
+
+        window.resize(390, 780)
+        window.renderPng()
+        window.click(195f, rowY(0))
+        assertEquals(model.chats.first().id, model.selectedId)
+        // Narrow: the conversation alone, and back returns to the list.
+        assertTrue(window.window.handlesBack)
+
+        window.resize(1200, 780)
+        window.renderPng()
+        assertFalse(window.window.handlesBack)
+    }
+
     /** The baseline of the glyphs that contain [text] in the last frame, if they were drawn. */
     private fun HeadlessWindow.baselineOf(text: String): Float? =
         window.scene.ops.firstNotNullOfOrNull { op -> (op as? DrawOp.Glyphs)?.takeIf { text in it.text }?.y }
@@ -159,7 +182,7 @@ class AppsTest {
     fun aConversationOpensAtItsNewestMessageAndShowsWhatIsSent() {
         installChatTheme()
         val model = ChatModel(realTime = false)
-        val window = open(390, 400) { ChatView(model, compact = true) }
+        val window = open(390, 400) { ChatView(model) }
         window.click(195f, rowY(0))
         assertEquals(1, model.selectedId)
         assertTrue(window.showsMessage("Lake loop it is"), "the newest message")
@@ -238,7 +261,7 @@ class AppsTest {
     fun theMiniPlayerAndTheTabsWorkOnAPhone() {
         installMusicTheme()
         val model = MusicModel(realTime = false)
-        val window = open(390, 800) { MusicView(model, compact = true) }
+        val window = open(390, 800) { MusicView(model) }
         assertFalse(model.playing)
 
         // The play button at the right end of the mini player, above the tab bar.

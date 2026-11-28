@@ -152,9 +152,9 @@ private fun appShots(shot: Shot) {
         sent.advance(1_500)
         window.renderPng()
     }
-    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false), compact = true) }) {}
+    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false)) }) {}
     val phone = ChatModel(realTime = false).apply { select(1) }
-    shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, compact = true) }) {}
+    shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone) }) {}
 
     installMusicTheme()
     shot("music-dark", 1280, 800, ThemeMode.Dark, { MusicView(playingModel()) }) {}
@@ -162,9 +162,9 @@ private fun appShots(shot: Shot) {
     shot("music-playlist", 1280, 800, ThemeMode.Dark, { MusicView(list) }) {}
     val light = playingModel().apply { open(Page.OfPlaylist(3)) }
     shot("music-light", 1280, 800, ThemeMode.Light, { MusicView(light) }) {}
-    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel(), compact = true) }) {}
+    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel()) }) {}
     val phoneList = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList, compact = true) }) {}
+    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList) }) {}
 
     ThemeManager.light = Theme.light()
     ThemeManager.dark = Theme.dark()

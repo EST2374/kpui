@@ -17,6 +17,6 @@ class MusicActivity : Activity() {
         // For a hardware keyboard or a Chromebook.
         installMusicKeys()
         ThemeManager.mode = ThemeMode.Dark
-        setKpuiContent { MusicView(compact = true) }
+        setKpuiContent { MusicView() }
     }
 }

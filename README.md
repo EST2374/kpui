@@ -88,7 +88,8 @@ div {
 entities, and `launch { }` for coroutines tied to an entity. A change renders only the views
 that depend on it; the others are reused from the last frame. A parent hands data to child
 views with `child(item.id, ::Row) { it.item = item }`, and `Kpui.staleReadCheck` reports a
-`render` that read anything but state.
+`render` that read anything but state. `windowSizeClass()` (compact, medium, expanded) and
+`windowSize()` are state too: a view that reads them renders again on a resize, others do not.
 
 **Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
 traversal (scrolled into view, rings only for keyboard focus), typed actions with key contexts

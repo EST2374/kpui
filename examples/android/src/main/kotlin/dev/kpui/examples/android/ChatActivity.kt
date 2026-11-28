@@ -15,6 +15,6 @@ class ChatActivity : Activity() {
         // The theme is process-wide and the three activities share the process: each sets its own.
         installChatTheme()
         ThemeManager.mode = ThemeMode.System
-        setKpuiContent { ChatView(compact = true) }
+        setKpuiContent { ChatView() }
     }
 }

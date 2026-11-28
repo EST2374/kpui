@@ -7,6 +7,7 @@ import dev.kpui.FontWeight
 import dev.kpui.Fraction
 import dev.kpui.ParentElement
 import dev.kpui.Px
+import dev.kpui.SizeClass
 import dev.kpui.View
 import dev.kpui.basis
 import dev.kpui.bg
@@ -39,8 +40,6 @@ import dev.kpui.linearGradient
 import dev.kpui.maxW
 import dev.kpui.minW
 import dev.kpui.mr
-import dev.kpui.shadowLg
-import dev.kpui.textColor
 import dev.kpui.overflowHidden
 import dev.kpui.overflowXScroll
 import dev.kpui.overflowYScroll
@@ -52,12 +51,15 @@ import dev.kpui.rgb
 import dev.kpui.rounded
 import dev.kpui.roundedFull
 import dev.kpui.row
+import dev.kpui.shadowLg
 import dev.kpui.size
 import dev.kpui.spacer
 import dev.kpui.text
+import dev.kpui.textColor
 import dev.kpui.textEnd
 import dev.kpui.w
 import dev.kpui.wFull
+import dev.kpui.windowSizeClass
 import dev.kpui.wrap
 import kotlin.math.roundToInt
 
@@ -98,13 +100,15 @@ fun installMusicTheme() {
  * A music player in the style of the well-known streaming apps: a library on the left, pages
  * of covers and track lists in the middle and the player along the bottom.
  *
- * With [compact] (phones) the library moves into a tab bar and the player shrinks to a mini
- * player above it.
+ * In a compact window (a phone held upright) the library moves into a tab bar and the player
+ * shrinks to a mini player above it.
  */
 class MusicView(
     val model: MusicModel = MusicModel(),
-    private val compact: Boolean = false,
 ) : View() {
+    /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
+    private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
+
 
     companion object {
         /** The key context of the whole player, where [musicKeymap]'s bindings apply. */

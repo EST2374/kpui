@@ -1190,7 +1190,7 @@ code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed hei
 ### Developer experience track (D)
 
 - [x] D1 Reactive props and a stale-read check ([#6](https://github.com/EST2374/kpui/issues/6))
-- [ ] D2 The window's size as state ([#7](https://github.com/EST2374/kpui/issues/7))
+- [x] D2 The window's size as state ([#7](https://github.com/EST2374/kpui/issues/7))
 - [ ] D3 Themes per window or subtree ([#8](https://github.com/EST2374/kpui/issues/8))
 - [ ] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
 - [ ] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
@@ -1212,6 +1212,12 @@ from a silent bug into a message. Document both in ARCHITECTURE.md ("State").
 class (compact, medium, expanded, breakpoints in the theme's metrics) as tracked state; reading
 it subscribes the view, so only views that read it render on resize. Replaces the `compact` flag
 the example apps get from their host.
+**Done** (ARCHITECTURE.md, "The window's size"): `windowSize()` and `windowSizeClass()`, with
+the breakpoints in `Kpui.breakpoints` rather than the theme: they are about room, the same for
+a light and a dark theme, and kpui-core needs them without kpui-components. A resize no longer
+renders every view, only those that read the size or (at a breakpoint) the class.
+`HeadlessWindow.resize` lets tests make a window narrow; the chat and the music player switch
+between their layouts by themselves.
 
 **D3 · Themes per window or subtree.** `ThemeManager` is process-wide. Add a theme per window
 and `themed(theme) { }` for a subtree, inherited like text style; components read the nearest
