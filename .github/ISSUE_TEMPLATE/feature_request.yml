@@ -1,0 +1,25 @@
+name: Feature request
+description: Something kpui cannot do yet, or an API that should be easier.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to build, and what stands in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: An API sketch in kpui's style (`div { ... }` or chained) helps.
+  - type: input
+    id: roadmap
+    attributes:
+      label: Roadmap item
+      description: If it belongs to an item in docs/ROADMAP.md, which one (for example L1 or I3).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead

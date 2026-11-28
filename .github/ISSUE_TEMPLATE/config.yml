@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/EST2374/kpui/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Roadmap
+    url: https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md
+    about: Planned work with designs and acceptance criteria; each open item has an issue.

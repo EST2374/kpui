@@ -12,6 +12,8 @@ the same way that Zed is the reason GPUI exists. The [input track](#input-track-
 closes the gaps between today's text fields and an editor.
 
 Status as of 2026-11. Update the status table and the milestone checkboxes when a milestone lands.
+Designs live here; who works on an item, its discussion and its progress live in its GitHub
+issue, linked next to the item.
 
 ## Where we are
 

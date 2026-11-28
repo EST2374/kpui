@@ -1,0 +1,58 @@
+name: Bug report
+description: Something renders, lays out or reacts wrongly, or a build fails.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you see, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The smallest view or the gallery card that shows it, and the steps.
+      placeholder: |
+        1. ./gradlew :examples:desktop:run
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Desktop (JVM)
+        - Android
+        - Native Linux (SDL3)
+        - Headless / tests
+    validations:
+      required: true
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Renderer
+      options:
+        - Skia (default on the JVM)
+        - WebGPU (KPUI_RENDERER=gpu, default on native)
+        - CPU reference (KPUI_RENDERER=cpu)
+        - Android Canvas
+        - Not sure
+  - type: input
+    id: version
+    attributes:
+      label: kpui commit
+      description: The output of `git rev-parse --short HEAD`.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and version, JDK, GPU or Android version and device, if it matters.
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshots or logs
+      description: Drag pictures in here; paste logs as text.

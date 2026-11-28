@@ -132,6 +132,8 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 
 ## Git workflow
 
+- Work starts from an issue: every open roadmap item has one (label `track:*`), and bugs and
+  requests arrive as issues. Say in the issue that you are on it before you begin.
 - Never commit to `main`. Start every task with `git switch -c <type>/<short-name>` where type
   is `feat`, `fix`, `chore`, `docs`, `refactor` or `test`.
 - Commit messages follow Conventional Commits (`feat(core): add grid layout`).
@@ -141,6 +143,8 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 - **No tool attribution.** Commits and pull request text carry the maintainer's identity only:
   no `Co-Authored-By` trailers for AI tools and no "generated with" lines.
 - Pull requests go against `main` and use the template, including how the change was verified.
+  A pull request names the issue it closes (`Closes #12`); when a roadmap item lands, tick its
+  checkbox in `docs/ROADMAP.md` in the same pull request.
 - Keep PRs focused: one concern per branch.
 
 ## Toolchain facts that are easy to get wrong
@@ -192,6 +196,9 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
   current machine. Libraries expose only `skiko-awt`.
 
 ## Known gaps (good first tasks)
+
+Each gap below has an issue; the smaller ones carry the labels `good first issue` and
+`help wanted`.
 
 Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
 Android (M7, part 2); popovers/tooltips (needs deferred painting); saving view state across an

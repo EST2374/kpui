@@ -5,9 +5,11 @@ missing piece are as welcome as pull requests.
 
 ## Before you start
 
-- For anything larger than a bug fix, open an issue first, or pick a milestone from
-  [docs/ROADMAP.md](docs/ROADMAP.md) and say in its issue that you are working on it. Each
-  milestone has a design, acceptance criteria and rules; one milestone per pull request.
+- Work is tracked in issues. Every open item of [docs/ROADMAP.md](docs/ROADMAP.md) has one;
+  issues labelled `good first issue` are a good start. Comment on the issue before you begin,
+  so that two people do not do the same work.
+- For anything larger than a bug fix that has no issue yet, open one first. Roadmap items have a
+  design, acceptance criteria and rules in the roadmap; one item per pull request.
 - [AGENTS.md](AGENTS.md) is the briefing for every contributor, human or coding agent: the
   commands, the layout of the repository, the conventions and the toolchain facts that are easy
   to get wrong. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you change the frame
