@@ -1,7 +1,9 @@
 package dev.kpui
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -305,6 +307,23 @@ class ShapedTextTest {
         layout(words, style = TextStyle(fontSize = 12f))
         layout(words, style = TextStyle(fontSize = 10f, fontFamily = "tall"))
         assertEquals(3, shaper.shaped)
+    }
+
+    @Test
+    fun anEqualTextThatIsAnotherStringKeepsItsCaret() {
+        // A text field after a backspace: its new value equals one typed earlier, but is another
+        // String. The shape comes from the cache, and the caret must still find the runs.
+        val typed = buildString { append("hal"); append('y') }
+        layout(typed)
+        val deleted = buildString { append("halyy") }.substring(0, 4)
+        assertNotSame(typed, deleted)
+        val text = layout(deleted)
+        assertEquals(1, shaper.shaped)
+        assertEquals(20f, text.caretX(Caret(4, upstream = true)))
+        assertEquals(20f, text.caretX(4))
+        assertEquals(10f, text.caretX(2))
+        assertEquals(4, text.offsetAt(99f, 0f))
+        assertContentEquals(layout(typed).selectionBoxes(1, 3), text.selectionBoxes(1, 3))
     }
 
     @Test
