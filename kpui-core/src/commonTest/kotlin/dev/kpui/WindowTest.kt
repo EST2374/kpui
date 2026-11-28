@@ -1126,4 +1126,225 @@ class WindowTest {
         assertEquals(Rect(0f, 10f, 20f, 20f), window.draw(200f, 200f).quad(red).bounds)
         window.dispose()
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Scrolling into view and scrollbars (roadmap I2)
+    // -----------------------------------------------------------------------------------------
+
+    /** A 100 px tall list of ten 40 px rows that take focus, coloured rgb(0) to rgb(9). */
+    private fun TestView.focusableRows(): Element = div {
+        div {
+            size(100.px); overflowYScroll()
+            for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable(); onClick { log.add("row $i") } }
+        }
+    }
+
+    @Test
+    fun tabScrollsTheFocusedElementIntoView() {
+        val (window, _, _) = window { focusableRows() }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        repeat(4) { window.keyDown(Keys.Tab) }
+        // Row 3 spans 120 to 160: scrolled just far enough that it ends 8 px (the margin) above
+        // the list's bottom.
+        assertEquals(52f, rowY(3))
+        // In view with its margin: nothing moves.
+        window.keyDown(Keys.Tab, Modifiers(shift = true))
+        assertEquals(12f, rowY(2))
+        window.keyDown(Keys.Tab, Modifiers(shift = true))
+        window.keyDown(Keys.Tab, Modifiers(shift = true))
+        assertEquals(0f, rowY(0))
+    }
+
+    @Test
+    fun focusByPressDoesNotScroll() {
+        val (window, view, _) = window { focusableRows() }
+        // Row 2 spans 80 to 120, so its upper half shows; scrolling it into view on the press
+        // would move it away from under the pointer before the release.
+        window.click(10f, 90f)
+        assertEquals(80f, window.redraw().quad(rgb(2)).bounds.y)
+        assertEquals(listOf("row 2"), view.log)
+    }
+
+    @Test
+    fun focusFromCodeScrollsIntoView() {
+        var target: ElementId? = null
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    div { h(250.px) }
+                    add(object : Div() {
+                        override fun prepare(cx: Window) { target = elementId }
+                    }).apply { h(30.px); bg(rgb(0xABCDEF)); focusable() }
+                }
+            }
+        }
+        window.focus(target!!)
+        // The last thing in the list: it scrolls to its end, with no room left for the margin.
+        assertEquals(70f, window.redraw().quad(rgb(0xABCDEF)).bounds.y)
+    }
+
+    @Test
+    fun nestedContainersScrollInnerFirst() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    div { h(150.px) }
+                    div {
+                        h(60.px); overflowYScroll()
+                        for (i in 0 until 5) div { h(40.px); bg(rgb(i)); focusable() }
+                    }
+                    div { h(150.px) }
+                }
+            }
+        }
+        repeat(5) { window.keyDown(Keys.Tab) }
+        // The inner list scrolls to its end, which leaves no room for the margin (row 4 then
+        // ends 210 down the outer content), and the outer list shows that with the margin.
+        val row = window.redraw().quad(rgb(4)).bounds
+        assertEquals(52f, row.y)
+        assertEquals(92f, row.bottom)
+    }
+
+    /** A list with a field 150 px down, between two spacers, filling the window above the safe area. */
+    private fun TestView.fieldInList(): Element = div {
+        col(); h(200.px); pb(SystemAppearance.safeArea.bottom.px)
+        div {
+            grow(); basis(Px.Zero); overflowYScroll()
+            div { h(150.px) }
+            textInput(text, { text = it }) { w(80.px); h(20.px); bg(rgb(0xABCDEF)) }
+            div { h(300.px) }
+        }
+    }
+
+    @Test
+    fun typingBringsTheCaretBackIntoView() {
+        val (window, view, _) = window { fieldInList() }
+        fun fieldY() = window.redraw().quad(rgb(0xABCDEF)).bounds.y
+        window.click(10f, 160f)
+        assertEquals(150f, fieldY())
+        // Scrolled away with the wheel, the field stays away...
+        window.scroll(10f, 10f, 0f, 190f)
+        assertEquals(-40f, fieldY())
+        // ...until the caret moves.
+        window.textInput("a")
+        assertEquals(8f, fieldY())
+        assertEquals("a", view.text)
+        // What an input method composes counts as typing.
+        window.scroll(10f, 10f, 0f, 100f)
+        assertEquals(-92f, fieldY())
+        window.setComposition("か")
+        assertEquals(8f, fieldY())
+        assertEquals("a", view.text)
+    }
+
+    @Test
+    fun aTappedFieldScrollsIntoViewOnceTheFingerLifts() {
+        val (window, _, _) = window { fieldInList() }
+        // A window 160 px tall cuts the field (150 to 170) off at the bottom.
+        fun fieldY() = window.draw(200f, 160f).quad(rgb(0xABCDEF)).bounds.y
+        assertEquals(150f, fieldY())
+        window.mouseDown(10f, 155f, touch = true)
+        // A touch focuses when it lifts, and the caret waits for the focus.
+        assertEquals(150f, fieldY())
+        window.mouseUp(10f, 155f)
+        assertEquals(132f, fieldY())
+    }
+
+    @Test
+    fun theFocusedFieldStaysInViewWhenTheSafeAreaGrows() {
+        try {
+            val (window, _, _) = window { fieldInList() }
+            fun fieldY() = window.redraw().quad(rgb(0xABCDEF)).bounds.y
+            window.click(10f, 160f)
+            assertEquals(150f, fieldY())
+            // The soft keyboard opens and covers the lower 120 px.
+            SystemAppearance.safeArea = Edges(0f, 0f, 120f, 0f)
+            assertEquals(52f, fieldY())
+            SystemAppearance.safeArea = Edges.Zero
+            assertEquals(52f, fieldY())
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
+
+    @Test
+    fun theFocusedFieldStaysInViewWhenTheWindowShrinks() {
+        val (window, _, _) = window {
+            div {
+                col(); size(full)
+                div {
+                    grow(); basis(Px.Zero); overflowYScroll()
+                    div { h(150.px) }
+                    textInput(text, { text = it }) { w(80.px); h(20.px); bg(rgb(0xABCDEF)) }
+                    div { h(300.px) }
+                }
+            }
+        }
+        window.click(10f, 160f)
+        assertEquals(150f, window.redraw().quad(rgb(0xABCDEF)).bounds.y)
+        assertEquals(72f, window.draw(200f, 100f).quad(rgb(0xABCDEF)).bounds.y)
+    }
+
+    @Test
+    fun draggingTheThumbScrollsInProportion() {
+        val (window, view, _) = window { focusableRows() }
+        fun firstRowY() = window.redraw().quad(rgb(0)).bounds.y
+        window.mouseMove(95f, 50f)
+        window.redraw()
+        // A track of 96 px with a thumb of 24 at the top, 92 to 98 across: 72 px of travel for 300 of scrolling.
+        window.mouseDown(95f, 10f)
+        window.mouseMove(95f, 46f)
+        assertEquals(-150f, firstRowY())
+        // Out of the list, the drag goes on.
+        window.mouseMove(95f, 500f)
+        assertEquals(-300f, firstRowY())
+        window.mouseMove(95f, 10f)
+        window.mouseUp(95f, 10f)
+        assertEquals(0f, firstRowY())
+        // Neither the press nor the release reached the rows, nor did focus move.
+        assertEquals(emptyList(), view.log)
+        assertEquals(null, window.focused)
+    }
+
+    @Test
+    fun aPressOnTheTrackPages() {
+        val (window, view, _) = window { focusableRows() }
+        fun firstRowY() = window.redraw().quad(rgb(0)).bounds.y
+        window.mouseMove(95f, 50f)
+        window.redraw()
+        window.click(95f, 90f)
+        assertEquals(-100f, firstRowY())
+        // The thumb is now 24 px further down, at 26 to 50: below it pages on, above it back.
+        window.click(95f, 90f)
+        assertEquals(-200f, firstRowY())
+        window.click(95f, 5f)
+        assertEquals(-100f, firstRowY())
+        assertEquals(emptyList(), view.log)
+    }
+
+    @Test
+    fun aScrollbarThatIsNotShownTakesNoPress() {
+        // Shown only while the pointer is over the list, so a press that arrives first (a
+        // touch) goes to the row under it.
+        val (window, view, _) = window { focusableRows() }
+        window.click(95f, 90f)
+        assertEquals(listOf("row 2"), view.log)
+        assertEquals(0f, window.redraw().quad(rgb(0)).bounds.y)
+
+        val (hidden, hiddenView, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); scrollbars(false)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); onClick { log.add("row $i") } }
+                }
+            }
+        }
+        hidden.mouseMove(95f, 50f)
+        hidden.redraw()
+        hidden.click(95f, 90f)
+        assertEquals(listOf("row 2"), hiddenView.log)
+        assertEquals(0f, hidden.redraw().quad(rgb(0)).bounds.y)
+    }
 }

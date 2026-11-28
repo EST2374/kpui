@@ -13,6 +13,9 @@ private class EditState {
     var blinkStart = 0L
     var initialised = false
 
+    /** The caret moved by an edit or a selection and should be scrolled into view when painted. */
+    var reveal = false
+
     /** Text after edits that happened since the last frame, before the owner re-rendered. */
     var pending: String? = null
 
@@ -30,6 +33,7 @@ private class EditState {
 }
 
 private const val BLINK_MILLIS = 530L
+private const val CARET_WIDTH = 1.5f
 
 /**
  * A single-line text editor, the primitive behind text fields. It is controlled, like in
@@ -144,6 +148,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         edit.anchor = anchor.coerceIn(0, value.length)
         edit.cursor = cursor.coerceIn(0, value.length)
         edit.upstream = upstream
+        edit.reveal = true
         restartBlink()
     }
 
@@ -157,6 +162,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         edit.cursor = start + replacement.length
         edit.anchor = edit.cursor
         edit.upstream = upstream
+        edit.reveal = true
         restartBlink()
         if (updated != value) {
             edit.pending = updated
@@ -183,6 +189,8 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         } else {
             edit.composition = text
             edit.compositionCursor = event.cursor.coerceIn(0, text.length)
+            // Composing is typing: a field scrolled away comes back, as it does for a key.
+            edit.reveal = true
             restartBlink()
         }
     }
@@ -346,6 +354,13 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             edit.caretX = textX + caret - paintedBounds.x
             edit.caretY = bounds.y - paintedBounds.y
             edit.caretHeight = bounds.height
+            if (edit.reveal && focused) {
+                // The caret over the field's whole height, so that a field scrolled into view
+                // shows whole. Only when it moved: scrolling the field away is left alone. A tap
+                // focuses when the finger lifts, so the request waits for the focus.
+                edit.reveal = false
+                cx.scrollIntoView(elementId, Rect(edit.caretX, 0f, CARET_WIDTH, paintedBounds.height))
+            }
 
             cx.pushClip(Rect(bounds.x - 1f, bounds.y - 1f, bounds.width + 2f, bounds.height + 2f))
             if (text.isEmpty() && placeholder.isNotEmpty()) {
@@ -380,9 +395,8 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             if (focused) {
                 val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
                 if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
-                    val width = max(1f, 1.5f)
                     cx.scene.quad(
-                        Rect(cx.snap(textX + caret), bounds.y, width, bounds.height),
+                        Rect(cx.snap(textX + caret), bounds.y, CARET_WIDTH, bounds.height),
                         Corners.Zero, caretColor ?: textStyle.color,
                     )
                 }
