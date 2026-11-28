@@ -1,0 +1,197 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.Keys
+import dev.kpui.components.Theme
+import dev.kpui.components.ThemeManager
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.chat.ChatModel
+import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.installChatTheme
+import dev.kpui.examples.apps.music.MusicModel
+import dev.kpui.examples.apps.music.MusicView
+import dev.kpui.examples.apps.music.Page
+import dev.kpui.examples.apps.music.installMusicTheme
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Drives the two example apps through a [HeadlessWindow]. Positions come from the fixed row
+ * heights in [ChatView] and from the layouts in the screenshots; the models run on their own
+ * time, so nothing waits for the wall clock.
+ */
+class AppsTest {
+    private var host: HeadlessWindow? = null
+
+    private fun open(width: Int, height: Int, view: () -> dev.kpui.View): HeadlessWindow =
+        HeadlessWindow(width, height) { view() }.also { host = it; it.renderPng() }
+
+    private fun HeadlessWindow.click(x: Float, y: Float) {
+        window.mouseDown(x, y)
+        window.mouseUp(x, y)
+        renderPng()
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        ThemeManager.light = Theme.light()
+        ThemeManager.dark = Theme.dark()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Chat
+    // -----------------------------------------------------------------------------------------
+
+    /** The middle of the list row at [index], counted from the top of the window. */
+    private fun rowY(index: Int): Float =
+        (ChatView.HEADER_HEIGHT + ChatView.SEARCH_HEIGHT + ChatView.ROW_HEIGHT * index + ChatView.ROW_HEIGHT / 2).toFloat()
+
+    @Test
+    fun sendingFromTheComposerAddsABubbleAndBringsAReply() {
+        installChatTheme()
+        val model = ChatModel(realTime = false)
+        val window = open(1200, 780) { ChatView(model) }
+        val before = model.chats.first { it.id == 1 }.messages.size
+
+        window.click(800f, 752f)
+        window.window.textInput("See you there")
+        window.window.keyDown(Keys.Enter)
+        window.renderPng()
+
+        val sent = model.chats.first { it.id == 1 }
+        assertEquals(before + 1, sent.messages.size)
+        assertEquals("See you there", sent.messages.last().text)
+        assertTrue(sent.messages.last().mine)
+        assertFalse(sent.messages.last().read)
+        assertEquals("", model.draft(1), "the composer is empty after sending")
+
+        model.advance(1_500)
+        val reading = model.chats.first { it.id == 1 }
+        assertTrue(reading.messages.last().read)
+        assertTrue(reading.typing)
+
+        model.advance(2_000)
+        val answered = model.chats.first { it.id == 1 }
+        assertEquals(before + 2, answered.messages.size)
+        assertFalse(answered.messages.last().mine)
+        assertFalse(answered.typing)
+    }
+
+    @Test
+    fun clickingAChatOpensItAndClearsItsUnreadCount() {
+        installChatTheme()
+        val model = ChatModel(realTime = false)
+        val window = open(1200, 780) { ChatView(model) }
+        assertEquals(3, model.chats[1].unread)
+
+        window.click(200f, rowY(1))
+        assertEquals(2, model.selectedId)
+        assertEquals(0, model.chats.first { it.id == 2 }.unread)
+    }
+
+    @Test
+    fun aReplyInAnotherChatCountsAsUnreadAndMovesItToTheTop() {
+        val model = ChatModel(realTime = false)
+        model.select(1)
+        model.setDraft(7, "Yes, I'll bring it")
+        model.send(7)
+        model.advance(5_000)
+        assertEquals(7, model.chats.first().id)
+        assertEquals(1, model.chats.first().unread)
+    }
+
+    @Test
+    fun onAPhoneTheListAndTheConversationTakeTurns() {
+        installChatTheme()
+        val model = ChatModel(realTime = false)
+        val window = open(390, 800) { ChatView(model, compact = true) }
+
+        window.click(195f, rowY(0))
+        assertEquals(1, model.selectedId)
+
+        // The back arrow is the first thing in the conversation's header.
+        window.click(36f, ChatView.HEADER_HEIGHT / 2f)
+        assertNull(model.selectedId)
+    }
+
+    @Test
+    fun searchFindsNamesAndMessages() {
+        val model = ChatModel(realTime = false)
+        model.search = "kyoto"
+        assertEquals(listOf(8), model.visibleChats.map { it.id })
+        model.search = "maya"
+        assertEquals(listOf(1), model.visibleChats.map { it.id })
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Music
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aPlayingTrackMovesOnToTheNextAtItsEnd() {
+        val model = MusicModel(realTime = false)
+        model.play(1, 0)
+        val first = model.current.seconds
+        model.advance(first * 1000L + 1_000L)
+        assertEquals(1, model.index)
+        assertEquals(1f, model.position, 0.01f)
+        assertTrue(model.playing)
+    }
+
+    @Test
+    fun thePlayerStopsAfterTheLastTrackUnlessItRepeats() {
+        val model = MusicModel(realTime = false)
+        model.play(4, 3)
+        model.advance(model.current.seconds * 1000L)
+        assertFalse(model.playing)
+        assertEquals(0, model.index)
+
+        model.repeat = true
+        model.play(4, 3)
+        model.advance(model.current.seconds * 1000L)
+        assertTrue(model.playing)
+        assertEquals(0, model.index)
+    }
+
+    @Test
+    fun previousRestartsATrackThatHasRunForAWhile() {
+        val model = MusicModel(realTime = false)
+        model.play(1, 2)
+        model.advance(10_000)
+        model.previous()
+        assertEquals(2, model.index)
+        assertEquals(0f, model.position)
+        model.previous()
+        assertEquals(1, model.index)
+    }
+
+    @Test
+    fun theMiniPlayerAndTheTabsWorkOnAPhone() {
+        installMusicTheme()
+        val model = MusicModel(realTime = false)
+        val window = open(390, 800) { MusicView(model, compact = true) }
+        assertFalse(model.playing)
+
+        // The play button at the right end of the mini player, above the tab bar.
+        window.click(354f, 706f)
+        assertTrue(model.playing)
+        window.click(354f, 706f)
+        assertFalse(model.playing)
+
+        window.click(195f, 770f)
+        assertEquals(Page.Search, model.page)
+        window.click(325f, 770f)
+        assertEquals(Page.Library, model.page)
+    }
+
+    @Test
+    fun searchFindsTracksByArtist() {
+        val model = MusicModel(realTime = false)
+        model.search = "nordlys"
+        assertEquals(listOf("Tidal", "Glass Rain"), model.searchResults.map { it.second.title })
+    }
+}

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">kpui Gallery</string>
+    <string name="chat_name">kpui Chat</string>
+    <string name="music_name">kpui Music</string>
 </resources>

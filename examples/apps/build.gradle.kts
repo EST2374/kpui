@@ -1,0 +1,35 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+}
+
+apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
+val skikoRuntime: String by extra
+
+// Two apps in the style of well-known ones (a messenger and a music player), shared by the
+// desktop and the Android example. Desktop and Android only: they exist to try kpui on a real
+// app's layout, not to cover every target.
+kotlin {
+    jvm("desktop") {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+
+    android {
+        namespace = "dev.kpui.examples.apps"
+        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":kpui-components"))
+        }
+        getByName("desktopTest").dependencies {
+            implementation(kotlin("test"))
+            implementation(skikoRuntime)
+        }
+    }
+}
