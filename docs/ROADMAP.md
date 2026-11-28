@@ -43,7 +43,8 @@ in parallel on branches of their own.
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M5b GPU on macOS and Windows (brought forward from "deferred"); M8
-   accessibility; P2 Maven publishing and API stability.
+   accessibility; P2 Maven publishing and API stability; M10 the web target, which puts the
+   live gallery on the project's site.
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
 
@@ -85,6 +86,7 @@ View cost track:   V1 skip unchanged child views (needs M1, M2); V2 variable-hei
 DX track:          D1 reactive props, D2 window size, D3 scoped themes, D4 test lookup and clock,
                    D5 inspector (+ D4's lookup), D6 one import and flex-making center() (all independent)
 Product track:     P1 Compose twin and latency (needs M0); P2 Maven publishing (independent)
+Web:               M10 Kotlin/Wasm in the browser (needs M4, M5 and M6 part 1, all landed)
 
 Editor track (capstone), shared stages, then a desktop and a phone lane:
 M1, M4 ─► E0 core and viewer ─► E1 editing core ─┬─► E2 IDE shell ─► E3 language ─► E4 native
@@ -956,6 +958,69 @@ them. `malloc` as the allocator makes frames 3 to 4 times slower, a higher LLVM 
 threshold a third slower. On laptops with efficiency cores, measurements are pinned to the
 performance cores, or they jump between two results.
 
+### M10 · Web target (Kotlin/Wasm)
+
+- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41))
+
+**Goal.** kpui apps run in the browser, drawn with the browser's WebGPU, from the same views as
+on the desktop and Android. The first app is the gallery, live on the project's site, where
+today it is a screenshot.
+
+**Why it fits.** Most of the work is done: layout, text layout, the scene and the GPU
+renderer's batching are common code, and the shaders are WGSL in `Shaders.kt`, the language
+the browser's WebGPU takes as it is. What is missing is the same thin platform layer that
+M6 added for Kotlin/Native: fonts and shaping, a host, a renderer backend and images.
+
+**Design.**
+- A `wasmJs` target in `kpui-core`, `kpui-components` and `kpui-gpu`, with `browser()`.
+  `currentThread()` and `platformUiDispatcher()` get browser versions (one thread;
+  `Dispatchers.Main` exists there). `decodeImage` is synchronous and the browser's decoders
+  are not, so a page decodes its images before it shows them (PNG in Kotlin, or
+  `createImageBitmap` and a cache that `decodeImage` reads), with the choice made in the PR.
+- A new module `kpui-web`, as `kpui-native` is for Linux, with what only the browser has:
+  - **Text.** Decide between
+    - HarfBuzz and FreeType compiled to WebAssembly (as `harfbuzzjs` does), reached through
+      JS interop, behind `FontSystem` and `TextShaper`, with FreeType rasterising the glyph
+      atlas as in `kpui-native`; small, and the same shaping as the native desktop, or
+    - Skiko's WebAssembly build, which would let the desktop's Skia text code be shared, at
+      the cost of a download of several megabytes for a renderer kpui does not use.
+    Start with the first unless the PR shows a blocker. A browser cannot list the system's
+    fonts, so a page ships its fonts (a Latin text face and a fallback, emoji on request) and
+    registers them by name; the download size is measured.
+  - **Renderer.** `WgpuRenderer` ported to the browser's WebGPU API (`navigator.gpu`,
+    `GPUCanvasContext`) with the same batches, atlas uploads and shaders. In a browser without
+    WebGPU the page says so; a WebGL 2 backend is a later decision,
+    not part of this milestone.
+  - **Host.** `BrowserWindow` behind `WindowHost` on a `<canvas>`: frames from
+    `requestAnimationFrame`, size from a `ResizeObserver` and `devicePixelRatio`, pointer
+    events (mouse and touch, as Android's taps and drag scrolling), wheel, keys mapped to
+    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme. Text input and
+    composition go through a hidden `<textarea>` placed at the caret, which also opens the soft
+    keyboard on phones. `clipboardText` is synchronous and the browser's clipboard is not:
+    copying writes through `navigator.clipboard`, pasting answers the `paste` event.
+- `examples/web`: the gallery as a page, built by a Gradle task into a folder that the Pages
+  workflow publishes next to the site (`/gallery/`).
+
+**Acceptance.** The gallery runs in Chrome, Edge and Firefox with WebGPU, and in Safari where
+it has WebGPU; drawn in a headless Chrome with WebGPU, it matches the JVM's screenshots within
+M5's threshold in light, dark and at phone width. Typing with an input method and pasting
+work in a text field. The common tests run on `wasmJs` in CI. The PR reports the download
+(compressed, with and without fonts), the time to the first frame and a gallery frame's cost,
+against the native desktop's.
+
+**Tests.** The common tests on `wasmJs` (`wasmJsBrowserTest` in a headless Chrome); a test in
+`kpui-web` that draws the gallery offscreen and compares it with the JVM's screenshots, as
+`kpui-native`'s `GalleryTest` does.
+
+**Parts.** Split as M6 was:
+- [ ] Part 1, common code on `wasmJs`: the targets, the browser's dispatcher, the common tests
+  running in CI.
+- [ ] Part 2, text: the decision above, the gallery drawn offscreen with `kpui-gpu`'s CPU
+  reference and compared with the JVM's screenshots.
+- [ ] Part 3, the host and WebGPU: the gallery in a browser tab, input, IME and clipboard.
+- [ ] Part 4, on the site: `examples/web` published by the Pages workflow, sizes and timings
+  in PERFORMANCE.md.
+
 ### Layout track (independent)
 
 - [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
@@ -1345,5 +1410,7 @@ from the desktop's language server. The editor's scenarios are part of `./gradle
 | [compose-native](https://github.com/brahmkshatriya/compose-native) | Compose fork on Kotlin/Native for Linux, Windows and macOS; overlaps with M6's goal | Active but young (~3 months, 1.13.0-beta01) |
 | [KMP roadmap, Aug 2025](https://blog.jetbrains.com/kotlin/2025/08/kmp-roadmap-aug-2025/) | No official plan for Compose Desktop on Kotlin/Native | – |
 | [wgpu4k](https://github.com/wgpu4k/wgpu4k) | WebGPU bindings for KMP; candidate for M5 | Beta 0.1.1, K/N desktop in progress |
+| [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs) | HarfBuzz compiled to WebAssembly; candidate for M10's text | Active |
+| [Compose Multiplatform for Web](https://www.jetbrains.com/compose-multiplatform/) | Kotlin/Wasm UI drawn with Skiko's WebAssembly build; the other way M10 could go | Active (JetBrains) |
 | [AccessKit](https://github.com/AccessKit/accesskit) | Cross-platform accessibility with a C API; candidate for M8 | Active |
 | [Taffy](https://github.com/DioxusLabs/taffy) | Layout engine used by GPUI; reference for the layout track | Active |
