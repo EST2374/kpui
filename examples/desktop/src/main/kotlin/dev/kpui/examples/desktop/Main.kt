@@ -6,6 +6,7 @@ import dev.kpui.desktop.application
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.installChatTheme
 import dev.kpui.examples.apps.music.MusicView
+import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.music.installMusicTheme
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
@@ -25,6 +26,7 @@ fun main(args: Array<String>) {
         }
         "music" -> {
             installMusicTheme()
+            installMusicKeys()
             ThemeManager.mode = ThemeMode.Dark
             application { window(title = "Music", width = 1280, height = 800) { MusicView() } }
         }
