@@ -419,7 +419,7 @@ desktop tests with the Skia implementation for BiDi and fallback.
   `DrawOp.Text` and the `TextLayout` interface stay for as long as it does: until `minSdk` is
   31, or until those versions get runs that are drawn as strings (`Canvas.drawTextRun`) and
   measured with `Paint.getTextRunAdvances`. That would need a device of such a version to
-  test on.
+  test on. ([#19](https://github.com/EST2374/kpui/issues/19))
 - [x] `GlyphRasterizer`, with M5's first part: in `kpui-gpu`, drawn by Skia on the desktop
   (`SkiaGlyphRasterizer`). It takes the brightness of the text as well, see M5.
 - [x] `TextInput` on mixed-direction text: `TextLayout.selectionBoxes` gives one box per
@@ -739,7 +739,7 @@ within 0.0046 on average. macOS and Windows are M5b's.
 
 ### M5b · GPU renderer on macOS and Windows
 
-- [ ] Done · Depends on: M5 · Deferred
+- [ ] Done · Depends on: M5 · Deferred ([#13](https://github.com/EST2374/kpui/issues/13))
 
 **Goal.** `KPUI_RENDERER=gpu` draws windows on macOS and Windows as it does on Linux.
 
@@ -848,7 +848,7 @@ host.
 
 - [ ] Part 6, macOS and Windows: font discovery there (DirectWrite, CoreText) or fontconfig
   shipped along, SDL3 and wgpu-native's surfaces there, running there, packaging (`.app`,
-  zip), and the CI matrix. It needs a Mac and a Windows machine, as M5b does.
+  zip), and the CI matrix. It needs a Mac and a Windows machine, as M5b does. ([#16](https://github.com/EST2374/kpui/issues/16))
 
 ### M7 · IME
 
@@ -893,16 +893,16 @@ and cancel behave as specified.
   text input type (the visible-password type used today keeps Japanese and Chinese keyboards
   from appearing), the field's text and selection for `getTextBeforeCursor` and friends, and
   `CursorAnchorInfo` from `imeCursorRect`. Input methods on the JVM would use the same text
-  for reconversion (`getCommittedText`, which answers nothing so far).
+  for reconversion (`getCommittedText`, which answers nothing so far). ([#17](https://github.com/EST2374/kpui/issues/17))
 - [ ] Native on macOS and Windows, with M6's part 6: SDL3 speaks TSF and `NSTextInputClient`
-  there, so the SDL host should need no more than checking.
+  there, so the SDL host should need no more than checking. ([#18](https://github.com/EST2374/kpui/issues/18))
 - Multi-line input did not come first. The composition is per element and knows no lines; a
   multi-line field will take part through `onComposition` and `caretBounds` as `TextInput`
   does.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14))
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -958,9 +958,9 @@ performance cores, or they jump between two results.
 
 ### Layout track (independent)
 
-- [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans).
-- [ ] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`.
-- [ ] L3 `margin: auto` in flex containers.
+- [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
+- [ ] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
+- [ ] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
 
 Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with `LayoutTest` cases.
 An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
@@ -968,11 +968,11 @@ the layout engine GPUI uses; decide in L1's PR.
 
 ### Input track (independent)
 
-- [ ] I1 Multi-line text input
+- [ ] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
-- [ ] I3 Popovers and an overlay layer
-- [ ] I4 Touch gestures in common code
-- [ ] I5 Touch text selection · Depends on: I3, I4
+- [ ] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
+- [ ] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
+- [ ] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
 
 What lies between today's single-line inputs and an editor, on the desktop and on phones. Each
 item is a branch of its own; none of them depends on the editor, and every kpui app gains from
@@ -1047,8 +1047,8 @@ them.
 
 ### Actions track (A)
 
-- [ ] A1 Typed actions and key contexts
-- [ ] A2 Menus and command palette · Depends on: A1, I3
+- [ ] A1 Typed actions and key contexts ([#2](https://github.com/EST2374/kpui/issues/2))
+- [ ] A2 Menus and command palette · Depends on: A1, I3 ([#12](https://github.com/EST2374/kpui/issues/12))
 
 Today a shortcut is a string on a `Div` (`onKey("ctrl-s") { save() }`, matched in
 `Window`'s key dispatch). An editor needs what GPUI builds on: commands that exist as values,
@@ -1083,8 +1083,8 @@ palette.
 
 ### View cost track (V)
 
-- [ ] V1 Skip kept child views that did not change · Depends on: M1, M2
-- [ ] V2 Virtualised list with rows of any height
+- [ ] V1 Skip kept child views that did not change · Depends on: M1, M2 ([#4](https://github.com/EST2374/kpui/issues/4))
+- [ ] V2 Virtualised list with rows of any height ([#5](https://github.com/EST2374/kpui/issues/5))
 
 **V1 · Skip unchanged child views.** A container that is laid out again visits every child view,
 changed or not ([PERFORMANCE.md](PERFORMANCE.md), "Follow-ups"); in `smallChange` one changed
@@ -1103,12 +1103,12 @@ code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed hei
 
 ### Developer experience track (D)
 
-- [ ] D1 Reactive props and a stale-read check
-- [ ] D2 The window's size as state
-- [ ] D3 Themes per window or subtree
-- [ ] D4 Finding elements in tests, a virtual clock
-- [ ] D5 Inspector overlay
-- [ ] D6 One import for the DSL, `center()` that makes a flex container
+- [ ] D1 Reactive props and a stale-read check ([#6](https://github.com/EST2374/kpui/issues/6))
+- [ ] D2 The window's size as state ([#7](https://github.com/EST2374/kpui/issues/7))
+- [ ] D3 Themes per window or subtree ([#8](https://github.com/EST2374/kpui/issues/8))
+- [ ] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
+- [ ] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
+- [ ] D6 One import for the DSL, `center()` that makes a flex container ([#11](https://github.com/EST2374/kpui/issues/11))
 
 From [ASSESSMENT.md](ASSESSMENT.md) and the example apps' `FEEDBACK.md`: what Compose developers
 take for granted and kpui does not offer yet. Each item is a branch of its own.
@@ -1151,8 +1151,8 @@ in the example apps); say so in their KDoc. `LayoutTest` covers the new behaviou
 
 ### Product track (P)
 
-- [ ] P1 Compose twin of the benchmarks and input latency · Depends on: M0
-- [ ] P2 Publishing to Maven and API stability
+- [ ] P1 Compose twin of the benchmarks and input latency · Depends on: M0 ([#1](https://github.com/EST2374/kpui/issues/1))
+- [ ] P2 Publishing to Maven and API stability ([#15](https://github.com/EST2374/kpui/issues/15))
 
 **P1 · Measure the claim.** "Faster than Compose" is kpui's pitch and is not measured. Build
 M0's optional Compose Desktop twin of `bigList`, `smallChange` and `textHeavy` in a separate,
@@ -1169,21 +1169,21 @@ on the repository and the group id from the maintainer.
 
 Shared stages:
 
-- [ ] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4
-- [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part)
+- [ ] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4 ([#30](https://github.com/EST2374/kpui/issues/30))
+- [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part) ([#31](https://github.com/EST2374/kpui/issues/31))
 
 Desktop:
 
-- [ ] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful)
-- [ ] E3 Language support · Depends on: E2
-- [ ] E4 Native and polish · Depends on: E3, M5, M6, M8
+- [ ] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
+- [ ] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
+- [ ] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
 
 Phone (Android):
 
-- [ ] EM1 Touch editing · Depends on: E1, I2, I4, I5, M7 (Android part)
-- [ ] EM2 Phone shell · Depends on: EM1, I3
-- [ ] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting
-- [ ] EM4 Remote projects · Depends on: EM2, E3
+- [ ] EM1 Touch editing · Depends on: E1, I2, I4, I5, M7 (Android part) ([#35](https://github.com/EST2374/kpui/issues/35))
+- [ ] EM2 Phone shell · Depends on: EM1, I3 ([#36](https://github.com/EST2374/kpui/issues/36))
+- [ ] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting ([#37](https://github.com/EST2374/kpui/issues/37))
+- [ ] EM4 Remote projects · Depends on: EM2, E3 ([#38](https://github.com/EST2374/kpui/issues/38))
 
 **Goal.** A code editor with the workflow of an IntelliJ-like IDE on the desktop, and its
 counterpart for Android phones, built entirely on kpui from one model and one set of views. It
