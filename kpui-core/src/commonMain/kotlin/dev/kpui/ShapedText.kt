@@ -316,8 +316,11 @@ class ShapedTextLayout internal constructor(
  * A text shaped once, without regard to any width: its paragraphs (what hard line breaks
  * separate) as runs of glyphs. Laying it out at another width only breaks these into lines
  * again; the expensive part is kept.
+ *
+ * [text] is the very string the runs refer to. Layouts tell the text's runs from an ellipsis by
+ * that reference, so a layout of an equal string made later has to use this one.
  */
-internal class ShapedText(val paragraphs: Array<ShapedParagraph>) {
+internal class ShapedText(val text: String, val paragraphs: Array<ShapedParagraph>) {
     /** Width of the text with no line broken that does not have to be. */
     val maxIntrinsicWidth: Float
 
@@ -573,8 +576,11 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                 from = to
             }
         }
+        // The string the runs were shaped from, which an equal one from the cache is not: a
+        // field's value after a backspace is new, its shape from when it was typed. With the
+        // other string the caret found no runs and went to the start of the line.
         return ShapedTextLayout(
-            text, shaped, lines.toTypedArray(), style.color, style.underline, style.strikethrough, metrics,
+            shaped.text, shaped, lines.toTypedArray(), style.color, style.underline, style.strikethrough, metrics,
         )
     }
 
@@ -700,7 +706,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     private fun shape(text: String, font: FontId, size: Float): ShapedText {
         val key = Key(text, font, size)
         recent[key]?.let { return it }
-        val shaped = older[key] ?: ShapedText(paragraphs(text, font, size))
+        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size))
         if (recent.size >= GENERATION) {
             val dropped = older
             older = recent
