@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kpui · GPUI's architecture for Kotlin</title>
+  <meta name="description" content="kpui is a Kotlin Multiplatform UI framework modelled on GPUI, the framework behind the Zed editor, with the ergonomics of Jetpack Compose. Desktop, Kotlin/Native and Android.">
+  <meta property="og:title" content="kpui">
+  <meta property="og:description" content="GPUI's architecture with Compose's ergonomics, for Kotlin Multiplatform.">
+  <meta property="og:image" content="images/gallery-dark.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="#"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Sections">
+        <a href="#code">Code</a>
+        <a href="#platforms">Platforms</a>
+        <a href="#numbers">Numbers</a>
+        <a href="#status">Status</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Kotlin Multiplatform UI · version 0.1</p>
+        <h1>GPUI's architecture,<br>Compose's ergonomics.</h1>
+        <p class="lead">
+          kpui brings the model of <a href="https://www.gpui.rs/">GPUI</a>, the framework behind
+          the Zed editor, to Kotlin: state in entities, views that are reused when nothing
+          changed, a flat display list and a GPU renderer of its own. One code base runs on the
+          desktop, as a native program and on Android, including plain Android projects.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/EST2374/kpui">View on GitHub</a>
+          <a class="btn" href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">How it works</a>
+        </div>
+        <figure class="shot hero-shot">
+          <picture>
+            <source srcset="images/gallery-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="images/gallery-light.png" width="1100" height="760"
+                 alt="The kpui gallery: a counter, theme switches, inputs, a to-do list, a virtual list with 100,000 rows and a canvas.">
+          </picture>
+          <figcaption>The gallery from <code>examples/gallery</code>, rendered headless by the test suite.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="code" class="band">
+      <div class="wrap split">
+        <div>
+          <h2>A view is a class with state</h2>
+          <p>
+            Assigning a <code>state</code> property redraws the views that read it, and no
+            others. There is no compiler plugin, slot table or <code>remember</code>: unchanged
+            views keep their elements, layout and draw operations from the last frame.
+          </p>
+          <p>
+            Write the tree as a block with Tailwind-like calls, or chain it the way GPUI does.
+            Both make the same elements and can be mixed.
+          </p>
+        </div>
+        <div class="code-card">
+          <div class="tabs" role="tablist" aria-label="Code style">
+            <button role="tab" id="tab-block" aria-selected="true" aria-controls="code-block">Block</button>
+            <button role="tab" id="tab-chain" aria-selected="false" aria-controls="code-chain" tabindex="-1">Chain</button>
+          </div>
+<pre id="code-block" role="tabpanel" aria-labelledby="tab-block"><code><span class="k">class</span> <span class="t">Counter</span> : <span class="t">View</span>() {
+    <span class="k">private var</span> count <span class="k">by</span> state(<span class="n">0</span>)   <span class="c">// assigning it redraws</span>
+
+    <span class="k">override fun</span> <span class="f">render</span>() = surface {
+        col(); center(); gap(<span class="n">12</span>.px)
+
+        text(<span class="s">"Count: </span>$count<span class="s">"</span>) { size(<span class="n">20</span>.px) }
+
+        button(<span class="s">"+1"</span>, <span class="t">ButtonVariant</span>.Primary) {
+            onClick { count++ }
+        }
+    }
+}</code></pre>
+<pre id="code-chain" role="tabpanel" aria-labelledby="tab-chain" hidden><code><span class="k">class</span> <span class="t">Counter</span> : <span class="t">View</span>() {
+    <span class="k">private var</span> count <span class="k">by</span> state(<span class="n">0</span>)
+
+    <span class="c">// a whole number is that many steps of the</span>
+    <span class="c">// theme's spacing unit (4 px)</span>
+    <span class="k">override fun</span> <span class="f">render</span>() = surface()
+        .col().center().gap(<span class="n">3</span>)
+        .child(text(<span class="s">"Count: </span>$count<span class="s">"</span>).size(<span class="n">20</span>.px))
+        .child(
+            button(<span class="s">"+1"</span>, <span class="t">ButtonVariant</span>.Primary)
+                .onClick { count++ }
+        )
+}</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap features" aria-label="Features">
+      <article>
+        <h3>Explicit state</h3>
+        <p><code>Entity</code> for models, <code>View</code> for entities that render,
+          <code>observe</code>, <code>subscribe</code> and <code>emit</code> between them, and
+          coroutines tied to an entity's life.</p>
+      </article>
+      <article>
+        <h3>Flexbox and styles</h3>
+        <p>Rows, columns, wrapping, gaps, absolute positioning, gradients, shadows, scrolling,
+          and <code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> as plain blocks.</p>
+      </article>
+      <article>
+        <h3>Theming the Qt way</h3>
+        <p>A palette, style rules per component like a Qt style sheet, then the single
+          instance: three layers, each overriding the one before. Light and dark follow the system.</p>
+      </article>
+      <article>
+        <h3>Input</h3>
+        <p>Mouse, touch with fling, wheel, Tab traversal with focus rings only for the
+          keyboard, shortcuts like <code>onKey("ctrl-s")</code>, text entry with selection,
+          clipboard and IME on the desktop.</p>
+      </article>
+      <article>
+        <h3>Components</h3>
+        <p>Button, checkbox, radio, switch, slider, text field, progress bar, card and more,
+          plus a virtualised list tested with 100,000 rows and a canvas for custom drawing.</p>
+      </article>
+      <article>
+        <h3>Its own GPU renderer</h3>
+        <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into four kinds of
+          instances with a glyph atlas, and WGSL shaders draw them with WebGPU.</p>
+      </article>
+    </section>
+
+    <section id="platforms" class="band">
+      <div class="wrap">
+        <h2>Where it runs</h2>
+        <div class="platforms">
+          <article>
+            <h3>Desktop, JVM</h3>
+            <p>An AWT window drawn with Skia, or with WebGPU through <code>kpui-wgpu</code>
+              (Linux for now).</p>
+            <span class="tag ok">Linux · Windows · macOS</span>
+          </article>
+          <article>
+            <h3>Kotlin/Native</h3>
+            <p>No JVM: an SDL3 window drawn with WebGPU, text by HarfBuzz and FreeType. The
+              gallery is a 3 MB program.</p>
+            <span class="tag ok">Linux</span>
+          </article>
+          <article>
+            <h3>Android</h3>
+            <p><code>setKpuiContent { Counter() }</code> in any Activity, drawn with
+              <code>android.graphics</code>. Works in projects without KMP.</p>
+            <span class="tag ok">Android 7+ (API 24)</span>
+          </article>
+          <article>
+            <h3>Browser</h3>
+            <p>A Kotlin/Wasm target drawing with the browser's WebGPU, so that this page can
+              show the gallery live.</p>
+            <a class="tag plan" href="https://github.com/EST2374/kpui/issues/41">Planned</a>
+          </article>
+        </div>
+        <figure class="shot phone">
+          <img src="images/android-dark.png" width="360" height="800" loading="lazy"
+               alt="The same gallery on an Android phone in the dark theme.">
+          <figcaption>The same <code>GalleryView</code> on Android.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="numbers" class="wrap">
+      <h2>Measured, not promised</h2>
+      <p class="sub">On a Linux laptop, from the repository's benchmarks
+        (<a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>).</p>
+      <dl class="stats">
+        <div><dt>Gallery frame, native + WebGPU</dt><dd>3.0<span> ms</span></dd></div>
+        <div><dt>Native start-up, first frame</dt><dd>198<span> ms</span></dd><p>JVM: 1.1 s</p></div>
+        <div><dt>Native memory at start</dt><dd>97<span> MB</span></dd><p>JVM: 211 MB</p></div>
+        <div><dt>Text-heavy frame, WebGPU</dt><dd>7.0<span> ms</span></dd><p>Skia on the CPU: 40.2 ms</p></div>
+      </dl>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>If you know GPUI</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>GPUI</th><th>kpui</th></tr></thead>
+            <tbody>
+              <tr><td><code>Entity&lt;T&gt;</code>, <code>cx.notify()</code></td><td><code>Entity</code> subclasses; <code>state</code> properties notify for you</td></tr>
+              <tr><td><code>impl Render for T</code></td><td><code>class T : View()</code> with <code>render()</code></td></tr>
+              <tr><td><code>div().flex().gap_2()</code></td><td><code>div().flex().gap(2)</code> or <code>div { flex(); gap(2) }</code></td></tr>
+              <tr><td><code>.hover(|s| …)</code></td><td><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code></td></tr>
+              <tr><td><code>uniform_list</code>, <code>canvas</code>, <code>svg</code></td><td><code>uniformList</code>, <code>canvas</code>, <code>icon</code></td></tr>
+              <tr><td><code>Scene</code> and platform renderers</td><td><code>Scene</code> and <code>SceneRenderer</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="status" class="wrap status">
+      <div>
+        <h2>Early, and honest about it</h2>
+        <p>
+          kpui is at version 0.1 and not on Maven yet: try it by adding a module next to the
+          examples. Grid layout, multi-line editing, popovers, accessibility and the macOS and
+          Windows GPU windows are still open; each has a design and an issue.
+        </p>
+        <p>
+          The goal that ties them together is a code editor in the style of an IntelliJ-like
+          IDE, built on kpui, on the desktop and on Android phones. It is to kpui what Zed is
+          to GPUI.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>
+          <a class="btn" href="https://github.com/EST2374/kpui/blob/main/CONTRIBUTING.md">Contribute</a>
+        </div>
+      </div>
+<pre class="term"><code><span class="c"># the gallery in a window</span>
+./gradlew :examples:desktop:run
+
+<span class="c"># the same as a native program</span>
+./gradlew :examples:native:runReleaseExecutableLinuxX64
+
+<span class="c"># tests, screenshots, Android build</span>
+./gradlew verify</code></pre>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui">github.com/EST2374/kpui</a>
+  </footer>
+
+  <script>
+    // Two tabs for the code sample; arrow keys move between them as in a tab list.
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+      function select(tab) {
+        tabs.forEach(function (t) {
+          var on = t === tab;
+          t.setAttribute('aria-selected', on);
+          t.tabIndex = on ? 0 : -1;
+          document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+        });
+      }
+      tabs.forEach(function (tab, i) {
+        tab.addEventListener('click', function () { select(tab); });
+        tab.addEventListener('keydown', function (e) {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          select(next);
+          next.focus();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
