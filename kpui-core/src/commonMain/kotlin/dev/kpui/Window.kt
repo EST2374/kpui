@@ -20,6 +20,13 @@ interface WindowHost {
     /** Called when the focused element starts or stops accepting text (soft keyboard on Android). */
     fun setTextInputActive(active: Boolean)
 
+    /**
+     * The window ended a composition of the platform's input method by itself, because focus
+     * moved on or the field was clicked, and inserted what was composed: the input method should
+     * forget it without committing it again. See [Window.endComposition].
+     */
+    fun resetInputMethod() {}
+
     var clipboardText: String?
 }
 
@@ -784,6 +791,8 @@ class Window(private val host: WindowHost, private val root: View) {
             }
             return
         }
+        // What is composed belongs to the field it was typed into, as in browsers and native fields.
+        endComposition()
         focusVisible = visible
         val previous = focused
         focused = id
@@ -1043,6 +1052,8 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Returns `true` if an element or a default action (Tab, Enter/Space on a clickable) used the key. */
     fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false): Boolean {
+        // A key that reaches the window was not taken by an input method: what follows is typed.
+        echo = null
         val event = KeyEvent(key, modifiers, isRepeat)
         // Someone using the keyboard needs to see where the keys go, whatever focused it.
         focused?.let { setFocus(it, visible = true) }
@@ -1091,6 +1102,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Delivers typed text to the focused element. Returns `false` if nothing accepted it. */
     fun textInput(text: String): Boolean {
+        if (isEcho(text)) return true
+        // Typed past the input method: the text takes the place of what it composed.
+        if (composition != null) return commitComposition(text)
         for (hitbox in chainOf(focused)) {
             val element = hitbox.element
             if (!element.enabled) return true
@@ -1103,7 +1117,112 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Whether the focused element accepts text; hosts use it to decide about soft keyboards. */
     val acceptsTextInput: Boolean
-        get() = chainOf(focused).any { it.element.textInputHandler != null }
+        get() = chainOf(focused).any { it.element.textInputHandler != null || it.element.compositionHandler != null }
+
+    // -----------------------------------------------------------------------------------------
+    // Input methods, called by the host (and by elements, to end a composition)
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * What the platform's input method is composing in the focused element, or `null` when it
+     * composes nothing. Set through [setComposition], ended by [commitComposition],
+     * [cancelComposition] and [endComposition].
+     */
+    var composition: String? = null
+        private set
+
+    /**
+     * What [endComposition] inserted. Input methods told to forget a composition may commit it
+     * all the same (AWT's do, IBus engines may), so the next text is dropped if it is this one.
+     * A key or a new composition first means it is not coming.
+     */
+    private var echo: String? = null
+
+    private fun isEcho(text: String): Boolean {
+        val expected = echo ?: return false
+        echo = null
+        return text == expected
+    }
+
+    /** The innermost enabled element around the focused one that takes text, or `null`. */
+    private fun textTarget(): Hitbox? {
+        for (hitbox in chainOf(focused)) {
+            val element = hitbox.element
+            if (!element.enabled) return null
+            if (element.textInputHandler != null || element.compositionHandler != null) return hitbox
+        }
+        return null
+    }
+
+    private fun compose(target: Hitbox, text: String, cursor: Int, commit: Boolean) {
+        val handler = target.element.compositionHandler
+        if (handler != null) {
+            val event = CompositionEvent(text, cursor.coerceIn(0, text.length), commit)
+            event.bounds = target.bounds
+            handler(event)
+        } else if (commit && text.isNotEmpty()) {
+            // An element that takes typed text only gets what was composed when it is done.
+            target.element.textInputHandler?.invoke(text)
+        }
+    }
+
+    /**
+     * Shows [text] as what the input method composes in the focused element, with the input
+     * method's caret at [cursor], in place of what it composed before. Empty [text] ends the
+     * composition without inserting anything. Returns `false` if the focused element takes no
+     * text.
+     */
+    fun setComposition(text: String, cursor: Int = text.length): Boolean {
+        val target = textTarget() ?: return false
+        if (text.isEmpty() && composition == null) return true
+        echo = null
+        composition = text.ifEmpty { null }
+        compose(target, text, cursor, commit = false)
+        return true
+    }
+
+    /**
+     * Ends the composition and inserts [text], by default what was composed, as typed text.
+     * Hosts call this when the input method commits; it also inserts text that the input method
+     * commits without composing it first. Returns `false` if the focused element takes no text.
+     */
+    fun commitComposition(text: String = composition.orEmpty()): Boolean {
+        if (composition == null && isEcho(text)) return true
+        composition = null
+        val target = textTarget() ?: return false
+        compose(target, text, text.length, commit = true)
+        return true
+    }
+
+    /** Ends the composition without inserting anything, as an empty [setComposition] does. */
+    fun cancelComposition(): Boolean = setComposition("")
+
+    /**
+     * Inserts what the input method is composing, ends the composition and has the host's input
+     * method forget it ([WindowHost.resetInputMethod]). The window calls it when focus moves on;
+     * a text element calls it before it moves its caret by a click.
+     */
+    fun endComposition() {
+        val composed = composition ?: return
+        commitComposition()
+        echo = composed
+        host.resetInputMethod()
+    }
+
+    /**
+     * Where the caret of the focused element is, in window coordinates, so that a host can put
+     * an input method's candidate window next to it; `null` when the focused element does not
+     * say (see [Div.caretBounds]). Asked after a frame, it describes that frame.
+     */
+    val imeCursorRect: Rect?
+        get() {
+            for (hitbox in chainOf(focused)) {
+                val provider = hitbox.element.caretBoundsProvider ?: continue
+                val caret = provider() ?: return null
+                return Rect(hitbox.bounds.x + caret.x, hitbox.bounds.y + caret.y, caret.width, caret.height)
+            }
+            return null
+        }
 
     private companion object {
         /** In device pixels: far above the rounding error of a coordinate, far below anything visible. */

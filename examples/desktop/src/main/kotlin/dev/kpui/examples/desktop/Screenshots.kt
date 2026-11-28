@@ -44,6 +44,14 @@ fun main(args: Array<String>) {
         window.window.keyDown(Keys.Home)
         repeat(6) { window.window.keyDown(Keys.Right, Modifiers(shift = true)) }
     }
+    shot("gallery-composition", 1100, 760, ThemeMode.Light) { window ->
+        // An input method composing in the name field, after text that was committed: the
+        // composition underlined, with the input method's caret after its second character.
+        window.window.mouseDown(827f, 132f)
+        window.window.mouseUp(827f, 132f)
+        window.window.textInput("東京で")
+        window.window.setComposition("にほんご", cursor = 2)
+    }
     shot("gallery-interaction", 1100, 760, ThemeMode.Light) { window ->
         // Tab to the first control, activate it twice, then leave the pointer over a button.
         window.window.keyDown(Keys.Tab)

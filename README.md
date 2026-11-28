@@ -177,7 +177,7 @@ rendering on Linux, and the gallery on an Android 16 emulator (rendering, taps, 
 the soft keyboard, drag scrolling, theme switching). Not there yet:
 
 - grid layout, baseline alignment, `margin: auto`
-- multi-line text editing, IME composition on desktop, right-to-left text
+- multi-line text editing, IME composition on Android, right-to-left text
 - popovers, tooltips, menus and dialogs (need deferred painting)
 - dragging scrollbars
 - blurred shadows on Android below API 28 (they render with hard edges)
@@ -185,4 +185,5 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - no licence has been chosen for the project yet
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
-IDE, built entirely on kpui; see the editor track in [docs/ROADMAP.md](docs/ROADMAP.md).
+IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in
+[docs/ROADMAP.md](docs/ROADMAP.md).

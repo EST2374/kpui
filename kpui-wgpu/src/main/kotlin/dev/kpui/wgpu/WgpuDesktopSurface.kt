@@ -13,6 +13,7 @@ import dev.kpui.gpu.skiaImageStore
 import java.awt.Canvas
 import java.awt.Component
 import java.awt.Graphics
+import java.awt.im.InputMethodRequests
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -67,10 +68,13 @@ class WgpuDesktopSurface internal constructor(
         background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
         background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
     )
+    override var inputMethodRequests: InputMethodRequests? = null
+
     private val canvas = object : Canvas() {
         // AWT asks a canvas to paint when it was covered or resized; the frame does all of it.
         override fun paint(g: Graphics?) = requestFrame()
         override fun update(g: Graphics?) = requestFrame()
+        override fun getInputMethodRequests(): InputMethodRequests? = this@WgpuDesktopSurface.inputMethodRequests
     }
     override val component: Component get() = canvas
 

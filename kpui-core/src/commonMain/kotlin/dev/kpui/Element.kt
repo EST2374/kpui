@@ -219,6 +219,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var keyDownHandler: ((KeyEvent) -> Unit)? = null
     internal var keyUpHandler: ((KeyEvent) -> Unit)? = null
     internal var textInputHandler: ((String) -> Unit)? = null
+    internal var compositionHandler: ((CompositionEvent) -> Unit)? = null
+    internal var caretBoundsProvider: (() -> Rect?)? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
 
@@ -357,6 +359,21 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Receives typed characters while the element is focused; implies [focusable]. */
     fun onTextInput(handler: (String) -> Unit): Div = apply { textInputHandler = handler; focusable = true }
+
+    /**
+     * Receives what an input method composes while the element is focused, and its commit (see
+     * [CompositionEvent]); implies [focusable]. An element with [onTextInput] only gets the
+     * committed text, and the composition is not shown in it.
+     */
+    fun onComposition(handler: (CompositionEvent) -> Unit): Div = apply { compositionHandler = handler; focusable = true }
+
+    /**
+     * Tells input methods where the caret is while the element is focused, relative to the
+     * element's top-left corner, so that they can show their candidate window next to it.
+     * [provider] is asked when a host wants to know, see [Window.imeCursorRect].
+     */
+    fun caretBounds(provider: () -> Rect?): Div = apply { caretBoundsProvider = provider }
+
     fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
@@ -375,7 +392,7 @@ open class Div : Element(), Styled, ParentElement {
     private val isInteractive: Boolean
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
-            keyDownHandler != null || keyUpHandler != null || textInputHandler != null ||
+            keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
