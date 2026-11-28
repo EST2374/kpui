@@ -250,6 +250,65 @@ scrolling if `Window.canScroll` says something under the finger can move in the 
 direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that
 forwards committed text and emulates composing text with backspaces.
 
+### Input methods (roadmap M7)
+
+An input method (IME) turns keys into text in steps: kana into kanji, pinyin into a character,
+a dead key and a letter into an accented one. What it composes belongs to it until it commits;
+then it is typed text. Hosts pass both on to the window, which hands them to the focused
+element:
+
+- `Window.setComposition(text, cursor)` shows what is composed, `commitComposition(text)` ends
+  the composition and inserts the text, `cancelComposition()` ends it with nothing. An element
+  receives them through `onComposition` as a `CompositionEvent`; one with `onTextInput` only
+  gets the committed text.
+- `TextInput` shows the composition in place of its selection, underlined, with the input
+  method's caret in it, and keeps it out of its value: `onChange` sees committed text, as if it
+  had been typed, and never the kana before it. Keys that reach it while it composes do not
+  edit.
+- Input methods end their compositions themselves, except when focus moves on or a click lands
+  in the field that composes. Then the window does it (`endComposition`): it inserts what was
+  composed, as browsers and native fields do, and has the host's input method forget it
+  (`WindowHost.resetInputMethod`). Some input methods commit it all the same (every AWT one
+  does when told to end), so the window drops the next text if it is exactly that one, unless a
+  key or a new composition comes first.
+- The candidate window goes next to `Window.imeCursorRect`, the focused element's caret in
+  window coordinates. An element gives it relative to itself (`caretBounds { }`), so a cached
+  view that has moved since it painted still answers right. Hosts ask after a frame.
+
+The hosts:
+
+- **JVM desktop.** `AwtInputMethod` is the `InputMethodListener` and `InputMethodRequests` of the
+  surface's component. AWT lets an input method compose in a component ("on the spot") only if
+  the component returns such requests from `getInputMethodRequests`; otherwise the input method
+  composes in a little window of its own. Skiko's canvas, which has the focus, asks its
+  `SkiaLayer`, so `SkiaDesktopSurface` overrides that; the WebGPU canvas does the same
+  (`DesktopSurface.inputMethodRequests`). AWT asks `getTextLocation` where the candidate
+  window goes.
+- **Kotlin/Native (SDL3).** With the hint `SDL_IME_IMPLEMENTED_UI=composition`, SDL sends
+  `SDL_EVENT_TEXT_EDITING` while an input method composes instead of letting it draw the
+  composition; the commit comes as `SDL_EVENT_TEXT_INPUT`. SDL counts the caret in characters,
+  not in UTF-16 units. After each frame the caret goes to `SDL_SetTextInputArea`, and a reset is
+  `SDL_ClearComposition`.
+- **Android** still emulates composing with backspaces (M7's second part).
+
+**Checking it by hand.** The tests send the events input methods send; whether a real one
+composes in place and puts its candidates next to the caret needs a person:
+
+1. Install an input method with a Japanese or Chinese engine: on Linux IBus with Anthy or Mozc,
+   or Fcitx 5 with Mozc or Pinyin; on Windows the Microsoft IME; on macOS Kotoeri.
+2. Start the gallery: `./gradlew :examples:desktop:run`, the same with `KPUI_RENDERER=gpu`, and
+   `./gradlew :examples:native:runReleaseExecutableLinuxX64`. On Linux the JVM's window speaks
+   XIM, so start it with `XMODIFIERS=@im=ibus` (or `@im=fcitx`); SDL finds IBus and Fcitx by
+   itself.
+3. Click the name field, switch to Japanese and type `nihongo`: "にほんご" appears in the field,
+   underlined, and the greeting below it does not change yet.
+4. Press Space: the candidate window opens under the field's caret. Enter commits "日本語", and
+   the greeting shows it.
+5. Type `toukyou` and click into the to-do field: "とうきょう" stays in the name field, once, and
+   the to-do field starts empty. The same with Tab instead of the click.
+6. Type `kana` and press Escape (or Backspace until it is empty): nothing is inserted.
+7. With Pinyin, type `nihao` and pick 你好 with Space or 1.
+
 ## Scene and renderers
 
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector, clip

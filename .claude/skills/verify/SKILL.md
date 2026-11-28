@@ -28,6 +28,8 @@ never report success for a step you skipped.
    emoji are glyphs and not boxes, the last line ends in an ellipsis),
    `gallery-selection.png` (the name field holds "abc שלום def" with the first six characters
    selected: two highlights, "abc " and the two rightmost Hebrew letters, the caret between them),
+   `gallery-composition.png` (the name field holds "東京で" and an input method's "にほんご",
+   only the latter underlined, the caret after its second character; the greeting says "東京で"),
    `gallery-interaction.png` (focus ring on the first button, counter at -2).
    Look for clipped or wrapped text, overlapping boxes, missing borders and wrong colours.
    If the change is not visible in the gallery, add it to

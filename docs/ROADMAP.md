@@ -21,9 +21,10 @@ Status as of 2026-11. Update the status table and the milestone checkboxes when 
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again, and a container walks all its child views, changed or not. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md) |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
-Further gaps that the advantages depend on: no desktop IME (Android composing is emulated with
-backspaces in [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt)),
-no accessibility, and no grid layout, baseline alignment or `margin: auto`.
+Further gaps that the advantages depend on: input methods compose in place on the desktop
+(M7, part 1) but not yet on Android, where composing is emulated with backspaces in
+[KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); no
+accessibility; and no grid layout, baseline alignment or `margin: auto`.
 
 ## Rules for working on a milestone
 
@@ -837,6 +838,32 @@ every target, with the candidate window next to the caret; documented manual tes
 
 **Tests.** `WindowTest`: composition events update the field and the underline range, commit
 and cancel behave as specified.
+
+**Progress.**
+- [x] Part 1, the common API and the desktop hosts. `Window.setComposition`,
+  `commitComposition`, `cancelComposition` and `imeCursorRect` as designed, delivered to
+  elements as `CompositionEvent` (`onComposition`, `caretBounds`). `TextInput` shows the
+  composition underlined in place of the selection and keeps it out of its value until it is
+  committed. When focus moves or a click lands in the composing field, the window inserts the
+  composition itself and has the host's input method forget it (`endComposition`,
+  `WindowHost.resetInputMethod`), dropping the copy some input methods commit anyway. On the
+  JVM, `AwtInputMethod` makes the window's component an on-the-spot client of AWT's input
+  methods, with Skia and with WebGPU; natively, the SDL host takes `SDL_EVENT_TEXT_EDITING` and
+  sets `SDL_SetTextInputArea` after each frame. Tests: `WindowTest`, `AwtInputMethodTest`
+  (AWT's events), `SdlWindowTest` (SDL's), and `gallery-composition.png`, also drawn natively in
+  `GalleryTest`. Manual steps are in [ARCHITECTURE.md](ARCHITECTURE.md) ("Input methods"); they
+  have not been run with a real Japanese or Chinese input method yet, which the acceptance
+  needs.
+- [ ] Part 2, Android: `setComposingText` and `finishComposingText` on the new API, a normal
+  text input type (the visible-password type used today keeps Japanese and Chinese keyboards
+  from appearing), the field's text and selection for `getTextBeforeCursor` and friends, and
+  `CursorAnchorInfo` from `imeCursorRect`. Input methods on the JVM would use the same text
+  for reconversion (`getCommittedText`, which answers nothing so far).
+- [ ] Native on macOS and Windows, with M6's part 6: SDL3 speaks TSF and `NSTextInputClient`
+  there, so the SDL host should need no more than checking.
+- Multi-line input did not come first. The composition is per element and knows no lines; a
+  multi-line field will take part through `onComposition` and `caretBounds` as `TextInput`
+  does.
 
 ### M8 · Accessibility
 

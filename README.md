@@ -176,7 +176,7 @@ rendering on Linux, and the gallery on an Android 16 emulator (rendering, taps, 
 the soft keyboard, drag scrolling, theme switching). Not there yet:
 
 - grid layout, baseline alignment, `margin: auto`
-- multi-line text editing, IME composition on desktop, right-to-left text
+- multi-line text editing, IME composition on Android, right-to-left text
 - popovers, tooltips, menus and dialogs (need deferred painting)
 - dragging scrollbars; scrolling a focused field into view above the keyboard
 - blurred shadows on Android below API 28 (they render with hard edges)

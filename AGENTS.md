@@ -188,8 +188,8 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 
 ## Known gaps (good first tasks)
 
-Grid layout, baseline alignment and `margin: auto`; multi-line text input and IME composition
-on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
+Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition
+on Android (M7, part 2); scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
 field into view; the GPU renderer's windows on macOS and Windows (M5b, deferred);
 iOS and Wasm targets; publishing to Maven. The larger items have milestones with designs and
 acceptance criteria in `docs/ROADMAP.md`. The end goal that ties them together is a code editor
