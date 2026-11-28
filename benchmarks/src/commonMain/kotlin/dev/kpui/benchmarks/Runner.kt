@@ -95,6 +95,12 @@ class FrameSample(
     val collections: Long = -1L,
     /** How long those collections stopped the program, `-1` when unknown. */
     val collectionPauseNanos: Long = -1L,
+    /**
+     * How long handling the input that caused the frame took (dispatching a scroll event, or the
+     * state assignment a handler would make), `-1` for a frame no input caused.
+     * Input-to-pixel latency is this plus [frameNanos].
+     */
+    val inputNanos: Long = -1L,
 )
 
 /** The frames of one measurement within a scenario, e.g. `bigList` / `steady`. */
@@ -143,13 +149,21 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     // Scenarios
     // -----------------------------------------------------------------------------------------
 
-    private fun bigList(): ScenarioResult {
+    // Each list scenario measures the plain list, then the same rows virtualised (names ending
+    // in "Lazy"), which is how Compose's twin of the list would be written (benchmarks/compose).
+    private fun bigList(): ScenarioResult = ScenarioResult(
+        "bigList",
+        firstAndSteady(virtualised = false, suffix = "", what = "a window with") +
+            firstAndSteady(virtualised = true, suffix = "Lazy", what = "a window with a uniformList of"),
+    )
+
+    private fun firstAndSteady(virtualised: Boolean, suffix: String, what: String): List<Measurement> {
         // A first frame has nothing cached: every text is shaped and every view rendered. Each
         // sample needs a window of its own, and so does each warm-up round.
-        repeat(config.firstFrameWarmup) { firstFrame() }
-        val first = List(config.firstFrameSamples) { firstFrame() }
+        repeat(config.firstFrameWarmup) { firstFrame(virtualised) }
+        val first = List(config.firstFrameSamples) { firstFrame(virtualised) }
 
-        val target = open("bigList")
+        val target = openList(BigListView(config.listRows, virtualised))
         val window = target.window
         settle(target)
         // With the pointer resting on the list, each scrolled frame also moves the hover style
@@ -158,25 +172,30 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         settle(target)
         val steady = measure(target, scrolling(window, POINTER_X, POINTER_Y, ROW_HEIGHT.toFloat()))
         target.dispose()
-        return ScenarioResult(
-            "bigList",
-            listOf(
-                Measurement("firstFrame", "first frame of a new window with ${config.listRows} rows", first),
-                Measurement("steady", "scrolling by one row per frame under a resting pointer", steady),
-            ),
+        return listOf(
+            Measurement("firstFrame$suffix", "first frame of $what ${config.listRows} rows", first),
+            Measurement("steady$suffix", "scrolling by one row per frame under a resting pointer", steady),
         )
     }
 
-    private fun firstFrame(): FrameSample {
+    private fun firstFrame(virtualised: Boolean): FrameSample {
         host.collectGarbage()
-        val target = open("bigList")
+        val target = openList(BigListView(config.listRows, virtualised))
         val sample = measureFrame(target)
         target.dispose()
         return sample
     }
 
-    private fun smallChange(): ScenarioResult {
-        val list = BigListView(config.listRows)
+    private fun smallChange(): ScenarioResult = ScenarioResult(
+        "smallChange",
+        listOf(
+            Measurement("frame", "one state assignment in one row view, then one frame", changingOneRow(virtualised = false)),
+            Measurement("frameLazy", "the same in a uniformList", changingOneRow(virtualised = true)),
+        ),
+    )
+
+    private fun changingOneRow(virtualised: Boolean): List<FrameSample> {
+        val list = BigListView(config.listRows, virtualised)
         val rows = list.rows
         val target = openList(list)
         settle(target)
@@ -185,10 +204,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         var turn = 0
         val samples = measure(target) { rows[turn++ % visible].revision++ }
         target.dispose()
-        return ScenarioResult(
-            "smallChange",
-            listOf(Measurement("frame", "one state assignment in one row view, then one frame", samples)),
-        )
+        return samples
     }
 
     private fun textHeavy(): ScenarioResult {
@@ -278,13 +294,15 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             target.renderFrame()
         }
         return List(config.measuredFrames) {
+            val started = host.nanoTime()
             step()
+            val inputNanos = host.nanoTime() - started
             check(target.frameRequested) { "The scenario's step did not make the window ask for a frame" }
-            measureFrame(target)
+            measureFrame(target, inputNanos)
         }
     }
 
-    private fun measureFrame(target: BenchmarkWindow): FrameSample {
+    private fun measureFrame(target: BenchmarkWindow, inputNanos: Long = -1L): FrameSample {
         val collectedBefore = host.collections()
         val allocatedBefore = host.allocatedBytes()
         val started = host.nanoTime()
@@ -311,6 +329,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             } else {
                 collectedAfter.pauseNanos - collectedBefore.pauseNanos
             },
+            inputNanos = inputNanos,
         )
     }
 

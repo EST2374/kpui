@@ -61,8 +61,12 @@ class RowView(private val index: Int) : View() {
     }
 }
 
-/** A plain, non-virtualised list: every row is built, laid out and painted in every frame. */
-class BigListView(count: Int) : View() {
+/**
+ * A list of [count] rows. By default a plain, non-virtualised one: every row is part of the
+ * tree. With [virtualised] the same rows are in a `uniformList`, which builds only those in
+ * view, the twin of Compose's `LazyColumn` (benchmarks/compose).
+ */
+class BigListView(count: Int, private val virtualised: Boolean = false) : View() {
     val rows: List<RowView> = List(count) { RowView(it) }
 
     override fun render(): Element = div {
@@ -72,9 +76,14 @@ class BigListView(count: Int) : View() {
             borderB(1.px); borderColor(Hairline)
             text("${rows.size} rows") { semibold() }
         }
-        div {
-            flex1(); overflowYScroll()
-            for (item in rows) child(item)
+        val source = rows
+        if (virtualised) {
+            uniformList(count = source.size, itemHeight = ROW_HEIGHT.px, block = { flex1() }) { index -> child(source[index]) }
+        } else {
+            div {
+                flex1(); overflowYScroll()
+                for (item in source) child(item)
+            }
         }
     }
 }
@@ -119,7 +128,7 @@ private val Names = listOf(
  * depends only on the arguments (a linear congruential generator seeded with the line number),
  * so it is the same in every run and on every platform.
  */
-internal fun codeLine(line: Int, columns: Int): List<Token> {
+fun codeLine(line: Int, columns: Int): List<Token> {
     var seed = line * 1_103_515_245 + 12_345
     fun next(bound: Int): Int {
         seed = seed * 1_103_515_245 + 12_345

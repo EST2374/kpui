@@ -41,13 +41,31 @@ class BenchmarksTest {
         assertEquals(small.measuredFrames, steady.samples.size)
         for (sample in first.samples) {
             assertPlausible(sample)
+            assertEquals(-1L, sample.inputNanos, "no input causes a first frame")
             // A new window has nothing cached: the root and every row render.
             assertEquals(small.listRows + 1, sample.viewsRendered)
         }
         for (sample in steady.samples) {
             assertPlausible(sample)
+            assertTrue(sample.inputNanos > 0, "the scroll event is the input of the frame's latency")
             // Scrolling and the hover style that moves along change nothing `render` can see.
             assertEquals(0, sample.viewsRendered)
+        }
+    }
+
+    @Test
+    fun aVirtualisedListBuildsOnlyTheRowsInView() {
+        for (sample in measurement("bigList", "firstFrameLazy").samples) {
+            assertPlausible(sample)
+            assertTrue(sample.viewsRendered < small.listRows / 2, "${sample.viewsRendered} views rendered")
+        }
+        for (sample in measurement("bigList", "steadyLazy").samples) {
+            assertPlausible(sample)
+            assertTrue(sample.inputNanos > 0)
+        }
+        for (sample in measurement("smallChange", "frameLazy").samples) {
+            assertPlausible(sample)
+            assertEquals(1, sample.viewsRendered, "the row that changed, not the list around it")
         }
     }
 
