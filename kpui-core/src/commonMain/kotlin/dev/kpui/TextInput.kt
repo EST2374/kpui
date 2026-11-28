@@ -15,6 +15,18 @@ private class EditState {
 
     /** Text after edits that happened since the last frame, before the owner re-rendered. */
     var pending: String? = null
+
+    /**
+     * What an input method composes, shown in place of the selection but not part of the
+     * value, and where its caret is in it.
+     */
+    var composition = ""
+    var compositionCursor = 0
+
+    /** The caret as last painted, relative to the element, for input methods; see [Div.caretBounds]. */
+    var caretX = 0f
+    var caretY = 0f
+    var caretHeight = 0f
 }
 
 private const val BLINK_MILLIS = 530L
@@ -32,6 +44,12 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
      * not on the text this element was created with, or fast typing would drop characters.
      */
     private val value: String get() = edit.pending ?: boundValue
+
+    private val composing: Boolean get() = edit.composition.isNotEmpty()
+
+    /** What is on screen: the value, with what an input method composes in place of the selection. */
+    private val shown: String
+        get() = if (!composing) value else value.substring(0, selectionStart) + edit.composition + value.substring(selectionEnd)
 
     private var placeholder = ""
     private var placeholderColor: Color? = null
@@ -53,9 +71,16 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         style.overflowX = Overflow.Hidden
         style.overflowY = Overflow.Hidden
         focusable()
-        onTextInput { typed -> insert(typed.filter { it != '\n' && it != '\r' && it != '\t' }) }
+        onTextInput { typed ->
+            edit.composition = ""
+            insert(singleLine(typed))
+        }
+        onComposition { event -> compose(event) }
+        caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
         onKeyDown { event -> handleKey(event) }
         onMouseDown { event ->
+            // A click ends what an input method composes where it was composed, then moves the caret.
+            if (composing) window?.endComposition()
             val caret = caretAt(event)
             val offset = caret.offset
             when {
@@ -144,6 +169,24 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         replace(selectionStart, selectionEnd, typed, upstream = true)
     }
 
+    private fun singleLine(text: String): String = text.filter { it != '\n' && it != '\r' && it != '\t' }
+
+    /**
+     * What an input method composes replaces the selection on screen, not in the value: the
+     * owner sees the text when it is committed, as typed text, and not every step before.
+     */
+    private fun compose(event: CompositionEvent) {
+        val text = singleLine(event.text)
+        if (event.isCommit) {
+            edit.composition = ""
+            if (text.isNotEmpty()) insert(text) else restartBlink()
+        } else {
+            edit.composition = text
+            edit.compositionCursor = event.cursor.coerceIn(0, text.length)
+            restartBlink()
+        }
+    }
+
     private fun caretAt(event: MouseEvent): Caret {
         val cx = window ?: return Caret(0)
         val layout = cx.text.layout(value, textStyle)
@@ -208,6 +251,9 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     private fun handleKey(event: KeyEvent) {
         val cx = window ?: return
+        // Input methods take the keys while they compose; one that comes through anyway would
+        // edit the text around a composition that is not part of it yet.
+        if (composing) return event.propagate()
         val mods = event.modifiers
         when (event.key) {
             // Deleting backwards leaves the caret with the text before it, forwards where it was.
@@ -271,7 +317,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
         override fun buildLayout(cx: Window): LayoutNode {
             val inherited = cx.textStyle
-            val text = value
+            val text = shown
             val kept = keptNode
             if (kept != null && text == laidOutValue && inherited == laidOutStyle) return kept
             laidOutValue = text
@@ -287,20 +333,38 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             val bounds = boundsAt(origin, cx)
             contentInset = bounds.x - paintedBounds.x
             val focused = cx.isFocused(elementId)
-            val layout = cx.text.layout(value, textStyle)
-
-            val caret = layout.caretX(Caret(edit.cursor, edit.upstream))
+            val text = shown
+            val layout = cx.text.layout(text, textStyle)
+            // While an input method composes, its caret is the one to show, inside the composition.
+            val composed = selectionStart
+            val caret = if (composing) layout.caretX(Caret(composed + edit.compositionCursor, upstream = true))
+            else layout.caretX(Caret(edit.cursor, edit.upstream))
             if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
             if (caret - edit.scroll < 0f) edit.scroll = caret
             edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))
             val textX = cx.snap(bounds.x - edit.scroll)
+            edit.caretX = textX + caret - paintedBounds.x
+            edit.caretY = bounds.y - paintedBounds.y
+            edit.caretHeight = bounds.height
 
             cx.pushClip(Rect(bounds.x - 1f, bounds.y - 1f, bounds.width + 2f, bounds.height + 2f))
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
+            if (text.isEmpty() && placeholder.isNotEmpty()) {
                 val hint = textStyle.copy(color = placeholderColor ?: textStyle.color.withAlpha(0.45f))
                 cx.scene.text(cx.text.layout(placeholder, hint, bounds.width, 1, true), bounds.x, bounds.y)
             }
-            if (focused && hasSelection) {
+            if (composing) {
+                // Underlined as input methods expect, in one piece per run of one direction.
+                val boxes = layout.selectionBoxes(composed, composed + edit.composition.length)
+                val thickness = max(1f, cx.snap(textStyle.fontSize / 14f))
+                var i = 0
+                while (i + 3 < boxes.size) {
+                    cx.scene.quad(
+                        Rect(textX + boxes[i], bounds.y + boxes[i + 1] + boxes[i + 3] - thickness, boxes[i + 2], thickness),
+                        Corners.Zero, textStyle.color,
+                    )
+                    i += 4
+                }
+            } else if (focused && hasSelection) {
                 // More than one box where the selection crosses a change of direction.
                 val boxes = layout.selectionBoxes(selectionStart, selectionEnd)
                 var i = 0
@@ -312,7 +376,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
                     i += 4
                 }
             }
-            if (value.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
+            if (text.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
             if (focused) {
                 val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
                 if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
