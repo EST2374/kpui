@@ -28,6 +28,13 @@ abstract class InputEvent {
     var bounds: Rect = Rect.Zero
         internal set
 
+    /**
+     * The window that delivers the event, for what a handler asks of it: moving focus
+     * ([Window.focusNext]), dispatching an [Action], the clipboard.
+     */
+    lateinit var window: Window
+        internal set
+
     fun propagate() { propagating = true }
 }
 

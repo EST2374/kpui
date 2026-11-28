@@ -289,6 +289,11 @@ open class Div : Element(), Styled, ParentElement {
     internal var caretBoundsProvider: (() -> Rect?)? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
     internal var backHandler: (() -> Unit)? = null
+    internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
+    internal var showsPopoverOnHover = false
+
+    /** Set on a popover's box and scrim, where pointer events stop bubbling (see `Window.pointerChain`). */
+    internal var endsPointerChain = false
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
     internal var keyContexts: ArrayList<String>? = null
     internal var actionHandlers: ArrayList<ActionHandler>? = null
@@ -300,6 +305,12 @@ open class Div : Element(), Styled, ParentElement {
     /** Border box in window coordinates as of the last paint. */
     protected var paintedBounds: Rect = Rect.Zero
         private set
+
+    /** What a [Popover] inside this element is placed against. */
+    internal val anchorBounds: Rect get() = paintedBounds
+
+    /** [elementId], or `null` before the element was first laid out. */
+    internal val idOrNull: ElementId? get() = if (::elementId.isInitialized) elementId else null
 
     override fun <E : Element> add(element: E): E {
         val from = element.parent
@@ -362,6 +373,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("disabled", disabledStyle, into)
         animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
+        if (showsPopoverOnHover) into.add("popoverOnHover")
         keyContexts?.let { into.add("keyContext=" + it.joinToString(" ")) }
         actionHandlers?.let { handlers -> into.add("onAction=" + handlers.joinToString(",") { it.type.simpleName.toString() }) }
         val handlers = listOf(
@@ -369,7 +381,7 @@ open class Div : Element(), Styled, ParentElement {
             "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
-            "onFocus" to focusHandler, "onBack" to backHandler,
+            "onFocus" to focusHandler, "onBack" to backHandler, "onContextMenu" to contextMenuHandler,
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
     }
@@ -509,6 +521,13 @@ open class Div : Element(), Styled, ParentElement {
     fun onBack(handler: () -> Unit): Div = apply { backHandler = handler }
 
     /**
+     * Asks for a context menu: a press of the right mouse button on the element, or Shift+F10
+     * while it has focus (then [MouseEvent.position] is the element's centre). Open a menu at
+     * the event's position, e.g. with `popover(open, onClose, at = position)`.
+     */
+    fun onContextMenu(handler: (MouseEvent) -> Unit): Div = apply { contextMenuHandler = handler }
+
+    /**
      * Runs [action] when the key combination is pressed while this element or something inside
      * it has focus, e.g. `onKey("escape") { close() }`. On the root element it acts window-wide.
      *
@@ -559,13 +578,15 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Scroll containers show their scrollbars on hover, so they need a frame when it changes. */
     internal val redrawsOnHover: Boolean
-        get() = hoverStyle != null || style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
+        get() = hoverStyle != null || showsPopoverOnHover ||
+            style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
 
     private val isInteractive: Boolean
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
+            contextMenuHandler != null || showsPopoverOnHover ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||

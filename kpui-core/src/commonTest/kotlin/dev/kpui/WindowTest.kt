@@ -143,6 +143,19 @@ private object Close : Action
 private sealed interface EditorAction : Action
 private data class GoToLine(val line: Int) : EditorAction
 
+/** A row with a popover of its own, to see the popover come back when the row is reused. */
+private class PopoverRow : View() {
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        return div {
+            h(20.px); w(40.px)
+            popover(open = true, onClose = {}, takesFocus = false) { size(30.px); bg(rgb(0x00AA00)) }
+        }
+    }
+}
+
 class WindowTest {
     private fun window(content: TestView.() -> Element): Triple<Window, TestView, FakeHost> {
         val host = FakeHost()
@@ -512,6 +525,252 @@ class WindowTest {
         assertTrue(Keymap { bind("ctrl-g", GoToLine(3)) }.bindingsFor(GoToLine(4)).isEmpty())
         assertTrue(runCatching { Keymap().bind("ctrl-g", Save, context = "Two words") }.isFailure)
         assertTrue(runCatching { Keystroke.parse("hyper-x") }.isFailure)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Popovers
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aPopoverIsPaintedAboveEverythingAndTakesInputFirstWithoutTakingRoom() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(50.px)
+                    popover(open = true, onClose = {}, takesFocus = false) {
+                        w(60.px); h(40.px); bg(rgb(0xFF0000)); onClick { log.add("menu") }
+                    }
+                }
+                div { h(100.px); bg(rgb(0x0000FF)); onClick { log.add("below") } }
+            }
+        }
+        val scene = window.redraw()
+        val ops = scene.ops
+        val menu = ops.indexOfFirst { it is DrawOp.Quad && it.fill == rgb(0xFF0000) }
+        val below = ops.indexOfFirst { it is DrawOp.Quad && it.fill == rgb(0x0000FF) }
+        assertTrue(menu > below, "the popover is drawn after what it covers")
+        // Below its anchor, with the gap, kept 8 px from the window's edge, and taking no room
+        // from the elements after it.
+        assertEquals(Rect(8f, 24f, 60f, 40f), scene.quad(rgb(0xFF0000)).bounds)
+        assertEquals(20f, scene.quad(rgb(0x0000FF)).bounds.y)
+        window.click(10f, 30f)
+        window.click(100f, 30f)
+        assertEquals(listOf("menu", "below"), view.log)
+    }
+
+    @Test
+    fun anItemThatChangesInAnOpenPopoverIsLaidOutAgain() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(50.px)
+                    popover(open = true, onClose = {}, takesFocus = false) {
+                        col()
+                        div { h(20.px); w(60.px); bg(rgb(0x110000)); hover { bg(rgb(0x220000)) } }
+                        div { h(20.px); w(60.px); bg(rgb(0x001100)); hover { bg(rgb(0x002200)) } }
+                    }
+                }
+            }
+        }
+        window.redraw()
+        window.mouseMove(20f, 50f)
+        val scene = window.redraw()
+        assertEquals(24f, scene.quad(rgb(0x110000)).bounds.y)
+        assertEquals(44f, scene.quad(rgb(0x002200)).bounds.y, "the hovered second item stays below the first")
+    }
+
+    @Test
+    fun aPopoverIsNotCutOffByTheContainersAroundItsAnchor() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(30.px); w(40.px); overflowHidden()
+                    div {
+                        h(20.px)
+                        popover(open = true, onClose = {}, takesFocus = false) {
+                            size(80.px); bg(rgb(0xFF0000)); onClick { log.add("menu") }
+                        }
+                    }
+                }
+            }
+        }
+        val scene = window.redraw()
+        val ops = scene.ops
+        val menu = ops.indexOfFirst { it is DrawOp.Quad && it.fill == rgb(0xFF0000) }
+        val clipsOpen = ops.subList(0, menu).count { it is DrawOp.PushClip } - ops.subList(0, menu).count { it == DrawOp.PopClip }
+        assertEquals(0, clipsOpen, "no clip of the tree is in effect for the popover")
+        window.click(70f, 90f)
+        assertEquals(listOf("menu"), view.log)
+    }
+
+    @Test
+    fun escapeAndAPressOutsideCloseAPopoverAndFocusReturnsToWhereItWas() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(50.px); focusable()
+                    onFocusChange { if (it) log.add("button") }
+                    onClick { count = if (count == 0) 1 else 0 }
+                    popover(open = count == 1, onClose = { count = 0 }) {
+                        div { h(20.px); w(50.px); focusable(); onFocusChange { if (it) log.add("item") } }
+                    }
+                }
+            }
+        }
+        // By keyboard: Enter opens it, focus goes in, Escape closes it, focus comes back.
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Enter)
+        window.redraw()
+        assertTrue(window.hasOpenPopover)
+        assertTrue(window.keyDown(Keys.Escape))
+        assertEquals(0, view.count)
+        window.redraw()
+        assertFalse(window.hasOpenPopover)
+        assertEquals(listOf("button", "item", "button"), view.log)
+        view.log.clear()
+
+        // A press on the anchor is the anchor's: the button closes the popover itself.
+        window.click(10f, 10f)
+        window.redraw()
+        assertEquals(1, view.count)
+        window.click(10f, 10f)
+        assertEquals(0, view.count)
+        window.redraw()
+
+        // A press outside closes it, and focus stays where the press put it (nowhere).
+        window.click(10f, 10f)
+        window.redraw()
+        view.log.clear()
+        window.click(150f, 150f)
+        assertEquals(0, view.count)
+        window.redraw()
+        assertFalse(window.hasOpenPopover)
+        assertEquals(emptyList(), view.log)
+        assertFalse(window.keyDown(Keys.Escape), "Escape with nothing open is nobody's")
+    }
+
+    @Test
+    fun aModalPopoverKeepsTabInsideAndItsScrimTakesPresses() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div { h(20.px); focusable(); onClick { log.add("behind") } }
+                popover(open = count == 0, onClose = { count = 1 }, placement = Placement.Center, modal = true) {
+                    div { size(20.px); id("first"); focusable(); onFocusChange { if (it) log.add("first") } }
+                    div { size(20.px); id("second"); focusable(); onFocusChange { if (it) log.add("second") } }
+                }
+            }
+        }
+        window.redraw()
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Tab)
+        assertEquals(listOf("first", "second", "first"), view.log)
+        view.log.clear()
+        // The scrim covers the element behind and closes the popover.
+        window.click(10f, 10f)
+        assertEquals(1, view.count)
+        assertEquals(emptyList(), view.log)
+    }
+
+    @Test
+    fun backClosesTheTopmostPopoverBeforeAnyPage() {
+        val (window, view, host) = window {
+            div {
+                sizeFull()
+                onBack { log.add("page back") }
+                popover(open = count == 0, onClose = { count = 1 }, placement = Placement.Bottom, modal = true) {
+                    h(40.px)
+                }
+            }
+        }
+        window.redraw()
+        assertTrue(window.back())
+        assertEquals(1, view.count)
+        window.redraw()
+        assertTrue(window.back())
+        assertEquals(listOf("page back"), view.log)
+        assertTrue(host.backTaken)
+    }
+
+    @Test
+    fun placementFlipsShiftsAndShrinksAtTheWindowsEdges() {
+        val window = Rect(0f, 0f, 200f, 200f)
+        val area = Rect(8f, 8f, 184f, 184f)
+        fun place(placement: Placement, anchor: Rect, w: Float, h: Float) =
+            placePopover(placement, anchor, w, h, area, window, gap = 4f)
+
+        assertEquals(Rect(10f, 34f, 50f, 40f), place(Placement.BelowStart, Rect(10f, 10f, 30f, 20f), 50f, 40f))
+        // No room below: above.
+        assertEquals(Rect(10f, 116f, 50f, 40f), place(Placement.BelowStart, Rect(10f, 160f, 30f, 20f), 50f, 40f))
+        // Too wide for where it starts: shifted back into the window.
+        assertEquals(Rect(112f, 34f, 80f, 40f), place(Placement.BelowStart, Rect(150f, 10f, 30f, 20f), 80f, 40f))
+        assertEquals(Rect(20f, 34f, 40f, 40f), place(Placement.BelowCenter, Rect(20f, 10f, 40f, 20f), 40f, 40f))
+        assertEquals(Rect(20f, 34f, 40f, 40f), place(Placement.BelowEnd, Rect(20f, 10f, 40f, 20f), 40f, 40f))
+        // Room on neither side: the larger one, with that height.
+        assertEquals(Rect(10f, 8f, 50f, 88f), place(Placement.BelowStart, Rect(10f, 100f, 30f, 20f), 50f, 300f))
+        assertEquals(Rect(10f, 114f, 50f, 78f), place(Placement.BelowStart, Rect(10f, 90f, 30f, 20f), 50f, 300f))
+        // Beside the anchor, flipped to the left at the right edge.
+        assertEquals(Rect(44f, 10f, 50f, 40f), place(Placement.RightStart, Rect(10f, 10f, 30f, 20f), 50f, 40f))
+        assertEquals(Rect(96f, 10f, 50f, 40f), place(Placement.RightStart, Rect(150f, 10f, 30f, 20f), 50f, 40f))
+        assertEquals(Rect(75f, 80f, 50f, 40f), place(Placement.Center, Rect.Zero, 50f, 40f))
+        assertEquals(Rect(0f, 140f, 200f, 60f), place(Placement.Bottom, Rect.Zero, 200f, 60f))
+    }
+
+    @Test
+    fun aPopoverInAViewThatIsReusedIsShownAgain() {
+        val row = PopoverRow()
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                text("count ${count}")
+                child(row)
+            }
+        }
+        assertEquals(1, row.renders)
+        view.count = 1
+        val scene = window.redraw()
+        assertEquals(1, row.renders, "the row was reused")
+        assertTrue(scene.quads().any { it.fill == rgb(0x00AA00) })
+        assertTrue(window.hasOpenPopover)
+    }
+
+    @Test
+    fun aPopoverOnHoverShowsAfterThePointerRested() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div { h(20.px); w(40.px); popoverOnHover(delayMillis = 300) { size(30.px); bg(rgb(0x00AA00)) } }
+            }
+        }
+        fun shown(nanos: Long) = window.draw(200f, 200f, timeNanos = nanos).quads().any { it.fill == rgb(0x00AA00) }
+        window.mouseMove(10f, 10f)
+        assertFalse(shown(1_000_000_000L))
+        assertFalse(shown(1_200_000_000L))
+        assertTrue(shown(1_400_000_000L))
+        window.mouseMove(150f, 150f)
+        assertFalse(shown(1_500_000_000L))
+    }
+
+    @Test
+    fun aRightClickAndShiftF10AskForAContextMenu() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(40.px); focusable()
+                    onContextMenu { log.add("menu at ${it.position.x},${it.position.y}") }
+                }
+            }
+        }
+        window.mouseDown(10f, 5f, MouseButton.Right)
+        window.mouseUp(10f, 5f, MouseButton.Right)
+        window.keyDown(Keys.Tab)
+        window.keyDown("f10", Modifiers(shift = true))
+        assertEquals(listOf("menu at 10.0,5.0", "menu at 20.0,10.0"), view.log)
     }
 
     @Test
