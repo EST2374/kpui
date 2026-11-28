@@ -137,6 +137,12 @@ private class PlainParent : View() {
     override fun render(): Element = div { child("only", ::KeyedRow) { it.label = label } }
 }
 
+private object Save : Action
+private object SaveAll : Action
+private object Close : Action
+private sealed interface EditorAction : Action
+private data class GoToLine(val line: Int) : EditorAction
+
 class WindowTest {
     private fun window(content: TestView.() -> Element): Triple<Window, TestView, FakeHost> {
         val host = FakeHost()
@@ -289,6 +295,223 @@ class WindowTest {
         assertTrue(window.keyDown(Keys.Escape))
         assertFalse(window.keyDown("s"))
         assertEquals(listOf("save", "escape"), view.log)
+    }
+
+    /**
+     * A workspace (the root, context "Workspace") with an editor (context "Editor", focusable,
+     * at y 0 to 50) and another focusable element below it (y 50 to 100).
+     */
+    private fun workspace(editorHandles: Div.(MutableList<String>) -> Unit = {}): Triple<Window, TestView, FakeHost> =
+        window {
+            div {
+                sizeFull()
+                keyContext("Workspace")
+                onAction<Save> { log.add("workspace save") }
+                onKeyDown { log.add("key ${it.key}") }
+                div {
+                    h(50.px); keyContext("Editor"); focusable()
+                    onAction<Save> { log.add("editor save") }
+                    onAction<GoToLine> { log.add("line ${it.line}") }
+                    editorHandles(log)
+                }
+                div { h(50.px); focusable() }
+            }
+        }
+
+    @Test
+    fun aBindingInTheFocusedContextWinsOverOneWithoutContext() {
+        val (window, view, _) = workspace()
+        window.keymap
+            .bind("ctrl-s", Save)
+            .bind("ctrl-g", GoToLine(1))
+            .context("Editor") { bind("ctrl-g", GoToLine(42)) }
+        val ctrl = Modifiers(control = true)
+
+        // Without focus the keys go to the root, outside the editor. Nobody there handles
+        // GoToLine, so the root's own key handler gets the key.
+        assertTrue(window.keyDown("s", ctrl))
+        assertTrue(window.keyDown("g", ctrl))
+        assertEquals(listOf("workspace save", "key g"), view.log)
+        view.log.clear()
+
+        window.click(10f, 10f)
+        assertTrue(window.keyDown("g", ctrl))
+        assertTrue(window.keyDown("s", ctrl))
+        assertEquals(listOf("line 42", "editor save"), view.log)
+        view.log.clear()
+
+        // Outside the editor its binding does not apply, and nobody there handles GoToLine.
+        window.click(10f, 60f)
+        window.keyDown("g", ctrl)
+        assertEquals(listOf("key g"), view.log)
+    }
+
+    @Test
+    fun laterKeymapsOverrideEarlierOnesAndUnbindHandsTheKeyOn() {
+        val (window, view, _) = workspace { log -> onAction<SaveAll> { log.add("save all") } }
+        val ctrl = Modifiers(control = true)
+        window.click(10f, 10f)
+        try {
+            Kpui.keymap.bind("ctrl-s", Save)
+            window.keyDown("s", ctrl)
+            // The window's keymap counts as later than the process-wide one.
+            window.keymap.add(Keymap { bind("ctrl-s", SaveAll) })
+            window.keyDown("s", ctrl)
+            window.keymap.add(Keymap { unbind("ctrl-s") })
+            window.keyDown("s", ctrl)
+        } finally {
+            Kpui.keymap.clear()
+        }
+        assertEquals(listOf("editor save", "save all", "key s"), view.log)
+    }
+
+    @Test
+    fun anActionNobodyTakesLeavesTheKeyToTheNextBinding() {
+        val (window, view, _) = workspace { log ->
+            onAction<EditorAction> { log.add("editor action, passed on"); propagate() }
+        }
+        window.keymap.bind("ctrl-s", Save).context("Editor") { bind("ctrl-s", Close) }
+        window.click(10f, 10f)
+        // Close has no handler on the focus path, so the binding without context gets the key.
+        assertTrue(window.keyDown("s", Modifiers(control = true)))
+        assertEquals(listOf("editor save"), view.log)
+        view.log.clear()
+
+        // The first handler of a subtype that matches runs first; it passes the action on.
+        assertTrue(window.dispatch(GoToLine(7)))
+        assertEquals(listOf("line 7"), view.log)
+        view.log.clear()
+        assertFalse(window.dispatch(Close))
+    }
+
+    @Test
+    fun anElementKeepsItsOwnKeysBeforeTheBindingsAroundIt() {
+        val (window, view, _) = workspace { log ->
+            onKeyDown { if (it.key == "a") log.add("editor a") else it.propagate() }
+            onKey("ctrl-g") { log.add("editor shortcut") }
+        }
+        window.keymap.context("Editor") { bind("a", Close); bind("ctrl-g", GoToLine(3)) }
+        window.keymap.bind("b", GoToLine(9))
+        window.click(10f, 10f)
+        window.keyDown("a")
+        window.keyDown("g", Modifiers(control = true))
+        // A binding without context belongs to the outermost element and comes before its handler.
+        window.keyDown("b")
+        assertEquals(listOf("editor a", "editor shortcut", "line 9"), view.log)
+    }
+
+    @Test
+    fun keysTheFocusedElementUsesGoToNoBinding() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                onAction<Close> { log.add("close") }
+                textInput(text, { text = it }) { w(100.px); h(20.px) }
+                div { h(20.px); focusable(); onClick { log.add("click") } }
+                div { h(20.px); focusable() }
+            }
+        }
+        window.keymap.bind("space", Close).bind("x", Close).bind("ctrl-k", Close)
+        window.click(10f, 10f)
+        for (key in listOf("x", Keys.Space)) {
+            assertFalse(window.keyDown(key))
+            window.textInput(if (key == Keys.Space) " " else key)
+        }
+        // With Ctrl the key types nothing, and the field leaves it to the binding.
+        window.keyDown("k", Modifiers(control = true))
+        assertEquals("x ", view.text)
+        assertEquals(listOf("close"), view.log)
+        view.log.clear()
+
+        // The first click is the mouse's, the second Space's.
+        window.click(10f, 30f)
+        window.keyDown(Keys.Space)
+        window.keyDown("x")
+        window.click(10f, 50f)
+        window.keyDown(Keys.Space)
+        assertEquals(listOf("click", "click", "close", "close"), view.log)
+    }
+
+    @Test
+    fun aKeySequenceWaitsForItsNextKey() {
+        val (window, view, _) = workspace { log ->
+            onAction<SaveAll> { log.add("save all") }
+            onAction<Close> { log.add("close") }
+        }
+        window.keymap.bind("ctrl-k ctrl-s", SaveAll).bind("ctrl-k", Close).bind("ctrl-s", Save)
+        val ctrl = Modifiers(control = true)
+        window.click(10f, 10f)
+        window.testNanos = 0L
+
+        assertTrue(window.keyDown("k", ctrl))
+        assertEquals(emptyList(), view.log)
+        assertTrue(window.keyDown("s", ctrl))
+        assertEquals(listOf("save all"), view.log)
+        view.log.clear()
+
+        // Nothing follows in time: the frame the window asked for ends it as the shorter binding.
+        window.keyDown("k", ctrl)
+        window.testNanos = 2_000_000_000L
+        window.redraw()
+        assertEquals(listOf("close"), view.log)
+        view.log.clear()
+
+        // A key that continues no binding ends the sequence; both keys count on their own.
+        window.keyDown("k", ctrl)
+        window.keyDown("x")
+        assertEquals(listOf("close", "key x"), view.log)
+        view.log.clear()
+
+        // The next key after the time is up is not part of the sequence.
+        window.keyDown("k", ctrl)
+        window.testNanos = 4_000_000_000L
+        window.keyDown("s", ctrl)
+        assertEquals(listOf("close", "editor save"), view.log)
+        view.log.clear()
+
+        // Moving focus drops a sequence in progress.
+        window.keyDown("k", ctrl)
+        window.click(10f, 60f)
+        window.click(10f, 10f)
+        window.keyDown("s", ctrl)
+        assertEquals(listOf("editor save"), view.log)
+    }
+
+    @Test
+    fun dispatchAndAvailableActionsFollowTheFocusPath() {
+        val (window, view, _) = workspace()
+        window.keymap.bind("ctrl-g", GoToLine(1)).context("Editor") { bind("ctrl-l", GoToLine(1)) }
+
+        assertTrue(window.dispatch(Save))
+        assertEquals(listOf("workspace save"), view.log)
+        assertEquals(listOf(Save::class), window.availableActions())
+        assertFalse(window.isActionAvailable(GoToLine(1)))
+        assertEquals(listOf("ctrl-g"), window.keyBindingsFor(GoToLine(1)).map { it.toString() })
+
+        window.click(10f, 10f)
+        assertEquals(listOf(Save::class, GoToLine::class), window.availableActions())
+        assertTrue(window.isActionAvailable(GoToLine(5)))
+        assertEquals(listOf("ctrl-l", "ctrl-g"), window.keyBindingsFor(GoToLine(1)).map { it.toString() })
+        assertTrue(window.dispatch(GoToLine(5)))
+        assertEquals(listOf("workspace save", "line 5"), view.log)
+
+        // Keys that send something else, or nothing, are not offered for the action.
+        window.keymap.unbind("ctrl-g").context("Editor") { bind("ctrl-l", Close) }
+        assertEquals(emptyList(), window.keyBindingsFor(GoToLine(1)))
+    }
+
+    @Test
+    fun keystrokesAndSequencesParseAndPrintTheWayKeymapsWriteThem() {
+        assertEquals("ctrl--", Keystroke.parse("Ctrl--").toString())
+        assertEquals("-", Keystroke.parse("-").toString())
+        assertEquals("ctrl-shift-p", Keystroke.parse("shift-ctrl-p").toString())
+        assertTrue(Keystroke.parse("ctrl--").matches(KeyEvent("-", Modifiers(control = true))))
+        assertEquals("ctrl-k ctrl-s", KeySequence.parse("  ctrl-k   ctrl-s ").toString())
+        assertEquals("GoToLine", GoToLine(3).name)
+        assertEquals(listOf("ctrl-g"), Keymap { bind("ctrl-g", GoToLine(3)) }.bindingsFor(GoToLine(3)).map { it.keys.toString() })
+        assertTrue(Keymap { bind("ctrl-g", GoToLine(3)) }.bindingsFor(GoToLine(4)).isEmpty())
+        assertTrue(runCatching { Keymap().bind("ctrl-g", Save, context = "Two words") }.isFailure)
+        assertTrue(runCatching { Keystroke.parse("hyper-x") }.isFailure)
     }
 
     @Test

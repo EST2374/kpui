@@ -349,6 +349,45 @@ then. A view adds the handler only while there is somewhere to go back to
 (`if (selected != null) onBack { ... }`). On the desktop the AWT and SDL hosts send the mouse's
 back button; the side buttons are no longer reported as left clicks.
 
+### Actions and key bindings (roadmap A1)
+
+Commands are values, as in GPUI: `object Save : Action`, `data class GoToLine(val line: Int) :
+Action`. Elements handle them with `onAction<Save> { }`, which consumes the action unless the
+handler calls `propagate()`, and name a key context with `keyContext("Editor")`. A `Keymap`
+binds keystrokes, or sequences of them (`"ctrl-k ctrl-s"`), to actions, optionally only inside
+a context. The window consults `Kpui.keymap` (an app's defaults, then a user's keymap added
+after them) and then its own `Window.keymap`; later bindings override earlier ones.
+
+A key walks the focus path from the focused element outwards (the root element alone without
+focus), and each element gets three tries in turn: its `onKey` shortcuts, the bindings whose
+context is innermost there (at the outermost element also those without a context), and its
+`onKeyDown`. That makes the deepest matching binding win and keeps an element's own keys ahead
+of the bindings around it, so a text field inside an editor keeps its `ctrl-a`, while the
+editor's bindings come before the editor's own catch-all key handler. A binding's action goes
+along the focus path from the focused element; if nobody handles it, the next binding for the
+key gets its turn, and after that the element's `onKeyDown`. A key that the focused element
+uses by itself goes to no binding: a character or Space without Ctrl, Cmd or Alt in a text
+field (the host delivers its text separately, so a binding would act and type), Enter or Space
+on something clickable. So a player's `space` binding leaves typing and buttons alone.
+`Keymap.unbind` takes keys away
+from the bindings before it, in its context and the ones around it. The defaults (Tab, Enter
+and Space on something clickable) come last, as before.
+
+A binding that only starts with the key typed holds it: the window keeps the keys of a sequence
+in progress and asks the host for a frame in a second (`KEY_SEQUENCE_TIMEOUT_MILLIS`, GPUI's
+value). The next key either completes a binding, continues one, or ends the sequence; when time
+runs out first, the frame before which the window checks hands the keys to a binding of exactly
+those keys, if there is one, or delivers them as single keys from where the first one stopped.
+Moving focus drops a sequence. Outside text fields a sequence of plain keys (`"g g"`) works,
+but the host still delivers each key's character as text, as for any key.
+
+`Window.dispatch(action)` sends an action without a key, for menus, a command palette and
+tests. `availableActions()` lists the action types the focus path handles, innermost first,
+`isActionAvailable(action)` says whether one would be taken, and `keyBindingsFor(action)` the
+keys that would send it with the current focus, for a menu to show. All answer as of the last
+painted frame, from the hitboxes, which `keyContext` and `onAction` make their element register.
+`onKey("escape") { }` stays as the shortcut for a key that belongs to one element alone.
+
 On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant
 direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that

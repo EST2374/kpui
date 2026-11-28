@@ -1112,7 +1112,7 @@ them.
 
 ### Actions track (A)
 
-- [ ] A1 Typed actions and key contexts ([#2](https://github.com/EST2374/kpui/issues/2))
+- [x] A1 Typed actions and key contexts ([#2](https://github.com/EST2374/kpui/issues/2))
 - [ ] A2 Menus and command palette · Depends on: A1, I3 ([#12](https://github.com/EST2374/kpui/issues/12))
 
 Today a shortcut is a string on a `Div` (`onKey("ctrl-s") { save() }`, matched in
@@ -1140,10 +1140,24 @@ palette.
 - Tests: `WindowTest` (context matching, deepest binding wins, sequences with a timeout,
   propagation, `dispatch` without focus).
 
+Done as designed, with these decisions (ARCHITECTURE.md, "Actions and key bindings"):
+Kotlin's `in` cannot build a binding (it returns a Boolean), so contexts are written
+`bind("ctrl-g", GoToLine(1), context = "Editor")` or inside `context("Editor") { }`. Process-wide
+bindings live in `Kpui.keymap`, a window's own in `Window.keymap`, which count as later. A
+context is one word; GPUI's predicates (`Editor && !ReadOnly`, `Workspace > Editor`) are left
+until an app needs them. At each element of the focus path its `onKey`, then the bindings of
+its context, then its `onKeyDown` get the key, so an element's own keys beat the bindings
+around it, and keys the focused element uses by itself (typing into a text field, Enter or
+Space on a button) go to no binding. `Keymap.unbind` removes a default. `Window.isActionAvailable` and
+`keyBindingsFor(action)` are there for A2's menus.
+
 **A2 · Menus and command palette.**
 - A context menu and a menu bar in `kpui-components`, built on I3, whose entries are actions and
   show their bindings from the keymap.
-- A command palette component: fuzzy search over `availableActions()`.
+- A command palette component: fuzzy search over `availableActions()`. That lists action
+  types, and an `object` action's instance cannot be found from its class in common code, so
+  the palette needs instances from somewhere: the keymap's bound actions, or a registry of
+  commands with their names, to be decided in A2.
 - Native menu bars (macOS) are out of scope here; note them for M5b.
 
 ### View cost track (V)

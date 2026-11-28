@@ -248,7 +248,7 @@ class Window(private val host: WindowHost, private val root: View) {
         Kpui.register(this)
     }
 
-    fun nowNanos(): Long = clock.elapsedNow().inWholeNanoseconds
+    fun nowNanos(): Long = if (testNanos >= 0L) testNanos else clock.elapsedNow().inWholeNanoseconds
 
     /**
      * Asks the host for a frame. Unchanged views are reused in it; to have a view rendered
@@ -332,6 +332,8 @@ class Window(private val host: WindowHost, private val root: View) {
      * only to get deterministic animations, e.g. in tests.
      */
     fun draw(width: Float, height: Float, scale: Float = 1f, timeNanos: Long = nowNanos()): Scene {
+        // Its handlers run like those of a key, before the frame.
+        finishSequenceInTime()
         drawingThread = currentThread()
         try {
             val scene = drawFrame(width, height, scale, timeNanos)
@@ -923,6 +925,8 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         // What is composed belongs to the field it was typed into, as in browsers and native fields.
         endComposition()
+        // A sequence of keys belongs to where it was typed.
+        pendingKeys.clear()
         focusVisible = visible
         val previous = focused
         focused = id
@@ -1335,35 +1339,130 @@ class Window(private val host: WindowHost, private val root: View) {
         return false
     }
 
-    /** Returns `true` if an element or a default action (Tab, Enter/Space on a clickable) used the key. */
+    /**
+     * Returns `true` if an element, a key binding ([keymap], [Kpui.keymap]) or a default action
+     * (Tab, Enter/Space on a clickable) used the key, or if it started or continued a key
+     * sequence.
+     */
     fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false): Boolean {
         // A key that reaches the window was not taken by an input method: what follows is typed.
         echo = null
         val event = KeyEvent(key, modifiers, isRepeat)
         // Someone using the keyboard needs to see where the keys go, whatever focused it.
         focused?.let { setFocus(it, visible = true) }
-        val focusChain = chainOf(focused)
-        // Without focus, the keys go to the root element, whose hitbox has no parent.
-        val chain = focusChain.ifEmpty {
-            var root = -1
-            for (i in 0 until hitboxes.size) if (hitboxes.parents[i] < 0) { root = i; break }
-            if (root < 0) emptyList() else listOf(hitboxes.hitbox(root))
+        val chain = keyChain()
+        if (pendingKeys.isNotEmpty()) {
+            if (nowNanos() < pendingDeadline) return continueSequence(chain, event)
+            finishSequence(chain)
         }
-        for (hitbox in chain) {
-            val element = hitbox.element
-            if (!element.enabled) break
-            val shortcut = element.shortcuts.firstOrNull { it.first.matches(event) }
-            if (shortcut != null) {
-                shortcut.second()
+        return dispatchKey(chain, event, startSequences = true, fromLevel = 0)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Key bindings and actions
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Bindings of this window alone. They count as added after those of [Kpui.keymap], so they
+     * override them; see [Keymap] for how a binding is chosen.
+     */
+    val keymap = Keymap()
+
+    // A key sequence in progress, such as the "ctrl-k" of "ctrl-k ctrl-s": the keys typed so
+    // far, the level of the key chain whose binding started it, and when it is given up.
+    private val pendingKeys = ArrayList<KeyEvent>()
+    private var pendingLevel = 0
+    private var pendingDeadline = 0L
+
+    // Set by tests that need time to pass at once; -1 reads the monotonic clock.
+    internal var testNanos = -1L
+
+    /**
+     * Where keys and actions go: the focused element and its interactive ancestors, innermost
+     * first, or the root element alone (whose hitbox has no parent) when nothing has focus.
+     */
+    private fun keyChain(): List<Hitbox> {
+        val focusChain = chainOf(focused)
+        if (focusChain.isNotEmpty()) return focusChain
+        for (i in 0 until hitboxes.size) if (hitboxes.parents[i] < 0) return listOf(hitboxes.hitbox(i))
+        return emptyList()
+    }
+
+    /** How far along [chain] keys get: a disabled element stops them, with the elements around it. */
+    private fun reachOf(chain: List<Hitbox>): Int {
+        for (i in chain.indices) if (!chain[i].element.enabled) return i
+        return chain.size
+    }
+
+    /** The bindings that match [typed] on [chain], in the order they get their turn. */
+    private fun matchKeys(chain: List<Hitbox>, typed: List<KeyEvent>, longer: Boolean): List<KeyMatch> {
+        val reach = reachOf(chain)
+        return matchBindings(keymaps, typed, longer, rootLevel(chain, reach)) { contextLevel(chain, reach, it) }
+    }
+
+    /** Where bindings without a context get their turn: at the outermost element, if keys get there. */
+    private fun rootLevel(chain: List<Hitbox>, reach: Int): Int = if (reach == chain.size) maxOf(0, reach - 1) else -1
+
+    /** The innermost element within [reach] that has [context], or -1. */
+    private fun contextLevel(chain: List<Hitbox>, reach: Int, context: String): Int {
+        for (i in 0 until reach) if (chain[i].element.keyContexts?.contains(context) == true) return i
+        return -1
+    }
+
+    private val keymaps: Array<Keymap> get() = arrayOf(Kpui.keymap, keymap)
+
+    /**
+     * Walks [chain] from [fromLevel] on with a single key: at each element its [Div.onKey]
+     * shortcuts, the bindings whose context is there (at the outermost element also those
+     * without a context), its [Div.onKeyDown]; then the defaults. With [startSequences], a
+     * binding of several keys that starts with this one holds it as the start of a sequence.
+     */
+    private fun dispatchKey(chain: List<Hitbox>, event: KeyEvent, startSequences: Boolean, fromLevel: Int): Boolean {
+        val reach = reachOf(chain)
+        val matches = if (keyBelongsToFocus(event)) emptyList() else matchKeys(chain, listOf(event), longer = startSequences)
+        var next = 0
+        var bound = true
+        for (level in fromLevel..reach) {
+            val hitbox = if (level < chain.size) chain[level] else null
+            if (hitbox != null) {
+                // A disabled element: the key goes no further.
+                if (level == reach) break
+                val shortcut = hitbox.element.shortcuts.firstOrNull { it.first.matches(event) }
+                if (shortcut != null) {
+                    shortcut.second()
+                    return true
+                }
+            }
+            while (next < matches.size && matches[next].level < level) next++
+            var longest = false
+            val complete = ArrayList<Action>()
+            while (next < matches.size && matches[next].level == level) {
+                val match = matches[next++]
+                if (!bound) continue
+                val action = match.binding.action
+                if (!match.complete) {
+                    if (action != null) longest = true
+                } else if (action == null) {
+                    bound = false
+                } else {
+                    complete.add(action)
+                }
+            }
+            if (longest) {
+                startSequence(event, level)
                 return true
             }
-            val handler = element.keyDownHandler ?: continue
+            for (action in complete) if (dispatchAction(chain, action)) return true
+            if (hitbox == null) continue
+            val handler = hitbox.element.keyDownHandler ?: continue
             event.bounds = hitbox.bounds
             event.propagating = false
             handler(event)
             if (!event.propagating) return true
         }
-        val target = focusChain.firstOrNull()
+        val key = event.key
+        val modifiers = event.modifiers
+        val target = chainOf(focused).firstOrNull()
         if (target != null && target.element.enabled && (key == Keys.Enter || key == Keys.Space) &&
             !modifiers.primary && !modifiers.alt
         ) {
@@ -1380,6 +1479,190 @@ class Window(private val host: WindowHost, private val root: View) {
             return true
         }
         return false
+    }
+
+    /**
+     * Whether the focused element uses [event] by itself, so that no binding takes it: a key
+     * that types into a text field (a character or Space, without Ctrl, Cmd or Alt), Enter or
+     * Space on something clickable. A binding of such a key applies everywhere else.
+     */
+    private fun keyBelongsToFocus(event: KeyEvent): Boolean {
+        val element = elementOf(focused ?: return false) ?: return false
+        val modifiers = event.modifiers
+        if (!element.enabled || modifiers.primary || modifiers.alt) return false
+        val key = event.key
+        if (element.clickHandler != null && (key == Keys.Enter || key == Keys.Space)) return true
+        return (element.textInputHandler != null || element.compositionHandler != null) &&
+            (key.length == 1 || key == Keys.Space)
+    }
+
+    private fun startSequence(event: KeyEvent, level: Int) {
+        pendingKeys.clear()
+        pendingKeys.add(event)
+        pendingLevel = level
+        waitForNextKey()
+    }
+
+    private fun waitForNextKey() {
+        pendingDeadline = nowNanos() + KEY_SEQUENCE_TIMEOUT_MILLIS * 1_000_000L
+        // The frame finishes the sequence if no key comes; see draw.
+        if (!disposed) host.requestFrameAfter(KEY_SEQUENCE_TIMEOUT_MILLIS)
+    }
+
+    /** The next key of a sequence: completes it, keeps it going, or ends it as not a sequence after all. */
+    private fun continueSequence(chain: List<Hitbox>, event: KeyEvent): Boolean {
+        val typed = ArrayList<KeyEvent>(pendingKeys.size + 1)
+        typed.addAll(pendingKeys)
+        typed.add(event)
+        val matches = if (keyBelongsToFocus(event)) emptyList() else matchKeys(chain, typed, longer = true)
+        var longer = false
+        val complete = ArrayList<Action>()
+        for (match in matches) {
+            val action = match.binding.action
+            if (!match.complete) {
+                if (action != null) longer = true
+            } else if (action == null) {
+                break
+            } else {
+                complete.add(action)
+            }
+        }
+        if (longer) {
+            pendingKeys.add(event)
+            waitForNextKey()
+            return true
+        }
+        for (action in complete) {
+            if (dispatchAction(chain, action)) {
+                pendingKeys.clear()
+                return true
+            }
+        }
+        // No binding goes on like this: the keys so far were single keys, and this one may start a sequence.
+        replayPendingKeys(chain)
+        return dispatchKey(chain, event, startSequences = true, fromLevel = 0)
+    }
+
+    /**
+     * Ends the sequence in progress when no key came in time: a binding of exactly the keys
+     * typed gets them, as when "ctrl-k" and "ctrl-k ctrl-s" are both bound and only "ctrl-k" was
+     * typed; otherwise they go on as single keys.
+     */
+    private fun finishSequence(chain: List<Hitbox>) {
+        if (pendingKeys.size > 1) {
+            for (match in matchKeys(chain, pendingKeys, longer = false)) {
+                val action = match.binding.action ?: break
+                if (dispatchAction(chain, action)) {
+                    pendingKeys.clear()
+                    return
+                }
+            }
+        }
+        replayPendingKeys(chain)
+    }
+
+    /** Delivers the keys of a sequence that did not come about as single keys, where the first one stopped. */
+    private fun replayPendingKeys(chain: List<Hitbox>) {
+        val keys = pendingKeys.toList()
+        val from = pendingLevel
+        pendingKeys.clear()
+        for (i in keys.indices) {
+            dispatchKey(chain, keys[i], startSequences = false, fromLevel = if (i == 0) from else 0)
+        }
+    }
+
+    /** Ends a sequence in progress whose time is up; called before every frame. */
+    private fun finishSequenceInTime() {
+        if (pendingKeys.isEmpty()) return
+        val left = pendingDeadline - nowNanos()
+        if (left <= 0L) {
+            finishSequence(keyChain())
+        } else if (!disposed) {
+            // The host's timer came early.
+            host.requestFrameAfter(left / 1_000_000L + 1)
+        }
+    }
+
+    private fun dispatchAction(chain: List<Hitbox>, action: Action): Boolean {
+        val event = ActionEvent(action)
+        for (hitbox in chain) {
+            val element = hitbox.element
+            if (!element.enabled) return false
+            val handlers = element.actionHandlers ?: continue
+            for (handler in handlers) {
+                if (!handler.type.isInstance(action)) continue
+                event.bounds = hitbox.bounds
+                event.propagating = false
+                handler.handler(event, action)
+                if (!event.propagating) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Sends [action] along the focus path, from the focused element to the root, as a key
+     * bound to it would; without focus, to the root element. For menus, a command palette and
+     * tests. Returns whether a handler took it (see [Div.onAction]).
+     */
+    fun dispatch(action: Action): Boolean = dispatchAction(keyChain(), action)
+
+    /**
+     * The types of action that elements on the focus path handle, innermost first, each once:
+     * what a command palette offers and what a menu shows enabled. As of the last painted frame.
+     */
+    fun availableActions(): List<KClass<out Action>> {
+        val types = ArrayList<KClass<out Action>>()
+        for (hitbox in keyChain()) {
+            val element = hitbox.element
+            if (!element.enabled) break
+            val handlers = element.actionHandlers ?: continue
+            for (handler in handlers) if (handler.type !in types) types.add(handler.type)
+        }
+        return types
+    }
+
+    /** Whether [dispatch] would find a handler for [action] now. */
+    fun isActionAvailable(action: Action): Boolean {
+        for (hitbox in keyChain()) {
+            val element = hitbox.element
+            if (!element.enabled) return false
+            val handlers = element.actionHandlers ?: continue
+            for (handler in handlers) if (handler.type.isInstance(action)) return true
+        }
+        return false
+    }
+
+    /**
+     * The keys that would send [action] with the current focus, the one that takes precedence
+     * first: what a menu shows next to the entry. From [keymap] and [Kpui.keymap]; keys that an
+     * unbinding or a binding nearer the focus takes for itself are left out.
+     */
+    fun keyBindingsFor(action: Action): List<KeySequence> {
+        val chain = keyChain()
+        val reach = reachOf(chain)
+        val root = rootLevel(chain, reach)
+        // Every binding that applies, in the order bindings get their turn (see matchBindings).
+        val applying = ArrayList<KeyMatch>()
+        val maps = keymaps
+        for (k in maps.indices.reversed()) {
+            val bindings = maps[k].bindings
+            for (i in bindings.indices.reversed()) {
+                val binding = bindings[i]
+                val context = binding.context
+                val level = if (context == null) root else contextLevel(chain, reach, context)
+                if (level >= 0) applying.add(KeyMatch(binding, level, complete = true))
+            }
+        }
+        applying.sortBy { it.level }
+        // The first binding of each sequence of keys is the one those keys send.
+        val decided = HashSet<String>()
+        val result = ArrayList<KeySequence>()
+        for (match in applying) {
+            val keys = match.binding.keys
+            if (decided.add(keys.toString()) && match.binding.action == action) result.add(keys)
+        }
+        return result
     }
 
     fun keyUp(key: String, modifiers: Modifiers = Modifiers.None): Boolean =
@@ -1515,5 +1798,8 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Space kept around an element that is scrolled into view, in logical pixels. */
         const val REVEAL_MARGIN = 8f
+
+        /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
+        const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L
     }
 }

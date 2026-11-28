@@ -290,6 +290,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var focusHandler: ((Boolean) -> Unit)? = null
     internal var backHandler: (() -> Unit)? = null
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
+    internal var keyContexts: ArrayList<String>? = null
+    internal var actionHandlers: ArrayList<ActionHandler>? = null
 
     /** Identity of this element in the current frame; available from [prepare] on. */
     protected lateinit var elementId: ElementId
@@ -360,6 +362,8 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("disabled", disabledStyle, into)
         animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
+        keyContexts?.let { into.add("keyContext=" + it.joinToString(" ")) }
+        actionHandlers?.let { handlers -> into.add("onAction=" + handlers.joinToString(",") { it.type.simpleName.toString() }) }
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
             "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
@@ -506,10 +510,50 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Runs [action] when the key combination is pressed while this element or something inside
-     * it has focus, e.g. `onKey("ctrl-s") { save() }`. On the root element it acts window-wide.
+     * it has focus, e.g. `onKey("escape") { close() }`. On the root element it acts window-wide.
+     *
+     * A shortcut for a one-off key that belongs to this element alone. A command that a menu, a
+     * command palette or a user's keymap should reach too is an [Action]: handle it with
+     * [onAction] and bind its keys in a [Keymap].
      */
     fun onKey(keystroke: String, action: () -> Unit): Div {
         shortcuts.add(Keystroke.parse(keystroke) to action)
+        return this
+    }
+
+    /**
+     * Gives the element a key context: bindings of a [Keymap] made for [name] apply while this
+     * element or something inside it has focus, as `"ctrl-g"` to `GoToLine` in `"Editor"`. An
+     * element can have several; repeated calls add up.
+     */
+    fun keyContext(name: String): Div {
+        require(name.isNotEmpty() && name.none { it.isWhitespace() }) { "A key context is one word, not '$name'" }
+        val contexts = keyContexts ?: ArrayList<String>(1).also { keyContexts = it }
+        contexts.add(name)
+        return this
+    }
+
+    /**
+     * Handles actions of type [A] (or of its subtypes) that reach this element: sent by a key
+     * bound in a [Keymap], by [Window.dispatch], a menu or a palette, while this element or
+     * something inside it has focus. Without focus, actions go to the root element.
+     *
+     * ```
+     * onAction<Save> { model.save() }
+     * onAction<GoToLine> { editor.goTo(it.line) }
+     * ```
+     *
+     * The handler consumes the action unless it calls [ActionEvent.propagate].
+     */
+    inline fun <reified A : Action> onAction(noinline handler: ActionEvent.(A) -> Unit): Div =
+        onAction(A::class, handler)
+
+    /** [onAction] with the type given as a value, for code that has the class at hand. */
+    fun <A : Action> onAction(type: KClass<A>, handler: ActionEvent.(A) -> Unit): Div {
+        val handlers = actionHandlers ?: ArrayList<ActionHandler>(1).also { actionHandlers = it }
+        // Only called with an action of type A: the window checks with type.isInstance first.
+        @Suppress("UNCHECKED_CAST")
+        handlers.add(ActionHandler(type, handler as ActionEvent.(Action) -> Unit))
         return this
     }
 
@@ -522,6 +566,7 @@ open class Div : Element(), Styled, ParentElement {
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
+            keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
