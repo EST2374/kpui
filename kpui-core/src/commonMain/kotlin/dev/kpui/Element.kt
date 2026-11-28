@@ -203,6 +203,8 @@ open class Div : Element(), Styled, ParentElement {
     private var autoFocus = false
     private var occluding = false
     internal var showScrollbars = true
+    private var sticksToBottom = false
+    private var scrollHandle: ScrollHandle? = null
 
     internal var enabled = true
     internal var focusable = false
@@ -223,6 +225,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var compositionHandler: ((CompositionEvent) -> Unit)? = null
     internal var caretBoundsProvider: (() -> Rect?)? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
+    internal var backHandler: (() -> Unit)? = null
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
 
     /** Identity of this element in the current frame; available from [prepare] on. */
@@ -292,6 +295,18 @@ open class Div : Element(), Styled, ParentElement {
     fun occlude(): Div = apply { occluding = true }
 
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
+
+    /**
+     * Keeps a vertical scroll container (`overflowYScroll()`) at its end while it is there, as a
+     * chat or a log does: it starts at the bottom, and while the last line is in view it stays in
+     * view when content is added or the container gets shorter (a soft keyboard opening). Once
+     * the user scrolls up it stays where it is, until scrolled back to the end.
+     * [ScrollHandle.scrollToBottom] brings it back from code.
+     */
+    fun stickToBottom(stick: Boolean = true): Div = apply { sticksToBottom = stick }
+
+    /** Connects [handle] to this scroll container, so that code can read and set its position. */
+    fun trackScroll(handle: ScrollHandle): Div = apply { scrollHandle = handle }
 
     // -----------------------------------------------------------------------------------------
     // State-dependent styles
@@ -378,6 +393,16 @@ open class Div : Element(), Styled, ParentElement {
     fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
+     * Takes the system's back action while the element is shown: Android's back gesture or
+     * button, a mouse's back button on the desktop. Of several elements with a handler, the one
+     * painted last gets it, so a dialog or a detail page inside the screen wins over the screen.
+     * Add it only while there is somewhere to go back to, e.g.
+     * `if (model.selected != null) onBack { model.closeChat() }`: without one, back is the
+     * platform's again, and on Android it closes the activity.
+     */
+    fun onBack(handler: () -> Unit): Div = apply { backHandler = handler }
+
+    /**
      * Runs [action] when the key combination is pressed while this element or something inside
      * it has focus, e.g. `onKey("ctrl-s") { save() }`. On the root element it acts window-wide.
      */
@@ -394,7 +419,7 @@ open class Div : Element(), Styled, ParentElement {
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
-            focusHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
+            focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
@@ -528,8 +553,13 @@ open class Div : Element(), Styled, ParentElement {
         var state: ElementState? = null
         if (scrollsX || scrollsY) {
             state = cx.state(elementId)
+            // Compared with the range of the last paint, which the offset was kept within. A new
+            // state has neither, so a sticky container starts at its end.
+            val wasAtBottom = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
             state.maxScrollX = if (scrollsX) max(0f, node.contentWidth - node.width) else 0f
             state.maxScrollY = if (scrollsY) max(0f, node.contentHeight - node.height) else 0f
+            if (sticksToBottom && wasAtBottom) state.scrollY = state.maxScrollY
+            scrollHandle?.attach(cx, elementId, state)
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
             state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
             scrollX = cx.snap(state.scrollX)

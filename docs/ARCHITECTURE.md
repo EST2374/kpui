@@ -275,6 +275,28 @@ with the wheel is left alone until then. When the window gets smaller or
 keyboard does not cover the field being typed into. A host calls `revealFocused()` itself only
 when the room for the UI shrinks in some other way.
 
+Views scroll from code through a `ScrollHandle`, as in GPUI: the view keeps one in a property
+and hands it to a container with `trackScroll(handle)`. While the container paints, after its
+scroll range is known, it attaches its `ElementState` to the handle, which then reads the
+offsets and the range of that frame and applies what was asked of it (`scrollTo`,
+`scrollToBottom`) before the offsets are clamped. So a request from a handler that also adds
+content goes to the range that includes it, and one made before the first paint waits for it;
+the handle asks for that paint with `invalidate`. `stickToBottom()` is the declarative part:
+a container that was at its end in the last paint is put at its new end, which keeps the newest
+line of a chat or a log in view as content arrives or the container gets shorter (the soft
+keyboard). A new `ElementState` counts as at its end, so such a list opens at the bottom.
+
+The system's back action reaches elements through `onBack { }`. Of the elements painted with
+one, the last gets it, so a page inside a screen, or a dialog above it, wins over the screen.
+Hitbox lists count these elements, cached views' lists included, so after each frame the window
+knows without a search whether anything takes back, and tells the host when that changes
+(`WindowHost.setHandlesBack`). On Android, `KpuiView` registers an `OnBackInvokedCallback`
+exactly while something does: from Android 13 on the system asks before the gesture whether the
+app takes it, and animates going home otherwise. Below 13 it takes `KEYCODE_BACK`, also only
+then. A view adds the handler only while there is somewhere to go back to
+(`if (selected != null) onBack { ... }`). On the desktop the AWT and SDL hosts send the mouse's
+back button; the side buttons are no longer reported as left clicks.
+
 On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant
 direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that

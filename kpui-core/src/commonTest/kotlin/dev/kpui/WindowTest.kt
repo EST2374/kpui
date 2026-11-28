@@ -41,12 +41,14 @@ internal class FakeHost : WindowHost {
     var lastCursor = Cursor.Default
     var imeActive = false
     var inputMethodResets = 0
+    var backTaken = false
 
     override fun requestFrame() { frames++ }
     override fun requestFrameAfter(delayMillis: Long) {}
     override fun setCursor(cursor: Cursor) { lastCursor = cursor }
     override fun setTextInputActive(active: Boolean) { imeActive = active }
     override fun resetInputMethod() { inputMethodResets++ }
+    override fun setHandlesBack(handles: Boolean) { backTaken = handles }
 }
 
 private class TestView(private val content: TestView.() -> Element) : View() {
@@ -1346,5 +1348,145 @@ class WindowTest {
         hidden.click(95f, 90f)
         assertEquals(listOf("row 2"), hiddenView.log)
         assertEquals(0f, hidden.redraw().quad(rgb(0)).bounds.y)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Scrolling from code and sticking to the bottom
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aStickyListStartsAtItsEndAndFollowsNewRows() {
+        val (window, view, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); stickToBottom()
+                    for (i in 0 until 5 + count) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        // Five rows of 40 px in 100: the last one ends at the bottom from the first frame on.
+        assertEquals(60f, rowY(4))
+        view.count = 1
+        assertEquals(60f, rowY(5))
+        // Scrolled up, the list stays where it is while rows are added...
+        window.scroll(10f, 10f, 0f, -50f)
+        assertEquals(-90f, rowY(0))
+        view.count = 2
+        assertEquals(-90f, rowY(0))
+        // ...and follows them again once it is back at the end.
+        window.scroll(10f, 10f, 0f, 10_000f)
+        view.count = 3
+        assertEquals(60f, rowY(7))
+    }
+
+    @Test
+    fun aStickyListKeepsItsEndInViewWhenItGetsShorter() {
+        val (window, _, _) = window {
+            div {
+                col(); size(full)
+                div {
+                    grow(); basis(Px.Zero); overflowYScroll(); stickToBottom()
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        assertEquals(160f, window.redraw().quad(rgb(9)).bounds.y)
+        // A soft keyboard takes the lower half: the last row moves up with the bottom edge.
+        assertEquals(60f, window.draw(200f, 100f).quad(rgb(9)).bounds.y)
+        assertEquals(160f, window.redraw().quad(rgb(9)).bounds.y)
+    }
+
+    @Test
+    fun aScrollHandleReadsAndMovesItsContainer() {
+        val handle = ScrollHandle()
+        // Asked before the list was ever painted: it waits for the first paint.
+        handle.scrollToBottom()
+        val (window, view, host) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 10 + count) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        fun firstRowY() = window.redraw().quad(rgb(0)).bounds.y
+        assertEquals(300f, handle.maxScrollY)
+        assertEquals(300f, handle.scrollY)
+        assertTrue(handle.isAtBottom)
+
+        // A request asks for a frame by itself, and is kept within the content.
+        val frames = host.frames
+        handle.scrollToY(50f)
+        assertTrue(host.frames > frames)
+        assertEquals(-50f, firstRowY())
+        assertFalse(handle.isAtBottom)
+        handle.scrollTo(0f, -20f)
+        assertEquals(0f, firstRowY())
+
+        // What the wheel does reads back.
+        window.scroll(10f, 10f, 0f, 30f)
+        assertEquals(30f, handle.scrollY)
+
+        // Rows added in the same handler: the end is the one that includes them.
+        view.count = 2
+        handle.scrollToBottom()
+        assertEquals(-380f, firstRowY())
+        assertEquals(380f, handle.scrollY)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Back
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun backGoesToTheHandlerPaintedLast() {
+        val (window, view, host) = window {
+            div {
+                onBack { log.add("page") }
+                div { size(20.px); if (count == 1) onBack { log.add("details") } }
+                if (count == 1) div { size(20.px) }
+            }
+        }
+        assertTrue(host.backTaken)
+        assertTrue(window.back())
+        // The details are inside the page and painted after it: they take back while shown.
+        view.count = 1
+        window.redraw()
+        assertTrue(window.back())
+        view.count = 0
+        window.redraw()
+        assertTrue(window.back())
+        assertEquals(listOf("page", "details", "page"), view.log)
+    }
+
+    @Test
+    fun withoutAHandlerBackIsTheHostsAgain() {
+        val (window, view, host) = window {
+            div { size(20.px); if (count == 0) onBack { count = 1 } }
+        }
+        assertTrue(host.backTaken)
+        assertTrue(window.back())
+        window.redraw()
+        // The handler went with the state it changed; the host does what back does there.
+        assertFalse(host.backTaken)
+        assertFalse(window.handlesBack)
+        assertFalse(window.back())
+        assertEquals(1, view.count)
+    }
+
+    @Test
+    fun aViewThatIsNotRenderedAgainKeepsItsBackHandler() {
+        val inner = CountingView { div { size(20.px); onBack { value++ } } }
+        val outer = CountingView { div { div { size(10.px); bg(rgb(value)) }; child(inner) } }
+        val (window, host) = open(outer)
+        // The outer view renders again; the inner one is painted from what it kept.
+        outer.value = 1
+        window.redraw()
+        assertEquals(1, inner.renders)
+        assertTrue(host.backTaken)
+        assertTrue(window.back())
+        assertEquals(1, inner.value)
+        window.dispose()
     }
 }

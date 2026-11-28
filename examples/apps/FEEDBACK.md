@@ -20,6 +20,11 @@ from experience. Every point names where it came up and what would have helped.
    the keyboard alone is enough: it shrinks the conversation, the conversation stays scrolled to
    the top, and the message just sent and the reply are below the visible area. Of all the gaps,
    this one makes a chat app feel broken.
+   *Done:* I2 brought `Window.scrollIntoView`, which a view cannot reach from a handler. Now a
+   view keeps a `ScrollHandle`, passes it with `trackScroll(handle)` and calls
+   `scrollToBottom()`/`scrollTo()` from handlers, and `stickToBottom()` keeps a list at its end
+   while it is there. The chat opens at its newest message, stays there as replies arrive and
+   the keyboard opens, and jumps there on sending (`AppsTest`).
 3. **Time in tests.** `HeadlessWindow.advance` moves the frame clock, but coroutines started
    with `Entity.launch` + `delay` follow the real clock on `Dispatchers.Main`. So a model with
    timers (a reply after two seconds, a playing track) cannot be tested through the window.
@@ -28,25 +33,37 @@ from experience. Every point names where it came up and what would have helped.
    (`cx.after(ms)` / `Entity.every(ms)`) that `HeadlessWindow.advance` drives, or a
    documented test dispatcher.
 
+4. **No back navigation on Android.** `KpuiView` did not pass on the system's back gesture or
+   button, so back closed the activity, even with a chat or a playlist open. A person trying the
+   apps on a phone noticed it first. Workaround (never merged): `BackNavigation` in
+   `examples/android`, which registered an `OnBackInvokedCallback` (Android 13+) only while the
+   model had somewhere to go back to, with `onBackPressed` below 13. That is platform code every
+   kpui app would have had to copy, and with target SDK 36+ `onBackPressed` is no longer called
+   at all, which is easy to get wrong.
+   *Done:* `onBack { }` on an element takes back while the element is shown; the one painted
+   last wins. `KpuiView` registers the callback exactly while one is shown, and the desktop
+   hosts send the mouse's back button. Both apps add it in `render`
+   (`if (compact && open != null) onBack { model.closeChat() }`), and `AppsTest` presses back.
+
 ## Things that took searching
 
-4. **Finding elements in tests.** `ComponentsTest` clicks fixed coordinates (`click(30f, 30f)`).
+5. **Finding elements in tests.** `ComponentsTest` clicks fixed coordinates (`click(30f, 30f)`).
    An agent cannot see the layout, so it either guesses pixels or reads them off a screenshot.
    *Would help:* a lookup in `HeadlessWindow`, e.g. `window.boundsOf(id)` or
    `clickText("Send")`, using the element ids and hitboxes that already exist.
-5. **The theme is global.** `ThemeManager.light/dark` is process-wide state, so an app that
+6. **The theme is global.** `ThemeManager.light/dark` is process-wide state, so an app that
    wants its own colours overwrites it. `Screenshots.kt` renders several apps in one process
    and has to reset the theme between them. *Would help:* a theme per window, or per subtree
    (`themed(theme) { ... }`).
    On Android it is worse: the gallery, the chat and the player are three activities in one
    process, so each `onCreate` has to install its theme and the gallery has to put the default
    back.
-6. **Fill or outline is the caller's call for every icon.** `icon(path)` fills,
+7. **Fill or outline is the caller's call for every icon.** `icon(path)` fills,
    `icon(path) { stroke() }` draws the outline, and the path data does not say which one it was
    drawn for. A wrong guess shows up only in a screenshot (a filled "search" glass is a black
    disc). Workaround: comments in `AppIcons`, and a `stroke` flag on every helper that takes a
    path. *Would help:* an `IconData(path, stroked)` type instead of a bare string.
-7. **`center()` does nothing on a plain `div`.** A `div` is a block until `row()`, `col()` or
+8. **`center()` does nothing on a plain `div`.** A `div` is a block until `row()`, `col()` or
    `flex()` makes it a flex container, so `size(40.px); roundedFull(); center()` puts the
    initials in an avatar at the top left, without an error. In CSS the same mistake behaves the
    same way, so an agent (or a person) who knows CSS makes it too. It was the only bug in the

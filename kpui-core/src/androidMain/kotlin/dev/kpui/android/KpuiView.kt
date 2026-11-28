@@ -22,6 +22,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Edges
@@ -49,8 +51,10 @@ import dev.kpui.View as KpuiRootView
  * }
  * ```
  *
- * Touches arrive in the UI as mouse input, drags scroll the container under the finger, and
- * the soft keyboard opens whenever a text input has focus.
+ * Touches arrive in the UI as mouse input, drags scroll the container under the finger, the
+ * soft keyboard opens whenever a text input has focus, and the system's back gesture or button
+ * goes to the element with [dev.kpui.Div.onBack] while one is shown, and closes the activity
+ * otherwise.
  */
 class KpuiView @JvmOverloads constructor(
     context: Context,
@@ -78,6 +82,13 @@ class KpuiView @JvmOverloads constructor(
     private var scrolling = false
     private var flingX = 0
     private var flingY = 0
+
+    // Back: whether an element takes it (setHandlesBack), and from Android 13 on the callback
+    // that says so to the system, with the dispatcher it is registered with. Typed `Any` so
+    // that older versions never load those classes.
+    private var takesBack = false
+    private var backCallback: Any? = null
+    private var backDispatcher: Any? = null
 
     init {
         isFocusable = true
@@ -111,9 +122,15 @@ class KpuiView @JvmOverloads constructor(
         updateAppearance(newConfig)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateBackCallback()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         scroller.forceFinished(true)
+        updateBackCallback()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -205,6 +222,34 @@ class KpuiView @JvmOverloads constructor(
             manager.showSoftInput(this, 0)
         } else {
             manager.hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
+
+    override fun setHandlesBack(handles: Boolean) {
+        takesBack = handles
+        updateBackCallback()
+    }
+
+    /**
+     * From Android 13 on, the system decides before a back gesture whether the app takes it, to
+     * animate going home otherwise, and apps that target 16 or later get no back key at all:
+     * a callback is registered exactly while an element takes back. Apps that are not opted in
+     * to predictive back below 16 get the key instead, see [onKeyDown].
+     */
+    private fun updateBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val wanted = takesBack && isAttachedToWindow
+        val registered = backCallback as OnBackInvokedCallback?
+        if (wanted && registered == null) {
+            val dispatcher = findOnBackInvokedDispatcher() ?: return
+            val callback = OnBackInvokedCallback { window?.back() }
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+            backDispatcher = dispatcher
+        } else if (!wanted && registered != null) {
+            (backDispatcher as OnBackInvokedDispatcher).unregisterOnBackInvokedCallback(registered)
+            backCallback = null
+            backDispatcher = null
         }
     }
 
@@ -336,6 +381,13 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val current = window ?: return super.onKeyDown(keyCode, event)
+        // Back below Android 13, or from apps not opted in to predictive back: taken on the
+        // release, as the system does, and only while an element takes it.
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!takesBack) return super.onKeyDown(keyCode, event)
+            event.startTracking()
+            return true
+        }
         var handled = false
         keyName(keyCode)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
         val char = event.unicodeChar
@@ -347,6 +399,9 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val current = window ?: return super.onKeyUp(keyCode, event)
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking && !event.isCanceled) {
+            return current.back() || super.onKeyUp(keyCode, event)
+        }
         val handled = keyName(keyCode)?.let { current.keyUp(it, modifiers(event)) } ?: false
         return handled || super.onKeyUp(keyCode, event)
     }
