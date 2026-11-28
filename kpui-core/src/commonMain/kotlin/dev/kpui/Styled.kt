@@ -26,7 +26,12 @@ class StyleScope(override val style: Style) : Styled
 /** Lays children out with flexbox, in a row unless [col] is called as well. */
 fun <S : Styled> S.flex(): S = apply { style.display = Display.Flex }
 
-/** Stacks children vertically, each as wide as this element (the default). */
+/**
+ * Stacks children vertically (the default), each as wide as this element unless [itemsCenter]
+ * and its siblings, or a child's `self*`, say otherwise; [justifyCenter] and its siblings place
+ * the stack vertically. Unlike a column, a block neither grows nor shrinks its children and has
+ * no gaps.
+ */
 fun <S : Styled> S.block(): S = apply { style.display = Display.Block }
 
 /** Removes the element from layout and painting. */
@@ -68,7 +73,7 @@ fun <S : Styled> S.justifyBetween(): S = apply { style.justify = Justify.SpaceBe
 fun <S : Styled> S.justifyAround(): S = apply { style.justify = Justify.SpaceAround }
 fun <S : Styled> S.justifyEvenly(): S = apply { style.justify = Justify.SpaceEvenly }
 
-/** Centers children on both axes of a flex container. */
+/** Centers children on both axes, in a flex container or a block, where they stay stacked. */
 fun <S : Styled> S.center(): S = apply { style.alignItems = Align.Center; style.justify = Justify.Center }
 
 fun <S : Styled> S.gap(value: Px): S = apply { style.gapX = value.value; style.gapY = value.value }

@@ -161,7 +161,9 @@ items of a list that can reorder should get an explicit `id`.
 ## Layout
 
 `Layout.kt` is a flexbox engine written for kpui (GPUI uses Taffy). `Display.Block` stacks
-children vertically at full width; `Display.Flex` implements rows, columns, wrapping, `grow`,
+children vertically at full width, or as `alignItems`/`alignSelf` and `justify` place them, so
+that `center()` works on a plain box; it has no gaps and neither grows nor shrinks its children.
+`Display.Flex` implements rows, columns, wrapping, `grow`,
 `shrink`, `basis`, gaps, `justify`, `alignItems`/`alignSelf`, min/max sizes, percentages and
 absolute positioning against the padding box. Sizes are border-box.
 

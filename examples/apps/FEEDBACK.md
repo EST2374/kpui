@@ -71,6 +71,11 @@ from experience. Every point names where it came up and what would have helped.
    says it has to. *Would help:* let `center()`/`items*()`/`justify*()` make the box a flex
    container when it is a block (Tailwind cannot do this, kpui can), or at least say so in their
    KDoc.
+   *Done, a little differently:* a block now honours `items*()`, `self*()` and `justify*()` like
+   a column, instead of switching to a row. `center()` on a plain box centers what is in it,
+   several children stay stacked (as `align-content` does on blocks in today's CSS), and a block
+   that sets no alignment lays out as before. Making the box a flex container would have put
+   stacked children side by side.
 
 ## Smaller things
 
