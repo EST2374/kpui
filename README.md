@@ -87,8 +87,9 @@ entities, and `launch { }` for coroutines tied to an entity. A change renders on
 that depend on it; the others are reused from the last frame.
 
 **Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
-traversal, shortcuts such as `onKey("ctrl-s") { }`, text entry with selection and clipboard, and
-the Android soft keyboard.
+traversal (scrolled into view, rings only for keyboard focus), shortcuts such as
+`onKey("ctrl-s") { }`, text entry with selection and clipboard, and the Android soft keyboard,
+which keeps the focused field in view. On Android, text follows the system's font size.
 
 **Components** (`kpui-components`): `button`, `checkbox`, `radio`, `switch`, `slider`,
 `textField`, `progressBar`, `card`, `divider`, `heading`, `caption`, `surface`.
@@ -178,7 +179,7 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - grid layout, baseline alignment, `margin: auto`
 - multi-line text editing, IME composition on desktop, right-to-left text
 - popovers, tooltips, menus and dialogs (need deferred painting)
-- dragging scrollbars; scrolling a focused field into view above the keyboard
+- dragging scrollbars
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS and Web targets, Maven publishing, accessibility
 - no licence has been chosen for the project yet

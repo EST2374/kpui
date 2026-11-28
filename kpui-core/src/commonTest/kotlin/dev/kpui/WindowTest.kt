@@ -262,6 +262,95 @@ class WindowTest {
     }
 
     @Test
+    fun aTouchMovesFocusWhenTheFingerLiftsAndNotWhenItBecomesAScroll() {
+        val (window, _, host) = window {
+            div {
+                textInput(text, { text = it }) { w(100.px); h(20.px) }
+                div { size(100.px); bg(rgb(0x808080)) }
+            }
+        }
+        window.mouseDown(10f, 10f, touch = true)
+        assertEquals(null, window.focused, "nothing moves while the finger is down")
+        window.mouseUp(10f, 10f)
+        assertTrue(host.imeActive)
+
+        // A touch on the box below that turns into a scroll leaves the field focused.
+        window.mouseDown(10f, 60f, touch = true)
+        window.cancelPress()
+        window.mouseUp(10f, 20f)
+        assertTrue(host.imeActive)
+
+        window.mouseDown(10f, 60f, touch = true)
+        window.mouseUp(10f, 60f)
+        assertEquals(null, window.focused)
+        assertFalse(host.imeActive)
+    }
+
+    @Test
+    fun focusVisibleStylesFollowTheKeyboardAndNotThePointer() {
+        val plain = rgb(0xFF0000)
+        val ring = rgb(0x00FF00)
+        val (window, _, _) = window {
+            div {
+                div { size(50.px); bg(plain); focusable(); focusVisible { bg(ring) } }
+            }
+        }
+        window.click(10f, 10f)
+        assertEquals(plain, window.redraw().quads().single().fill, "a click focuses without a ring")
+        window.keyDown(Keys.Right)
+        assertEquals(ring, window.redraw().quads().single().fill, "a key shows where focus is")
+        window.click(10f, 10f)
+        assertEquals(plain, window.redraw().quads().single().fill)
+        window.blur()
+        window.keyDown(Keys.Tab)
+        assertEquals(ring, window.redraw().quads().single().fill)
+    }
+
+    @Test
+    fun focusByKeyboardOrByTheHostScrollsTheElementIntoView() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable() }
+                }
+            }
+        }
+        fun firstRowY() = window.redraw().quads().first { it.fill == rgb(0) }.bounds.y
+        repeat(4) { window.keyDown(Keys.Tab) }
+        window.redraw()
+        // The fourth row ends at 160; with 8 px to spare below it, the list moves up by 68.
+        assertEquals(-68f, firstRowY())
+
+        // Clicking the second row, of which 12 px show at the top, does not move the list...
+        window.click(10f, 2f)
+        window.redraw()
+        assertEquals(-68f, firstRowY())
+        // ...but a host that asks for it gets the row revealed, as when a keyboard opened:
+        // it starts at 40, 8 px below the top.
+        window.revealFocused()
+        window.redraw()
+        assertEquals(-32f, firstRowY())
+    }
+
+    @Test
+    fun theFontScaleResizesAllTextAndNothingElse() {
+        val (window, _, _) = window {
+            div { div { size(50.px); bg(rgb(1)) }; text("abcd") }
+        }
+        fun textWidth() = window.redraw().ops.filterIsInstance<DrawOp.Text>().single().layout.width
+        assertEquals(14f * 0.6f * 4, textWidth())
+        try {
+            SystemAppearance.fontScale = FontScale { it * 2f }
+            assertEquals(28f * 0.6f * 4, textWidth(), "kept views lay their text out again")
+            assertEquals(50f, window.redraw().quads().single().bounds.width)
+        } finally {
+            SystemAppearance.fontScale = FontScale.Unscaled
+        }
+        assertEquals(14f * 0.6f * 4, textWidth())
+    }
+
+    @Test
     fun textInputEditsThroughOnChange() {
         val (window, view, host) = window {
             div { textInput(text, { text = it }) { w(150.px) } }

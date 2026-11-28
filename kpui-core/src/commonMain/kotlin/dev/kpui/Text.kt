@@ -111,12 +111,38 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private var current = HashMap<Key, TextLayout>()
     private var previous = HashMap<Key, TextLayout>()
 
+    /** What every text size is passed through before shaping; see [SystemAppearance.fontScale]. */
+    var fontScale: FontScale = FontScale.Unscaled
+        private set
+
+    // Set from a change of the scale to the end of that frame. Elements hand back the layouts
+    // they kept then, which were made at the old scale.
+    private var rescaled = false
+
     override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
         val key = Key(text, style, maxWidth, maxLines, ellipsis)
         current[key]?.let { return it }
-        val layout = previous[key] ?: system.layout(text, style, maxWidth, maxLines, ellipsis)
+        val layout = previous[key] ?: system.layout(text, scaled(style), maxWidth, maxLines, ellipsis)
         current[key] = layout
         return layout
+    }
+
+    private fun scaled(style: TextStyle): TextStyle {
+        val scale = fontScale
+        if (scale === FontScale.Unscaled) return style
+        val size = scale.scale(style.fontSize)
+        return if (size == style.fontSize) style else style.copy(fontSize = size)
+    }
+
+    /**
+     * Lays text out at [scale] from now on and forgets every layout made before. The window
+     * calls it at the start of a frame in which all views render again.
+     */
+    internal fun changeFontScale(scale: FontScale) {
+        fontScale = scale
+        current.clear()
+        previous.clear()
+        rescaled = true
     }
 
     /**
@@ -127,12 +153,14 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
     internal fun remember(
         text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean, layout: TextLayout,
     ) {
+        if (rescaled) return
         val key = Key(text, style, maxWidth, maxLines, ellipsis)
         if (key !in current && key !in previous) previous[key] = layout
     }
 
     /** Call once per frame, after painting. */
     fun endFrame() {
+        rescaled = false
         // Most frames ask for no layout at all; then there is nothing to move or to forget.
         if (current.isEmpty() && previous.isEmpty()) return
         val forgotten = previous

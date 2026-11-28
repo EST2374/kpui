@@ -6,9 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.text.InputType
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -20,8 +22,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Edges
+import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
@@ -62,6 +66,7 @@ class KpuiView @JvmOverloads constructor(
 
     private var window: Window? = null
     private var appliedDarkContent: Boolean? = null
+    private var appliedWindowColor: Color? = null
     private var velocityTracker: VelocityTracker? = null
 
     // Gesture state, in logical pixels.
@@ -80,6 +85,9 @@ class KpuiView @JvmOverloads constructor(
         updateAppearance(resources.configuration)
     }
 
+    // The bottom of the safe area last reported; the keyboard is part of it.
+    private var safeBottom = 0f
+
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
@@ -90,8 +98,17 @@ class KpuiView @JvmOverloads constructor(
     private fun updateAppearance(configuration: Configuration) {
         val night = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         SystemAppearance.isDark = night == Configuration.UI_MODE_NIGHT_YES
+        val fontScale = configuration.fontScale
+        if (fontScale != (SystemAppearance.fontScale as? AndroidFontScale)?.factor) {
+            SystemAppearance.fontScale = if (fontScale == 1f) FontScale.Unscaled else AndroidFontScale(fontScale, resources)
+            window?.refresh()
+        }
     }
 
+    /**
+     * Activities that list `fontScale` in `android:configChanges` keep their state when the user
+     * changes the font size; the new size arrives here.
+     */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateAppearance(newConfig)
@@ -126,6 +143,9 @@ class KpuiView @JvmOverloads constructor(
             }
         }
         SystemAppearance.safeArea = Edges(top / density, right / density, bottom / density, left / density)
+        // A keyboard that opened may cover the field it is for.
+        if (bottom / density > safeBottom) window?.revealFocused()
+        safeBottom = bottom / density
         return insets
     }
 
@@ -139,12 +159,20 @@ class KpuiView @JvmOverloads constructor(
         applySystemBars()
     }
 
-    /** Switches the status and navigation bar icons between light and dark when the UI asks for it. */
+    /** Gives the system bars the colours the UI asks for. */
     private fun applySystemBars() {
+        val activity = context as? Activity ?: return
+        val color = SystemAppearance.windowColor
+        if (color != null && color != appliedWindowColor) {
+            appliedWindowColor = color
+            // From Android 15 on, apps draw behind the navigation bar. With three buttons the
+            // system puts a scrim behind them in the colour of the window's background, and
+            // forces dark icons if that is light; the theme's background would be what it uses.
+            activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
+        }
         val dark = SystemAppearance.contentIsDark ?: return
         if (dark == appliedDarkContent) return
         appliedDarkContent = dark
-        val activity = context as? Activity ?: return
         if (Build.VERSION.SDK_INT >= 30) {
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
@@ -214,7 +242,9 @@ class KpuiView @JvmOverloads constructor(
                 scrolling = false
                 requestFocus()
                 current.mouseMove(x, y)
-                current.mouseDown(x, y)
+                // Focus moves when the finger lifts: a touch that turns into a scroll must not
+                // take it from a text field and close the keyboard.
+                current.mouseDown(x, y, touch = true)
             }
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(event)
@@ -381,6 +411,22 @@ class KpuiView @JvmOverloads constructor(
             }
         }
     }
+}
+
+/**
+ * Text sizes as Android scales them for the font size the user chose: in proportion up to 130 %
+ * and less than that for large text from Android 14 on, as for `sp` units.
+ */
+private class AndroidFontScale(val factor: Float, resources: android.content.res.Resources) : FontScale {
+    private val metrics = resources.displayMetrics
+    private val density = metrics.density
+
+    override fun scale(size: Float): Float =
+        if (Build.VERSION.SDK_INT >= 34) {
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, metrics) / density
+        } else {
+            size * factor
+        }
 }
 
 /** Makes a kpui view the content of this activity and returns the hosting [KpuiView]. */

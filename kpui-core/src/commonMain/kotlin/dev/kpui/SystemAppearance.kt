@@ -20,4 +20,29 @@ object SystemAppearance {
      * applies it; `null` leaves the bars alone.
      */
     var contentIsDark: Boolean? by globalState(null)
+
+    /**
+     * The colour of the UI behind the system bars. The app sets it (the components' `surface { }`
+     * does, from the theme) and the Android host makes it the window's background, from which
+     * Android 15 and later pick the colour and the icons of a three-button navigation bar;
+     * `null` leaves the window's background alone.
+     */
+    var windowColor: Color? by globalState(null)
+
+    /**
+     * How the user wants text sizes changed, set on Android from the system's font size. Every
+     * window applies it to all text it lays out; the rest of the UI keeps its size and makes
+     * room. A host that changes it calls [Window.refresh] on its windows.
+     */
+    var fontScale: FontScale by globalState(FontScale.Unscaled)
+}
+
+/** Maps a text size, in logical pixels, to the size it is shaped and drawn at. */
+fun interface FontScale {
+    fun scale(size: Float): Float
+
+    companion object {
+        /** Text at the size it was given. */
+        val Unscaled = FontScale { it }
+    }
 }

@@ -65,7 +65,7 @@ it. Assigning it calls `Kpui.invalidate()`, which renders every view of every wi
    children) and append it to the parent. A view whose state did not change does not render:
    the window kept its elements; see [View caching](#view-caching).
 2. **Layout request.** `element.layout(cx)` walks the tree. Each `Div` pushes its `ElementId`,
-   resolves its effective style (base style plus `hover`/`focus`/`active`/disabled refinements
+   resolves its effective style (base style plus `hover`/`focus`/`focusVisible`/`active`/disabled refinements
    and `animate` blocks, using interaction state from the previous frame), pushes inherited text
    attributes, and returns a `LayoutNode` holding that style and its children's nodes. Leaves
    such as `Text` return a node with a `MeasureFunction`. An element that is asked again in a
@@ -244,6 +244,16 @@ the window finds the topmost hitbox under the pointer and walks up that chain; f
 it starts at the focused element. A handler consumes the event unless it calls `propagate()`.
 Clicks need press and release on the same element. While a button is held, move and release
 events go to the pressed chain, which is what makes dragging a slider outside its bounds work.
+
+A press of the left button moves focus to the focusable element under it, or takes it away; a
+touch does so only when the finger lifts, so one that becomes a scroll leaves focus and the soft
+keyboard alone. Focus that came by click or tap is not *visible* (`isFocusVisible`, the
+`focusVisible { }` style, like CSS's `:focus-visible`): components draw focus rings only after
+Tab, `focus(id)` or any key. Tab and `focus(id)` also scroll the containers around the element
+so it is in view after the frame; hosts ask for the same with `revealFocused()` when the space
+for the UI shrinks, as `KpuiView` does when the keyboard opens. Text sizes go through
+`SystemAppearance.fontScale` (the system font size on Android) in the window's text cache; a
+change lays every text out again.
 
 On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant

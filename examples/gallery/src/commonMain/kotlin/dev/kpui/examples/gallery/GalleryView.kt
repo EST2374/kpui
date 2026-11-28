@@ -241,15 +241,15 @@ class GalleryView : View() {
         caption(if (name.isBlank()) "Type something above." else "Hello, ${name.trim()}!")
         div {
             row(); itemsCenter(); gap(12.px)
-            text("Volume") { w(64.px) }
+            text("Volume") { minW(64.px) }
             slider(volume, style = { flex1() }) { volume = it }
-            text("${(volume * 100).roundToInt()} %") { w(48.px) }
+            text("${(volume * 100).roundToInt()} %") { minW(48.px) }
         }
         div {
             row(); itemsCenter(); gap(12.px)
-            text("Steps") { w(64.px) }
+            text("Steps") { minW(64.px) }
             slider(steps, range = 0f..10f, step = 1f, style = { flex1() }) { steps = it }
-            text("${steps.roundToInt()}") { w(48.px) }
+            text("${steps.roundToInt()}") { minW(48.px) }
         }
         progressBar(volume)
         div {
