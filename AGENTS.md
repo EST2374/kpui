@@ -204,7 +204,7 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 `help wanted`.
 
 Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
-Android (M7, part 2); popovers/tooltips (needs deferred painting); saving view state across an
+Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll, and touch text selection;
 the GPU renderer's windows on macOS and Windows (M5b, deferred); iOS and Wasm targets;
 publishing to Maven. The larger items have milestones with designs and acceptance criteria in

@@ -1035,7 +1035,7 @@ the layout engine GPUI uses; decide in L1's PR.
 
 - [ ] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
-- [ ] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
+- [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
 - [ ] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
 - [ ] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
 
@@ -1083,6 +1083,13 @@ them.
   phones. The editor's completion popup and I5's text toolbar are popovers too.
 - Tests: `WindowTest` (hit order, closing, placement at the edges); screenshots of a menu and a
   sheet in light, dark and phone width.
+- **Done** (ARCHITECTURE.md, "Popovers"). The overlay is a pass after the tree that lays out
+  and paints the popovers the tree deferred; a reused view defers its popovers again from its
+  cache. Pointer events stop at a popover, focus and actions go on to its anchor. Beyond the
+  design: back closes the topmost popover too (a sheet on Android), `onContextMenu` takes a
+  right press or Shift+F10, and handlers reach their window through `event.window`
+  (`focusNext`/`focusPrevious` move between a menu's entries). Menus here take lambdas; A2 makes
+  their entries actions with bindings from the keymap. Not done: opening and closing animations.
 
 **I4 · Touch gestures in common code.**
 - Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns

@@ -1,5 +1,6 @@
 package dev.kpui.examples.desktop
 
+import dev.kpui.DrawOp
 import dev.kpui.Keys
 import dev.kpui.Modifiers
 import dev.kpui.View
@@ -76,7 +77,57 @@ fun main(args: Array<String>) {
         window.advance(300)
     }
 
+    overlayShots(::shot)
     appShots(::shot)
+}
+
+/** Where the glyphs of [label] were drawn in the last frame, a little up and right of their baseline's start. */
+private fun HeadlessWindow.pointAt(label: String): Pair<Float, Float> {
+    val run = window.scene.ops.firstNotNullOf { op -> (op as? DrawOp.Glyphs)?.takeIf { it.text == label } }
+    return run.x + 4f to run.y - 4f
+}
+
+private fun HeadlessWindow.clickOn(label: String) {
+    val (x, y) = pointAt(label)
+    window.mouseDown(x, y)
+    window.mouseUp(x, y)
+    renderPng()
+}
+
+/** The gallery's Overlays card, at its end: a menu, a dialog, a tooltip and a sheet, opened. */
+private fun overlayShots(shot: Shot) {
+    fun atEnd(window: HeadlessWindow) {
+        window.window.scroll(window.width / 2f, 400f, 0f, 4000f)
+        window.renderPng()
+    }
+    val menu: (HeadlessWindow) -> Unit = { window ->
+        // Opened with the pointer, which then rests on the second entry.
+        atEnd(window)
+        window.clickOn("Menu")
+        val (x, y) = window.pointAt("Duplicate")
+        window.window.mouseMove(x, y)
+        window.renderPng()
+    }
+    shot("gallery-menu", 1100, 760, ThemeMode.Light, { GalleryView() }, menu)
+    shot("gallery-menu-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, menu)
+    shot("gallery-dialog", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        atEnd(window)
+        window.clickOn("Dialog")
+    }
+    shot("gallery-tooltip", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        atEnd(window)
+        val (x, y) = window.pointAt("Hover me")
+        window.window.mouseMove(x, y)
+        window.renderPng()
+        window.advance(600)
+        window.renderPng()
+    }
+    val sheet: (HeadlessWindow) -> Unit = { window ->
+        atEnd(window)
+        window.clickOn("Sheet")
+    }
+    shot("gallery-sheet-phone", 390, 800, ThemeMode.Light, { GalleryView() }, sheet)
+    shot("gallery-sheet-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, sheet)
 }
 
 private typealias Shot = (String, Int, Int, ThemeMode, () -> View, (HeadlessWindow) -> Unit) -> Unit

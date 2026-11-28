@@ -30,7 +30,12 @@ never report success for a step you skipped.
    selected: two highlights, "abc " and the two rightmost Hebrew letters, the caret between them),
    `gallery-composition.png` (the name field holds "東京で" and an input method's "にほんご",
    only the latter underlined, the caret after its second character; the greeting says "東京で"),
-   `gallery-interaction.png` (focus ring on the first button, counter at -2).
+   `gallery-interaction.png` (focus ring on the first button, counter at -2),
+   `gallery-menu.png` and `gallery-menu-dark.png` (the Overlays card's menu, opened above its
+   button for lack of room below, "Duplicate" under the pointer, "Archive" faded, "Delete" red),
+   `gallery-dialog.png` (a dialog in the middle over a dimmed page), `gallery-tooltip.png`
+   (a dark bubble above "Hover me"), `gallery-sheet-phone.png` and `gallery-sheet-phone-dark.png`
+   (a sheet along the bottom edge, full width, rounded only at the top, over a dimmed page).
    Look for clipped or wrapped text, overlapping boxes, missing borders and wrong colours.
    If the change is not visible in the gallery, add it to
    `examples/gallery/.../GalleryView.kt` or add a shot to `examples/desktop/.../Screenshots.kt`.

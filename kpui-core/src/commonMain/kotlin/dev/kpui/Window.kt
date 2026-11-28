@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
@@ -341,7 +342,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // frame is painted. Showing that frame first would flash the old position, so the
             // frame is drawn again; only the views of the containers that scrolled do any work.
             val shown = if (revealId != null && reveal()) drawFrame(width, height, scale, timeNanos) else scene
-            val handles = hitboxes.backHandlers > 0
+            val handles = handlesBack
             if (handles != reportedBack) {
                 reportedBack = handles
                 host.setHandlesBack(handles)
@@ -404,10 +405,13 @@ class Window(private val host: WindowHost, private val root: View) {
         val laidOut = if (stats != null) nowNanos() else 0L
 
         hitboxes.clear()
+        deferred.clear()
         rootElement.paint(Point.Zero, this)
+        val open = paintPopovers()
         val painted = if (stats != null) nowNanos() else 0L
         dropUnusedViews()
 
+        updatePopovers(open)
         updateHover()
         val focusedId = focused
         if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
@@ -780,6 +784,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.intStart = scene.intCount
         cache.objectStart = scene.objectCount
         cache.hitboxStart = hitboxes.size
+        cache.deferredStart = deferred.size
         cache.clipDepth = clips.size
         cache.painted = false
         cache.startCapture()
@@ -812,8 +817,32 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.hitboxX = x
         cache.hitboxY = y
         cache.clip = currentClip
+        keepPopovers(cache, x, y)
         cache.paintedPass = cache.node?.layoutPass ?: 0
         cache.painted = true
+    }
+
+    /** Keeps the popovers the view deferred while it painted, to defer them again in [replayView]. */
+    private fun keepPopovers(cache: ViewCache, x: Float, y: Float) {
+        if (deferred.size == cache.deferredStart && cache.popovers == null) return
+        val kept = cache.popovers ?: ArrayList<KeptPopover>().also { cache.popovers = it }
+        kept.clear()
+        val viewClip = currentClip
+        for (i in cache.deferredStart until deferred.size) {
+            val entry = deferred[i]
+            val anchor = entry.anchor
+            val absolute = entry.popover.at != null
+            val clip = entry.clip
+            kept.add(
+                KeptPopover(
+                    popover = entry.popover,
+                    anchor = if (absolute) anchor else Rect(anchor.x - x, anchor.y - y, anchor.width, anchor.height),
+                    absolute = absolute,
+                    parentInView = if (entry.parentHitbox >= cache.hitboxStart) entry.parentHitbox - cache.hitboxStart else -1,
+                    ownClip = if (clip == null || clip == viewClip) null else Rect(clip.x - x, clip.y - y, clip.width, clip.height),
+                ),
+            )
+        }
     }
 
     /**
@@ -834,6 +863,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val boxesMoved = boxDx != 0f || boxDy != 0f || clip != cache.clip
         // What a clip of the view's own leaves visible of a hitbox cannot be worked out here.
         if (boxesMoved && boxes != null && boxes.hasOwnClips) return false
+        val popovers = cache.popovers
+        if (boxesMoved && popovers != null && popovers.any { it.ownClip != null }) return false
 
         // What lies outside the clip draws nothing, so it does not go into the scene at all.
         val visible = cache.drawsInto(clip ?: bounds, opsDx, opsDy)
@@ -855,6 +886,7 @@ class Window(private val host: WindowHost, private val root: View) {
             capturing?.leftOut(cache, opsDx, opsDy, whole = true)
         }
 
+        val firstBox = hitboxes.size
         if (boxes != null) {
             if (boxesMoved) {
                 boxes.move(boxDx, boxDy, clip)
@@ -863,6 +895,16 @@ class Window(private val host: WindowHost, private val root: View) {
                 cache.clip = clip
             }
             hitboxes.append(boxes, currentHitbox, clips.size)
+        }
+        if (popovers != null) {
+            for (kept in popovers) {
+                val a = kept.anchor
+                val anchor = if (kept.absolute) a else Rect(x + a.x, y + a.y, a.width, a.height)
+                val own = kept.ownClip
+                val anchorClip = if (own == null) clip else Rect(x + own.x, y + own.y, own.width, own.height)
+                val parent = if (kept.parentInView >= 0 && boxes != null) firstBox + kept.parentInView else currentHitbox
+                deferred.add(DeferredPopover(kept.popover, anchor, parent, anchorClip))
+            }
         }
         return true
     }
@@ -941,12 +983,24 @@ class Window(private val host: WindowHost, private val root: View) {
         requestFrame()
     }
 
+    /** Moves focus to the next focusable element, as Tab does; inside an open popover, to the next one in it. */
+    fun focusNext() = moveFocus(forward = true)
+
+    /** Moves focus to the previous focusable element, as Shift+Tab does. */
+    fun focusPrevious() = moveFocus(forward = false)
+
     private fun moveFocus(forward: Boolean) {
         val candidates = ArrayList<ElementId>()
-        for (i in 0 until hitboxes.size) {
+        // A modal popover, or one that has focus, keeps it.
+        val trap = focusTrap()
+        val first = trap?.boxFirst ?: 0
+        val end = trap?.boxEnd ?: hitboxes.size
+        for (i in first until end) {
             val element = hitboxes.elements[i] ?: continue
             if (element.focusable && element.enabled) hitboxes.ids[i]?.let { candidates.add(it) }
         }
+        // The popover's box holds focus only when nothing in it can.
+        if (trap != null && candidates.size > 1) candidates.remove(trap.boxId)
         if (candidates.isEmpty()) return
         val index = candidates.indexOfFirst { it == focused }
         val next = when {
@@ -959,11 +1013,163 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Popovers
+    // -----------------------------------------------------------------------------------------
+
+    // Popovers deferred in this frame, painted after the tree in this order (see Popover).
+    private val deferred = ArrayList<DeferredPopover>()
+
+    // The popovers open in the frame painted last, the topmost last.
+    private var openPopovers: List<OpenPopover> = emptyList()
+
+    // Popovers that a press outside closed: focus stays where the press put it.
+    private val closedByPress = HashSet<ElementId>()
+
+    /** Whether a popover is open in the frame painted last. */
+    val hasOpenPopover: Boolean get() = openPopovers.isNotEmpty()
+
+    /** Called by a [Popover] while it is painted: it goes into the overlay pass of this frame. */
+    internal fun deferPopover(popover: Popover, anchor: Rect) {
+        deferred.add(DeferredPopover(popover, anchor, currentHitbox, currentClip))
+    }
+
+    /**
+     * Lays out and paints the popovers deferred in this frame after the tree, so that they are
+     * above it and their hitboxes come first; popovers inside popovers come after their parents.
+     * Each hangs from the hitbox around its anchor, so focus and events go on from it there.
+     */
+    private fun paintPopovers(): List<OpenPopover> {
+        if (deferred.isEmpty()) return emptyList()
+        val open = ArrayList<OpenPopover>(deferred.size)
+        val window = Rect(0f, 0f, width, height)
+        val safe = SystemAppearance.safeArea
+        val margin = POPOVER_MARGIN
+        val anchored = Rect(
+            safe.left + margin, safe.top + margin,
+            max(0f, width - safe.horizontal - 2 * margin), max(0f, height - safe.vertical - 2 * margin),
+        )
+        val sheet = Rect(0f, safe.top + margin, width, max(0f, height - safe.top - margin))
+        // Grows while popovers inside popovers are deferred.
+        var i = 0
+        while (i < deferred.size) {
+            val entry = deferred[i++]
+            if (!entry.visible) continue
+            val popover = entry.popover
+            val id = popover.id ?: continue
+            currentId = id
+            currentHitbox = entry.parentHitbox
+            pushTextStyle(popover.inheritedText)
+            try {
+                // The scrim belongs to nothing below it: hovering it hovers nothing there.
+                currentHitbox = -1
+                popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
+                currentHitbox = entry.parentHitbox
+                val area = if (popover.placement == Placement.Bottom) sheet else anchored
+                var node = popover.layoutBox(this, area, layoutEngine, area.height)
+                var placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
+                if (placed.height < node.height - 0.5f) {
+                    node = popover.layoutBox(this, area, layoutEngine, placed.height)
+                    placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
+                }
+                val boxFirst = hitboxes.size
+                popover.box.paint(Point(placed.x - node.x, placed.y - node.y), this)
+                val boxId = popover.box.idOrNull ?: continue
+                val anchorId = popover.parent?.idOrNull?.takeIf { hitboxes.indexOf(it) in 0 until boxFirst }
+                open.add(OpenPopover(id, popover, boxId, anchorId, boxFirst, hitboxes.size, restoreFocus = null))
+            } finally {
+                popTextStyle()
+                currentId = null
+                currentHitbox = -1
+            }
+        }
+        return open
+    }
+
+    /**
+     * After a frame: focus moves into popovers that opened and returns from those that closed,
+     * to where it was when they opened, unless a press outside closed them or it is elsewhere.
+     */
+    private fun updatePopovers(open: List<OpenPopover>) {
+        val before = openPopovers
+        openPopovers = open
+        if (before.isEmpty() && open.isEmpty()) {
+            closedByPress.clear()
+            return
+        }
+        for (old in before) {
+            if (open.any { it.id == old.id }) continue
+            val current = focused
+            if (old.id !in closedByPress && (current == null || isInside(current, old.id))) {
+                setFocus(old.restoreFocus?.takeIf { hitboxes.indexOf(it) >= 0 }, visible = focusVisible)
+            }
+        }
+        closedByPress.clear()
+        for (new in open) {
+            val old = before.firstOrNull { it.id == new.id }
+            if (old != null) {
+                new.restoreFocus = old.restoreFocus
+                continue
+            }
+            if (!new.popover.takesFocus) continue
+            new.restoreFocus = focused
+            var target: ElementId? = null
+            for (k in new.boxFirst until new.boxEnd) {
+                val element = hitboxes.elements[k] ?: continue
+                val id = hitboxes.ids[k] ?: continue
+                if (id != new.boxId && element.focusable && element.enabled) {
+                    target = id
+                    break
+                }
+            }
+            setFocus(target ?: new.boxId, visible = focusVisible)
+        }
+    }
+
+    private fun isInside(id: ElementId, ancestor: ElementId): Boolean {
+        var current: ElementId? = id
+        while (current != null) {
+            if (current == ancestor) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    /** The topmost open popover that keeps focus inside: a modal one, or one that has focus. */
+    private fun focusTrap(): OpenPopover? {
+        val current = focused
+        for (k in openPopovers.indices.reversed()) {
+            val open = openPopovers[k]
+            if (open.popover.modal || (current != null && isInside(current, open.id))) return open
+        }
+        return null
+    }
+
+    /** Asks the popovers that a press at [point] is outside of to close, innermost first. */
+    private fun closePopoversOutside(point: Point) {
+        // Through popovers: a press in a submenu is inside the menu it hangs from.
+        val chain = hoverChainAt(point)
+        for (k in openPopovers.indices.reversed()) {
+            val open = openPopovers[k]
+            val popover = open.popover
+            if (!popover.dismissible) continue
+            // A press on the anchor is left to it: a button that toggles the popover would
+            // otherwise open it again right after it closed. A modal popover covers its anchor.
+            val inside = chain.any { it.id == open.boxId || (!popover.modal && it.id == open.anchorId) }
+            if (inside) continue
+            closedByPress.add(open.id)
+            popover.onClose()
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Back
     // -----------------------------------------------------------------------------------------
 
-    /** Whether an element with [Div.onBack] was painted in the last frame, so that [back] goes somewhere. */
-    val handlesBack: Boolean get() = hitboxes.backHandlers > 0
+    /**
+     * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
+     * that back closes, so that [back] goes somewhere.
+     */
+    val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
 
     /**
      * The system's back action, sent by the host: runs the [Div.onBack] handler that was painted
@@ -971,6 +1177,12 @@ class Window(private val host: WindowHost, private val root: View) {
      * what back does on its platform.
      */
     fun back(): Boolean {
+        // Back closes what is open on top first, as Escape does: a sheet, a dialog, a menu.
+        val top = openPopovers.lastOrNull { it.popover.dismissible }
+        if (top != null) {
+            top.popover.onClose()
+            return true
+        }
         if (hitboxes.backHandlers == 0) return false
         for (i in hitboxes.size - 1 downTo 0) {
             val handler = hitboxes.elements[i]?.backHandler ?: continue
@@ -1148,7 +1360,20 @@ class Window(private val host: WindowHost, private val root: View) {
     // -----------------------------------------------------------------------------------------
 
     /** Hitboxes under [point], innermost first, followed by its interactive ancestors. */
-    private fun chainAt(point: Point): List<Hitbox> = chainFrom(hitboxes.indexAt(point.x, point.y))
+    private fun chainAt(point: Point): List<Hitbox> = pointerChain(chainFrom(hitboxes.indexAt(point.x, point.y)))
+
+    /**
+     * [chain] up to a popover's box or scrim: presses, clicks and the wheel stay inside a
+     * popover, so a press on a menu's separator does not reach the button it hangs from.
+     * Keys, actions and hover go on to the anchor.
+     */
+    private fun pointerChain(chain: List<Hitbox>): List<Hitbox> {
+        for (i in chain.indices) if (chain[i].element.endsPointerChain && i < chain.size - 1) return chain.subList(0, i + 1)
+        return chain
+    }
+
+    /** Like [chainAt], through popovers to their anchors, for hover. */
+    private fun hoverChainAt(point: Point): List<Hitbox> = chainFrom(hitboxes.indexAt(point.x, point.y))
 
     private fun chainOf(id: ElementId?): List<Hitbox> =
         if (id == null) emptyList() else chainFrom(hitboxes.indexOf(id))
@@ -1159,6 +1384,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (!element.enabled) return true
             val callback = handler(element) ?: continue
             event.bounds = hitbox.bounds
+            event.window = this
             event.propagating = false
             callback(event)
             if (!event.propagating) return true
@@ -1167,7 +1393,7 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     private fun updateHover() {
-        val chain = mouse?.let { chainAt(it) } ?: emptyList()
+        val chain = mouse?.let { hoverChainAt(it) } ?: emptyList()
         val now = HashSet<ElementId>(chain.size)
         for (hitbox in chain) now.add(hitbox.id)
         if (now != hovered) {
@@ -1228,6 +1454,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val point = Point(x, y)
         mouse = point
         updateHover()
+        if (openPopovers.isNotEmpty()) closePopoversOutside(point)
         // The scrollbars are drawn over the content and take the press before it.
         if (button == MouseButton.Left && pressScrollbar(point)) return
         val chain = chainAt(point)
@@ -1241,6 +1468,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (!touch) setFocus(target, visible = false)
         }
         bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseDownHandler }
+        if (button == MouseButton.Right) bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.contextMenuHandler }
     }
 
     fun mouseUp(
@@ -1303,6 +1531,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val handler = element.scrollHandler
             if (handler != null) {
                 event.bounds = hitbox.bounds
+                event.window = this
                 event.propagating = false
                 handler(event)
                 if (!event.propagating) return true
@@ -1456,12 +1685,26 @@ class Window(private val host: WindowHost, private val root: View) {
             if (hitbox == null) continue
             val handler = hitbox.element.keyDownHandler ?: continue
             event.bounds = hitbox.bounds
+            event.window = this
             event.propagating = false
             handler(event)
             if (!event.propagating) return true
         }
         val key = event.key
         val modifiers = event.modifiers
+        val plain = !modifiers.primary && !modifiers.alt && !modifiers.shift
+        if (key == Keys.Escape && plain) {
+            val top = openPopovers.lastOrNull { it.popover.dismissible }
+            if (top != null) {
+                top.popover.onClose()
+                return true
+            }
+        }
+        if (key == "f10" && modifiers.shift && !modifiers.primary && !modifiers.alt) {
+            val chain = chainOf(focused)
+            val center = chain.firstOrNull()?.bounds?.center
+            if (center != null && bubble(chain, MouseEvent(center, MouseButton.Right, modifiers)) { it.contextMenuHandler }) return true
+        }
         val target = chainOf(focused).firstOrNull()
         if (target != null && target.element.enabled && (key == Keys.Enter || key == Keys.Space) &&
             !modifiers.primary && !modifiers.alt
@@ -1470,6 +1713,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (click != null) {
                 val clickEvent = MouseEvent(target.bounds.center, MouseButton.Left, modifiers)
                 clickEvent.bounds = target.bounds
+                clickEvent.window = this
                 click(clickEvent)
                 return true
             }
@@ -1592,6 +1836,7 @@ class Window(private val host: WindowHost, private val root: View) {
             for (handler in handlers) {
                 if (!handler.type.isInstance(action)) continue
                 event.bounds = hitbox.bounds
+                event.window = this
                 event.propagating = false
                 handler.handler(event, action)
                 if (!event.propagating) return true
@@ -1727,6 +1972,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (handler != null) {
             val event = CompositionEvent(text, cursor.coerceIn(0, text.length), commit)
             event.bounds = target.bounds
+            event.window = this
             handler(event)
         } else if (commit && text.isNotEmpty()) {
             // An element that takes typed text only gets what was composed when it is done.
@@ -1798,6 +2044,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Space kept around an element that is scrolled into view, in logical pixels. */
         const val REVEAL_MARGIN = 8f
+
+        /** Room a popover keeps from the window's edges, in logical pixels. */
+        const val POPOVER_MARGIN = 8f
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L

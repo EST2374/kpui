@@ -5,6 +5,7 @@ import dev.kpui.Element
 import dev.kpui.Entity
 import dev.kpui.FontWeight
 import dev.kpui.ParentElement
+import dev.kpui.Point
 import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.basis
@@ -12,6 +13,7 @@ import dev.kpui.bg
 import dev.kpui.bold
 import dev.kpui.border
 import dev.kpui.canvas
+import dev.kpui.center
 import dev.kpui.child
 import dev.kpui.col
 import dev.kpui.components.ButtonVariant
@@ -23,16 +25,21 @@ import dev.kpui.components.button
 import dev.kpui.components.caption
 import dev.kpui.components.card
 import dev.kpui.components.checkbox
+import dev.kpui.components.contextMenu
+import dev.kpui.components.dialog
 import dev.kpui.components.divider
 import dev.kpui.components.gap
 import dev.kpui.components.heading
+import dev.kpui.components.menu
 import dev.kpui.components.progressBar
 import dev.kpui.components.radio
+import dev.kpui.components.sheet
 import dev.kpui.components.slider
 import dev.kpui.components.surface
 import dev.kpui.components.switch
 import dev.kpui.components.textField
 import dev.kpui.components.theme
+import dev.kpui.components.tooltip
 import dev.kpui.cursorPointer
 import dev.kpui.div
 import dev.kpui.flex1
@@ -45,6 +52,8 @@ import dev.kpui.italic
 import dev.kpui.itemsCenter
 import dev.kpui.itemsStart
 import dev.kpui.justifyBetween
+import dev.kpui.justifyEnd
+import dev.kpui.justifyStart
 import dev.kpui.lineThrough
 import dev.kpui.maxW
 import dev.kpui.minW
@@ -142,6 +151,11 @@ class GalleryView : View() {
     private var plan by state("Pro")
     private var accent by state(0)
     private var pills by state(false)
+    private var menuOpen by state(false)
+    private var dialogOpen by state(false)
+    private var sheetOpen by state(false)
+    private var contextAt by state<Point?>(null)
+    private var picked by state("Nothing chosen yet.")
 
     /** Rebuilds both themes from the chosen accent colour and shape, the way an app would brand kpui. */
     private fun applyTheme() {
@@ -172,6 +186,7 @@ class GalleryView : View() {
                 section { listSection() }
                 section { chartSection() }
                 section { textSection() }
+                section { overlaySection() }
             }
         }
     }
@@ -201,6 +216,62 @@ class GalleryView : View() {
     private fun ParentElement.section(content: Div.() -> Unit) = card {
         grow(); basis(320.px); minW(260.px); maxW(560.px)
         content()
+    }
+
+    private fun ParentElement.overlaySection() = div {
+        col(); gap(12.px)
+        heading("Overlays", level = 2)
+        caption("Menus, tooltips, dialogs and sheets are popovers: drawn above the page, placed against their anchor.")
+        div {
+            row(); wrap(); gap(8.px)
+            button("Menu") {
+                onClick { menuOpen = !menuOpen }
+                menu(menuOpen, onClose = { menuOpen = false }) {
+                    item("Rename", shortcut = "F2") { picked = "Rename" }
+                    item("Duplicate", shortcut = "Ctrl+D") { picked = "Duplicate" }
+                    item("Move to…") { picked = "Move" }
+                    separator()
+                    item("Archive", enabled = false) {}
+                    item("Delete", danger = true) { picked = "Delete" }
+                }
+            }
+            button("Dialog") {
+                onClick { dialogOpen = true }
+                dialog(dialogOpen, onClose = { dialogOpen = false }, title = "Discard the draft?") {
+                    caption("The changes since it was last saved are lost.")
+                    div {
+                        row(); gap(8.px); justifyEnd()
+                        button("Keep editing") { onClick { dialogOpen = false } }
+                        button("Discard", ButtonVariant.Danger) { onClick { picked = "Discard"; dialogOpen = false } }
+                    }
+                }
+            }
+            button("Sheet") {
+                onClick { sheetOpen = true }
+                sheet(sheetOpen, onClose = { sheetOpen = false }) {
+                    heading("Share", level = 3)
+                    for (target in listOf("Copy link", "Send by email", "Save to files")) {
+                        button(target, ButtonVariant.Ghost) {
+                            justifyStart()
+                            onClick { picked = target; sheetOpen = false }
+                        }
+                    }
+                }
+            }
+            button("Hover me", ButtonVariant.Ghost) { tooltip("Shows after half a second") }
+        }
+        div {
+            h(56.px); rounded(theme.metrics.radius); center()
+            border(1.px, theme.palette.border)
+            caption("Right-click here")
+            onContextMenu { contextAt = it.position }
+            contextMenu(contextAt, onClose = { contextAt = null }) {
+                item("Cut", shortcut = "Ctrl+X") { picked = "Cut" }
+                item("Copy", shortcut = "Ctrl+C") { picked = "Copy" }
+                item("Paste", shortcut = "Ctrl+V") { picked = "Paste" }
+            }
+        }
+        caption(picked)
     }
 
     private fun ParentElement.themeSection() = div {

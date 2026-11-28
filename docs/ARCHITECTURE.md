@@ -123,7 +123,9 @@ it. Assigning it calls `Kpui.invalidate()`, which renders every view of every wi
 3. **Layout.** `Layout.compute` sizes and positions the node tree (see below).
 4. **Paint.** `element.paint(origin, cx)` walks the tree again. A `Div` appends its shadows and
    box to the `Scene`, registers a hitbox if it is interactive, pushes a clip and applies its
-   scroll offset if it clips or scrolls, paints its children, then draws scrollbars.
+   scroll offset if it clips or scrolls, paints its children, then draws scrollbars. Open
+   popovers are only noted on the way; after the tree the window lays them out and paints them
+   on top (see [Popovers](#popovers-roadmap-i3)).
 5. **Bookkeeping.** Caches of views that are no longer shown are dropped, hover state is
    recomputed against the new hitboxes, state of elements that were not rendered for two frames
    is dropped, the text cache rotates, and another frame is requested if an animation is still
@@ -348,6 +350,50 @@ app takes it, and animates going home otherwise. Below 13 it takes `KEYCODE_BACK
 then. A view adds the handler only while there is somewhere to go back to
 (`if (selected != null) onBack { ... }`). On the desktop the AWT and SDL hosts send the mouse's
 back button; the side buttons are no longer reported as left clicks.
+
+### Popovers (roadmap I3)
+
+Menus, tooltips, dialogs and sheets need to be drawn above everything and to get input first,
+not cut off by the scroll container their anchor sits in. A `Popover` is an element that its
+anchor (the element it is added to) holds like a child, so it lives and dies with the anchor's
+view, but it takes no room there: in the anchor's layout it is an absolute box of no size, and
+its content (`popover.box`, which the builder's block fills) is not part of that tree at all.
+When the anchor paints, the popover only tells the window that it is open, with the anchor's
+bounds, the hitbox around it and the clip (`deferPopover`). After the whole tree is painted, the
+window goes through those in order (popovers opened inside popovers are added on the way, after
+their parents): it lays out the box as the only child of a column the size of the window minus
+the safe area and a margin of 8, chooses where it goes (`placePopover`: the preferred side if it
+fits, else the other one, else the larger side with the box shrunk to that room; shifted along
+the other axis to stay inside), and paints it there. Its draw operations come after the tree's
+and its hitboxes last, so they are on top and hit first; no clip of the tree is in effect.
+
+A view whose elements are reused must still show the popover. So a `ViewCache` keeps, next to
+its draw operations and hitboxes, what its elements deferred: the anchor relative to the view,
+the hitbox to hang from (counted from the view's first) and a clip of its own if there was one.
+`replayView` defers them again with the view's position now. The popover's box is laid out and
+painted in every frame in which it is open; it is small, and it saves tracking its state twice.
+
+The box's hitbox hangs from the hitbox around the anchor, so focus, keys and actions go on from
+an item in a menu to the anchor and its ancestors, as in GPUI. Pointer events do not: a press,
+click or wheel stops at the box (or a modal popover's scrim), so a press on a menu's padding does
+not reach the button the menu hangs from. Hover goes through, so a tooltip stays while the
+pointer is on it.
+
+Popovers are controlled like inputs: `popover(open, onClose)` shows while `open` is true, and the
+window calls `onClose` for Escape, a press outside the box (a press on the anchor is the
+anchor's, so a toggle button works) and the system's back action, for `dismissible` ones. After
+each frame the window compares the open popovers with those of the frame before: one that
+opened with `takesFocus` gets focus on its first focusable element (shown only if focus was
+shown), one that closed gives focus back to where it was when it opened, unless a press outside
+closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
+it. A modal popover lays a scrim over the window that takes every press there.
+`popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
+and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
+
+The components in `Popovers.kt` are thin: `menu` (entries, separators, sections, Up and Down
+between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a right press or
+Shift+F10 sends), `tooltip`, `dialog` (centred, modal) and `sheet` (along the bottom edge, full
+width, clear of the navigation bar).
 
 ### Actions and key bindings (roadmap A1)
 

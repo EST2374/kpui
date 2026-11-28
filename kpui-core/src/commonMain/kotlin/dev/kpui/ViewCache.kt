@@ -152,6 +152,10 @@ internal class ViewCache(
     var intStart = 0
     var objectStart = 0
     var hitboxStart = 0
+    var deferredStart = 0
+
+    /** The popovers the view's elements deferred when it painted, see `Window.replayView`. */
+    var popovers: ArrayList<KeptPopover>? = null
     var clipDepth = 0
 
     /** Records that the view read `state` of [entity], so a change of it renders the view again. */
