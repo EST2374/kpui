@@ -208,6 +208,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var hoverStyle: (StyleScope.() -> Unit)? = null
     internal var activeStyle: (StyleScope.() -> Unit)? = null
     internal var focusStyle: (StyleScope.() -> Unit)? = null
+    internal var focusVisibleStyle: (StyleScope.() -> Unit)? = null
     internal var disabledStyle: (StyleScope.() -> Unit)? = null
     internal var clickHandler: ((ClickEvent) -> Unit)? = null
     internal var mouseDownHandler: ((MouseEvent) -> Unit)? = null
@@ -309,8 +310,15 @@ open class Div : Element(), Styled, ParentElement {
     /** Style overrides while the element is pressed. */
     fun active(block: StyleScope.() -> Unit): Div = apply { activeStyle = chain(activeStyle, block) }
 
-    /** Style overrides while the element has keyboard focus. */
+    /** Style overrides while the element has focus, however it got it. */
     fun focus(block: StyleScope.() -> Unit): Div = apply { focusStyle = chain(focusStyle, block) }
+
+    /**
+     * Style overrides while the element has focus that should be shown, like CSS's
+     * `:focus-visible`: focus that came by keyboard or a key pressed since, not by a click or a
+     * tap. The place for focus rings on elements that are not text fields.
+     */
+    fun focusVisible(block: StyleScope.() -> Unit): Div = apply { focusVisibleStyle = chain(focusVisibleStyle, block) }
 
     /** Style overrides while the element is disabled with `enabled(false)`. */
     fun whenDisabled(block: StyleScope.() -> Unit): Div = apply { disabledStyle = chain(disabledStyle, block) }
@@ -386,7 +394,8 @@ open class Div : Element(), Styled, ParentElement {
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
-            hoverStyle != null || activeStyle != null || focusStyle != null || style.cursor != null ||
+            hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
+            style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
 
     // -----------------------------------------------------------------------------------------
@@ -418,6 +427,7 @@ open class Div : Element(), Styled, ParentElement {
             val restyle = if (enabled) {
                 (hoverStyle != null && cx.isHovered(elementId)) ||
                     (focusStyle != null && cx.isFocused(elementId)) ||
+                    (focusVisibleStyle != null && cx.isFocusVisible(elementId)) ||
                     (activeStyle != null && cx.isActive(elementId))
             } else {
                 disabledStyle != null
@@ -428,6 +438,7 @@ open class Div : Element(), Styled, ParentElement {
                 if (enabled) {
                     if (cx.isHovered(elementId)) hoverStyle?.invoke(scope)
                     if (cx.isFocused(elementId)) focusStyle?.invoke(scope)
+                    if (cx.isFocusVisible(elementId)) focusVisibleStyle?.invoke(scope)
                     if (cx.isActive(elementId)) activeStyle?.invoke(scope)
                 } else {
                     disabledStyle?.invoke(scope)

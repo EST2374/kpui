@@ -9,7 +9,7 @@
         <!-- kpui redraws itself on these changes, so the activity (and its state) can stay. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

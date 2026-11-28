@@ -156,6 +156,16 @@ class Window(private val host: WindowHost, private val root: View) {
     var focused: ElementId? = null
         private set
 
+    // Whether the focus should be shown, as a browser's `:focus-visible`: it came by keyboard or
+    // by `focus(id)`, or a key was pressed since, not by a click or a tap.
+    private var focusVisible = false
+
+    // A touch moves focus when the finger lifts, so that one that turns into a scroll leaves it
+    // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
+    private var focusPending = false
+    private var pendingFocus: ElementId? = null
+    private var revealFocus = false
+
     // View caching, see ViewCache. `epoch` moves on when no cache may be used any more.
     private val viewCaches = HashMap<ElementId, ViewCache>()
     private val replacedCaches = ArrayList<ViewCache>()
@@ -292,6 +302,12 @@ class Window(private val host: WindowHost, private val root: View) {
         // on the scale, so a change of either leaves nothing to reuse.
         val resized = width != this.width || height != this.height || scale != this.scale
         if (resized) bounds = Rect(0f, 0f, width, height)
+        val fontScale = SystemAppearance.fontScale
+        if (fontScale != text.fontScale) {
+            // Every text changes size, and kept views hold layouts made at the old one.
+            text.changeFontScale(fontScale)
+            refreshRequested = true
+        }
         if (refreshRequested) {
             refreshRequested = false
             epoch++
@@ -331,7 +347,11 @@ class Window(private val host: WindowHost, private val root: View) {
 
         updateHover()
         val focusedId = focused
-        if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null)
+        if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
+        if (revealFocus) {
+            revealFocus = false
+            focused?.let { scrollIntoView(it) }
+        }
         val stale = states.entries.iterator()
         while (stale.hasNext()) if (stale.next().value.lastFrame < frame - 1) stale.remove()
         text.endFrame()
@@ -376,6 +396,12 @@ class Window(private val host: WindowHost, private val root: View) {
     fun isHovered(id: ElementId): Boolean = id in hovered
     fun isActive(id: ElementId): Boolean = id in active
     fun isFocused(id: ElementId): Boolean = id == focused
+
+    /**
+     * Whether [id] has focus that should be shown, like a browser's `:focus-visible`: focus that
+     * came by keyboard or by [focus], or after a key was pressed, and not by a click or a tap.
+     */
+    fun isFocusVisible(id: ElementId): Boolean = focusVisible && id == focused
 
     fun state(id: ElementId): ElementState {
         val state = states.getOrPut(id) { ElementState() }
@@ -740,14 +766,34 @@ class Window(private val host: WindowHost, private val root: View) {
     // Focus
     // -----------------------------------------------------------------------------------------
 
-    fun focus(id: ElementId) = setFocus(id)
+    /** Focuses [id], shows that it has focus and scrolls it into view in the next frame. */
+    fun focus(id: ElementId) {
+        setFocus(id, visible = true)
+        revealFocused()
+    }
 
-    fun blur() = setFocus(null)
+    fun blur() = setFocus(null, visible = false)
 
-    private fun setFocus(id: ElementId?) {
-        if (id == focused) return
+    /**
+     * Scrolls the containers around the focused element in the next frame so that it is in
+     * view. Hosts call it when the space for the UI shrank, e.g. when a soft keyboard opened.
+     */
+    fun revealFocused() {
+        revealFocus = true
+        scheduleFrame()
+    }
+
+    private fun setFocus(id: ElementId?, visible: Boolean) {
+        if (id == focused) {
+            if (id != null && visible != focusVisible) {
+                focusVisible = visible
+                invalidate(id)
+            }
+            return
+        }
         // What is composed belongs to the field it was typed into, as in browsers and native fields.
         endComposition()
+        focusVisible = visible
         val previous = focused
         focused = id
         // Focus styles and carets are part of what the views of both elements painted.
@@ -773,7 +819,52 @@ class Window(private val host: WindowHost, private val root: View) {
             forward -> (index + 1) % candidates.size
             else -> (index - 1 + candidates.size) % candidates.size
         }
-        setFocus(candidates[next])
+        setFocus(candidates[next], visible = true)
+        revealFocus = true
+    }
+
+    /**
+     * Scrolls every scroll container around [id], innermost first, by as little as brings the
+     * element's box into the container's, with a small margin. One taller or wider than the
+     * container shows its start.
+     */
+    private fun scrollIntoView(id: ElementId) {
+        val index = hitboxes.indexOf(id)
+        if (index < 0) return
+        val target = hitboxes.hitbox(index).bounds
+        var left = target.x - REVEAL_MARGIN
+        var top = target.y - REVEAL_MARGIN
+        var right = target.x + target.width + REVEAL_MARGIN
+        var bottom = target.y + target.height + REVEAL_MARGIN
+        var current = hitboxes.parents[index]
+        while (current >= 0) {
+            val element = hitboxes.elements[current]
+            val containerId = hitboxes.ids[current]
+            val state = containerId?.let { states[it] }
+            if (element != null && state != null) {
+                val box = hitboxes.hitbox(current).bounds
+                val dx = if (element.style.overflowX == Overflow.Scroll) revealDelta(left, right, box.x, box.x + box.width) else 0f
+                val dy = if (element.style.overflowY == Overflow.Scroll) revealDelta(top, bottom, box.y, box.y + box.height) else 0f
+                val newX = (state.scrollX + dx).coerceIn(0f, state.maxScrollX)
+                val newY = (state.scrollY + dy).coerceIn(0f, state.maxScrollY)
+                if (newX != state.scrollX || newY != state.scrollY) {
+                    // What lies inside moves the other way, and the next container sees it there.
+                    left -= newX - state.scrollX; right -= newX - state.scrollX
+                    top -= newY - state.scrollY; bottom -= newY - state.scrollY
+                    state.scrollX = newX
+                    state.scrollY = newY
+                    invalidate(containerId)
+                }
+            }
+            current = hitboxes.parents[current]
+        }
+    }
+
+    /** How far to scroll so that the span from [start] to [end] lies within [from]..[to]. */
+    private fun revealDelta(start: Float, end: Float, from: Float, to: Float): Float = when {
+        start < from || end - start > to - from -> start - from
+        end > to -> end - to
+        else -> 0f
     }
 
     // -----------------------------------------------------------------------------------------
@@ -840,12 +931,18 @@ class Window(private val host: WindowHost, private val root: View) {
         updateHover()
     }
 
+    /**
+     * A button went down at ([x], [y]). The left one moves focus to the focusable element there,
+     * or takes it away. With [touch], that happens in [mouseUp] instead, and not at all if the
+     * host calls [cancelPress] first because the touch became a scroll.
+     */
     fun mouseDown(
         x: Float,
         y: Float,
         button: MouseButton = MouseButton.Left,
         modifiers: Modifiers = Modifiers.None,
         clickCount: Int = 1,
+        touch: Boolean = false,
     ) {
         val point = Point(x, y)
         mouse = point
@@ -855,7 +952,10 @@ class Window(private val host: WindowHost, private val root: View) {
             pressed = chain.map { it.id }
             active = pressed.toSet()
             for (hitbox in chain) if (hitbox.element.activeStyle != null) invalidate(hitbox.id)
-            setFocus(chain.firstOrNull { it.element.focusable && it.element.enabled }?.id)
+            val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
+            focusPending = touch
+            pendingFocus = if (touch) target else null
+            if (!touch) setFocus(target, visible = false)
         }
         bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseDownHandler }
     }
@@ -869,6 +969,11 @@ class Window(private val host: WindowHost, private val root: View) {
     ) {
         val point = Point(x, y)
         mouse = point
+        if (button == MouseButton.Left && focusPending) {
+            focusPending = false
+            setFocus(pendingFocus, visible = false)
+            pendingFocus = null
+        }
         val wasPressed = pressed
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
         bubble(releaseChain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseUpHandler }
@@ -882,10 +987,14 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Forgets the current press without producing a click. Hosts call this when a touch turns
-     * into a scroll gesture.
+     * Forgets the current press without producing a click or, for a touch, moving focus. Hosts
+     * call this when a touch turns into a scroll gesture.
      */
-    fun cancelPress() = releasePress()
+    fun cancelPress() {
+        focusPending = false
+        pendingFocus = null
+        releasePress()
+    }
 
     private fun releasePress() {
         pressed = emptyList()
@@ -946,6 +1055,8 @@ class Window(private val host: WindowHost, private val root: View) {
         // A key that reaches the window was not taken by an input method: what follows is typed.
         echo = null
         val event = KeyEvent(key, modifiers, isRepeat)
+        // Someone using the keyboard needs to see where the keys go, whatever focused it.
+        focused?.let { setFocus(it, visible = true) }
         val focusChain = chainOf(focused)
         // Without focus, the keys go to the root element, whose hitbox has no parent.
         val chain = focusChain.ifEmpty {
@@ -1116,5 +1227,8 @@ class Window(private val host: WindowHost, private val root: View) {
     private companion object {
         /** In device pixels: far above the rounding error of a coordinate, far below anything visible. */
         const val SNAP_BIAS = 0.01f
+
+        /** Space kept around an element that is scrolled into view, in logical pixels. */
+        const val REVEAL_MARGIN = 8f
     }
 }

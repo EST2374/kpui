@@ -62,7 +62,7 @@ object Icons {
 /** A stronger shade of a colour for hover and pressed states: darker on light themes, lighter on dark ones. */
 private fun Color.emphasize(amount: Float): Color = if (theme.isDark) lighten(amount) else darken(amount)
 
-/** The halo all focusable components show while they have keyboard focus. */
+/** The halo focusable components show while their focus should be seen (see `focusVisible`). */
 private fun StyleScope.focusRing(palette: Palette) {
     shadow(palette.focusRing, blur = 0.px, spread = 2.px)
 }
@@ -82,6 +82,7 @@ private fun Div.applySurface() {
     sizeFull()
     style.padding = SystemAppearance.safeArea
     SystemAppearance.contentIsDark = current.isDark
+    SystemAppearance.windowColor = current.palette.window
     bg(current.palette.window)
     textColor(current.palette.text)
     textSize(current.metrics.fontSize)
@@ -226,7 +227,7 @@ fun button(
                 active { bg(pressed); borderColor(pressed) }
             }
         }
-        focus { focusRing(palette) }
+        focusVisible { focusRing(palette) }
         whenDisabled { opacity(0.5f) }
         current.styles.apply(this, "button")
         if (variant != ButtonVariant.Default) current.styles.apply(this, "button.${variant.name.lowercase()}")
@@ -278,7 +279,7 @@ private fun toggleRow(
             enabled(enabled)
             onClick { onToggle() }
             hover { borderColor(palette.accent) }
-            focus { focusRing(palette) }
+            focusVisible { focusRing(palette) }
             current.styles.apply(this, "$selector.indicator")
             if (marked) {
                 current.styles.apply(this, "$selector.indicator.$markedSelector")
@@ -359,7 +360,7 @@ fun switch(
         focusable()
         enabled(enabled)
         animate(target, 140) { progress -> bg(palette.track.mix(palette.accent, progress)) }
-        focus { focusRing(palette) }
+        focusVisible { focusRing(palette) }
         whenDisabled { opacity(0.5f) }
         onClick { onChange(!checked) }
         current.styles.apply(this, "switch")
@@ -441,7 +442,7 @@ fun slider(
                 else -> event.propagate()
             }
         }
-        focus { focusRing(palette) }
+        focusVisible { focusRing(palette) }
         whenDisabled { opacity(0.5f) }
         current.styles.apply(this, "slider")
         div {
