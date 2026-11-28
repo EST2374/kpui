@@ -164,11 +164,12 @@ kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
 kpui-native/       Kotlin/Native on Linux: text, SDL3 windows, the WebGPU renderer
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), desktop app, Android app, native app
-docs/              ARCHITECTURE.md, ROADMAP.md
+docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md
 ```
 
 Contributors and coding agents start with [AGENTS.md](AGENTS.md); the internals are described in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), planned work in [docs/ROADMAP.md](docs/ROADMAP.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), planned work in [docs/ROADMAP.md](docs/ROADMAP.md),
+and where kpui stands against Compose and GPUI in [docs/ASSESSMENT.md](docs/ASSESSMENT.md).
 
 ## Status
 

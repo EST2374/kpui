@@ -55,12 +55,14 @@ examples/apps/     a chat app and a music player in the style of popular apps (K
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
-docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md and images for the README
+docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md and images for the README
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
 work (view caching, GPU renderer, Kotlin/Native, IME, accessibility) is broken into milestones in
-`docs/ROADMAP.md`; work on one milestone per branch and follow its rules section.
+`docs/ROADMAP.md`; work on one milestone per branch and follow its rules section. When asked to
+continue without a named milestone, take the first open item of the roadmap's "What comes next";
+`docs/ASSESSMENT.md` explains why that order was chosen.
 
 ## How a frame works (the short version)
 

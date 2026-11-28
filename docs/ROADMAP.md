@@ -28,6 +28,26 @@ Further gaps that the advantages depend on: input methods compose in place on th
 [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); no
 accessibility; and no grid layout, baseline alignment or `margin: auto`.
 
+## What comes next
+
+[ASSESSMENT.md](ASSESSMENT.md) (2026-11) weighs kpui against Compose and GPUI and ends in this
+order. Pick the first open item whose dependencies have landed; items on the same line can run
+in parallel on branches of their own.
+
+1. **Credibility and the editor's foundation (P0).** P1 Compose twin and latency;
+   A1 typed actions and key contexts; I3 popovers; V1 skipping unchanged child views;
+   V2 lists with rows of any height.
+2. **Compose's comfort without its runtime (P1).** D1 reactive props and stale-read check;
+   D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
+   D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
+3. **Platforms (P2).** M5b GPU on macOS and Windows (brought forward from "deferred"); M8
+   accessibility; P2 Maven publishing and API stability.
+4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
+   and input items.
+
+Not planned on purpose: parity with Compose's component set or Material, a navigation library
+before an app needs one, and further renderer back ends while macOS has none.
+
 ## Rules for working on a milestone
 
 - One milestone per branch (`feat/m1-view-caching`, ...). Split a milestone into several branches
@@ -58,9 +78,15 @@ Layout track L1–L3 (independent)            └─► M8 accessibility (Androi
 Input track: I1 multi-line input, I2 scroll into view, I3 popovers, I4 touch gestures
              (independent), I5 touch selection (needs I3, I4)
 
+Actions track:     A1 typed actions and key contexts ─► A2 menus and command palette (+ I3)
+View cost track:   V1 skip unchanged child views (needs M1, M2); V2 variable-height list (+ V1 helpful)
+DX track:          D1 reactive props, D2 window size, D3 scoped themes, D4 test lookup and clock,
+                   D5 inspector (+ D4's lookup), D6 one import and flex-making center() (all independent)
+Product track:     P1 Compose twin and latency (needs M0); P2 Maven publishing (independent)
+
 Editor track (capstone), shared stages, then a desktop and a phone lane:
 M1, M4 ─► E0 core and viewer ─► E1 editing core ─┬─► E2 IDE shell ─► E3 language ─► E4 native
-           ▲ I4 (Android)         ▲ I1, M7 (JVM)  │     ▲ I2, I3                        ▲ M5, M6, M8
+           ▲ I4 (Android), V2     ▲ I1, M7 (JVM)  │     ▲ I2, I3, A1, A2                ▲ M5, M6, M8
                                                   │
                                                   └─► EM1 touch editing ─► EM2 phone shell ─┬─► EM3 offline (+ E3's choice)
                                                         ▲ I2, I4, I5,          ▲ I3         └─► EM4 remote (+ E3)
@@ -1017,16 +1043,136 @@ them.
 - Tests: `WindowTest` (dragging a handle moves that end of the selection, toolbar actions);
   screenshots at phone width.
 
+### Actions track (A)
+
+- [ ] A1 Typed actions and key contexts
+- [ ] A2 Menus and command palette · Depends on: A1, I3
+
+Today a shortcut is a string on a `Div` (`onKey("ctrl-s") { save() }`, matched in
+`Window`'s key dispatch). An editor needs what GPUI builds on: commands that exist as values,
+key bindings that can be changed, and the same command reachable from a key, a menu and a
+palette.
+
+**A1 · Typed actions and key contexts.**
+- An `Action` is a value (`object Save : Action`, `data class GoToLine(val line: Int) : Action`)
+  with a name for keymaps and the palette.
+- Elements declare a key context (`keyContext("Editor")`) and handle actions
+  (`onAction<Save> { }`); a handler consumes the action unless it calls `propagate()`, like
+  events.
+- A `Keymap` binds keystrokes, including sequences (`"ctrl-k ctrl-s"`), to actions, optionally
+  only inside a context (`"ctrl-s" to Save in "Editor"`). When a key arrives, the window walks
+  the focus path from the focused element to the root, finds the deepest binding whose context
+  matches and dispatches its action along the same path. Later keymaps override earlier ones, so
+  an app's defaults can be overridden by the user's.
+- `Window.dispatch(action)` sends an action without a key: menus, the palette and tests use it.
+  `Window.availableActions()` lists what the focus path handles, for the palette and for menus
+  to grey out entries.
+- `onKey(String)` stays as a shortcut for a one-off binding and is documented as such.
+- Files: a new `Actions.kt` in kpui-core, key dispatch in `Window.kt`, `Keystroke` in
+  `Events.kt`.
+- Tests: `WindowTest` (context matching, deepest binding wins, sequences with a timeout,
+  propagation, `dispatch` without focus).
+
+**A2 · Menus and command palette.**
+- A context menu and a menu bar in `kpui-components`, built on I3, whose entries are actions and
+  show their bindings from the keymap.
+- A command palette component: fuzzy search over `availableActions()`.
+- Native menu bars (macOS) are out of scope here; note them for M5b.
+
+### View cost track (V)
+
+- [ ] V1 Skip kept child views that did not change · Depends on: M1, M2
+- [ ] V2 Virtualised list with rows of any height
+
+**V1 · Skip unchanged child views.** A container that is laid out again visits every child view,
+changed or not ([PERFORMANCE.md](PERFORMANCE.md), "Follow-ups"); in `smallChange` one changed
+row among 10 000 costs 4 to 6 ms. Mark the path from a changed view to the root, keep the
+layout and the scene slice of each untouched subtree as one unit, and visit only views on a
+marked path. Hitboxes of a kept subtree are appended as one block (also the second follow-up in
+PERFORMANCE.md). Acceptance: `smallChange` costs within twice of a single row's render on the
+JVM and natively, other scenarios no worse; report the M0 numbers before and after.
+
+**V2 · Variable-height virtualised list.** `uniformList` needs one row height. Chats, wrapped
+code and feeds need GPUI's `list`: rows measured when they come into view, heights cached per
+item key, an estimate for rows never seen, the scroll position kept on an item and an offset in
+it so that rows changing height above the viewport do not move what is shown. Options to start
+at the end and to stick to it while new items arrive (a chat), and to scroll to an item from
+code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed heights.
+
+### Developer experience track (D)
+
+- [ ] D1 Reactive props and a stale-read check
+- [ ] D2 The window's size as state
+- [ ] D3 Themes per window or subtree
+- [ ] D4 Finding elements in tests, a virtual clock
+- [ ] D5 Inspector overlay
+- [ ] D6 One import for the DSL, `center()` that makes a flex container
+
+From [ASSESSMENT.md](ASSESSMENT.md) and the example apps' `FEEDBACK.md`: what Compose developers
+take for granted and kpui does not offer yet. Each item is a branch of its own.
+
+**D1 · Reactive props and a stale-read check.** A parent that passes new data to a child view
+today has to put it into a `state` property of the child itself; a constructor argument or a
+plain field never updates. Design a supported way for a parent to hand inputs to a child view
+that re-renders the child when, and only when, they differ (for example a keyed
+`child(key) { Row() }` with an `update { }` block that assigns the child's `state` properties).
+Add a debug mode (off in release) that renders a clean view a second time and warns, naming the
+view, when the two element trees differ: that turns "render read something that is not state"
+from a silent bug into a message. Document both in ARCHITECTURE.md ("State").
+
+**D2 · The window's size as state.** `render` may read the window's logical size and a size
+class (compact, medium, expanded, breakpoints in the theme's metrics) as tracked state; reading
+it subscribes the view, so only views that read it render on resize. Replaces the `compact` flag
+the example apps get from their host.
+
+**D3 · Themes per window or subtree.** `ThemeManager` is process-wide. Add a theme per window
+and `themed(theme) { }` for a subtree, inherited like text style; components read the nearest
+one. Several apps in one process (screenshots, Android activities) then need no resets.
+
+**D4 · Finding elements in tests, a virtual clock.** `HeadlessWindow` gains a lookup by element
+id and by text (`boundsOf(id)`, `click(id)`, `clickText("Send")`, `find { }`) from the hitboxes
+and ids that exist. And a test dispatcher for `Kpui.uiDispatcher` that `HeadlessWindow.advance`
+drives, so models with `delay` can be tested through the window. Convert `ComponentsTest`'s
+fixed coordinates as the first user.
+
+**D5 · Inspector overlay.** A debug overlay any host can toggle (a key, or an API): outlines of
+layout boxes with ids and sizes under the pointer, which views rendered, were laid out or reused
+in the last frame and why, and a frame timeline from `FrameStats`. It must cost nothing while
+off. This is the first piece of tooling; a preview would need compiler integration and comes
+later, if at all.
+
+**D6 · One import, a flex-making `center()`.** Styling functions are top-level extensions, so a
+view file imports dozens of them. Offer one package to import with `.*` for the whole DSL
+(core and components) and use it in the examples. And let `center()`, `items*()` and
+`justify*()` turn a block into a flex container instead of doing nothing (the most common mistake
+in the example apps); say so in their KDoc. `LayoutTest` covers the new behaviour.
+
+### Product track (P)
+
+- [ ] P1 Compose twin of the benchmarks and input latency · Depends on: M0
+- [ ] P2 Publishing to Maven and API stability
+
+**P1 · Measure the claim.** "Faster than Compose" is kpui's pitch and is not measured. Build
+M0's optional Compose Desktop twin of `bigList`, `smallChange` and `textHeavy` in a separate,
+non-default module, add input-to-pixel latency (event time to the presented frame) to the
+harness, and publish the comparison in PERFORMANCE.md together with a short "when kpui, when
+Compose" in the README. Report it as measured, including where Compose wins.
+
+**P2 · Publishing.** Publish `kpui-core`, `kpui-components`, `kpui-gpu` and, where they build,
+the platform modules to Maven with versions and a changelog. Mark what is stable in `kpui-core`
+and keep the rest behind opt-in annotations, as `@InternalKpuiApi` does today. Needs a decision
+on the repository and the group id from the maintainer.
+
 ### Capstone · kpui Editor (track E)
 
 Shared stages:
 
-- [ ] E0 Core and viewer · Depends on: M1, M4; on Android also I4
+- [ ] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4
 - [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part)
 
 Desktop:
 
-- [ ] E2 IDE shell · Depends on: E1, I2, I3 (L1 helpful)
+- [ ] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful)
 - [ ] E3 Language support · Depends on: E2
 - [ ] E4 Native and polish · Depends on: E3, M5, M6, M8
 
