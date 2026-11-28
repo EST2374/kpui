@@ -20,6 +20,11 @@ from experience. Every point names where it came up and what would have helped.
    the keyboard alone is enough: it shrinks the conversation, the conversation stays scrolled to
    the top, and the message just sent and the reply are below the visible area. Of all the gaps,
    this one makes a chat app feel broken.
+   *Done:* I2 brought `Window.scrollIntoView`, which a view cannot reach from a handler. Now a
+   view keeps a `ScrollHandle`, passes it with `trackScroll(handle)` and calls
+   `scrollToBottom()`/`scrollTo()` from handlers, and `stickToBottom()` keeps a list at its end
+   while it is there. The chat opens at its newest message, stays there as replies arrive and
+   the keyboard opens, and jumps there on sending (`AppsTest`).
 3. **Time in tests.** `HeadlessWindow.advance` moves the frame clock, but coroutines started
    with `Entity.launch` + `delay` follow the real clock on `Dispatchers.Main`. So a model with
    timers (a reply after two seconds, a playing track) cannot be tested through the window.

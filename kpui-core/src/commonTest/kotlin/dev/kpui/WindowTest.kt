@@ -1347,4 +1347,89 @@ class WindowTest {
         assertEquals(listOf("row 2"), hiddenView.log)
         assertEquals(0f, hidden.redraw().quad(rgb(0)).bounds.y)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Scrolling from code and sticking to the bottom
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aStickyListStartsAtItsEndAndFollowsNewRows() {
+        val (window, view, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); stickToBottom()
+                    for (i in 0 until 5 + count) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        // Five rows of 40 px in 100: the last one ends at the bottom from the first frame on.
+        assertEquals(60f, rowY(4))
+        view.count = 1
+        assertEquals(60f, rowY(5))
+        // Scrolled up, the list stays where it is while rows are added...
+        window.scroll(10f, 10f, 0f, -50f)
+        assertEquals(-90f, rowY(0))
+        view.count = 2
+        assertEquals(-90f, rowY(0))
+        // ...and follows them again once it is back at the end.
+        window.scroll(10f, 10f, 0f, 10_000f)
+        view.count = 3
+        assertEquals(60f, rowY(7))
+    }
+
+    @Test
+    fun aStickyListKeepsItsEndInViewWhenItGetsShorter() {
+        val (window, _, _) = window {
+            div {
+                col(); size(full)
+                div {
+                    grow(); basis(Px.Zero); overflowYScroll(); stickToBottom()
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        assertEquals(160f, window.redraw().quad(rgb(9)).bounds.y)
+        // A soft keyboard takes the lower half: the last row moves up with the bottom edge.
+        assertEquals(60f, window.draw(200f, 100f).quad(rgb(9)).bounds.y)
+        assertEquals(160f, window.redraw().quad(rgb(9)).bounds.y)
+    }
+
+    @Test
+    fun aScrollHandleReadsAndMovesItsContainer() {
+        val handle = ScrollHandle()
+        // Asked before the list was ever painted: it waits for the first paint.
+        handle.scrollToBottom()
+        val (window, view, host) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 10 + count) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        fun firstRowY() = window.redraw().quad(rgb(0)).bounds.y
+        assertEquals(300f, handle.maxScrollY)
+        assertEquals(300f, handle.scrollY)
+        assertTrue(handle.isAtBottom)
+
+        // A request asks for a frame by itself, and is kept within the content.
+        val frames = host.frames
+        handle.scrollToY(50f)
+        assertTrue(host.frames > frames)
+        assertEquals(-50f, firstRowY())
+        assertFalse(handle.isAtBottom)
+        handle.scrollTo(0f, -20f)
+        assertEquals(0f, firstRowY())
+
+        // What the wheel does reads back.
+        window.scroll(10f, 10f, 0f, 30f)
+        assertEquals(30f, handle.scrollY)
+
+        // Rows added in the same handler: the end is the one that includes them.
+        view.count = 2
+        handle.scrollToBottom()
+        assertEquals(-380f, firstRowY())
+        assertEquals(380f, handle.scrollY)
+    }
 }

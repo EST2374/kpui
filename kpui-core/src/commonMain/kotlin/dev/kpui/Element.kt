@@ -203,6 +203,8 @@ open class Div : Element(), Styled, ParentElement {
     private var autoFocus = false
     private var occluding = false
     internal var showScrollbars = true
+    private var sticksToBottom = false
+    private var scrollHandle: ScrollHandle? = null
 
     internal var enabled = true
     internal var focusable = false
@@ -292,6 +294,18 @@ open class Div : Element(), Styled, ParentElement {
     fun occlude(): Div = apply { occluding = true }
 
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
+
+    /**
+     * Keeps a vertical scroll container (`overflowYScroll()`) at its end while it is there, as a
+     * chat or a log does: it starts at the bottom, and while the last line is in view it stays in
+     * view when content is added or the container gets shorter (a soft keyboard opening). Once
+     * the user scrolls up it stays where it is, until scrolled back to the end.
+     * [ScrollHandle.scrollToBottom] brings it back from code.
+     */
+    fun stickToBottom(stick: Boolean = true): Div = apply { sticksToBottom = stick }
+
+    /** Connects [handle] to this scroll container, so that code can read and set its position. */
+    fun trackScroll(handle: ScrollHandle): Div = apply { scrollHandle = handle }
 
     // -----------------------------------------------------------------------------------------
     // State-dependent styles
@@ -528,8 +542,13 @@ open class Div : Element(), Styled, ParentElement {
         var state: ElementState? = null
         if (scrollsX || scrollsY) {
             state = cx.state(elementId)
+            // Compared with the range of the last paint, which the offset was kept within. A new
+            // state has neither, so a sticky container starts at its end.
+            val wasAtBottom = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
             state.maxScrollX = if (scrollsX) max(0f, node.contentWidth - node.width) else 0f
             state.maxScrollY = if (scrollsY) max(0f, node.contentHeight - node.height) else 0f
+            if (sticksToBottom && wasAtBottom) state.scrollY = state.maxScrollY
+            scrollHandle?.attach(cx, elementId, state)
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
             state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
             scrollX = cx.snap(state.scrollX)

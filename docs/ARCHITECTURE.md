@@ -275,6 +275,17 @@ with the wheel is left alone until then. When the window gets smaller or
 keyboard does not cover the field being typed into. A host calls `revealFocused()` itself only
 when the room for the UI shrinks in some other way.
 
+Views scroll from code through a `ScrollHandle`, as in GPUI: the view keeps one in a property
+and hands it to a container with `trackScroll(handle)`. While the container paints, after its
+scroll range is known, it attaches its `ElementState` to the handle, which then reads the
+offsets and the range of that frame and applies what was asked of it (`scrollTo`,
+`scrollToBottom`) before the offsets are clamped. So a request from a handler that also adds
+content goes to the range that includes it, and one made before the first paint waits for it;
+the handle asks for that paint with `invalidate`. `stickToBottom()` is the declarative part:
+a container that was at its end in the last paint is put at its new end, which keeps the newest
+line of a chat or a log in view as content arrives or the container gets shorter (the soft
+keyboard). A new `ElementState` counts as at its end, so such a list opens at the bottom.
+
 On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant
 direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that

@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps
 
+import dev.kpui.DrawOp
 import dev.kpui.Keys
 import dev.kpui.components.Theme
 import dev.kpui.components.ThemeManager
@@ -116,6 +117,42 @@ class AppsTest {
         // The back arrow is the first thing in the conversation's header.
         window.click(36f, ChatView.HEADER_HEIGHT / 2f)
         assertNull(model.selectedId)
+    }
+
+    /** The baseline of the glyphs that contain [text] in the last frame, if they were drawn. */
+    private fun HeadlessWindow.baselineOf(text: String): Float? =
+        window.scene.ops.firstNotNullOfOrNull { op -> (op as? DrawOp.Glyphs)?.takeIf { text in it.text }?.y }
+
+    /** Whether [text] shows between the conversation's header and its composer (about 56 px). */
+    private fun HeadlessWindow.showsMessage(text: String): Boolean =
+        baselineOf(text)?.let { it > ChatView.HEADER_HEIGHT && it < height - 56 } ?: false
+
+    @Test
+    fun aConversationOpensAtItsNewestMessageAndShowsWhatIsSent() {
+        installChatTheme()
+        val model = ChatModel(realTime = false)
+        val window = open(390, 400) { ChatView(model, compact = true) }
+        window.click(195f, rowY(0))
+        assertEquals(1, model.selectedId)
+        assertTrue(window.showsMessage("Lake loop it is"), "the newest message")
+        assertFalse(window.showsMessage("Are we still on"), "the oldest message")
+
+        // Scrolled up to the first message, sending still shows the message just sent.
+        window.window.scroll(195f, 200f, 0f, -10_000f)
+        window.renderPng()
+        assertTrue(window.showsMessage("Are we still on"))
+        window.click(195f, 372f)
+        window.window.textInput("On my way")
+        window.window.keyDown(Keys.Enter)
+        window.renderPng()
+        assertTrue(window.showsMessage("On my way"))
+
+        // The reply arrives below it and the conversation follows.
+        model.advance(3_000)
+        window.renderPng()
+        val reply = model.selected!!.messages.last()
+        assertFalse(reply.mine)
+        assertTrue(window.showsMessage(reply.text.take(12)), "the reply")
     }
 
     @Test

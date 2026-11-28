@@ -6,6 +6,7 @@ import dev.kpui.Element
 import dev.kpui.FontWeight
 import dev.kpui.Fraction
 import dev.kpui.ParentElement
+import dev.kpui.ScrollHandle
 import dev.kpui.View
 import dev.kpui.absolute
 import dev.kpui.bg
@@ -100,6 +101,8 @@ class ChatView(
     val model: ChatModel = ChatModel(),
     private val compact: Boolean = false,
 ) : View() {
+    /** The open conversation's messages, so that sending can scroll to the new message. */
+    private val messages = ScrollHandle()
 
     override fun render(): Element = surface {
         val colors = if (theme.isDark) ChatColors.Dark else ChatColors.Light
@@ -215,7 +218,10 @@ class ChatView(
             bg(colors.wallpaper)
             wallpaper(colors)
             div {
-                absolute(); inset(0.px); overflowYScroll()
+                // Its own scroll position per chat; a new one starts at the newest message, and
+                // the list stays there as messages arrive or the soft keyboard opens.
+                id("messages-${chat.id}")
+                absolute(); inset(0.px); overflowYScroll(); stickToBottom(); trackScroll(messages)
                 col(); gap(2.px); p(12.px, if (compact) 10.px else 48.px)
                 // Pushes a short conversation to the bottom, where messages arrive.
                 spacer()
@@ -300,15 +306,21 @@ class ChatView(
             flex1(); h(40.px); rounded(20.px); px(14.px)
             bg(if (theme.isDark) colors.incoming.lighten(0.04f) else Color.White)
             borderColor(Color.Transparent)
-            onSubmit { model.send(chat.id) }
+            onSubmit { send(chat.id) }
         }) { model.setDraft(chat.id, it) }
         div {
             size(40.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
             bg(theme.palette.accent)
             hover { bg(theme.palette.accent.darken(0.1f)) }
-            onClick { model.send(chat.id) }
+            onClick { send(chat.id) }
             icon(AppIcons.Send) { size(20.px); color(theme.palette.onAccent) }
         }
+    }
+
+    /** Sends the draft and shows it, even when the conversation was scrolled up. */
+    private fun send(chatId: Int) {
+        model.send(chatId)
+        messages.scrollToBottom()
     }
 
     // -----------------------------------------------------------------------------------------
