@@ -26,6 +26,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Frame benchmarks (under half a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
 | The same, replayed with WebGPU (results in `benchmarks/build/results/gpu/`) | `KPUI_RENDERER=gpu ./gradlew :benchmarks:run` |
+| The same scenarios on Kotlin/Native with WebGPU (results in `benchmarks/build/results/native/`) | `./gradlew :benchmarks:runNative` |
 | Compile only | `./gradlew :kpui-core:compileKotlinDesktop :kpui-core:compileAndroidMain` |
 
 There is no system Gradle; always use `./gradlew`. Android needs `local.properties` with
@@ -46,12 +47,12 @@ kpui-components/   Theme/Palette/StyleSheet and the component set (button, slide
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
-benchmarks/        frame-cost scenarios and their runner (see benchmarks/README.md)
+benchmarks/        frame-cost scenarios and their runner, JVM and native (see benchmarks/README.md)
 examples/gallery/  shared demo view (KMP)
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
-docs/              ARCHITECTURE.md, ROADMAP.md and images for the README
+docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md and images for the README
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger

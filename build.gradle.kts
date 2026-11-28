@@ -25,6 +25,8 @@ tasks.register("verify") {
         ":kpui-wgpu:test",
         // Compiles the benchmarks and runs each scenario briefly; the real run is :benchmarks:run.
         ":benchmarks:desktopTest",
+        // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
+        ":benchmarks:linuxX64Test",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
     )

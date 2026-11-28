@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinJvmCompilation
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -7,15 +8,37 @@ plugins {
 
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
+val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
+
+// The native collector and allocator to link with, for comparing them (roadmap M9):
+// -Pgc=pmcs, cms (the default), stwms or noop, and -Pallocator=std (malloc) or custom (the
+// default). Changing either links the program again.
+val nativeGc = providers.gradleProperty("gc").orNull
+val nativeAllocator = providers.gradleProperty("allocator").orNull
 
 kotlin {
     // On Java 22 or later, built with JDK 25, as the scenarios can also be drawn with WebGPU
     // (KPUI_RENDERER=gpu) and kpui-wgpu needs Java's foreign function interface for that.
     jvmToolchain(25)
 
-    // Only the desktop JVM for now; M6 adds a native target that reuses commonMain.
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_22) }
+    }
+
+    // The same scenarios on Kotlin/Native (roadmap M9), drawn with kpui-native.
+    linuxX64 {
+        binaries {
+            executable(listOf(NativeBuildType.RELEASE)) {
+                entryPoint = "dev.kpui.benchmarks.main"
+                baseName = "kpui-benchmarks"
+            }
+            all {
+                // wgpu-native where the build fetched it; this program is not packed.
+                linkerOpts("-L${wgpuNativeDirectory.resolve("lib")}", "-rpath", "${wgpuNativeDirectory.resolve("lib")}")
+                if (nativeGc != null) binaryOption("gc", nativeGc)
+                if (nativeAllocator != null) freeCompilerArgs += "-Xallocator=$nativeAllocator"
+            }
+        }
     }
 
     sourceSets {
@@ -29,8 +52,17 @@ kotlin {
         getByName("desktopTest").dependencies {
             implementation(kotlin("test"))
         }
+        getByName("linuxX64Main") {
+            languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi")
+            dependencies { implementation(project(":kpui-native")) }
+        }
+        getByName("linuxX64Test").dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
+
+tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative") }
 
 tasks.named<Test>("desktopTest") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
@@ -53,5 +85,19 @@ tasks.register<JavaExec>("run") {
     // KPUI_RENDERER=gpu, or -Prenderer=gpu, replays the scenes with WebGPU instead of Skia.
     providers.gradleProperty("renderer").orNull?.let { systemProperty("kpui.renderer", it) }
     // Benchmarks are measurements, not build outputs: run them every time they are asked for.
+    outputs.upToDateWhen { false }
+}
+
+// The same on Kotlin/Native, the release program (roadmap M9). Results go to build/results/native,
+// beside the JVM's; KPUI_RENDERER=cpu replays with the CPU reference instead of WebGPU.
+tasks.register<Exec>("runNative") {
+    group = "verification"
+    description = "Runs the frame benchmarks as a Kotlin/Native program and writes JSON results to build/results/native."
+    val link = kotlin.linuxX64().binaries.getExecutable(NativeBuildType.RELEASE)
+    dependsOn(link.linkTaskName)
+    executable(link.outputFile)
+    args(layout.buildDirectory.dir("results/native").get().asFile.absolutePath)
+    providers.gradleProperty("scenarios").orNull?.let { args(it.split(',')) }
+    args("--gc", nativeGc ?: "cms", "--allocator", nativeAllocator ?: "custom")
     outputs.upToDateWhen { false }
 }

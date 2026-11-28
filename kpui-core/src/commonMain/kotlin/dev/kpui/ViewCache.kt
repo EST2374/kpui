@@ -50,8 +50,16 @@ internal class ViewCache(
     private var dependencies: ArrayList<Entity>? = null
     private var dependencyVersions: ArrayList<Any>? = null
 
-    /** Caches of the views embedded directly in this one. */
-    var children: ArrayList<ViewCache>? = null
+    /**
+     * Caches of the views embedded directly in this one: the first [childCount] of the array.
+     * A plain array, because a list of thousands of rows adds to it in every frame it is laid
+     * out, and Kotlin/Native's `ArrayList.add` is a call chain the JVM inlines away (M9).
+     */
+    var children: Array<ViewCache?>? = null
+        private set
+
+    /** How many of [children] are in use. */
+    var childCount = 0
         private set
 
     /** Element state used by this view's own elements; kept alive while the cache is reused. */
@@ -154,7 +162,15 @@ internal class ViewCache(
     }
 
     fun addChild(cache: ViewCache) {
-        (children ?: ArrayList<ViewCache>(2).also { children = it }).add(cache)
+        var array = children
+        if (array == null) {
+            array = arrayOfNulls(2)
+            children = array
+        } else if (childCount == array.size) {
+            array = array.copyOf(childCount * 2)
+            children = array
+        }
+        array[childCount++] = cache
     }
 
     fun addState(state: ElementState) {
@@ -166,7 +182,8 @@ internal class ViewCache(
      * this one and which element state they use, and what they painted before is void.
      */
     fun beginLayout() {
-        children?.clear()
+        children?.fill(null, 0, childCount)
+        childCount = 0
         states?.clear()
         pass++
         stale = false

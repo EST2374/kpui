@@ -47,7 +47,9 @@ val auto: Auto = Auto
 internal fun Length.resolve(parent: Float): Float = when (this) {
     is Px -> value
     is Fraction -> parent * value
-    Auto -> Float.NaN
+    // Not `Auto ->`, which compares with the object: on Kotlin/Native that is a call to its
+    // equals and a check that the object exists, five times per child in every layout (M9).
+    else -> Float.NaN
 }
 
 data class Point(val x: Float, val y: Float) {

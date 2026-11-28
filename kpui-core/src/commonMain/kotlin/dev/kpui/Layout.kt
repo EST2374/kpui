@@ -320,8 +320,15 @@ internal class LayoutEngine {
         return result
     }
 
-    /** The item at [index] of the stack, made on first use and then reused for every frame. */
-    private fun item(index: Int): Item = items[index] ?: Item().also { items[index] = it }
+    /**
+     * The item at [index] of the stack, made on first use and then reused for every frame.
+     * Inlined by Kotlin itself: it runs several times per child, and Kotlin/Native's code
+     * generator leaves it a call (M9).
+     */
+    @Suppress("NOTHING_TO_INLINE")
+    private inline fun item(index: Int): Item = items[index] ?: newItem(index)
+
+    private fun newItem(index: Int): Item = Item().also { items[index] = it }
 
     private fun pushLine(end: Int) {
         if (lineTop == lineEnds.size) {
