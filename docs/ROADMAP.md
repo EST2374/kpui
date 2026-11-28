@@ -6,8 +6,10 @@ Tailwind-like fluent styling. This document records how much of that exists toda
 rest into milestones that a contributor or a coding agent can take one at a time.
 
 The roadmap ends in a flagship application: a code editor in the style of an IntelliJ-like IDE
+on the desktop, with a counterpart for Android phones from the same model and views
 ([track E](#capstone--kpui-editor-track-e)). It is the end-to-end test of every milestone, in
-the same way that Zed is the reason GPUI exists.
+the same way that Zed is the reason GPUI exists. The [input track](#input-track-independent)
+closes the gaps between today's text fields and an editor.
 
 Status as of 2026-11. Update the status table and the milestone checkboxes when a milestone lands.
 
@@ -53,11 +55,16 @@ M4 text pipeline ─► M5 GPU renderer ─► M6 Kotlin/Native desktop ─► M
 M3 fluent styling (independent)             ├─► M7 IME (JVM + Android parts can start now)
 Layout track L1–L3 (independent)            └─► M8 accessibility (Android part can start now)
 
-Editor track (capstone):
-M1 (+M4 recommended) ─► E0 viewer ─► E1 editing ─► E2 IDE shell ─► E3 language support
-                                       ▲              ▲                       │
-                          M7 IME, multi-line input    popovers, scrollbar     ▼
-                                                      dragging, L1        E4 native (M5, M6, M8)
+Input track: I1 multi-line input, I2 scroll into view, I3 popovers, I4 touch gestures
+             (independent), I5 touch selection (needs I3, I4)
+
+Editor track (capstone), shared stages, then a desktop and a phone lane:
+M1, M4 ─► E0 core and viewer ─► E1 editing core ─┬─► E2 IDE shell ─► E3 language ─► E4 native
+           ▲ I4 (Android)         ▲ I1, M7 (JVM)  │     ▲ I2, I3                        ▲ M5, M6, M8
+                                                  │
+                                                  └─► EM1 touch editing ─► EM2 phone shell ─┬─► EM3 offline (+ E3's choice)
+                                                        ▲ I2, I4, I5,          ▲ I3         └─► EM4 remote (+ E3)
+                                                          M7 (Android)
 ```
 
 ## Milestones
@@ -931,43 +938,154 @@ Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with 
 An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
 the layout engine GPUI uses; decide in L1's PR.
 
+### Input track (independent)
+
+- [ ] I1 Multi-line text input
+- [ ] I2 Scrolling into view and scrollbar dragging
+- [ ] I3 Popovers and an overlay layer
+- [ ] I4 Touch gestures in common code
+- [ ] I5 Touch text selection · Depends on: I3, I4
+
+What lies between today's single-line inputs and an editor, on the desktop and on phones. Each
+item is a branch of its own; none of them depends on the editor, and every kpui app gains from
+them.
+
+**I1 · Multi-line text input.**
+- `textArea(value, onChange)` next to `textInput` in
+  [TextInput.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/TextInput.kt), with lines from
+  [ShapedText.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ShapedText.kt), wrapped or not.
+  Enter inserts a line break; Up and Down keep the caret's x position (the goal column); Page Up
+  and Page Down move by the visible height; Home and End act on the visual line.
+- It shares caret, selection and composition with the single-line input, so it lands with M7's
+  common API or after it instead of duplicating it.
+- Tests: `WindowTest` (moving between lines, selections across lines, wrapping), `ComponentsTest`
+  for the styled component.
+
+**I2 · Scrolling into view and scrollbar dragging.**
+- An element can ask its scroll containers to bring a rectangle into view. The window does so after
+  layout when focus moves, when the caret of the focused input leaves the visible area, and when
+  the safe area grows: the soft keyboard opening must not cover the caret.
+- The scrollbars that scroll containers paint ([Element.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Element.kt),
+  `paintScrollbars`) get hitboxes: dragging the thumb scrolls in proportion, a press on the track
+  pages.
+- Tests: `WindowTest`, including a caret below the fold and a safe area that shrinks the window.
+
+**I3 · Popovers and an overlay layer.**
+- Deferred painting: an element can paint into an overlay that the window draws after the tree,
+  above everything else; the overlay's hitboxes get input first.
+- `popover { }` is placed against an anchor's bounds and flips or shifts at the window's edges. It
+  closes on Escape and on a press outside, and focus returns to the anchor.
+- Built on it in `kpui-components`: menu and context menu, tooltip, dialog, and a bottom sheet for
+  phones. The editor's completion popup and I5's text toolbar are popovers too.
+- Tests: `WindowTest` (hit order, closing, placement at the edges); screenshots of a menu and a
+  sheet in light, dark and phone width.
+
+**I4 · Touch gestures in common code.**
+- Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns
+  touches into mouse input and decides itself between a press and a scroll. Long press, double tap
+  and two fingers are missing, and a touchscreen on another host would need the same logic again.
+  It moves to `commonMain`: hosts call `Window.touchDown/touchMove/touchUp/touchCancel(pointerId,
+  x, y, timeMillis)`, and the window recognises tap, double tap, long press, drag against scroll
+  (touch slop and the dominant direction, as now), fling with a decay in common code, and pinch.
+- `MouseEvent` gains the pointer's kind (mouse, touch, pen), so that an element can react to each:
+  a text field places the caret on a tap and selects on a mouse drag. New handlers for long press,
+  double tap and pinch on `Element`; their names are decided in the PR.
+- A long press needs a timer: the window asks its host for a frame after the delay
+  (`requestFrameAfter`), without a thread of its own.
+- `KpuiView` keeps only the translation of `MotionEvent`s and the system's slop and fling
+  velocities. SDL's finger events can feed the same API on the native host.
+- Tests: `WindowTest` drives every gesture with synthetic times.
+
+**I5 · Touch text selection.**
+- For every text input and selectable text: a tap places the caret, a long press or a double tap
+  selects a word, handles drag either end of the selection, a magnifier shows the text under the
+  finger while dragging, and a floating toolbar (cut, copy, paste, select all) appears as an I3
+  popover.
+- Handles, magnifier and toolbar take their look from the theme and its style rules, like the
+  components.
+- Tests: `WindowTest` (dragging a handle moves that end of the selection, toolbar actions);
+  screenshots at phone width.
+
 ### Capstone · kpui Editor (track E)
 
-- [ ] E0 Viewer · Depends on: M1 (M4 recommended)
-- [ ] E1 Editing · Depends on: E0, M7 (JVM part), multi-line text input
-- [ ] E2 IDE shell · Depends on: E1, popovers/deferred painting, scrollbar dragging (L1 helpful)
+Shared stages:
+
+- [ ] E0 Core and viewer · Depends on: M1, M4; on Android also I4
+- [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part)
+
+Desktop:
+
+- [ ] E2 IDE shell · Depends on: E1, I2, I3 (L1 helpful)
 - [ ] E3 Language support · Depends on: E2
 - [ ] E4 Native and polish · Depends on: E3, M5, M6, M8
 
-**Goal.** A code editor with the workflow of an IntelliJ-like IDE, built entirely on kpui. It is
-the acceptance test for the whole roadmap: an editor is the workload kpui's promises are about
-(large text, cheap small changes, fast start), and it forces the known gaps closed (multi-line
-input, IME, popovers, scrollbar dragging, scrolling into view, virtualised trees). GPUI was built
-for Zed; kpui gets its own Zed.
+Phone (Android):
 
-**Scope.** The layout of a modern IDE: tool-window stripes, project tree, editor tabs and
-splits, status bar, a "search everywhere" palette. It has its own name, icons and themes; no
-JetBrains assets, icons or branding. Non-goals: debugger, build-system integration, VCS beyond
-read-only gutter markers (stretch), plugins.
+- [ ] EM1 Touch editing · Depends on: E1, I2, I4, I5, M7 (Android part)
+- [ ] EM2 Phone shell · Depends on: EM1, I3
+- [ ] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting
+- [ ] EM4 Remote projects · Depends on: EM2, E3
+
+**Goal.** A code editor with the workflow of an IntelliJ-like IDE on the desktop, and its
+counterpart for Android phones, built entirely on kpui from one model and one set of views. It
+is the acceptance test for the whole roadmap: an editor is the workload kpui's promises are about
+(large text, cheap small changes, fast start), and it forces the known gaps closed (the input
+track, IME, virtualised trees). GPUI was built for Zed; kpui gets its own Zed.
+
+The phone is a different test of the same code: touch instead of a pointer, a soft keyboard that
+covers half the screen and composes text, a slower CPU and `android.graphics` instead of the GPU
+renderer. It is where the input track and M7's Android part get their acceptance test.
+
+**Scope.**
+- Desktop: the layout of a modern IDE, with tool-window stripes, project tree, editor tabs and
+  splits, status bar and a "search everywhere" palette.
+- Phone: one file at a time in full screen, the project in a drawer, quick switching between open
+  files, editing by touch with the soft keyboard or with a hardware keyboard. Not the desktop IDE
+  made smaller: no tool windows and no splits on a phone.
+- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals: debugger,
+  build-system integration, VCS beyond read-only gutter markers (stretch), plugins, and running
+  builds or language servers on the phone.
 
 **Rules.**
-- The app lives in `examples/editor/` (KMP, `desktop` target first, `native` from E4).
-- Anything reusable (tree, tabs, split pane, popover, virtualised list, code text area) goes into
-  `kpui-components` or `kpui-core` with tests, not into the example. The editor only composes.
-- Editor-specific logic (buffer, highlighting, LSP) stays in `commonMain` of the example.
-- Each stage adds a benchmark scenario from the real editor to `benchmarks/`.
+- The editor lives in `examples/editor/`:
+  - `shared/`, a KMP module (`desktop`, an Android library, `linuxX64` from E4). Package
+    `dev.kpui.editor.model` holds buffer, edits, undo, carets, highlighting, search and the project
+    model without importing kpui, so its common tests are fast on the JVM and on `linuxX64`.
+    Package `dev.kpui.editor.ui` holds the code view and both shells.
+  - `desktop/`, the JVM program (like `examples/desktop`); `android/`, a plain Android app without
+    the KMP plugin (like `examples/android`); `native/` from E4.
+- **The shell follows the window's width, not the platform**: below a breakpoint (about 600
+  logical pixels) the phone shell, above it the IDE shell. So both shells are tested and
+  screenshotted on the JVM with `HeadlessWindow`, and tablets and unfolded foldables get the IDE
+  shell.
+- What differs per platform sits behind interfaces in `commonMain` that the host provides:
+  `ProjectFs` (list, read, write, watch; `java.nio` on the JVM, POSIX natively, the Storage Access
+  Framework on Android, the connection in EM4) and `LspTransport` (a process's stdio on the
+  desktop, a socket in EM4).
+- Anything reusable (tree, tabs, split pane, drawer, bottom sheet, virtualised list, code text
+  area) goes into `kpui-components` or `kpui-core` with tests, not into the example. The editor
+  only composes.
+- Each stage adds a benchmark scenario from the real editor to `benchmarks/`. The benchmarks run
+  on the JVM and natively only, so phone stages also report frame times on a device or emulator,
+  from `FrameStats` and `adb shell dumpsys gfxinfo`.
 
-**E0 · Viewer.**
-- Text buffer as a rope or piece table in `commonMain`; line index for O(log n) line lookup.
+**E0 · Core and viewer.**
+- Text buffer as a rope or piece table in `editor.model`; line index for O(log n) line lookup.
 - Virtualised line rendering (only visible lines become elements), gutter with line numbers,
-  monospace metrics, smooth scrolling, opening files from the command line.
+  monospace metrics, smooth scrolling.
 - Syntax highlighting for Kotlin with a small regex/TextMate-like tokenizer, incremental per line.
-- Acceptance: a 100 000-line file opens in under a second and scrolls at display rate; an
-  `editorScroll` benchmark replaces the synthetic `textHeavy` as the reference for M2 and M5.
+- `ProjectFs` with its JVM and Android implementations. The desktop opens files from the command
+  line; the phone opens one through the system's file picker, read-only, and scrolls it with
+  flings.
+- Acceptance: a 100 000-line file opens in under a second and scrolls at display rate, on the
+  desktop and on a mid-range phone or an emulator of one; an `editorScroll` benchmark replaces the
+  synthetic `textHeavy` as the reference for M2 and M5.
 
-**E1 · Editing.**
+**E1 · Editing core.**
 - Carets and selections (mouse, keyboard, word/line selection), multiple carets, undo/redo with
-  grouping, clipboard, auto-indent, bracket matching, find/replace in file.
+  grouping, clipboard, auto-indent, bracket matching, find/replace in file. All of it as
+  operations of the model, which the desktop drives from keyboard and mouse here and the phone
+  from touch in EM1.
 - IME composition from M7 inside the code text area.
 - Tests: buffer and editing operations as common unit tests; caret and selection through
   `HeadlessWindow`.
@@ -978,20 +1096,62 @@ read-only gutter markers (stretch), plugins.
 - Light and dark theme through `Theme`/`StyleSheet`; screenshots of the shell in both.
 
 **E3 · Language support.**
-- LSP client in `commonMain` (JSON-RPC over stdio; process spawning provided by the host).
+- LSP client in `commonMain` (JSON-RPC over an `LspTransport`; on the desktop a process the host
+  spawns). It must not assume a local process, so that EM4 can reuse it unchanged.
 - Diagnostics with gutter markers and squiggles, completion popup, hover, go to definition,
   find usages, rename.
 - Highlighting from LSP semantic tokens or tree-sitter; decide in the PR (new dependency, needs a
-  reason). The Kotlin language server to use is also decided there.
+  reason), keeping in mind that EM3 highlights without a server on the phone. The Kotlin language
+  server to use is also decided there.
 
 **E4 · Native and polish.**
 - Runs as a Kotlin/Native binary with the GPU renderer; cold start, resident memory and frame
   time against the JVM build in `docs/PERFORMANCE.md`.
 - Editor text, tree and tabs exposed to screen readers (M8).
 
+**EM1 · Touch editing.**
+- The code view on a phone: a tap places the caret, a long press selects a word, handles and the
+  text toolbar come from I5, pinch changes the font size.
+- A real `InputConnection` from M7's Android part (composing text, `getTextBeforeCursor`,
+  `setSelection`), with an input type for code: no autocorrection, but swipe typing and composing
+  work.
+- A row of extra keys above the soft keyboard (Tab, Esc, a sticky Ctrl, arrows, frequent symbols,
+  undo and redo), placed by the safe area that includes the keyboard. With I2 the caret stays
+  above the keyboard.
+- Hardware keyboards: Ctrl shortcuts work as on the desktop; the key map in `KpuiView` grows
+  accordingly.
+- Acceptance: a file is edited with Gboard and with a Bluetooth keyboard on a phone, Japanese
+  input included; documented manual test steps. An `editorTypePhone` scenario reports frame times
+  while typing.
+
+**EM2 · Phone shell.**
+- The editor in full screen, the project tree in a drawer that opens with a swipe from the edge,
+  open files in a switcher, go-to-file and the command palette as a full-screen search, settings
+  in a bottom sheet.
+- Folders opened through the Storage Access Framework (a tree URI) and written back; saving when
+  the activity pauses; open files, carets and undo history survive the process being killed.
+- Screenshots of the phone shell in light and dark at phone width, taken on the JVM like the
+  gallery's.
+
+**EM3 · Offline language support.**
+- What works without a server: highlighting and an outline (the E0 tokenizer, or tree-sitter if E3
+  chooses it), word completion from the open files, bracket navigation. No language server runs on
+  the phone.
+
+**EM4 · Remote projects.**
+- The project lives on a desktop or a server; the phone reaches it through a small kpui editor
+  server or SSH (decided in the PR; a new dependency needs a reason). `ProjectFs` and
+  `LspTransport` go over that connection, so diagnostics, completion and navigation come from the
+  desktop's language server, in the same UI as EM2 and E3.
+
+**Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
+`android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
+like M5b.
+
 **Acceptance (track).** The kpui repository can be browsed and edited in the editor for a full
-working day without switching to another editor, and the editor's scenarios are part of
-`./gradlew :benchmarks:run`.
+working day without switching to another editor; on an Android phone, a folder of the repository
+can be opened, a file edited and saved without another app, and in remote mode with diagnostics
+from the desktop's language server. The editor's scenarios are part of `./gradlew :benchmarks:run`.
 
 ## Performance expectations
 

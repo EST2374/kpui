@@ -184,4 +184,5 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - no licence has been chosen for the project yet
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
-IDE, built entirely on kpui; see the editor track in [docs/ROADMAP.md](docs/ROADMAP.md).
+IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in
+[docs/ROADMAP.md](docs/ROADMAP.md).
