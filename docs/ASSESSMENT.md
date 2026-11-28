@@ -107,7 +107,8 @@ try.
 
 **The credibility problem.** The central claim, faster than Compose, is not measured: M0's
 Compose twin is still open. Until it is, positioning is an assertion. And kpui is not published
-to Maven, so nobody can try it.
+to Maven, so nobody can try it. *(Since measured, P1: slower in no scenario off-screen, far ahead
+in large trees, ahead with lazy lists, a tie in the editor; see PERFORMANCE.md.)*
 
 ## 4. Recommendations, by priority
 

@@ -27,6 +27,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Frame benchmarks (under half a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
+| The same scenarios in Compose Desktop, beside kpui's (results in `benchmarks/build/results/compose/`) | `./gradlew :benchmarks:run :benchmarks:compose:run` |
 | The same, replayed with WebGPU (results in `benchmarks/build/results/gpu/`) | `KPUI_RENDERER=gpu ./gradlew :benchmarks:run` |
 | The same scenarios on Kotlin/Native with WebGPU (results in `benchmarks/build/results/native/`) | `./gradlew :benchmarks:runNative` |
 | Compile only | `./gradlew :kpui-core:compileKotlinDesktop :kpui-core:compileAndroidMain` |
@@ -50,6 +51,7 @@ kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, 
 kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner, JVM and native (see benchmarks/README.md)
+  compose/         the same scenarios in Compose Desktop, for comparison; the only module with Compose
 examples/gallery/  shared demo view (KMP)
 examples/apps/     a chat app and a music player in the style of popular apps (KMP; FEEDBACK.md)
 examples/desktop/  JVM app + the `screenshots` task
@@ -161,7 +163,7 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 - Skiko's `Shaper.shape(text, font, options, width, handler)` opens a font manager on every
   call (12 ms), and `ShapingOptions.withFontMgr` crashes the JVM. Pass the font, bidi, script
   and language iterators yourself, as `SkiaTextShaper` does (18 µs).
-- `kpui-wgpu`, `benchmarks` and the desktop example need JDK 25 installed (Gradle finds it as
+- `kpui-wgpu`, `benchmarks` (and its `compose` twin) and the desktop example need JDK 25 installed (Gradle finds it as
   a toolchain); their bytecode targets 22. The libraries stay on 17, so no library module may
   depend on these three, not even in its tests.
   Its bindings follow the `webgpu.h` of the pinned wgpu-native release field by field

@@ -10,6 +10,7 @@ Reproducible numbers for what a frame costs, so that performance claims in the
 KPUI_RENDERER=gpu ./gradlew :benchmarks:run        # replayed with WebGPU (or -Prenderer=gpu)
 ./gradlew :benchmarks:runNative                    # on Kotlin/Native, replayed with WebGPU
 ./gradlew :benchmarks:runNative -Pgc=pmcs          # linked with another collector (or -Pallocator=std)
+./gradlew :benchmarks:compose:run                  # the same scenarios written with Compose Desktop
 ```
 
 The run prints a Markdown table (paste it into the pull request) and writes one JSON file per
@@ -36,12 +37,17 @@ is no WebGPU adapter, or if the GPU renderer would leave an operation out.
 | --- | --- | --- |
 | `bigList` | 10 000 rows, each a `View` with three texts and a hover style, in a plain scroll container: nothing is virtualised, every row is part of the tree. 800 × 600. | `firstFrame`: the first frame of a new window (every text is shaped). `steady`: scrolling by one row per frame with the pointer resting on the list, so the hover style moves along. Its time varies more between runs than the others (about ±20 %): it is spent fetching 10 000 rows from memory, and where they lie differs from run to run. |
 | `smallChange` | The same list. | One `state` assignment in one visible row view, then the frame it causes. |
+| `bigList` and `smallChange`, `…Lazy` | The same rows in a `uniformList`, which builds only the rows in view: the twin of Compose's `LazyColumn` (see below). | As above. |
 | `textHeavy` | An editor-like view: a `uniformList` of 200 visible lines × 120 columns of monospace text split into coloured tokens, with a line-number gutter. 1040 × 3200. | Scrolling by one line per frame. |
 | `idle` | The list again. | 1 000 chances to draw with nothing changing. It must draw no frame; the run fails otherwise. |
 
 ## Columns
 
 - **frame**: the whole frame, `Window.draw` plus replaying the scene (median and 95th percentile).
+- **latency**: input to pixels, the median of handling the input that caused the frame (the
+  scroll event, or the state assignment a handler would make) plus the frame. `n/a` for first
+  frames, which no input causes. Off-screen there is no display to wait for: a window adds the
+  time until its next refresh, up to one frame interval, to this.
 - **render / layout / paint**: the phases inside `Window.draw`, from `Window.onFrameStats`.
   `render` is the time inside `View.render()`; `layout` is resolving styles, building layout
   nodes, measuring text and flexbox; `paint` is emitting draw operations and hitboxes.
@@ -76,6 +82,36 @@ rows to other places in another order, and the list scenarios, which spend their
 rows from memory, get slower by up to a factor of two. To tell this from a frame that really
 costs more, run the scenario again with a young generation that holds the first frame:
 `JAVA_TOOL_OPTIONS=-Xmn1200m ./gradlew :benchmarks:run -Pscenarios=smallChange --no-daemon`.
+
+## The Compose twin
+
+`benchmarks/compose` is a separate module that draws the same views with Compose Desktop
+(`foundation` only, no Material), so that "faster than Compose" is measured (roadmap P1). It is
+the only module that depends on Compose, and `verify` does not build it.
+
+```bash
+./gradlew :benchmarks:run :benchmarks:compose:run   # kpui first: the twin prints both side by side
+./gradlew :benchmarks:compose:test                  # the twin's own checks
+```
+
+Its scenes are `ImageComposeScene`s: Compose's off-screen window, which composes, lays out and
+draws into a Skia raster surface on the calling thread, as `HeadlessWindow` does. Same window
+sizes, texts, fonts and colours; the pictures it writes to `benchmarks/build/results/compose/`
+match kpui's (the list pixel for pixel; in the editor kpui gives a token of only spaces no width,
+so its lines start without indentation). Where the two differ:
+
+- Compose does not report its phases, so render, layout, paint and draw ops are `n/a`; `views`
+  counts how often the composable of a row or a line ran.
+- The first frame includes `setContent`, where Compose builds its tree, as kpui's includes
+  rendering every view.
+- Scrolling goes through the scroll state (`dispatchRawDelta`) instead of a wheel event,
+  because Compose animates wheel scrolling on the desktop over several frames. It leaves out a
+  hit test kpui does. A `LazyColumn` lays out the new line during that call, so in `textHeavy`
+  part of Compose's work is in `latency` and not in `frame`.
+- A state written outside a composition reaches Compose when the snapshot sends its apply
+  notifications, which a window's dispatcher does after each event; that is part of the input.
+- The measurements ending in `Lazy` put the rows in a `LazyColumn`, as a Compose developer
+  would write them; kpui's runner puts them in a `uniformList` for those.
 
 ## Layout of the module
 
