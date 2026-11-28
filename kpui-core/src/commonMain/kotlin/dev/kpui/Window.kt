@@ -55,6 +55,9 @@ class ElementState internal constructor() {
     var scrollY = 0f
     internal var maxScrollX = 0f
     internal var maxScrollY = 0f
+
+    /** Whether the scrollbars were drawn in the last paint, and so can be grabbed. */
+    internal var scrollbarsShown = false
     internal var lastFrame = 0L
 
     /** The view cache that listed this state last, and in which of its layouts, so each lists it once. */
@@ -164,7 +167,22 @@ class Window(private val host: WindowHost, private val root: View) {
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
     private var pendingFocus: ElementId? = null
-    private var revealFocus = false
+
+    // What to scroll into view once the frame is painted, see scrollIntoView. One request at a
+    // time: a later one is the more specific (a caret after the focus that moved to its field).
+    private var revealId: ElementId? = null
+    private var revealRect: Rect? = null
+
+    // What the focused element last asked to have in view, to bring back when the window shrinks.
+    private var focusRevealRect: Rect? = null
+    private var lastSafeArea = Edges.Zero
+
+    // The scroll container one of whose scrollbars is pressed, along which axis, whether the
+    // press is on the thumb (else on the track) and where on the thumb it landed.
+    private var scrollbarPress: ElementId? = null
+    private var dragVertical = false
+    private var draggingThumb = false
+    private var dragGrab = 0f
 
     // View caching, see ViewCache. `epoch` moves on when no cache may be used any more.
     private val viewCaches = HashMap<ElementId, ViewCache>()
@@ -290,7 +308,12 @@ class Window(private val host: WindowHost, private val root: View) {
     fun draw(width: Float, height: Float, scale: Float = 1f, timeNanos: Long = nowNanos()): Scene {
         drawingThread = currentThread()
         try {
-            return drawFrame(width, height, scale, timeNanos)
+            val scene = drawFrame(width, height, scale, timeNanos)
+            // Scrolling something into view needs where everything is, which is known once the
+            // frame is painted. Showing that frame first would flash the old position, so the
+            // frame is drawn again; only the views of the containers that scrolled do any work.
+            if (revealId != null && reveal()) return drawFrame(width, height, scale, timeNanos)
+            return scene
         } finally {
             currentView = null
             drawingThread = null
@@ -302,6 +325,13 @@ class Window(private val host: WindowHost, private val root: View) {
         // on the scale, so a change of either leaves nothing to reuse.
         val resized = width != this.width || height != this.height || scale != this.scale
         if (resized) bounds = Rect(0f, 0f, width, height)
+        // Less room than before, by a smaller window or more system UI over it (the soft keyboard
+        // opening): what has focus may have gone out of view, and comes back.
+        val area = SystemAppearance.safeArea
+        if (revealId == null && (width < this.width || height < this.height || covers(area, lastSafeArea))) {
+            revealFocused()
+        }
+        lastSafeArea = area
         val fontScale = SystemAppearance.fontScale
         if (fontScale != text.fontScale) {
             // Every text changes size, and kept views hold layouts made at the old one.
@@ -348,10 +378,6 @@ class Window(private val host: WindowHost, private val root: View) {
         updateHover()
         val focusedId = focused
         if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
-        if (revealFocus) {
-            revealFocus = false
-            focused?.let { scrollIntoView(it) }
-        }
         val stale = states.entries.iterator()
         while (stale.hasNext()) if (stale.next().value.lastFrame < frame - 1) stale.remove()
         text.endFrame()
@@ -766,7 +792,7 @@ class Window(private val host: WindowHost, private val root: View) {
     // Focus
     // -----------------------------------------------------------------------------------------
 
-    /** Focuses [id], shows that it has focus and scrolls it into view in the next frame. */
+    /** Focuses [id], shows that it has focus and scrolls it into view. */
     fun focus(id: ElementId) {
         setFocus(id, visible = true)
         revealFocused()
@@ -775,12 +801,14 @@ class Window(private val host: WindowHost, private val root: View) {
     fun blur() = setFocus(null, visible = false)
 
     /**
-     * Scrolls the containers around the focused element in the next frame so that it is in
-     * view. Hosts call it when the space for the UI shrank, e.g. when a soft keyboard opened.
+     * Scrolls the focused element into view, or what it last asked to have in view (a text
+     * input's caret), see [scrollIntoView]. The window does it itself when focus moves by Tab or
+     * [focus], and when it gets smaller or [SystemAppearance.safeArea] grows, as when a soft
+     * keyboard opens; a host calls it when room for the UI shrank in another way.
      */
     fun revealFocused() {
-        revealFocus = true
-        scheduleFrame()
+        val id = focused ?: return
+        scrollIntoView(id, focusRevealRect)
     }
 
     private fun setFocus(id: ElementId?, visible: Boolean) {
@@ -796,6 +824,7 @@ class Window(private val host: WindowHost, private val root: View) {
         focusVisible = visible
         val previous = focused
         focused = id
+        focusRevealRect = null
         // Focus styles and carets are part of what the views of both elements painted.
         previous?.let { invalidate(it) }
         id?.let { invalidate(it) }
@@ -820,51 +849,170 @@ class Window(private val host: WindowHost, private val root: View) {
             else -> (index - 1 + candidates.size) % candidates.size
         }
         setFocus(candidates[next], visible = true)
-        revealFocus = true
+        revealFocused()
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Scrolling into view
+    // -----------------------------------------------------------------------------------------
+
     /**
-     * Scrolls every scroll container around [id], innermost first, by as little as brings the
-     * element's box into the container's, with a small margin. One taller or wider than the
-     * container shows its start.
+     * Scrolls the scroll containers around the element [id] as little as needed to show [rect],
+     * given relative to the element's top-left corner, or the whole element if [rect] is `null`,
+     * with a small margin around it. Inner containers scroll first; what does not fit is
+     * aligned at its start.
+     *
+     * It takes effect after the next paint, with the positions of that frame, which is then drawn
+     * again; called while a frame is drawn, in that frame. See [revealFocused] for when the
+     * window does it itself. A text input asks for its caret when it moves.
      */
-    private fun scrollIntoView(id: ElementId) {
+    fun scrollIntoView(id: ElementId, rect: Rect? = null) {
+        revealId = id
+        revealRect = rect
+        if (id == focused) focusRevealRect = rect
+        if (drawingThread == null) scheduleFrame()
+    }
+
+    /** Carries out the pending [scrollIntoView]; returns whether anything scrolled. */
+    private fun reveal(): Boolean {
+        val id = revealId ?: return false
+        val rect = revealRect
+        revealId = null
+        revealRect = null
         val index = hitboxes.indexOf(id)
-        if (index < 0) return
-        val target = hitboxes.hitbox(index).bounds
-        var left = target.x - REVEAL_MARGIN
-        var top = target.y - REVEAL_MARGIN
-        var right = target.x + target.width + REVEAL_MARGIN
-        var bottom = target.y + target.height + REVEAL_MARGIN
+        if (index < 0) return false
+        val box = hitboxes.bounds(index)
+        var left = box.x + (rect?.x ?: 0f)
+        var top = box.y + (rect?.y ?: 0f)
+        var right = left + (rect?.width ?: box.width) + REVEAL_MARGIN
+        var bottom = top + (rect?.height ?: box.height) + REVEAL_MARGIN
+        left -= REVEAL_MARGIN
+        top -= REVEAL_MARGIN
+        var scrolled = false
+        // Scroll containers have hitboxes, so they are all on the chain of hitboxes above it.
         var current = hitboxes.parents[index]
         while (current >= 0) {
-            val element = hitboxes.elements[current]
-            val containerId = hitboxes.ids[current]
-            val state = containerId?.let { states[it] }
-            if (element != null && state != null) {
-                val box = hitboxes.hitbox(current).bounds
-                val dx = if (element.style.overflowX == Overflow.Scroll) revealDelta(left, right, box.x, box.x + box.width) else 0f
-                val dy = if (element.style.overflowY == Overflow.Scroll) revealDelta(top, bottom, box.y, box.y + box.height) else 0f
-                val newX = (state.scrollX + dx).coerceIn(0f, state.maxScrollX)
-                val newY = (state.scrollY + dy).coerceIn(0f, state.maxScrollY)
-                if (newX != state.scrollX || newY != state.scrollY) {
-                    // What lies inside moves the other way, and the next container sees it there.
-                    left -= newX - state.scrollX; right -= newX - state.scrollX
-                    top -= newY - state.scrollY; bottom -= newY - state.scrollY
-                    state.scrollX = newX
-                    state.scrollY = newY
+            val style = hitboxes.elements[current]!!.node.style
+            val scrollsX = style.overflowX == Overflow.Scroll
+            val scrollsY = style.overflowY == Overflow.Scroll
+            val containerId = hitboxes.ids[current]!!
+            val state = if (scrollsX || scrollsY) states[containerId] else null
+            if (state != null) {
+                val viewport = hitboxes.bounds(current).inset(style.borderWidths)
+                val byY = if (scrollsY) scrollBy(state, vertical = true, revealDelta(top, bottom, viewport.top, viewport.bottom)) else 0f
+                val byX = if (scrollsX) scrollBy(state, vertical = false, revealDelta(left, right, viewport.left, viewport.right)) else 0f
+                // The target moves with the content, and the next container out reveals it there.
+                top -= byY
+                bottom -= byY
+                left -= byX
+                right -= byX
+                if (byX != 0f || byY != 0f) {
                     invalidate(containerId)
+                    scrolled = true
                 }
             }
             current = hitboxes.parents[current]
         }
+        return scrolled
     }
 
-    /** How far to scroll so that the span from [start] to [end] lies within [from]..[to]. */
-    private fun revealDelta(start: Float, end: Float, from: Float, to: Float): Float = when {
-        start < from || end - start > to - from -> start - from
-        end > to -> end - to
+    /** How far to scroll to bring [start] to [end] into [viewStart] to [viewEnd]; something too long shows its start. */
+    private fun revealDelta(start: Float, end: Float, viewStart: Float, viewEnd: Float): Float = when {
+        start < viewStart || end - start > viewEnd - viewStart -> start - viewStart
+        end > viewEnd -> end - viewEnd
         else -> 0f
+    }
+
+    /** Scrolls [state] by [delta] along one axis, within its range; returns how far it moved. */
+    private fun scrollBy(state: ElementState, vertical: Boolean, delta: Float): Float {
+        if (delta == 0f) return 0f
+        val before = if (vertical) state.scrollY else state.scrollX
+        val after = (before + delta).coerceIn(0f, if (vertical) state.maxScrollY else state.maxScrollX)
+        if (vertical) state.scrollY = after else state.scrollX = after
+        return after - before
+    }
+
+    /** Whether [now] covers more of the window than [before] at any edge. */
+    private fun covers(now: Edges, before: Edges): Boolean =
+        now.top > before.top || now.right > before.right || now.bottom > before.bottom || now.left > before.left
+
+    // -----------------------------------------------------------------------------------------
+    // Scrollbars
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the thumb of a scrollbar of [id] is being dragged; it is drawn darker then. */
+    internal fun isDraggingScrollbar(id: ElementId): Boolean = draggingThumb && scrollbarPress == id
+
+    /**
+     * A press on a scrollbar that is shown: on the thumb it starts a drag, on the track it scrolls
+     * a page towards the press. Returns `false` if [point] is on no scrollbar.
+     */
+    private fun pressScrollbar(point: Point): Boolean {
+        var index = hitboxes.indexAt(point.x, point.y)
+        while (index >= 0) {
+            val id = hitboxes.ids[index]!!
+            val state = states[id]
+            if (state != null && state.scrollbarsShown) {
+                val style = hitboxes.elements[index]!!.node.style
+                val inner = hitboxes.bounds(index).inset(style.borderWidths)
+                val onVertical = state.maxScrollY > 0f && style.overflowY == Overflow.Scroll &&
+                    point.x >= inner.right - Scrollbar.GRIP && point.x < inner.right &&
+                    point.y >= inner.top && point.y < inner.bottom
+                if (onVertical) return pressBar(id, state, vertical = true, point.y, inner.top, inner.height)
+                val onHorizontal = state.maxScrollX > 0f && style.overflowX == Overflow.Scroll &&
+                    point.y >= inner.bottom - Scrollbar.GRIP && point.y < inner.bottom &&
+                    point.x >= inner.left && point.x < inner.right
+                if (onHorizontal) return pressBar(id, state, vertical = false, point.x, inner.left, inner.width)
+            }
+            index = hitboxes.parents[index]
+        }
+        return false
+    }
+
+    private fun pressBar(id: ElementId, state: ElementState, vertical: Boolean, at: Float, start: Float, extent: Float): Boolean {
+        val track = extent - 2 * Scrollbar.INSET
+        val max = if (vertical) state.maxScrollY else state.maxScrollX
+        val scroll = if (vertical) state.scrollY else state.scrollX
+        val thumb = Scrollbar.thumbLength(track, extent, max)
+        val thumbStart = start + Scrollbar.INSET + Scrollbar.thumbOffset(track, thumb, scroll, max)
+        // The press is the scrollbar's until the button comes up, also on the track: the release
+        // must not reach the content.
+        scrollbarPress = id
+        dragVertical = vertical
+        draggingThumb = at >= thumbStart && at < thumbStart + thumb
+        dragGrab = at - thumbStart
+        if (!draggingThumb) scrollBy(state, vertical, if (at < thumbStart) -extent else extent)
+        invalidate(id)
+        return true
+    }
+
+    /** Moves the dragged thumb so that the point where it was grabbed is at [point]. */
+    private fun dragScrollbar(id: ElementId, point: Point) {
+        if (!draggingThumb) return
+        val index = hitboxes.indexOf(id)
+        val state = states[id]
+        if (index < 0 || state == null) {
+            endScrollbarDrag()
+            return
+        }
+        val inner = hitboxes.bounds(index).inset(hitboxes.elements[index]!!.node.style.borderWidths)
+        val vertical = dragVertical
+        val start = if (vertical) inner.top else inner.left
+        val extent = if (vertical) inner.height else inner.width
+        val max = if (vertical) state.maxScrollY else state.maxScrollX
+        val track = extent - 2 * Scrollbar.INSET
+        val thumb = Scrollbar.thumbLength(track, extent, max)
+        val offset = (if (vertical) point.y else point.x) - dragGrab - start - Scrollbar.INSET
+        val target = Scrollbar.scrollFor(offset, track, thumb, max)
+        if (scrollBy(state, vertical, target - (if (vertical) state.scrollY else state.scrollX)) != 0f) invalidate(id)
+    }
+
+    private fun endScrollbarDrag() {
+        val id = scrollbarPress ?: return
+        scrollbarPress = null
+        draggingThumb = false
+        // The thumb goes back to its colour, or away if the pointer left the container.
+        invalidate(id)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -922,6 +1070,11 @@ class Window(private val host: WindowHost, private val root: View) {
         val point = Point(x, y)
         mouse = point
         updateHover()
+        val dragged = scrollbarPress
+        if (dragged != null) {
+            dragScrollbar(dragged, point)
+            return
+        }
         val chain = if (pressed.isNotEmpty()) pressed.mapNotNull { hitbox(it) } else chainAt(point)
         bubble(chain, MouseEvent(point, MouseButton.Left, modifiers, isDragging = pressed.isNotEmpty())) { it.mouseMoveHandler }
     }
@@ -947,6 +1100,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val point = Point(x, y)
         mouse = point
         updateHover()
+        // The scrollbars are drawn over the content and take the press before it.
+        if (button == MouseButton.Left && pressScrollbar(point)) return
         val chain = chainAt(point)
         if (button == MouseButton.Left) {
             pressed = chain.map { it.id }
@@ -969,6 +1124,11 @@ class Window(private val host: WindowHost, private val root: View) {
     ) {
         val point = Point(x, y)
         mouse = point
+        if (button == MouseButton.Left && scrollbarPress != null) {
+            endScrollbarDrag()
+            updateHover()
+            return
+        }
         if (button == MouseButton.Left && focusPending) {
             focusPending = false
             setFocus(pendingFocus, visible = false)
@@ -991,6 +1151,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * call this when a touch turns into a scroll gesture.
      */
     fun cancelPress() {
+        endScrollbarDrag()
         focusPending = false
         pendingFocus = null
         releasePress()

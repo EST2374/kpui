@@ -179,7 +179,6 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - grid layout, baseline alignment, `margin: auto`
 - multi-line text editing, IME composition on Android, right-to-left text
 - popovers, tooltips, menus and dialogs (need deferred painting)
-- dragging scrollbars
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS and Web targets, Maven publishing, accessibility
 - no licence has been chosen for the project yet

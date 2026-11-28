@@ -78,6 +78,10 @@ it. Assigning it calls `Kpui.invalidate()`, which renders every view of every wi
    recomputed against the new hitboxes, state of elements that were not rendered for two frames
    is dropped, the text cache rotates, and another frame is requested if an animation is still
    running.
+6. **Scrolling into view.** If something asked to be scrolled into view (see [Input](#input)),
+   the scroll containers around it move now that the frame says where everything is, and the
+   frame is drawn again from step 1. Only the views of the containers that scrolled do any work
+   in that second pass, and the host gets the second scene, so the old position never shows.
 
 The host then hands the `Scene` to its `SceneRenderer`.
 
@@ -249,11 +253,27 @@ A press of the left button moves focus to the focusable element under it, or tak
 touch does so only when the finger lifts, so one that becomes a scroll leaves focus and the soft
 keyboard alone. Focus that came by click or tap is not *visible* (`isFocusVisible`, the
 `focusVisible { }` style, like CSS's `:focus-visible`): components draw focus rings only after
-Tab, `focus(id)` or any key. Tab and `focus(id)` also scroll the containers around the element
-so it is in view after the frame; hosts ask for the same with `revealFocused()` when the space
-for the UI shrinks, as `KpuiView` does when the keyboard opens. Text sizes go through
-`SystemAppearance.fontScale` (the system font size on Android) in the window's text cache; a
-change lays every text out again.
+Tab, `focus(id)` or any key. Text sizes go through `SystemAppearance.fontScale` (the system font
+size on Android) in the window's text cache; a change lays every text out again.
+
+Scroll containers paint their scrollbars while the pointer is over them, and a press there goes
+to the scrollbar before the content: on the thumb it starts a drag that scrolls in proportion,
+on the track it scrolls a page towards the press. The geometry comes from one place
+(`Scrollbar` in `Element.kt`) for painting and for presses, and only a scrollbar that was painted
+takes a press, so a touch on the edge of a list scrolls or taps the list as before.
+
+`Window.scrollIntoView(id, rect)` scrolls the containers around an element, innermost first and
+each as little as needed, to show a rectangle of it, or all of it, with a margin of 8 logical
+pixels where there is room. It runs after paint with the positions of that frame (step 6 above).
+The window asks for it when focus moves by Tab or by `focus(id)`, but not on a press, which would
+move the element from under the pointer before the release. A `TextInput` asks for its caret
+over the field's height whenever the caret moves by an edit, a selection or an input method's
+composition, once it has focus (a tap focuses when the finger lifts); scrolling the field away
+with the wheel is left alone until then. When the window gets smaller or
+`SystemAppearance.safeArea` grows (the soft keyboard opening on Android), the window calls
+`revealFocused()`, which shows the focused element again with what it last asked for, so the
+keyboard does not cover the field being typed into. A host calls `revealFocused()` itself only
+when the room for the UI shrinks in some other way.
 
 On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant

@@ -85,9 +85,6 @@ class KpuiView @JvmOverloads constructor(
         updateAppearance(resources.configuration)
     }
 
-    // The bottom of the safe area last reported; the keyboard is part of it.
-    private var safeBottom = 0f
-
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
@@ -142,10 +139,9 @@ class KpuiView @JvmOverloads constructor(
                 right = insets.systemWindowInsetRight; bottom = insets.systemWindowInsetBottom
             }
         }
+        // A keyboard that opens grows the safe area, and the window scrolls the focused field
+        // back into view by itself.
         SystemAppearance.safeArea = Edges(top / density, right / density, bottom / density, left / density)
-        // A keyboard that opened may cover the field it is for.
-        if (bottom / density > safeBottom) window?.revealFocused()
-        safeBottom = bottom / density
         return insets
     }
 

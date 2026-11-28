@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * A node of the UI tree. Elements are cheap objects that describe what a [View] shows: `render`
@@ -201,7 +202,7 @@ open class Div : Element(), Styled, ParentElement {
     private var animations: ArrayList<AnimatedStyle>? = null
     private var autoFocus = false
     private var occluding = false
-    private var showScrollbars = true
+    internal var showScrollbars = true
 
     internal var enabled = true
     internal var focusable = false
@@ -541,7 +542,8 @@ open class Div : Element(), Styled, ParentElement {
         paintOverlay(bounds, cx)
 
         if (clips) cx.popClip()
-        if (state != null && showScrollbars) paintScrollbars(bounds, state, s, cx)
+        // What is painted is what a press can grab: a scrollbar nobody sees takes no input.
+        if (state != null) state.scrollbarsShown = showScrollbars && paintScrollbars(bounds, state, s, cx)
         if (interactive) cx.popHitbox()
         if (layered) cx.scene.popLayer()
 
@@ -558,16 +560,19 @@ open class Div : Element(), Styled, ParentElement {
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}
 
-    private fun paintScrollbars(bounds: Rect, state: ElementState, s: Style, cx: Window) {
-        if (!cx.isHovered(elementId)) return
+    /** Draws the scrollbars while the pointer is over the element or one is dragged; returns whether it did. */
+    private fun paintScrollbars(bounds: Rect, state: ElementState, s: Style, cx: Window): Boolean {
+        val dragging = cx.isDraggingScrollbar(elementId)
+        if (!dragging && !cx.isHovered(elementId)) return false
+        if (state.maxScrollX <= 0f && state.maxScrollY <= 0f) return false
         val inner = bounds.inset(s.borderWidths)
-        val thickness = 6f
-        val inset = 2f
-        val color = rgba(128, 128, 128, 0.55f)
+        val thickness = Scrollbar.THICKNESS
+        val inset = Scrollbar.INSET
+        val color = if (dragging) rgba(128, 128, 128, 0.8f) else rgba(128, 128, 128, 0.55f)
         if (state.maxScrollY > 0f) {
             val track = inner.height - 2 * inset
-            val thumb = max(24f, track * inner.height / (inner.height + state.maxScrollY))
-            val offset = (track - thumb) * (state.scrollY / state.maxScrollY)
+            val thumb = Scrollbar.thumbLength(track, inner.height, state.maxScrollY)
+            val offset = Scrollbar.thumbOffset(track, thumb, state.scrollY, state.maxScrollY)
             cx.scene.quad(
                 Rect(inner.right - thickness - inset, inner.y + inset + offset, thickness, thumb),
                 Corners.all(thickness / 2f), color,
@@ -575,12 +580,43 @@ open class Div : Element(), Styled, ParentElement {
         }
         if (state.maxScrollX > 0f) {
             val track = inner.width - 2 * inset
-            val thumb = max(24f, track * inner.width / (inner.width + state.maxScrollX))
-            val offset = (track - thumb) * (state.scrollX / state.maxScrollX)
+            val thumb = Scrollbar.thumbLength(track, inner.width, state.maxScrollX)
+            val offset = Scrollbar.thumbOffset(track, thumb, state.scrollX, state.maxScrollX)
             cx.scene.quad(
                 Rect(inner.x + inset + offset, inner.bottom - thickness - inset, thumb, thickness),
                 Corners.all(thickness / 2f), color,
             )
         }
+        return true
     }
+}
+
+/**
+ * Where the scrollbars of a scroll container are, along one axis. Painting and the window's
+ * handling of presses on them (dragging the thumb, paging on the track) both ask here, so that
+ * what can be grabbed is exactly what is drawn.
+ */
+internal object Scrollbar {
+    /** Thickness of a bar, in logical pixels. */
+    const val THICKNESS = 6f
+
+    /** Space between a bar and the edges of the container's padding box. */
+    const val INSET = 2f
+
+    /** Width of the strip along the edge in which a press goes to the bar: the bar and its insets. */
+    const val GRIP = THICKNESS + 2 * INSET
+
+    private const val MIN_THUMB = 24f
+
+    /** Length of the thumb on a [track] for a [viewport] that can scroll by [maxScroll]. */
+    fun thumbLength(track: Float, viewport: Float, maxScroll: Float): Float =
+        min(track, max(MIN_THUMB, track * viewport / (viewport + maxScroll)))
+
+    /** Distance of the thumb from the start of the track at [scroll]. */
+    fun thumbOffset(track: Float, thumb: Float, scroll: Float, maxScroll: Float): Float =
+        if (maxScroll <= 0f || track <= thumb) 0f else (track - thumb) * (scroll / maxScroll)
+
+    /** The scroll offset that puts the thumb [offset] from the start of the track; the inverse of [thumbOffset]. */
+    fun scrollFor(offset: Float, track: Float, thumb: Float, maxScroll: Float): Float =
+        if (track <= thumb) 0f else (offset / (track - thumb) * maxScroll).coerceIn(0f, maxScroll)
 }
