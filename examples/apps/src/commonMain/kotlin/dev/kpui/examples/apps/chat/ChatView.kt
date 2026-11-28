@@ -109,6 +109,8 @@ class ChatView(
         row()
         bg(colors.panel)
         val open = model.selected ?: if (compact) null else model.chats.firstOrNull()
+        // On a phone back closes the conversation, and only then the app.
+        if (compact && open != null) onBack { model.closeChat() }
         if (compact) {
             if (open == null) chatList(colors, null) { flex1() } else conversation(colors, open)
         } else {

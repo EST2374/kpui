@@ -225,6 +225,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var compositionHandler: ((CompositionEvent) -> Unit)? = null
     internal var caretBoundsProvider: (() -> Rect?)? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
+    internal var backHandler: (() -> Unit)? = null
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
 
     /** Identity of this element in the current frame; available from [prepare] on. */
@@ -392,6 +393,16 @@ open class Div : Element(), Styled, ParentElement {
     fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
+     * Takes the system's back action while the element is shown: Android's back gesture or
+     * button, a mouse's back button on the desktop. Of several elements with a handler, the one
+     * painted last gets it, so a dialog or a detail page inside the screen wins over the screen.
+     * Add it only while there is somewhere to go back to, e.g.
+     * `if (model.selected != null) onBack { model.closeChat() }`: without one, back is the
+     * platform's again, and on Android it closes the activity.
+     */
+    fun onBack(handler: () -> Unit): Div = apply { backHandler = handler }
+
+    /**
      * Runs [action] when the key combination is pressed while this element or something inside
      * it has focus, e.g. `onKey("ctrl-s") { save() }`. On the root element it acts window-wide.
      */
@@ -408,7 +419,7 @@ open class Div : Element(), Styled, ParentElement {
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
-            focusHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
+            focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll

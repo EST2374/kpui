@@ -42,6 +42,7 @@ class SdlWindowTest {
                 caretBounds { Rect(10f, 20f, 1f, 16f) }
                 onKeyDown { log.add("key ${it.key}" + if (it.modifiers.control) " ctrl" else "") }
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
+                onBack { log.add("back") }
             }
         }
     }
@@ -72,9 +73,9 @@ class SdlWindowTest {
         loop.step(0)
     }
 
-    private fun click(x: Float, y: Float) {
+    private fun click(x: Float, y: Float, which: Int = SDL_BUTTON_LEFT) {
         for (type in listOf(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP)) send(type) {
-            button.button = SDL_BUTTON_LEFT.toUByte()
+            button.button = which.toUByte()
             button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN
             button.clicks = 1u
             button.x = x
@@ -106,6 +107,13 @@ class SdlWindowTest {
         // Outside the box: nobody's click, and the box loses focus.
         click(150f, 150f)
         assertEquals(listOf("click", "text é", "key a ctrl", "key left", "scroll 0.0 48.0"), probe.log)
+    }
+
+    @Test
+    fun theMouseBackButtonGoesBackAndClicksNothing() {
+        click(50f, 50f, SDL_BUTTON_X1)
+        click(50f, 50f, SDL_BUTTON_X2)
+        assertEquals(listOf("back"), probe.log)
     }
 
     @Test

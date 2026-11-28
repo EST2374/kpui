@@ -286,11 +286,18 @@ class DesktopWindow internal constructor(
         layer.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 layer.requestFocusInWindow()
-                window.mouseDown(e.x.toFloat(), e.y.toFloat(), button(e), modifiers(e), e.clickCount)
+                val button = button(e) ?: return
+                window.mouseDown(e.x.toFloat(), e.y.toFloat(), button, modifiers(e), e.clickCount)
             }
 
             override fun mouseReleased(e: MouseEvent) {
-                window.mouseUp(e.x.toFloat(), e.y.toFloat(), button(e), modifiers(e), e.clickCount)
+                val button = button(e)
+                if (button == null) {
+                    // The side buttons: back goes back on the release, as in browsers.
+                    if (e.button == BACK_BUTTON) window.back()
+                    return
+                }
+                window.mouseUp(e.x.toFloat(), e.y.toFloat(), button, modifiers(e), e.clickCount)
             }
 
             override fun mouseExited(e: MouseEvent) = window.mouseExit()
@@ -326,7 +333,9 @@ class DesktopWindow internal constructor(
         })
     }
 
-    private fun button(e: MouseEvent): MouseButton = when {
+    /** The button of a press or a release; `null` for the side buttons, which are no clicks. */
+    private fun button(e: MouseEvent): MouseButton? = when {
+        e.button > MouseEvent.BUTTON3 -> null
         SwingUtilities.isRightMouseButton(e) -> MouseButton.Right
         SwingUtilities.isMiddleMouseButton(e) -> MouseButton.Middle
         else -> MouseButton.Left
@@ -364,6 +373,12 @@ class DesktopWindow internal constructor(
     private companion object {
         /** Logical pixels scrolled per wheel notch. */
         const val WHEEL_STEP = 48.0
+
+        /**
+         * AWT's number for a mouse's back button, the first side button, on Windows, macOS and
+         * X11 alike (X11 numbers it 8; AWT leaves out the four wheel buttons).
+         */
+        const val BACK_BUTTON = 4
     }
 }
 

@@ -117,6 +117,15 @@ class AppsTest {
         // The back arrow is the first thing in the conversation's header.
         window.click(36f, ChatView.HEADER_HEIGHT / 2f)
         assertNull(model.selectedId)
+
+        // The system's back does the same, and with the list showing it is the platform's.
+        window.click(195f, rowY(0))
+        assertTrue(window.window.handlesBack)
+        assertTrue(window.window.back())
+        assertNull(model.selectedId)
+        window.renderPng()
+        assertFalse(window.window.handlesBack)
+        assertFalse(window.window.back())
     }
 
     /** The baseline of the glyphs that contain [text] in the last frame, if they were drawn. */
@@ -223,6 +232,15 @@ class AppsTest {
         assertEquals(Page.Search, model.page)
         window.click(325f, 770f)
         assertEquals(Page.Library, model.page)
+
+        // Back retraces the tabs, then leaves back to the platform.
+        assertTrue(window.window.back())
+        window.renderPng()
+        assertEquals(Page.Search, model.page)
+        assertTrue(window.window.back())
+        window.renderPng()
+        assertEquals(Page.Home, model.page)
+        assertFalse(window.window.back())
     }
 
     @Test

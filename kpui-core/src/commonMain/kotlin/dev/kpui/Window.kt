@@ -27,6 +27,13 @@ interface WindowHost {
      */
     fun resetInputMethod() {}
 
+    /**
+     * The UI started or stopped taking the system's back action: the first element with
+     * [Div.onBack] was painted, or the last one is gone. Android takes the back gesture only
+     * meanwhile, so that otherwise back closes the activity, with the system's animation.
+     */
+    fun setHandlesBack(handles: Boolean) {}
+
     var clipboardText: String?
 }
 
@@ -173,6 +180,9 @@ class Window(private val host: WindowHost, private val root: View) {
     private var revealId: ElementId? = null
     private var revealRect: Rect? = null
 
+    // What the host was last told by setHandlesBack.
+    private var reportedBack = false
+
     // What the focused element last asked to have in view, to bring back when the window shrinks.
     private var focusRevealRect: Rect? = null
     private var lastSafeArea = Edges.Zero
@@ -312,8 +322,13 @@ class Window(private val host: WindowHost, private val root: View) {
             // Scrolling something into view needs where everything is, which is known once the
             // frame is painted. Showing that frame first would flash the old position, so the
             // frame is drawn again; only the views of the containers that scrolled do any work.
-            if (revealId != null && reveal()) return drawFrame(width, height, scale, timeNanos)
-            return scene
+            val shown = if (revealId != null && reveal()) drawFrame(width, height, scale, timeNanos) else scene
+            val handles = hitboxes.backHandlers > 0
+            if (handles != reportedBack) {
+                reportedBack = handles
+                host.setHandlesBack(handles)
+            }
+            return shown
         } finally {
             currentView = null
             drawingThread = null
@@ -850,6 +865,28 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         setFocus(candidates[next], visible = true)
         revealFocused()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Back
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether an element with [Div.onBack] was painted in the last frame, so that [back] goes somewhere. */
+    val handlesBack: Boolean get() = hitboxes.backHandlers > 0
+
+    /**
+     * The system's back action, sent by the host: runs the [Div.onBack] handler that was painted
+     * last and returns `true`, or returns `false` when no element takes it and the host should do
+     * what back does on its platform.
+     */
+    fun back(): Boolean {
+        if (hitboxes.backHandlers == 0) return false
+        for (i in hitboxes.size - 1 downTo 0) {
+            val handler = hitboxes.elements[i]?.backHandler ?: continue
+            handler()
+            return true
+        }
+        return false
     }
 
     // -----------------------------------------------------------------------------------------

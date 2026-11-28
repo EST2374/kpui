@@ -316,12 +316,16 @@ class SdlWindow internal constructor(
             SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP -> {
                 val b = event.button
                 val button = when (b.button.toInt()) {
+                    SDL_BUTTON_LEFT -> MouseButton.Left
                     SDL_BUTTON_RIGHT -> MouseButton.Right
                     SDL_BUTTON_MIDDLE -> MouseButton.Middle
-                    else -> MouseButton.Left
+                    // The side buttons are no clicks; back goes back on the release, as in browsers.
+                    else -> null
                 }
                 val clicks = b.clicks.toInt().coerceAtLeast(1)
-                if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                if (button == null) {
+                    if (b.button.toInt() == SDL_BUTTON_X1 && event.type == SDL_EVENT_MOUSE_BUTTON_UP) window.back()
+                } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     window.mouseDown(b.x * toLogical, b.y * toLogical, button, modifiers(), clicks)
                 } else {
                     window.mouseUp(b.x * toLogical, b.y * toLogical, button, modifiers(), clicks)

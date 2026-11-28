@@ -110,6 +110,8 @@ class MusicView(
         val colors = if (theme.isDark) MusicColors.Dark else MusicColors.Light
         col()
         bg(colors.window)
+        // Back (the gesture, the mouse's side button) returns to the page before.
+        if (model.canGoBack) onBack { model.back() }
         if (compact) {
             div {
                 flex1(); col(); overflowYScroll(); bg(colors.panel)

@@ -44,12 +44,17 @@ internal class HitboxList {
     var hasOwnClips = false
         private set
 
+    /** How many of the elements take the back action ([Div.onBack]), so the window need not look. */
+    var backHandlers = 0
+        private set
+
     fun clear() {
         // References must go, or the list would keep elements of old frames alive.
         ids.fill(null, 0, size)
         elements.fill(null, 0, size)
         size = 0
         hasOwnClips = false
+        backHandlers = 0
     }
 
     private fun reserve(count: Int) {
@@ -72,6 +77,7 @@ internal class HitboxList {
         hashes[index] = id.hashCode()
         parents[index] = parent
         clipDepths[index] = clipDepth
+        if (element.backHandler != null) backHandlers++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
@@ -151,6 +157,7 @@ internal class HitboxList {
             clipDepths[i] = depth
             if (depth > 0) hasOwnClips = true
         }
+        backHandlers = source.backHandlersFrom(first)
         size = count
     }
 
@@ -191,6 +198,15 @@ internal class HitboxList {
             for (k in 0 until 8) toRects[at + k] = fromRects[from + k]
         }
         size = first + count
+        backHandlers += view.backHandlers
+    }
+
+    /** How many of the hitboxes from [first] on take the back action. */
+    private fun backHandlersFrom(first: Int): Int {
+        if (backHandlers == 0) return 0
+        var count = 0
+        for (i in first until size) if (elements[i]!!.backHandler != null) count++
+        return count
     }
 
     /** Moves every box by ([dx], [dy]) and works out again what [clip] leaves visible of it. */

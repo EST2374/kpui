@@ -41,12 +41,14 @@ internal class FakeHost : WindowHost {
     var lastCursor = Cursor.Default
     var imeActive = false
     var inputMethodResets = 0
+    var backTaken = false
 
     override fun requestFrame() { frames++ }
     override fun requestFrameAfter(delayMillis: Long) {}
     override fun setCursor(cursor: Cursor) { lastCursor = cursor }
     override fun setTextInputActive(active: Boolean) { imeActive = active }
     override fun resetInputMethod() { inputMethodResets++ }
+    override fun setHandlesBack(handles: Boolean) { backTaken = handles }
 }
 
 private class TestView(private val content: TestView.() -> Element) : View() {
@@ -1431,5 +1433,60 @@ class WindowTest {
         handle.scrollToBottom()
         assertEquals(-380f, firstRowY())
         assertEquals(380f, handle.scrollY)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Back
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun backGoesToTheHandlerPaintedLast() {
+        val (window, view, host) = window {
+            div {
+                onBack { log.add("page") }
+                div { size(20.px); if (count == 1) onBack { log.add("details") } }
+                if (count == 1) div { size(20.px) }
+            }
+        }
+        assertTrue(host.backTaken)
+        assertTrue(window.back())
+        // The details are inside the page and painted after it: they take back while shown.
+        view.count = 1
+        window.redraw()
+        assertTrue(window.back())
+        view.count = 0
+        window.redraw()
+        assertTrue(window.back())
+        assertEquals(listOf("page", "details", "page"), view.log)
+    }
+
+    @Test
+    fun withoutAHandlerBackIsTheHostsAgain() {
+        val (window, view, host) = window {
+            div { size(20.px); if (count == 0) onBack { count = 1 } }
+        }
+        assertTrue(host.backTaken)
+        assertTrue(window.back())
+        window.redraw()
+        // The handler went with the state it changed; the host does what back does there.
+        assertFalse(host.backTaken)
+        assertFalse(window.handlesBack)
+        assertFalse(window.back())
+        assertEquals(1, view.count)
+    }
+
+    @Test
+    fun aViewThatIsNotRenderedAgainKeepsItsBackHandler() {
+        val inner = CountingView { div { size(20.px); onBack { value++ } } }
+        val outer = CountingView { div { div { size(10.px); bg(rgb(value)) }; child(inner) } }
+        val (window, host) = open(outer)
+        // The outer view renders again; the inner one is painted from what it kept.
+        outer.value = 1
+        window.redraw()
+        assertEquals(1, inner.renders)
+        assertTrue(host.backTaken)
+        assertTrue(window.back())
+        assertEquals(1, inner.value)
+        window.dispose()
     }
 }
