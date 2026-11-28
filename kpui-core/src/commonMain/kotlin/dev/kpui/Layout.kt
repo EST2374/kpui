@@ -420,7 +420,9 @@ internal class LayoutEngine {
             item.minCross = (if (isRow) cs.minHeight else cs.minWidth).resolve(crossKnown)
             item.maxCross = (if (isRow) cs.maxHeight else cs.maxWidth).resolve(crossKnown)
             item.specCross = clamp((if (isRow) cs.height else cs.width).resolve(crossKnown), item.minCross, item.maxCross)
-            item.align = if (isBlock) Align.Stretch else (cs.alignSelf ?: s.alignItems)
+            // A block honours alignment as a column would: `center()` on a box without `row()`
+            // centers its content, where CSS would quietly ignore it. Unset, it stretches.
+            item.align = cs.alignSelf ?: s.alignItems
             item.stretch = item.align == Align.Stretch && item.specCross.isNaN()
             item.grow = if (isBlock) 0f else cs.grow
             item.shrink = if (noShrink) 0f else cs.shrink
@@ -559,7 +561,7 @@ internal class LayoutEngine {
             val free = innerMain - used
             var lead = 0f
             var between = gapMain
-            when (if (isBlock) Justify.Start else s.justify) {
+            when (s.justify) {
                 Justify.Start -> {}
                 Justify.Center -> lead = free / 2f
                 Justify.End -> lead = free

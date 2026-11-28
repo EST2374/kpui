@@ -115,6 +115,28 @@ class LayoutTest {
     }
 
     @Test
+    fun aBlockCentersItsStackWhenAskedTo() {
+        // An avatar's initials in a plain box: no row() needed for center() to work.
+        val a = leaf(30f, 12f)
+        val b = leaf(50f, 18f)
+        val root = box(a, b) { alignItems = Align.Center; justify = Justify.Center }
+        Layout.compute(root, 100f, 100f)
+        // Still stacked: the pair is 30 tall, centred as a whole, each child across on its own.
+        assertBox(a, 35f, 35f, 30f, 12f)
+        assertBox(b, 25f, 47f, 50f, 18f)
+    }
+
+    @Test
+    fun aBlockChildCanAlignItself() {
+        val a = leaf(30f, 12f)
+        val b = LayoutNode(Style().apply { alignSelf = Align.End }, measure = { kw, kh, _, _ -> Size(kw ?: 50f, kh ?: 18f) })
+        val root = box(a, b) { justify = Justify.End }
+        Layout.compute(root, 100f, 100f)
+        assertBox(a, 0f, 70f, 100f, 12f)
+        assertBox(b, 50f, 82f, 50f, 18f)
+    }
+
+    @Test
     fun containerTakesTheSizeOfItsContent() {
         val a = leaf(30f, 12f)
         val b = leaf(50f, 18f)
