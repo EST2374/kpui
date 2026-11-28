@@ -7,6 +7,7 @@ import dev.kpui.FontWeight
 import dev.kpui.Fraction
 import dev.kpui.ParentElement
 import dev.kpui.ScrollHandle
+import dev.kpui.SizeClass
 import dev.kpui.View
 import dev.kpui.absolute
 import dev.kpui.bg
@@ -39,9 +40,9 @@ import dev.kpui.justifyCenter
 import dev.kpui.justifyEnd
 import dev.kpui.maxW
 import dev.kpui.minW
+import dev.kpui.mt
 import dev.kpui.overflowYScroll
 import dev.kpui.p
-import dev.kpui.mt
 import dev.kpui.px
 import dev.kpui.py
 import dev.kpui.relative
@@ -54,6 +55,7 @@ import dev.kpui.size
 import dev.kpui.spacer
 import dev.kpui.text
 import dev.kpui.w
+import dev.kpui.windowSizeClass
 
 /** The colours of the chat app, for light and dark. The rest comes from [theme]. */
 private class ChatColors(
@@ -95,12 +97,14 @@ fun installChatTheme() {
  * A messenger in the style of the well-known desktop and phone apps: a list of chats with
  * search and unread counts, and a conversation with bubbles, ticks and a composer.
  *
- * With [compact] (phones) it shows the list or the conversation, not both.
+ * In a compact window (a phone held upright) it shows the list or the conversation, not both.
  */
 class ChatView(
     val model: ChatModel = ChatModel(),
-    private val compact: Boolean = false,
 ) : View() {
+    /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
+    private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
+
     /** The open conversation's messages, so that sending can scroll to the new message. */
     private val messages = ScrollHandle()
 
