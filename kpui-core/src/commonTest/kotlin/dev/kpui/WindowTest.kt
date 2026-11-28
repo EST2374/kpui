@@ -92,6 +92,51 @@ private class Loader : Entity() {
     fun start() = launch { value = 1; yield(); value = 2 }
 }
 
+/** A row a parent shows with `child(key, ...)`: [label] comes from the parent, [clicks] is its own. */
+private class KeyedRow : View() {
+    var label by state("")
+    var clicks by state(0)
+    var renders = 0
+    var released = false
+
+    override fun render(): Element {
+        renders++
+        return div { h(10.px); text(label); onClick { clicks++ } }
+    }
+
+    override fun release() {
+        super.release()
+        released = true
+    }
+}
+
+/** Shows one [KeyedRow] per item, keyed by the item's first part, labelled with its second. */
+private class KeyedList : View() {
+    var items by state(listOf("a" to "Apple", "b" to "Banana", "c" to "Cherry"))
+    var made = 0
+    val rows = HashMap<String, KeyedRow>()
+
+    override fun render(): Element = div {
+        for ((key, label) in items) {
+            child(key, { made++; KeyedRow() }) { it.label = label; rows[key] = it }
+        }
+    }
+}
+
+/** Reads a plain field in `render`, the mistake the stale-read check is for. */
+private class PlainFieldView : View() {
+    var label = "before"
+
+    override fun render(): Element = div { text(label) }
+}
+
+/** Passes a plain field on to a keyed child, the same mistake one level up. */
+private class PlainParent : View() {
+    var label = "before"
+
+    override fun render(): Element = div { child("only", ::KeyedRow) { it.label = label } }
+}
+
 class WindowTest {
     private fun window(content: TestView.() -> Element): Triple<Window, TestView, FakeHost> {
         val host = FakeHost()
@@ -1487,6 +1532,179 @@ class WindowTest {
         assertTrue(host.backTaken)
         assertTrue(window.back())
         assertEquals(1, inner.value)
+        window.dispose()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Keyed child views and the stale-read check (roadmap D1)
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aKeyedChildViewKeepsItsStateAndRendersOnlyWhenItsDataChanges() {
+        val list = KeyedList()
+        val (window, host) = open(list)
+        val (apple, banana, cherry) = listOf("a", "b", "c").map { list.rows.getValue(it) }
+        assertEquals(3, list.made)
+        assertEquals(listOf(1, 1, 1), listOf(apple, banana, cherry).map { it.renders })
+        apple.clicks = 5
+        window.redraw()
+
+        // New data for one row: that row renders, the others are reused, and the update in the
+        // middle of the frame asks for no frame after it.
+        list.items = listOf("a" to "Apple", "b" to "Blueberry", "c" to "Cherry")
+        val frames = host.frames
+        val scene = window.redraw()
+        assertEquals(frames, host.frames)
+        assertTrue("Blueberry" in scene.texts())
+        assertEquals(listOf(2, 2, 1), listOf(apple, banana, cherry).map { it.renders })
+        assertEquals(3, list.made)
+        assertEquals(listOf(apple, banana, cherry), listOf("a", "b", "c").map { list.rows.getValue(it) })
+        assertEquals(5, apple.clicks, "a row keeps its own state while its parent renders")
+
+        // The same keys in another order are the same views, with nothing new to show.
+        list.items = listOf("c" to "Cherry", "a" to "Apple", "b" to "Blueberry")
+        assertEquals(listOf("Cherry", "Apple", "Blueberry"), window.redraw().texts())
+        assertEquals(listOf(2, 2, 1), listOf(apple, banana, cherry).map { it.renders })
+
+        // A key that is left out takes its view with it; when it comes back, it gets a new one.
+        list.items = listOf("c" to "Cherry", "a" to "Apple")
+        window.redraw()
+        assertTrue(banana.released)
+        assertFalse(apple.released || cherry.released)
+        list.items = listOf("c" to "Cherry", "a" to "Apple", "b" to "Banana")
+        window.redraw()
+        val again = list.rows.getValue("b")
+        assertTrue(again !== banana)
+        assertEquals(4, list.made)
+        assertEquals(0, again.clicks)
+
+        // Releasing the parent releases the views it made.
+        list.release()
+        assertTrue(apple.released && cherry.released && again.released)
+        window.dispose()
+    }
+
+    @Test
+    fun aKeyedChildViewInAUniformListIsReleasedOnceItIsScrolledAway() {
+        val rows = HashMap<Int, KeyedRow>()
+        val (window, _) = window {
+            div {
+                uniformList(count = 100, itemHeight = 10.px, block = { size(100.px) }) { index ->
+                    child(index, ::KeyedRow) { it.label = "Row $index"; rows[index] = it }
+                }
+            }
+        }
+        window.redraw()
+        val first = rows.getValue(0)
+        window.scroll(10f, 10f, 0f, 10_000f)
+        window.redraw()
+        assertTrue(first.released)
+        assertFalse(rows.getValue(99).released)
+        window.scroll(10f, 10f, 0f, -10_000f)
+        assertTrue("Row 0" in window.redraw().texts())
+        assertTrue(rows.getValue(0) !== first, "a row that comes back is a new view")
+        window.dispose()
+    }
+
+    @Test
+    fun aKeyedChildViewMadeOutsideAFrameIsNewEveryTime() {
+        // A test that calls render() itself has no window to keep the views in.
+        val list = KeyedList()
+        list.render()
+        list.render()
+        assertEquals(6, list.made)
+    }
+
+    private fun checkingStaleReads(test: (List<StaleRead>) -> Unit) {
+        val reports = ArrayList<StaleRead>()
+        Kpui.staleReadCheck = { reports.add(it) }
+        try {
+            test(reports)
+        } finally {
+            Kpui.staleReadCheck = null
+        }
+    }
+
+    @Test
+    fun theStaleReadCheckNamesAViewWhoseRenderReadAPlainField() = checkingStaleReads { reports ->
+        val reader = PlainFieldView()
+        val other = CountingView { div { size(10.px); bg(rgb(0x100 + value)) } }
+        val (window, _) = open(CountingView { div { child(reader); child(other) } })
+        window.redraw()
+        assertEquals(emptyList<String>(), reports.map { it.message })
+
+        // Nobody is told, so the reader is reused when something else draws a frame.
+        reader.label = "after"
+        other.value++
+        assertTrue("before" in window.redraw().texts())
+        val report = reports.single()
+        assertTrue(report.view === reader)
+        assertEquals("div > text[0]", report.path)
+        assertEquals("content=\"before\" became content=\"after\"", report.difference)
+        assertTrue(report.message.startsWith("PlainFieldView shows out-of-date elements"), report.message)
+
+        // Once per view, not in every frame after.
+        other.value++
+        window.redraw()
+        assertEquals(1, reports.size)
+        window.dispose()
+    }
+
+    @Test
+    fun theStaleReadCheckSeesAPlainFieldPassedToAKeyedChild() = checkingStaleReads { reports ->
+        val parent = PlainParent()
+        val other = CountingView { div { size(10.px); bg(rgb(0x100 + value)) } }
+        val (window, _) = open(CountingView { div { child(parent); child(other) } })
+        parent.label = "after"
+        other.value++
+        window.redraw()
+        val report = reports.single()
+        assertTrue(report.view === parent)
+        assertEquals("child(only) KeyedRow", report.path)
+        window.dispose()
+    }
+
+    @Test
+    fun theStaleReadCheckFindsAStyleThatChangedAndSaysWhatChanged() = checkingStaleReads { reports ->
+        var width = 10
+        val reader = CountingView { div { div { w(width.px); h(10.px) } } }
+        val other = CountingView { div { size(10.px); bg(rgb(0x100 + value)) } }
+        val (window, _) = open(CountingView { div { child(reader); child(other) } })
+        width = 20
+        other.value++
+        window.redraw()
+        val report = reports.single()
+        assertEquals("div > div[0]", report.path)
+        assertEquals("style: width=10.0px became width=20.0px", report.difference)
+        window.dispose()
+    }
+
+    @Test
+    fun theStaleReadCheckIsQuietForViewsThatReadOnlyState() = checkingStaleReads { reports ->
+        val list = KeyedList()
+        val root = CountingView {
+            div {
+                child(list)
+                // A view made in every render is a new object each time; that is no stale read.
+                child(KeyedRow().also { it.label = "made in render $value" })
+                // So is a path parsed in every render.
+                icon("M0 0L10 0L10 10Z") { size(10.px) }
+                div { size(20.px); bg(Color.Black); hover { bg(rgb(0x00FF00)) }; onClick { value++ } }
+                text("Count $value")
+            }
+        }
+        val (window, _) = open(root)
+        window.redraw()
+        list.items = listOf("b" to "Banana", "a" to "Avocado")
+        window.redraw()
+        window.mouseMove(5f, 45f)
+        window.redraw()
+        window.click(5f, 45f)
+        window.redraw()
+        list.rows.getValue("a").clicks++
+        window.redraw()
+        assertEquals(emptyList<String>(), reports.map { it.message })
+        assertTrue("Count 1" in window.redraw().texts())
         window.dispose()
     }
 }

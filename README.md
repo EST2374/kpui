@@ -86,7 +86,9 @@ div {
 **State**, a hybrid of GPUI and Compose: `Entity` for models, `View` for entities that render,
 `var x by state(...)` for fields that redraw on assignment, `observe`/`subscribe`/`emit` between
 entities, and `launch { }` for coroutines tied to an entity. A change renders only the views
-that depend on it; the others are reused from the last frame.
+that depend on it; the others are reused from the last frame. A parent hands data to child
+views with `child(item.id, ::Row) { it.item = item }`, and `Kpui.staleReadCheck` reports a
+`render` that read anything but state.
 
 **Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
 traversal (scrolled into view, rings only for keyboard focus), shortcuts such as

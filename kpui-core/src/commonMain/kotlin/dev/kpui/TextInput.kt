@@ -113,6 +113,21 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     /** Called when Enter is pressed. */
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
+    override val kind: String get() = "textInput"
+
+    // Its one child is its own, added while it is laid out.
+    override val renderedChildren: List<Element> get() = emptyList()
+
+    override fun describe(into: MutableList<String>) {
+        into.add("value=\"$boundValue\"")
+        if (placeholder.isNotEmpty()) into.add("placeholder=\"$placeholder\"")
+        if (placeholderColor != null) into.add("placeholderColor=$placeholderColor")
+        into.add("selectionColor=$selectionColor")
+        if (caretColor != null) into.add("caretColor=$caretColor")
+        if (submitHandler != null) into.add("onSubmit")
+        super.describe(into)
+    }
+
     override fun prepare(cx: Window) {
         window = cx
         edit = cx.state(elementId).slot("kpui.edit") { EditState() }

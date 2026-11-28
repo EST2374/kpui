@@ -6,6 +6,8 @@ import dev.kpui.DrawOp
 import dev.kpui.Element
 import dev.kpui.FontWeight
 import dev.kpui.Keys
+import dev.kpui.Kpui
+import dev.kpui.StaleRead
 import dev.kpui.TextStyle
 import dev.kpui.View
 import dev.kpui.bg
@@ -50,6 +52,7 @@ import dev.kpui.sizeFull
 import dev.kpui.text
 import dev.kpui.w
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -176,11 +179,21 @@ class ComponentsTest {
         frame()
     }
 
+    // Every frame of these tests also checks that the components render only from state.
+    private val staleReads = ArrayList<StaleRead>()
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
     @AfterTest
     fun reset() {
         host.dispose()
         ThemeManager.mode = ThemeMode.System
         ThemeManager.light = Theme.light()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
     @Test
@@ -356,6 +369,8 @@ class ComponentsTest {
 
     @Test
     fun framesFromCachedViewsHaveTheSamePixelsAsFullOnes() {
+        // This test counts renders, and the check renders reused views a second time.
+        Kpui.staleReadCheck = null
         val page = CardPage()
         val pageHost = HeadlessWindow(320, 320, scale = 1.5f) { page }
         pageHost.renderPng()

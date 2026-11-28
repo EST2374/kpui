@@ -52,6 +52,56 @@ at all; the elements it returned are laid out and painted again as they are, see
 `notify()` on the view that draws it. A view that draws things nobody can watch sets `cacheable = false`: it renders in every
 frame, and every `notify()` anywhere asks its window for one.
 
+### Passing data to a child view
+
+A constructor argument or a plain field of a child view is read once: when the parent renders
+again with other data, the child is reused as it was. The supported way is a keyed child:
+
+```kotlin
+override fun render() = div {
+    for (message in model.messages) child(message.id, ::MessageRow) { it.message = message }
+}
+```
+
+`child(key, create, update)` asks the view that is being rendered (or laid out, for the rows of
+a `uniformList`) for the view it keeps under `key`, and calls `create` only when there is none
+of that type yet. The view keeps it in a map, so the same instance comes back in every render,
+with its own state (a row that is expanded stays expanded). `update` runs in every render and
+assigns the child's `state` properties; the delegate ignores a value equal to the one it has,
+so the child renders again when, and only when, its data differs. That assignment happens in
+the middle of the parent's frame, before the child is laid out, so the child renders in that
+same frame. The window knows that the child it is updating needs no further frame and does not
+ask for one (`Window.notified`), and what the update block reads of the child is not recorded
+as an input of the parent.
+
+A keyed view belongs to the view that made it and lives while a window shows it. When the
+window drops its cache because a render left the key out (or its `uniformList` row scrolled
+away), and no other window shows it, the owner forgets it and calls `release()` on it, which
+ends its coroutines; the key makes a new one when it comes back. Releasing the owner releases
+the views it made. A child whose state has to outlast being hidden is kept in a field of the
+parent and embedded with `child(view)`, as before.
+
+### The stale-read check
+
+A view that reads something other than `state` in `render` shows out-of-date elements without
+an error, as soon as it is reused while that data changes. `Kpui.staleReadCheck` turns that
+into a message. While it is set, every window takes, at the end of each frame, the views it
+reused in it (neither rendered nor dropped), renders each a second time and compares the new
+elements with the kept ones: per element, its kind, what it was built with
+(`Element.describe`: text, style, id, refinements such as `hover { }` applied to an empty
+style, whether a handler is set) and, for a `Div`, the children `render` gave it. A keyed child
+must be the same instance under the same key; a view made in `render` itself (`child(Row())`)
+is new every time and only has to be of the same type. An update block that would change a
+keyed child's state is a difference too. The first difference is reported once per view, as a
+`StaleRead` that names the view, the path to the element (`div > div[1] > text[0]`) and what
+changed (`content="3 items" became content="4 items"`).
+
+The second render reads state like the first, takes no new keyed children into the owner and
+releases those it had to make. Lambdas cannot be compared, so what a handler or a `Canvas`
+does is not checked, only whether there is one. It costs a render of every reused view in every
+frame, which is why it is off unless a debug build or a test sets it; the example apps' tests
+and `ComponentsTest` run with it.
+
 `globalState` is the same delegate without an owner; `SystemAppearance` and `ThemeManager` use
 it. Assigning it calls `Kpui.invalidate()`, which renders every view of every window again.
 `Window.refresh()` does the same for one window.

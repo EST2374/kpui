@@ -3,6 +3,7 @@ package dev.kpui
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.reflect.KClass
 import kotlin.time.TimeSource
 
 /** What a [Window] needs from the platform it lives on. Implemented by the desktop and Android hosts. */
@@ -200,6 +201,12 @@ class Window(private val host: WindowHost, private val root: View) {
     private var currentView: ViewCache? = null
     private var liveViews = 0
 
+    // The view whose `update` block of `child(key, ...)` runs, see keyedChild.
+    private var updating: View? = null
+
+    // Set while a view renders a second time for Kpui.staleReadCheck.
+    private var checking: StaleReadProbe? = null
+
     /** The thread that is inside [draw] right now; `state` it reads belongs to [currentView]. */
     @Volatile internal var drawingThread: Any? = null
         private set
@@ -291,6 +298,15 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Asks the host for a frame without touching any view; safe from any thread. */
     internal fun scheduleFrame() {
         if (!disposed) host.requestFrame()
+    }
+
+    /** Called by [Entity.notify] for every window that shows the entity. */
+    internal fun notified(entity: Entity) {
+        // A child view that its owner's render hands new data is laid out later in this very
+        // frame, and renders then; another frame would find nothing to do. Not so for the
+        // stale-read check, which comes after the frame.
+        if (entity === updating && checking == null && drawingThread === currentThread()) return
+        scheduleFrame()
     }
 
     var clipboardText: String?
@@ -396,6 +412,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val stale = states.entries.iterator()
         while (stale.hasNext()) if (stale.next().value.lastFrame < frame - 1) stale.remove()
         text.endFrame()
+        val staleReadCheck = Kpui.staleReadCheck
+        if (staleReadCheck != null) checkStaleReads(staleReadCheck)
         if (animating) requestFrame()
         if (stats != null) {
             // Views render while the layout tree is built, so their time is taken out of layout.
@@ -561,7 +579,75 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Called for every `state` read on the thread that draws this window. */
     internal fun trackRead(entity: Entity) {
         val view = currentView ?: return
-        if (entity !== view.view) view.dependOn(entity)
+        // What an update block reads of the child it updates is no input of the owner's render.
+        if (entity !== view.view && entity !== updating) view.dependOn(entity)
+    }
+
+    /**
+     * The view that the view whose elements are being built owns under [key] (see
+     * `child(key, create, update)`), made by [create] if it has none of [type] yet, after
+     * [update] handed it its data. `null` if no view of this window is being built.
+     */
+    internal fun <V : View> keyedChild(key: Any, type: KClass<V>, create: () -> V, update: (V) -> Unit): V? {
+        val owner = currentView?.view ?: return null
+        val found = owner.keyedChild(key)
+        @Suppress("UNCHECKED_CAST")
+        val view = if (found != null && type.isInstance(found)) found as V else create()
+        val probe = checking
+        if (probe != null && view !== found) {
+            // A second render for the stale-read check keeps nothing. A key that is new now
+            // is a difference anyway, which comparing the elements finds.
+            view.release()
+            return view
+        }
+        if (probe == null && view !== found) owner.adopt(key, view)
+        val before = view.version
+        val outer = updating
+        updating = view
+        try {
+            update(view)
+        } finally {
+            updating = outer
+        }
+        if (probe != null && view.version !== before) probe.changed(view, key)
+        return view
+    }
+
+    /**
+     * Renders every view that was reused in this frame a second time and reports those whose
+     * elements differ from the ones kept, see [Kpui.staleReadCheck].
+     */
+    private fun checkStaleReads(report: (StaleRead) -> Unit) {
+        val reused = ArrayList<ViewCache>()
+        for (cache in viewCaches.values) {
+            if (cache.lastFrame == frame && cache.renderedFrame != frame && cache.ready &&
+                !cache.staleReported && cache.view.cacheable
+            ) {
+                reused.add(cache)
+            }
+        }
+        for (cache in reused) {
+            val kept = cache.content ?: continue
+            // State that changed on another thread since the frame looked asked for a frame;
+            // that the view shows the old value until then is no stale read.
+            if (!cache.isCurrent()) continue
+            val probe = StaleReadProbe(cache.view)
+            enterView(cache)
+            checking = probe
+            val again = try {
+                cache.view.render()
+            } catch (e: Exception) {
+                probe.threw(e)
+                null
+            } finally {
+                checking = null
+                enterView(null)
+            }
+            if (!cache.isCurrent()) continue
+            val stale = probe.found ?: (if (again != null) probe.compare(kept, again) else null) ?: continue
+            cache.staleReported = true
+            report(stale)
+        }
     }
 
     /**
@@ -670,6 +756,7 @@ class Window(private val host: WindowHost, private val root: View) {
         view.cache = cache
         view.retainedBy(this)
         cache.lastFrame = frame
+        cache.renderedFrame = frame
         liveViews++
         if (!view.cacheable) uncachedViews = true
         currentView?.addChild(cache)
