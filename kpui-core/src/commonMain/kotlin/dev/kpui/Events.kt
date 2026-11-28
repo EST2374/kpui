@@ -64,6 +64,21 @@ class KeyEvent(
     val isRepeat: Boolean = false,
 ) : InputEvent()
 
+/**
+ * What an input method (IME) composes: kana not yet converted to kanji, pinyin before a
+ * character is chosen, a letter waiting for its accent. A text field shows [text] at its caret,
+ * underlined, without making it part of its value until the input method commits it.
+ * Hosts send these through [Window.setComposition] and [Window.commitComposition].
+ */
+class CompositionEvent(
+    /** What the input method shows; empty when the composition ends with nothing to insert. */
+    val text: String,
+    /** Where the input method's caret is in [text], from 0 to its length. */
+    val cursor: Int,
+    /** `true` when the input method is done: [text] is inserted like typed text and the composition ends. */
+    val isCommit: Boolean,
+) : InputEvent()
+
 object Keys {
     const val Enter = "enter"
     const val Escape = "escape"

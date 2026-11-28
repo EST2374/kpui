@@ -17,6 +17,8 @@ import kotlinx.cinterop.*
 import kotlin.concurrent.Volatile
 import platform.posix.getenv
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -87,6 +89,9 @@ class SdlWindow internal constructor(
     private var closed = false
     private var textInput = false
 
+    /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
+    private var inputArea: dev.kpui.Rect? = null
+
     init {
         val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
         sdl = SDL_CreateWindow(title, width, height, flags) ?: error("SDL could not open a window: ${sdlError()}")
@@ -150,7 +155,36 @@ class SdlWindow internal constructor(
     override fun setTextInputActive(active: Boolean) {
         if (active == textInput) return
         textInput = active
+        inputArea = null
         if (active) SDL_StartTextInput(sdl) else SDL_StopTextInput(sdl)
+    }
+
+    // The window inserted what was composed; SDL drops it from the input method (and the
+    // window drops it if the input method commits it all the same).
+    override fun resetInputMethod() {
+        SDL_ClearComposition(sdl)
+    }
+
+    /** Tells SDL where the focused field's caret is now, so candidate windows open next to it. */
+    private fun updateInputArea() {
+        if (!textInput) return
+        val caret = window.imeCursorRect
+        if (caret == inputArea) return
+        inputArea = caret
+        if (caret == null) {
+            SDL_SetTextInputArea(sdl, null, 0)
+            return
+        }
+        // SDL's window coordinates, as its mouse events give them.
+        val toWindow = scale() / density()
+        memScoped {
+            val area = alloc<SDL_Rect>()
+            area.x = floor(caret.x * toWindow).toInt()
+            area.y = floor(caret.y * toWindow).toInt()
+            area.w = ceil(caret.width * toWindow).toInt().coerceAtLeast(1)
+            area.h = ceil((caret.y + caret.height) * toWindow).toInt() - area.y
+            SDL_SetTextInputArea(sdl, area.ptr, 0)
+        }
     }
 
     override var clipboardText: String?
@@ -190,6 +224,7 @@ class SdlWindow internal constructor(
         val pixelHeight = h.value.coerceAtLeast(1)
         val scale = scale()
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
+        updateInputArea()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         gpu?.let {
             // A surface that lost its size gives no texture; it is set up anew and drawn again.
@@ -213,6 +248,14 @@ class SdlWindow internal constructor(
         SDL_RenderClear(renderer)
         SDL_RenderTexture(renderer, shown, null, null)
         SDL_RenderPresent(renderer)
+    }
+
+    /** The text input area SDL holds, as x, y, width and height in its window coordinates. For tests. */
+    internal fun sdlInputArea(): List<Int> = memScoped {
+        val area = alloc<SDL_Rect>()
+        val cursor = alloc<IntVar>()
+        SDL_GetTextInputArea(sdl, area.ptr, cursor.ptr)
+        listOf(area.x, area.y, area.w, area.h)
     }
 
     /**
@@ -304,9 +347,16 @@ class SdlWindow internal constructor(
                 val key = keyName(event.key.key) ?: return
                 window.keyUp(key, modifiers(event.key.mod.toUInt()))
             }
+            // While an input method composes, SDL sends what it shows; what it commits comes as
+            // text input and ends the composition.
             SDL_EVENT_TEXT_INPUT -> {
                 val text = event.text.text?.toKString() ?: return
                 if (text.isNotEmpty()) window.textInput(text)
+            }
+            SDL_EVENT_TEXT_EDITING -> {
+                val text = event.edit.text?.toKString().orEmpty()
+                val start = event.edit.start
+                window.setComposition(text, if (start < 0) text.length else utf16Offset(text, start))
             }
         }
     }
@@ -334,6 +384,20 @@ class SdlWindow internal constructor(
             Cursor.NotAllowed -> SDL_SystemCursor.SDL_SYSTEM_CURSOR_NOT_ALLOWED
         }
     }
+}
+
+/**
+ * Where the [codePoints]th character of [text] starts, in the UTF-16 units Kotlin strings count:
+ * SDL counts the caret of a composition in characters.
+ */
+internal fun utf16Offset(text: String, codePoints: Int): Int {
+    var index = 0
+    var counted = 0
+    while (index < text.length && counted < codePoints) {
+        index += if (text[index].isHighSurrogate() && index + 1 < text.length && text[index + 1].isLowSurrogate()) 2 else 1
+        counted++
+    }
+    return index
 }
 
 /** kpui's name for an SDL key code, the one the JVM host gives the same key; null for modifier keys. */

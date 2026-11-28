@@ -40,11 +40,13 @@ internal class FakeHost : WindowHost {
     var frames = 0
     var lastCursor = Cursor.Default
     var imeActive = false
+    var inputMethodResets = 0
 
     override fun requestFrame() { frames++ }
     override fun requestFrameAfter(delayMillis: Long) {}
     override fun setCursor(cursor: Cursor) { lastCursor = cursor }
     override fun setTextInputActive(active: Boolean) { imeActive = active }
+    override fun resetInputMethod() { inputMethodResets++ }
 }
 
 private class TestView(private val content: TestView.() -> Element) : View() {
@@ -284,6 +286,142 @@ class WindowTest {
         window.keyDown(Keys.End)
         window.keyDown("v", Modifiers(control = true))
         assertEquals("hihi", view.text)
+    }
+
+    @Test
+    fun aCompositionIsShownUnderlinedAndBecomesTextWhenCommitted() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("ab")
+        assertTrue(window.setComposition("にほ", cursor = 1))
+        assertEquals("ab", view.text, "the owner does not see a composition")
+        assertEquals("にほ", window.composition)
+        val scene = window.redraw()
+        assertTrue("abにほ" in scene.ops.filterIsInstance<DrawOp.Text>().map { it.layout.text })
+        // Characters are 8.4 px wide: the underline goes under the two composed ones.
+        val underline = scene.quads().single { it.bounds.height == 1f }
+        assertEquals(2 * 8.4f, underline.bounds.x, 0.01f)
+        assertEquals(2 * 8.4f, underline.bounds.width, 0.01f)
+        assertEquals(16.8f, underline.bounds.y + underline.bounds.height, 0.01f)
+        // The input method's caret is inside the composition, and the host is told where.
+        val caret = window.imeCursorRect!!
+        assertEquals(3 * 8.4f, caret.x, 0.01f)
+        assertEquals(0f, caret.y)
+        assertEquals(17f, caret.height, "as tall as the field's text box, on whole pixels")
+
+        window.keyDown(Keys.Backspace)
+        window.setComposition("日本")
+        assertEquals("ab", view.text, "keys do not edit around a composition")
+        assertTrue(window.commitComposition())
+        assertEquals("ab日本", view.text)
+        assertEquals(null, window.composition)
+        window.textInput("x")
+        assertEquals("ab日本x", view.text)
+        assertTrue(window.redraw().quads().none { it.bounds.height == 1f }, "no underline once committed")
+    }
+
+    @Test
+    fun aCompositionTakesThePlaceOfTheSelection() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("hello")
+        window.keyDown("a", Modifiers(control = true))
+        window.setComposition("漢")
+        assertEquals("hello", view.text)
+        assertTrue("漢" in window.redraw().ops.filterIsInstance<DrawOp.Text>().map { it.layout.text })
+        // Cancelled, the selection is back as it was.
+        assertTrue(window.cancelComposition())
+        assertEquals(null, window.composition)
+        assertTrue("hello" in window.redraw().ops.filterIsInstance<DrawOp.Text>().map { it.layout.text })
+        // Committed without composing first, as input methods do with some characters.
+        window.commitComposition("字")
+        assertEquals("字", view.text)
+    }
+
+    @Test
+    fun movingFocusInsertsWhatWasComposedAndResetsTheInputMethod() {
+        val (window, view, host) = window {
+            div {
+                col()
+                textInput(text, { text = it }) { w(150.px) }
+                textInput("", { log.add(it) }) { w(150.px) }
+            }
+        }
+        window.click(5f, 5f)
+        window.setComposition("かな")
+        // The second field starts 16.8 px further down.
+        window.click(5f, 25f)
+        assertEquals("かな", view.text, "the composition stays in the field it was typed into")
+        assertEquals(null, window.composition)
+        assertEquals(1, host.inputMethodResets)
+        window.textInput("y")
+        assertEquals(listOf("y"), view.log)
+
+        // Tab moves focus past a composition too.
+        window.setComposition("ど")
+        window.keyDown(Keys.Tab)
+        assertEquals(listOf("y", "yど"), view.log)
+        assertEquals(2, host.inputMethodResets)
+        window.dispose()
+    }
+
+    @Test
+    fun aClickIntoTheComposingFieldInsertsTheCompositionWhereItWasComposed() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("abc")
+        window.setComposition("x")
+        window.redraw()
+        window.click(1f, 5f)
+        assertEquals("abcx", view.text)
+        assertEquals(1, host.inputMethodResets)
+        window.textInput("Z")
+        assertEquals("Zabcx", view.text, "and then the click moves the caret")
+    }
+
+    @Test
+    fun anInputMethodThatCommitsWhatTheWindowInsertedIsNotHeardTwice() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.setComposition("かな")
+        window.endComposition()
+        assertEquals("かな", view.text)
+        // Told to forget it, the input method commits it all the same: once is dropped.
+        window.commitComposition("かな")
+        assertEquals("かな", view.text)
+        window.commitComposition("かな")
+        assertEquals("かなかな", view.text)
+
+        // A key first means the input method had nothing to say; what is typed then counts.
+        window.setComposition("x")
+        window.endComposition()
+        window.keyDown("x")
+        window.textInput("x")
+        assertEquals("かなかなxx", view.text)
+    }
+
+    @Test
+    fun anElementThatOnlyTakesTypedTextGetsTheCommittedComposition() {
+        val (window, view, _) = window {
+            div { div { size(50.px); onTextInput { log.add(it) } } }
+        }
+        assertEquals(null, window.imeCursorRect, "nothing is focused")
+        window.click(5f, 5f)
+        assertTrue(window.setComposition("ka"))
+        assertEquals(emptyList(), view.log)
+        assertEquals(null, window.imeCursorRect, "the element does not say where its caret is")
+        window.commitComposition("か")
+        assertEquals(listOf("か"), view.log)
+        window.blur()
+        assertFalse(window.setComposition("ka"), "nothing takes text")
     }
 
     @Test

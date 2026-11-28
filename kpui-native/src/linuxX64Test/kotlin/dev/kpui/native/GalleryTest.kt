@@ -86,6 +86,12 @@ class GalleryTest {
                 it.window.keyDown(Keys.Home)
                 repeat(6) { _ -> it.window.keyDown(Keys.Right, Modifiers(shift = true)) }
             },
+            gallery("gallery-composition", 1100, 760, ThemeMode.Light) {
+                it.window.mouseDown(827f, 132f)
+                it.window.mouseUp(827f, 132f)
+                it.window.textInput("東京で")
+                it.window.setComposition("にほんご", cursor = 2)
+            },
             gallery("gallery-interaction", 1100, 760, ThemeMode.Light) {
                 it.window.keyDown(Keys.Tab)
                 it.window.keyDown(Keys.Enter)

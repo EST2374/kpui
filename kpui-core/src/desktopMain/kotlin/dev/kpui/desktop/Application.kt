@@ -20,6 +20,7 @@ import java.awt.event.MouseEvent
 import java.awt.event.MouseMotionAdapter
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.awt.im.InputMethodRequests
 import java.util.concurrent.TimeUnit
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
@@ -79,6 +80,16 @@ interface DesktopSurface {
     val component: java.awt.Component
 
     /**
+     * What [component] returns from `getInputMethodRequests`; the window sets it before it shows
+     * the component. With it, input methods compose in the focused field. A surface whose
+     * component cannot return it keeps this default, and input methods then compose in a window
+     * of their own and only commit into the field.
+     */
+    var inputMethodRequests: InputMethodRequests?
+        get() = null
+        set(@Suppress("UNUSED_PARAMETER") value) {}
+
+    /**
      * Draws a frame soon, on the UI thread. The surface asks [Window.draw] for the scene, at the
      * size of its component and the scale of the screen it is on.
      */
@@ -106,7 +117,12 @@ interface DesktopSurfaceFactory {
 
 /** The surface windows draw with unless `KPUI_RENDERER` names another: Skia through Skiko. */
 class SkiaDesktopSurface(private val window: Window, private val background: Color) : DesktopSurface {
-    private val layer = SkiaLayer()
+    override var inputMethodRequests: InputMethodRequests? = null
+
+    // Skiko's layer passes the question on from the canvas inside it that has the focus.
+    private val layer = object : SkiaLayer() {
+        override fun getInputMethodRequests(): InputMethodRequests? = this@SkiaDesktopSurface.inputMethodRequests
+    }
     override val component: java.awt.Component get() = layer
 
     init {
@@ -173,6 +189,7 @@ class DesktopWindow internal constructor(
 
     private var timer: Timer? = null
     private var timerDeadline = Long.MAX_VALUE
+    private val inputMethod = AwtInputMethod(layer, window)
 
     init {
         installInput()
@@ -238,6 +255,8 @@ class DesktopWindow internal constructor(
 
     override fun setTextInputActive(active: Boolean) {}
 
+    override fun resetInputMethod() = inputMethod.reset()
+
     override var clipboardText: String?
         get() = try {
             val clipboard = Toolkit.getDefaultToolkit().systemClipboard
@@ -261,6 +280,9 @@ class DesktopWindow internal constructor(
 
     private fun installInput() {
         layer.focusTraversalKeysEnabled = false
+        surface.inputMethodRequests = inputMethod
+        layer.addInputMethodListener(inputMethod)
+        layer.enableInputMethods(true)
         layer.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 layer.requestFocusInWindow()
