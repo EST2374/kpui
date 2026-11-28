@@ -97,7 +97,9 @@ shortcuts such as `onKey("escape") { }`, text entry with selection and clipboard
 which keeps the focused field in view. On Android, text follows the system's font size.
 
 **Components** (`kpui-components`): `button`, `checkbox`, `radio`, `switch`, `slider`,
-`textField`, `progressBar`, `card`, `divider`, `heading`, `caption`, `surface`.
+`textField`, `progressBar`, `card`, `divider`, `heading`, `caption`, `surface`, and on popovers,
+which are drawn above the page and placed against their anchor: `menu`, `contextMenu`,
+`tooltip`, `dialog` and `sheet`.
 
 ## Theming, the Qt way
 
@@ -208,7 +210,6 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 
 - grid layout, baseline alignment, `margin: auto`
 - multi-line text editing, IME composition on Android, right-to-left text
-- popovers, tooltips, menus and dialogs (need deferred painting)
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS and Web targets, Maven publishing, accessibility
 

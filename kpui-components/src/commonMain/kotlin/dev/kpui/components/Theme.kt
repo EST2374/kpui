@@ -148,7 +148,9 @@ data class Theme(
  * `button.danger`, `checkbox`, `checkbox.indicator`, `checkbox.indicator.checked`, `radio`,
  * `radio.indicator`, `radio.indicator.selected`, `switch`, `switch.on`, `switch.thumb`,
  * `slider`, `slider.track`, `slider.fill`, `slider.thumb`, `textfield`, `progress`,
- * `progress.fill`, `card`, `divider`. Any other name is a class you apply with [styleClass].
+ * `progress.fill`, `card`, `divider`, `menu`, `menu.item`, `menu.item.danger`, `menu.separator`,
+ * `tooltip`, `dialog`, `sheet`, `sheet.handle`. Any other name is a class you apply with
+ * [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */
@@ -189,6 +191,13 @@ class StyleSheetBuilder internal constructor() {
     fun switch(style: Div.() -> Unit) = rule("switch", style)
     fun slider(style: Div.() -> Unit) = rule("slider", style)
     fun card(style: Div.() -> Unit) = rule("card", style)
+
+    /** The box of menus and context menus; their entries are `menu.item`. */
+    fun menu(style: Div.() -> Unit) = rule("menu", style)
+    fun menuItem(style: Div.() -> Unit) = rule("menu.item", style)
+    fun tooltip(style: Div.() -> Unit) = rule("tooltip", style)
+    fun dialog(style: Div.() -> Unit) = rule("dialog", style)
+    fun sheet(style: Div.() -> Unit) = rule("sheet", style)
 }
 
 enum class ThemeMode { System, Light, Dark }

@@ -6,6 +6,7 @@ import dev.kpui.DrawOp
 import dev.kpui.Element
 import dev.kpui.FontWeight
 import dev.kpui.Keys
+import dev.kpui.Modifiers
 import dev.kpui.Kpui
 import dev.kpui.StaleRead
 import dev.kpui.TextStyle
@@ -115,6 +116,33 @@ private class CardPage : View() {
     }
 }
 
+/** A menu, a dialog and a tooltip, each on a button of its own. */
+private class Overlays : View() {
+    var menuOpen by state(false)
+    var dialogOpen by state(false)
+    var chosen by state("")
+
+    override fun render(): Element = surface {
+        col(); gap(8.px); p(8.px)
+        button("Menu") {
+            onClick { menuOpen = !menuOpen }
+            menu(menuOpen, onClose = { menuOpen = false }) {
+                item("One") { chosen = "One" }
+                item("Two", enabled = false) { chosen = "Two" }
+                separator()
+                item("Three", shortcut = "F3") { chosen = "Three" }
+            }
+        }
+        button("Dialog") {
+            onClick { dialogOpen = true }
+            dialog(dialogOpen, onClose = { dialogOpen = false }, title = "Sure?") {
+                button("Yes") { onClick { chosen = "Yes"; dialogOpen = false } }
+            }
+        }
+        button("Tip") { tooltip("Hello there", delayMillis = 200) }
+    }
+}
+
 /** Every component in a block, as most code writes it. [Chained] makes the same in a chain. */
 private class Blocks : View() {
     var clicks by state(0)
@@ -130,7 +158,11 @@ private class Blocks : View() {
                 text("Ada") { weight(FontWeight.SemiBold) }
                 caption("Engineer")
             }
-            button("Follow", ButtonVariant.Primary) { onClick { clicks++ } }
+            button("Follow", ButtonVariant.Primary) {
+                onClick { clicks++ }
+                tooltip("Follow Ada")
+                menu(false, onClose = {}) { item("Mute") {} }
+            }
         }
         divider()
         checkbox(true, "Check") {}
@@ -155,7 +187,10 @@ private class Chained : View() {
             card().row().itemsCenter().gap(2)
                 .child(div().size(8).roundedFull().bg(theme.palette.accent))
                 .child(div().col().flex1().child(text("Ada").weight(FontWeight.SemiBold)).child(caption("Engineer")))
-                .child(button("Follow", ButtonVariant.Primary).onClick { clicks++ }),
+                .child(
+                    button("Follow", ButtonVariant.Primary).onClick { clicks++ }.tooltip("Follow Ada")
+                        .child(menu(false, onClose = {}) { item("Mute") {} }),
+                ),
         )
         .child(divider())
         .child(checkbox(true, "Check") {})
@@ -402,5 +437,120 @@ class ComponentsTest {
         assertTrue(pageHost.window.scroll(100f, 100f, 0f, 11f))
         assertSameAsFull("the page scrolled by half a pixel", 0)
         pageHost.dispose()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Popovers
+    // -----------------------------------------------------------------------------------------
+
+    private fun overlays(test: (Overlays, HeadlessWindow) -> Unit) {
+        val overlays = Overlays()
+        val window = HeadlessWindow(320, 320) { overlays }
+        try {
+            window.renderPng()
+            test(overlays, window)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    private fun HeadlessWindow.press(x: Float, y: Float) {
+        window.mouseDown(x, y)
+        window.mouseUp(x, y)
+        renderPng()
+    }
+
+    private fun HeadlessWindow.shows(text: String): Boolean =
+        renderFrame().ops.any { (it as? DrawOp.Glyphs)?.text?.contains(text) == true }
+
+    @Test
+    fun aMenuOpensBelowItsButtonAndChoosesWithMouseOrKeys() {
+        overlays { view, window ->
+            window.press(20f, 20f)
+            assertTrue(view.menuOpen)
+            assertTrue(window.shows("Three"))
+            // The first item is 4 px below the button (8 to 40) and 4 px into the menu.
+            window.press(30f, 64f)
+            assertEquals("One", view.chosen)
+            assertFalse(view.menuOpen)
+
+            // Focus came back to the button: Enter opens the menu again.
+            window.window.keyDown(Keys.Enter)
+            window.renderPng()
+            assertTrue(view.menuOpen)
+            // Down goes from One past the disabled Two to Three; Enter chooses it.
+            window.window.keyDown(Keys.Down)
+            window.window.keyDown(Keys.Enter)
+            window.renderPng()
+            assertEquals("Three", view.chosen)
+            assertFalse(view.menuOpen)
+
+            window.press(20f, 20f)
+            assertTrue(window.window.keyDown(Keys.Escape))
+            window.renderPng()
+            assertFalse(view.menuOpen)
+            assertFalse(window.shows("Three"))
+        }
+    }
+
+    @Test
+    fun aDialogCoversThePageAndClosesOnEscapeOrTheScrim() {
+        overlays { view, window ->
+            window.press(20f, 60f)
+            assertTrue(view.dialogOpen)
+            assertTrue(window.shows("Sure?"))
+            window.window.keyDown(Keys.Escape)
+            window.renderPng()
+            assertFalse(view.dialogOpen)
+
+            window.press(20f, 60f)
+            // A press on the scrim over the menu button closes the dialog, not opens the menu.
+            window.press(20f, 20f)
+            assertFalse(view.dialogOpen)
+            assertFalse(view.menuOpen)
+        }
+    }
+
+    @Test
+    fun aTooltipShowsAfterThePointerRestsAndGoesWhenItLeaves() {
+        overlays { _, window ->
+            window.window.mouseMove(20f, 100f)
+            window.renderPng()
+            assertFalse(window.shows("Hello there"))
+            window.advance(250)
+            window.renderPng()
+            assertTrue(window.shows("Hello there"))
+            window.window.mouseMove(300f, 300f)
+            window.renderPng()
+            assertFalse(window.shows("Hello there"))
+        }
+    }
+
+    @Test
+    fun aContextMenuOpensWhereTheElementWasRightClicked() {
+        val view = object : View() {
+            var at by state<dev.kpui.Point?>(null)
+            var chosen by state("")
+
+            override fun render(): Element = surface {
+                sizeFull()
+                onContextMenu { at = it.position }
+                contextMenu(at, onClose = { at = null }) { item("Copy") { chosen = "Copy" } }
+            }
+        }
+        val window = HeadlessWindow(320, 320) { view }
+        try {
+            window.renderPng()
+            window.window.mouseDown(100f, 150f, dev.kpui.MouseButton.Right)
+            window.window.mouseUp(100f, 150f, dev.kpui.MouseButton.Right)
+            window.renderPng()
+            val copy = window.renderFrame().ops.firstNotNullOf { (it as? DrawOp.Glyphs)?.takeIf { op -> "Copy" in op.text } }
+            assertTrue(copy.x > 100f && copy.y > 150f, "the menu opens at the press, below and to the right")
+            window.press(copy.x + 5f, copy.y - 5f)
+            assertEquals("Copy", view.chosen)
+            assertEquals(null, view.at)
+        } finally {
+            window.dispose()
+        }
     }
 }
