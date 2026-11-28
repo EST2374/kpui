@@ -28,6 +28,8 @@ include(":kpui-gpu")
 include(":kpui-native")
 include(":kpui-wgpu")
 include(":benchmarks")
+// The same scenarios written with Compose Desktop, for comparison (roadmap P1). Not part of verify.
+include(":benchmarks:compose")
 include(":examples:gallery")
 include(":examples:apps")
 include(":examples:desktop")
