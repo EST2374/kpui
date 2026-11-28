@@ -190,7 +190,9 @@ Add or extend a test for every behaviour change: layout in `LayoutTest`, input/s
 
 Grid layout, baseline alignment and `margin: auto`; multi-line text input and IME composition
 on desktop; scrollbar dragging; popovers/tooltips (needs deferred painting); scrolling a focused
-field into view; the GPU renderer's windows on macOS and Windows (M5b, deferred);
-iOS and Wasm targets; publishing to Maven. The larger items have milestones with designs and
-acceptance criteria in `docs/ROADMAP.md`. The end goal that ties them together is a code editor
-in the style of an IntelliJ-like IDE, built on kpui (track E in `docs/ROADMAP.md`).
+field into view; touch gestures beyond tap and scroll, and touch text selection; the GPU
+renderer's windows on macOS and Windows (M5b, deferred); iOS and Wasm targets; publishing to
+Maven. The larger items have milestones with designs and acceptance criteria in
+`docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
+code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android
+phones (track E in `docs/ROADMAP.md`).
