@@ -14,7 +14,8 @@ import dev.kpui.bg
 import dev.kpui.center
 import dev.kpui.col
 import dev.kpui.components.Theme
-import dev.kpui.components.ThemeManager
+import dev.kpui.components.ThemeMode
+import dev.kpui.components.Themes
 import dev.kpui.components.caption
 import dev.kpui.components.slider
 import dev.kpui.components.surface
@@ -87,13 +88,15 @@ private class MusicColors(
     }
 }
 
-/** Gives both themes the player's accent and a slider that shows its thumb only when needed. */
-fun installMusicTheme() {
+/**
+ * The player's light and dark theme: its accent and a slider that shows its thumb only when
+ * needed. It starts dark, like the apps it is modelled on.
+ */
+fun musicThemes(mode: ThemeMode = ThemeMode.Dark): Themes {
     fun brand(base: Theme): Theme = base.withAccent(musicAccent, onAccent = Color.Black).styled {
         rule("slider.track") { h(4.px) }
     }
-    ThemeManager.light = brand(Theme.light())
-    ThemeManager.dark = brand(Theme.dark())
+    return Themes(light = brand(Theme.light()), dark = brand(Theme.dark()), mode = mode)
 }
 
 /**
@@ -105,6 +108,8 @@ fun installMusicTheme() {
  */
 class MusicView(
     val model: MusicModel = MusicModel(),
+    /** The app's look, which it brings into whatever window shows it. */
+    val themes: Themes = musicThemes(),
 ) : View() {
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
@@ -115,7 +120,7 @@ class MusicView(
         const val KEY_CONTEXT = "MusicPlayer"
     }
 
-    override fun render(): Element = surface {
+    override fun render(): Element = surface(themes) {
         val colors = if (theme.isDark) MusicColors.Dark else MusicColors.Light
         col()
         bg(colors.window)

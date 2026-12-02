@@ -19,7 +19,7 @@ import dev.kpui.col
 import dev.kpui.components.ButtonVariant
 import dev.kpui.components.Icons
 import dev.kpui.components.Theme
-import dev.kpui.components.ThemeManager
+import dev.kpui.components.Themes
 import dev.kpui.components.ThemeMode
 import dev.kpui.components.button
 import dev.kpui.components.caption
@@ -39,6 +39,8 @@ import dev.kpui.components.surface
 import dev.kpui.components.switch
 import dev.kpui.components.textField
 import dev.kpui.components.theme
+import dev.kpui.components.themed
+import dev.kpui.components.themes
 import dev.kpui.components.tooltip
 import dev.kpui.cursorPointer
 import dev.kpui.div
@@ -157,8 +159,11 @@ class GalleryView : View() {
     private var contextAt by state<Point?>(null)
     private var picked by state("Nothing chosen yet.")
 
-    /** Rebuilds both themes from the chosen accent colour and shape, the way an app would brand kpui. */
-    private fun applyTheme() {
+    /**
+     * Rebuilds both of [themes] from the chosen accent colour and shape, the way an app would
+     * brand kpui. They are the window's: another window of the process keeps its look.
+     */
+    private fun applyTheme(themes: Themes) {
         fun brand(base: Theme): Theme {
             val coloured = base.withAccent(accents[accent])
             if (!pills) return coloured
@@ -168,8 +173,8 @@ class GalleryView : View() {
                 card { rounded(18.px); shadowMd() }
             }
         }
-        ThemeManager.light = brand(Theme.light())
-        ThemeManager.dark = brand(Theme.dark())
+        themes.light = brand(Theme.light())
+        themes.dark = brand(Theme.dark())
     }
 
     override fun render(): Element = surface {
@@ -275,14 +280,16 @@ class GalleryView : View() {
     }
 
     private fun ParentElement.themeSection() = div {
+        // The themes this view is shown under, kept for the handlers, which run outside it.
+        val themes = themes()
         col(); gap(12.px)
         heading("Theme", level = 2)
         caption("A base look you restyle in layers: palette, style rules, single instances.")
         div {
             row(); wrap(); gap(8.px)
             for (mode in ThemeMode.entries) {
-                button(mode.name, if (ThemeManager.mode == mode) ButtonVariant.Primary else ButtonVariant.Default) {
-                    onClick { ThemeManager.mode = mode }
+                button(mode.name, if (themes.mode == mode) ButtonVariant.Primary else ButtonVariant.Default) {
+                    onClick { themes.mode = mode }
                 }
             }
         }
@@ -294,14 +301,25 @@ class GalleryView : View() {
                     size(22.px); roundedFull(); cursorPointer()
                     bg(color)
                     if (index == accent) border(2.px, theme.palette.text)
-                    onClick { accent = index; applyTheme() }
+                    onClick { accent = index; applyTheme(themes) }
                 }
             }
         }
         div {
             row(); itemsCenter(); justifyBetween()
             text("Pill-shaped controls")
-            switch(pills) { pills = it; applyTheme() }
+            switch(pills) { pills = it; applyTheme(themes) }
+        }
+        // A part of the window in the other theme, as a dark sidebar in a light app would be.
+        themed(if (theme.isDark) themes.light else themes.dark) {
+            row(); itemsCenter(); gap(10.px); p(10.px)
+            rounded(theme.metrics.radius)
+            bg(theme.palette.window)
+            border(1.px, theme.palette.border)
+            textColor(theme.palette.text)
+            text("themed(…)") { flex1() }
+            button("Button") {}
+            switch(true) {}
         }
     }
 

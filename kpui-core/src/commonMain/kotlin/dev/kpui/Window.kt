@@ -136,6 +136,36 @@ class Window(private val host: WindowHost, private val root: View) {
     var defaultTextStyle = TextStyle()
         set(value) { field = value; requestFrame() }
 
+    /**
+     * Whether the content behind this window's system bars is dark, as its root said with
+     * [reportContentBehindBars]; `null` until it did. The Android host applies it.
+     */
+    var contentIsDark: Boolean? = null
+        internal set
+
+    /** The colour of the content behind this window's system bars, see [contentIsDark]. */
+    var contentColor: Color? = null
+        internal set
+
+    // The values this window gives the views it shows (see Inherited); replaced as a whole.
+    @Volatile private var ownInherited: InheritedValues? = null
+
+    /**
+     * The value of [key] that the views of this window see unless an element around them
+     * provides another: what was assigned here, or the default.
+     */
+    operator fun <T> get(key: Inherited<T>): T = key.valueIn(ownInherited)
+
+    /**
+     * Gives every view of this window [value] for [key], unless an element around a view
+     * provides another (see [Inherited]). The views under it render again in the next frame.
+     * Call it on the UI thread.
+     */
+    operator fun <T> set(key: Inherited<T>, value: T) {
+        ownInherited = InheritedValues(key, value, ownInherited?.without(key))
+        scheduleFrame()
+    }
+
     val text = TextLayoutCache(host.textSystem)
     val scene = Scene()
     private val layoutEngine = LayoutEngine()
@@ -152,6 +182,13 @@ class Window(private val host: WindowHost, private val root: View) {
     internal var currentId: ElementId? = null
         private set
     private val textStyles = ArrayList<TextStyle>()
+
+    /**
+     * The inherited values where the tree is being built or walked: the window's own, then
+     * those of the `provide` elements around the current place. Set by elements as they lay
+     * out and paint their children, and by `provide` while its block runs.
+     */
+    internal var inherited: InheritedValues? = null
 
     // The last of textStyles, asked for by every view in every frame: a field, not a list call.
     private var currentTextStyle = defaultTextStyle
@@ -225,6 +262,8 @@ class Window(private val host: WindowHost, private val root: View) {
     private var matchedCurrent: ElementId? = null
     private var matchedKeptStyle: TextStyle? = null
     private var matchedCurrentStyle: TextStyle? = null
+    private var matchedKeptValues: InheritedValues? = null
+    private var matchedCurrentValues: InheritedValues? = null
     private var epoch = 0
     private var bounds = Rect.Zero
     private var uncachedViews = false
@@ -410,6 +449,7 @@ class Window(private val host: WindowHost, private val root: View) {
         textStyles.clear()
         textStyles.add(defaultTextStyle)
         currentTextStyle = defaultTextStyle
+        inherited = ownInherited
 
         val node = rootElement.layout(this)
         layoutEngine.compute(node, width, height)
@@ -651,6 +691,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val probe = StaleReadProbe(cache.view)
             enterView(cache)
             checking = probe
+            inherited = cache.inherited
             val again = try {
                 cache.view.render()
             } catch (e: Exception) {
@@ -658,6 +699,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 null
             } finally {
                 checking = null
+                inherited = null
                 enterView(null)
             }
             if (!cache.isCurrent()) continue
@@ -683,6 +725,8 @@ class Window(private val host: WindowHost, private val root: View) {
         // share an id but need elements and layout nodes of their own, so the second one renders.
         if (cache.lastFrame == frame) return null
         if (cache.view !== view || cache.epoch != epoch || !cache.isCurrent()) return null
+        // Its `render` may have read a value that is different here now.
+        if (!sameValues(cache.inherited, inherited)) return null
         return cache
     }
 
@@ -715,6 +759,14 @@ class Window(private val host: WindowHost, private val root: View) {
         if (kept != current) return false
         matchedKept = kept
         matchedCurrent = current
+        return true
+    }
+
+    private fun sameValues(kept: InheritedValues?, current: InheritedValues?): Boolean {
+        if (kept === current || (kept === matchedKeptValues && current === matchedCurrentValues)) return true
+        if (!sameInherited(kept, current)) return false
+        matchedKeptValues = kept
+        matchedCurrentValues = current
         return true
     }
 
@@ -754,6 +806,7 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Starts a new cache for [view]; everything up to [endView] is attributed to it. */
     internal fun beginView(id: ElementId, view: View): ViewCache {
         val cache = ViewCache(this, view, id, epoch, textStyle)
+        cache.inherited = inherited
         // The entities of the cache this replaces are released at the end of the frame, after
         // the new one took hold of them, so they do not lose and regain the window in between.
         val replaced = viewCaches.put(id, cache)
@@ -1070,6 +1123,7 @@ class Window(private val host: WindowHost, private val root: View) {
             currentId = id
             currentHitbox = entry.parentHitbox
             pushTextStyle(popover.inheritedText)
+            inherited = popover.inheritedValues
             try {
                 // The scrim belongs to nothing below it: hovering it hovers nothing there.
                 currentHitbox = -1
@@ -1089,6 +1143,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 open.add(OpenPopover(id, popover, boxId, anchorId, boxFirst, hitboxes.size, restoreFocus = null))
             } finally {
                 popTextStyle()
+                inherited = ownInherited
                 currentId = null
                 currentHitbox = -1
             }

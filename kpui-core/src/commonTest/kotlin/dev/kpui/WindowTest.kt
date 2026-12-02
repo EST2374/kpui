@@ -143,6 +143,9 @@ private object Close : Action
 private sealed interface EditorAction : Action
 private data class GoToLine(val line: Int) : EditorAction
 
+/** An inherited value for the tests, as a density would be. */
+private val Density = Inherited("density") { 1f }
+
 /** A row with a popover of its own, to see the popover come back when the row is reused. */
 private class PopoverRow : View() {
     var renders = 0
@@ -1457,6 +1460,119 @@ class WindowTest {
         assertEquals(SizeClass.Compact, windowSizeClass())
         assertEquals(SizeClass.Expanded, Breakpoints().classOf(900f))
         assertTrue(runCatching { Breakpoints(medium = 900f, expanded = 600f) }.isFailure)
+    }
+
+    @Test
+    fun aProvidedValueReachesItsBlockAndTheViewsInside() {
+        val seen = ArrayList<String>()
+        val inner = CountingView { seen.add("inner ${Density.current}"); div { size(10.px) } }
+        val root = CountingView {
+            div {
+                seen.add("root ${Density.current}")
+                provide(Density, 2f) {
+                    seen.add("block ${Density.current}")
+                    child(inner)
+                }
+                seen.add("after ${Density.current}")
+            }
+        }
+        val reports = ArrayList<StaleRead>()
+        Kpui.staleReadCheck = { reports.add(it) }
+        try {
+            val (window, _) = open(root)
+            assertEquals(listOf("root 1.0", "block 2.0", "after 1.0", "inner 2.0"), seen)
+            // The check renders the reused views again with the values they rendered under.
+            seen.clear()
+            window.redraw()
+            assertEquals(listOf("after 1.0", "block 2.0", "inner 2.0", "root 1.0"), seen.sorted())
+            assertEquals(emptyList(), reports)
+            window.dispose()
+        } finally {
+            Kpui.staleReadCheck = null
+        }
+    }
+
+    @Test
+    fun theWindowsValueHoldsWhereNoElementProvidesAnother() {
+        var outside = 0f
+        var below = 0f
+        val inner = CountingView { below = Density.current; div { size(10.px) } }
+        val other = CountingView { div { size(10.px) } }
+        val root = CountingView {
+            outside = Density.current
+            div { child(other); provide(Density, 2f) { child(inner) } }
+        }
+        val (window, host) = open(root)
+        assertEquals(1f, window[Density])
+        val frames = host.frames
+        window[Density] = 3f
+        assertTrue(host.frames > frames)
+        assertEquals(3f, window[Density])
+        window.redraw()
+        assertEquals(3f to 2f, outside to below)
+        // A view under a changed value renders, whether it reads it or not; one under a value
+        // that stayed does not.
+        assertEquals(listOf(2, 1, 2), listOf(root.renders, inner.renders, other.renders))
+        window[Density] = 3f
+        window.redraw()
+        assertEquals(2, root.renders)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewRendersAgainOnlyWhenTheValueProvidedAroundItChanges() {
+        var seen = 0f
+        val inner = CountingView { seen = Density.current; div { size(10.px) } }
+        val root = CountingView {
+            div { provide(Density, if (value >= 2) 5f else 2f) { child(inner) } }
+        }
+        val (window, _) = open(root)
+        root.value = 1
+        window.redraw()
+        // The parent rendered and provided an equal value: the child is reused.
+        assertEquals(listOf(2, 1), listOf(root.renders, inner.renders))
+        root.value = 2
+        window.redraw()
+        assertEquals(listOf(3, 2), listOf(root.renders, inner.renders))
+        assertEquals(5f, seen)
+        window.dispose()
+    }
+
+    @Test
+    fun popoversAndListRowsSeeTheValueWhereTheyAre() {
+        var inPopover = 0f
+        val rows = ArrayList<Float>()
+        var painted = 0f
+        val content = CountingView { inPopover = Density.current; div { size(10.px) } }
+        val (window, _) = window {
+            div {
+                provide(Density, 2f) {
+                    div {
+                        size(20.px)
+                        popover(open = true, onClose = {}, takesFocus = false) { child(content) }
+                    }
+                    uniformList(count = 3, itemHeight = 10.px, block = { size(100.px) }) { index ->
+                        div { rows.add(Density.current); text("Row $index") }
+                    }
+                    canvas(block = { size(10.px) }) { painted = Density.current }
+                }
+            }
+        }
+        assertEquals(2f, inPopover)
+        assertEquals(listOf(2f, 2f, 2f), rows)
+        assertEquals(2f, painted)
+        window.dispose()
+    }
+
+    @Test
+    fun outsideAFrameAProvidedValueHoldsInItsBlockOnly() {
+        assertEquals(1f, Density.current)
+        var inside = 0f
+        val box = provide(Density, 4f) { inside = Density.current }
+        assertEquals(4f, inside)
+        assertEquals(1f, Density.current)
+        assertTrue(box.children.isEmpty())
+        assertEquals("density", Density.toString())
     }
 
     @Test

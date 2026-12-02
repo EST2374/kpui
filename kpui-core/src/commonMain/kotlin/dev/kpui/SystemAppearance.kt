@@ -15,16 +15,16 @@ object SystemAppearance {
     var safeArea: Edges by globalState(Edges.Zero)
 
     /**
-     * Whether the UI behind the system bars is dark, so their icons should be light. The app
-     * sets this (the components' `surface { }` does, from the theme) and the Android host
-     * applies it; `null` leaves the bars alone.
+     * Whether the UI behind the system bars is dark, so their icons should be light, for every
+     * window that did not say so itself with [reportContentBehindBars] (the components'
+     * `surface { }` does). The Android host applies it; `null` leaves the bars alone.
      */
     var contentIsDark: Boolean? by globalState(null)
 
     /**
-     * The colour of the UI behind the system bars. The app sets it (the components' `surface { }`
-     * does, from the theme) and the Android host makes it the window's background, from which
-     * Android 15 and later pick the colour and the icons of a three-button navigation bar;
+     * The colour of the UI behind the system bars, for every window that did not say so itself
+     * with [reportContentBehindBars]. The Android host makes it the window's background, from
+     * which Android 15 and later pick the colour and the icons of a three-button navigation bar;
      * `null` leaves the window's background alone.
      */
     var windowColor: Color? by globalState(null)
@@ -35,6 +35,20 @@ object SystemAppearance {
      * room. A host that changes it calls [Window.refresh] on its windows.
      */
     var fontScale: FontScale by globalState(FontScale.Unscaled)
+}
+
+/**
+ * Says how the content of the window being drawn looks behind its system bars: whether it is
+ * [dark], so that the bars get light icons, and its [color], which Android 15 and later put
+ * behind a three-button navigation bar. Call it in the `render` of a window's root; the
+ * components' `surface { }` does, from the theme. Each window keeps what it was told, so two
+ * activities or windows with different themes leave each other's bars alone, and telling it
+ * renders nothing again. Outside a window's frame it does nothing.
+ */
+fun reportContentBehindBars(dark: Boolean, color: Color) {
+    val window = Kpui.windowDrawingHere() ?: return
+    window.contentIsDark = dark
+    window.contentColor = color
 }
 
 /** Maps a text size, in logical pixels, to the size it is shaped and drawn at. */

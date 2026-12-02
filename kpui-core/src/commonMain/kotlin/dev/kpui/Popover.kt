@@ -72,6 +72,10 @@ class Popover internal constructor(
     internal var inheritedText = TextStyle()
         private set
 
+    /** The [Inherited] values where the popover was added, which its content sees as well. */
+    internal var inheritedValues: InheritedValues? = null
+        private set
+
     // The node the box got from the wrapper last, and the wrapper made for it.
     private var wrapped: LayoutNode? = null
     private var wrapper: LayoutNode? = null
@@ -107,6 +111,7 @@ class Popover internal constructor(
         val kept = id
         if (kept == null || kept.parent !== parentId || kept.key != own) id = ElementId(parentId, own)
         inheritedText = cx.textStyle
+        inheritedValues = cx.inherited
         // In its parent's layout the popover is nothing: out of the flow, without size.
         return keptNode ?: LayoutNode(Style(position = Position.Absolute, width = Px(0f), height = Px(0f)))
     }

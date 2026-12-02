@@ -60,6 +60,9 @@ from experience. Every point names where it came up and what would have helped.
    On Android it is worse: the gallery, the chat and the player are three activities in one
    process, so each `onCreate` has to install its theme and the gallery has to put the default
    back.
+   *Done (D3):* `ChatView` and `MusicView` bring their own `Themes` through `surface(themes)`;
+   the activities, `Main.kt` and `Screenshots.kt` set and reset nothing, and the gallery's
+   screenshots give each window its own mode (`window.themes`).
 7. **Fill or outline is the caller's call for every icon.** `icon(path)` fills,
    `icon(path) { stroke() }` draws the outline, and the path data does not say which one it was
    drawn for. A wrong guess shows up only in a screenshot (a filled "search" glass is a black

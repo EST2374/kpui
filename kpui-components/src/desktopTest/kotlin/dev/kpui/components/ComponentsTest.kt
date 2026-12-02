@@ -143,6 +143,44 @@ private class Overlays : View() {
     }
 }
 
+/** Records the theme it rendered with. */
+private class ThemeProbe : View() {
+    var seen: Theme? = null
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        seen = theme
+        return div { size(10.px) }
+    }
+}
+
+/** A light page with a dark part, in which a button has a menu open and a view is embedded. */
+private class ThemedPart : View() {
+    var menuOpen by state(true)
+    var part by state(Theme.dark())
+    val inner = ThemeProbe()
+
+    override fun render(): Element = surface {
+        col(); gap(8.px); p(8.px)
+        button("Outside") {}
+        themed(part) {
+            col(); gap(8.px); p(8.px); bg(theme.palette.window)
+            button("Inside") { menu(menuOpen, onClose = { menuOpen = false }) { item("Item") {} } }
+            child(inner)
+        }
+    }
+}
+
+/** A page whose button switches the themes it is shown under to dark, as a settings page would. */
+private class ModeSwitch : View() {
+    override fun render(): Element = surface {
+        val themes = themes()
+        p(8.px)
+        button("Dark") { onClick { themes.mode = ThemeMode.Dark } }
+    }
+}
+
 /** Every component in a block, as most code writes it. [Chained] makes the same in a chain. */
 private class Blocks : View() {
     var clicks by state(0)
@@ -227,6 +265,7 @@ class ComponentsTest {
         host.dispose()
         ThemeManager.mode = ThemeMode.System
         ThemeManager.light = Theme.light()
+        ThemeManager.dark = Theme.dark()
         Kpui.staleReadCheck = null
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
@@ -437,6 +476,98 @@ class ComponentsTest {
         assertTrue(pageHost.window.scroll(100f, 100f, 0f, 11f))
         assertSameAsFull("the page scrolled by half a pixel", 0)
         pageHost.dispose()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Themes per window and subtree
+    // -----------------------------------------------------------------------------------------
+
+    private fun HeadlessWindow.fills(): List<Any?> = renderFrame().ops.filterIsInstance<DrawOp.Quad>().map { it.fill }
+
+    @Test
+    fun windowsHaveThemesOfTheirOwn() {
+        ThemeManager.mode = ThemeMode.Light
+        val light = Theme.light().palette
+        val dark = Theme.dark().palette
+        val own = ModeSwitch()
+        val shared = ThemeProbe()
+        val first = HeadlessWindow(200, 100) { own }
+        val second = HeadlessWindow(200, 100) { shared }
+        try {
+            val themes = Themes()
+            first.window.themes = themes
+            assertTrue(first.window.themes === themes)
+            assertTrue(second.window.themes === ThemeManager)
+            assertEquals(light.window, first.fills().first())
+            // The page's button switches the themes it was shown under: its window's.
+            first.press(30f, 24f)
+            assertEquals(ThemeMode.Dark, themes.mode)
+            assertEquals(dark.window, first.fills().first())
+            second.renderPng()
+            assertEquals(Theme.light(), shared.seen)
+            assertEquals(1, shared.renders)
+            // And the process-wide themes leave a window with its own alone.
+            ThemeManager.mode = ThemeMode.Dark
+            second.renderPng()
+            assertEquals(Theme.dark(), shared.seen)
+            assertEquals(dark.window, first.fills().first())
+            first.window.themes = ThemeManager
+            ThemeManager.mode = ThemeMode.Light
+            assertEquals(light.window, first.fills().first())
+        } finally {
+            first.dispose()
+            second.dispose()
+        }
+    }
+
+    @Test
+    fun aThemedPartUsesItsThemeForComponentsMenusAndViews() {
+        ThemeManager.mode = ThemeMode.Light
+        val light = Theme.light().palette
+        val dark = Theme.dark().palette
+        val part = ThemedPart()
+        val window = HeadlessWindow(320, 320) { part }
+        try {
+            window.renderPng()
+            window.renderPng()
+            val fills = window.fills()
+            assertTrue(light.surface in fills, "the button outside is light")
+            assertTrue(dark.window in fills, "the part has the dark background")
+            // The button inside and the box of its menu, painted after the tree.
+            assertEquals(2, fills.count { it == dark.surface })
+            assertEquals(Theme.dark(), part.inner.seen)
+
+            // The check renders reused views a second time, which would count here. It has
+            // seen the part's views reused by now.
+            Kpui.staleReadCheck = null
+            val renders = part.inner.renders
+            // The window turning dark does not concern the part, which has a theme of its own.
+            ThemeManager.mode = ThemeMode.Dark
+            window.renderPng()
+            assertEquals(renders, part.inner.renders)
+            assertEquals(Theme.dark(), part.inner.seen)
+            assertEquals(3, window.fills().count { it == dark.surface })
+
+            // A new theme for the part renders the views inside it.
+            val violet = Theme.dark().withAccent(rgb(0x7C3AED))
+            part.part = violet
+            window.renderPng()
+            assertEquals(renders + 1, part.inner.renders)
+            assertEquals(violet, part.inner.seen)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun outsideAFrameTheThemeIsThatOfThemeManager() {
+        ThemeManager.mode = ThemeMode.Dark
+        assertEquals(Theme.dark(), theme)
+        assertTrue(themes() === ThemeManager)
+        var inside: Theme? = null
+        themed(Theme.light()) { inside = theme }
+        assertEquals(Theme.light(), inside)
+        assertEquals(Theme.dark(), theme)
     }
 
     // -----------------------------------------------------------------------------------------
