@@ -193,6 +193,7 @@ class ViewElement(val view: View) : Element() {
             cache = fresh
             try {
                 val stats = cx.frameStats
+                cx.inspector?.rendered(view)
                 val rendered = if (stats == null) {
                     view.render()
                 } else {
@@ -314,6 +315,9 @@ open class Div : Element(), Styled, ParentElement {
 
     /** [elementId], or `null` before the element was first laid out. */
     internal val idOrNull: ElementId? get() = if (::elementId.isInitialized) elementId else null
+
+    /** The key given to [id], if one was. */
+    internal val explicitKey: Any? get() = key
 
     override fun <E : Element> add(element: E): E {
         val from = element.parent
@@ -706,6 +710,7 @@ open class Div : Element(), Styled, ParentElement {
         if (s.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         paintedBounds = bounds
+        if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
         cx.pushId(elementId)
 
         val layered = s.opacity < 1f

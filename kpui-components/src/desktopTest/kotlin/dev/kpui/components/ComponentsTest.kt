@@ -75,12 +75,13 @@ private class Form : View() {
 
     override fun render(): Element = surface {
         col(); gap(16.px); p(16.px)
-        button("Click", ButtonVariant.Primary) { onClick { clicks++ } }       // y 16..48
-        checkbox(checked, "Check") { checked = it }                           // y 64..
-        switch(on) { on = it }                                                // y 96..116
-        slider(level, style = { w(200.px) }) { level = it }                   // y 132..152
-        textField(name, style = { w(200.px) }) { name = it }                  // y 168..200
-        radio(choice == "b", "B") { choice = "b" }                            // y 216..
+        // Tests find these by their labels, or by an id where there is none.
+        button("Click", ButtonVariant.Primary) { onClick { clicks++ } }
+        checkbox(checked, "Check", style = { id("check") }) { checked = it }
+        switch(on, style = { id("switch") }) { on = it }
+        slider(level, style = { id("level"); w(200.px) }) { level = it }
+        textField(name, style = { id("name"); w(200.px) }) { name = it }
+        radio(choice == "b", "B") { choice = "b" }
     }
 }
 
@@ -125,6 +126,7 @@ private class Overlays : View() {
     override fun render(): Element = surface {
         col(); gap(8.px); p(8.px)
         button("Menu") {
+            id("menu-button")
             onClick { menuOpen = !menuOpen }
             menu(menuOpen, onClose = { menuOpen = false }) {
                 item("One") { chosen = "One" }
@@ -246,12 +248,6 @@ class ComponentsTest {
 
     private fun frame() { host.renderPng() }
 
-    private fun click(x: Float, y: Float) {
-        window.mouseDown(x, y)
-        window.mouseUp(x, y)
-        frame()
-    }
-
     // Every frame of these tests also checks that the components render only from state.
     private val staleReads = ArrayList<StaleRead>()
 
@@ -272,40 +268,40 @@ class ComponentsTest {
 
     @Test
     fun buttonClicks() {
-        frame()
-        click(30f, 30f)
+        host.clickText("Click")
         assertEquals(1, view.clicks)
     }
 
     @Test
     fun checkboxTogglesFromBoxAndLabel() {
-        frame()
-        click(24f, 74f)
+        // The box is the checkbox's left 16 pixels.
+        val checkbox = host.boundsOf("check")
+        host.click(checkbox.x + 8f, checkbox.center.y)
         assertTrue(view.checked)
-        click(60f, 74f)
+        host.clickText("Check")
         assertFalse(view.checked)
     }
 
     @Test
     fun switchAndRadioChangeState() {
-        frame()
-        click(30f, 106f)
+        host.click("switch")
         assertTrue(view.on)
-        click(24f, 226f)
+        host.clickText("B")
         assertEquals("b", view.choice)
     }
 
     @Test
     fun sliderFollowsClickDragAndKeys() {
-        frame()
-        // The thumb is 16 px wide, so the usable track runs from x = 24 to x = 208.
-        window.mouseDown(116f, 142f)
+        // The thumb is 16 px wide and stays on the track, so its middle covers all but 8 px
+        // at either end: the middle of the slider is the middle of the range.
+        val slider = host.boundsOf("level")
+        window.mouseDown(slider.center.x, slider.center.y)
         frame()
         assertEquals(0.5f, view.level, 0.01f)
-        window.mouseMove(300f, 142f)
+        window.mouseMove(slider.right + 80f, slider.center.y)
         frame()
         assertEquals(1f, view.level)
-        window.mouseUp(300f, 142f)
+        window.mouseUp(slider.right + 80f, slider.center.y)
         window.keyDown(Keys.Home)
         frame()
         assertEquals(0f, view.level)
@@ -316,8 +312,7 @@ class ComponentsTest {
 
     @Test
     fun textFieldTypesWithRealTextMetrics() {
-        frame()
-        click(40f, 184f)
+        host.click("name")
         for (char in "kpui") window.textInput(char.toString())
         frame()
         assertEquals("kpui", view.name)
@@ -326,7 +321,8 @@ class ComponentsTest {
         frame()
         assertEquals("pui", view.name)
         // Clicking at the far right of the field puts the caret at the end.
-        click(200f, 184f)
+        val field = host.boundsOf("name")
+        host.click(field.right - 8f, field.center.y)
         window.textInput("!")
         frame()
         assertEquals("pui!", view.name)
@@ -368,8 +364,7 @@ class ComponentsTest {
             }
             assertTrue(blockHost.renderPng().contentEquals(chainHost.renderPng()), "pixels differ with style rules")
             // A handler added in the chain is the one a block would have set.
-            chainHost.window.mouseDown(270f, 90f)
-            chainHost.window.mouseUp(270f, 90f)
+            chainHost.clickText("Follow")
             assertEquals(1, chained.clicks)
         } finally {
             blockHost.dispose()
@@ -468,7 +463,8 @@ class ComponentsTest {
         assertSameAsFull("the cards moved by half a pixel", 0)
         // The button of the second card is under the pointer now and shows its hover style. The
         // card's elements are styled and painted again; `render` has nothing new to say.
-        pageHost.window.mouseMove(60f, 200f)
+        val second = pageHost.find { it.text == "Click" && it.isVisible }[1].center
+        pageHost.window.mouseMove(second.x, second.y)
         assertSameAsFull("the pointer is over a button", 0)
         // And with the hover style still showing, the page scrolls on by whole and half pixels.
         assertTrue(pageHost.window.scroll(100f, 100f, 0f, 20f))
@@ -500,7 +496,7 @@ class ComponentsTest {
             assertTrue(second.window.themes === ThemeManager)
             assertEquals(light.window, first.fills().first())
             // The page's button switches the themes it was shown under: its window's.
-            first.press(30f, 24f)
+            first.clickText("Dark")
             assertEquals(ThemeMode.Dark, themes.mode)
             assertEquals(dark.window, first.fills().first())
             second.renderPng()
@@ -585,23 +581,15 @@ class ComponentsTest {
         }
     }
 
-    private fun HeadlessWindow.press(x: Float, y: Float) {
-        window.mouseDown(x, y)
-        window.mouseUp(x, y)
-        renderPng()
-    }
-
-    private fun HeadlessWindow.shows(text: String): Boolean =
-        renderFrame().ops.any { (it as? DrawOp.Glyphs)?.text?.contains(text) == true }
-
     @Test
     fun aMenuOpensBelowItsButtonAndChoosesWithMouseOrKeys() {
         overlays { view, window ->
-            window.press(20f, 20f)
+            window.clickText("Menu")
             assertTrue(view.menuOpen)
             assertTrue(window.shows("Three"))
-            // The first item is 4 px below the button (8 to 40) and 4 px into the menu.
-            window.press(30f, 64f)
+            // The menu opens below its button, without covering it.
+            assertTrue(window.find { it.text == "One" }.single().bounds.y > window.boundsOf("menu-button").bottom)
+            window.clickText("One")
             assertEquals("One", view.chosen)
             assertFalse(view.menuOpen)
 
@@ -616,7 +604,7 @@ class ComponentsTest {
             assertEquals("Three", view.chosen)
             assertFalse(view.menuOpen)
 
-            window.press(20f, 20f)
+            window.clickText("Menu")
             assertTrue(window.window.keyDown(Keys.Escape))
             window.renderPng()
             assertFalse(view.menuOpen)
@@ -627,16 +615,17 @@ class ComponentsTest {
     @Test
     fun aDialogCoversThePageAndClosesOnEscapeOrTheScrim() {
         overlays { view, window ->
-            window.press(20f, 60f)
+            window.clickText("Dialog")
             assertTrue(view.dialogOpen)
             assertTrue(window.shows("Sure?"))
             window.window.keyDown(Keys.Escape)
             window.renderPng()
             assertFalse(view.dialogOpen)
 
-            window.press(20f, 60f)
+            window.clickText("Dialog")
             // A press on the scrim over the menu button closes the dialog, not opens the menu.
-            window.press(20f, 20f)
+            val menu = window.boundsOf("menu-button").center
+            window.click(menu.x, menu.y)
             assertFalse(view.dialogOpen)
             assertFalse(view.menuOpen)
         }
@@ -645,7 +634,7 @@ class ComponentsTest {
     @Test
     fun aTooltipShowsAfterThePointerRestsAndGoesWhenItLeaves() {
         overlays { _, window ->
-            window.window.mouseMove(20f, 100f)
+            window.hoverText("Tip")
             window.renderPng()
             assertFalse(window.shows("Hello there"))
             window.advance(250)
@@ -675,9 +664,9 @@ class ComponentsTest {
             window.window.mouseDown(100f, 150f, dev.kpui.MouseButton.Right)
             window.window.mouseUp(100f, 150f, dev.kpui.MouseButton.Right)
             window.renderPng()
-            val copy = window.renderFrame().ops.firstNotNullOf { (it as? DrawOp.Glyphs)?.takeIf { op -> "Copy" in op.text } }
+            val copy = window.find { it.text == "Copy" }.single().bounds
             assertTrue(copy.x > 100f && copy.y > 150f, "the menu opens at the press, below and to the right")
-            window.press(copy.x + 5f, copy.y - 5f)
+            window.clickText("Copy")
             assertEquals("Copy", view.chosen)
             assertEquals(null, view.at)
         } finally {

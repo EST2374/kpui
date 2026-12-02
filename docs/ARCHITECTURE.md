@@ -765,3 +765,56 @@ on different threads, as headless windows in tests or on a server are. Each wind
 reads of its own thread, and the lists that several windows change (the open windows, the
 windows an entity is shown in) are replaced under a lock. Models may be shared between such
 windows; views may not.
+
+## Testing through a window
+
+Tests drive a `HeadlessWindow` (or, in common tests, a `Window` with a fake host) the way a user
+would, and find what to act on by what the last frame shows, not by coordinates (`Lookup.kt`):
+
+- `find { }` lists `Found` items: first the elements that take input, from the window's
+  hitboxes in paint order (popovers after the tree), each with its `ElementId`, its bounds and
+  the part of them the clips leave visible; then the lines of text, from the scene's glyph runs
+  (runs that continue each other on one baseline make one line) and platform text layouts, with
+  the clips of the scene applied. The text box is the line's advance and its font size, close
+  to the letters; that is what a click needs.
+- `boundsOf(key)` and `click(key)` look for the visible element with that `id(key)` (a sibling
+  index does not count), `clickText(text)` and `hoverText(text)` for the visible line that reads
+  exactly that. None or several is an exception that lists what there is: a test should fail
+  with a hint, not click somewhere.
+- `HeadlessWindow`'s versions draw the pending frame first and the frame the input asked for
+  after, as a screen does between events; focus that returns from a closed menu arrives in it.
+
+Time is the other thing a test has to control. `HeadlessWindow.advance` moves the frame clock
+(animations, the caret, a tooltip's delay). Coroutines run on `Kpui.uiDispatcher`, which is
+the platform's UI thread and follows the wall clock. A `VirtualClock` is a dispatcher whose
+`delay` and `withTimeout` wait for `advance` instead: given one, a headless window installs it
+as the UI dispatcher, runs what is ready before every frame and moves it with `advance`. It
+implements kotlinx.coroutines' `Delay`, which that library marks internal; that is also how
+kotlinx-coroutines-test takes over time, and it spares the library a dependency on a test
+artifact.
+
+## The inspector (roadmap D5)
+
+`window.inspecting = true`, or the action `ToggleInspector` bound to a key
+(`Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)`; the window takes it when no element
+does), draws a debug overlay on top of the frame, after the popovers (`Inspector.kt`):
+
+- an outline and a tag for the innermost box under the pointer: its kind and id
+  (`div #send`, `text "Send"`) and its size;
+- a panel in the corner away from the pointer with a timeline of the last 90 frames (render,
+  layout and paint stacked, a line at 16.7 ms), the times of the last frame, and the views the
+  last frame that did any work rendered or laid out again, each with the reason the window
+  decided on: new, its own state, an entity it read (named), an inherited value, a refresh;
+  for a view laid out again, hover/focus/scrolling/time in it, a view inside it, or the text
+  style around it;
+- the box under the pointer once more, with its `ElementId` and the view it belongs to.
+
+The overlay is elements like any other, laid out and painted by the window into the scene, but
+without handlers, so it takes no input and the window below works as usual.
+
+While it is off, the window holds no `Inspector`, and the few places that would feed one
+(`keptView` and `reuseView` when they decide, `Div` and `Text` when they paint, the pointer
+moving) only find that out; the M0 benchmarks show no difference. While it is on, the frames
+are timed as with `onFrameStats`, the pointer moving draws a frame, and views do not replay what
+they painted: the boxes are recorded as they are painted, so every view paints in every frame.
+Paint times in the timeline are therefore those of a full paint.

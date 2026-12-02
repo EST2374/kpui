@@ -110,6 +110,12 @@ internal class HitboxList {
         return Rect(rects[at], rects[at + 1], rects[at + 2], rects[at + 3])
     }
 
+    /** The part of the box at [index] that the clips left visible. */
+    fun visibleBounds(index: Int): Rect {
+        val at = index * 8 + 4
+        return Rect(rects[at], rects[at + 1], rects[at + 2], rects[at + 3])
+    }
+
     fun hitbox(index: Int): Hitbox = Hitbox(ids[index]!!, bounds(index), elements[index]!!)
 
     /** The hitbox registered last for [id], or -1. */

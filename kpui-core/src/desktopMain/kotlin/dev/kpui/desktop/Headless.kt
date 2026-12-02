@@ -2,10 +2,20 @@ package dev.kpui.desktop
 
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.Found
+import dev.kpui.Kpui
+import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.View
+import dev.kpui.VirtualClock
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.boundsOf
+import dev.kpui.click
+import dev.kpui.clickText
+import dev.kpui.find
+import dev.kpui.hoverText
+import dev.kpui.shows
 import java.io.File
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Surface
@@ -20,6 +30,16 @@ import org.jetbrains.skia.Surface
  * window.screenshot(File("counter.png"))
  * ```
  *
+ * Tests find what to click by what is shown, rather than by coordinates:
+ *
+ * ```
+ * window.clickText("Send")              // the button whose label reads "Send"
+ * window.click("composer")              // the element given id("composer")
+ * assertTrue(window.shows("Delivered"))
+ * ```
+ *
+ * With a [clock], coroutines that entities launch wait for [advance] instead of the wall clock.
+ *
  * [width] and [height] are logical pixels; [scale] multiplies the resolution of the output.
  */
 class HeadlessWindow(
@@ -27,8 +47,17 @@ class HeadlessWindow(
     height: Int,
     val scale: Float = 1f,
     private val background: Color = Color.White,
+    /**
+     * Time for the coroutines of the views and models: installed as [Kpui.uiDispatcher], run
+     * before every frame and moved by [advance]. `null` leaves the dispatcher alone.
+     */
+    val clock: VirtualClock? = null,
     root: () -> View,
 ) : WindowHost {
+    init {
+        if (clock != null) Kpui.uiDispatcher = clock
+    }
+
     override val textSystem = SkiaTextSystem()
     override var clipboardText: String? = null
 
@@ -82,9 +111,13 @@ class HeadlessWindow(
         frameRequested = true
     }
 
-    /** Moves the simulated clock forward. */
+    /**
+     * Moves the simulated clock forward: animations, and with a [clock] the coroutines, which
+     * run what became due on the way.
+     */
     fun advance(millis: Long) {
         timeNanos += millis * 1_000_000L
+        clock?.advance(millis)
         frameRequested = true
     }
 
@@ -98,6 +131,8 @@ class HeadlessWindow(
             ?: Surface.makeRasterN32Premul((width * scale).toInt(), (height * scale).toInt()).also { surface = it }
         val canvas = target.canvas
         val sceneRenderer = renderer ?: SkiaSceneRenderer(canvas).also { renderer = it }
+        // What was launched or resumed since the last frame runs first, as on a UI thread.
+        clock?.runCurrent()
         frameRequested = false
         canvas.clear(background.argb)
         canvas.save()
@@ -128,6 +163,47 @@ class HeadlessWindow(
     fun screenshot(file: File) {
         file.parentFile?.mkdirs()
         file.writeBytes(renderPng())
+    }
+
+
+    // -----------------------------------------------------------------------------------------
+    // Finding what is shown. Each draws the pending frame first, so it sees the input before it,
+    // and the input ones draw the frame they ask for after, as a screen would: focus that comes
+    // back from a closed menu, for one, arrives in that frame.
+    // -----------------------------------------------------------------------------------------
+
+    /** What the window shows that [predicate] accepts; see [Window.find]. */
+    fun find(predicate: (Found) -> Boolean = { true }): List<Found> = current().find(predicate)
+
+    /** Where the element that was given `id(key)` is; see [Window.boundsOf]. */
+    fun boundsOf(key: Any): Rect = current().boundsOf(key)
+
+    /** Clicks the element that was given `id(key)`; see [Window.click]. */
+    fun click(key: Any) = input { current().click(key) }
+
+    /** Clicks the middle of what [found] is. */
+    fun click(found: Found) = input { current().click(found) }
+
+    /** Clicks the line of text that reads [text], and what is under it; see [Window.clickText]. */
+    fun clickText(text: String) = input { current().clickText(text) }
+
+    /** Moves the pointer onto the line of text that reads [text]. */
+    fun hoverText(text: String) = input { current().hoverText(text) }
+
+    /** Clicks at ([x], [y]), in logical pixels. */
+    fun click(x: Float, y: Float) = input { current().click(x, y) }
+
+    /** Whether a visible line of text contains [text]. */
+    fun shows(text: String): Boolean = current().shows(text)
+
+    private fun current(): Window {
+        if (frameRequested) renderFrame()
+        return window
+    }
+
+    private inline fun input(action: () -> Unit) {
+        action()
+        if (frameRequested) renderFrame()
     }
 
     fun dispose() = window.dispose()

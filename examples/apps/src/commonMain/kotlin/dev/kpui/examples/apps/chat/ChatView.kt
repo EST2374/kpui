@@ -160,7 +160,7 @@ class ChatView(
     }
 
     private fun ParentElement.chatRow(colors: ChatColors, chat: Chat, selected: Boolean) = div {
-        id(chat.id)
+        id("chat-${chat.id}")
         row(); itemsCenter(); gap(12.px); h(ROW_HEIGHT.px); p(0.px, 14.px); flexNone()
         cursorPointer()
         if (selected) bg(colors.selectedRow) else hover { bg(colors.hoverRow) }
@@ -208,7 +208,7 @@ class ChatView(
         div {
             row(); itemsCenter(); gap(12.px); h(HEADER_HEIGHT.px); p(0.px, 16.px); flexNone()
             bg(colors.bar)
-            if (compact) iconButton(AppIcons.Back, stroke = true) { model.closeChat() }
+            if (compact) iconButton(AppIcons.Back, stroke = true, key = "back") { model.closeChat() }
             avatar(chat.name, chat.hue, 40.px)
             div {
                 col(); flex1(); minW(0.px)
@@ -319,6 +319,7 @@ class ChatView(
             onSubmit { send(chat.id) }
         }) { model.setDraft(chat.id, it) }
         div {
+            id("send")
             size(40.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
             bg(theme.palette.accent)
             hover { bg(theme.palette.accent.darken(0.1f)) }
@@ -335,7 +336,9 @@ class ChatView(
 
     // -----------------------------------------------------------------------------------------
 
-    private fun ParentElement.iconButton(path: String, stroke: Boolean, action: () -> Unit) = div {
+    /** A round button with an icon; [key] names it for tests, as it has no label to find it by. */
+    private fun ParentElement.iconButton(path: String, stroke: Boolean, key: String? = null, action: () -> Unit) = div {
+        if (key != null) id(key)
         size(40.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
         hover { bg(theme.palette.surfaceHover) }
         active { bg(theme.palette.surfacePressed) }
@@ -344,8 +347,7 @@ class ChatView(
         icon(path) { size(22.px); color(muted); if (stroke) stroke(1.8f) }
     }
 
-    companion object {
-        /** Heights the tests rely on to find rows without a layout lookup. */
+    private companion object {
         const val HEADER_HEIGHT = 60
         const val SEARCH_HEIGHT = 52
         const val ROW_HEIGHT = 72

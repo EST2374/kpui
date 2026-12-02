@@ -1192,8 +1192,8 @@ code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed hei
 - [x] D1 Reactive props and a stale-read check ([#6](https://github.com/EST2374/kpui/issues/6))
 - [x] D2 The window's size as state ([#7](https://github.com/EST2374/kpui/issues/7))
 - [x] D3 Themes per window or subtree ([#8](https://github.com/EST2374/kpui/issues/8))
-- [ ] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
-- [ ] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
+- [x] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
+- [x] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
 - [ ] D6 One import for the DSL, `center()` that makes a flex container ([#11](https://github.com/EST2374/kpui/issues/11))
 
 From [ASSESSMENT.md](ASSESSMENT.md) and the example apps' `FEEDBACK.md`: what Compose developers
@@ -1237,12 +1237,29 @@ id and by text (`boundsOf(id)`, `click(id)`, `clickText("Send")`, `find { }`) fr
 and ids that exist. And a test dispatcher for `Kpui.uiDispatcher` that `HeadlessWindow.advance`
 drives, so models with `delay` can be tested through the window. Convert `ComponentsTest`'s
 fixed coordinates as the first user.
+**Done** (ARCHITECTURE.md, "Testing through a window"): the lookups are common code on `Window`
+(`find`, `boundsOf`, `click(key)`, `clickText`, `hoverText`, `shows`), so they work in
+`WindowTest` and on the native headless window too; `HeadlessWindow`'s draw the frames around
+them. Elements come from the hitboxes, texts from the scene, both with what the clips leave
+visible; no match or several fail with a list of what is there. `VirtualClock` is the test
+dispatcher, given to a headless window as `clock`. `ComponentsTest`, the screenshots and the
+native gallery test no longer click coordinates, and the screenshots stayed the same to the
+byte. The example apps' models wait with `delay` instead of keeping their own time, and
+`AppsTest` runs them on a `VirtualClock` and clicks labels and ids; the screenshots of the apps
+stayed the same to the byte as well.
 
 **D5 · Inspector overlay.** A debug overlay any host can toggle (a key, or an API): outlines of
 layout boxes with ids and sizes under the pointer, which views rendered, were laid out or reused
 in the last frame and why, and a frame timeline from `FrameStats`. It must cost nothing while
 off. This is the first piece of tooling; a preview would need compiler integration and comes
 later, if at all.
+**Done** (ARCHITECTURE.md, "The inspector"): `window.inspecting` and the action
+`ToggleInspector`, which the examples bind to Ctrl+Shift+I. The reasons come from where the
+window decides to render or lay out a view, the boxes from paint, the timeline from
+`FrameStats`. Off, it is a null check in those places; the M0 benchmarks are unchanged, to
+the byte in allocation. On, every view paints in every frame, so that its boxes are known. The
+screenshots have one more, `gallery-inspector.png`. Left for later: measuring padding and
+margins in the outline, and picking a box with a click to keep it.
 
 **D6 · One import, a flex-making `center()`.** Styling functions are top-level extensions, so a
 view file imports dozens of them. Offer one package to import with `.*` for the whole DSL

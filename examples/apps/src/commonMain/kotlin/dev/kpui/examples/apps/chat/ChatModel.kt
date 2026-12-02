@@ -32,11 +32,11 @@ data class Chat(
  * The chats and everything that happens in them: selecting, drafts, sending, and the replies
  * that come back.
  *
- * Time is the model's own: [advance] moves it, and the replies come when it has moved far
- * enough. With [realTime] a coroutine advances it while something waits; tests and screenshots
- * pass `false` and call [advance] themselves, so they never depend on the wall clock.
+ * The other side takes its time: after a message is sent, a coroutine of the model waits with
+ * `delay` before they read it, type and answer. That is real time in the app; tests and
+ * screenshots run the model on a [dev.kpui.VirtualClock], which moves only when they say so.
  */
-class ChatModel(private val realTime: Boolean = true) : Entity() {
+class ChatModel : Entity() {
     var chats by state(sampleChats())
         private set
 
@@ -50,14 +50,11 @@ class ChatModel(private val realTime: Boolean = true) : Entity() {
     var drafts by state(emptyMap<Int, String>())
         private set
 
-    private var elapsedMillis = 0L
+    // Not state: no view shows the clock, only the messages that took their time from it.
+    private var minutes = 0
+    private var minuteTicker: Job? = null
     private var nextId = 1000
-    private val pending = ArrayList<Pending>()
-    private var ticker: Job? = null
     private val replyIndex = HashMap<Int, Int>()
-
-    private class Pending(val dueAt: Long, val chatId: Int, val kind: Kind, val messageId: Int = 0)
-    private enum class Kind { Read, Typing, Reply }
 
     /** The chats that match [search], most recent first. */
     val visibleChats: List<Chat>
@@ -72,11 +69,14 @@ class ChatModel(private val realTime: Boolean = true) : Entity() {
 
     val selected: Chat? get() = chats.firstOrNull { it.id == selectedId }
 
-    /** The clock the messages show, starting at 9:41. */
+    /**
+     * The time new messages show. It starts at 9:41, the same in every screenshot, and goes on
+     * a minute at a time once the first message is sent.
+     */
     val clock: String
         get() {
-            val minutes = 9 * 60 + 41 + (elapsedMillis / 60_000L).toInt()
-            return "${minutes / 60 % 24}:${(minutes % 60).toString().padStart(2, '0')}"
+            val total = 9 * 60 + 41 + minutes
+            return "${total / 60 % 24}:${(total % 60).toString().padStart(2, '0')}"
         }
 
     fun select(id: Int) {
@@ -95,7 +95,10 @@ class ChatModel(private val realTime: Boolean = true) : Entity() {
         drafts = drafts + (chatId to text)
     }
 
-    /** Sends the draft of [chatId]; the other side reads it, types, and answers a little later. */
+    /**
+     * Sends the draft of [chatId]. A second later the other side reads it, starts typing
+     * shortly after, and answers three seconds after it was sent.
+     */
     fun send(chatId: Int) {
         val text = draft(chatId).trim()
         if (text.isEmpty()) return
@@ -103,44 +106,37 @@ class ChatModel(private val realTime: Boolean = true) : Entity() {
         update(chatId) { it.copy(messages = it.messages + message) }
         drafts = drafts - chatId
         moveToTop(chatId)
-        pending += Pending(elapsedMillis + 1_000L, chatId, Kind.Read, message.id)
-        pending += Pending(elapsedMillis + 1_400L, chatId, Kind.Typing)
-        pending += Pending(elapsedMillis + 3_000L, chatId, Kind.Reply)
-        startTicker()
-    }
-
-    /** Moves the model's clock forward and delivers what has become due. */
-    fun advance(millis: Long) {
-        elapsedMillis += millis
-        while (true) {
-            val due = pending.filter { it.dueAt <= elapsedMillis }.minByOrNull { it.dueAt } ?: break
-            pending.remove(due)
-            when (due.kind) {
-                Kind.Read -> update(due.chatId) { chat ->
-                    chat.copy(messages = chat.messages.map { if (it.id == due.messageId) it.copy(read = true) else it })
-                }
-                Kind.Typing -> update(due.chatId) { it.copy(typing = true) }
-                Kind.Reply -> {
-                    val reply = Message(nextId++, nextReply(due.chatId), mine = false, time = clock)
-                    update(due.chatId) { chat ->
-                        chat.copy(
-                            messages = chat.messages + reply,
-                            typing = false,
-                            unread = if (due.chatId == selectedId) 0 else chat.unread + 1,
-                        )
-                    }
-                    moveToTop(due.chatId)
-                }
+        startClock()
+        launch {
+            delay(1_000)
+            update(chatId) { chat ->
+                chat.copy(messages = chat.messages.map { if (it.id == message.id) it.copy(read = true) else it })
             }
+            delay(400)
+            update(chatId) { it.copy(typing = true) }
+            delay(1_600)
+            reply(chatId)
         }
     }
 
-    private fun startTicker() {
-        if (!realTime || ticker?.isActive == true) return
-        ticker = launch {
-            while (pending.isNotEmpty()) {
-                delay(TICK_MILLIS)
-                advance(TICK_MILLIS)
+    private fun reply(chatId: Int) {
+        val reply = Message(nextId++, nextReply(chatId), mine = false, time = clock)
+        update(chatId) { chat ->
+            chat.copy(
+                messages = chat.messages + reply,
+                typing = false,
+                unread = if (chatId == selectedId) 0 else chat.unread + 1,
+            )
+        }
+        moveToTop(chatId)
+    }
+
+    private fun startClock() {
+        if (minuteTicker != null) return
+        minuteTicker = launch {
+            while (true) {
+                delay(60_000)
+                minutes++
             }
         }
     }
@@ -161,8 +157,6 @@ class ChatModel(private val realTime: Boolean = true) : Entity() {
     }
 
     private companion object {
-        const val TICK_MILLIS = 100L
-
         val replies = listOf(
             "Sounds good 👍",
             "Haha, true",

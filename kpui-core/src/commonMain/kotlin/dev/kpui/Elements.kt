@@ -108,6 +108,7 @@ class Text(val content: String) : Element(), Styled {
             paintedWidth = width
         }
         cx.scene.text(layout, cx.snap(origin.x + node.x) + left, cx.snap(origin.y + node.y) + top)
+        if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
     }
 }
 

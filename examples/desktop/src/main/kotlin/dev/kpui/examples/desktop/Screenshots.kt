@@ -1,9 +1,9 @@
 package dev.kpui.examples.desktop
 
-import dev.kpui.DrawOp
 import dev.kpui.Keys
 import dev.kpui.Modifiers
 import dev.kpui.View
+import dev.kpui.VirtualClock
 import dev.kpui.components.ThemeMode
 import dev.kpui.components.Themes
 import dev.kpui.components.themes
@@ -33,7 +33,9 @@ fun main(args: Array<String>) {
         view: (ThemeMode) -> View = { GalleryView() },
         interact: (HeadlessWindow) -> Unit = {},
     ) {
-        val window = HeadlessWindow(width, height, scale = 2f) { view(mode) }
+        // Each shot runs on a clock of its own, which moves only when the shot says so: what the
+        // apps' models wait for comes out the same every run.
+        val window = HeadlessWindow(width, height, scale = 2f, clock = VirtualClock()) { view(mode) }
         // Every shot has themes of its own: the gallery's are the window's, the apps bring
         // theirs and take the mode from `view`.
         window.window.themes = Themes(mode = mode)
@@ -57,8 +59,7 @@ fun main(args: Array<String>) {
         // its start with Shift held: through "abc ", into the Hebrew word at its left end and two
         // letters on. That selects the first six characters of the text, "abc " and the two
         // letters at the right end of the word: two highlights, with the caret between them.
-        window.window.mouseDown(827f, 132f)
-        window.window.mouseUp(827f, 132f)
+        window.clickText("Your name")
         window.window.textInput("abc שלום def")
         window.window.keyDown(Keys.Home)
         repeat(6) { window.window.keyDown(Keys.Right, Modifiers(shift = true)) }
@@ -66,8 +67,7 @@ fun main(args: Array<String>) {
     shot("gallery-composition", 1100, 760, ThemeMode.Light) { window ->
         // An input method composing in the name field, after text that was committed: the
         // composition underlined, with the input method's caret after its second character.
-        window.window.mouseDown(827f, 132f)
-        window.window.mouseUp(827f, 132f)
+        window.clickText("Your name")
         window.window.textInput("東京で")
         window.window.setComposition("にほんご", cursor = 2)
     }
@@ -79,21 +79,17 @@ fun main(args: Array<String>) {
         window.advance(300)
     }
 
+    shot("gallery-inspector", 1100, 760, ThemeMode.Light) { window ->
+        // The inspector (ToggleInspector, roadmap D5) after the counter went up once, with the
+        // pointer on the button that did it: the view that rendered, and the button's box.
+        window.window.inspecting = true
+        window.clickText("+")
+        window.hoverText("+")
+        window.renderPng()
+    }
+
     overlayShots(::shot)
     appShots(::shot)
-}
-
-/** Where the glyphs of [label] were drawn in the last frame, a little up and right of their baseline's start. */
-private fun HeadlessWindow.pointAt(label: String): Pair<Float, Float> {
-    val run = window.scene.ops.firstNotNullOf { op -> (op as? DrawOp.Glyphs)?.takeIf { it.text == label } }
-    return run.x + 4f to run.y - 4f
-}
-
-private fun HeadlessWindow.clickOn(label: String) {
-    val (x, y) = pointAt(label)
-    window.mouseDown(x, y)
-    window.mouseUp(x, y)
-    renderPng()
 }
 
 /** The gallery's Overlays card, at its end: a menu, a dialog, a tooltip and a sheet, opened. */
@@ -105,28 +101,28 @@ private fun overlayShots(shot: Shot) {
     val menu: (HeadlessWindow) -> Unit = { window ->
         // Opened with the pointer, which then rests on the second entry.
         atEnd(window)
-        window.clickOn("Menu")
-        val (x, y) = window.pointAt("Duplicate")
-        window.window.mouseMove(x, y)
+        window.clickText("Menu")
+        window.hoverText("Duplicate")
         window.renderPng()
     }
     shot("gallery-menu", 1100, 760, ThemeMode.Light, { GalleryView() }, menu)
     shot("gallery-menu-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, menu)
     shot("gallery-dialog", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
         atEnd(window)
-        window.clickOn("Dialog")
+        window.clickText("Dialog")
+        window.renderPng()
     }
     shot("gallery-tooltip", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
         atEnd(window)
-        val (x, y) = window.pointAt("Hover me")
-        window.window.mouseMove(x, y)
+        window.hoverText("Hover me")
         window.renderPng()
         window.advance(600)
         window.renderPng()
     }
     val sheet: (HeadlessWindow) -> Unit = { window ->
         atEnd(window)
-        window.clickOn("Sheet")
+        window.clickText("Sheet")
+        window.renderPng()
     }
     shot("gallery-sheet-phone", 390, 800, ThemeMode.Light, { GalleryView() }, sheet)
     shot("gallery-sheet-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, sheet)
@@ -135,39 +131,40 @@ private fun overlayShots(shot: Shot) {
 private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit
 
 /**
- * The chat and the music player. Their models keep their own time (`realTime = false`), so a
- * shot shows the same moment every run. Each brings its own themes, in the shot's mode.
+ * The chat and the music player. Their models wait with `delay`, so on the shot's clock a shot
+ * shows the same moment every run. Each brings its own themes, in the shot's mode.
  */
 private fun appShots(shot: Shot) {
-    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
-    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
-    val sent = ChatModel(realTime = false)
+    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    val sent = ChatModel()
     shot("chat-typing", 1200, 780, ThemeMode.Light, { ChatView(sent, chatThemes(it)) }) { window ->
         // Into the composer at the bottom of the conversation, a message, Enter, and a second
         // and a half: the other side has read it and is typing.
-        window.window.mouseDown(800f, 752f)
-        window.window.mouseUp(800f, 752f)
+        window.clickText("Type a message")
         window.window.textInput("Is that the one by the lake?")
         window.window.keyDown(Keys.Enter)
-        sent.advance(1_500)
+        window.advance(1_500)
         window.renderPng()
     }
-    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
-    val phone = ChatModel(realTime = false).apply { select(1) }
+    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    val phone = ChatModel().apply { select(1) }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
 
-    shot("music-dark", 1280, 800, ThemeMode.Dark, { MusicView(playingModel(), musicThemes(it)) }) {}
-    val list = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-playlist", 1280, 800, ThemeMode.Dark, { MusicView(list, musicThemes(it)) }) {}
-    val light = playingModel().apply { open(Page.OfPlaylist(3)) }
-    shot("music-light", 1280, 800, ThemeMode.Light, { MusicView(light, musicThemes(it)) }) {}
-    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel(), musicThemes(it)) }) {}
-    val phoneList = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList, musicThemes(it)) }) {}
-}
-
-/** A player 1:23 into the second song of the first playlist. */
-private fun playingModel() = MusicModel(realTime = false).apply {
-    play(1, 1)
-    advance(83_000)
+    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
+        val model = MusicModel()
+        if (page != null) model.open(page)
+        shot(name, width, 800, mode, { MusicView(model, musicThemes(it)) }) { window ->
+            // The second song of the first playlist, 1:23 in. It starts here, not where the model
+            // is made: an entity's coroutines stay on the dispatcher of the first one, and the
+            // shot's clock is installed with its window.
+            model.play(1, 1)
+            window.advance(83_000)
+        }
+    }
+    music("music-dark", 1280, ThemeMode.Dark)
+    music("music-playlist", 1280, ThemeMode.Dark, Page.OfPlaylist(1))
+    music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
+    music("music-phone", 390, ThemeMode.Dark)
+    music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
 }

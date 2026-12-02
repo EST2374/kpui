@@ -200,7 +200,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     // Interaction state, carried from frame to frame. The hitboxes are those of the frame
     // painted last, or of the one being painted as far as it got.
-    private val hitboxes = HitboxList()
+    internal val hitboxes = HitboxList()
     private val states = HashMap<ElementId, ElementState>()
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
@@ -283,12 +283,36 @@ class Window(private val host: WindowHost, private val root: View) {
     var onFrameStats: ((FrameStats) -> Unit)? = null
         set(value) {
             field = value
-            frameStats = if (value != null) frameStats ?: FrameStats() else null
+            frameStats = if (value != null || inspector != null) frameStats ?: FrameStats() else null
         }
 
-    /** Non-null exactly while [onFrameStats] is set; elements add their share during layout. */
+    /** Non-null exactly while [onFrameStats] is set or the inspector is on; elements add their share during layout. */
     internal var frameStats: FrameStats? = null
         private set
+
+    /** Set while the inspector is on; everything it needs is recorded only then. */
+    internal var inspector: Inspector? = null
+        private set
+
+    /**
+     * Whether this window shows its inspector: an outline and the size of the box under the
+     * pointer, which views rendered or were laid out in the last frame that did anything and
+     * why, and a timeline of the frames' render, layout and paint times. Meant for debugging;
+     * toggle it with [ToggleInspector] bound to a key, or here.
+     *
+     * While it is off it costs nothing beyond a check in a few places. While it is on, every view
+     * paints again in every frame instead of replaying what it painted, so that the inspector
+     * knows where each box is, the frames are timed, and the pointer moving draws a frame.
+     */
+    var inspecting: Boolean
+        get() = inspector != null
+        set(value) {
+            if (value == (inspector != null)) return
+            inspector = if (value) Inspector() else null
+            @OptIn(InternalKpuiApi::class)
+            frameStats = if (value || onFrameStats != null) frameStats ?: FrameStats() else null
+            scheduleFrame()
+        }
 
     init {
         Kpui.register(this)
@@ -439,6 +463,7 @@ class Window(private val host: WindowHost, private val root: View) {
         stats?.reset()
 
         scene.clear()
+        inspector?.beginFrame()
         currentId = null
         currentHitbox = -1
         enterView(null)
@@ -460,6 +485,11 @@ class Window(private val host: WindowHost, private val root: View) {
         rootElement.paint(Point.Zero, this)
         val open = paintPopovers()
         val painted = if (stats != null) nowNanos() else 0L
+        val inspecting = inspector
+        if (inspecting != null) {
+            inspecting.viewsShown(frame, liveViews)
+            inspecting.paint(this, mouse, layoutEngine)
+        }
         dropUnusedViews()
 
         updatePopovers(open)
@@ -478,7 +508,9 @@ class Window(private val host: WindowHost, private val root: View) {
             stats.paintNanos = painted - laidOut
             stats.totalNanos = nowNanos() - started
             stats.drawOps = scene.size
+            @OptIn(InternalKpuiApi::class)
             onFrameStats?.invoke(stats)
+            inspector?.endFrame(stats)
         }
         return scene
     }
@@ -716,18 +748,26 @@ class Window(private val host: WindowHost, private val root: View) {
      */
     internal fun keptView(view: View): ViewCache? {
         // A view without a cache anywhere is new, which is every view of a first frame.
-        var cache = view.cache ?: return null
+        var cache = view.cache ?: return renders("it is new")
         if (cache.window !== this || !sameId(cache.parentId, currentId)) {
             // The view is shown a second time, here or in another window.
-            cache = viewCaches[ElementId(currentId, view)] ?: return null
+            cache = viewCaches[ElementId(currentId, view)] ?: return renders("it is new here")
         }
         // Used in this frame already: the view is shown twice under the same element. The two
         // share an id but need elements and layout nodes of their own, so the second one renders.
-        if (cache.lastFrame == frame) return null
-        if (cache.view !== view || cache.epoch != epoch || !cache.isCurrent()) return null
+        if (cache.lastFrame == frame) return renders("it is shown twice here")
+        if (cache.view !== view) return renders("it is new")
+        if (cache.epoch != epoch) return renders("everything renders again (refresh, scale, font size)")
+        if (!cache.isCurrent()) return renders(cache.whyNotCurrent())
         // Its `render` may have read a value that is different here now.
-        if (!sameValues(cache.inherited, inherited)) return null
+        if (!sameValues(cache.inherited, inherited)) return renders("an inherited value around it changed")
         return cache
+    }
+
+    /** `null` for [keptView], saying why to the inspector if it is on. */
+    private fun renders(why: String): ViewCache? {
+        inspector?.renderReason = why
+        return null
     }
 
     /**
@@ -737,10 +777,27 @@ class Window(private val host: WindowHost, private val root: View) {
      * out again, between [beginViewLayout] and [endView].
      */
     internal fun reuseView(cache: ViewCache): Boolean {
-        if (!sameTextStyle(cache.textStyle, textStyle) || !isClean(cache)) return false
+        if (!sameTextStyle(cache.textStyle, textStyle)) return layOutAgain(cache, "the text style around it changed")
+        if (!isClean(cache)) {
+            return layOutAgain(cache, if (cache.stale) "hover, focus, scrolling or time changed in it" else "a view inside it changed")
+        }
         keep(cache)
         currentView?.addChild(cache)
         return true
+    }
+
+    /** `false` for [reuseView], telling the inspector if it is on. */
+    private fun layOutAgain(cache: ViewCache, why: String): Boolean {
+        inspector?.laidOut(cache.view, why)
+        return false
+    }
+
+    /** For the inspector: a box that is painted, with the view it belongs to. */
+    internal fun inspectBox(id: ElementId?, bounds: Rect, label: String) {
+        val inspecting = inspector ?: return
+        if (!inspecting.recording) return
+        val view = currentView?.view
+        inspecting.boxes.add(Inspector.Box(id, bounds, label, view?.let { it::class.simpleName }))
     }
 
     /** Starts laying out the elements [cache] keeps; everything up to [endView] is attributed to it. */
@@ -914,6 +971,8 @@ class Window(private val host: WindowHost, private val root: View) {
      * the cache cannot stand in for painting the elements; the caller then paints them.
      */
     internal fun replayView(cache: ViewCache, x: Float, y: Float): Boolean {
+        // The inspector learns where boxes are from their paint.
+        if (inspector != null) return false
         if (!cache.painted || cache.paintedPass != cache.node?.layoutPass) return false
         val opsDx = x - cache.opsX
         val opsDy = y - cache.opsY
@@ -1490,6 +1549,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val point = Point(x, y)
         mouse = point
         updateHover()
+        // The overlay follows the pointer.
+        if (inspector != null) scheduleFrame()
         val dragged = scrollbarPress
         if (dragged != null) {
             dragScrollbar(dragged, point)
@@ -1501,6 +1562,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun mouseExit() {
         mouse = null
+        if (inspector != null) scheduleFrame()
         updateHover()
     }
 
@@ -1907,6 +1969,11 @@ class Window(private val host: WindowHost, private val root: View) {
                 handler.handler(event, action)
                 if (!event.propagating) return true
             }
+        }
+        // The window's own, for when no element takes it.
+        if (action === ToggleInspector) {
+            inspecting = !inspecting
+            return true
         }
         return false
     }
