@@ -24,6 +24,9 @@ internal class ViewCache(
     /** Text attributes the view inherited when it was laid out; different ones mean different text inside it. */
     var textStyle: TextStyle,
 ) {
+    /** The [Inherited] values where the view rendered; `render` may have read any of them. */
+    var inherited: InheritedValues? = null
+
     /** Id of the element around the view; with [view] it says where in the window the cache belongs. */
     val parentId: ElementId? get() = id.parent
 

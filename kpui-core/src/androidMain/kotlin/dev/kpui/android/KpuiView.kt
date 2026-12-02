@@ -169,13 +169,13 @@ class KpuiView @JvmOverloads constructor(
         val scene = current.draw(width / density, height / density, density)
         renderer.render(canvas, scene)
         canvas.restore()
-        applySystemBars()
+        applySystemBars(current)
     }
 
     /** Gives the system bars the colours the UI asks for. */
-    private fun applySystemBars() {
+    private fun applySystemBars(window: Window) {
         val activity = context as? Activity ?: return
-        val color = SystemAppearance.windowColor
+        val color = window.contentColor ?: SystemAppearance.windowColor
         if (color != null && color != appliedWindowColor) {
             appliedWindowColor = color
             // From Android 15 on, apps draw behind the navigation bar. With three buttons the
@@ -183,7 +183,7 @@ class KpuiView @JvmOverloads constructor(
             // forces dark icons if that is light; the theme's background would be what it uses.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
         }
-        val dark = SystemAppearance.contentIsDark ?: return
+        val dark = window.contentIsDark ?: SystemAppearance.contentIsDark ?: return
         if (dark == appliedDarkContent) return
         appliedDarkContent = dark
         if (Build.VERSION.SDK_INT >= 30) {

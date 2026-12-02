@@ -292,6 +292,9 @@ open class Div : Element(), Styled, ParentElement {
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
     internal var showsPopoverOnHover = false
 
+    /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
+    internal var provided: InheritedValues? = null
+
     /** Set on a popover's box and scrim, where pointer events stop bubbling (see `Window.pointerChain`). */
     internal var endsPointerChain = false
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
@@ -365,6 +368,8 @@ open class Div : Element(), Styled, ParentElement {
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
+        val values = provided
+        if (values != null) into.add("provides ${values.key}=${values.value}")
         // What a refinement sets is known only by running it, on a style of its own.
         describeRefinement("hover", hoverStyle, into)
         describeRefinement("active", activeStyle, into)
@@ -613,6 +618,9 @@ open class Div : Element(), Styled, ParentElement {
 
     override fun buildLayout(cx: Window): LayoutNode {
         if (hasCurrentId(cx)) cx.pushId(elementId) else elementId = cx.pushId(key ?: indexInParent)
+        val outerValues = cx.inherited
+        val values = provided
+        if (values != null) cx.inherited = values
         try {
             prepare(cx)
             val previous = keptNode
@@ -688,6 +696,7 @@ open class Div : Element(), Styled, ParentElement {
             }
             return LayoutNode(resolved, nodes)
         } finally {
+            if (values != null) cx.inherited = outerValues
             cx.popId()
         }
     }
@@ -736,8 +745,13 @@ open class Div : Element(), Styled, ParentElement {
         if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
 
         val childOrigin = Point(bounds.x - scrollX, bounds.y - scrollY)
+        // What a child paints may read the values, as a `Canvas` that asks for the theme.
+        val outerValues = cx.inherited
+        val values = provided
+        if (values != null) cx.inherited = values
         for (i in children.indices) children[i].paint(childOrigin, cx)
         paintOverlay(bounds, cx)
+        if (values != null) cx.inherited = outerValues
 
         if (clips) cx.popClip()
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.
