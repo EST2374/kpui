@@ -3,14 +3,14 @@ package dev.kpui.native
 import dev.kpui.BoxShadow
 import dev.kpui.Corners
 import dev.kpui.Edges
+import dev.kpui.Icons
 import dev.kpui.Image
 import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextStyle
-import dev.kpui.components.Icons
-import dev.kpui.components.ThemeManager
-import dev.kpui.components.ThemeMode
+import dev.kpui.ThemeManager
+import dev.kpui.ThemeMode
 import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.gpu.CpuRenderer
 import dev.kpui.gpu.GlyphAtlas

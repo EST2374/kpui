@@ -1,6 +1,6 @@
 package dev.kpui.examples.apps.music
 
-import dev.kpui.Entity
+import dev.kpui.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 

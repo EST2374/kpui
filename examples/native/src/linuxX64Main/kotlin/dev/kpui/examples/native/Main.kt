@@ -1,7 +1,6 @@
 package dev.kpui.examples.native
 
-import dev.kpui.Kpui
-import dev.kpui.ToggleInspector
+import dev.kpui.*
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.gpu.GlyphAtlas
@@ -15,6 +14,8 @@ import dev.kpui.native.OffscreenTarget
 import dev.kpui.native.WgpuContext
 import dev.kpui.native.WgpuRenderer
 import dev.kpui.native.application
+import kotlin.system.exitProcess
+import kotlin.time.TimeSource
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
@@ -22,8 +23,6 @@ import kotlinx.cinterop.toKString
 import platform.posix.fclose
 import platform.posix.fgets
 import platform.posix.fopen
-import kotlin.system.exitProcess
-import kotlin.time.TimeSource
 
 /**
  * The gallery in a window; Ctrl+Shift+I shows the inspector. With `--bench` it draws the gallery offscreen instead, frame after

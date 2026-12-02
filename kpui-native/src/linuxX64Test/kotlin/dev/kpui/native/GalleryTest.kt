@@ -2,8 +2,8 @@ package dev.kpui.native
 
 import dev.kpui.Keys
 import dev.kpui.Modifiers
-import dev.kpui.components.ThemeManager
-import dev.kpui.components.ThemeMode
+import dev.kpui.ThemeManager
+import dev.kpui.ThemeMode
 import dev.kpui.examples.gallery.GalleryView
 import platform.posix.mkdir
 import kotlin.math.abs

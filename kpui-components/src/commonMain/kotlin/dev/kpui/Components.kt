@@ -1,53 +1,5 @@
-package dev.kpui.components
+package dev.kpui
 
-import dev.kpui.Color
-import dev.kpui.Div
-import dev.kpui.FontWeight
-import dev.kpui.Fraction
-import dev.kpui.Keys
-import dev.kpui.MouseEvent
-import dev.kpui.ParentElement
-import dev.kpui.Px
-import dev.kpui.StyleScope
-import dev.kpui.SystemAppearance
-import dev.kpui.reportContentBehindBars
-import dev.kpui.Text
-import dev.kpui.TextInput
-import dev.kpui.absolute
-import dev.kpui.bg
-import dev.kpui.border
-import dev.kpui.borderColor
-import dev.kpui.center
-import dev.kpui.cursorPointer
-import dev.kpui.div
-import dev.kpui.flexNone
-import dev.kpui.fontFamily
-import dev.kpui.gap
-import dev.kpui.grow
-import dev.kpui.h
-import dev.kpui.hFull
-import dev.kpui.icon
-import dev.kpui.itemsCenter
-import dev.kpui.left
-import dev.kpui.medium
-import dev.kpui.minW
-import dev.kpui.ml
-import dev.kpui.opacity
-import dev.kpui.overflowHidden
-import dev.kpui.p
-import dev.kpui.px
-import dev.kpui.rounded
-import dev.kpui.roundedFull
-import dev.kpui.row
-import dev.kpui.shadow
-import dev.kpui.shadowSm
-import dev.kpui.size
-import dev.kpui.sizeFull
-import dev.kpui.text
-import dev.kpui.textColor
-import dev.kpui.textSize
-import dev.kpui.top
-import dev.kpui.w
 import kotlin.math.round
 
 /** SVG path data for the few glyphs the components need, drawn as 24×24 outlines. */
@@ -133,7 +85,7 @@ fun card(block: Div.() -> Unit = {}): Div {
 }
 
 /** Adds a [card] to this element. */
-fun ParentElement.card(block: Div.() -> Unit = {}): Div = add(dev.kpui.components.card(block))
+fun ParentElement.card(block: Div.() -> Unit = {}): Div = add(dev.kpui.card(block))
 
 /** A hairline between sections; [vertical] for use inside a row. */
 fun divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div {
@@ -149,7 +101,7 @@ fun divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div {
 
 /** Adds a [divider] to this element. */
 fun ParentElement.divider(vertical: Boolean = false, block: Div.() -> Unit = {}): Div =
-    add(dev.kpui.components.divider(vertical, block))
+    add(dev.kpui.divider(vertical, block))
 
 // ---------------------------------------------------------------------------------------------
 // Typography
@@ -170,7 +122,7 @@ fun heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text 
 
 /** Adds a [heading] to this element. */
 fun ParentElement.heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text =
-    add(dev.kpui.components.heading(content, level, block))
+    add(dev.kpui.heading(content, level, block))
 
 /** Small, muted text for hints and secondary information. */
 fun caption(content: String, block: Text.() -> Unit = {}): Text {
@@ -184,7 +136,7 @@ fun caption(content: String, block: Text.() -> Unit = {}): Text {
 
 /** Adds a [caption] to this element. */
 fun ParentElement.caption(content: String, block: Text.() -> Unit = {}): Text =
-    add(dev.kpui.components.caption(content, block))
+    add(dev.kpui.caption(content, block))
 
 // ---------------------------------------------------------------------------------------------
 // Button
@@ -260,7 +212,7 @@ fun ParentElement.button(
     variant: ButtonVariant = ButtonVariant.Default,
     enabled: Boolean = true,
     block: Div.() -> Unit = {},
-): Div = add(dev.kpui.components.button(label, variant, enabled, block))
+): Div = add(dev.kpui.button(label, variant, enabled, block))
 
 // ---------------------------------------------------------------------------------------------
 // Checkbox and radio button
@@ -335,7 +287,7 @@ fun ParentElement.checkbox(
     enabled: Boolean = true,
     style: Div.() -> Unit = {},
     onChange: (Boolean) -> Unit,
-): Div = add(dev.kpui.components.checkbox(checked, label, enabled, style, onChange))
+): Div = add(dev.kpui.checkbox(checked, label, enabled, style, onChange))
 
 /** One option of an exclusive choice; [onSelect] runs when it is picked. */
 fun radio(
@@ -353,7 +305,7 @@ fun ParentElement.radio(
     enabled: Boolean = true,
     style: Div.() -> Unit = {},
     onSelect: () -> Unit,
-): Div = add(dev.kpui.components.radio(selected, label, enabled, style, onSelect))
+): Div = add(dev.kpui.radio(selected, label, enabled, style, onSelect))
 
 // ---------------------------------------------------------------------------------------------
 // Switch
@@ -401,7 +353,7 @@ fun ParentElement.switch(
     enabled: Boolean = true,
     style: Div.() -> Unit = {},
     onChange: (Boolean) -> Unit,
-): Div = add(dev.kpui.components.switch(checked, enabled, style, onChange))
+): Div = add(dev.kpui.switch(checked, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Slider
@@ -498,7 +450,7 @@ fun ParentElement.slider(
     enabled: Boolean = true,
     style: Div.() -> Unit = {},
     onChange: (Float) -> Unit,
-): Div = add(dev.kpui.components.slider(value, range, step, enabled, style, onChange))
+): Div = add(dev.kpui.slider(value, range, step, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Text field
@@ -548,7 +500,7 @@ fun ParentElement.textField(
     enabled: Boolean = true,
     style: TextInput.() -> Unit = {},
     onChange: (String) -> Unit,
-): TextInput = add(dev.kpui.components.textField(value, placeholder, enabled, style, onChange))
+): TextInput = add(dev.kpui.textField(value, placeholder, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Progress bar
@@ -578,4 +530,4 @@ fun progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
 
 /** Adds a [progressBar] to this element. */
 fun ParentElement.progressBar(progress: Float, style: Div.() -> Unit = {}): Div =
-    add(dev.kpui.components.progressBar(progress, style))
+    add(dev.kpui.progressBar(progress, style))

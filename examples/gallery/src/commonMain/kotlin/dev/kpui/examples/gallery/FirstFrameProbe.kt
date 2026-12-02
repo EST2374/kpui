@@ -1,10 +1,6 @@
 package dev.kpui.examples.gallery
 
-import dev.kpui.Element
-import dev.kpui.View
-import dev.kpui.child
-import dev.kpui.div
-import dev.kpui.sizeFull
+import dev.kpui.*
 
 /**
  * Shows [content] and calls [done] once, on the UI thread, after the first frame that showed it:

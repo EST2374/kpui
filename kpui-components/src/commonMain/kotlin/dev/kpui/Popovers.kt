@@ -1,46 +1,4 @@
-package dev.kpui.components
-
-import dev.kpui.Color
-import dev.kpui.Div
-import dev.kpui.FontWeight
-import dev.kpui.Keys
-import dev.kpui.KpuiDsl
-import dev.kpui.ParentElement
-import dev.kpui.Placement
-import dev.kpui.Point
-import dev.kpui.Popover
-import dev.kpui.Text
-import dev.kpui.bg
-import dev.kpui.border
-import dev.kpui.col
-import dev.kpui.cursorPointer
-import dev.kpui.div
-import dev.kpui.flex1
-import dev.kpui.flexNone
-import dev.kpui.gap
-import dev.kpui.h
-import dev.kpui.itemsCenter
-import dev.kpui.maxW
-import dev.kpui.minW
-import dev.kpui.mx
-import dev.kpui.my
-import dev.kpui.opacity
-import dev.kpui.p
-import dev.kpui.pb
-import dev.kpui.popover
-import dev.kpui.popoverOnHover
-import dev.kpui.px
-import dev.kpui.py
-import dev.kpui.rounded
-import dev.kpui.roundedFull
-import dev.kpui.row
-import dev.kpui.selfCenter
-import dev.kpui.shadow
-import dev.kpui.text
-import dev.kpui.textColor
-import dev.kpui.textSize
-import dev.kpui.w
-import dev.kpui.SystemAppearance
+package dev.kpui
 
 // ---------------------------------------------------------------------------------------------
 // Popovers: menu, context menu, tooltip, dialog, sheet
@@ -191,7 +149,7 @@ fun ParentElement.menu(
     at: Point? = null,
     style: Div.() -> Unit = {},
     items: MenuScope.() -> Unit,
-): Popover = add(dev.kpui.components.menu(open, onClose, placement, at, style, items))
+): Popover = add(dev.kpui.menu(open, onClose, placement, at, style, items))
 
 /**
  * A [menu] at a point, shown while [at] is not `null`: where the element was right-clicked, or
@@ -221,7 +179,7 @@ fun ParentElement.contextMenu(
     onClose: () -> Unit,
     style: Div.() -> Unit = {},
     items: MenuScope.() -> Unit,
-): Popover = add(dev.kpui.components.contextMenu(at, onClose, style, items))
+): Popover = add(dev.kpui.contextMenu(at, onClose, style, items))
 
 /**
  * Shows [label] in a small bubble while the pointer rests on this element, after [delayMillis].
@@ -291,7 +249,7 @@ fun ParentElement.dialog(
     dismissible: Boolean = true,
     style: Div.() -> Unit = {},
     content: Div.() -> Unit,
-): Popover = add(dev.kpui.components.dialog(open, onClose, title, dismissible, style, content))
+): Popover = add(dev.kpui.dialog(open, onClose, title, dismissible, style, content))
 
 /**
  * A sheet along the bottom edge of the window, full width, over a scrim: the phone's way to
@@ -334,4 +292,4 @@ fun ParentElement.sheet(
     dismissible: Boolean = true,
     style: Div.() -> Unit = {},
     content: Div.() -> Unit,
-): Popover = add(dev.kpui.components.sheet(open, onClose, dismissible, style, content))
+): Popover = add(dev.kpui.sheet(open, onClose, dismissible, style, content))

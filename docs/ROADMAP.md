@@ -1194,7 +1194,7 @@ code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed hei
 - [x] D3 Themes per window or subtree ([#8](https://github.com/EST2374/kpui/issues/8))
 - [x] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
 - [x] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
-- [ ] D6 One import for the DSL, `center()` that makes a flex container ([#11](https://github.com/EST2374/kpui/issues/11))
+- [x] D6 One import for the DSL, `center()` that makes a flex container ([#11](https://github.com/EST2374/kpui/issues/11))
 
 From [ASSESSMENT.md](ASSESSMENT.md) and the example apps' `FEEDBACK.md`: what Compose developers
 take for granted and kpui does not offer yet. Each item is a branch of its own.
@@ -1266,6 +1266,14 @@ view file imports dozens of them. Offer one package to import with `.*` for the 
 (core and components) and use it in the examples. And let `center()`, `items*()` and
 `justify*()` turn a block into a flex container instead of doing nothing (the most common mistake
 in the example apps); say so in their KDoc. `LayoutTest` covers the new behaviour.
+**Done** (ARCHITECTURE.md, "Components and theming"): kpui-components moved into the package
+`dev.kpui`, so `import dev.kpui.*` is the whole DSL; a package can span modules in Kotlin, and
+the components' names did not clash with the core's. The examples use it: a view of the apps
+went from about 55 imports to three. The second half was done before D6, differently: a block
+honours `items*()`, `self*()` and `justify*()` as a column does instead of becoming a flex
+container, which would have put stacked children side by side (FEEDBACK.md point 8,
+`LayoutTest.aBlockCentersItsStackWhenAskedTo`). Their KDoc says so now, and `gap()`'s that a
+block has no gaps.
 
 ### Product track (P)
 

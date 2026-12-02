@@ -1,34 +1,4 @@
-package dev.kpui.components
-
-import dev.kpui.Px
-import dev.kpui.Styled
-import dev.kpui.gap
-import dev.kpui.gapX
-import dev.kpui.gapY
-import dev.kpui.h
-import dev.kpui.m
-import dev.kpui.maxH
-import dev.kpui.maxW
-import dev.kpui.mb
-import dev.kpui.minH
-import dev.kpui.minW
-import dev.kpui.ml
-import dev.kpui.mr
-import dev.kpui.mt
-import dev.kpui.mx
-import dev.kpui.my
-import dev.kpui.p
-import dev.kpui.pb
-import dev.kpui.pl
-import dev.kpui.pr
-import dev.kpui.pt
-import dev.kpui.px
-import dev.kpui.py
-import dev.kpui.rounded
-import dev.kpui.roundedB
-import dev.kpui.roundedT
-import dev.kpui.size
-import dev.kpui.w
+package dev.kpui
 
 // The spacing scale: the styling functions for gaps, padding, margin, sizes and radii, taking
 // steps of `theme.metrics.spacingUnit` instead of a length. `gap(2)` is 8 px with the default

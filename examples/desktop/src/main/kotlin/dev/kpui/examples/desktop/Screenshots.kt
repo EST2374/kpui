@@ -1,12 +1,6 @@
 package dev.kpui.examples.desktop
 
-import dev.kpui.Keys
-import dev.kpui.Modifiers
-import dev.kpui.View
-import dev.kpui.VirtualClock
-import dev.kpui.components.ThemeMode
-import dev.kpui.components.Themes
-import dev.kpui.components.themes
+import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
