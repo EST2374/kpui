@@ -76,6 +76,15 @@ fun main(args: Array<String>) {
         window.advance(300)
     }
 
+    shot("gallery-inspector", 1100, 760, ThemeMode.Light) { window ->
+        // The inspector (ToggleInspector, roadmap D5) after the counter went up once, with the
+        // pointer on the button that did it: the view that rendered, and the button's box.
+        window.window.inspecting = true
+        window.clickText("+")
+        window.hoverText("+")
+        window.renderPng()
+    }
+
     overlayShots(::shot)
     appShots(::shot)
 }
