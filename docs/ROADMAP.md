@@ -1244,7 +1244,9 @@ them. Elements come from the hitboxes, texts from the scene, both with what the 
 visible; no match or several fail with a list of what is there. `VirtualClock` is the test
 dispatcher, given to a headless window as `clock`. `ComponentsTest`, the screenshots and the
 native gallery test no longer click coordinates, and the screenshots stayed the same to the
-byte. The example models keep their own time for now; moving them to `delay` is open.
+byte. The example apps' models wait with `delay` instead of keeping their own time, and
+`AppsTest` runs them on a `VirtualClock` and clicks labels and ids; the screenshots of the apps
+stayed the same to the byte as well.
 
 **D5 · Inspector overlay.** A debug overlay any host can toggle (a key, or an API): outlines of
 layout boxes with ids and sizes under the pointer, which views rendered, were laid out or reused

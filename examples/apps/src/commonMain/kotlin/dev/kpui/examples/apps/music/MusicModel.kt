@@ -29,11 +29,12 @@ sealed interface Page {
 }
 
 /**
- * The library and the player. Like [dev.kpui.examples.apps.chat.ChatModel] it keeps its own
- * time: [advance] moves the playing track on, and with [realTime] a coroutine calls it while
- * something plays.
+ * The library and the player. While something plays, a coroutine of the model moves the
+ * position on with `delay`, a quarter of a second at a time, and on to the next track at the
+ * end of one. That is real time in the app; tests and screenshots run the model on a
+ * [dev.kpui.VirtualClock], which moves only when they say so.
  */
-class MusicModel(private val realTime: Boolean = true) : Entity() {
+class MusicModel : Entity() {
     val playlists: List<Playlist> = samplePlaylists()
 
     var page by state<Page>(Page.Home)
@@ -137,10 +138,9 @@ class MusicModel(private val realTime: Boolean = true) : Entity() {
         liked = if (trackId in liked) liked - trackId else liked + trackId
     }
 
-    /** Moves the player forward; at the end of a track it goes on to the next, or stops after the last. */
-    fun advance(millis: Long) {
-        if (!playing) return
-        var left = position + millis / 1000f
+    /** Moves the player on by [seconds]; at the end of a track it goes on to the next, or stops after the last. */
+    private fun moveOn(seconds: Float) {
+        var left = position + seconds
         while (left >= current.seconds) {
             left -= current.seconds
             val last = index == queue.tracks.size - 1
@@ -157,16 +157,22 @@ class MusicModel(private val realTime: Boolean = true) : Entity() {
 
     private fun changePlaying(value: Boolean) {
         playing = value
-        if (!value || !realTime || ticker?.isActive == true) return
-        ticker = launch {
-            while (playing) {
-                delay(TICK_MILLIS)
-                advance(TICK_MILLIS)
+        if (!value) {
+            // Pausing stops the count at once, also from inside it at the end of the queue.
+            ticker?.cancel()
+            ticker = null
+        } else if (ticker == null) {
+            ticker = launch {
+                while (true) {
+                    delay(TICK_MILLIS)
+                    moveOn(TICK_MILLIS / 1000f)
+                }
             }
         }
     }
 
     private companion object {
+        // A power of two in seconds, so that the position adds up without rounding.
         const val TICK_MILLIS = 250L
     }
 }

@@ -500,8 +500,8 @@ class MusicView(
             col(); flex1(); itemsCenter(); gap(6.px); maxW(720.px)
             div {
                 row(); itemsCenter(); gap(20.px)
-                toggleIcon(AppIcons.Shuffle, model.shuffle) { model.shuffle = !model.shuffle }
-                controlIcon(AppIcons.Previous) { model.previous() }
+                toggleIcon("shuffle", AppIcons.Shuffle, model.shuffle) { model.shuffle = !model.shuffle }
+                controlIcon("previous", AppIcons.Previous) { model.previous() }
                 div {
                     id("play")
                     size(36.px); roundedFull(); row(); center(); cursorPointer()
@@ -510,8 +510,8 @@ class MusicView(
                     onClick { model.togglePlay() }
                     icon(if (model.playing) AppIcons.Pause else AppIcons.Play) { size(16.px); color(colors.bar) }
                 }
-                controlIcon(AppIcons.Next) { model.next() }
-                toggleIcon(AppIcons.Repeat, model.repeat) { model.repeat = !model.repeat }
+                controlIcon("next", AppIcons.Next) { model.next() }
+                toggleIcon("repeat", AppIcons.Repeat, model.repeat) { model.repeat = !model.repeat }
             }
             div {
                 row(); itemsCenter(); gap(8.px); wFull()
@@ -529,7 +529,9 @@ class MusicView(
         }
     }
 
-    private fun ParentElement.controlIcon(path: String, action: () -> Unit) = div {
+    // The player's icons have no label; [key] names them for tests, like "play" and "mini-play".
+    private fun ParentElement.controlIcon(key: String, path: String, action: () -> Unit) = div {
+        id(key)
         size(32.px); row(); center(); cursorPointer()
         onClick { action() }
         val muted = theme.palette.textMuted
@@ -538,7 +540,8 @@ class MusicView(
         hover { textColor(strong) }
     }
 
-    private fun ParentElement.toggleIcon(path: String, on: Boolean, action: () -> Unit) = div {
+    private fun ParentElement.toggleIcon(key: String, path: String, on: Boolean, action: () -> Unit) = div {
+        id(key)
         size(32.px); col(); center(); cursorPointer()
         onClick { action() }
         val color = if (on) theme.palette.accent else theme.palette.textMuted

@@ -35,8 +35,11 @@ from experience. Every point names where it came up and what would have helped.
    (`cx.after(ms)` / `Entity.every(ms)`) that `HeadlessWindow.advance` drives, or a
    documented test dispatcher.
    *Done (D4):* `HeadlessWindow(..., clock = VirtualClock())` runs coroutines on virtual time
-   that `advance` moves. The chat and the player still keep their own time; they could now use
-   `delay` instead.
+   that `advance` moves. The models lost their own time (`realTime`, `advance`, the ticker):
+   the chat waits for its replies with `delay` in a coroutine per message, the player counts
+   the position in one while it plays, and `AppsTest` and the screenshots move a window's clock.
+   One thing to know: an entity keeps the dispatcher of its first coroutine, so a test makes
+   its window (which installs the clock) before it sends a message or plays a track.
 
 4. **No back navigation on Android.** `KpuiView` did not pass on the system's back gesture or
    button, so back closed the activity, even with a chat or a playlist open. A person trying the
@@ -56,8 +59,10 @@ from experience. Every point names where it came up and what would have helped.
    An agent cannot see the layout, so it either guesses pixels or reads them off a screenshot.
    *Would help:* a lookup in `HeadlessWindow`, e.g. `window.boundsOf(id)` or
    `clickText("Send")`, using the element ids and hitboxes that already exist.
-   *Done (D4):* `clickText`, `click(id)`, `boundsOf`, `find { }` and `shows`; `ComponentsTest`
-   and the screenshots use them. `AppsTest` still clicks coordinates.
+   *Done (D4):* `clickText`, `click(id)`, `boundsOf`, `find { }` and `shows`; `ComponentsTest`,
+   the screenshots and `AppsTest` use them. The apps' controls without a label got an `id`
+   (`"back"`, `"send"`, `"previous"`, `"repeat"`, ...), and the chat no longer exports its row
+   heights for tests to compute positions from.
 6. **The theme is global.** `ThemeManager.light/dark` is process-wide state, so an app that
    wants its own colours overwrites it. `Screenshots.kt` renders several apps in one process
    and has to reset the theme between them. *Would help:* a theme per window, or per subtree
