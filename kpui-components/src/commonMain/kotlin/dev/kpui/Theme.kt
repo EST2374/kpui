@@ -1,16 +1,4 @@
-package dev.kpui.components
-
-import dev.kpui.Color
-import dev.kpui.Div
-import dev.kpui.Entity
-import dev.kpui.Inherited
-import dev.kpui.ParentElement
-import dev.kpui.Px
-import dev.kpui.SystemAppearance
-import dev.kpui.Window
-import dev.kpui.provide
-import dev.kpui.px
-import dev.kpui.rgb
+package dev.kpui
 
 /**
  * The colours every component draws with, comparable to Qt's `QPalette`. Changing a role here

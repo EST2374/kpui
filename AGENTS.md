@@ -46,7 +46,7 @@ kpui-core/         the framework
   desktopNativeMain/  what the Kotlin/Native targets (Linux, Windows, macOS) share (M6)
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
-kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...)
+kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...), package dev.kpui
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
@@ -83,6 +83,8 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 
 ## Conventions
 
+- **One import.** Core and components are both in the package `dev.kpui`: a view file starts
+  with `import dev.kpui.*`, plus the host's package where it needs one (`dev.kpui.desktop`, ...).
 - **API style.** Lambda DSL with Tailwind-like calls inside the block:
   `div { flex(); gap(8.px); text("Hi") }`. Styling functions are extensions on `Styled` in
   `Styled.kt`; add new ones there so they work on elements, in `hover { }` and in theme rules.

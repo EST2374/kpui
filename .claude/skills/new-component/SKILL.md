@@ -5,7 +5,7 @@ description: Add a new component (for example a dropdown, tabs or a tooltip) to 
 
 # Add a component to kpui-components
 
-Components live in `kpui-components/src/commonMain/kotlin/dev/kpui/components/`. They are plain
+Components live in `kpui-components/src/commonMain/kotlin/dev/kpui/`, in the package `dev.kpui` like the core, so that `import dev.kpui.*` brings them along. They are plain
 functions that assemble `Div`s; they need a core change only when they require a new primitive.
 Each comes twice: one without a receiver that makes the element, for chains
 (`card().child(name(...))`), and one on `ParentElement` that adds it, for blocks.
@@ -17,7 +17,7 @@ Each comes twice: one without a receiver that makes the element, for chains
    callback is the last parameter so it can be a trailing lambda. Pure actions (like `button`)
    take `block: Div.() -> Unit` last instead and receive `onClick` inside it. Below it, the
    same parameters on `ParentElement`:
-   `fun ParentElement.name(...): Div = add(dev.kpui.components.name(...))`. The qualified name
+   `fun ParentElement.name(...): Div = add(dev.kpui.name(...))`. The qualified name
    is needed: unqualified, `name(...)` would be the extension calling itself.
 2. **Read the theme once**: `val current = theme`, then `current.palette` / `current.metrics`.
    Never hard-code a colour that has a palette role.

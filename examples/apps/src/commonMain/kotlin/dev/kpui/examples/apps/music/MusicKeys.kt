@@ -1,8 +1,6 @@
 package dev.kpui.examples.apps.music
 
-import dev.kpui.Action
-import dev.kpui.Keymap
-import dev.kpui.Kpui
+import dev.kpui.*
 
 /** Plays or pauses, from Space, a menu or a test. */
 object TogglePlayback : Action

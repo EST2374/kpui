@@ -728,7 +728,11 @@ by default, while `gap(8.px)` is 8 px with any theme. These overloads are in `kp
 
 `kpui-components` contains no special machinery: components are functions that assemble `Div`s.
 Like the builders of kpui-core, each comes twice: the plain function makes the element, and the
-one on `ParentElement` adds it.
+one on `ParentElement` adds it. They are in the package `dev.kpui` too, so that one
+`import dev.kpui.*` brings a view file the whole DSL, core and components: the styling
+functions are top-level extensions, one import each otherwise (about 55 in a view of the
+example apps). A package may span several modules in Kotlin, on every target; the hosts keep
+packages of their own (`dev.kpui.desktop`, `dev.kpui.android`, `dev.kpui.native`).
 The Qt-like theming is an ordering convention inside each component:
 
 1. base look from `theme.palette` and `theme.metrics`

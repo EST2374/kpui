@@ -1,7 +1,6 @@
 package dev.kpui.examples.desktop
 
-import dev.kpui.Kpui
-import dev.kpui.ToggleInspector
+import dev.kpui.*
 import dev.kpui.desktop.application
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.music.MusicView

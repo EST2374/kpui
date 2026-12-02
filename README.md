@@ -16,6 +16,8 @@ All three show the same `GalleryView` from `examples/gallery`.
 ## A first view
 
 ```kotlin
+import dev.kpui.*                          // the whole DSL: core and components
+
 class Counter : View() {
     private var count by state(0)          // assigning it redraws
 

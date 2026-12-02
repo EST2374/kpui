@@ -1,22 +1,6 @@
 package dev.kpui.examples.apps
 
-import dev.kpui.Color
-import dev.kpui.Div
-import dev.kpui.FontWeight
-import dev.kpui.ParentElement
-import dev.kpui.Px
-import dev.kpui.bg
-import dev.kpui.center
-import dev.kpui.div
-import dev.kpui.flexNone
-import dev.kpui.hsla
-import dev.kpui.linearGradient
-import dev.kpui.px
-import dev.kpui.rounded
-import dev.kpui.roundedFull
-import dev.kpui.row
-import dev.kpui.size
-import dev.kpui.text
+import dev.kpui.*
 
 /**
  * The glyphs both apps use, as SVG path data on a 24×24 grid. Drawn for these examples; the
