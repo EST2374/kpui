@@ -792,3 +792,29 @@ as the UI dispatcher, runs what is ready before every frame and moves it with `a
 implements kotlinx.coroutines' `Delay`, which that library marks internal; that is also how
 kotlinx-coroutines-test takes over time, and it spares the library a dependency on a test
 artifact.
+
+## The inspector (roadmap D5)
+
+`window.inspecting = true`, or the action `ToggleInspector` bound to a key
+(`Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)`; the window takes it when no element
+does), draws a debug overlay on top of the frame, after the popovers (`Inspector.kt`):
+
+- an outline and a tag for the innermost box under the pointer: its kind and id
+  (`div #send`, `text "Send"`) and its size;
+- a panel in the corner away from the pointer with a timeline of the last 90 frames (render,
+  layout and paint stacked, a line at 16.7 ms), the times of the last frame, and the views the
+  last frame that did any work rendered or laid out again, each with the reason the window
+  decided on: new, its own state, an entity it read (named), an inherited value, a refresh;
+  for a view laid out again, hover/focus/scrolling/time in it, a view inside it, or the text
+  style around it;
+- the box under the pointer once more, with its `ElementId` and the view it belongs to.
+
+The overlay is elements like any other, laid out and painted by the window into the scene, but
+without handlers, so it takes no input and the window below works as usual.
+
+While it is off, the window holds no `Inspector`, and the few places that would feed one
+(`keptView` and `reuseView` when they decide, `Div` and `Text` when they paint, the pointer
+moving) only find that out; the M0 benchmarks show no difference. While it is on, the frames
+are timed as with `onFrameStats`, the pointer moving draws a frame, and views do not replay what
+they painted: the boxes are recorded as they are painted, so every view paints in every frame.
+Paint times in the timeline are therefore those of a full paint.

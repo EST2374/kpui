@@ -207,6 +207,21 @@ internal class ViewCache(
      * Whether the view and everything it read are as they were when it rendered, so that
      * `render` would return the same elements again. Says nothing about [stale].
      */
+    /** For the inspector: why [isCurrent] is false. */
+    fun whyNotCurrent(): String {
+        if (!ready) return "its last render did not finish"
+        if (!view.cacheable) return "it is not cacheable"
+        if (view.version !== version) return "it changed (state of its own, or notify)"
+        val known = dependencies
+        val versions = dependencyVersions
+        if (known != null && versions != null) {
+            for (i in known.indices) {
+                if (known[i].version !== versions[i]) return "it read ${known[i]::class.simpleName ?: "an entity"}, which changed"
+            }
+        }
+        return "it changed"
+    }
+
     fun isCurrent(): Boolean {
         if (!ready || !view.cacheable || view.version !== version) return false
         val known = dependencies ?: return true

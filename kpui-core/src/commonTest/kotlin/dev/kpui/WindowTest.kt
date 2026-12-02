@@ -294,6 +294,68 @@ class WindowTest {
     }
 
     @Test
+    fun aKeyBoundToToggleInspectorShowsAndHidesTheOverlay() {
+        val (window, _, _) = window { div { id("root"); size(100.px); onClick { } } }
+        window.keymap.bind("ctrl-shift-i", ToggleInspector)
+        val plain = window.redraw().size
+        assertFalse(window.inspecting)
+        assertTrue(window.keyDown("i", Modifiers(control = true, shift = true)))
+        assertTrue(window.inspecting)
+        assertTrue("Inspector" in window.redraw().texts())
+        window.keyDown("i", Modifiers(control = true, shift = true))
+        assertFalse(window.inspecting)
+        val scene = window.redraw()
+        assertEquals(plain, scene.size)
+        assertFalse("Inspector" in scene.texts())
+        window.dispose()
+    }
+
+    @Test
+    fun theInspectorOutlinesTheBoxUnderThePointerAndKeepsOutOfTheWay() {
+        val (window, view, _) = window {
+            div {
+                size(200.px)
+                div { id("box"); w(50.px); h(20.px); onClick { count++ } }
+                // Where the panel goes while the pointer is elsewhere: it must not take the click.
+                div { id("corner"); size(200.px); onClick { count += 10 } }
+            }
+        }
+        window.inspecting = true
+        window.mouseMove(10f, 10f)
+        val texts = window.redraw().texts()
+        assertTrue(texts.any { it == "div #box · 50 × 20" }, texts.toString())
+        assertTrue(texts.any { it.startsWith("id ") && it.endsWith("/box") }, texts.toString())
+        window.click(190f, 190f)
+        assertEquals(10, view.count)
+        window.dispose()
+    }
+
+    @Test
+    fun theInspectorSaysWhichViewsRenderedOrWereLaidOutAndWhy() {
+        val model = Model()
+        val reader = CountingView { div { h(10.px); text("${model.value}") } }
+        val hovered = CountingView { div { id("hover"); size(20.px); hover { bg(rgb(0xFF0000)) } } }
+        val root = CountingView { div { child(reader); child(hovered) } }
+        val (window, _) = open(root)
+        window.inspecting = true
+        window.redraw()
+        model.value = 1
+        var texts = window.redraw().texts()
+        assertTrue("1 rendered, 1 laid out, 1 reused" in texts, texts.toString())
+        assertTrue("CountingView: it read Model, which changed" in texts, texts.toString())
+        // The root is laid out again for the view inside it, which rendered.
+        assertTrue("CountingView: a view inside it changed" in texts, texts.toString())
+
+        // Hover changes no state: the view is laid out again, not rendered.
+        window.mouseMove(5f, 15f)
+        texts = window.redraw().texts()
+        assertTrue("CountingView: hover, focus, scrolling or time changed in it" in texts, texts.toString())
+        assertEquals(2, reader.renders)
+        window.inspecting = false
+        window.dispose()
+    }
+
+    @Test
     fun launchRunsOnTheDispatcherTheHostProvides() {
         val ui = QueueDispatcher()
         Kpui.uiDispatcher = ui
