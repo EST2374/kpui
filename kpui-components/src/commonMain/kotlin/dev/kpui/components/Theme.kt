@@ -2,9 +2,13 @@ package dev.kpui.components
 
 import dev.kpui.Color
 import dev.kpui.Div
+import dev.kpui.Entity
+import dev.kpui.Inherited
+import dev.kpui.ParentElement
 import dev.kpui.Px
 import dev.kpui.SystemAppearance
-import dev.kpui.globalState
+import dev.kpui.Window
+import dev.kpui.provide
 import dev.kpui.px
 import dev.kpui.rgb
 
@@ -69,7 +73,7 @@ data class Metrics(
  *         button { roundedFull() }
  *         rule("card") { shadowMd() }
  *     }
- * ThemeManager.light = brand
+ * ThemeManager.light = brand        // or a window's own: window.themes = Themes(light = brand)
  * ```
  */
 data class Theme(
@@ -200,19 +204,35 @@ class StyleSheetBuilder internal constructor() {
     fun sheet(style: Div.() -> Unit) = rule("sheet", style)
 }
 
+/** Which theme of a [Themes] applies: the one the operating system's setting asks for, or one of the two. */
 enum class ThemeMode { System, Light, Dark }
 
 /**
- * Holds the active themes. All three properties are reactive: assigning one redraws every
- * window, so switching between light and dark or swapping a whole theme is one assignment.
+ * A light and a dark theme and which of them applies. All three properties are `state`:
+ * assigning one renders again the views that read [theme] under these themes, so switching
+ * between light and dark or rebranding is one assignment.
+ *
+ * [ThemeManager] is the one every window starts with. A window can have its own
+ * ([Window.themes]) and a part of a window too ([themed]):
+ *
+ * ```
+ * val brand = Themes(light = Theme.light().withAccent(green), dark = Theme.dark().withAccent(green))
+ * window.themes = brand
+ * brand.mode = ThemeMode.Dark      // this window turns dark, others stay as they are
+ * ```
  */
-object ThemeManager {
-    var light: Theme by globalState(Theme.light())
-    var dark: Theme by globalState(Theme.dark())
+open class Themes(
+    light: Theme = Theme.light(),
+    dark: Theme = Theme.dark(),
+    mode: ThemeMode = ThemeMode.System,
+) : Entity() {
+    var light: Theme by state(light)
+    var dark: Theme by state(dark)
 
     /** [ThemeMode.System] follows the operating system's light/dark setting. */
-    var mode: ThemeMode by globalState(ThemeMode.System)
+    var mode: ThemeMode by state(mode)
 
+    /** The theme that applies now: [light] or [dark], as [mode] says. */
     val current: Theme
         get() = when (mode) {
             ThemeMode.Light -> light
@@ -221,8 +241,91 @@ object ThemeManager {
         }
 }
 
-/** The theme in effect right now. Read it in `render` for colours that follow the theme. */
-val theme: Theme get() = ThemeManager.current
+/**
+ * The themes of every window that has none of its own ([Window.themes]) and of code outside
+ * a window's frame. Changing them renders again the views that read [theme] under them.
+ */
+object ThemeManager : Themes()
+
+/**
+ * What applies at one place of the tree: the [Themes] of the window or of a [themed] subtree,
+ * and, inside `themed(theme)`, that one theme. A data class, so that a parent providing the
+ * same again leaves the views below it as they are.
+ */
+private data class ThemeChoice(val themes: Themes, val fixed: Theme?)
+
+private val ThemeManagerChoice = ThemeChoice(ThemeManager, null)
+
+private val CurrentTheme = Inherited("theme") { ThemeManagerChoice }
+
+/**
+ * The theme in effect where the code runs. Read it in `render` (and in the blocks of
+ * components) for colours that follow the theme: it is the theme of the nearest [themed]
+ * around the element being built, else that of the window ([Window.themes]), else
+ * [ThemeManager]'s. Handlers run outside the tree and get [ThemeManager]'s: read the theme in
+ * `render` and keep it in a local for them.
+ */
+val theme: Theme
+    get() {
+        val choice = CurrentTheme.current
+        return choice.fixed ?: choice.themes.current
+    }
+
+/**
+ * The [Themes] in effect where the code runs, the pair a theme switch changes: those of the
+ * nearest `themed(themes)`, else the window's, else [ThemeManager]. Inside `themed(theme)` with
+ * a single theme it is still the pair around that. Ask for it in `render` and keep it for a
+ * handler: `val themes = themes(); button("Dark") { onClick { themes.mode = ThemeMode.Dark } }`.
+ */
+fun themes(): Themes = CurrentTheme.current.themes
+
+/**
+ * Adds a [Div] inside which [theme] applies, whatever the window's mode: a dark sidebar in a
+ * light window, a preview of a theme the user is editing. The block styles the div and builds
+ * its content, and reads [theme] as the new one already:
+ *
+ * ```
+ * themed(Theme.dark()) {
+ *     bg(theme.palette.window); textColor(theme.palette.text); p(4)
+ *     button("Run") { }                // a dark button
+ *     child(console)                   // and every view inside
+ * }
+ * ```
+ *
+ * Views inside it render again when the theme given here changes. Menus, dialogs and tooltips
+ * opened inside it take it too.
+ */
+fun ParentElement.themed(theme: Theme, block: Div.() -> Unit = {}): Div =
+    provide(CurrentTheme, ThemeChoice(CurrentTheme.current.themes, theme), block)
+
+/** Creates a [Div] inside which [theme] applies; see the [themed] that adds it. */
+fun themed(theme: Theme, block: Div.() -> Unit = {}): Div =
+    provide(CurrentTheme, ThemeChoice(CurrentTheme.current.themes, theme), block)
+
+/**
+ * Adds a [Div] inside which [themes] apply, with their own light/dark [Themes.mode]: a part of
+ * the window that its user can switch on its own, or an app that brings its own look into a
+ * window of another one.
+ */
+fun ParentElement.themed(themes: Themes, block: Div.() -> Unit = {}): Div =
+    provide(CurrentTheme, ThemeChoice(themes, null), block)
+
+/** Creates a [Div] inside which [themes] apply; see the [themed] that adds it. */
+fun themed(themes: Themes, block: Div.() -> Unit = {}): Div =
+    provide(CurrentTheme, ThemeChoice(themes, null), block)
+
+/**
+ * The themes of this window: [ThemeManager] until assigned. Two windows of one process (two
+ * apps, two Android activities, screenshots in light and dark) each get their own look this
+ * way, without changing the other's. Assigning renders the window's views again, except those
+ * inside a [themed] part; changing a property of the [Themes] renders the views that read
+ * [theme] under them.
+ */
+var Window.themes: Themes
+    get() = this[CurrentTheme].themes
+    set(value) {
+        this[CurrentTheme] = if (value === ThemeManager) ThemeManagerChoice else ThemeChoice(value, null)
+    }
 
 /** Applies the theme's rules for a class name of your own, like a CSS class or a Qt object name. */
 fun <D : Div> D.styleClass(name: String): D = apply { theme.styles.apply(this, name) }

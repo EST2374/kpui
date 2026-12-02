@@ -114,9 +114,32 @@ does is not checked, only whether there is one. It costs a render of every reuse
 frame, which is why it is off unless a debug build or a test sets it; the example apps' tests
 and `ComponentsTest` run with it.
 
-`globalState` is the same delegate without an owner; `SystemAppearance` and `ThemeManager` use
-it. Assigning it calls `Kpui.invalidate()`, which renders every view of every window again.
+`globalState` is the same delegate without an owner; `SystemAppearance` and `Kpui.breakpoints`
+use it. Assigning it calls `Kpui.invalidate()`, which renders every view of every window again.
 `Window.refresh()` does the same for one window.
+
+### Inherited values
+
+Some inputs of `render` belong to a place in the tree rather than to a view: the theme, and in
+time a locale or a density. An `Inherited<T>` is such a value, with a default. `render` reads
+`key.current`; `provide(key, value) { }` adds a `Div` under which the value is in effect, and
+`window[key] = value` gives a window its own. The nearest wins.
+
+The window keeps the values in effect as a chain (`InheritedValues`: one link per `provide`,
+pointing to the links further out), in `Window.inherited`. It starts each frame as the window's
+own; `provide` extends it while its block runs, so the elements built there read the new value,
+and the `Div` it made keeps its link and sets it again whenever it is laid out or painted, so a
+`uniformList` building rows, a `Canvas` painting and the views inside see the same. A popover
+records the chain where it was added and restores it in the overlay pass, as it does the text
+style. Outside a frame `provide` uses a chain of its own, so a test calling `render()` by hand
+sees its block's values too.
+
+A view's cache records the chain it rendered under. `keptView` compares it with the chain at
+the place the view is shown now, by the values in effect (an outer value hidden by a nearer one
+does not count); if one differs, the view renders. That is coarser than tracking which values a
+`render` read, and it is enough for what changes as rarely as a theme. A parent that renders
+again provides new links with equal values, and the views below it are reused. Windows without
+any inherited value compare `null` with `null`.
 
 ## A frame, step by step
 
@@ -714,6 +737,20 @@ The Qt-like theming is an ordering convention inside each component:
 
 Because later style calls overwrite earlier ones and `hover`/`focus` blocks accumulate, each
 layer overrides the previous one.
+
+`theme` is the theme in effect where the elements are built, an [inherited value](#inherited-values).
+A `Themes` entity holds a light and a dark theme and the mode that picks one; its properties are
+`state`, so a view that read `theme` renders when they change and others do not. `ThemeManager`
+is the process-wide `Themes` that every window starts with. `window.themes = Themes(...)` gives
+one window its own; `themed(theme) { }` and `themed(themes) { }` add a `Div` with its own, for
+part of a window; and `surface(themes) { }` is the root of an app that brings its look along,
+which is how the chat and the music player keep theirs in one process. `themes()` in `render`
+returns the pair in effect, for a settings page to switch.
+
+What `surface` knows about the look behind the system bars (dark or light, the window colour)
+goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
+windows or activities with different themes would otherwise overwrite each other's in every
+frame, each write rendering every view of both again.
 
 ## Threading
 

@@ -122,7 +122,12 @@ ThemeManager.light = brand.styled {
 button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 ```
 
-`ThemeManager.mode` switches between `System`, `Light` and `Dark` at runtime.
+`ThemeManager.mode` switches between `System`, `Light` and `Dark` at runtime. A window can
+have themes of its own (`window.themes = Themes(light = brand)`), and so can part of one:
+
+```kotlin
+themed(Theme.dark()) { bg(theme.palette.window); button("Run") { } }   // a dark panel in a light window
+```
 
 ## How it relates to GPUI
 

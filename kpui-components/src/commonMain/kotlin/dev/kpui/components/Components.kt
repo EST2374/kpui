@@ -10,6 +10,7 @@ import dev.kpui.ParentElement
 import dev.kpui.Px
 import dev.kpui.StyleScope
 import dev.kpui.SystemAppearance
+import dev.kpui.reportContentBehindBars
 import dev.kpui.Text
 import dev.kpui.TextInput
 import dev.kpui.absolute
@@ -81,8 +82,7 @@ private fun Div.applySurface() {
     val current = theme
     sizeFull()
     style.padding = SystemAppearance.safeArea
-    SystemAppearance.contentIsDark = current.isDark
-    SystemAppearance.windowColor = current.palette.window
+    reportContentBehindBars(current.isDark, current.palette.window)
     bg(current.palette.window)
     textColor(current.palette.text)
     textSize(current.metrics.fontSize)
@@ -100,6 +100,23 @@ fun surface(block: Div.() -> Unit = {}): Div {
     root.applySurface()
     root.block()
     return root
+}
+
+/**
+ * A [surface] with [Themes] of its own, for an app that brings its look along: inside it
+ * [theme] comes from [themes], whatever the window's are, and their [Themes.mode] switches the
+ * app between light and dark. Two apps in one process (two activities, two windows) then keep
+ * their looks apart without touching [ThemeManager]:
+ *
+ * ```
+ * class ChatView(val themes: Themes = Themes(Theme.light().withAccent(green), Theme.dark().withAccent(green))) : View() {
+ *     override fun render() = surface(themes) { /* reads the chat's theme */ }
+ * }
+ * ```
+ */
+fun surface(themes: Themes, block: Div.() -> Unit = {}): Div = themed(themes) {
+    applySurface()
+    block()
 }
 
 /** A raised box with border and padding. Restyle all cards with the `card` rule. */
