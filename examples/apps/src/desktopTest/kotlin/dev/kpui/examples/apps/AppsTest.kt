@@ -1,10 +1,11 @@
 package dev.kpui.examples.apps
 
-import dev.kpui.DrawOp
 import dev.kpui.Keys
 import dev.kpui.Kpui
 import dev.kpui.Modifiers
 import dev.kpui.StaleRead
+import dev.kpui.View
+import dev.kpui.VirtualClock
 import dev.kpui.components.Theme
 import dev.kpui.components.ThemeManager
 import dev.kpui.components.ThemeMode
@@ -13,8 +14,8 @@ import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.NextTrack
+import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.PreviousTrack
 import dev.kpui.examples.apps.music.TogglePlayback
 import dev.kpui.examples.apps.music.installMusicKeys
@@ -23,14 +24,14 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Drives the two example apps through a [HeadlessWindow]. Positions come from the fixed row
- * heights in [ChatView] and from the layouts in the screenshots; the models run on their own
- * time, so nothing waits for the wall clock.
+ * Drives the two example apps through a [HeadlessWindow], clicking what the screen shows: a
+ * label with `clickText`, a control without one by the `id` its view gave it. Each window runs
+ * on a [VirtualClock], so the models' `delay`s (a reply, a playing track) pass when a test
+ * calls `advance`, never on the wall clock.
  */
 class AppsTest {
     private var host: HeadlessWindow? = null
@@ -43,14 +44,12 @@ class AppsTest {
         Kpui.staleReadCheck = { staleReads.add(it) }
     }
 
-    private fun open(width: Int, height: Int, view: () -> dev.kpui.View): HeadlessWindow =
-        HeadlessWindow(width, height) { view() }.also { host = it; it.renderPng() }
-
-    private fun HeadlessWindow.click(x: Float, y: Float) {
-        window.mouseDown(x, y)
-        window.mouseUp(x, y)
-        renderPng()
-    }
+    /**
+     * A window on a clock of its own. A model starts its coroutines on the clock there is at the
+     * time, so a test makes the window before it sends a message or plays a track.
+     */
+    private fun open(width: Int, height: Int, view: () -> View): HeadlessWindow =
+        HeadlessWindow(width, height, clock = VirtualClock()) { view() }.also { host = it; it.renderPng() }
 
     @AfterTest
     fun reset() {
@@ -62,8 +61,8 @@ class AppsTest {
 
     @Test
     fun theAppsBringTheirLooksAlongAndLeaveTheProcessAlone() {
-        val chat = HeadlessWindow(1200, 780) { ChatView(ChatModel(realTime = false)) }
-        val music = HeadlessWindow(1280, 800) { MusicView(MusicModel(realTime = false)) }
+        val chat = HeadlessWindow(1200, 780) { ChatView(ChatModel()) }
+        val music = HeadlessWindow(1280, 800) { MusicView(MusicModel()) }
         try {
             chat.renderPng()
             music.renderPng()
@@ -83,76 +82,117 @@ class AppsTest {
     // Chat
     // -----------------------------------------------------------------------------------------
 
-    /** The middle of the list row at [index], counted from the top of the window. */
-    private fun rowY(index: Int): Float =
-        (ChatView.HEADER_HEIGHT + ChatView.SEARCH_HEIGHT + ChatView.ROW_HEIGHT * index + ChatView.ROW_HEIGHT / 2).toFloat()
+    /** The keys of the chat rows the list shows, top to bottom. */
+    private fun HeadlessWindow.chatRows(): List<Any?> =
+        find { (it.key as? String)?.startsWith("chat-") == true && it.isVisible }.sortedBy { it.bounds.y }.map { it.key }
+
+    /** Whether the chat row [key] shows [text], its unread count for instance. */
+    private fun HeadlessWindow.rowShows(key: String, text: String): Boolean {
+        val row = boundsOf(key)
+        return find { it.text == text && it.isVisible }.any { row.contains(it.center) }
+    }
 
     @Test
     fun sendingFromTheComposerAddsABubbleAndBringsAReply() {
-        val model = ChatModel(realTime = false)
+        val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
         val before = model.chats.first { it.id == 1 }.messages.size
 
-        window.click(800f, 752f)
+        window.clickText("Type a message")
         window.window.textInput("See you there")
         window.window.keyDown(Keys.Enter)
-        window.renderPng()
+        assertTrue(window.shows("See you there"))
 
         val sent = model.chats.first { it.id == 1 }
         assertEquals(before + 1, sent.messages.size)
         assertEquals("See you there", sent.messages.last().text)
         assertTrue(sent.messages.last().mine)
         assertFalse(sent.messages.last().read)
+        assertEquals("9:41", sent.messages.last().time)
         assertEquals("", model.draft(1), "the composer is empty after sending")
 
-        model.advance(1_500)
+        // Read after a second, and typing shortly after.
+        window.advance(999)
+        assertFalse(model.chats.first { it.id == 1 }.messages.last().read)
+        window.advance(501)
         val reading = model.chats.first { it.id == 1 }
         assertTrue(reading.messages.last().read)
         assertTrue(reading.typing)
+        assertTrue(window.shows("typing…"))
 
-        model.advance(2_000)
+        // The answer three seconds after sending.
+        window.advance(1_500)
         val answered = model.chats.first { it.id == 1 }
         assertEquals(before + 2, answered.messages.size)
         assertFalse(answered.messages.last().mine)
         assertFalse(answered.typing)
+        assertTrue(window.shows(answered.messages.last().text.take(12)))
+        assertFalse(window.shows("typing…"))
+    }
+
+    @Test
+    fun theClockGoesOnAMinuteAtATimeOnceAMessageIsSent() {
+        val model = ChatModel()
+        val window = open(1200, 780) { ChatView(model) }
+        window.clickText("Type a message")
+        window.window.textInput("First")
+        window.click("send")
+        window.advance(61_000)
+        window.clickText("Type a message")
+        window.window.textInput("A minute later")
+        window.click("send")
+        val mine = model.chats.first { it.id == 1 }.messages.filter { it.mine }.takeLast(2)
+        assertEquals(listOf("First" to "9:41", "A minute later" to "9:42"), mine.map { it.text to it.time })
     }
 
     @Test
     fun clickingAChatOpensItAndClearsItsUnreadCount() {
-        val model = ChatModel(realTime = false)
+        val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
-        assertEquals(3, model.chats[1].unread)
+        assertEquals(3, model.chats.first { it.id == 2 }.unread)
+        assertTrue(window.rowShows("chat-2", "3"))
 
-        window.click(200f, rowY(1))
+        window.clickText("Weekend Crew")
         assertEquals(2, model.selectedId)
         assertEquals(0, model.chats.first { it.id == 2 }.unread)
+        assertFalse(window.rowShows("chat-2", "3"))
     }
 
     @Test
     fun aReplyInAnotherChatCountsAsUnreadAndMovesItToTheTop() {
-        val model = ChatModel(realTime = false)
-        model.select(1)
-        model.setDraft(7, "Yes, I'll bring it")
-        model.send(7)
-        model.advance(5_000)
-        assertEquals(7, model.chats.first().id)
-        assertEquals(1, model.chats.first().unread)
+        val model = ChatModel()
+        val window = open(1200, 780) { ChatView(model) }
+        assertEquals("chat-1", window.chatRows().first())
+
+        window.clickText("Leo Martins")
+        window.clickText("Type a message")
+        window.window.textInput("Yes, I'll bring it")
+        window.window.keyDown(Keys.Enter)
+        // Away to another chat before the answer comes.
+        window.clickText("Maya Lindqvist")
+        window.advance(5_000)
+
+        assertEquals("chat-7", window.chatRows().first())
+        assertEquals(1, model.chats.first { it.id == 7 }.unread)
+        assertTrue(window.rowShows("chat-7", "1"), "the unread count")
     }
 
     @Test
     fun onAPhoneTheListAndTheConversationTakeTurns() {
-        val model = ChatModel(realTime = false)
+        val model = ChatModel()
         val window = open(390, 800) { ChatView(model) }
 
-        window.click(195f, rowY(0))
+        window.clickText("Maya Lindqvist")
         assertEquals(1, model.selectedId)
+        assertFalse(window.shows("Search or start a new chat"), "the conversation alone")
 
         // The back arrow is the first thing in the conversation's header.
-        window.click(36f, ChatView.HEADER_HEIGHT / 2f)
+        window.click("back")
         assertNull(model.selectedId)
+        assertTrue(window.shows("Search or start a new chat"))
 
         // The system's back does the same, and with the list showing it is the platform's.
-        window.click(195f, rowY(0))
+        window.clickText("Maya Lindqvist")
         assertTrue(window.window.handlesBack)
         assertTrue(window.window.back())
         assertNull(model.selectedId)
@@ -163,63 +203,58 @@ class AppsTest {
 
     @Test
     fun aChatWindowMadeNarrowTurnsIntoThePhoneLayout() {
-        val model = ChatModel(realTime = false)
+        val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
         // Wide: the list and the first conversation side by side, without a way back.
-        assertNotNull(window.baselineOf("Search"))
-        assertNotNull(window.baselineOf(model.chats.first().name))
+        val first = model.chats.first().name
+        assertTrue(window.shows("Search or start a new chat"))
+        assertEquals(2, window.find { it.text == first }.size, "in the list and in the conversation's header")
         assertFalse(window.window.handlesBack)
 
         window.resize(390, 780)
-        window.renderPng()
-        window.click(195f, rowY(0))
+        assertEquals(1, window.find { it.text == first }.size, "the list alone")
+        window.clickText(first)
         assertEquals(model.chats.first().id, model.selectedId)
         // Narrow: the conversation alone, and back returns to the list.
+        assertFalse(window.shows("Search or start a new chat"))
         assertTrue(window.window.handlesBack)
 
         window.resize(1200, 780)
         window.renderPng()
+        assertTrue(window.shows("Search or start a new chat"))
         assertFalse(window.window.handlesBack)
     }
 
-    /** The baseline of the glyphs that contain [text] in the last frame, if they were drawn. */
-    private fun HeadlessWindow.baselineOf(text: String): Float? =
-        window.scene.ops.firstNotNullOfOrNull { op -> (op as? DrawOp.Glyphs)?.takeIf { text in it.text }?.y }
-
-    /** Whether [text] shows between the conversation's header and its composer (about 56 px). */
-    private fun HeadlessWindow.showsMessage(text: String): Boolean =
-        baselineOf(text)?.let { it > ChatView.HEADER_HEIGHT && it < height - 56 } ?: false
-
     @Test
     fun aConversationOpensAtItsNewestMessageAndShowsWhatIsSent() {
-        val model = ChatModel(realTime = false)
+        val model = ChatModel()
         val window = open(390, 400) { ChatView(model) }
-        window.click(195f, rowY(0))
+        window.clickText("Maya Lindqvist")
         assertEquals(1, model.selectedId)
-        assertTrue(window.showsMessage("Lake loop it is"), "the newest message")
-        assertFalse(window.showsMessage("Are we still on"), "the oldest message")
+        // What the conversation's scrolling clips away does not show.
+        assertTrue(window.shows("Lake loop it is"), "the newest message")
+        assertFalse(window.shows("Are we still on"), "the oldest message")
 
         // Scrolled up to the first message, sending still shows the message just sent.
-        window.window.scroll(195f, 200f, 0f, -10_000f)
-        window.renderPng()
-        assertTrue(window.showsMessage("Are we still on"))
-        window.click(195f, 372f)
+        val messages = window.boundsOf("messages-1").center
+        window.window.scroll(messages.x, messages.y, 0f, -10_000f)
+        assertTrue(window.shows("Are we still on"))
+        assertFalse(window.shows("Lake loop it is"))
+        window.clickText("Type a message")
         window.window.textInput("On my way")
-        window.window.keyDown(Keys.Enter)
-        window.renderPng()
-        assertTrue(window.showsMessage("On my way"))
+        window.click("send")
+        assertTrue(window.shows("On my way"))
 
         // The reply arrives below it and the conversation follows.
-        model.advance(3_000)
-        window.renderPng()
+        window.advance(3_000)
         val reply = model.selected!!.messages.last()
         assertFalse(reply.mine)
-        assertTrue(window.showsMessage(reply.text.take(12)), "the reply")
+        assertTrue(window.shows(reply.text.take(12)), "the reply")
     }
 
     @Test
     fun searchFindsNamesAndMessages() {
-        val model = ChatModel(realTime = false)
+        val model = ChatModel()
         model.search = "kyoto"
         assertEquals(listOf(8), model.visibleChats.map { it.id })
         model.search = "maya"
@@ -232,57 +267,85 @@ class AppsTest {
 
     @Test
     fun aPlayingTrackMovesOnToTheNextAtItsEnd() {
-        val model = MusicModel(realTime = false)
+        val model = MusicModel()
+        val window = open(1280, 800) { MusicView(model) }
         model.play(1, 0)
-        val first = model.current.seconds
-        model.advance(first * 1000L + 1_000L)
+        window.advance(2_000)
+        assertTrue(window.shows("0:02"), "the position in the player")
+
+        window.advance(model.current.seconds * 1000L - 1_000L)
         assertEquals(1, model.index)
         assertEquals(1f, model.position, 0.01f)
         assertTrue(model.playing)
+        assertTrue(window.shows(model.current.title))
+    }
+
+    @Test
+    fun pausingHoldsThePosition() {
+        val model = MusicModel()
+        val window = open(1280, 800) { MusicView(model) }
+        model.play(1, 0)
+        window.advance(3_000)
+        window.click("play")
+        assertFalse(model.playing)
+        window.advance(10_000)
+        assertEquals(3f, model.position)
+
+        window.click("play")
+        window.advance(1_000)
+        assertEquals(4f, model.position)
     }
 
     @Test
     fun thePlayerStopsAfterTheLastTrackUnlessItRepeats() {
-        val model = MusicModel(realTime = false)
+        val model = MusicModel()
+        val window = open(1280, 800) { MusicView(model) }
         model.play(4, 3)
-        model.advance(model.current.seconds * 1000L)
+        window.advance(model.current.seconds * 1000L)
         assertFalse(model.playing)
         assertEquals(0, model.index)
+        window.advance(5_000)
+        assertEquals(0f, model.position, "a stopped player stays where it stopped")
 
-        model.repeat = true
+        window.click("repeat")
+        assertTrue(model.repeat)
         model.play(4, 3)
-        model.advance(model.current.seconds * 1000L)
+        window.advance(model.current.seconds * 1000L)
         assertTrue(model.playing)
         assertEquals(0, model.index)
     }
 
     @Test
     fun previousRestartsATrackThatHasRunForAWhile() {
-        val model = MusicModel(realTime = false)
+        val model = MusicModel()
+        val window = open(1280, 800) { MusicView(model) }
         model.play(1, 2)
-        model.advance(10_000)
-        model.previous()
+        window.advance(10_000)
+        window.click("previous")
         assertEquals(2, model.index)
         assertEquals(0f, model.position)
-        model.previous()
+        window.click("previous")
         assertEquals(1, model.index)
+        window.click("next")
+        window.click("next")
+        assertEquals(3, model.index)
     }
 
     @Test
     fun theMiniPlayerAndTheTabsWorkOnAPhone() {
-        val model = MusicModel(realTime = false)
+        val model = MusicModel()
         val window = open(390, 800) { MusicView(model) }
         assertFalse(model.playing)
 
         // The play button at the right end of the mini player, above the tab bar.
-        window.click(354f, 706f)
+        window.click("mini-play")
         assertTrue(model.playing)
-        window.click(354f, 706f)
+        window.click("mini-play")
         assertFalse(model.playing)
 
-        window.click(195f, 770f)
+        window.clickText("Search")
         assertEquals(Page.Search, model.page)
-        window.click(325f, 770f)
+        window.clickText("Your Library")
         assertEquals(Page.Library, model.page)
 
         // Back retraces the tabs, then leaves back to the platform.
@@ -299,7 +362,7 @@ class AppsTest {
     fun keysAndActionsDriveThePlayerButNotTheSearchField() {
         installMusicKeys()
         installMusicKeys()
-        val model = MusicModel(realTime = false)
+        val model = MusicModel()
         val window = open(1280, 800) { MusicView(model) }
         val ctrl = Modifiers(control = true)
 
@@ -316,11 +379,7 @@ class AppsTest {
 
         // In the search field Space types a space and leaves the player alone.
         model.open(Page.Search)
-        window.renderPng()
-        val placeholder = window.window.scene.ops.firstNotNullOf { op ->
-            (op as? DrawOp.Glyphs)?.takeIf { "What do you want" in it.text }
-        }
-        window.click(placeholder.x + 20f, placeholder.y - 5f)
+        window.clickText("What do you want to play?")
         window.window.keyDown(Keys.Space)
         window.window.textInput(" ")
         window.renderPng()
@@ -330,7 +389,7 @@ class AppsTest {
 
     @Test
     fun searchFindsTracksByArtist() {
-        val model = MusicModel(realTime = false)
+        val model = MusicModel()
         model.search = "nordlys"
         assertEquals(listOf("Tidal", "Glass Rain"), model.searchResults.map { it.second.title })
     }

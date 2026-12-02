@@ -3,6 +3,7 @@ package dev.kpui.examples.desktop
 import dev.kpui.Keys
 import dev.kpui.Modifiers
 import dev.kpui.View
+import dev.kpui.VirtualClock
 import dev.kpui.components.ThemeMode
 import dev.kpui.components.Themes
 import dev.kpui.components.themes
@@ -32,7 +33,9 @@ fun main(args: Array<String>) {
         view: (ThemeMode) -> View = { GalleryView() },
         interact: (HeadlessWindow) -> Unit = {},
     ) {
-        val window = HeadlessWindow(width, height, scale = 2f) { view(mode) }
+        // Each shot runs on a clock of its own, which moves only when the shot says so: what the
+        // apps' models wait for comes out the same every run.
+        val window = HeadlessWindow(width, height, scale = 2f, clock = VirtualClock()) { view(mode) }
         // Every shot has themes of its own: the gallery's are the window's, the apps bring
         // theirs and take the mode from `view`.
         window.window.themes = Themes(mode = mode)
@@ -119,38 +122,40 @@ private fun overlayShots(shot: Shot) {
 private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit
 
 /**
- * The chat and the music player. Their models keep their own time (`realTime = false`), so a
- * shot shows the same moment every run. Each brings its own themes, in the shot's mode.
+ * The chat and the music player. Their models wait with `delay`, so on the shot's clock a shot
+ * shows the same moment every run. Each brings its own themes, in the shot's mode.
  */
 private fun appShots(shot: Shot) {
-    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
-    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
-    val sent = ChatModel(realTime = false)
+    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    val sent = ChatModel()
     shot("chat-typing", 1200, 780, ThemeMode.Light, { ChatView(sent, chatThemes(it)) }) { window ->
         // Into the composer at the bottom of the conversation, a message, Enter, and a second
         // and a half: the other side has read it and is typing.
         window.clickText("Type a message")
         window.window.textInput("Is that the one by the lake?")
         window.window.keyDown(Keys.Enter)
-        sent.advance(1_500)
+        window.advance(1_500)
         window.renderPng()
     }
-    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
-    val phone = ChatModel(realTime = false).apply { select(1) }
+    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    val phone = ChatModel().apply { select(1) }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
 
-    shot("music-dark", 1280, 800, ThemeMode.Dark, { MusicView(playingModel(), musicThemes(it)) }) {}
-    val list = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-playlist", 1280, 800, ThemeMode.Dark, { MusicView(list, musicThemes(it)) }) {}
-    val light = playingModel().apply { open(Page.OfPlaylist(3)) }
-    shot("music-light", 1280, 800, ThemeMode.Light, { MusicView(light, musicThemes(it)) }) {}
-    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel(), musicThemes(it)) }) {}
-    val phoneList = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList, musicThemes(it)) }) {}
-}
-
-/** A player 1:23 into the second song of the first playlist. */
-private fun playingModel() = MusicModel(realTime = false).apply {
-    play(1, 1)
-    advance(83_000)
+    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
+        val model = MusicModel()
+        if (page != null) model.open(page)
+        shot(name, width, 800, mode, { MusicView(model, musicThemes(it)) }) { window ->
+            // The second song of the first playlist, 1:23 in. It starts here, not where the model
+            // is made: an entity's coroutines stay on the dispatcher of the first one, and the
+            // shot's clock is installed with its window.
+            model.play(1, 1)
+            window.advance(83_000)
+        }
+    }
+    music("music-dark", 1280, ThemeMode.Dark)
+    music("music-playlist", 1280, ThemeMode.Dark, Page.OfPlaylist(1))
+    music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
+    music("music-phone", 390, ThemeMode.Dark)
+    music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
 }
