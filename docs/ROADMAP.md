@@ -1192,7 +1192,7 @@ code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed hei
 - [x] D1 Reactive props and a stale-read check ([#6](https://github.com/EST2374/kpui/issues/6))
 - [x] D2 The window's size as state ([#7](https://github.com/EST2374/kpui/issues/7))
 - [x] D3 Themes per window or subtree ([#8](https://github.com/EST2374/kpui/issues/8))
-- [ ] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
+- [x] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
 - [ ] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
 - [ ] D6 One import for the DSL, `center()` that makes a flex container ([#11](https://github.com/EST2374/kpui/issues/11))
 
@@ -1237,6 +1237,14 @@ id and by text (`boundsOf(id)`, `click(id)`, `clickText("Send")`, `find { }`) fr
 and ids that exist. And a test dispatcher for `Kpui.uiDispatcher` that `HeadlessWindow.advance`
 drives, so models with `delay` can be tested through the window. Convert `ComponentsTest`'s
 fixed coordinates as the first user.
+**Done** (ARCHITECTURE.md, "Testing through a window"): the lookups are common code on `Window`
+(`find`, `boundsOf`, `click(key)`, `clickText`, `hoverText`, `shows`), so they work in
+`WindowTest` and on the native headless window too; `HeadlessWindow`'s draw the frames around
+them. Elements come from the hitboxes, texts from the scene, both with what the clips leave
+visible; no match or several fail with a list of what is there. `VirtualClock` is the test
+dispatcher, given to a headless window as `clock`. `ComponentsTest`, the screenshots and the
+native gallery test no longer click coordinates, and the screenshots stayed the same to the
+byte. The example models keep their own time for now; moving them to `delay` is open.
 
 **D5 · Inspector overlay.** A debug overlay any host can toggle (a key, or an API): outlines of
 layout boxes with ids and sizes under the pointer, which views rendered, were laid out or reused

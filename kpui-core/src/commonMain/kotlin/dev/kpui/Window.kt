@@ -200,7 +200,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     // Interaction state, carried from frame to frame. The hitboxes are those of the frame
     // painted last, or of the one being painted as far as it got.
-    private val hitboxes = HitboxList()
+    internal val hitboxes = HitboxList()
     private val states = HashMap<ElementId, ElementState>()
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()

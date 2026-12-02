@@ -315,6 +315,9 @@ open class Div : Element(), Styled, ParentElement {
     /** [elementId], or `null` before the element was first laid out. */
     internal val idOrNull: ElementId? get() = if (::elementId.isInitialized) elementId else null
 
+    /** The key given to [id], if one was. */
+    internal val explicitKey: Any? get() = key
+
     override fun <E : Element> add(element: E): E {
         val from = element.parent
         if (from != null) {

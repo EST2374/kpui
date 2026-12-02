@@ -765,3 +765,30 @@ on different threads, as headless windows in tests or on a server are. Each wind
 reads of its own thread, and the lists that several windows change (the open windows, the
 windows an entity is shown in) are replaced under a lock. Models may be shared between such
 windows; views may not.
+
+## Testing through a window
+
+Tests drive a `HeadlessWindow` (or, in common tests, a `Window` with a fake host) the way a user
+would, and find what to act on by what the last frame shows, not by coordinates (`Lookup.kt`):
+
+- `find { }` lists `Found` items: first the elements that take input, from the window's
+  hitboxes in paint order (popovers after the tree), each with its `ElementId`, its bounds and
+  the part of them the clips leave visible; then the lines of text, from the scene's glyph runs
+  (runs that continue each other on one baseline make one line) and platform text layouts, with
+  the clips of the scene applied. The text box is the line's advance and its font size, close
+  to the letters; that is what a click needs.
+- `boundsOf(key)` and `click(key)` look for the visible element with that `id(key)` (a sibling
+  index does not count), `clickText(text)` and `hoverText(text)` for the visible line that reads
+  exactly that. None or several is an exception that lists what there is: a test should fail
+  with a hint, not click somewhere.
+- `HeadlessWindow`'s versions draw the pending frame first and the frame the input asked for
+  after, as a screen does between events; focus that returns from a closed menu arrives in it.
+
+Time is the other thing a test has to control. `HeadlessWindow.advance` moves the frame clock
+(animations, the caret, a tooltip's delay). Coroutines run on `Kpui.uiDispatcher`, which is
+the platform's UI thread and follows the wall clock. A `VirtualClock` is a dispatcher whose
+`delay` and `withTimeout` wait for `advance` instead: given one, a headless window installs it
+as the UI dispatcher, runs what is ready before every frame and moves it with `advance`. It
+implements kotlinx.coroutines' `Delay`, which that library marks internal; that is also how
+kotlinx-coroutines-test takes over time, and it spares the library a dependency on a test
+artifact.

@@ -3,10 +3,15 @@ package dev.kpui
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 
 /** Monospace stand-in for a real text system: every character is 0.6 em wide, lines are 1.2 em tall. */
@@ -83,6 +88,13 @@ private class QueueDispatcher : CoroutineDispatcher() {
     override fun dispatch(context: CoroutineContext, block: Runnable) { queue.addLast(block) }
 
     fun runAll() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+}
+
+/** Sets its value a second after [start], as a model waiting for a reply would. */
+private class Delayed : Entity() {
+    var value by state(0)
+
+    fun start() = launch { delay(1_000); value = 1 }
 }
 
 /** Counts up from a coroutine, as an entity that loads something would assign its result. */
@@ -168,14 +180,118 @@ class WindowTest {
         return Triple(window, view, host)
     }
 
-    private fun Window.click(x: Float, y: Float) {
-        mouseDown(x, y)
-        mouseUp(x, y)
-    }
-
     private fun Window.redraw() = draw(200f, 200f)
 
     private fun Scene.quads() = ops.filterIsInstance<DrawOp.Quad>()
+
+    @Test
+    fun aTestFindsElementsByIdAndTextsByWhatTheySay() {
+        val (window, view, _) = window {
+            div {
+                div { id("send"); w(60.px); h(20.px); onClick { count++ }; text("Send") }
+                div { h(20.px); onClick { count += 10 }; text("Twice") }
+                div { h(20.px); onClick { count += 10 }; text("Twice") }
+                div {
+                    id("list"); h(40.px); overflowYScroll()
+                    for (i in 0 until 10) div { h(20.px); onClick { count += 100 * (i + 1) }; text("Row $i") }
+                }
+            }
+        }
+        assertEquals(Rect(0f, 0f, 60f, 20f), window.boundsOf("send"))
+        window.click("send")
+        window.clickText("Send")
+        assertEquals(2, view.count)
+
+        // Rows below the scroll container's edge are drawn, but not where anyone can see them.
+        val rows = window.find { it.text?.startsWith("Row ") == true }
+        assertEquals(listOf(true, true, false), rows.take(3).map { it.isVisible })
+        window.clickText("Row 1")
+        assertEquals(202, view.count)
+        val hidden = assertFailsWith<NoSuchElementException> { window.clickText("Row 5") }
+        assertTrue("\"Row 1\"" in hidden.message!!, hidden.message)
+        val twice = assertFailsWith<IllegalStateException> { window.clickText("Twice") }
+        assertTrue(twice.message!!.startsWith("2 matches for text \"Twice\""), twice.message)
+        window.click(window.find { it.text == "Twice" }.last())
+        assertEquals(212, view.count)
+
+        // A key is one that `id(...)` gave; an index among siblings is not.
+        assertFailsWith<NoSuchElementException> { window.boundsOf(1) }
+        val missing = assertFailsWith<NoSuchElementException> { window.click("nothing") }
+        assertTrue("\"send\"" in missing.message!! && "\"list\"" in missing.message!!, missing.message)
+        assertTrue(window.shows("Row 0") && !window.shows("Row 5"))
+        window.dispose()
+    }
+
+    @Test
+    fun popoversAreFoundAboveTheTree() {
+        val (window, view, _) = window {
+            div {
+                div {
+                    id("anchor"); size(20.px); onClick { count++ }
+                    popover(open = true, onClose = {}, takesFocus = false) {
+                        div { id("inside"); w(40.px); h(20.px); onClick { count += 10 }; text("Inside") }
+                    }
+                }
+            }
+        }
+        // The popover's own box and what is in it are painted after the tree, so they come later.
+        val keys = window.find { it.text == null }.map { it.key }
+        assertTrue(keys.indexOf("anchor") < keys.indexOf("inside"), keys.toString())
+        window.clickText("Inside")
+        assertEquals(10, view.count)
+        window.dispose()
+    }
+
+    @Test
+    fun theVirtualClockRunsDelaysInTheOrderTheyAreDue() {
+        val clock = VirtualClock()
+        val seen = ArrayList<String>()
+        val scope = CoroutineScope(clock)
+        scope.launch { delay(500); seen.add("b at ${clock.nowMillis}") }
+        scope.launch { delay(300); seen.add("a at ${clock.nowMillis}"); delay(500); seen.add("c at ${clock.nowMillis}") }
+        val cancelled = scope.launch { delay(100); seen.add("never") }
+        assertTrue(seen.isEmpty(), "nothing runs by itself")
+        clock.runCurrent()
+        cancelled.cancel()
+        clock.advance(400)
+        assertEquals(listOf("a at 300"), seen)
+        clock.advance(1_000)
+        assertEquals(listOf("a at 300", "b at 500", "c at 800"), seen)
+        assertEquals(1_400L, clock.nowMillis)
+        assertTrue(clock.isIdle)
+
+        var timedOut = false
+        scope.launch { timedOut = withTimeoutOrNull(1_000) { delay(5_000); false } == null }
+        clock.advance(999)
+        assertFalse(timedOut)
+        clock.advance(1)
+        assertTrue(timedOut)
+        assertTrue(clock.isIdle)
+        assertFailsWith<IllegalArgumentException> { clock.advance(-1) }
+    }
+
+    @Test
+    fun aModelThatWaitsIsTestedThroughTheWindowWithTheVirtualClock() {
+        val clock = VirtualClock()
+        Kpui.uiDispatcher = clock
+        try {
+            val model = Delayed()
+            val (window, _, host) = window { div { text("Value ${model.value}") } }
+            model.start()
+            clock.runCurrent()
+            val frames = host.frames
+            clock.advance(999)
+            assertEquals(0, model.value)
+            clock.advance(1)
+            assertEquals(1, model.value)
+            assertTrue(host.frames > frames)
+            window.redraw()
+            assertTrue(window.shows("Value 1"))
+            window.dispose()
+        } finally {
+            Kpui.hostDispatcher = null
+        }
+    }
 
     @Test
     fun launchRunsOnTheDispatcherTheHostProvides() {

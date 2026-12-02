@@ -131,7 +131,10 @@ Tests alone are not enough for UI work. After any change that can affect pixels:
    it and check with `adb exec-out screencap -p`.
 
 Add or extend a test for every behaviour change: layout in `LayoutTest`, input/state in
-`WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`).
+`WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`). Find what to click by
+what is shown, `clickText("Send")`, `click("id")`, `find { }`, not by coordinates; give a model
+that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and move it with
+`advance`.
 
 ## Git workflow
 
