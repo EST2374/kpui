@@ -56,28 +56,73 @@ fun <S : Styled> S.flex1(): S = apply { style.grow = 1f; style.shrink = 1f; styl
 /** Keeps the element at its own size: it neither grows nor shrinks. */
 fun <S : Styled> S.flexNone(): S = apply { style.grow = 0f; style.shrink = 0f }
 
+/**
+ * Places children across the main axis at its start: at the top in a [row], at the left in a
+ * [col] or a block. A block (a `div` without [row], [col] or [flex]) honours this as a column
+ * would, and its children stay stacked; no [row] is needed for it to work.
+ */
 fun <S : Styled> S.itemsStart(): S = apply { style.alignItems = Align.Start }
+
+/** Centers children across the main axis; in a block, each child horizontally. See [itemsStart]. */
 fun <S : Styled> S.itemsCenter(): S = apply { style.alignItems = Align.Center }
+
+/** Places children across the main axis at its end; in a block, at the right. See [itemsStart]. */
 fun <S : Styled> S.itemsEnd(): S = apply { style.alignItems = Align.End }
+
+/** Stretches children across the main axis, which a block does by default. See [itemsStart]. */
 fun <S : Styled> S.itemsStretch(): S = apply { style.alignItems = Align.Stretch }
 
+/** This child at the start of its parent's cross axis, whatever the parent's `items*` say; in a block too. */
 fun <S : Styled> S.selfStart(): S = apply { style.alignSelf = Align.Start }
+
+/** This child centred on its parent's cross axis; in a block too. See [selfStart]. */
 fun <S : Styled> S.selfCenter(): S = apply { style.alignSelf = Align.Center }
+
+/** This child at the end of its parent's cross axis; in a block too. See [selfStart]. */
 fun <S : Styled> S.selfEnd(): S = apply { style.alignSelf = Align.End }
+
+/** This child stretched across its parent's cross axis; in a block too. See [selfStart]. */
 fun <S : Styled> S.selfStretch(): S = apply { style.alignSelf = Align.Stretch }
 
+/**
+ * Packs children at the start of the main axis, the default. A block (a `div` without [row],
+ * [col] or [flex]) honours the `justify*` functions as a column would, placing its stack
+ * vertically; the spreading ones ([justifyBetween] and its siblings) spread the children of a
+ * block too, since they stay stacked.
+ */
 fun <S : Styled> S.justifyStart(): S = apply { style.justify = Justify.Start }
+
+/** Packs children in the middle of the main axis; in a block, the stack vertically. See [justifyStart]. */
 fun <S : Styled> S.justifyCenter(): S = apply { style.justify = Justify.Center }
+
+/** Packs children at the end of the main axis; in a block, at the bottom. See [justifyStart]. */
 fun <S : Styled> S.justifyEnd(): S = apply { style.justify = Justify.End }
+
+/** The first child at the start, the last at the end, the space between them shared equally. See [justifyStart]. */
 fun <S : Styled> S.justifyBetween(): S = apply { style.justify = Justify.SpaceBetween }
+
+/** Equal space around every child, half of it at the edges. See [justifyStart]. */
 fun <S : Styled> S.justifyAround(): S = apply { style.justify = Justify.SpaceAround }
+
+/** Equal space between the children and at both edges. See [justifyStart]. */
 fun <S : Styled> S.justifyEvenly(): S = apply { style.justify = Justify.SpaceEvenly }
 
-/** Centers children on both axes, in a flex container or a block, where they stay stacked. */
+/**
+ * Centers children on both axes, in a flex container or a block, where they stay stacked: an
+ * avatar's initials need `size(40.px); roundedFull(); center()`, no [row].
+ */
 fun <S : Styled> S.center(): S = apply { style.alignItems = Align.Center; style.justify = Justify.Center }
 
+/**
+ * Space between the children of a flex container ([row], [col], [flex]), along and across its
+ * lines. A block has none: write [col] for a stack with gaps.
+ */
 fun <S : Styled> S.gap(value: Px): S = apply { style.gapX = value.value; style.gapY = value.value }
+
+/** Space between the columns of a flex container: the children of a [row]. See [gap]. */
 fun <S : Styled> S.gapX(value: Px): S = apply { style.gapX = value.value }
+
+/** Space between the rows of a flex container: the children of a [col]. See [gap]. */
 fun <S : Styled> S.gapY(value: Px): S = apply { style.gapY = value.value }
 
 // ---------------------------------------------------------------------------------------------
