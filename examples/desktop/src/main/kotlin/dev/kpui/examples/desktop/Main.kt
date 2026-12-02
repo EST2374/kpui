@@ -1,13 +1,9 @@
 package dev.kpui.examples.desktop
 
-import dev.kpui.components.ThemeManager
-import dev.kpui.components.ThemeMode
 import dev.kpui.desktop.application
 import dev.kpui.examples.apps.chat.ChatView
-import dev.kpui.examples.apps.chat.installChatTheme
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
-import dev.kpui.examples.apps.music.installMusicTheme
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
@@ -21,13 +17,10 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     when (args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')) {
         "chat" -> {
-            installChatTheme()
             application { window(title = "Chat", width = 1200, height = 780) { ChatView() } }
         }
         "music" -> {
-            installMusicTheme()
             installMusicKeys()
-            ThemeManager.mode = ThemeMode.Dark
             application { window(title = "Music", width = 1280, height = 800) { MusicView() } }
         }
         else -> application {

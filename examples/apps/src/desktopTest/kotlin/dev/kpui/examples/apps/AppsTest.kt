@@ -7,10 +7,10 @@ import dev.kpui.Modifiers
 import dev.kpui.StaleRead
 import dev.kpui.components.Theme
 import dev.kpui.components.ThemeManager
+import dev.kpui.components.ThemeMode
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
-import dev.kpui.examples.apps.chat.installChatTheme
 import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
@@ -18,7 +18,6 @@ import dev.kpui.examples.apps.music.NextTrack
 import dev.kpui.examples.apps.music.PreviousTrack
 import dev.kpui.examples.apps.music.TogglePlayback
 import dev.kpui.examples.apps.music.installMusicKeys
-import dev.kpui.examples.apps.music.installMusicTheme
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -56,11 +55,28 @@ class AppsTest {
     @AfterTest
     fun reset() {
         host?.dispose()
-        ThemeManager.light = Theme.light()
-        ThemeManager.dark = Theme.dark()
         Kpui.staleReadCheck = null
         Kpui.keymap.clear()
         assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    @Test
+    fun theAppsBringTheirLooksAlongAndLeaveTheProcessAlone() {
+        val chat = HeadlessWindow(1200, 780) { ChatView(ChatModel(realTime = false)) }
+        val music = HeadlessWindow(1280, 800) { MusicView(MusicModel(realTime = false)) }
+        try {
+            chat.renderPng()
+            music.renderPng()
+            // Side by side, each with its own theme and its own system bars.
+            assertEquals(false, chat.window.contentIsDark)
+            assertEquals(true, music.window.contentIsDark)
+            assertEquals(Theme.light(), ThemeManager.light)
+            assertEquals(Theme.dark(), ThemeManager.dark)
+            assertEquals(ThemeMode.System, ThemeManager.mode)
+        } finally {
+            chat.dispose()
+            music.dispose()
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -73,7 +89,6 @@ class AppsTest {
 
     @Test
     fun sendingFromTheComposerAddsABubbleAndBringsAReply() {
-        installChatTheme()
         val model = ChatModel(realTime = false)
         val window = open(1200, 780) { ChatView(model) }
         val before = model.chats.first { it.id == 1 }.messages.size
@@ -104,7 +119,6 @@ class AppsTest {
 
     @Test
     fun clickingAChatOpensItAndClearsItsUnreadCount() {
-        installChatTheme()
         val model = ChatModel(realTime = false)
         val window = open(1200, 780) { ChatView(model) }
         assertEquals(3, model.chats[1].unread)
@@ -127,7 +141,6 @@ class AppsTest {
 
     @Test
     fun onAPhoneTheListAndTheConversationTakeTurns() {
-        installChatTheme()
         val model = ChatModel(realTime = false)
         val window = open(390, 800) { ChatView(model) }
 
@@ -150,7 +163,6 @@ class AppsTest {
 
     @Test
     fun aChatWindowMadeNarrowTurnsIntoThePhoneLayout() {
-        installChatTheme()
         val model = ChatModel(realTime = false)
         val window = open(1200, 780) { ChatView(model) }
         // Wide: the list and the first conversation side by side, without a way back.
@@ -180,7 +192,6 @@ class AppsTest {
 
     @Test
     fun aConversationOpensAtItsNewestMessageAndShowsWhatIsSent() {
-        installChatTheme()
         val model = ChatModel(realTime = false)
         val window = open(390, 400) { ChatView(model) }
         window.click(195f, rowY(0))
@@ -259,7 +270,6 @@ class AppsTest {
 
     @Test
     fun theMiniPlayerAndTheTabsWorkOnAPhone() {
-        installMusicTheme()
         val model = MusicModel(realTime = false)
         val window = open(390, 800) { MusicView(model) }
         assertFalse(model.playing)
@@ -287,7 +297,6 @@ class AppsTest {
 
     @Test
     fun keysAndActionsDriveThePlayerButNotTheSearchField() {
-        installMusicTheme()
         installMusicKeys()
         installMusicKeys()
         val model = MusicModel(realTime = false)

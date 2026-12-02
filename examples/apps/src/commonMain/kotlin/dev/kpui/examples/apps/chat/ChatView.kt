@@ -18,7 +18,8 @@ import dev.kpui.canvas
 import dev.kpui.center
 import dev.kpui.col
 import dev.kpui.components.Theme
-import dev.kpui.components.ThemeManager
+import dev.kpui.components.ThemeMode
+import dev.kpui.components.Themes
 import dev.kpui.components.caption
 import dev.kpui.components.surface
 import dev.kpui.components.textField
@@ -87,11 +88,12 @@ private class ChatColors(
 /** The accent of the chat app: a calm green. */
 private val chatAccent = rgb(0x12A37C)
 
-/** Gives both themes the chat app's accent. Call once before the first window opens. */
-fun installChatTheme() {
-    ThemeManager.light = Theme.light().withAccent(chatAccent)
-    ThemeManager.dark = Theme.dark().withAccent(chatAccent, onAccent = Color.White)
-}
+/** The chat app's light and dark theme, with its accent, starting in [mode]. */
+fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+    light = Theme.light().withAccent(chatAccent),
+    dark = Theme.dark().withAccent(chatAccent, onAccent = Color.White),
+    mode = mode,
+)
 
 /**
  * A messenger in the style of the well-known desktop and phone apps: a list of chats with
@@ -101,6 +103,8 @@ fun installChatTheme() {
  */
 class ChatView(
     val model: ChatModel = ChatModel(),
+    /** The app's look, which it brings into whatever window shows it. */
+    val themes: Themes = chatThemes(),
 ) : View() {
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
@@ -108,7 +112,7 @@ class ChatView(
     /** The open conversation's messages, so that sending can scroll to the new message. */
     private val messages = ScrollHandle()
 
-    override fun render(): Element = surface {
+    override fun render(): Element = surface(themes) {
         val colors = if (theme.isDark) ChatColors.Dark else ChatColors.Light
         row()
         bg(colors.panel)

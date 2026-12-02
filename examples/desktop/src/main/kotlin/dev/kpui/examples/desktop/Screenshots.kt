@@ -4,17 +4,17 @@ import dev.kpui.DrawOp
 import dev.kpui.Keys
 import dev.kpui.Modifiers
 import dev.kpui.View
-import dev.kpui.components.Theme
-import dev.kpui.components.ThemeManager
 import dev.kpui.components.ThemeMode
+import dev.kpui.components.Themes
+import dev.kpui.components.themes
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
-import dev.kpui.examples.apps.chat.installChatTheme
+import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
-import dev.kpui.examples.apps.music.installMusicTheme
+import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
 
@@ -30,11 +30,13 @@ fun main(args: Array<String>) {
         width: Int,
         height: Int,
         mode: ThemeMode,
-        view: () -> View = { GalleryView() },
+        view: (ThemeMode) -> View = { GalleryView() },
         interact: (HeadlessWindow) -> Unit = {},
     ) {
-        ThemeManager.mode = mode
-        val window = HeadlessWindow(width, height, scale = 2f) { view() }
+        val window = HeadlessWindow(width, height, scale = 2f) { view(mode) }
+        // Every shot has themes of its own: the gallery's are the window's, the apps bring
+        // theirs and take the mode from `view`.
+        window.window.themes = Themes(mode = mode)
         window.renderPng()
         interact(window)
         val file = File(directory, "$name.png")
@@ -130,19 +132,17 @@ private fun overlayShots(shot: Shot) {
     shot("gallery-sheet-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, sheet)
 }
 
-private typealias Shot = (String, Int, Int, ThemeMode, () -> View, (HeadlessWindow) -> Unit) -> Unit
+private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit
 
 /**
  * The chat and the music player. Their models keep their own time (`realTime = false`), so a
- * shot shows the same moment every run. The apps change the global theme, which is put back at
- * the end.
+ * shot shows the same moment every run. Each brings its own themes, in the shot's mode.
  */
 private fun appShots(shot: Shot) {
-    installChatTheme()
-    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(realTime = false)) }) {}
-    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(realTime = false)) }) {}
+    shot("chat-light", 1200, 780, ThemeMode.Light, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
+    shot("chat-dark", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
     val sent = ChatModel(realTime = false)
-    shot("chat-typing", 1200, 780, ThemeMode.Light, { ChatView(sent) }) { window ->
+    shot("chat-typing", 1200, 780, ThemeMode.Light, { ChatView(sent, chatThemes(it)) }) { window ->
         // Into the composer at the bottom of the conversation, a message, Enter, and a second
         // and a half: the other side has read it and is typing.
         window.window.mouseDown(800f, 752f)
@@ -152,22 +152,18 @@ private fun appShots(shot: Shot) {
         sent.advance(1_500)
         window.renderPng()
     }
-    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false)) }) {}
+    shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(realTime = false), chatThemes(it)) }) {}
     val phone = ChatModel(realTime = false).apply { select(1) }
-    shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone) }) {}
+    shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
 
-    installMusicTheme()
-    shot("music-dark", 1280, 800, ThemeMode.Dark, { MusicView(playingModel()) }) {}
+    shot("music-dark", 1280, 800, ThemeMode.Dark, { MusicView(playingModel(), musicThemes(it)) }) {}
     val list = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-playlist", 1280, 800, ThemeMode.Dark, { MusicView(list) }) {}
+    shot("music-playlist", 1280, 800, ThemeMode.Dark, { MusicView(list, musicThemes(it)) }) {}
     val light = playingModel().apply { open(Page.OfPlaylist(3)) }
-    shot("music-light", 1280, 800, ThemeMode.Light, { MusicView(light) }) {}
-    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel()) }) {}
+    shot("music-light", 1280, 800, ThemeMode.Light, { MusicView(light, musicThemes(it)) }) {}
+    shot("music-phone", 390, 800, ThemeMode.Dark, { MusicView(playingModel(), musicThemes(it)) }) {}
     val phoneList = playingModel().apply { open(Page.OfPlaylist(1)) }
-    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList) }) {}
-
-    ThemeManager.light = Theme.light()
-    ThemeManager.dark = Theme.dark()
+    shot("music-phone-playlist", 390, 800, ThemeMode.Dark, { MusicView(phoneList, musicThemes(it)) }) {}
 }
 
 /** A player 1:23 into the second song of the first playlist. */

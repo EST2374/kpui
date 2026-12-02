@@ -332,8 +332,9 @@ class PipelinesTest {
             assertEquals(0, frame.skipped)
             println("PIPELINE $name: ${scene.size} operations, ${frame.drawCalls} draw calls")
             // Icons are masks on pages of their own (see GlyphAtlas.mask), so where an icon sits
-            // in a button next to its label, the two take a draw call each.
-            assertTrue(frame.drawCalls <= 28, "$name: ${frame.drawCalls} draw calls")
+            // in a button next to its label, the two take a draw call each. The theme card's
+            // part in the other theme (D3) is one more: its boxes come after text above them.
+            assertTrue(frame.drawCalls <= 29, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
