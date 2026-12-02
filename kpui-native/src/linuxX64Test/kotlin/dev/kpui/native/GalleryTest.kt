@@ -80,15 +80,13 @@ class GalleryTest {
             gallery("gallery-phone", 390, 800, ThemeMode.Light),
             gallery("gallery-text", 1100, 760, ThemeMode.Light) { it.window.scroll(550f, 400f, 0f, 2000f) },
             gallery("gallery-selection", 1100, 760, ThemeMode.Light) {
-                it.window.mouseDown(827f, 132f)
-                it.window.mouseUp(827f, 132f)
+                it.clickText("Your name")
                 it.window.textInput("abc שלום def")
                 it.window.keyDown(Keys.Home)
                 repeat(6) { _ -> it.window.keyDown(Keys.Right, Modifiers(shift = true)) }
             },
             gallery("gallery-composition", 1100, 760, ThemeMode.Light) {
-                it.window.mouseDown(827f, 132f)
-                it.window.mouseUp(827f, 132f)
+                it.clickText("Your name")
                 it.window.textInput("東京で")
                 it.window.setComposition("にほんご", cursor = 2)
             },

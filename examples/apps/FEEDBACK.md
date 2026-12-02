@@ -34,6 +34,9 @@ from experience. Every point names where it came up and what would have helped.
    drives in the app and tests call directly. *Would help:* a frame-clock-based timer API
    (`cx.after(ms)` / `Entity.every(ms)`) that `HeadlessWindow.advance` drives, or a
    documented test dispatcher.
+   *Done (D4):* `HeadlessWindow(..., clock = VirtualClock())` runs coroutines on virtual time
+   that `advance` moves. The chat and the player still keep their own time; they could now use
+   `delay` instead.
 
 4. **No back navigation on Android.** `KpuiView` did not pass on the system's back gesture or
    button, so back closed the activity, even with a chat or a playlist open. A person trying the
@@ -53,6 +56,8 @@ from experience. Every point names where it came up and what would have helped.
    An agent cannot see the layout, so it either guesses pixels or reads them off a screenshot.
    *Would help:* a lookup in `HeadlessWindow`, e.g. `window.boundsOf(id)` or
    `clickText("Send")`, using the element ids and hitboxes that already exist.
+   *Done (D4):* `clickText`, `click(id)`, `boundsOf`, `find { }` and `shows`; `ComponentsTest`
+   and the screenshots use them. `AppsTest` still clicks coordinates.
 6. **The theme is global.** `ThemeManager.light/dark` is process-wide state, so an app that
    wants its own colours overwrites it. `Screenshots.kt` renders several apps in one process
    and has to reset the theme between them. *Would help:* a theme per window, or per subtree
