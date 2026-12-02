@@ -1193,7 +1193,7 @@ code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed hei
 - [x] D2 The window's size as state ([#7](https://github.com/EST2374/kpui/issues/7))
 - [x] D3 Themes per window or subtree ([#8](https://github.com/EST2374/kpui/issues/8))
 - [x] D4 Finding elements in tests, a virtual clock ([#9](https://github.com/EST2374/kpui/issues/9))
-- [ ] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
+- [x] D5 Inspector overlay ([#10](https://github.com/EST2374/kpui/issues/10))
 - [ ] D6 One import for the DSL, `center()` that makes a flex container ([#11](https://github.com/EST2374/kpui/issues/11))
 
 From [ASSESSMENT.md](ASSESSMENT.md) and the example apps' `FEEDBACK.md`: what Compose developers
@@ -1253,6 +1253,13 @@ layout boxes with ids and sizes under the pointer, which views rendered, were la
 in the last frame and why, and a frame timeline from `FrameStats`. It must cost nothing while
 off. This is the first piece of tooling; a preview would need compiler integration and comes
 later, if at all.
+**Done** (ARCHITECTURE.md, "The inspector"): `window.inspecting` and the action
+`ToggleInspector`, which the examples bind to Ctrl+Shift+I. The reasons come from where the
+window decides to render or lay out a view, the boxes from paint, the timeline from
+`FrameStats`. Off, it is a null check in those places; the M0 benchmarks are unchanged, to
+the byte in allocation. On, every view paints in every frame, so that its boxes are known. The
+screenshots have one more, `gallery-inspector.png`. Left for later: measuring padding and
+margins in the outline, and picking a box with a click to keep it.
 
 **D6 · One import, a flex-making `center()`.** Styling functions are top-level extensions, so a
 view file imports dozens of them. Offer one package to import with `.*` for the whole DSL

@@ -1,5 +1,7 @@
 package dev.kpui.examples.native
 
+import dev.kpui.Kpui
+import dev.kpui.ToggleInspector
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.gpu.GlyphAtlas
@@ -24,13 +26,15 @@ import kotlin.system.exitProcess
 import kotlin.time.TimeSource
 
 /**
- * The gallery in a window. With `--bench` it draws the gallery offscreen instead, frame after
+ * The gallery in a window; Ctrl+Shift+I shows the inspector. With `--bench` it draws the gallery offscreen instead, frame after
  * frame at the size of the window and twice its resolution, and prints what a frame costs on the
  * CPU and on the GPU. With `--startup` it ends after its first frame and prints the memory it
  * held then, for comparing its start with the JVM program's (roadmap M6).
  */
 fun main(args: Array<String>) {
     if ("--bench" in args) return bench()
+    // The inspector (roadmap D5), as in the JVM's examples.
+    Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     val startup = "--startup" in args
     application {
         window(title = "kpui Gallery", width = 1100, height = 760) {
