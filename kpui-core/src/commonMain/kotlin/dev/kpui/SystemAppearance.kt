@@ -44,6 +44,11 @@ object SystemAppearance {
  * components' `surface { }` does, from the theme. Each window keeps what it was told, so two
  * activities or windows with different themes leave each other's bars alone, and telling it
  * renders nothing again. Outside a window's frame it does nothing.
+ *
+ * A [color] that is not opaque, such as [Color.Transparent] for a home screen over the
+ * wallpaper (with a wallpaper theme), makes the Android host drop the contrast scrim that a
+ * three-button navigation bar otherwise gets, so what is behind the window shows there too and
+ * [dark] alone picks the buttons' colour. Call it after `surface { }`, which reports first.
  */
 fun reportContentBehindBars(dark: Boolean, color: Color) {
     val window = Kpui.windowDrawingHere() ?: return
