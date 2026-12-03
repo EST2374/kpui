@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
     <queries>
