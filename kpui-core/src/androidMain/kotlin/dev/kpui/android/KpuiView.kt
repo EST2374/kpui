@@ -54,7 +54,8 @@ import dev.kpui.View as KpuiRootView
  * Touches arrive in the UI as mouse input, drags scroll the container under the finger, the
  * soft keyboard opens whenever a text input has focus, and the system's back gesture or button
  * goes to the element with [dev.kpui.Div.onBack] while one is shown, and closes the activity
- * otherwise.
+ * otherwise. Screen readers such as TalkBack see the elements' semantics ([dev.kpui.Div.role],
+ * [dev.kpui.Window.semantics]) as virtual views.
  */
 class KpuiView @JvmOverloads constructor(
     context: Context,
@@ -69,6 +70,7 @@ class KpuiView @JvmOverloads constructor(
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
 
     private var window: Window? = null
+    private val accessibility = KpuiAccessibility(this)
     private var appliedDarkContent: Boolean? = null
     private var appliedWindowColor: Color? = null
     private var velocityTracker: VelocityTracker? = null
@@ -99,7 +101,9 @@ class KpuiView @JvmOverloads constructor(
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
-        window = Window(this, root)
+        val created = Window(this, root)
+        window = created
+        accessibility.attach(created)
         invalidate()
     }
 
@@ -125,10 +129,12 @@ class KpuiView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updateBackCallback()
+        accessibility.onAttachedToWindow()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        accessibility.onDetachedFromWindow()
         scroller.forceFinished(true)
         updateBackCallback()
     }
@@ -203,6 +209,15 @@ class KpuiView @JvmOverloads constructor(
             }
         }
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Accessibility (roadmap M8): the window's semantics as virtual views, see KpuiAccessibility
+    // -----------------------------------------------------------------------------------------
+
+    override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider = accessibility
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        accessibility.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
     // -----------------------------------------------------------------------------------------
     // WindowHost
