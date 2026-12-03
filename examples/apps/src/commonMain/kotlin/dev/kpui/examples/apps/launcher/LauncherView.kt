@@ -192,12 +192,16 @@ class LauncherView(
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
+            val shortcuts = model.menuShortcuts
+            for (shortcut in shortcuts) item(shortcut.label) { model.startShortcut(app, shortcut) }
+            if (shortcuts.isNotEmpty()) separator()
             when {
                 model.isInDock(app) -> item("Remove from dock") { model.toggleDock(app) }
                 model.dockIsFull -> item("Dock is full", enabled = false) {}
                 else -> item("Add to dock") { model.toggleDock(app) }
             }
             item("App info") { model.showDetails(app) }
+            if (model.menuCanUninstall) item("Uninstall", danger = true) { model.uninstall(app) }
         }
     }
 

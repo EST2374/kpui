@@ -121,6 +121,14 @@ private fun launcherShots(shot: Shot) {
         window.window.mouseDown(maps.x + maps.width / 2, maps.y + 20f, touch = true)
         window.advance(600)
     }
+    launcher("launcher-shortcuts") { window, model ->
+        model.openDrawer()
+        window.renderPng()
+        // A finger resting on "Messages", whose shortcuts come first in its menu.
+        val messages = window.window.boundsOf("sample.messages")
+        window.window.mouseDown(messages.x + messages.width / 2, messages.y + 20f, touch = true)
+        window.advance(600)
+    }
     launcher("launcher-drawer-wide", width = 1100) { _, model -> model.openDrawer() }
 }
 

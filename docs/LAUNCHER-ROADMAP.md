@@ -15,7 +15,7 @@ workaround in the example that hides the gap.
 
 - [x] H1 Saved layout and a full dock
 - [x] H2 Bars and text that read on any wallpaper
-- [ ] H3 App shortcuts and a fuller app menu
+- [x] H3 App shortcuts and a fuller app menu
 - [ ] H4 Gestures · Depends on: I4
 - [ ] H5 Home pages with an icon grid · Depends on: H1, I4
 - [ ] H6 Drag and drop · Depends on: H5, K1
@@ -106,6 +106,17 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   go on the home screen once H5 has a place for them. Before H5 they are refused politely.
 - Tests: with `SampleCatalog`'s made-up shortcuts, the menu lists them and starting one is
   recorded.
+- **Done.** `AppShortcut` and four new methods on `AppCatalog` (`shortcuts`, `startShortcut`,
+  `canUninstall`, `uninstall`). The model reads the shortcuts and whether the app can be removed
+  once, when the menu opens. The menu lists up to four shortcuts, a separator, the dock entry,
+  "App info", and "Uninstall" in red for apps that are not part of the system. Android asks
+  `LauncherApps` for manifest, dynamic and pinned shortcuts (manifest first, then by rank), and
+  uninstalls through `ACTION_DELETE` (`REQUEST_DELETE_PACKAGES`), so the system asks the user.
+  On a Galaxy S24 as the default home app: Chrome's menu shows "Neuer Tab" and "Neuer
+  Inkognitotab", which open Chrome; "Uninstall" on a user's app opens the system's dialog.
+  Shortcuts have no icons yet, because menu items take none (FEEDBACK, launcher point 8).
+  Requests to pin a shortcut wait for H5: the launcher declares no activity for them, so Android
+  does not offer it as a place.
 
 ### H4 · Gestures
 

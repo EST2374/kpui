@@ -165,6 +165,12 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    *Would help:* a small key-value store in kpui (`Kpui.settings` with strings, numbers and
    lists), which each host backs with what the platform has, and a memory one for the tests.
 
+8. **Menu items take no icon.** An app's shortcuts come with icons, and Android's launchers
+   show them in front of the label. `MenuScope.item` has a label, a shortcut text and the
+   danger colour; to put a picture in front, the launcher would have to move a child inside
+   the `Div` that `item` returns. So the shortcuts are text for now. *Would help:*
+   `item(label, icon = ...)` with an `Image` or a path, as menus in desktop toolkits have.
+
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
 keeping the content out of the system bars, and the test tools: `boundsOf(id)` found an app

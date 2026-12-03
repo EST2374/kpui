@@ -143,6 +143,49 @@ class LauncherTest {
         assertEquals(true, window.contentIsDark)
     }
 
+    private fun openMenuOn(id: String) {
+        val at = centerOf(id)
+        window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.mouseUp(at.x, at.y, MouseButton.Right)
+        host.renderPng()
+    }
+
+    @Test
+    fun theMenuListsTheAppsShortcutsAndStartsOne() {
+        model.openDrawer()
+        host.renderPng()
+        openMenuOn("sample.maps")
+        // Maps has five; the menu shows the first four, then the app's own entries.
+        for (label in listOf("Home", "Work", "Saved places", "Share location", "App info")) {
+            assertTrue(window.shows(label), label)
+        }
+        assertFalse(window.shows("Offline maps"))
+
+        window.clickText("Work")
+        host.renderPng()
+        assertEquals(listOf("sample.maps#work"), catalog.launched)
+        assertNull(model.menu)
+        assertFalse(model.drawerOpen, "coming back shows the home screen, as after launching an app")
+    }
+
+    @Test
+    fun onlyAppsTheUserInstalledCanBeUninstalled() {
+        model.openDrawer()
+        host.renderPng()
+        openMenuOn("sample.camera")
+        assertTrue(window.shows("Take a selfie"))
+        assertFalse(window.shows("Uninstall"), "the camera came with the phone")
+        assertTrue(window.back())
+        host.renderPng()
+
+        openMenuOn("sample.weather")
+        assertFalse(window.shows("Take a selfie"), "the shortcuts are the menu's app's")
+        window.clickText("Uninstall")
+        host.renderPng()
+        assertEquals(listOf("sample.weather"), catalog.uninstalled)
+        assertNull(model.menu)
+    }
+
     @Test
     fun aFullDockTakesNoMoreApps() {
         model.openDrawer()

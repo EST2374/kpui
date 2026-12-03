@@ -17,6 +17,12 @@ data class LauncherApp(
 )
 
 /**
+ * A shortcut into an app, such as "New message": what Android shows in a launcher's menu on the
+ * app. [id] is the app's own name for it.
+ */
+data class AppShortcut(val id: String, val label: String)
+
+/**
  * Where the apps come from and how they start: the platform's half of the launcher. On Android
  * it asks `LauncherApps`; [SampleCatalog] makes some up for the desktop and the tests.
  */
@@ -32,6 +38,21 @@ interface AppCatalog {
 
     /** The ids of the apps the dock starts with: the phone's dialer, messages, browser and so on. */
     fun defaultDock(): List<String> = emptyList()
+
+    /**
+     * [app]'s shortcuts, the most important first. Empty when the platform has none or does not
+     * show them to this launcher (Android only does to the default home app).
+     */
+    fun shortcuts(app: LauncherApp): List<AppShortcut> = emptyList()
+
+    /** Starts one of [app]'s [shortcuts]. */
+    fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {}
+
+    /** Whether the user can uninstall [app]; apps that came with the system cannot be. */
+    fun canUninstall(app: LauncherApp): Boolean = false
+
+    /** Asks the system to uninstall [app]; it asks the user first. */
+    fun uninstall(app: LauncherApp) {}
 }
 
 /**
@@ -143,6 +164,14 @@ class LauncherModel(
     var menu by state<Pair<String, Point>?>(null)
         private set
 
+    /** The shortcuts of the app whose menu is open, at most [MAX_SHORTCUTS], read when it opens. */
+    var menuShortcuts by state(emptyList<AppShortcut>())
+        private set
+
+    /** Whether the app whose menu is open can be uninstalled, read when it opens. */
+    var menuCanUninstall by state(false)
+        private set
+
     var time by state(clock.now().first)
         private set
     var date by state(clock.now().second)
@@ -217,11 +246,25 @@ class LauncherModel(
     }
 
     fun openMenu(app: LauncherApp, at: Point) {
+        menuShortcuts = catalog.shortcuts(app).take(MAX_SHORTCUTS)
+        menuCanUninstall = catalog.canUninstall(app)
         menu = app.id to at
     }
 
     fun closeMenu() {
         menu = null
+    }
+
+    fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
+        menu = null
+        catalog.startShortcut(app, shortcut)
+        closeDrawer()
+    }
+
+    fun uninstall(app: LauncherApp) {
+        menu = null
+        // The app leaves the list and the dock when the launcher is resumed (refresh).
+        catalog.uninstall(app)
     }
 
     fun showDetails(app: LauncherApp) {
@@ -255,6 +298,9 @@ class LauncherModel(
         /** How many apps the dock holds. */
         const val DOCK_SIZE = 5
 
+        /** How many shortcuts an app's menu lists, as Android's own launcher does. */
+        const val MAX_SHORTCUTS = 4
+
         private fun sorted(apps: List<LauncherApp>) = apps.sortedBy { it.label.lowercase() }
     }
 }
@@ -264,8 +310,11 @@ class LauncherModel(
  * what was launched.
  */
 class SampleCatalog : AppCatalog {
-    /** The ids of the apps launched so far, oldest first. */
+    /** The ids of the apps launched so far, oldest first; a shortcut as `app#shortcut`. */
     val launched = ArrayList<String>()
+
+    /** The ids of the apps the user asked to uninstall. */
+    val uninstalled = ArrayList<String>()
 
     override fun apps(): List<LauncherApp> = sampleLabels.mapIndexed { i, label ->
         LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f)
@@ -280,11 +329,32 @@ class SampleCatalog : AppCatalog {
     override fun defaultDock(): List<String> =
         listOf("Phone", "Messages", "Browser", "Camera", "Music").map { idOf(it) }
 
+    override fun shortcuts(app: LauncherApp): List<AppShortcut> =
+        sampleShortcuts[app.label].orEmpty().map { AppShortcut(it.lowercase().replace(' ', '-'), it) }
+
+    override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
+        launched.add("${app.id}#${shortcut.id}")
+    }
+
+    // The phone's own apps stay, as on a phone.
+    override fun canUninstall(app: LauncherApp): Boolean = app.label !in systemLabels
+
+    override fun uninstall(app: LauncherApp) {
+        uninstalled.add(app.id)
+    }
+
     private companion object {
         val sampleLabels = listOf(
             "Phone", "Messages", "Camera", "Browser", "Mail", "Calendar", "Clock", "Calculator",
             "Contacts", "Files", "Gallery", "Maps", "Music", "Notes", "Podcasts", "Recorder",
             "Settings", "Store", "Weather", "Wallet", "Translate", "Fitness", "News", "Terminal",
+        )
+        val systemLabels = setOf("Phone", "Messages", "Camera", "Settings", "Contacts", "Clock", "Files")
+        val sampleShortcuts = mapOf(
+            "Messages" to listOf("New message", "Mia", "Family"),
+            "Camera" to listOf("Take a selfie", "Record a video"),
+            "Maps" to listOf("Home", "Work", "Saved places", "Share location", "Offline maps"),
+            "Music" to listOf("Shuffle all", "Liked songs"),
         )
     }
 }

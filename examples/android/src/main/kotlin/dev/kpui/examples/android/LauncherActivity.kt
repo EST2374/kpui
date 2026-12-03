@@ -7,7 +7,9 @@ import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
@@ -22,6 +24,7 @@ import android.text.format.DateFormat
 import dev.kpui.Image
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -124,6 +127,62 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showDetails(app: LauncherApp) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
         launcherApps.startAppDetailsActivity(component, user, null, null)
+    }
+
+    /**
+     * The app's shortcuts, static ones from its manifest first, then those it publishes while
+     * running and those the user pinned, each by the app's rank. Only the default home app may
+     * read them; any other launcher gets none instead of an exception.
+     */
+    override fun shortcuts(app: LauncherApp): List<AppShortcut> {
+        if (Build.VERSION.SDK_INT < 25 || !launcherApps.hasShortcutHostPermission()) return emptyList()
+        val component = ComponentName.unflattenFromString(app.id) ?: return emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(component.packageName)
+            .setActivity(component)
+            .setQueryFlags(
+                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
+            )
+        val found = try {
+            launcherApps.getShortcuts(query, user).orEmpty()
+        } catch (e: SecurityException) {
+            // The user chose another home app since the check.
+            return emptyList()
+        }
+        return found
+            .filter { it.isEnabled }
+            .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
+            .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+    }
+
+    override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
+        if (Build.VERSION.SDK_INT < 25) return
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        try {
+            launcherApps.startShortcut(component.packageName, shortcut.id, null, null, user)
+        } catch (e: RuntimeException) {
+            // Removed or disabled since the menu opened (ActivityNotFoundException,
+            // IllegalStateException), or no longer the home app (SecurityException).
+        }
+    }
+
+    override fun canUninstall(app: LauncherApp): Boolean {
+        val component = ComponentName.unflattenFromString(app.id) ?: return false
+        val info = try {
+            context.packageManager.getApplicationInfo(component.packageName, 0)
+        } catch (e: PackageManager.NameNotFoundException) {
+            return false
+        }
+        return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
+    }
+
+    override fun uninstall(app: LauncherApp) {
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        // The system asks the user; the launcher hears of the result when it is resumed.
+        val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", component.packageName, null))
+        context.startActivity(intent)
     }
 
     /** The apps that answer a call, a message, a web page and a photo, as the phone's own launcher does. */
