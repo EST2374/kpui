@@ -71,6 +71,9 @@ class KpuiView @JvmOverloads constructor(
     private var window: Window? = null
     private var appliedDarkContent: Boolean? = null
     private var appliedWindowColor: Color? = null
+
+    /** The window's own contrast setting while translucent content has it switched off. */
+    private var themeContrastEnforced: Boolean? = null
     private var velocityTracker: VelocityTracker? = null
 
     // Gesture state, in logical pixels.
@@ -182,6 +185,20 @@ class KpuiView @JvmOverloads constructor(
             // system puts a scrim behind them in the colour of the window's background, and
             // forces dark icons if that is light; the theme's background would be what it uses.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
+            if (Build.VERSION.SDK_INT >= 29) {
+                // Content that lets something show through (a launcher over the wallpaper) would
+                // otherwise get a contrast scrim behind three buttons; the content chose the
+                // icons' colour for what is behind them. This runs after the decor is built,
+                // which reads the theme's value and would overwrite an earlier one.
+                val translucent = color.alpha < 0xFF
+                if (translucent && themeContrastEnforced == null) {
+                    themeContrastEnforced = activity.window.isNavigationBarContrastEnforced
+                    activity.window.isNavigationBarContrastEnforced = false
+                } else if (!translucent) {
+                    themeContrastEnforced?.let { activity.window.isNavigationBarContrastEnforced = it }
+                    themeContrastEnforced = null
+                }
+            }
         }
         val dark = window.contentIsDark ?: SystemAppearance.contentIsDark ?: return
         if (dark == appliedDarkContent) return
