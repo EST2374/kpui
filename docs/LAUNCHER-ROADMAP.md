@@ -1,0 +1,197 @@
+# Launcher roadmap
+
+The launcher in [examples/apps](../examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/launcher)
+is a phone's home screen built on kpui. On Android, `LauncherActivity` is a real home app over
+the user's wallpaper. Today it has a clock, a dock of five apps, an app drawer with search, and
+a menu on a long press. This roadmap takes it to what a good modern launcher offers: pages of
+icons, drag and drop, folders, widgets, badges, shortcuts and a search that finds more than apps.
+
+It has two purposes. The launcher becomes an app worth using. More importantly, every item tests
+kpui on something a real app needs. What is missing in the framework goes into
+[FEEDBACK.md](../examples/apps/FEEDBACK.md) and into a framework item below, never into a
+workaround in the example that hides the gap.
+
+## Status
+
+- [ ] H1 Saved layout and a full dock
+- [ ] H2 Bars and text that read on any wallpaper
+- [ ] H3 App shortcuts and a fuller app menu
+- [ ] H4 Gestures · Depends on: I4
+- [ ] H5 Home pages with an icon grid · Depends on: H1, I4
+- [ ] H6 Drag and drop · Depends on: H5, K1
+- [ ] H7 Folders · Depends on: H6
+- [ ] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
+- [ ] H9 Notification badges
+- [ ] H10 Search beyond apps · Depends on: H1
+- [ ] H11 Settings and icon packs · Depends on: H1, H5
+- [ ] H12 Motion and transitions · Depends on: I4
+
+Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
+gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
+next for every kpui app. H9 and H10 can run in parallel at any time.
+
+## Framework work this needs
+
+These are framework items. Each gets a branch of its own and lands in the framework with tests,
+not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md).
+
+- **I4 · Touch gestures in common code** (already in ROADMAP.md): long press, drag against
+  scroll, fling. It replaces the launcher's hand-made long press and swipe (FEEDBACK, launcher
+  points 1 to 3), and H4, H5 and H12 need it.
+- **K1 · Drag and drop.** An element starts a drag (after a long press on touch, after a few
+  pixels with the mouse). A picture of it follows the pointer in the overlay layer (I3). Drop
+  targets hear when the drag enters, moves, leaves and drops, with the position, and a drag near
+  a scroll container's or pager's edge scrolls it. Tests in `WindowTest`.
+- **K2 · Platform views.** An element that reserves a box and places a native view there: on
+  Android a `View` child of `KpuiView` (which becomes a `ViewGroup`), placed after each layout
+  and clipped to the element's visible bounds. Input inside the box goes to the native view.
+  Popovers cannot cover a native view, the same limit `AndroidView` has inside a `SurfaceView`;
+  the API states this. Desktop and native hosts have no such views; there the element shows
+  what the app paints in its place.
+- **K3 · Text shadow** (FEEDBACK, launcher point 5): `textShadow(...)` on text, drawn by every
+  renderer, so that a clock reads on a light wallpaper.
+- **K4 · Haptics.** `Window.performHaptic(kind)`, which a host maps to
+  `View.performHapticFeedback` and which does nothing on the desktop. A long press, a drop and a
+  page snap should be felt.
+
+## Items
+
+### H1 · Saved layout and a full dock
+
+- A `LauncherStore` next to `AppCatalog`: `load(): String?` and `save(text: String)`, which hold
+  the layout as text. The model writes the layout as a small JSON-like text of its own, so that
+  `commonMain` needs no new dependency. Android keeps it in `SharedPreferences`, the desktop in
+  `java.util.prefs`, the tests in memory.
+- Saved: the dock's ids. H5, H7, H8 and H11 add their parts (pages, folders, widgets, settings)
+  under keys of their own, and a version number lets a later layout read an older one.
+- A full dock no longer drops its last app without asking. "Add to dock" is disabled there and
+  says "Dock is full". Ids of apps that were uninstalled are dropped on load.
+- Tests: `LauncherTest`. A change to the dock survives a new model on the same store, a broken or
+  older text falls back to the default dock, a full dock refuses another app.
+- On the phone: change the dock, kill the process (`am force-stop`), start it again, and the
+  dock is still the same.
+
+### H2 · Bars and text that read on any wallpaper
+
+- Android: read `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)`. With `HINT_SUPPORTS_DARK_TEXT`
+  the status and navigation bars get dark icons, and the clock and the labels get dark text.
+  Follow wallpaper changes with `addOnColorsChangedListener`. A `WallpaperTone` is passed into the
+  model, so the desktop and the tests can set it.
+- Until K3 lands, a soft dark gradient behind the clock keeps light text readable. With K3, a
+  text shadow replaces it.
+- Tests: the view with a light and a dark tone (which colours the text gets). Screenshots of both.
+
+### H3 · App shortcuts and a fuller app menu
+
+- The long-press menu lists the app's shortcuts (`LauncherApps.getShortcuts` with dynamic,
+  manifest and pinned ones, at most four), each with its icon, and starts them with
+  `startShortcut`. That requires being the default home app (`hasShortcutHostPermission`); without
+  it, the menu leaves them out.
+- More entries: "Uninstall" (`Intent.ACTION_DELETE`) for apps the user installed, and "App info".
+- Pinned shortcuts that apps ask for (`LauncherApps.PinItemRequest` with `ACTION_CONFIRM_PIN_SHORTCUT`)
+  go on the home screen once H5 has a place for them. Before H5 they are refused politely.
+- Tests: with `SampleCatalog`'s made-up shortcuts, the menu lists them and starting one is
+  recorded.
+
+### H4 · Gestures
+
+- After I4: the long press, the swipe up and the click that a long press swallows come from the
+  framework. The launcher's own timers and fields go, and FEEDBACK points 1 to 3 are closed.
+- A fling up opens the drawer by velocity, even when it is short. The drawer follows the finger
+  while it moves (with H12).
+- A swipe down on the home screen opens the notification shade. That is
+  `StatusBarManager.expandNotificationsPanel`, a hidden API that launchers reach through
+  reflection, with the `EXPAND_STATUS_BAR` permission. If it is blocked, the gesture does
+  nothing; it never crashes.
+- A double tap on an empty place locks the screen through an accessibility service that the user
+  turns on (`GLOBAL_ACTION_LOCK_SCREEN`). The settings (H11) explain why it needs one.
+- Tests: `LauncherTest` drives each gesture through I4's touch API with synthetic times.
+
+### H5 · Home pages with an icon grid
+
+- The home screen becomes pages, each a grid of cells: 4×5 on a phone, more columns where the
+  window is wider. The clock is an item on the first page (a widget once H8 is there). Pages
+  are swiped sideways with snapping and a page indicator above the dock.
+- The pager is a component in `kpui-components` built on I4's drag and fling, not code in the
+  launcher. Other apps need it too (onboarding, photo viewers).
+- "Add to home" in the drawer's menu puts an app on the first free cell. A page that becomes
+  empty disappears.
+- Saved with H1.
+- Tests: the grid's cells at phone and tablet width, swiping between pages, adding to a full
+  page goes to the next one.
+
+### H6 · Drag and drop
+
+- A long press on an icon, followed by moving the finger, lifts the icon (with K1). It can then
+  be dropped on another cell, in the dock, or on a neighbouring page by resting at the edge.
+  Icons make room as it passes. On top, "Remove" and "Uninstall" are drop targets.
+- From the drawer: a long press and a drag close the drawer and carry the app onto the home
+  screen.
+- Tests: dragging changes the saved layout, a drop outside every target returns the icon, and a
+  drag at the edge changes the page.
+
+### H7 · Folders
+
+- Dropping an icon on another makes a folder. A tap opens it as a popover (I3) with a grid and a
+  name that can be edited. Dragging the last but one app out turns the folder back into that
+  app.
+- The folder's icon shows the first four apps small.
+- Tests: making, opening, renaming and dissolving a folder. The saved layout has it.
+
+### H8 · Widgets
+
+- Android: an `AppWidgetHost` with its own host id. A picker lists
+  `AppWidgetManager.getInstalledProviders()` with previews, then binds the widget
+  (`bindAppWidgetIdIfAllowed`, otherwise `ACTION_APPWIDGET_BIND`) and starts the widget's
+  configuration activity when it has one. The widget's `AppWidgetHostView` is a platform view
+  (K2) in grid cells.
+- Widgets span cells, are resized with handles after a long press, are moved with H6 and are
+  removed with the menu. Their ids are saved with H1, and the host is told which ones are gone.
+- On the desktop and in the tests, kpui-drawn sample widgets (clock, weather, now playing) take
+  the same cells. Everything about the layout is tested there.
+- On the phone: add a clock widget and a calendar widget, resize one, restart the launcher, and
+  both are back.
+
+### H9 · Notification badges
+
+- A `NotificationListenerService` reports which packages have notifications. The user turns it
+  on in the system's settings; the launcher's settings link there. Icons get a dot in the app's
+  accent, or a count where the setting asks for one.
+- Without the permission, nothing changes and nothing asks again by itself.
+- Tests: the model with made-up notifications shows dots on the right icons and in folders.
+
+### H10 · Search beyond apps
+
+- The drawer's search ranks apps whose label starts with the query first, then by how often
+  they are opened (counts saved with H1).
+- More results under the apps: contacts (`READ_CONTACTS`, asked for on first use), a calculator
+  for simple arithmetic, settings pages (`Settings.ACTION_*`), and "Search the web for …" as the
+  last entry.
+- Each source is an interface the desktop and the tests fill with made-up data.
+- Tests: ranking, the calculator's answers, and the order of the sections.
+
+### H11 · Settings and icon packs
+
+- A settings page (the launcher's menu on an empty place, and an icon in the drawer): grid size,
+  icon size, labels on or off, how many apps the dock holds, the icon's shape, badges as dots or
+  counts, the double tap (H4), and becoming the default home app (`RoleManager.ROLE_HOME`).
+- Icon packs in the widespread format (`appfilter.xml` of packs that answer
+  `org.adw.launcher.THEMES`) replace icons by component name and fall back to the app's own.
+- Everything saved with H1, and applied without a restart.
+
+### H12 · Motion and transitions
+
+- The drawer slides with the finger and settles by velocity. Pages, folders and the menu open
+  with short animations (I3's "Not done: opening and closing animations" comes first, in the
+  framework).
+- Apps open from their icon: `ActivityOptions.makeClipRevealAnimation` with the icon's bounds,
+  which the click's `event.bounds` already carries.
+- With K4, a long press, a drop and a page snap are felt.
+- Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
+  their own, with the system's badge.
+
+## How each item is checked
+
+Every item has tests in `LauncherTest` (headless, phone width and with a virtual clock), new
+screenshots where the look changes, and a check on a real phone with the launcher as the home
+app. What was hard goes into FEEDBACK.md.

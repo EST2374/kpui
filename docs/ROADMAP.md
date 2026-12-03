@@ -48,6 +48,10 @@ in parallel on branches of their own.
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
 
+The launcher example has a roadmap of its own, [LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md):
+pages, drag and drop, folders, widgets and more, each a test of kpui on a real app. Most of it
+waits on I4; it adds framework items K1 (drag and drop) to K4 (haptics).
+
 Not planned on purpose: parity with Compose's component set or Material, a navigation library
 before an app needs one, and further renderer back ends while macOS has none.
 
