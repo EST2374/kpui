@@ -325,21 +325,23 @@ class GalleryView : View() {
     private fun ParentElement.listSection() = div {
         col(); gap(12.px)
         heading("Virtual list", level = 2)
-        caption("100,000 rows; only the visible ones are built each frame.")
+        caption("100,000 rows as tall as their text; only those in view are built and measured.")
         val stripe = theme.palette.surfaceHover
         val muted = theme.palette.textMuted
-        uniformList(
+        list(
             count = 100_000,
-            itemHeight = 30.px,
+            estimatedHeight = 36.px,
             block = {
                 h(180.px); rounded(theme.metrics.radius)
                 border(1.px, theme.palette.border)
             },
         ) { index ->
-            row(); itemsCenter(); gap(12.px); p(0.px, 12.px)
+            row(); itemsStart(); gap(12.px); p(6.px, 12.px)
             if (index % 2 == 1) bg(stripe)
-            text("#${index + 1}") { w(64.px); color(muted) }
-            text("Row ${index + 1}")
+            text("#${index + 1}") { w(64.px); flexNone(); color(muted) }
+            text(if (index % 3 == 1) "Row ${index + 1} says more than fits on one line, so it wraps and its row grows." else "Row ${index + 1}") {
+                flex1()
+            }
         }
     }
 
