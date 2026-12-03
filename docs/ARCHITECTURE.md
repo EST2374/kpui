@@ -162,8 +162,8 @@ any inherited value compare `null` with `null`.
    popovers are only noted on the way; after the tree the window lays them out and paints them
    on top (see [Popovers](#popovers-roadmap-i3)).
 5. **Bookkeeping.** Caches of views that are no longer shown are dropped, hover state is
-   recomputed against the new hitboxes, state of elements that were not rendered for two frames
-   is dropped, the text cache rotates, and another frame is requested if an animation is still
+   recomputed against the new hitboxes, state of elements that were not used for two frames is
+   dropped (unless their view was not visited, see [View caching](#view-caching)), the text cache rotates, and another frame is requested if an animation is still
    running.
 6. **Scrolling into view.** If something asked to be scrolled into view (see [Input](#input)),
    the scroll containers around it move now that the frame says where everything is, and the
@@ -201,6 +201,52 @@ tree, its layout nodes, the draw operations and the hitboxes. `ViewElement` uses
   scene and the kept hitboxes are registered, moved to where the view is now. Operations of a
   view that lies completely outside the current clip are left out; they would draw nothing.
   If the view got a different size or its elements were laid out again, they paint again.
+
+### Visiting only what changed (roadmap V1)
+
+Without more, a view laid out again because one view inside it changed would still visit every
+element and every embedded view, if only to find them unchanged: one changed row of a list of
+10 000 cost the whole list. So a change marks the way to it, and a frame visits only what is
+marked:
+
+- **Marking.** `Entity.notify` records the entity with each window that shows it, from any
+  thread. At the start of a frame (`markChanges`) the window finds the caches affected: the
+  view's own, and those that read its `state` (a map from entity to readers, kept with the
+  dependencies). `markPath` then marks the way to the root: the elements from the view's
+  `ViewElement` up through its parents get `dirtyBelow`, each `Div` notes which child led
+  there, and each cache on the way gets `pathDirty`. Stale views (hover, focus, scrolling,
+  `invalidate`, `requestAnimationFrame`) mark their way the same way. A mark that meets an
+  earlier one stops there. Views that are not cacheable are marked in every frame.
+- **Layout.** A cache that is current, not stale and not on a marked way returns its node
+  without anything inside it being looked at; it only takes its place in the view around it.
+  One on a marked way is laid out *partially* (`Window.partialWalk`): its `Div`s visit only the
+  children their marks name, and keep the nodes of the others. A child that got another node is
+  not handed to layout as a change of its container: `LayoutEngine.compute` first asks the new
+  node every question its container asked the old one (`answersAsBefore`), and only if an
+  answer differs are the container and those around it laid out again. A row that changed its
+  text but not its size so leaves the list's layout as it was. A cache that is stale or whose
+  inherited text style changed is laid out in full, as is one whose elements show a view twice
+  (a mark can find only one of the two places).
+- **Paint.** Each cache records, per embedded view, where that view's part of its picture lies
+  (`PictureMap`: ranges of operations, floats, ints, objects and hitboxes, with the clip and
+  origin it was painted with). A cache that was laid out partially, did not move, kept its
+  geometry and its clip, paints with `repaintAround`: the marked views paint again where they
+  were, and the parts of the old picture between them are copied as they are, hitboxes with
+  their parents renumbered. Shifts in the ranges after a view whose part got longer or shorter
+  are kept as a short list and worked in once there are many. Views left out as lying outside
+  the clip are not recorded: a list scrolled through would otherwise write where each of its
+  thousands of rows lies in every frame. Whatever does not fit (a moved view, new geometry, a
+  changed view that was out of sight, open popovers in the picture, the inspector) paints as
+  before.
+- **Bookkeeping.** Caches are dropped when they are replaced or when a full layout of the view
+  around them leaves them out, together with what was inside them, instead of by looking at
+  every cache in every frame. Element state goes after two frames without use only if its
+  view was laid out in full since: the elements of views that were not visited still use it.
+
+What it costs and saves is in [PERFORMANCE.md](PERFORMANCE.md) ("Skipping unchanged views").
+The picture of a view that is repainted around a change is still copied, operations and
+hitboxes, which is what one changed row of 10 000 costs now; keeping a kept subtree's hitboxes
+as one block instead of copying them is the follow-up.
 
 A view that is painted while views inside it are left out keeps a picture with holes. That
 picture is only right where it was taken: once the view moves or the clip changes, other parts

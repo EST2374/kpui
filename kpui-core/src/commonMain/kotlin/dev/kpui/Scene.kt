@@ -47,6 +47,15 @@ class Scene {
         objectCount = 0
     }
 
+    /** Drops what was appended since the counters had the given values. */
+    internal fun truncate(opCount: Int, floatsKept: Int, intsKept: Int, objectsKept: Int) {
+        objects.fill(null, objectsKept, objectCount)
+        size = opCount
+        floatCount = floatsKept
+        intCount = intsKept
+        objectCount = objectsKept
+    }
+
     // -----------------------------------------------------------------------------------------
     // Writing
     // -----------------------------------------------------------------------------------------
@@ -392,6 +401,38 @@ class Scene {
         source.floats.copyInto(floats, 0, floatStart, source.floatCount)
         source.ints.copyInto(ints, 0, intStart, source.intCount)
         source.objects.copyInto(objects, 0, objectStart, source.objectCount)
+    }
+
+    /**
+     * Appends the operations of [other] from [opFrom] to [opTo], whose floats, ints and objects
+     * are the given ranges of its arrays: a part of a cached view's picture.
+     */
+    internal fun appendRange(
+        other: Scene,
+        opFrom: Int, opTo: Int,
+        floatFrom: Int, floatTo: Int,
+        intFrom: Int, intTo: Int,
+        objectFrom: Int, objectTo: Int,
+    ) {
+        val ops = opTo - opFrom
+        if (ops <= 0) return
+        val floatsAdded = floatTo - floatFrom
+        val intsAdded = intTo - intFrom
+        val objectsAdded = objectTo - objectFrom
+        if (size + ops > kinds.size) kinds = kinds.copyOf(grown(kinds.size, size + ops))
+        if (floatCount + floatsAdded > floats.size) floats = floats.copyOf(grown(floats.size, floatCount + floatsAdded))
+        if (intCount + intsAdded > ints.size) ints = ints.copyOf(grown(ints.size, intCount + intsAdded))
+        if (objectCount + objectsAdded > objects.size) {
+            objects = objects.copyOf(grown(objects.size, objectCount + objectsAdded))
+        }
+        other.kinds.copyInto(kinds, size, opFrom, opTo)
+        other.floats.copyInto(floats, floatCount, floatFrom, floatTo)
+        other.ints.copyInto(ints, intCount, intFrom, intTo)
+        other.objects.copyInto(objects, objectCount, objectFrom, objectTo)
+        size += ops
+        floatCount += floatsAdded
+        intCount += intsAdded
+        objectCount += objectsAdded
     }
 
     /** Appends everything in [other]. */

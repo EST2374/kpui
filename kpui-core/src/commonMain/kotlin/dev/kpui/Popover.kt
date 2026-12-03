@@ -158,13 +158,15 @@ class Popover internal constructor(
             // answer for the same question, has to ask again, as a Div does for its children.
             root.invalidateLayout()
         }
-        engine.compute(root, area.width, maxHeight)
+        engine.compute(root, area.width, maxHeight, cx.replacedNodes)
+        cx.replacedNodes.clear()
         return boxNode
     }
 
     internal fun layoutScrim(cx: Window, engine: LayoutEngine): Div? {
         val scrim = scrim ?: return null
-        engine.compute(scrim.layout(cx), cx.width, cx.height)
+        engine.compute(scrim.layout(cx), cx.width, cx.height, cx.replacedNodes)
+        cx.replacedNodes.clear()
         return scrim
     }
 }

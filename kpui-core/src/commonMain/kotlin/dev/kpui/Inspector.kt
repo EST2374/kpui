@@ -123,7 +123,8 @@ internal class Inspector {
         try {
             val node = element.layout(window)
             val root = LayoutNode(Style(display = Display.Flex, direction = FlexDirection.Column, alignItems = Align.Start), listOf(node))
-            engine.compute(root, width, height)
+            engine.compute(root, width, height, window.replacedNodes)
+            window.replacedNodes.clear()
             return node
         } finally {
             window.popId()

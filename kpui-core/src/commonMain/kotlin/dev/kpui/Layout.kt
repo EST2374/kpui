@@ -58,6 +58,16 @@ class LayoutNode(
     internal var layoutPass = 0
 
     /**
+     * The node whose children list this one is in, as of the last time it was put there. The
+     * way up from a container whose child changed size, see [Layout.compute].
+     */
+    internal var parent: LayoutNode? = null
+
+    init {
+        for (i in children.indices) children[i].parent = this
+    }
+
+    /**
      * Forgets what layout worked out for this node, because its children or something they
      * depend on changed. An element that keeps its node while its view is not rendered again
      * calls this instead of making a new node.
@@ -65,6 +75,42 @@ class LayoutNode(
     internal fun invalidateLayout() {
         laidOut = false
         measuredCount = 0
+    }
+}
+
+/**
+ * Children of kept containers that got a node of their own in place of the one laid out
+ * before: the container is left as it is if the new node answers every question the old one
+ * was asked in the same way (see [LayoutEngine.compute]). Kept by a window and filled while
+ * its elements are laid out, so that a frame records them without allocating.
+ */
+internal class ReplacedNodes {
+    var size = 0
+        private set
+    private var containers = arrayOfNulls<LayoutNode>(8)
+    private var olds = arrayOfNulls<LayoutNode>(8)
+    private var indices = IntArray(8)
+
+    fun add(container: LayoutNode, index: Int, old: LayoutNode) {
+        if (size == indices.size) {
+            containers = containers.copyOf(size * 2)
+            olds = olds.copyOf(size * 2)
+            indices = indices.copyOf(size * 2)
+        }
+        containers[size] = container
+        olds[size] = old
+        indices[size] = index
+        size++
+    }
+
+    fun container(i: Int): LayoutNode = containers[i]!!
+    fun old(i: Int): LayoutNode = olds[i]!!
+    fun index(i: Int): Int = indices[i]
+
+    fun clear() {
+        containers.fill(null, 0, size)
+        olds.fill(null, 0, size)
+        size = 0
     }
 }
 
@@ -133,12 +179,39 @@ internal class LayoutEngine {
     // Number of the pass that is running, see [Layout.passes].
     private var pass = 0
 
-    fun compute(root: LayoutNode, width: Float, height: Float) {
+    /**
+     * Lays out [root] in a space of [width] by [height]. Nodes that were laid out before and are
+     * asked the same again keep what they have, with everything below them.
+     *
+     * [replaced] lists children of such kept containers that got another node, which the
+     * containers were not told about. Each new node is asked first what the old one was asked
+     * by its container, and laid out where the old one was. If all its answers are the same, so
+     * is everything the container worked out, and it stays as it is: one changed row of a long
+     * list costs that row. If not, the container and every node above it are laid out again.
+     */
+    fun compute(root: LayoutNode, width: Float, height: Float, replaced: ReplacedNodes? = null) {
         pass = ++Layout.passes
         // An exception from a measure function can have left the stacks as they were.
         itemTop = 0
         lineTop = 0
         try {
+            if (replaced != null) {
+                for (i in 0 until replaced.size) {
+                    val container = replaced.container(i)
+                    // Laid out again anyway, by an earlier change below or above it.
+                    if (!container.laidOut) continue
+                    val index = replaced.index(i)
+                    val children = container.children
+                    if (index >= children.size) continue
+                    if (!answersAsBefore(children[index], replaced.old(i))) {
+                        var node: LayoutNode? = container
+                        while (node != null) {
+                            node.invalidateLayout()
+                            node = node.parent
+                        }
+                    }
+                }
+            }
             layoutNode(root, width, height, width, height, width, height, perform = true)
             root.x = 0f
             root.y = 0f
@@ -168,6 +241,51 @@ internal class LayoutEngine {
             itemsUsed = 0
         }
     }
+
+    /**
+     * Whether [fresh], which took the place of [old] in a container, gives every answer [old]
+     * gave: to the questions in its measurements, whatever pass asked them, and to the question
+     * of its last final layout, which it is then laid out with, where [old] was.
+     */
+    private fun answersAsBefore(fresh: LayoutNode, old: LayoutNode): Boolean {
+        if (!old.laidOut) return false
+        // A container takes some of its children's sizes from their styles, without asking.
+        if (fresh.style !== old.style && !sameOuterStyle(fresh.style, old.style)) return false
+        val known = old.measured
+        if (known != null) {
+            for (i in 0 until old.measuredCount) {
+                val at = i * MEASUREMENT
+                val size = layoutNode(
+                    fresh,
+                    Float.fromBits(known[at]), Float.fromBits(known[at + 1]),
+                    Float.fromBits(known[at + 2]), Float.fromBits(known[at + 3]),
+                    Float.fromBits(known[at + 4]), Float.fromBits(known[at + 5]),
+                    perform = false,
+                )
+                if (widthOf(size).toBits() != known[at + 6] || heightOf(size).toBits() != known[at + 7]) return false
+            }
+        }
+        val size = layoutNode(
+            fresh,
+            old.performedKnownW, old.performedKnownH, old.performedAvailW, old.performedAvailH,
+            old.performedParentW, old.performedParentH, perform = true,
+        )
+        if (widthOf(size) != old.width || heightOf(size) != old.height) return false
+        fresh.x = old.x
+        fresh.y = old.y
+        return true
+    }
+
+    /** Whether [a] and [b] agree on everything a container reads from the style of a child. */
+    private fun sameOuterStyle(a: Style, b: Style): Boolean =
+        a.display == b.display && a.position == b.position &&
+            a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom &&
+            a.width == b.width && a.height == b.height &&
+            a.minWidth == b.minWidth && a.minHeight == b.minHeight &&
+            a.maxWidth == b.maxWidth && a.maxHeight == b.maxHeight &&
+            a.grow == b.grow && a.shrink == b.shrink && a.basis == b.basis &&
+            a.alignSelf == b.alignSelf && a.margin == b.margin &&
+            a.overflowX == b.overflowX && a.overflowY == b.overflowY
 
     /**
      * Called when the running pass looks into the measurements of [node] for the first time.

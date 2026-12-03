@@ -40,11 +40,61 @@ internal class ViewCache(
      */
     var stale = false
 
-    /** Counts the layouts of the kept elements; [states] are listed once per pass. */
+    /** Counts the full layouts of the kept elements, see [adoptedPass]. */
     var pass = 0
 
     /** False until render and layout went through; an exception in between leaves a husk. */
     var ready = false
+
+    // --- Where the view sits, and whether something below it changed ------------------------------
+    //
+    // A change marks the way from its view to the root (Window.markPath): the elements on it
+    // get `Element.dirtyBelow`, the caches on it [pathDirty]. A frame visits only what is marked,
+    // so views beside the way are neither looked at nor laid out nor painted.
+
+    /** The cache of the view whose elements embed this one, as of the last layout that did. */
+    var parentCache: ViewCache? = null
+
+    /** The element that showed this view last; the way up starts at it. */
+    var element: ViewElement? = null
+
+    /** Position of this cache among the [children] of [parentCache]. */
+    var slot = 0
+
+    /** [pass] of [parentCache] when it took this cache in; an older one means it was left out. */
+    var adoptedPass = 0
+
+    /** A view inside this one has to be visited; this one's own elements stand. */
+    var pathDirty = false
+
+    /**
+     * The elements show one view twice under the same element. The two places share an id, so
+     * a mark finds one of them; this view is laid out in full whenever it is visited.
+     */
+    var showsTwice: Boolean
+        get() = embedding?.showsTwice ?: false
+        set(value) { if (value || embedding != null) embedding().showsTwice = value }
+
+    // What only a view with views inside it needs, in an object of its own: the thousands of
+    // rows of a list have none, and each field more in every cache is memory to fetch for each
+    // of them when the list is painted (see ViewCache's other comments on that).
+    private var embedding: Embedding? = null
+
+    private fun embedding(): Embedding = embedding ?: Embedding().also { embedding = it }
+
+    private class Embedding {
+        var showsTwice = false
+        var previousChildren: Array<ViewCache?>? = null
+        var previousCount = 0
+        var pictureMap: PictureMap? = null
+        var dirtySlots: IntArray? = null
+        var dirtyCount = 0
+        var canRepaintAround = false
+        var pictureLoose = false
+    }
+
+    /** The frame of the last full layout of the elements, after which their element state was in use again. */
+    var fullFrame = 0L
 
     // The lists below stay `null` while they are empty. A window with thousands of cached views
     // walks all of them in every frame, and each list would be one more object to fetch.
@@ -65,13 +115,17 @@ internal class ViewCache(
     var childCount = 0
         private set
 
-    /** Element state used by this view's own elements; kept alive while the cache is reused. */
-    var states: ArrayList<ElementState>? = null
-        private set
+    // The children of the full layout before this one, while that one runs: those it does not
+    // take in again are gone. Kept as the spare array afterwards.
+    private var previousChildren: Array<ViewCache?>?
+        get() = embedding?.previousChildren
+        set(value) { if (value != null || embedding != null) embedding().previousChildren = value }
+    private var previousCount: Int
+        get() = embedding?.previousCount ?: 0
+        set(value) { if (value != 0 || embedding != null) embedding().previousCount = value }
 
+    /** The frame that visited this cache last; a second visit in it means the view is shown twice. */
     var lastFrame = 0L
-    var checkedFrame = 0L
-    var checkedClean = false
 
     /** The frame in which the view rendered these elements. */
     var renderedFrame = 0L
@@ -150,6 +204,49 @@ internal class ViewCache(
     // --- Scratch values while this view is being laid out or painted ----------------------------
 
     var outer: ViewCache? = null
+
+    /** [Window.partialWalk] of the view around this one, back in force when this one is done. */
+    var outerPartial = false
+
+    // --- Repainting only what changed -------------------------------------------------------
+
+    /** Where the embedded views lie in the picture; made the first time this view paints one. */
+    var pictureMap: PictureMap?
+        get() = embedding?.pictureMap
+        set(value) { if (value != null || embedding != null) embedding().pictureMap = value }
+
+    /**
+     * Slots of the embedded views that a layout visited since the last paint, because a mark
+     * led to them. With [canRepaintAround], only they paint.
+     */
+    var dirtySlots: IntArray?
+        get() = embedding?.dirtySlots
+        set(value) { if (value != null || embedding != null) embedding().dirtySlots = value }
+    var dirtyCount: Int
+        get() = embedding?.dirtyCount ?: 0
+        set(value) { if (value != 0 || embedding != null) embedding().dirtyCount = value }
+
+    /** Only views inside changed since the last picture, which is still there to copy from. */
+    var canRepaintAround: Boolean
+        get() = embedding?.canRepaintAround ?: false
+        set(value) { if (value || embedding != null) embedding().canRepaintAround = value }
+
+    /** A view inside painted its elements outside the clip into the picture, see Window.endViewPaint. */
+    var pictureLoose: Boolean
+        get() = embedding?.pictureLoose ?: false
+        set(value) { if (value || embedding != null) embedding().pictureLoose = value }
+
+    fun addDirtySlot(slot: Int) {
+        var slots = dirtySlots
+        if (slots == null) {
+            slots = IntArray(4)
+            dirtySlots = slots
+        } else if (dirtyCount == slots.size) {
+            slots = slots.copyOf(dirtyCount * 2)
+            dirtySlots = slots
+        }
+        slots[dirtyCount++] = slot
+    }
     var opStart = 0
     var floatStart = 0
     var intStart = 0
@@ -172,8 +269,10 @@ internal class ViewCache(
         known.add(entity)
         versions.add(entity.version)
         entity.retainedBy(window)
+        window.addDependent(entity, this)
     }
 
+    /** Takes [cache] in as the next view embedded in this one. */
     fun addChild(cache: ViewCache) {
         var array = children
         if (array == null) {
@@ -183,24 +282,88 @@ internal class ViewCache(
             array = array.copyOf(childCount * 2)
             children = array
         }
+        // Written only when they change: a list of thousands of rows takes them all in again
+        // in every frame it is laid out in full, and a write costs more than a read there.
+        if (cache.parentCache !== this) cache.parentCache = this
+        if (cache.slot != childCount) cache.slot = childCount
+        if (cache.adoptedPass != pass) cache.adoptedPass = pass
         array[childCount++] = cache
     }
 
-    fun addState(state: ElementState) {
-        (states ?: ArrayList<ElementState>(2).also { states = it }).add(state)
+    /** Whether [cache] is the embedded view at its slot, as one kept from an earlier layout is. */
+    fun holds(cache: ViewCache): Boolean {
+        if (cache.parentCache !== this) return false
+        return holdsAt(cache.slot, cache)
+    }
+
+    /** Whether [cache] is the embedded view at [slot]. */
+    fun holdsAt(slot: Int, cache: ViewCache): Boolean {
+        val array = children ?: return false
+        return slot < childCount && array[slot] === cache
+    }
+
+    /** Puts [fresh] where [replaced], a cache of the same view that rendered again, was. */
+    fun replaceChild(replaced: ViewCache, fresh: ViewCache) {
+        children!![replaced.slot] = fresh
+        fresh.parentCache = this
+        fresh.slot = replaced.slot
+        fresh.adoptedPass = pass
     }
 
     /**
-     * Starts another layout of the kept elements. They say again which views are embedded in
-     * this one and which element state they use, and what they painted before is void.
+     * Starts a full layout of the kept elements. They say again which views are embedded in
+     * this one, and what they painted before is void.
      */
-    fun beginLayout() {
-        children?.fill(null, 0, childCount)
+    fun beginLayout(frame: Long) {
+        // The embedded views of the last layout are compared with the new ones in [endLayout].
+        val spare = previousChildren
+        previousChildren = children
+        previousCount = childCount
+        children = spare
         childCount = 0
-        states?.clear()
         pass++
         stale = false
+        pathDirty = false
         painted = false
+        fullFrame = frame
+    }
+
+    /**
+     * Ends a full layout: hands the views it no longer embeds to [gone], which releases them at
+     * the end of the frame unless another view took them in meanwhile.
+     */
+    fun endLayout(gone: ArrayList<ViewCache>) {
+        val previous = previousChildren ?: return
+        val count = previousCount
+        // Mostly the same views in the same order: then none is gone, and the caches themselves
+        // need not be fetched to tell.
+        var same = count == childCount
+        if (same) {
+            val current = children!!
+            for (i in 0 until count) {
+                if (previous[i] !== current[i]) {
+                    same = false
+                    break
+                }
+            }
+        }
+        if (!same) {
+            for (i in 0 until count) {
+                val child = previous[i]!!
+                if (child.parentCache === this && child.adoptedPass != pass) gone.add(child)
+            }
+        }
+        previous.fill(null, 0, count)
+        previousCount = 0
+    }
+
+    /** Calls [action] for each view embedded in this one that still counts this one as its place. */
+    inline fun forEachOwnChild(action: (ViewCache) -> Unit) {
+        val array = children ?: return
+        for (i in 0 until childCount) {
+            val child = array[i] ?: continue
+            if (child.parentCache === this) action(child)
+        }
     }
 
     /**
@@ -240,6 +403,7 @@ internal class ViewCache(
             val entity = known[i]
             // The mark would otherwise keep this cache, and with it the view's elements, alive.
             if (entity.trackedBy === this) entity.trackedBy = null
+            window.removeDependent(entity, this)
             entity.releasedBy(window)
             if (entity is View) entity.hidden()
         }
@@ -391,5 +555,154 @@ internal class ViewCache(
         inkTop = min(inkTop, top)
         inkRight = max(inkRight, right)
         inkBottom = max(inkBottom, bottom)
+    }
+}
+
+/**
+ * Where the views embedded in a cached view lie in that view's picture, by slot (see
+ * [ViewCache.slot]): the operations, floats, ints, objects and hitboxes each one added, counted
+ * from the start of the picture, and the clip, clip depth and origin it was painted with. A
+ * view in which only embedded views changed paints those again where they were and copies the
+ * rest of its picture around them (`Window.repaintAround`), without visiting the others.
+ *
+ * Such a repaint moves the parts after a view whose picture got longer or shorter. Instead of
+ * changing the numbers of all the slots after it, each repaint is kept as a shift that applies
+ * to the slots after its own, and the shifts are worked into the numbers once there are many.
+ */
+internal class PictureMap {
+    /** Counts the pictures; a slot recorded in an earlier one is not known in this one. */
+    var picture = 0
+        private set
+
+    private var recorded = IntArray(0)
+
+    // [KINDS] start and end pairs per slot, without the shifts.
+    private var ranges = IntArray(0)
+    private var depths = IntArray(0)
+    private var clips = arrayOfNulls<Rect>(0)
+    private var origins = FloatArray(0)
+
+    private var shiftSlots = IntArray(0)
+    private var shifts = IntArray(0)
+    private var shiftCount = 0
+
+    /** The view paints a new picture from scratch; what was recorded is void. */
+    fun newPicture() {
+        picture++
+        shiftCount = 0
+    }
+
+    fun isRecorded(slot: Int): Boolean = slot < recorded.size && recorded[slot] == picture
+
+    /** Where the part of kind [kind] (see [OPS] and the others) of the view at [slot] starts. */
+    fun start(slot: Int, kind: Int): Int = ranges[slot * PAIRS + kind * 2] + shift(slot, kind)
+
+    /** Where it ends. */
+    fun end(slot: Int, kind: Int): Int = ranges[slot * PAIRS + kind * 2 + 1] + shift(slot, kind)
+
+    fun depth(slot: Int): Int = depths[slot]
+    fun clip(slot: Int): Rect? = clips[slot]
+    fun originX(slot: Int): Float = origins[slot * 2]
+    fun originY(slot: Int): Float = origins[slot * 2 + 1]
+
+    /**
+     * Records the view at [slot]: where it was painted from, with what around it, and the
+     * ranges of operations, floats, ints, objects and hitboxes it added to the picture. One
+     * call with plain numbers: a picture of thousands of views records each of them.
+     */
+    fun record(
+        slot: Int, depth: Int, clip: Rect?, originX: Float, originY: Float,
+        opStart: Int, opEnd: Int, floatStart: Int, floatEnd: Int, intStart: Int, intEnd: Int,
+        objectStart: Int, objectEnd: Int, boxStart: Int, boxEnd: Int,
+    ) {
+        if (slot >= recorded.size) reserve(slot + 1)
+        recorded[slot] = picture
+        depths[slot] = depth
+        clips[slot] = clip
+        origins[slot * 2] = originX
+        origins[slot * 2 + 1] = originY
+        val r = ranges
+        val at = slot * PAIRS
+        if (shiftCount == 0) {
+            r[at] = opStart; r[at + 1] = opEnd
+            r[at + 2] = floatStart; r[at + 3] = floatEnd
+            r[at + 4] = intStart; r[at + 5] = intEnd
+            r[at + 6] = objectStart; r[at + 7] = objectEnd
+            r[at + 8] = boxStart; r[at + 9] = boxEnd
+        } else {
+            set(slot, OPS, opStart, opEnd)
+            set(slot, FLOATS, floatStart, floatEnd)
+            set(slot, INTS, intStart, intEnd)
+            set(slot, OBJECTS, objectStart, objectEnd)
+            set(slot, HITBOXES, boxStart, boxEnd)
+        }
+    }
+
+    private fun set(slot: Int, kind: Int, start: Int, end: Int) {
+        val shift = shift(slot, kind)
+        ranges[slot * PAIRS + kind * 2] = start - shift
+        ranges[slot * PAIRS + kind * 2 + 1] = end - shift
+    }
+
+    /** The parts of the slots after [slot] moved by [deltas] (one number per kind). */
+    fun shiftAfter(slot: Int, deltas: IntArray) {
+        var any = false
+        for (kind in 0 until KINDS) if (deltas[kind] != 0) any = true
+        if (!any) return
+        if (shiftCount == MAX_SHIFTS) settle()
+        if (shiftCount == shiftSlots.size) {
+            shiftSlots = shiftSlots.copyOf(maxOf(4, shiftCount * 2))
+            shifts = shifts.copyOf(shiftSlots.size * KINDS)
+        }
+        shiftSlots[shiftCount] = slot
+        for (kind in 0 until KINDS) shifts[shiftCount * KINDS + kind] = deltas[kind]
+        shiftCount++
+    }
+
+    private fun shift(slot: Int, kind: Int): Int {
+        var total = 0
+        for (i in 0 until shiftCount) if (shiftSlots[i] < slot) total += shifts[i * KINDS + kind]
+        return total
+    }
+
+    /** Works the shifts into the numbers of the slots, once per [MAX_SHIFTS] repaints. */
+    private fun settle() {
+        val count = recorded.size
+        for (i in 0 until shiftCount) {
+            val after = shiftSlots[i]
+            for (slot in after + 1 until count) {
+                val at = slot * PAIRS
+                for (kind in 0 until KINDS) {
+                    val delta = shifts[i * KINDS + kind]
+                    ranges[at + kind * 2] += delta
+                    ranges[at + kind * 2 + 1] += delta
+                }
+            }
+        }
+        shiftCount = 0
+    }
+
+    private fun reserve(slots: Int) {
+        if (slots <= recorded.size) return
+        val capacity = maxOf(slots, recorded.size * 2, 4)
+        val old = recorded.size
+        recorded = recorded.copyOf(capacity)
+        // Slots that were never recorded must not look recorded in picture 0.
+        recorded.fill(-1, old, capacity)
+        ranges = ranges.copyOf(capacity * PAIRS)
+        depths = depths.copyOf(capacity)
+        clips = clips.copyOf(capacity)
+        origins = origins.copyOf(capacity * 2)
+    }
+
+    companion object {
+        const val OPS = 0
+        const val FLOATS = 1
+        const val INTS = 2
+        const val OBJECTS = 3
+        const val HITBOXES = 4
+        const val KINDS = 5
+        private const val PAIRS = KINDS * 2
+        private const val MAX_SHIFTS = 32
     }
 }

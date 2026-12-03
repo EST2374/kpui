@@ -22,6 +22,13 @@ abstract class Element {
     internal var parent: Div? = null
 
     /**
+     * A view inside this element has to be visited in the next frame (see `Window.markPath`).
+     * Where the window lays out only what changed, it visits marked elements and leaves the
+     * others as they are. Cleared when the element is visited.
+     */
+    internal var dirtyBelow = false
+
+    /**
      * Creates or updates this element's layout subtree. Called before [paint], and again in
      * every later frame in which the element's view is laid out without being rendered.
      */
@@ -160,17 +167,35 @@ class ViewElement(val view: View) : Element() {
     /** The key of `child(key, create, update)` that made this element, if one did. */
     internal var key: Any? = null
 
+    // The view whose elements hold this one, and the slot of [cache] among the views embedded
+    // in it, as of the last layout that visited this element. Kept here as well as in the cache
+    // so that painting a long list of kept views need not fetch each cache to record its place.
+    private var outerCache: ViewCache? = null
+    private var slot = 0
+
+    private fun noteSlot(cache: ViewCache) {
+        val outer = cache.parentCache
+        if (outerCache !== outer) outerCache = outer
+        if (slot != cache.slot) slot = cache.slot
+    }
+
     override val kind: String get() = "view " + (view::class.simpleName ?: "View")
 
     override fun buildLayout(cx: Window): LayoutNode {
+        if (dirtyBelow) dirtyBelow = false
         val kept = cx.keptView(view)
         val content = kept?.content
         val laidOut = kept?.node
         if (kept != null && content != null && laidOut != null) {
-            cache = kept
-            if (cx.reuseView(kept)) return laidOut
+            if (cache !== kept) cache = kept
+            if (kept.element !== this) kept.element = this
+            if (cx.reuseView(kept)) {
+                noteSlot(kept)
+                return laidOut
+            }
             // The view need not render, but something only the window knows about changed in
-            // it or in a view inside it: the elements are laid out again.
+            // it, or in a view inside it: the elements are laid out again, all of them or only
+            // those on the way to what changed.
             cx.pushId(kept.id)
             cx.beginViewLayout(kept)
             var complete = false
@@ -178,6 +203,7 @@ class ViewElement(val view: View) : Element() {
                 val again = content.layout(cx)
                 kept.node = again
                 complete = true
+                noteSlot(kept)
                 return again
             } finally {
                 // An exception on the way leaves elements in a state nobody knows: the view
@@ -189,7 +215,7 @@ class ViewElement(val view: View) : Element() {
         }
         val id = cx.pushId(view)
         try {
-            val fresh = cx.beginView(id, view)
+            val fresh = cx.beginView(id, view, this)
             cache = fresh
             try {
                 val stats = cx.frameStats
@@ -207,6 +233,7 @@ class ViewElement(val view: View) : Element() {
                 fresh.content = rendered
                 fresh.node = laidOut
                 fresh.ready = true
+                noteSlot(fresh)
                 return laidOut
             } finally {
                 cx.endView(fresh)
@@ -218,10 +245,46 @@ class ViewElement(val view: View) : Element() {
 
     override fun paint(origin: Point, cx: Window) {
         val cache = cache ?: return
-        val content = cache.content ?: return
+        if (cache.content == null) return
+        // Where this view's part of the picture of the view around it begins, so that a later
+        // frame can paint this view alone and copy the rest (Window.repaintAround).
+        val outer = cx.paintingView
+        if (outer == null) {
+            paintView(cache, origin, cx)
+            return
+        }
+        val scene = cx.scene
+        val ops = scene.size
+        val floats = scene.floatCount
+        val ints = scene.intCount
+        val objects = scene.objectCount
+        val boxes = cx.hitboxCount
+        val clip = cx.clipRect
+        val clips = cx.clipCount
+        // A view out of sight is not recorded: a list of thousands of rows would write where
+        // each of them lies in every frame it scrolls. If one of them changes, the view around
+        // it paints in full instead of around it.
+        if (paintView(cache, origin, cx)) return
+        if (outer === outerCache && outer.holdsAt(slot, cache)) {
+            cx.recordSlot(outer, slot, ops, floats, ints, objects, boxes, clip, clips, origin)
+        }
+    }
+
+    /**
+     * Puts the view into the scene, from its cache where it can. Returns whether it was left out
+     * of the scene as lying outside the clip.
+     */
+    private fun paintView(cache: ViewCache, origin: Point, cx: Window): Boolean {
+        val content = cache.content ?: return false
         val x = origin.x + node.x
         val y = origin.y + node.y
-        if (cx.replayView(cache, x, y)) return
+        // A kept picture is shown as it is, or one that is no longer whole is put together
+        // again around what changed; never both.
+        if (cache.painted) {
+            if (cx.replayView(cache, x, y)) return cx.replayedOutOfSight
+        } else if (cx.repaintAround(cache, x, y)) {
+            return false
+        }
         // The view rendered or was laid out in this frame, or its box changed size or moved by
         // a fraction of a pixel: the elements are still right, what they painted is not.
         cx.pushId(cache.id)
@@ -234,6 +297,7 @@ class ViewElement(val view: View) : Element() {
             cx.endViewPaint(cache, x, y, complete)
             cx.popId()
         }
+        return false
     }
 }
 
@@ -258,8 +322,27 @@ open class Div : Element(), Styled, ParentElement {
 
     private var key: Any? = null
 
+    // Indices of the children that were marked (Element.dirtyBelow) since this element was
+    // laid out: on a marked way, only they are visited, without looking at the others.
+    private var dirtyChildren: IntArray? = null
+    private var dirtyChildCount = 0
+
+    /** The child at [index] was marked, see `Window.markPath`. */
+    internal fun noteDirtyChild(index: Int) {
+        var list = dirtyChildren
+        if (list == null) {
+            list = IntArray(4)
+            dirtyChildren = list
+        } else if (dirtyChildCount == list.size) {
+            list = list.copyOf(dirtyChildCount * 2)
+            dirtyChildren = list
+        }
+        list[dirtyChildCount++] = index
+    }
+
     // What the last layout of this element worked out, for the next one to compare with.
     private var childNodes: ArrayList<LayoutNode>? = null
+    private var laidOutWith: TextStyle? = null
     private var inheritedText: TextStyle? = null
     private var cascadedFrom: Style? = null
     private var cascadedText: TextStyle? = null
@@ -630,12 +713,14 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
+        if (dirtyBelow) dirtyBelow = false
         if (hasCurrentId(cx)) cx.pushId(elementId) else elementId = cx.pushId(key ?: indexInParent)
         val outerValues = cx.inherited
         val values = provided
         if (values != null) cx.inherited = values
         try {
             val previous = keptNode
+            val inherited = cx.textStyle
             var resolved = style
             val animated = animations
             val restyle = if (enabled) {
@@ -669,7 +754,6 @@ open class Div : Element(), Styled, ParentElement {
             if (cascades) {
                 // Children compare the style they inherit with the one of their last layout,
                 // so they get the same object for as long as it says the same.
-                val inherited = cx.textStyle
                 var cascaded = cascadedText
                 if (cascaded == null || inherited !== inheritedText || resolved !== cascadedFrom) {
                     val refined = inherited.refine(resolved)
@@ -687,23 +771,50 @@ open class Div : Element(), Styled, ParentElement {
             var nodes = childNodes
             val sameCount = nodes != null && nodes.size == count
             if (nodes == null || !sameCount) nodes = ArrayList(count)
-            // Whether layout has to visit this node again: a child got another node, or the
-            // one it kept has to be laid out itself.
+            // Only a view inside changed, and this element is as it was: the children that lead
+            // to no change keep their nodes without being visited.
+            val keeps = previous != null && sameCount && previous.style === resolved
+            val onlyMarked = cx.partialWalk && keeps && inherited === laidOutWith
+            laidOutWith = inherited
+            // Whether layout has to visit this node again: a child that kept its node has to be
+            // laid out itself, or there are other children.
             var changed = !sameCount
-            for (i in 0 until count) {
-                val childNode = children[i].layout(cx)
+            // The children that marks lead to, in the order they were marked; later marks (made
+            // while this element is laid out) stay for the next frame.
+            val marked = dirtyChildCount
+            val visits = if (onlyMarked) marked else count
+            for (k in 0 until visits) {
+                val i = if (onlyMarked) dirtyChildren!![k] else k
+                if (i >= count) continue
+                val child = children[i]
+                if (onlyMarked && !child.dirtyBelow) continue
+                val childNode = child.layout(cx)
                 if (!sameCount) {
                     nodes.add(childNode)
                 } else if (nodes[i] !== childNode) {
+                    val old = nodes[i]
                     nodes[i] = childNode
-                    changed = true
+                    if (keeps && previous.laidOut) {
+                        // Layout tries the new node in the old one's place before it lays out
+                        // this one and its siblings again.
+                        childNode.parent = previous
+                        cx.nodeReplaced(previous, i, old)
+                    } else {
+                        changed = true
+                    }
                 } else if (!childNode.laidOut) {
                     changed = true
                 }
             }
+            if (marked > 0) {
+                val list = dirtyChildren!!
+                val total = dirtyChildCount
+                list.copyInto(list, 0, marked, total)
+                dirtyChildCount = total - marked
+            }
             if (cascades) cx.popTextStyle()
             childNodes = nodes
-            if (previous != null && sameCount && previous.style === resolved) {
+            if (keeps) {
                 // `nodes` is the list the node already has.
                 if (changed) previous.invalidateLayout()
                 return previous
