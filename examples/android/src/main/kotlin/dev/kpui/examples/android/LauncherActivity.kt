@@ -1,6 +1,9 @@
 package dev.kpui.examples.android
 
+import android.annotation.TargetApi
 import android.app.Activity
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -9,7 +12,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.MediaStore
 import android.text.format.DateFormat
@@ -21,6 +27,7 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.WallpaperTone
 import java.util.Date
 import java.util.Locale
 
@@ -30,6 +37,7 @@ import java.util.Locale
  */
 class LauncherActivity : Activity() {
     private lateinit var model: LauncherModel
+    private var wallpaper: WallpaperWatcher? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +45,12 @@ class LauncherActivity : Activity() {
         model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this))
         setKpuiContent { LauncherView(model, systemWallpaper = true) }
         model.startClock()
+        if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { model.wallpaperTone = it }
+    }
+
+    override fun onDestroy() {
+        wallpaper?.stop()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -50,6 +64,34 @@ class LauncherActivity : Activity() {
         super.onNewIntent(intent)
         // The home button while the launcher is already in front.
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) model.goHome()
+    }
+}
+
+/**
+ * Tells [onTone] how light the system wallpaper is, now and whenever it changes. Android 12 and
+ * later say whether dark text reads on it; before that, the wallpaper's main colour decides.
+ */
+@TargetApi(27)
+private class WallpaperWatcher(context: Context, private val onTone: (WallpaperTone) -> Unit) {
+    private val manager = WallpaperManager.getInstance(context)
+    private val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) onTone(toneOf(colors))
+    }
+
+    init {
+        onTone(toneOf(manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)))
+        // On the main thread, where the model's state is changed.
+        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+    }
+
+    fun stop() = manager.removeOnColorsChangedListener(listener)
+
+    private fun toneOf(colors: WallpaperColors?): WallpaperTone = when {
+        // Live wallpapers often report nothing (Samsung's own on a Galaxy S24 does).
+        colors == null -> WallpaperTone.Unknown
+        Build.VERSION.SDK_INT >= 31 ->
+            if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0) WallpaperTone.Light else WallpaperTone.Dark
+        else -> if (colors.primaryColor.luminance() > 0.5f) WallpaperTone.Light else WallpaperTone.Dark
     }
 }
 

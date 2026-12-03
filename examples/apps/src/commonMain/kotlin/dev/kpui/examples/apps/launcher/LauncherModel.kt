@@ -90,6 +90,14 @@ data class LauncherLayout(val dock: List<String>) {
     }
 }
 
+/**
+ * How light the wallpaper behind the home screen is. It picks the colour of the clock, the labels
+ * and the system bars' icons: dark ones on a [Light] wallpaper, light ones on a [Dark] one. When
+ * it is [Unknown] (many live wallpapers report no colours), the text is light and a soft shade at
+ * the top and the bottom keeps it readable on whatever is there.
+ */
+enum class WallpaperTone { Dark, Light, Unknown }
+
 /** The clock on the home screen: the time and the date as the platform writes them. */
 fun interface LauncherClock {
     /** The time and the date now, e.g. `"09:41"` and `"Wednesday, 2 December"`. */
@@ -117,6 +125,12 @@ class LauncherModel(
      */
     var dockIds by state(initialDock(dock))
         private set
+
+    /**
+     * How light the wallpaper is. Android sets it from the wallpaper's colours and keeps it
+     * current; the desktop's own wallpaper is dark unless a caller sets it.
+     */
+    var wallpaperTone by state(WallpaperTone.Dark)
 
     /** Whether the app drawer covers the home screen. */
     var drawerOpen by state(false)
