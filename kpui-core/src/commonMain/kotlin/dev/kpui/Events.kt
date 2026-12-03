@@ -138,6 +138,25 @@ class Keystroke private constructor(
         append(key)
     }
 
+    /**
+     * The keystroke as a menu shows it to people: `"Ctrl+Shift+P"`, or with [mac] in the
+     * symbols of macOS, `"⇧⌘P"`. `primary` is Ctrl, or ⌘ with [mac].
+     */
+    fun label(mac: Boolean = false): String = buildString {
+        if (mac) {
+            if (control) append('⌃')
+            if (alt) append('⌥')
+            if (shift) append('⇧')
+            if (meta || primary) append('⌘')
+        } else {
+            if (control || primary) append("Ctrl+")
+            if (alt) append("Alt+")
+            if (shift) append("Shift+")
+            if (meta) append("Super+")
+        }
+        append(keyLabel(key, mac))
+    }
+
     companion object {
         /**
          * Reads modifiers and a key joined by `-`, e.g. `"ctrl-shift-p"`; the minus key is
@@ -174,4 +193,23 @@ class Keystroke private constructor(
             return Keystroke(key, control, shift, alt, meta, primary)
         }
     }
+}
+
+/** How [Keystroke.label] writes [key]: letters in capitals, named keys short or as symbols. */
+private fun keyLabel(key: String, mac: Boolean): String = when (key) {
+    Keys.Escape -> "Esc"
+    Keys.Enter -> if (mac) "↩" else "Enter"
+    Keys.Tab -> if (mac) "⇥" else "Tab"
+    Keys.Backspace -> if (mac) "⌫" else "Backspace"
+    Keys.Delete -> if (mac) "⌦" else "Del"
+    Keys.Space -> "Space"
+    Keys.Up -> "↑"
+    Keys.Down -> "↓"
+    Keys.Left -> "←"
+    Keys.Right -> "→"
+    Keys.PageUp -> "PgUp"
+    Keys.PageDown -> "PgDn"
+    Keys.Home -> "Home"
+    Keys.End -> "End"
+    else -> if (key.length == 1) key.uppercase() else key.replaceFirstChar { it.uppercase() }
 }

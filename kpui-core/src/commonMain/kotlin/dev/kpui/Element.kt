@@ -272,6 +272,7 @@ open class Div : Element(), Styled, ParentElement {
 
     internal var enabled = true
     internal var focusable = false
+    internal var keepsFocus = false
     internal var hoverStyle: (StyleScope.() -> Unit)? = null
     internal var activeStyle: (StyleScope.() -> Unit)? = null
     internal var focusStyle: (StyleScope.() -> Unit)? = null
@@ -414,6 +415,13 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Lets the element take keyboard focus by click or Tab. */
     fun focusable(value: Boolean = true): Div = apply { focusable = value }
+
+    /**
+     * A press on this element, or on anything inside it, leaves focus where it is instead of
+     * moving it there or taking it away: what a menu bar or a toolbar does, whose commands act
+     * on the element that was focused before ([Window.focusBehindPopovers]).
+     */
+    fun keepFocus(value: Boolean = true): Div = apply { keepsFocus = value }
 
     /** Focuses the element when it first appears. */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }

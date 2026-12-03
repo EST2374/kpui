@@ -708,6 +708,62 @@ class WindowTest {
         assertTrue(runCatching { Keystroke.parse("hyper-x") }.isFailure)
     }
 
+    @Test
+    fun keysAndActionsHaveLabelsForMenus() {
+        assertEquals("Ctrl+Shift+P", Keystroke.parse("primary-shift-p").label())
+        assertEquals("⇧⌘P", Keystroke.parse("primary-shift-p").label(mac = true))
+        assertEquals("Ctrl+K Ctrl+S", KeySequence.parse("ctrl-k ctrl-s").label())
+        assertEquals("Alt+↑", Keystroke.parse("alt-up").label())
+        assertEquals("Esc", Keystroke.parse("escape").label())
+        assertEquals("F2", Keystroke.parse("f2").label())
+        assertEquals("Go to line", GoToLine(1).label)
+        assertEquals("Save all", SaveAll.label)
+        assertEquals("Open URL in tab", labelOf("OpenURLInTab"))
+        assertEquals("Export to PDF", labelOf("ExportToPDF"))
+    }
+
+    @Test
+    fun actionsFromAPopoverGoToWhatWasFocusedBeforeItOpened() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                onAction<Save> { log.add("root save") }
+                div {
+                    // A menu bar's title: a press there leaves focus in the editor.
+                    id("title"); h(20.px); keepFocus()
+                    onClick { count = 1 - count }
+                    popover(count == 1, onClose = { count = 0 }) {
+                        div { id("entry"); w(80.px); h(20.px); focusable() }
+                    }
+                }
+                div {
+                    id("editor"); h(50.px); focusable()
+                    onAction<Save> { log.add("editor save") }
+                }
+            }
+        }
+        window.click("editor")
+        val editor = window.focused
+        window.click("title")
+        window.redraw()
+        // The popover took focus; what it sends goes behind it.
+        assertEquals("entry", window.focused?.key)
+        assertEquals(editor, window.focusBehindPopovers)
+        assertTrue(window.isActionAvailable(Save, window.focusBehindPopovers))
+        assertTrue(window.dispatch(Save, window.focusBehindPopovers))
+        assertEquals(listOf("editor save"), view.log)
+        // Sent from the root it misses the editor.
+        window.dispatch(Save, null)
+        assertEquals(listOf("editor save", "root save"), view.log)
+
+        // A press on the title closes the popover and lets focus return to the editor.
+        window.click("title")
+        assertEquals(0, view.count)
+        window.redraw()
+        assertEquals(editor, window.focused)
+        assertEquals(editor, window.focusBehindPopovers)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Popovers
     // -----------------------------------------------------------------------------------------
