@@ -57,7 +57,7 @@ examples/apps/     a chat app, a music player and a home-screen launcher (KMP; F
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
-docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md and images for the README
+docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md, README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 
