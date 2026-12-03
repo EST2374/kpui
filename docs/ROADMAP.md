@@ -1170,7 +1170,7 @@ Space on a button) go to no binding. `Keymap.unbind` removes a default. `Window.
 ### View cost track (V)
 
 - [ ] V1 Skip kept child views that did not change · Depends on: M1, M2 ([#4](https://github.com/EST2374/kpui/issues/4))
-- [ ] V2 Virtualised list with rows of any height ([#5](https://github.com/EST2374/kpui/issues/5))
+- [x] V2 Virtualised list with rows of any height ([#5](https://github.com/EST2374/kpui/issues/5))
 
 **V1 · Skip unchanged child views.** A container that is laid out again visits every child view,
 changed or not ([PERFORMANCE.md](PERFORMANCE.md), "Follow-ups"); in `smallChange` one changed
@@ -1186,6 +1186,13 @@ item key, an estimate for rows never seen, the scroll position kept on an item a
 it so that rows changing height above the viewport do not move what is shown. Options to start
 at the end and to stick to it while new items arrive (a chat), and to scroll to an item from
 code. Tests in `WindowTest`; a benchmark scenario with 100 000 rows of mixed heights.
+**Done** (ARCHITECTURE.md, "Virtualised lists"): `list(count, key, estimatedHeight, handle)`
+with `stickToBottom()` and `startAtEnd()`, and a `ListHandle` that scrolls to an item, reveals
+one or goes to the end. The position is an item and an offset in it; rows are measured in
+layout as they come into view, and the scroll offset is set from the anchor's row when the
+list is painted, so neither wrong estimates nor rows changing above move what is shown. The
+benchmark scenario `feed` scrolls and jumps through 100 000 posts of one to five lines; it has
+a Compose twin with a `LazyColumn`.
 
 ### Developer experience track (D)
 

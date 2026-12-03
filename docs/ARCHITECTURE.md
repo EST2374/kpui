@@ -247,6 +247,44 @@ of keys from the root: the value given to `id(...)`, or the element's index amon
 with every `View` contributing itself as a key. Positional ids are enough for static layouts;
 items of a list that can reorder should get an explicit `id`.
 
+## Virtualised lists
+
+Two elements build only the rows in view. `uniformList` takes one row height, so the rows in
+view follow from the scroll offset by division; it is the cheaper one for code lines and
+tables. `list` (roadmap V2, `VirtualList.kt`, GPUI's `list`) lets every row have its own
+height, for chats, feeds and wrapped text. Its rows are `Div`s keyed with the item's key, so
+the element state and keyed child views inside a row follow the item.
+
+`list` keeps its position as an anchor, an item and how far it is scrolled out above the top
+edge, not as pixels, in a `ListMemory` in its `ElementState` together with the heights of the
+items it has seen, by key. A layout of the list (`prepare`) then:
+
+1. finds the anchor's item again by its key, if the items changed (a feed that got new posts
+   above);
+2. takes a request of its `ListHandle` (`scrollToItem`, `revealItem`, `scrollToEnd`), or a
+   scroll offset that differs from the one the last paint ended with: the wheel, a dragged
+   scrollbar or a `ScrollHandle` moved it, and the geometry of that paint says which item and
+   offset the new pixels point at;
+3. walks down from the anchor until the viewport is full, measuring each row it passes whose
+   height is not known for this width: the row is built and asked for its height with
+   `Window.measureHeight`, a layout pass of its own that writes no geometry. To be at the end,
+   with `stickToBottom()`, `startAtEnd()` or `scrollToEnd()`, it walks up from the last item;
+4. builds those rows and two fillers, for the items above and below, that count every item
+   outside with the mean height of those measured.
+
+At paint, before the scroll container uses its offset, the list sets the offset from the
+anchor's row as it was laid out. What is shown therefore depends only on rows that were laid
+out in this frame: rows above that change height, or estimates that turn out wrong, do not move
+it. Only the scrollbar is drawn from the estimates, so its thumb can shift while new rows are
+measured. After painting, the list records the rows' heights as laid out, the geometry and
+where the offset ended up (kept within the range, maybe moved by a `ScrollHandle`), and asks
+for another frame if rows are missing at an edge: on the first frame, which guesses the size
+from the window's, after a jump into rows never seen, or when the list got a new size.
+
+`Div.prepare` runs after the element's own text style and inherited values are in place, so a
+row measured there sees what it sees when it is laid out with the others. Heights are kept per
+width: a new width makes them estimates, and the rows in view are measured again.
+
 ## Layout
 
 `Layout.kt` is a flexbox engine written for kpui (GPUI uses Taffy). `Display.Block` stacks

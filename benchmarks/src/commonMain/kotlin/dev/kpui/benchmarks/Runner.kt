@@ -63,6 +63,8 @@ interface BenchmarkWindow {
  */
 class BenchmarkConfig(
     val listRows: Int = 10_000,
+    /** Posts in the feed of the `feed` scenario, which have heights of their own. */
+    val feedRows: Int = 100_000,
     val editorLines: Int = 5_000,
     val editorVisibleLines: Int = 200,
     val editorColumns: Int = 120,
@@ -111,13 +113,14 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
         "bigList" -> bigList()
         "smallChange" -> smallChange()
         "textHeavy" -> textHeavy()
+        "feed" -> feed()
         "idle" -> idle()
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
@@ -126,6 +129,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
+        "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
 
@@ -135,6 +139,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
      */
     fun open(scenario: String): BenchmarkWindow = when (viewOf(scenario)) {
         "list" -> openList(BigListView(config.listRows))
+        "feed" -> instrument(host.open(LIST_WIDTH, LIST_HEIGHT) { FeedView(config.feedRows) })
         else -> instrument(
             host.open(EDITOR_WIDTH, config.editorVisibleLines * LINE_HEIGHT) {
                 EditorView(config.editorLines, config.editorColumns)
@@ -223,6 +228,26 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
                     "${config.editorVisibleLines} lines of ${config.editorColumns} columns, scrolling by one line per frame",
                     samples,
                 ),
+            ),
+        )
+    }
+
+    private fun feed(): ScenarioResult {
+        val target = open("feed")
+        val window = target.window
+        settle(target)
+        window.mouseMove(POINTER_X, POINTER_Y)
+        settle(target)
+        val scroll = measure(target, scrolling(window, POINTER_X, POINTER_Y, FEED_STEP.toFloat()))
+        // Far enough that every frame shows posts never seen before, which are built and
+        // measured then: what a fling or a dragged scrollbar costs.
+        val jump = measure(target, scrolling(window, POINTER_X, POINTER_Y, FEED_JUMP.toFloat()))
+        target.dispose()
+        return ScenarioResult(
+            "feed",
+            listOf(
+                Measurement("scroll", "${config.feedRows} posts of mixed heights, scrolling by $FEED_STEP px per frame under a resting pointer", scroll),
+                Measurement("jump", "the same, jumping by $FEED_JUMP px per frame to posts not seen before", jump),
             ),
         )
     }
@@ -340,5 +365,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         const val POINTER_X = 400f
         const val POINTER_Y = 300f
         const val MAX_SETTLE_FRAMES = 60
+        const val FEED_STEP = 40
+        const val FEED_JUMP = 20_000
     }
 }

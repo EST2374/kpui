@@ -11,6 +11,7 @@ import kotlin.test.assertTrue
 class BenchmarksTest {
     private val small = BenchmarkConfig(
         listRows = 200,
+        feedRows = 2_000,
         editorLines = 300,
         editorVisibleLines = 20,
         firstFrameWarmup = 1,
@@ -93,6 +94,24 @@ class BenchmarksTest {
     }
 
     @Test
+    fun feedScrollsAndJumpsThroughRowsOfMixedHeights() {
+        val result = runner.run("feed")
+        assertEquals(listOf("scroll", "jump"), result.measurements.map { it.name })
+        for (measurement in result.measurements) {
+            assertEquals(small.measuredFrames, measurement.samples.size)
+            for (sample in measurement.samples) {
+                assertPlausible(sample)
+                assertTrue(sample.inputNanos > 0)
+                // New rows are built and measured while the list is laid out; no view renders.
+                assertEquals(0, sample.viewsRendered)
+            }
+        }
+        val heights = (0 until 200).map { feedPost(it).body.length }.toSet()
+        assertTrue(heights.size > 20, "bodies of many lengths, not $heights")
+        assertEquals(feedPost(7).body, feedPost(7).body)
+    }
+
+    @Test
     fun steadyFramesAllocateLittle() {
         // Bytes do not depend on how fast the machine is, only on what the frame does. The
         // limits are several times what the frames need here, and a fraction of what they
@@ -149,7 +168,7 @@ class BenchmarksTest {
         val host = GpuBenchmarkHost.open() ?: return println("WGPU no adapter: skipped")
         try {
             val gpu = BenchmarkRunner(host, small)
-            for (scenario in listOf("bigList", "smallChange", "textHeavy")) {
+            for (scenario in listOf("bigList", "smallChange", "textHeavy", "feed")) {
                 for (measurement in gpu.run(scenario).measurements) {
                     assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
                     for (sample in measurement.samples) {

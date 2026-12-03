@@ -1,0 +1,552 @@
+package dev.kpui
+
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Moves a [VirtualList] from code and tells which items it shows, as GPUI's `ListState` does for
+ * its `list`. Keep it where it outlives a render, in a property of the view, and hand it to the
+ * list:
+ *
+ * ```
+ * class FeedView : View() {
+ *     private val feed = ListHandle()
+ *
+ *     override fun render() = div {
+ *         list(count = posts.size, key = { posts[it].id }, handle = feed, block = { flex1() }) { index ->
+ *             text(posts[index].text)
+ *         }
+ *         button("Back to top") { feed.scrollToTop() }
+ *     }
+ * }
+ * ```
+ *
+ * A request takes effect when the list is laid out next, with the items it has then, so
+ * [scrollToEnd] right after adding an item goes to the end that includes it. What the getters
+ * report is as of the last paint; before the list was first painted they read 0 and `false`.
+ * Use it on the UI thread, as the view it belongs to. A handle follows one list; one passed to
+ * two follows the one laid out last.
+ */
+class ListHandle {
+    private var window: Window? = null
+    private var id: ElementId? = null
+    private var memory: ListMemory? = null
+
+    // A request not carried out yet, see the constants below.
+    private var request = NONE
+    private var requestIndex = 0
+    private var requestOffset = 0f
+
+    /** The first item that is at least partly in view. */
+    val firstVisibleIndex: Int get() = memory?.anchorIndex ?: 0
+
+    /** How many pixels of [firstVisibleIndex] are scrolled out above the list's top edge. */
+    val firstVisibleOffset: Float get() = memory?.anchorOffset ?: 0f
+
+    /** Whether the end of the list is in view, or there is nothing to scroll. */
+    val isAtEnd: Boolean get() = memory?.atEnd ?: false
+
+    /**
+     * Scrolls so that item [index] starts at the top edge, with [offset] pixels of it above
+     * that edge. Near the end the list stops where its last item reaches the bottom edge.
+     */
+    fun scrollToItem(index: Int, offset: Float = 0f) = ask(TOP, index, offset)
+
+    /**
+     * Scrolls as little as needed to show item [index] whole: to its top if it is above the
+     * view, to its bottom if it is below, not at all if it is in view already. An item taller
+     * than the list shows its top.
+     */
+    fun revealItem(index: Int) = ask(REVEAL, index, 0f)
+
+    /** Scrolls to the first item. */
+    fun scrollToTop() = ask(TOP, 0, 0f)
+
+    /** Scrolls to the end of the list as it is when laid out next. */
+    fun scrollToEnd() = ask(END, 0, 0f)
+
+    private fun ask(kind: Int, index: Int, offset: Float) {
+        request = kind
+        requestIndex = index
+        requestOffset = offset
+        val window = window ?: return
+        window.invalidate(id ?: return)
+    }
+
+    /** Called by the list while it is laid out. */
+    internal fun attach(window: Window, id: ElementId, memory: ListMemory) {
+        this.window = window
+        this.id = id
+        this.memory = memory
+    }
+
+    /** The pending request's kind, which is then forgotten; its index and offset stay readable. */
+    internal fun take(): Int = request.also { request = NONE }
+
+    internal val index: Int get() = requestIndex
+    internal val offset: Float get() = requestOffset
+
+    internal companion object {
+        const val NONE = 0
+        const val TOP = 1
+        const val REVEAL = 2
+        const val END = 3
+    }
+}
+
+/** The height of one item as laid out, and the width generation it belongs to. */
+internal class Measured(var height: Float, var generation: Int)
+
+/**
+ * What a [VirtualList] keeps across frames and renders, in its [ElementState]: the heights of
+ * the items it has seen, by key, and where it is scrolled to, as an item and an offset in it.
+ */
+internal class ListMemory {
+    val heights = HashMap<Any, Measured>()
+    private var sum = 0.0
+
+    /** Goes up when the width changes: heights of an older generation are only estimates. */
+    var generation = 0
+
+    /** Width and height of the list's padding box at the last paint; NaN before. */
+    var width = Float.NaN
+    var viewport = Float.NaN
+
+    var started = false
+
+    /** The item at the top edge, how far it is scrolled out above it, and its key. */
+    var anchorIndex = 0
+    var anchorOffset = 0f
+    var anchorKey: Any? = null
+
+    var atEnd = false
+
+    /** The scroll offset the last paint ended with; anything else means someone scrolled. */
+    var lastScrollY = 0f
+
+    // Geometry of the last paint, in the list's scroll coordinates: the rows from `shownFrom` to
+    // `shownTo` began at `tops` (one more entry for the end of the last), and every item outside
+    // them took `fillerHeight`.
+    var shownFrom = 0
+    var shownTo = 0
+    var tops = FloatArray(16)
+    var fillerHeight = 0f
+
+    /** The mean height of the items seen, which stands in for those never seen. */
+    fun average(estimate: Float): Float = if (heights.isEmpty()) estimate else (sum / heights.size).toFloat()
+
+    /** Stores [height] for [key]; returns whether that changed what was known. */
+    fun record(key: Any, height: Float): Boolean {
+        val known = heights[key]
+        if (known == null) {
+            heights[key] = Measured(height, generation)
+            sum += height
+            return true
+        }
+        val same = known.height == height && known.generation == generation
+        sum += height - known.height
+        known.height = height
+        known.generation = generation
+        return !same
+    }
+
+    /** Forgets the heights of keys that [keyAt] no longer gives for any of [count] items. */
+    fun prune(count: Int, keyAt: (Int) -> Any) {
+        val kept = HashMap<Any, Measured>(count)
+        var total = 0.0
+        for (i in 0 until count) {
+            val key = keyAt(i)
+            val known = heights[key] ?: continue
+            kept[key] = known
+            total += known.height
+        }
+        heights.clear()
+        heights.putAll(kept)
+        sum = total
+    }
+}
+
+/**
+ * A vertically scrolling list of [count] items whose rows may each have their own height,
+ * GPUI's `list`: chats, feeds, wrapped text. Only the rows in view are built and measured, when
+ * they come into view; their heights are kept per item key, and items never seen count with the
+ * mean height of those that were (at first [estimatedHeight]).
+ *
+ * The position is kept as an item and an offset in it, not in pixels: rows above the view that
+ * change height, or items inserted above it (with a [key]), do not move what is shown. The
+ * scrollbar is drawn from the estimates, so it can shift a little while new rows are measured.
+ * `stickToBottom()` starts the list at its end and keeps it there while items are added, as a
+ * chat needs; [startAtEnd] only starts there. A [ListHandle] scrolls to an item from code.
+ */
+class VirtualList internal constructor(
+    private val count: Int,
+    private val keyOf: ((Int) -> Any)?,
+    private val estimatedHeight: Float,
+    private val handle: ListHandle?,
+    private val item: Div.(Int) -> Unit,
+) : Div() {
+    private var startsAtEnd = false
+
+    // The rows built in the last layout, for the indices from [from] up to [to]. Within one
+    // element the items do not change, so a row is the same for the same index; rows made
+    // while measuring, before they are placed, wait in [made].
+    private var shown = ArrayList<Div>()
+    private var spare = ArrayList<Div>()
+    private val made = HashMap<Int, Div>()
+    private var from = 0
+    private var to = 0
+    private var fillerUnit = 0f
+    private var before: Div? = null
+    private var after: Div? = null
+
+    // Of the layout running, for paint.
+    private lateinit var window: Window
+    private lateinit var memory: ListMemory
+    private var measureWidth = 0f
+    private var viewport = 0f
+    private var alignEnd = false
+
+    init {
+        style.overflowY = Overflow.Scroll
+    }
+
+    /** Starts the list scrolled to its end, as a log does; unlike `stickToBottom()` it does not stay there. */
+    fun startAtEnd(start: Boolean = true): VirtualList = apply { startsAtEnd = start }
+
+    override val kind: String get() = "list"
+
+    // The rows are built while the list is laid out, from [item], which cannot be compared.
+    override val renderedChildren: List<Element> get() = emptyList()
+
+    override val placesOwnScroll: Boolean get() = true
+
+    override fun describe(into: MutableList<String>) {
+        into.add("count=$count")
+        into.add("estimatedHeight=$estimatedHeight")
+        if (startsAtEnd) into.add("startAtEnd")
+        super.describe(into)
+    }
+
+    private fun keyAt(index: Int): Any = keyOf?.invoke(index) ?: index
+
+    // -----------------------------------------------------------------------------------------
+    // Layout: decide where to be and build the rows for it
+    // -----------------------------------------------------------------------------------------
+
+    override fun prepare(cx: Window) {
+        window = cx
+        val state = cx.state(elementId)
+        val mem = state.slot(MEMORY) { ListMemory() }
+        memory = mem
+        handle?.attach(cx, elementId, mem)
+        val n = count
+        // The first frame knows neither size; the window's is the best guess, and paint asks
+        // for another frame if rows turn out to be missing.
+        measureWidth = if (mem.width.isNaN()) cx.width else mem.width
+        viewport = if (mem.viewport.isNaN()) cx.height else mem.viewport
+        alignEnd = false
+        made.clear()
+        if (keyOf != null && mem.heights.size > 2 * n + PRUNE_SLACK) mem.prune(n, ::keyAt)
+
+        follow(mem, n)
+        var bottomAt = -1
+        val request = handle?.take() ?: ListHandle.NONE
+        when {
+            request == ListHandle.END -> bottomAt = n - 1
+            request == ListHandle.TOP -> {
+                mem.anchorIndex = handle!!.index
+                mem.anchorOffset = handle.offset
+            }
+            request == ListHandle.REVEAL -> bottomAt = reveal(mem, handle!!.index, n)
+            !mem.started -> if (startsAtEnd || sticksToBottom) bottomAt = n - 1
+            state.scrollY != mem.lastScrollY -> anchorAt(mem, state.scrollY, n)
+            sticksToBottom && mem.atEnd -> bottomAt = n - 1
+        }
+        mem.started = true
+        // Seen: a second layout in this frame must not take it for another scroll.
+        mem.lastScrollY = state.scrollY
+
+        if (n == 0) {
+            mem.anchorIndex = 0
+            mem.anchorOffset = 0f
+            mem.anchorKey = null
+            build(0, 0, mem)
+            return
+        }
+        if (bottomAt >= 0) {
+            alignBottom(mem, min(bottomAt, n - 1))
+            alignEnd = bottomAt >= n - 1
+        }
+        normalize(mem, n)
+
+        // Rows from the anchor down until the viewport is full.
+        var y = -mem.anchorOffset
+        var i = mem.anchorIndex
+        while (i < n && y < viewport) y += heightOf(i++)
+        if (i == n && y < viewport && !alignEnd) {
+            // The items run out above the bottom edge: show the end, as any scroll container does.
+            alignBottom(mem, n - 1)
+            alignEnd = true
+        }
+        mem.anchorKey = keyAt(mem.anchorIndex)
+        build(max(0, mem.anchorIndex - OVERSCAN), min(n, i + OVERSCAN), mem)
+    }
+
+    /** Height of item [index]: as known for this width, or measured now. */
+    private fun heightOf(index: Int): Float {
+        val mem = memory
+        val key = keyAt(index)
+        val known = mem.heights[key]
+        if (known != null && known.generation == mem.generation) return known.height
+        val cx = window
+        val height = cx.measureHeight(rowFor(index).layout(cx), measureWidth)
+        mem.record(key, height)
+        return height
+    }
+
+    private fun rowFor(index: Int): Div {
+        if (index >= from && index < to && index - from < shown.size) return shown[index - from]
+        made[index]?.let { return it }
+        val row = Div()
+        row.id(keyAt(index))
+        val build = item
+        row.build(index)
+        made[index] = row
+        return row
+    }
+
+    /** After the items changed: finds the anchor's item again by its key, so that the view stays on it. */
+    private fun follow(mem: ListMemory, n: Int) {
+        val key = mem.anchorKey
+        val index = mem.anchorIndex
+        if (key == null || keyOf == null || (index < n && keyAt(index) == key)) return
+        var distance = 1
+        while (index + distance < n || index - distance >= 0) {
+            val down = index + distance
+            if (down < n && keyAt(down) == key) {
+                mem.anchorIndex = down
+                return
+            }
+            val up = index - distance
+            if (up in 0 until n && keyAt(up) == key) {
+                mem.anchorIndex = up
+                return
+            }
+            distance++
+        }
+        // Gone: what is in its place now takes over.
+    }
+
+    /** Sets the anchor from a scroll offset [y], with the geometry of the last paint. */
+    private fun anchorAt(mem: ListMemory, y: Float, n: Int) {
+        val first = mem.shownFrom
+        val shownCount = mem.shownTo - first
+        val tops = mem.tops
+        val unit = mem.fillerHeight
+        var index: Int
+        var offset: Float
+        if (shownCount > 0 && y >= tops[0] && y < tops[shownCount]) {
+            var r = 0
+            while (tops[r + 1] <= y) r++
+            index = first + r
+            offset = y - tops[r]
+        } else if (unit <= 0f) {
+            index = 0
+            offset = y
+        } else if (shownCount <= 0 || y < tops[0]) {
+            index = floor(y / unit).toInt().coerceIn(0, max(0, first - 1))
+            offset = y - index * unit
+        } else {
+            val k = floor((y - tops[shownCount]) / unit).toInt()
+            index = mem.shownTo + k
+            offset = y - tops[shownCount] - k * unit
+        }
+        if (index >= n) {
+            index = max(0, n - 1)
+            offset = Float.POSITIVE_INFINITY
+        }
+        mem.anchorIndex = index
+        mem.anchorOffset = max(0f, offset)
+    }
+
+    /** For [ListHandle.revealItem]: the item to align with the bottom edge, or -1 to stay or align its top. */
+    private fun reveal(mem: ListMemory, target: Int, n: Int): Int {
+        if (n == 0) return -1
+        val index = target.coerceIn(0, n - 1)
+        normalize(mem, n)
+        if (index < mem.anchorIndex || (index == mem.anchorIndex && mem.anchorOffset > 0f)) {
+            mem.anchorIndex = index
+            mem.anchorOffset = 0f
+            return -1
+        }
+        var y = -mem.anchorOffset
+        var i = mem.anchorIndex
+        while (i < index && y < viewport) y += heightOf(i++)
+        if (i == index && y + heightOf(index) <= viewport) return -1
+        if (heightOf(index) >= viewport) {
+            mem.anchorIndex = index
+            mem.anchorOffset = 0f
+            return -1
+        }
+        return index
+    }
+
+    /** Puts the bottom of item [index] at the bottom edge, or the first item at the top if they do not reach. */
+    private fun alignBottom(mem: ListMemory, index: Int) {
+        var y = 0f
+        var i = index + 1
+        while (i > 0 && y < viewport) y += heightOf(--i)
+        mem.anchorIndex = i
+        mem.anchorOffset = max(0f, y - viewport)
+    }
+
+    /** Moves the anchor to the item its offset points into, measuring the items it passes. */
+    private fun normalize(mem: ListMemory, n: Int) {
+        var index = mem.anchorIndex.coerceIn(0, max(0, n - 1))
+        var offset = mem.anchorOffset
+        while (offset < 0f && index > 0) offset += heightOf(--index)
+        if (offset < 0f) offset = 0f
+        while (index < n - 1) {
+            val height = heightOf(index)
+            if (offset < height) break
+            offset -= height
+            index++
+        }
+        mem.anchorIndex = index
+        mem.anchorOffset = offset
+    }
+
+    /** Makes the children: a filler for the items above, the rows from [start] to [end], one for those below. */
+    private fun build(start: Int, end: Int, mem: ListMemory) {
+        val unit = mem.average(estimatedHeight)
+        if (start == from && end == to && unit == fillerUnit && made.isEmpty() && children.isNotEmpty()) return
+        val rows = spare
+        rows.clear()
+        for (i in start until end) rows.add(rowFor(i))
+        spare = shown
+        spare.clear()
+        shown = rows
+        made.clear()
+        from = start
+        to = end
+        fillerUnit = unit
+
+        clearChildren()
+        if (start > 0) add(filler(before, BEFORE, start * unit).also { before = it })
+        for (i in rows.indices) add(rows[i])
+        if (end < count) add(filler(after, AFTER, (count - end) * unit).also { after = it })
+    }
+
+    /** [kept] if it has [height] already, so that its layout stays; otherwise a new box. */
+    private fun filler(kept: Div?, key: String, height: Float): Div {
+        val current = kept?.style?.height
+        if (kept != null && current is Px && current.value == height) return kept
+        val box = Div()
+        box.id(key)
+        box.style.height = Px(height)
+        return box
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Paint: scroll to the anchor, then remember what came of it
+    // -----------------------------------------------------------------------------------------
+
+    override fun paint(origin: Point, cx: Window) {
+        if (node.style.display != Display.None && ::memory.isInitialized) {
+            val state = cx.state(elementId)
+            val s = node.style
+            val r = memory.anchorIndex - from
+            if (alignEnd) {
+                // Kept within the range by the scroll container, which knows it only now.
+                state.scrollY = Float.POSITIVE_INFINITY
+            } else if (r >= 0 && r < shown.size) {
+                state.scrollY = shown[r].node.y - (s.padding.top + s.borderWidths.top) + memory.anchorOffset
+            }
+        }
+        super.paint(origin, cx)
+    }
+
+    override fun paintOverlay(bounds: Rect, cx: Window) {
+        val mem = memory
+        val state = cx.state(elementId)
+        val s = node.style
+        val innerTop = s.padding.top + s.borderWidths.top
+        val innerWidth = node.width - s.padding.horizontal - s.borderWidths.horizontal
+        val innerHeight = node.height - s.padding.vertical - s.borderWidths.vertical
+        // Rows measured at another width (a guess, or before a resize) are estimates from now on.
+        if (innerWidth != measureWidth) mem.generation++
+        mem.width = innerWidth
+        mem.viewport = innerHeight
+
+        val n = shown.size
+        if (mem.tops.size < n + 1) mem.tops = FloatArray(max(n + 1, mem.tops.size * 2))
+        val tops = mem.tops
+        for (r in 0 until n) {
+            val row = shown[r]
+            tops[r] = row.node.y - innerTop
+            // The key the row was made with: asking for it again could box an index every frame.
+            mem.record(row.explicitKey!!, row.node.height)
+        }
+        tops[n] = if (n > 0) tops[n - 1] + shown[n - 1].node.height else from * fillerUnit
+        mem.shownFrom = from
+        mem.shownTo = to
+        mem.fillerHeight = fillerUnit
+
+        // Where it ended up, kept within the range and perhaps moved by a ScrollHandle.
+        val scroll = state.scrollY
+        mem.lastScrollY = scroll
+        mem.atEnd = scroll >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        if (count > 0) {
+            anchorAt(mem, scroll, count)
+            mem.anchorKey = keyAt(mem.anchorIndex)
+        }
+        // Rows missing at an edge (shorter than measured, a jump, a new size): another layout
+        // with what is known now fills them in.
+        val covered = (from == 0 || tops[0] <= scroll + COVER_SLOP) &&
+            (to == count || tops[n] >= scroll + innerHeight - COVER_SLOP)
+        if (!covered) cx.requestAnimationFrame()
+    }
+
+    private companion object {
+        const val MEMORY = "kpui.list"
+        const val BEFORE = "kpui.before"
+        const val AFTER = "kpui.after"
+        const val OVERSCAN = 2
+        const val PRUNE_SLACK = 1024
+        const val COVER_SLOP = 0.5f
+    }
+}
+
+/** Creates a standalone [VirtualList], see [ParentElement.list]. */
+fun list(
+    count: Int,
+    key: ((Int) -> Any)? = null,
+    estimatedHeight: Px = 40.px,
+    handle: ListHandle? = null,
+    block: VirtualList.() -> Unit = {},
+    item: Div.(Int) -> Unit,
+): VirtualList = VirtualList(count, key, estimatedHeight.value, handle, item).apply(block)
+
+/**
+ * Adds a virtualised list whose rows may each have their own height (see [VirtualList]).
+ * [key] names the item at an index, so that heights and the scroll position follow items when
+ * the data changes; without it the index is the key. [block] styles the list itself (give it a
+ * height or `flex1()`), [item] builds the row for an index:
+ *
+ * ```
+ * list(count = messages.size, key = { messages[it].id }, block = { flex1(); stickToBottom() }) { index ->
+ *     text(messages[index].text)
+ * }
+ * ```
+ *
+ * When every row has the same height, [uniformList] is cheaper.
+ */
+fun ParentElement.list(
+    count: Int,
+    key: ((Int) -> Any)? = null,
+    estimatedHeight: Px = 40.px,
+    handle: ListHandle? = null,
+    block: VirtualList.() -> Unit = {},
+    item: Div.(Int) -> Unit,
+): VirtualList = add(VirtualList(count, key, estimatedHeight.value, handle, item).apply(block))

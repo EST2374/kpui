@@ -39,6 +39,7 @@ is no WebGPU adapter, or if the GPU renderer would leave an operation out.
 | `smallChange` | The same list. | One `state` assignment in one visible row view, then the frame it causes. |
 | `bigList` and `smallChange`, `…Lazy` | The same rows in a `uniformList`, which builds only the rows in view: the twin of Compose's `LazyColumn` (see below). | As above. |
 | `textHeavy` | An editor-like view: a `uniformList` of 200 visible lines × 120 columns of monospace text split into coloured tokens, with a line-number gutter. 1040 × 3200. | Scrolling by one line per frame. |
+| `feed` | 100 000 posts of one to five wrapped lines (an author and a body, with a hover style and a hairline) in a `list`, which measures rows as they come into view (roadmap V2). 800 × 600. | `scroll`: scrolling by 40 px per frame under a resting pointer. `jump`: scrolling by 20 000 px per frame, so that every frame builds and measures posts it has not seen. The Compose twin is a `LazyColumn`. |
 | `idle` | The list again. | 1 000 chances to draw with nothing changing. It must draw no frame; the run fails otherwise. |
 
 ## Columns

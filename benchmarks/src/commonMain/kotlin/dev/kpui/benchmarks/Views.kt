@@ -15,8 +15,10 @@ import dev.kpui.fontFamily
 import dev.kpui.gap
 import dev.kpui.h
 import dev.kpui.itemsCenter
+import dev.kpui.list
 import dev.kpui.overflowYScroll
 import dev.kpui.px
+import dev.kpui.py
 import dev.kpui.rgb
 import dev.kpui.row
 import dev.kpui.semibold
@@ -84,6 +86,48 @@ class BigListView(count: Int, private val virtualised: Boolean = false) : View()
                 flex1(); overflowYScroll()
                 for (item in source) child(item)
             }
+        }
+    }
+}
+
+/** One post of [FeedView]: who wrote it and what, a body of one to five lines at the feed's width. */
+class FeedPost(val author: String, val body: String)
+
+/**
+ * Builds post [index] of the feed. Like [codeLine] it depends only on its argument, so every run
+ * and platform draws the same, and it is made when its row is built instead of kept for 100 000.
+ */
+fun feedPost(index: Int): FeedPost {
+    var seed = index * 1_103_515_245 + 12_345
+    fun next(bound: Int): Int {
+        seed = seed * 1_103_515_245 + 12_345
+        return ((seed ushr 16) and 0x7FFF) % bound
+    }
+
+    val author = Names[next(Names.size)] + " " + Names[next(Names.size)]
+    // From a few words to five lines: lengths a feed or a chat has.
+    val words = 3 + next(4) * next(16)
+    val body = StringBuilder()
+    for (i in 0 until words) {
+        if (i > 0) body.append(' ')
+        body.append(Names[next(Names.size)])
+    }
+    return FeedPost(author, body.toString())
+}
+
+/**
+ * A feed of [count] posts whose heights differ, in a `list`: rows are measured as they come into
+ * view (roadmap V2). Each post is its author and a wrapped body, with a hover style.
+ */
+class FeedView(private val count: Int) : View() {
+    override fun render(): Element = div {
+        sizeFull(); bg(Color.White); textColor(Ink); textSize(13.px)
+        list(count = count, estimatedHeight = 48.px, block = { sizeFull() }) { index ->
+            val post = feedPost(index)
+            col(); gap(2.px); px(12.px); py(8.px); borderB(1.px); borderColor(Hairline)
+            hover { bg(Hover) }
+            text(post.author) { semibold() }
+            text(post.body)
         }
     }
 }

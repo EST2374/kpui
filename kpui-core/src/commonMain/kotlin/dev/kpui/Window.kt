@@ -551,6 +551,9 @@ class Window(private val host: WindowHost, private val root: View) {
      */
     fun isFocusVisible(id: ElementId): Boolean = focusVisible && id == focused
 
+    /** How tall [node] is at [width] when its content decides; for elements that measure children while laid out. */
+    internal fun measureHeight(node: LayoutNode, width: Float): Float = layoutEngine.measureHeight(node, width)
+
     fun state(id: ElementId): ElementState {
         val state = states.getOrPut(id) { ElementState() }
         state.lastFrame = frame
