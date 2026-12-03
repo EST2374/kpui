@@ -756,6 +756,9 @@ needs the same machines.
   as the X11 window is on Linux, with the `--add-opens`/`--add-exports` they need documented.
 - The bindings take the two surface sources from the pinned `webgpu.h`; the release archives
   for both OSes are already known to the build.
+- Noted from A2, while the Mac is at hand: a `menuBar` on macOS belongs in the system's menu
+  bar (`NSMenu` through the host), with its entries' actions and keys (`Keystroke.label(mac =
+  true)`); kpui's own menu bar stays for Linux, Windows and Android.
 
 **Acceptance.** The gallery with `KPUI_RENDERER=gpu` in a window on macOS and on Windows matches
 the same window drawn with Skia within what Linux measures (on average within 0.005 of 255 per
@@ -1120,7 +1123,7 @@ them.
 ### Actions track (A)
 
 - [x] A1 Typed actions and key contexts ([#2](https://github.com/EST2374/kpui/issues/2))
-- [ ] A2 Menus and command palette · Depends on: A1, I3 ([#12](https://github.com/EST2374/kpui/issues/12))
+- [x] A2 Menus and command palette ([#12](https://github.com/EST2374/kpui/issues/12))
 
 Today a shortcut is a string on a `Div` (`onKey("ctrl-s") { save() }`, matched in
 `Window`'s key dispatch). An editor needs what GPUI builds on: commands that exist as values,
@@ -1166,6 +1169,17 @@ Space on a button) go to no binding. `Keymap.unbind` removes a default. `Window.
   the palette needs instances from somewhere: the keymap's bound actions, or a registry of
   commands with their names, to be decided in A2.
 - Native menu bars (macOS) are out of scope here; note them for M5b.
+
+Done (ARCHITECTURE.md, "Actions and key bindings"): `MenuScope.action(Save)` in `menu`,
+`contextMenu` and the new `menuBar`, and `commandPalette` with `ToggleCommandPalette`. The
+palette takes its actions from the keymaps' bindings plus a `commands` list for actions without
+a key, which settles the registry question without a registry. Decisions beyond the design:
+menus send their actions from `Window.focusBehindPopovers`, where focus was before they opened,
+since the popover holds focus; a menu bar's titles keep focus where it is (`Div.keepFocus()`);
+`Action.label` and `Keystroke.label()` give the words a menu shows; `Placement.Top` places the
+palette. Not done: opening a menu bar from the keyboard (F10 or Alt), mnemonics, submenus
+with actions, and highlighting the matched letters in the palette, which needs styled spans
+in a text.
 
 ### View cost track (V)
 

@@ -61,6 +61,29 @@ class CounterView : View() {
 
 private val accents = listOf(rgb(0x2F6FEB), rgb(0x7C3AED), rgb(0x0F9D6E), rgb(0xE0672B), rgb(0xDB2777))
 
+/** The commands of the gallery's notes card, sent by keys, its menu bar and the command palette. */
+object NewNote : Action
+object DuplicateNote : Action
+object DeleteNote : Action
+
+/** The gallery's key bindings, process-wide: added to [Kpui.keymap] once, by the first gallery. */
+private object GalleryKeys {
+    init {
+        Kpui.keymap.add(
+            Keymap {
+                bind("primary-shift-p", ToggleCommandPalette)
+                context("Notes") {
+                    bind("primary-n", NewNote)
+                    bind("primary-d", DuplicateNote)
+                    bind("delete", DeleteNote)
+                }
+            },
+        )
+    }
+
+    fun install() {}
+}
+
 /**
  * The demo shared by the desktop and the Android example: every primitive and component on one
  * scrolling page that reflows from several columns down to one.
@@ -83,6 +106,16 @@ class GalleryView : View() {
     private var sheetOpen by state(false)
     private var contextAt by state<Point?>(null)
     private var picked by state("Nothing chosen yet.")
+    private var notes by state(listOf("Groceries", "Ideas for the talk", "Books to read"))
+    private var selectedNote by state(0)
+    private var nextNote = 1
+    private var openMenu by state<String?>(null)
+    private var paletteOpen by state(false)
+    private var paletteQuery by state("")
+
+    init {
+        GalleryKeys.install()
+    }
 
     /**
      * Rebuilds both of [themes] from the chosen accent colour and shape, the way an app would
@@ -104,6 +137,8 @@ class GalleryView : View() {
 
     override fun render(): Element = surface {
         col()
+        // Anywhere in the window, Ctrl+Shift+P opens the palette for what has focus.
+        onAction<ToggleCommandPalette> { paletteOpen = !paletteOpen; paletteQuery = "" }
         header()
         div {
             flex1(); overflowYScroll()
@@ -117,6 +152,7 @@ class GalleryView : View() {
                 section { chartSection() }
                 section { textSection() }
                 section { overlaySection() }
+                section { commandSection() }
             }
         }
     }
@@ -202,6 +238,71 @@ class GalleryView : View() {
             }
         }
         caption(picked)
+    }
+
+    private fun ParentElement.commandSection() = div {
+        val palette = theme.palette
+        col(); gap(12.px)
+        heading("Commands", level = 2)
+        caption("Actions sent by keys, a menu bar and the command palette (Ctrl+Shift+P) to what has focus.")
+        div {
+            col()
+            border(1.px, palette.border); rounded(theme.metrics.radius)
+            menuBar(openMenu, onOpen = { openMenu = it }, style = {
+                border(0.px, palette.border)
+                style.borderWidths = style.borderWidths.copy(bottom = 1f)
+            }) {
+                menu("File") {
+                    action(NewNote)
+                    action(DuplicateNote)
+                    separator()
+                    action(DeleteNote, danger = true)
+                }
+                menu("View") {
+                    action(ToggleCommandPalette, label = "Command palette…")
+                }
+            }
+            // A list that takes focus and handles the notes' actions; without focus there the
+            // menu greys them out and the palette leaves them out.
+            div {
+                id("notes"); col(); p(4.px); minH(120.px)
+                focusable(); keyContext("Notes")
+                onAction<NewNote> {
+                    notes = notes + "Note ${nextNote++}"
+                    selectedNote = notes.lastIndex
+                }
+                onAction<DuplicateNote> {
+                    if (notes.isNotEmpty()) {
+                        notes = notes + "${notes[selectedNote]} (copy)"
+                        selectedNote = notes.lastIndex
+                    }
+                }
+                onAction<DeleteNote> {
+                    if (notes.isNotEmpty()) {
+                        notes = notes.filterIndexed { i, _ -> i != selectedNote }
+                        selectedNote = selectedNote.coerceAtMost(notes.lastIndex).coerceAtLeast(0)
+                    }
+                }
+                onKeyDown { event ->
+                    when (event.key) {
+                        Keys.Down -> selectedNote = (selectedNote + 1).coerceAtMost(notes.lastIndex)
+                        Keys.Up -> selectedNote = (selectedNote - 1).coerceAtLeast(0)
+                        else -> event.propagate()
+                    }
+                }
+                if (notes.isEmpty()) caption("No notes. File → New note, or Ctrl+N here.") { p(8.px) }
+                for ((index, note) in notes.withIndex()) {
+                    div {
+                        id(note to index)
+                        px(8.px); py(6.px); rounded(4.px)
+                        if (index == selectedNote) bg(palette.selection)
+                        onClick { selectedNote = index }
+                        text(note)
+                    }
+                }
+            }
+        }
+        commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it })
     }
 
     private fun ParentElement.themeSection() = div {

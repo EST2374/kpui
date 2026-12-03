@@ -102,7 +102,8 @@ which keeps the focused field in view. On Android, text follows the system's fon
 **Components** (`kpui-components`): `button`, `checkbox`, `radio`, `switch`, `slider`,
 `textField`, `progressBar`, `card`, `divider`, `heading`, `caption`, `surface`, and on popovers,
 which are drawn above the page and placed against their anchor: `menu`, `contextMenu`,
-`tooltip`, `dialog` and `sheet`.
+`menuBar`, `commandPalette`, `tooltip`, `dialog` and `sheet`. Menu entries can be actions
+(`action(Save)`): greyed out where nothing handles them, with their key from the keymap.
 
 ## Theming, the Qt way
 
