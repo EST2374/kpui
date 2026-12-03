@@ -12,7 +12,7 @@ package dev.kpui
 private fun scrimColor(): Color = Color.Black.withAlpha(if (theme.isDark) 0.55f else 0.35f)
 
 /** The raised look of menus, dialogs and sheets. */
-private fun Div.raised(radius: Float) {
+internal fun Div.raised(radius: Float) {
     val current = theme
     val palette = current.palette
     bg(palette.surface)
@@ -61,7 +61,8 @@ class MenuScope internal constructor(
             focusVisible { bg(palette.surfaceHover) }
             active { bg(palette.surfacePressed) }
             whenDisabled { opacity(0.45f) }
-            text(label) { flex1() }
+            // Grows to push the shortcut right, from its own width: the menu is as wide as its longest label.
+            text(label) { grow() }
             if (shortcut != null) text(shortcut) { textColor(palette.textMuted); textSize((metrics.fontSize.value - 1f).px) }
             current.styles.apply(this, "menu.item")
             if (danger) current.styles.apply(this, "menu.item.danger")
@@ -71,6 +72,24 @@ class MenuScope internal constructor(
             }
         }
         return add(entry)
+    }
+
+    /**
+     * An entry that sends [action] when it is chosen, to the element that had focus before the
+     * menu opened ([Window.focusBehindPopovers]) and the elements around it, as its key would.
+     * It is greyed out when no element there handles the action, and shows the first key the
+     * keymap binds to it there ([Window.keyBindingsFor]). Both are decided when the menu is
+     * built, that is when it opens. [label] is the action's by default ([Action.label]).
+     */
+    fun action(action: Action, label: String = action.label, danger: Boolean = false): Div {
+        val window = Kpui.currentWindow()
+        val from = window?.focusBehindPopovers
+        val available = window?.isActionAvailable(action, from) ?: false
+        val keys = window?.keyBindingsFor(action, from)?.firstOrNull()?.label()
+        return item(label, keys, available, danger) {
+            // Asked again now: focus is inside the menu, and the window is the one it opened in.
+            window?.dispatch(action, window.focusBehindPopovers)
+        }
     }
 
     /** A line between groups of items. */
@@ -293,3 +312,116 @@ fun ParentElement.sheet(
     style: Div.() -> Unit = {},
     content: Div.() -> Unit,
 ): Popover = add(dev.kpui.sheet(open, onClose, dismissible, style, content))
+
+/**
+ * What a [menuBar]'s block adds menus to. It is a [ParentElement] too, so anything else can go
+ * into the bar, after the menus or between them.
+ */
+@KpuiDsl
+class MenuBarScope internal constructor(
+    private val bar: Div,
+    private val open: String?,
+    private val onOpen: (String?) -> Unit,
+) : ParentElement by bar {
+    private val titles = ArrayList<String>()
+
+    /**
+     * A menu in the bar under [title], which must be unique in the bar. Its [items] are built
+     * only while it is open, so actions there are greyed out and show their keys for the focus
+     * of that moment ([MenuScope.action]).
+     */
+    fun menu(title: String, items: MenuScope.() -> Unit): Div {
+        val current = theme
+        val palette = current.palette
+        val metrics = current.metrics
+        titles.add(title)
+        val titles = titles
+        val open = open
+        val onOpen = onOpen
+        val isOpen = open == title
+        val entry = Div()
+        entry.apply {
+            id(title)
+            row(); itemsCenter()
+            h((metrics.controlHeight.value - 4f).px); px(10.px)
+            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            cursorPointer()
+            // Its commands are for what has focus, so a press here does not take it.
+            keepFocus()
+            if (isOpen) bg(palette.surfacePressed)
+            hover { bg(if (isOpen) palette.surfacePressed else palette.surfaceHover) }
+            text(title)
+            current.styles.apply(this, "menubar.item")
+            if (isOpen) current.styles.apply(this, "menubar.item.open")
+            onClick { onOpen(if (isOpen) null else title) }
+            // As in a desktop menu bar: while one menu is open, pointing at another opens it.
+            onHover { inside -> if (inside && open != null && !isOpen) onOpen(title) }
+            // Keys the open menu does not use come here, from inside it: Left and Right go to
+            // the neighbouring menus.
+            onKeyDown { event ->
+                val index = titles.indexOf(title)
+                when (event.key) {
+                    Keys.Left -> onOpen(titles[(index - 1 + titles.size) % titles.size])
+                    Keys.Right -> onOpen(titles[(index + 1) % titles.size])
+                    else -> event.propagate()
+                }
+            }
+            menu(isOpen, onClose = { onOpen(null) }, items = items)
+        }
+        return add(entry)
+    }
+}
+
+/**
+ * A row of menus along the top of a window or a panel, as desktop applications have, whose
+ * entries are usually [MenuScope.action]s:
+ *
+ * ```
+ * var openMenu by state<String?>(null)
+ * ...
+ * menuBar(openMenu, onOpen = { openMenu = it }) {
+ *     menu("File") {
+ *         action(NewFile)
+ *         action(Save)
+ *     }
+ *     menu("Edit") {
+ *         action(Undo)
+ *         action(Redo)
+ *     }
+ * }
+ * ```
+ *
+ * Controlled like an input: [open] is the title of the open menu or `null`, and [onOpen] asks
+ * to change it. A click on a title opens its menu or closes it; while one is open, pointing at
+ * another title or pressing Left or Right moves to that menu. Pressing a title does not move
+ * focus, so the actions in the menus go to what was focused before. Native menu bars (macOS)
+ * are not used.
+ *
+ * Style rules: `menubar` for the bar, `menubar.item` and `menubar.item.open` for the titles,
+ * and those of [menu] for the menus.
+ */
+fun menuBar(
+    open: String?,
+    onOpen: (String?) -> Unit,
+    style: Div.() -> Unit = {},
+    menus: MenuBarScope.() -> Unit,
+): Div {
+    val current = theme
+    val bar = Div()
+    bar.apply {
+        row(); itemsCenter(); gap(2.px); px(4.px); py(2.px); flexNone()
+        textColor(current.palette.text)
+        current.styles.apply(this, "menubar")
+        style()
+    }
+    MenuBarScope(bar, open, onOpen).menus()
+    return bar
+}
+
+/** Adds a [menuBar] to this element. */
+fun ParentElement.menuBar(
+    open: String?,
+    onOpen: (String?) -> Unit,
+    style: Div.() -> Unit = {},
+    menus: MenuBarScope.() -> Unit,
+): Div = add(dev.kpui.menuBar(open, onOpen, style, menus))
