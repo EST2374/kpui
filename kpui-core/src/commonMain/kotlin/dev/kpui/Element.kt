@@ -16,6 +16,9 @@ abstract class Element {
     lateinit var node: LayoutNode
         private set
 
+    /** Whether [layout] ran, so that [node] can be read. */
+    internal val isLaidOut: Boolean get() = ::node.isInitialized
+
     internal var indexInParent = 0
 
     /** The element this one was added to, so that adding it somewhere else can take it out. */
@@ -166,6 +169,9 @@ class ViewElement(val view: View) : Element() {
 
     /** The key of `child(key, create, update)` that made this element, if one did. */
     internal var key: Any? = null
+
+    /** The elements the view showed in the last frame, for what walks them afterwards. */
+    internal val shownContent: Element? get() = cache?.content
 
     // The view whose elements hold this one, and the slot of [cache] among the views embedded
     // in it, as of the last layout that visited this element. Kept here as well as in the cache
@@ -382,6 +388,11 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Set on a popover's box and scrim, where pointer events stop bubbling (see `Window.pointerChain`). */
     internal var endsPointerChain = false
+
+    /** What [role], [label] and the others said; `null` for the many elements that say nothing. */
+    internal var semantics: SemanticsProps? = null
+
+    private fun semanticsProps(): SemanticsProps = semantics ?: SemanticsProps().also { semantics = it }
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
     internal var keyContexts: ArrayList<String>? = null
     internal var actionHandlers: ArrayList<ActionHandler>? = null
@@ -627,6 +638,53 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun onContextMenu(handler: (MouseEvent) -> Unit): Div = apply { contextMenuHandler = handler }
 
+    // --- Semantics: what a screen reader is told (see Semantics.kt) --------------------------
+
+    /**
+     * What the element is to a screen reader. Without it, one that takes clicks is a button, a
+     * text input a text field and a scroll container a scroll view; other elements are not
+     * announced themselves, only the texts and elements inside them.
+     */
+    fun role(role: Role): Div = apply { semanticsProps().role = role }
+
+    /**
+     * What a screen reader reads for the element instead of the texts inside it: needed where
+     * those say nothing, as on a button that shows only an icon.
+     */
+    fun label(text: String): Div = apply { semanticsProps().label = text }
+
+    /** A value read after the label: "40 %" for a slider, "3 of 10" for a pager. */
+    fun valueText(text: String): Div = apply { semanticsProps().valueText = text }
+
+    /** Whether a checkbox, switch or radio button is on, for a screen reader. */
+    fun checked(value: Boolean): Div = apply { semanticsProps().checked = value }
+
+    /**
+     * Runs [handler] when an assistive technology asks for [action], e.g. [AccessibilityAction.Increment]
+     * on a slider. [AccessibilityAction.Default] defaults to the element's click handler.
+     */
+    fun onAccessibilityAction(action: AccessibilityAction, handler: () -> Unit): Div = apply {
+        val props = semanticsProps()
+        (props.actions ?: ArrayList<Pair<AccessibilityAction, () -> Unit>>(2).also { props.actions = it }).add(action to handler)
+    }
+
+    /** Whether a screen reader sees the element as one of its own, see [role]. */
+    internal val isSemanticNode: Boolean
+        get() = semantics != null || clickHandler != null || focusable || textInputHandler != null ||
+            scrollsX || scrollsY || endsPointerChain
+
+    internal val scrollsX: Boolean get() = style.overflowX == Overflow.Scroll
+    internal val scrollsY: Boolean get() = style.overflowY == Overflow.Scroll
+
+    /** The role an element has without [role]. */
+    internal val impliedRole: Role
+        get() = when {
+            this is TextInput -> Role.TextField
+            clickHandler != null -> Role.Button
+            scrollsX || scrollsY -> Role.ScrollView
+            else -> Role.None
+        }
+
     /**
      * Runs [action] when the key combination is pressed while this element or something inside
      * it has focus, e.g. `onKey("escape") { close() }`. On the root element it acts window-wide.
@@ -690,7 +748,8 @@ open class Div : Element(), Styled, ParentElement {
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
-            style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
+            style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll ||
+            semantics != null
 
     // -----------------------------------------------------------------------------------------
     // Layout and paint
