@@ -67,6 +67,34 @@ private class CardPage : View() {
     }
 }
 
+private object NewNote : Action
+private object RenameNote : Action
+
+/** A menu bar and a command palette over a notes editor, whose actions they send. */
+private class Commands : View() {
+    var openMenu by state<String?>(null)
+    var paletteOpen by state(false)
+    var query by state("")
+    val log = ArrayList<String>()
+
+    override fun render(): Element = surface {
+        col(); sizeFull()
+        onAction<ToggleCommandPalette> { paletteOpen = !paletteOpen; query = "" }
+        menuBar(openMenu, onOpen = { openMenu = it }) {
+            menu("File") {
+                action(NewNote)
+                action(RenameNote)
+            }
+            menu("Edit") { item("Nothing") {} }
+        }
+        div {
+            id("notes"); flex1(); focusable(); keyContext("Notes")
+            onAction<NewNote> { log.add("new") }
+        }
+        commandPalette(paletteOpen, onClose = { paletteOpen = false }, query, { query = it }, commands = listOf(RenameNote))
+    }
+}
+
 /** A menu, a dialog and a tooltip, each on a button of its own. */
 private class Overlays : View() {
     var menuOpen by state(false)
@@ -529,6 +557,97 @@ class ComponentsTest {
         } finally {
             window.dispose()
         }
+    }
+
+    private fun commands(test: (Commands, HeadlessWindow) -> Unit) {
+        val view = Commands()
+        val window = HeadlessWindow(480, 360) { view }
+        window.window.keymap.bind("primary-n", NewNote).bind("primary-shift-p", ToggleCommandPalette)
+        try {
+            window.renderPng()
+            test(view, window)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun aMenuBarSendsItsActionsToWhatHadFocus() {
+        commands { view, window ->
+            // Without focus nobody handles the notes' actions: the entries are greyed out.
+            window.clickText("File")
+            assertEquals("File", view.openMenu)
+            window.clickText("New note")
+            assertEquals(emptyList<String>(), view.log)
+            assertEquals("File", view.openMenu)
+
+            // Pressing the editor closes the menu and focuses it; now the entry is live and shows its key.
+            window.click("notes")
+            assertEquals(null, view.openMenu)
+            val notes = window.window.focused
+            window.clickText("File")
+            window.renderPng()
+            assertTrue(window.shows("Ctrl+N"))
+            assertEquals(notes, window.window.focusBehindPopovers)
+            window.clickText("New note")
+            assertEquals(listOf("new"), view.log)
+            assertEquals(null, view.openMenu)
+            window.renderPng()
+            assertEquals(notes, window.window.focused)
+
+            // Right moves to the next menu, Escape closes it, and focus is back in the editor.
+            window.clickText("File")
+            window.renderPng()
+            window.window.keyDown(Keys.Right)
+            window.renderPng()
+            assertEquals("Edit", view.openMenu)
+            assertTrue(window.shows("Nothing"))
+            window.window.keyDown(Keys.Escape)
+            window.renderPng()
+            assertEquals(null, view.openMenu)
+            assertEquals(notes, window.window.focused)
+        }
+    }
+
+    @Test
+    fun theCommandPaletteFindsAndRunsAvailableActions() {
+        commands { view, window ->
+            window.click("notes")
+            val notes = window.window.focused
+            window.window.keyDown("p", Modifiers(control = true, shift = true))
+            window.renderPng()
+            assertTrue(view.paletteOpen)
+            // Bound actions and the extra commands, each once, without the palette's own.
+            assertTrue(window.shows("New note") && window.shows("Ctrl+N"))
+            assertFalse(window.shows("Rename note"), "nothing here handles RenameNote")
+            assertFalse(window.shows("Command palette"))
+
+            for (char in "nn") window.window.textInput(char.toString())
+            window.renderPng()
+            assertEquals("nn", view.query)
+            window.window.keyDown(Keys.Enter)
+            window.renderPng()
+            assertEquals(listOf("new"), view.log)
+            assertFalse(view.paletteOpen)
+            assertEquals(notes, window.window.focused)
+
+            // A query that matches nothing says so.
+            window.window.keyDown("p", Modifiers(control = true, shift = true))
+            window.renderPng()
+            window.window.textInput("x")
+            window.renderPng()
+            assertTrue(window.shows("No matching command"))
+        }
+    }
+
+    @Test
+    fun fuzzyMatchingPrefersWordStartsAndRuns() {
+        assertEquals(null, fuzzyScore("xyz", "Go to line"))
+        assertTrue(fuzzyScore("gtl", "Go to line")!! > fuzzyScore("gtl", "Get title")!!)
+        assertTrue(fuzzyScore("line", "Go to line")!! > fuzzyScore("line", "Delete all inline")!!)
+        // A later word start is taken only where the rest still fits.
+        assertTrue(fuzzyScore("ab", "xab Ay") != null)
+        assertTrue(fuzzyScore("", "Anything") != null)
     }
 
     @Test

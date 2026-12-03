@@ -509,6 +509,23 @@ keys that would send it with the current focus, for a menu to show. All answer a
 painted frame, from the hitboxes, which `keyContext` and `onAction` make their element register.
 `onKey("escape") { }` stays as the shortcut for a key that belongs to one element alone.
 
+Menus and the command palette (roadmap A2) are popovers, and a popover takes focus when it
+opens, so an action sent from the focused element would go to the menu and its anchor, which
+for a menu bar is not the editor the command is for. They send it from
+`Window.focusBehindPopovers` instead, with the overloads of `dispatch`, `isActionAvailable`
+and `keyBindingsFor` that take the element to start from: following each open popover that
+holds focus back to where focus was when it opened, which is where it returns when it closes.
+That works because a press on a menu bar's title does not move focus (`Div.keepFocus()`, also
+for toolbars) and so does not close the open menu as a press outside would, which would keep
+focus from returning. A menu decides which entries are greyed out and which keys it shows when
+it is built, that is when it opens; `Kpui.currentWindow()` gives components the window they
+are built for. The palette needs action values, not the types `availableActions()` lists (an
+`object`'s instance cannot be found from its class in common code), so it offers the actions
+bound in the keymaps plus a list the app passes for those without a key, filtered by
+`isActionAvailable` and a fuzzy match on `Action.label` (the name in words, `GoToLine` as
+"Go to line"). `Keystroke.label()` writes keys for people (`Ctrl+Shift+P`, or `⇧⌘P` with
+`mac = true`); native menu bars are left to M5b.
+
 On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant
 direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that

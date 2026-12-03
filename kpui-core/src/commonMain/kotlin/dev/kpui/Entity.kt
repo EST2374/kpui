@@ -377,6 +377,13 @@ object Kpui {
         windowDrawingHere()?.trackRead(entity)
     }
 
+    /**
+     * The window whose views are being rendered on the calling thread, or `null` outside a
+     * frame. Components that need the window while they are built use it: a menu entry asks
+     * it whether its action is available and which keys send it.
+     */
+    fun currentWindow(): Window? = windowDrawingHere()
+
     /** The window the calling thread is drawing, or `null` if it is drawing none. */
     internal fun windowDrawingHere(): Window? {
         val open = windows

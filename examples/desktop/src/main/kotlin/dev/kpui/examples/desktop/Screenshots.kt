@@ -122,7 +122,10 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-drawer-wide", width = 1100) { _, model -> model.openDrawer() }
 }
 
-/** The gallery's Overlays card, at its end: a menu, a dialog, a tooltip and a sheet, opened. */
+/**
+ * The gallery's Overlays and Commands cards, at its end: a menu, a dialog, a tooltip, a sheet, a
+ * menu bar and the command palette, opened.
+ */
 private fun overlayShots(shot: Shot) {
     fun atEnd(window: HeadlessWindow) {
         window.window.scroll(window.width / 2f, 400f, 0f, 4000f)
@@ -156,6 +159,27 @@ private fun overlayShots(shot: Shot) {
     }
     shot("gallery-sheet-phone", 390, 800, ThemeMode.Light, { GalleryView() }, sheet)
     shot("gallery-sheet-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, sheet)
+
+    // The Commands card: its menu bar and the command palette, for the notes list, which has focus.
+    val menuBar: (HeadlessWindow) -> Unit = { window ->
+        atEnd(window)
+        window.clickText("Groceries")
+        window.clickText("File")
+        window.hoverText("Duplicate note")
+        window.renderPng()
+    }
+    shot("gallery-menubar", 1100, 760, ThemeMode.Light, { GalleryView() }, menuBar)
+    shot("gallery-menubar-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, menuBar)
+    val palette: (HeadlessWindow) -> Unit = { window ->
+        atEnd(window)
+        window.clickText("Groceries")
+        window.window.keyDown("p", Modifiers(control = true, shift = true))
+        window.renderPng()
+        window.window.textInput("n")
+        window.renderPng()
+    }
+    shot("gallery-palette", 1100, 760, ThemeMode.Light, { GalleryView() }, palette)
+    shot("gallery-palette-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, palette)
 }
 
 private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit

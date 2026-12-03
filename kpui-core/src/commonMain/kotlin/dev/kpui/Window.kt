@@ -1276,6 +1276,8 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun closePopoversOutside(point: Point) {
         // Through popovers: a press in a submenu is inside the menu it hangs from.
         val chain = hoverChainAt(point)
+        // A press that keeps focus (a menu bar's title) lets it return to where it was.
+        val keepsFocus = chain.any { it.element.keepsFocus }
         for (k in openPopovers.indices.reversed()) {
             val open = openPopovers[k]
             val popover = open.popover
@@ -1284,7 +1286,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // otherwise open it again right after it closed. A modal popover covers its anchor.
             val inside = chain.any { it.id == open.boxId || (!popover.modal && it.id == open.anchorId) }
             if (inside) continue
-            closedByPress.add(open.id)
+            if (!keepsFocus) closedByPress.add(open.id)
             popover.onClose()
         }
     }
@@ -1593,10 +1595,12 @@ class Window(private val host: WindowHost, private val root: View) {
             pressed = chain.map { it.id }
             active = pressed.toSet()
             for (hitbox in chain) if (hitbox.element.activeStyle != null) invalidate(hitbox.id)
-            val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
-            focusPending = touch
-            pendingFocus = if (touch) target else null
-            if (!touch) setFocus(target, visible = false)
+            if (chain.none { it.element.keepsFocus }) {
+                val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
+                focusPending = touch
+                pendingFocus = if (touch) target else null
+                if (!touch) setFocus(target, visible = false)
+            }
         }
         bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseDownHandler }
         if (button == MouseButton.Right) bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.contextMenuHandler }
@@ -1741,8 +1745,8 @@ class Window(private val host: WindowHost, private val root: View) {
      * Where keys and actions go: the focused element and its interactive ancestors, innermost
      * first, or the root element alone (whose hitbox has no parent) when nothing has focus.
      */
-    private fun keyChain(): List<Hitbox> {
-        val focusChain = chainOf(focused)
+    private fun keyChain(from: ElementId? = focused): List<Hitbox> {
+        val focusChain = chainOf(from)
         if (focusChain.isNotEmpty()) return focusChain
         for (i in 0 until hitboxes.size) if (hitboxes.parents[i] < 0) return listOf(hitboxes.hitbox(i))
         return emptyList()
@@ -1989,12 +1993,39 @@ class Window(private val host: WindowHost, private val root: View) {
     fun dispatch(action: Action): Boolean = dispatchAction(keyChain(), action)
 
     /**
+     * Sends [action] along the path from [from] to the root instead of from the focused
+     * element; from the root element alone when [from] is `null`. A menu sends its actions
+     * from [focusBehindPopovers], so that they reach what was focused before it opened.
+     */
+    fun dispatch(action: Action, from: ElementId?): Boolean = dispatchAction(keyChain(from), action)
+
+    /**
+     * Where focus was before the open popovers that hold it took it: the element a menu's or
+     * a command palette's actions are meant for. While focus is inside a popover that moved it
+     * there, this is where focus returns when the popover closes (and so on through popovers
+     * inside popovers); otherwise it is the focused element. As of the last painted frame.
+     */
+    val focusBehindPopovers: ElementId?
+        get() {
+            var current = focused ?: return null
+            for (k in openPopovers.indices.reversed()) {
+                val open = openPopovers[k]
+                if (!isInside(current, open.id)) continue
+                current = open.restoreFocus ?: return null
+            }
+            return current
+        }
+
+    /**
      * The types of action that elements on the focus path handle, innermost first, each once:
      * what a command palette offers and what a menu shows enabled. As of the last painted frame.
      */
-    fun availableActions(): List<KClass<out Action>> {
+    fun availableActions(): List<KClass<out Action>> = availableActions(focused)
+
+    /** [availableActions] on the path from [from] instead of from the focused element. */
+    fun availableActions(from: ElementId?): List<KClass<out Action>> {
         val types = ArrayList<KClass<out Action>>()
-        for (hitbox in keyChain()) {
+        for (hitbox in keyChain(from)) {
             val element = hitbox.element
             if (!element.enabled) break
             val handlers = element.actionHandlers ?: continue
@@ -2004,8 +2035,11 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Whether [dispatch] would find a handler for [action] now. */
-    fun isActionAvailable(action: Action): Boolean {
-        for (hitbox in keyChain()) {
+    fun isActionAvailable(action: Action): Boolean = isActionAvailable(action, focused)
+
+    /** Whether `dispatch(action, from)` would find a handler for [action] now. */
+    fun isActionAvailable(action: Action, from: ElementId?): Boolean {
+        for (hitbox in keyChain(from)) {
             val element = hitbox.element
             if (!element.enabled) return false
             val handlers = element.actionHandlers ?: continue
@@ -2019,8 +2053,11 @@ class Window(private val host: WindowHost, private val root: View) {
      * first: what a menu shows next to the entry. From [keymap] and [Kpui.keymap]; keys that an
      * unbinding or a binding nearer the focus takes for itself are left out.
      */
-    fun keyBindingsFor(action: Action): List<KeySequence> {
-        val chain = keyChain()
+    fun keyBindingsFor(action: Action): List<KeySequence> = keyBindingsFor(action, focused)
+
+    /** [keyBindingsFor] with focus on [from] instead of the focused element. */
+    fun keyBindingsFor(action: Action, from: ElementId?): List<KeySequence> {
+        val chain = keyChain(from)
         val reach = reachOf(chain)
         val root = rootLevel(chain, reach)
         // Every binding that applies, in the order bindings get their turn (see matchBindings).

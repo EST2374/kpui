@@ -8,14 +8,16 @@ import kotlin.math.min
  * anchor's start, centre or end; [RightStart] and [LeftStart] beside it, tops aligned, as a
  * submenu. A popover that does not fit on its side goes to the other one if it fits there, or
  * else to the side with more room, where it gets at most that room's height; along the other
- * axis it is shifted to stay inside the window. [Center] and [Bottom] ignore the anchor: they
- * are for dialogs and for sheets that slide up from a phone's bottom edge (full width).
+ * axis it is shifted to stay inside the window. [Center], [Top] and [Bottom] ignore the
+ * anchor: they are for dialogs, for a command palette or a search near the window's top edge
+ * (centred, a little below it), and for sheets that slide up from a phone's bottom edge (full
+ * width).
  */
 enum class Placement {
     BelowStart, BelowCenter, BelowEnd,
     AboveStart, AboveCenter, AboveEnd,
     RightStart, LeftStart,
-    Center, Bottom,
+    Center, Top, Bottom,
 }
 
 /**
@@ -305,6 +307,12 @@ internal fun placePopover(
             val h = min(height, area.height)
             Rect(clampX(area.x + (area.width - width) / 2f), clampY(area.y + (area.height - h) / 2f, h), width, h)
         }
+        Placement.Top -> {
+            // Below the top edge by a tenth of the room, as editors place their palettes.
+            val top = area.y + min(POPOVER_TOP_OFFSET, area.height / 10f)
+            val h = min(height, area.bottom - top)
+            Rect(clampX(area.x + (area.width - width) / 2f), top, width, h)
+        }
         Placement.Bottom -> {
             val h = min(height, window.bottom - area.top)
             Rect(window.x, window.bottom - h, width, h)
@@ -340,3 +348,6 @@ internal fun placePopover(
 /** Whether the preferred side wins: it fits, or the other side neither fits nor has more room. */
 private fun chooseSide(size: Float, preferred: Float, other: Float): Boolean =
     size <= preferred || (size > other && preferred >= other)
+
+/** How far below the window's top edge [Placement.Top] puts a popover at most, in logical pixels. */
+private const val POPOVER_TOP_OFFSET = 80f

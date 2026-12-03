@@ -17,6 +17,34 @@ import kotlin.reflect.KClass
 interface Action {
     /** What keymaps and a command palette call the action; the class's simple name by default. */
     val name: String get() = this::class.simpleName ?: "Action"
+
+    /**
+     * What menus and a command palette show: by default the [name] in words, `GoToLine` as
+     * "Go to line". Override it for a better one or another language.
+     */
+    val label: String get() = labelOf(name)
+}
+
+/** "GoToLine" → "Go to line", "OpenURL" → "Open URL": words at capitals, kept for acronyms. */
+internal fun labelOf(name: String): String {
+    val words = ArrayList<String>()
+    var start = 0
+    for (i in 1 until name.length) {
+        val c = name[i]
+        val previous = name[i - 1]
+        val next = name.getOrNull(i + 1)
+        // A capital starts a word after a small letter or a digit, or ends an acronym ("URLs").
+        val boundary = c.isUpperCase() && (!previous.isUpperCase() || (next != null && next.isLowerCase()))
+        if (boundary) {
+            words.add(name.substring(start, i))
+            start = i
+        }
+    }
+    words.add(name.substring(start))
+    return words.mapIndexed { i, word ->
+        val acronym = word.length > 1 && word.all { it.isUpperCase() || it.isDigit() }
+        if (i == 0 || acronym) word else word.lowercase()
+    }.joinToString(" ")
 }
 
 /**
@@ -40,6 +68,9 @@ class KeySequence private constructor(val keystrokes: List<Keystroke>) {
         for (i in typed.indices) if (!keystrokes[i].matches(typed[i])) return false
         return true
     }
+
+    /** The sequence as a menu shows it, `"Ctrl+K Ctrl+S"`; see [Keystroke.label]. */
+    fun label(mac: Boolean = false): String = keystrokes.joinToString(" ") { it.label(mac) }
 
     /** The sequence as it would be written in a keymap, e.g. `"ctrl-k ctrl-s"`. */
     override fun toString(): String = keystrokes.joinToString(" ")
