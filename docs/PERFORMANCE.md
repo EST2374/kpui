@@ -211,15 +211,36 @@ the JVM allocates by bumping a pointer in a thread-local buffer. Layout, which s
 texts (HarfBuzz natively, Skia's shaper on the JVM), takes less time natively, so the whole
 first frame is still shorter natively.
 
+## Skipping unchanged views (V1)
+
+Before V1 a container that was laid out again visited every child view, changed or not: one
+changed row of `smallChange`'s 10 000 cost as much as the whole list. Now a change marks the
+way to it, a frame visits only what is marked, and the list's picture is painted around the
+row instead of again (ARCHITECTURE.md, "Visiting only what changed"). Pinned to the
+performance cores, medians in ms, `main` before and V1 after:
+
+| scenario | JVM frame | JVM layout + paint | native frame | native layout + paint |
+| --- | ---: | ---: | ---: | ---: |
+| `smallChange / frame` | 5.19 → 1.10 | 3.68 → 0.18 | 6.04 → 0.95 | 4.45 → 0.18 |
+| `smallChange / frameLazy` (one row, for comparison) | 0.92 → 0.93 | 0.03 → 0.04 | 0.77 → 0.74 | 0.05 → 0.03 |
+| `bigList / steady` | 5.38 → 3.27 | 3.79 → 1.89 | 6.77 → 5.64 | 5.07 → 3.99 |
+| `feed / jump` | 3.68 → 3.52 | 1.75 → 1.75 | 1.63 → 1.61 | 0.67 → 0.67 |
+
+The roadmap asked for `smallChange` within twice of one row: per frame it is 1.2 times one row
+on the JVM and 1.3 times natively. Within `Window.draw`, what is left is copying: the list's
+picture is put together from the old one around the row, and its 10 000 hitboxes are copied into
+the window's list and back into the cache, about 0.15 ms on the JVM. Scrolling
+`bigList` lays out less (nothing inside the rows is visited) and paints a little more, since
+paint now is the first to fetch the rows' caches from memory; views out of sight are not
+recorded for painting around them, which would otherwise cost each scrolled frame a write per
+row. The other scenarios are unchanged.
+
 ## Follow-ups
 
-- **Skip kept children that did not change.** Today a container lays out and paints every
-  child view in every frame it is laid out, changed or not (the "unit of rendering" row of the
-  roadmap's status table). Visiting only the views that changed would make `smallChange` cost
-  what one row costs, on both runtimes; it is the change that would close the native gap
-  rather than narrow it.
-- **Hitboxes of a kept view in fewer objects.** A row view keeps its hitbox in six arrays of
-  one entry each, and appending them is a sixth of a `smallChange` frame natively.
+- **Hitboxes of a kept subtree as one block.** A view that is copied around a change copies
+  the hitboxes of everything in it, twice per frame; a hitbox list that can refer to a kept
+  view's list instead would make `smallChange` cost what one row costs inside `Window.draw`
+  too. It is also where a row view's six arrays of one entry each would go.
 - **Latency in a real window.** The harness measures input to pixels off-screen. A window adds
   the wait for the display and, with Compose, wheel animation; measuring that needs the
   platform's event time stamps and the time a frame is presented, in AWT and SDL hosts and in a
