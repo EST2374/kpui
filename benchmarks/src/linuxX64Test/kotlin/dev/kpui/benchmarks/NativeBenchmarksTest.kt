@@ -11,6 +11,7 @@ import kotlin.test.assertTrue
 class NativeBenchmarksTest {
     private val small = BenchmarkConfig(
         listRows = 200,
+        feedRows = 2_000,
         editorLines = 300,
         editorVisibleLines = 20,
         firstFrameWarmup = 1,
@@ -24,7 +25,7 @@ class NativeBenchmarksTest {
         val runner = BenchmarkRunner(host, small)
         val first = runner.run("bigList").measurements.single { it.name == "firstFrame" }
         for (sample in first.samples) assertEquals(small.listRows + 1, sample.viewsRendered)
-        for (scenario in listOf("bigList", "smallChange", "textHeavy")) {
+        for (scenario in listOf("bigList", "smallChange", "textHeavy", "feed")) {
             for (measurement in runner.run(scenario).measurements) {
                 assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
                 for (sample in measurement.samples) {

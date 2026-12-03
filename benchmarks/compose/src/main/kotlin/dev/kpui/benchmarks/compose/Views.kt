@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +40,7 @@ import dev.kpui.benchmarks.LIST_HEADER_HEIGHT
 import dev.kpui.benchmarks.ROW_HEIGHT
 import dev.kpui.benchmarks.Token
 import dev.kpui.benchmarks.codeLine
+import dev.kpui.benchmarks.feedPost
 
 // The views of :benchmarks (Views.kt there) written the way a Compose developer would write the
 // same tree: same sizes, colours and texts, foundation only (no Material), so both sides draw
@@ -144,3 +146,37 @@ fun Editor(lineCount: Int, columns: Int, state: LazyListState) {
 }
 
 private class StyledToken(val token: Token, val style: TextStyle)
+
+/**
+ * The twin of `FeedView`: [count] posts of mixed heights in a `LazyColumn`, each its author and
+ * a wrapped body, with a hover background and a hairline below.
+ */
+@Composable
+fun Feed(count: Int, state: LazyListState) {
+    val style = remember { TextStyle(color = Ink, fontSize = 13.sp) }
+    val author = remember { style.copy(fontWeight = FontWeight.SemiBold) }
+    Box(Modifier.fillMaxSize().background(Color.White)) {
+        LazyColumn(Modifier.fillMaxSize(), state = state) {
+            items(count) { index ->
+                Recompositions.count++
+                val post = remember(index) { feedPost(index) }
+                val interactions = remember { MutableInteractionSource() }
+                val hovered by interactions.collectIsHoveredAsState()
+                Column(
+                    Modifier.fillMaxWidth()
+                        .hoverable(interactions)
+                        .background(if (hovered) Hover else Color.Transparent)
+                        .drawBehind {
+                            val y = size.height - 0.5f
+                            drawLine(Hairline, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    BasicText(post.author, style = author)
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(post.body, style = style)
+                }
+            }
+        }
+    }
+}

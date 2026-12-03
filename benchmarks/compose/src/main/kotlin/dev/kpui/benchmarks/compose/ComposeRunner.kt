@@ -30,13 +30,14 @@ import org.jetbrains.skia.Image
  */
 class ComposeRunner(private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios, as in kpui's runner. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
         "bigList" -> bigList()
         "smallChange" -> smallChange()
         "textHeavy" -> textHeavy()
+        "feed" -> feed()
         "idle" -> idle()
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
@@ -45,13 +46,17 @@ class ComposeRunner(private val config: BenchmarkConfig = BenchmarkConfig()) {
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
+        "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
 
     /** A scene with the view of [scenario], settled, for a picture of it. Close it after use. */
     fun open(scenario: String): Scene {
-        val scene = if (viewOf(scenario) == "list") openList(List(config.listRows) { RowModel(it) }, ScrollState(0))
-        else openEditor(LazyListState())
+        val scene = when (viewOf(scenario)) {
+            "list" -> openList(List(config.listRows) { RowModel(it) }, ScrollState(0))
+            "feed" -> openFeed(LazyListState())
+            else -> openEditor(LazyListState())
+        }
         scene.settle()
         return scene
     }
@@ -139,6 +144,24 @@ class ComposeRunner(private val config: BenchmarkConfig = BenchmarkConfig()) {
         )
     }
 
+    private fun feed(): ScenarioResult {
+        val state = LazyListState()
+        val scene = openFeed(state)
+        scene.settle()
+        scene.move(POINTER_X, POINTER_Y)
+        scene.settle()
+        val scroll = measure(scene, scrolling(FEED_STEP.toFloat()) { state.dispatchRawDelta(it) })
+        val jump = measure(scene, scrolling(FEED_JUMP.toFloat()) { state.dispatchRawDelta(it) })
+        scene.close()
+        return ScenarioResult(
+            "feed",
+            listOf(
+                Measurement("scroll", "${config.feedRows} posts of mixed heights in a LazyColumn, scrolling by $FEED_STEP px per frame under a resting pointer", scroll),
+                Measurement("jump", "the same, jumping by $FEED_JUMP px per frame to posts not seen before", jump),
+            ),
+        )
+    }
+
     private fun idle(): ScenarioResult {
         val scene = openList(List(config.listRows) { RowModel(it) }, ScrollState(0))
         scene.settle()
@@ -159,6 +182,9 @@ class ComposeRunner(private val config: BenchmarkConfig = BenchmarkConfig()) {
 
     private fun openList(rows: List<RowModel>, scroll: ScrollableState): Scene =
         Scene(LIST_WIDTH, LIST_HEIGHT).apply { setContent { BigList(rows, scroll) } }
+
+    private fun openFeed(state: LazyListState): Scene =
+        Scene(LIST_WIDTH, LIST_HEIGHT).apply { setContent { Feed(config.feedRows, state) } }
 
     private fun openEditor(state: LazyListState): Scene =
         Scene(EDITOR_WIDTH, config.editorVisibleLines * LINE_HEIGHT).apply {
@@ -290,6 +316,8 @@ class ComposeRunner(private val config: BenchmarkConfig = BenchmarkConfig()) {
         const val POINTER_X = 400f
         const val POINTER_Y = 300f
         const val MAX_SETTLE_FRAMES = 60
+        const val FEED_STEP = 40
+        const val FEED_JUMP = 20_000
         const val FRAME_NANOS = 16_666_667L
     }
 }
