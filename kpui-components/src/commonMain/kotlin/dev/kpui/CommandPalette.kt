@@ -65,6 +65,8 @@ fun commandPalette(
     // 520 wide, or the window's width on a phone; the window keeps a margin of 8 on each side.
     col(); gap(4.px); p(6.px); w(minOf(520f, windowSize().width - 16f).coerceAtLeast(0f).px)
     raised(current.metrics.radius.value + 2f)
+    role(Role.Dialog)
+    label("Command palette")
     onKeyDown { event ->
         when (event.key) {
             Keys.Down -> event.window.focusNext()
@@ -91,6 +93,7 @@ fun commandPalette(
                 rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
                 cursorPointer()
                 focusable()
+                role(Role.MenuItem)
                 // Enter in the field runs the first entry: it looks chosen.
                 if (index == 0) bg(palette.surfaceHover)
                 hover { bg(palette.surfaceHover) }

@@ -55,6 +55,7 @@ class MenuScope internal constructor(
             cursorPointer()
             focusable()
             enabled(enabled)
+            role(Role.MenuItem)
             textColor(if (danger) palette.danger else palette.text)
             // Menus mark the entry under the pointer and the one the keys are on alike.
             hover { bg(palette.surfaceHover) }
@@ -148,6 +149,7 @@ fun menu(
     val current = theme
     col(); p(4.px); minW(180.px)
     raised(current.metrics.radius.value + 2f)
+    role(Role.Menu)
     onKeyDown { event ->
         when (event.key) {
             Keys.Down -> event.window.focusNext()
@@ -254,6 +256,7 @@ fun dialog(
     val current = theme
     col(); gap(12.px); p(20.px); minW(280.px); maxW(480.px)
     raised(current.metrics.radius.value * 2f)
+    role(Role.Dialog)
     if (title != null) heading(title, level = 3)
     current.styles.apply(this, "dialog")
     style()
@@ -290,6 +293,7 @@ fun sheet(
     val palette = current.palette
     col(); gap(12.px); p(16.px)
     pb((16f + SystemAppearance.safeArea.bottom).px)
+    role(Role.Dialog)
     val corner = (current.metrics.radius.value * 3f).px
     raised(corner.value)
     // Square where it meets the window's edge.
@@ -348,6 +352,7 @@ class MenuBarScope internal constructor(
             cursorPointer()
             // Its commands are for what has focus, so a press here does not take it.
             keepFocus()
+            role(Role.MenuItem)
             if (isOpen) bg(palette.surfacePressed)
             hover { bg(if (isOpen) palette.surfacePressed else palette.surfaceHover) }
             text(title)

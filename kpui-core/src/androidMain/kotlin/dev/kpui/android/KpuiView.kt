@@ -54,7 +54,8 @@ import dev.kpui.View as KpuiRootView
  * Touches arrive in the UI as mouse input, drags scroll the container under the finger, the
  * soft keyboard opens whenever a text input has focus, and the system's back gesture or button
  * goes to the element with [dev.kpui.Div.onBack] while one is shown, and closes the activity
- * otherwise.
+ * otherwise. Screen readers such as TalkBack see the elements' semantics ([dev.kpui.Div.role],
+ * [dev.kpui.Window.semantics]) as virtual views.
  */
 class KpuiView @JvmOverloads constructor(
     context: Context,
@@ -69,8 +70,12 @@ class KpuiView @JvmOverloads constructor(
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
 
     private var window: Window? = null
+    private val accessibility = KpuiAccessibility(this)
     private var appliedDarkContent: Boolean? = null
     private var appliedWindowColor: Color? = null
+
+    /** The window's own contrast setting while translucent content has it switched off. */
+    private var themeContrastEnforced: Boolean? = null
     private var velocityTracker: VelocityTracker? = null
 
     // Gesture state, in logical pixels.
@@ -99,7 +104,9 @@ class KpuiView @JvmOverloads constructor(
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
-        window = Window(this, root)
+        val created = Window(this, root)
+        window = created
+        accessibility.attach(created)
         invalidate()
     }
 
@@ -125,10 +132,12 @@ class KpuiView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updateBackCallback()
+        accessibility.onAttachedToWindow()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        accessibility.onDetachedFromWindow()
         scroller.forceFinished(true)
         updateBackCallback()
     }
@@ -182,6 +191,20 @@ class KpuiView @JvmOverloads constructor(
             // system puts a scrim behind them in the colour of the window's background, and
             // forces dark icons if that is light; the theme's background would be what it uses.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
+            if (Build.VERSION.SDK_INT >= 29) {
+                // Content that lets something show through (a launcher over the wallpaper) would
+                // otherwise get a contrast scrim behind three buttons; the content chose the
+                // icons' colour for what is behind them. This runs after the decor is built,
+                // which reads the theme's value and would overwrite an earlier one.
+                val translucent = color.alpha < 0xFF
+                if (translucent && themeContrastEnforced == null) {
+                    themeContrastEnforced = activity.window.isNavigationBarContrastEnforced
+                    activity.window.isNavigationBarContrastEnforced = false
+                } else if (!translucent) {
+                    themeContrastEnforced?.let { activity.window.isNavigationBarContrastEnforced = it }
+                    themeContrastEnforced = null
+                }
+            }
         }
         val dark = window.contentIsDark ?: SystemAppearance.contentIsDark ?: return
         if (dark == appliedDarkContent) return
@@ -203,6 +226,15 @@ class KpuiView @JvmOverloads constructor(
             }
         }
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Accessibility (roadmap M8): the window's semantics as virtual views, see KpuiAccessibility
+    // -----------------------------------------------------------------------------------------
+
+    override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider = accessibility
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        accessibility.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
     // -----------------------------------------------------------------------------------------
     // WindowHost

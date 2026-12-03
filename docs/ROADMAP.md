@@ -911,7 +911,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14))
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -933,6 +933,18 @@ and cancel behave as specified.
 and operate every gallery component; documented manual test steps.
 
 **Tests.** Semantics tree snapshot tests in `ComponentsTest`.
+
+**Part 1 done: common semantics and Android** (ARCHITECTURE.md, "Semantics"; manual steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). The tree is built from the hitboxes of the last frame and
+the elements' texts, only when a host asks, so it needed no cache of its own next to V1's and
+costs nothing without a screen reader. TalkBack was checked on the emulator: exploring by touch,
+double tap, swiping forward and back through the gallery, scrolling. Decisions beyond the
+design: the semantics functions are on `Div` (and `role` on `Text`), not on `Styled`, since a
+theme rule should not change what an element is; the roadmap's `value(...)` is `valueText`,
+since `TextInput` has a `value`, and `onAction(...)` is `onAccessibilityAction`, since A1 took
+`onAction` for typed actions; a role read as one thing takes its texts as its label. Left for
+part 2: AccessKit on the native hosts and the JVM window (VoiceOver, NVDA, Orca), and focus
+order following the tree (Tab still follows paint order, which is the same for the components).
 
 ### M9 · Kotlin/Native performance
 

@@ -106,6 +106,15 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     }
 
     fun placeholder(text: String): TextInput = apply { placeholder = text }
+
+    /** The placeholder, which a screen reader reads as the field's label when it has none. */
+    internal val placeholderText: String get() = placeholder
+
+    /** The text as the field shows it. */
+    internal val currentText: String get() = value
+
+    /** Replaces the text, as an assistive technology asks to: the caller's `onChange` decides. */
+    internal fun replaceText(text: String) = onChange(text)
     fun placeholderColor(color: Color): TextInput = apply { placeholderColor = color }
     fun selectionColor(color: Color): TextInput = apply { selectionColor = color }
     fun caretColor(color: Color): TextInput = apply { caretColor = color }

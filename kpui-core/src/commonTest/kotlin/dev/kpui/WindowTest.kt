@@ -1972,6 +1972,126 @@ class WindowTest {
         window.dispose()
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Semantics (M8)
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun theSemanticsTreeReadsRolesLabelsAndLooseTexts() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                text("Settings") { role(Role.Heading) }
+                div { h(20.px); onClick { count++ }; text("Save"); text("now") }
+                div { h(20.px); onClick {}; label("Close"); text("×") }
+                div { h(20.px); role(Role.Checkbox); checked(true); text("Agree") }
+                div {
+                    h(40.px); overflowYScroll()
+                    text("Inside")
+                    div { h(30.px); onClick {}; text("Deep") }
+                }
+                textInput(text, { text = it }) { w(80.px); placeholder("Name") }
+            }
+        }
+        assertEquals(
+            """
+            Heading "Settings"
+            Button "Save now"
+            Button "Close"
+            Checkbox "Agree" checked
+            ScrollView
+              Text "Inside"
+              Button "Deep"
+            TextField "Name" value=""
+            """.trimIndent() + "\n",
+            window.semantics().dump(),
+        )
+        val save = window.semantics().find("Save now")!!
+        assertEquals(Rect(0f, window.semantics().find("Settings")!!.bounds.bottom, 200f, 20f), save.bounds)
+        assertEquals(setOf(AccessibilityAction.Default), save.actions)
+    }
+
+    @Test
+    fun aScreenReaderPressesScrollsAndTypesThroughTheTree() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div { h(20.px); onClick { count++ }; text("Add") }
+                div {
+                    id("list"); h(40.px); overflowYScroll()
+                    for (i in 0 until 10) div { h(20.px); onClick {}; text("Row $i") }
+                }
+                textInput(text, { text = it }) { w(80.px) }
+            }
+        }
+        val tree = window.semantics()
+        assertTrue(window.performAccessibilityAction(tree.find("Add")!!.id, AccessibilityAction.Default))
+        assertEquals(1, view.count)
+
+        val list = tree.nodes.single { it.role == Role.ScrollView }
+        assertEquals(setOf(AccessibilityAction.ScrollForward), list.actions)
+        assertTrue(window.performAccessibilityAction(list.id, AccessibilityAction.ScrollForward))
+        window.redraw()
+        // 0.8 of the 40 px it shows.
+        assertEquals(Rect(0f, 20f + 40f - 32f, 200f, 20f), window.semantics().find("Row 2")!!.bounds)
+        assertTrue(list.id == window.semantics().nodes.single { it.role == Role.ScrollView }.id, "the id stays")
+
+        val field = window.semantics().nodes.single { it.role == Role.TextField }
+        assertTrue(field.editable)
+        assertTrue(window.setTextFromAccessibility(field.id, "hello"))
+        assertEquals("hello", view.text)
+        assertTrue(window.focusAccessibilityNode(field.id))
+        window.redraw()
+        assertTrue(window.semantics().node(field.id)!!.focused)
+        assertFalse(window.performAccessibilityAction(12345, AccessibilityAction.Default))
+    }
+
+    @Test
+    fun aScreenReaderScrollsALooseTextIntoView() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    col(); h(60.px); overflowYScroll()
+                    for (i in 0 until 10) text("Line $i") { h(20.px) }
+                }
+            }
+        }
+        val line = window.semantics().find("Line 7")!!
+        assertTrue(line.visibleBounds.isEmpty)
+        assertTrue(window.showAccessibilityNode(line.id))
+        window.redraw()
+        val shown = window.semantics().node(line.id)!!
+        assertEquals(shown.bounds, shown.visibleBounds, "the whole line is in view")
+        assertFalse(window.showAccessibilityNode(12345))
+    }
+
+    @Test
+    fun aHostHearsWhatChangedAfterEachFrame() {
+        val rows = List(5) { index -> CountingView { div { h(20.px); onClick { value++ }; text("Row $index: $value") } } }
+        val root = CountingView { div { for (row in rows) child(row) } }
+        val (window, _) = open(root)
+        val updates = ArrayList<SemanticsUpdate>()
+        window.onSemanticsChanged = { updates.add(it) }
+        window.redraw()
+        assertEquals(1, updates.size)
+        assertTrue(updates[0].structure)
+        val third = window.semantics().find("Row 2: 0")!!.id
+
+        // Only one row changes; the others are reused, and still in the tree.
+        rows[2].value = 1
+        window.redraw()
+        assertEquals(2, updates.size)
+        assertEquals(listOf(third), updates[1].changed)
+        assertFalse(updates[1].structure)
+        assertEquals(5, window.semantics().nodes.size)
+        assertEquals("Row 2: 1", window.semantics().node(third)!!.label)
+
+        // A frame without a change tells nothing.
+        window.redraw()
+        assertEquals(2, updates.size)
+        window.dispose()
+    }
+
     @Test
     fun aCachedViewFollowsWhenItIsMoved() {
         val red = rgb(0xFF0000)

@@ -47,6 +47,10 @@ class LauncherActivity : Activity() {
         val catalog = AndroidAppCatalog(this)
         model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this))
         setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        // With three-button navigation Android puts a scrim behind the buttons for contrast; a
+        // home screen shows the wallpaper there instead. Only after the content is set: building
+        // the window's decor reads the theme's value and would overwrite this one.
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { model.wallpaperTone = it }
     }
