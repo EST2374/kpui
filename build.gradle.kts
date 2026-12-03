@@ -12,6 +12,18 @@ apply(from = "gradle/wgpu-native.gradle.kts")
 allprojects {
     group = "dev.kpui"
     version = "0.1.0-SNAPSHOT"
+
+    // Kotlin/Wasm downloads Node.js, Yarn and Binaryen from repositories of its own; with no
+    // base URL it takes them from those in settings.gradle.kts instead.
+    plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsPlugin> {
+        the<org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec>().downloadBaseUrl.set(null as String?)
+    }
+    plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnPlugin> {
+        the<org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnRootEnvSpec>().downloadBaseUrl.set(null as String?)
+    }
+    plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenPlugin> {
+        the<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenEnvSpec>().downloadBaseUrl.set(null as String?)
+    }
 }
 
 // One entry point for everything CI checks: tests, headless screenshots and the Android build.
@@ -40,6 +52,9 @@ tasks.register("verify") {
     dependsOn(":kpui-native:linuxX64Test")
     // The gallery as a native program with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64")
+    // The browser (roadmap M10): the common tests in a headless Chrome, and the gallery compiled.
+    dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest")
+    dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
         for (target in listOf("LinuxX64", "MingwX64", "MacosArm64", "MacosX64")) {
             dependsOn("$module:compileKotlin$target")

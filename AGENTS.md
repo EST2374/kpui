@@ -12,6 +12,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Everything CI runs | `./gradlew verify` |
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
+| The same common tests in a headless Chrome (Kotlin/Wasm) | `./gradlew :kpui-core:wasmJsBrowserTest :kpui-gpu:wasmJsBrowserTest` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
@@ -44,6 +45,7 @@ kpui-core/         the framework
   androidMain/     fonts + shaper (API 31+), StaticLayout text below, Canvas renderer, KpuiView
                                                                          -> package dev.kpui.android
   desktopNativeMain/  what the Kotlin/Native targets (Linux, Windows, macOS) share (M6)
+  wasmJsMain/      the browser's dispatcher and image-decoder hook (M10)
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...), package dev.kpui
@@ -182,6 +184,13 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   tests and cross-compiles the rest; the `macos*Test` tasks are disabled there. Coroutines
   that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
   not exist on the native desktop.
+- The browser target is `wasmJs` (roadmap M10) in `kpui-core`, `kpui-components`, `kpui-gpu`
+  and the gallery. Its tests run in a headless Chrome through Karma; where none is on the path
+  (`google-chrome`, `chromium`), point `CHROME_BIN` at one, for example Playwright's
+  (`~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`). Node.js, Yarn and Binaryen are
+  fetched through the ivy repositories in `settings.gradle.kts`, since the build refuses
+  repositories added by plugins.
+  There `decodeImage` goes through `WebImageDecoder`, which the page's module fills.
 - `kpui-native` links the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (headers via
   `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
   from the headers on the build machine, so code must not depend on a field's signedness that
@@ -211,7 +220,7 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
 Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll, and touch text selection;
-the GPU renderer's windows on macOS and Windows (M5b, deferred); iOS and Wasm targets;
+the GPU renderer's windows on macOS and Windows (M5b, deferred); iOS, and the browser beyond common code (M10);
 publishing to Maven. The larger items have milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android

@@ -25,6 +25,10 @@ kotlin {
     mingwX64()
     macosArm64()
     macosX64()
+    // The browser (roadmap M10). Part 1: the common code and its tests; kpui-web adds the rest.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs { browser() }
+
     applyDefaultHierarchyTemplate {
         common { group("desktopNative") { withNative() } }
     }

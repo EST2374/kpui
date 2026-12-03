@@ -23,6 +23,10 @@ kotlin {
     macosArm64()
     macosX64()
 
+    // The browser (roadmap M10).
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs { browser() }
+
     sourceSets {
         commonMain.dependencies {
             api(project(":kpui-components"))
