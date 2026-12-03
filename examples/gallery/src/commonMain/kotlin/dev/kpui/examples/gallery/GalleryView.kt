@@ -61,6 +61,9 @@ class CounterView : View() {
 
 private val accents = listOf(rgb(0x2F6FEB), rgb(0x7C3AED), rgb(0x0F9D6E), rgb(0xE0672B), rgb(0xDB2777))
 
+/** What a screen reader calls the colours of [accents]. */
+private val accentNames = listOf("Blue", "Violet", "Green", "Orange", "Pink")
+
 /** The commands of the gallery's notes card, sent by keys, its menu bar and the command palette. */
 object NewNote : Action
 object DuplicateNote : Action
@@ -327,6 +330,8 @@ class GalleryView : View() {
                     size(22.px); roundedFull(); cursorPointer()
                     bg(color)
                     if (index == accent) border(2.px, theme.palette.text)
+                    // A swatch shows only its colour; a screen reader needs it in words.
+                    role(Role.RadioButton); label("${accentNames[index]} accent"); checked(index == accent)
                     onClick { accent = index; applyTheme(themes) }
                 }
             }
@@ -334,7 +339,7 @@ class GalleryView : View() {
         div {
             row(); itemsCenter(); justifyBetween()
             text("Pill-shaped controls")
-            switch(pills) { pills = it; applyTheme(themes) }
+            switch(pills, style = { label("Pill-shaped controls") }) { pills = it; applyTheme(themes) }
         }
         // A part of the window in the other theme, as a dark sidebar in a light app would be.
         themed(if (theme.isDark) themes.light else themes.dark) {
@@ -357,20 +362,20 @@ class GalleryView : View() {
         div {
             row(); itemsCenter(); gap(12.px)
             text("Volume") { minW(64.px) }
-            slider(volume, style = { flex1() }) { volume = it }
+            slider(volume, style = { flex1(); label("Volume") }) { volume = it }
             text("${(volume * 100).roundToInt()} %") { minW(48.px) }
         }
         div {
             row(); itemsCenter(); gap(12.px)
             text("Steps") { minW(64.px) }
-            slider(steps, range = 0f..10f, step = 1f, style = { flex1() }) { steps = it }
+            slider(steps, range = 0f..10f, step = 1f, style = { flex1(); label("Steps") }) { steps = it }
             text("${steps.roundToInt()}") { minW(48.px) }
         }
         progressBar(volume)
         div {
             row(); itemsCenter(); justifyBetween()
             text("Notifications")
-            switch(notifications) { notifications = it }
+            switch(notifications, style = { label("Notifications") }) { notifications = it }
         }
         checkbox(agreed, "I agree to the terms") { agreed = it }
         div {
