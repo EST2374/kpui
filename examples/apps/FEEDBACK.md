@@ -148,8 +148,12 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    enough: `surface` reports the theme's colour, and `KpuiView` paints the activity window's
    background in it. It works with `bg(Color.Transparent)` and
    `reportContentBehindBars(dark = true, color = Color.Transparent)` *after* `surface` (which
-   reports first). *Would help:* one sentence in `KpuiView`'s KDoc, or a `surface` that is
-   transparent by asking.
+   reports first). Even then the three-button navigation bar stayed opaque: Android puts a
+   contrast scrim behind it, and `window.isNavigationBarContrastEnforced = false` works only
+   after `setKpuiContent`, because building the decor reads the theme's value over it (found on
+   the Galaxy S24; the gesture bar of the emulator has no scrim). *Would help:* one sentence in
+   `KpuiView`'s KDoc, or a `surface` that is transparent by asking and has the host drop the
+   scrim when the content behind the bars is transparent.
 5. **No text shadow.** The clock sits on the user's wallpaper; on a light one (the emulator's
    default is white at the top) white text is barely readable. `shadow()` is for boxes only.
    *Would help:* `textShadow(...)` on `Text`, as CSS has.
