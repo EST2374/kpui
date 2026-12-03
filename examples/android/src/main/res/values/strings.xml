@@ -3,4 +3,5 @@
     <string name="app_name">kpui Gallery</string>
     <string name="chat_name">kpui Chat</string>
     <string name="music_name">kpui Music</string>
+    <string name="launcher_name">kpui Launcher</string>
 </resources>

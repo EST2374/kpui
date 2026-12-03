@@ -8,7 +8,8 @@ plugins {
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
 
-// Two apps in the style of well-known ones (a messenger and a music player), shared by the
+// Two apps in the style of well-known ones (a messenger and a music player) and a phone's home
+// screen (a launcher, which on Android replaces the system's), shared by the
 // desktop and the Android example. Desktop and Android only: they exist to try kpui on a real
 // app's layout, not to cover every target.
 kotlin {
