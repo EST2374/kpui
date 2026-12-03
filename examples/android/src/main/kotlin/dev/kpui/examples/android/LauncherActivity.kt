@@ -4,6 +4,7 @@ import android.annotation.TargetApi
 import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.text.format.DateFormat
 import dev.kpui.Image
@@ -180,6 +182,26 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             return false
         }
         return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
+    }
+
+    override fun showClock() = start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+
+    // The user's calendar app as it opens from its icon, which shows today. Viewing the calendar's
+    // `time/<millis>` URI would need READ_CALENDAR: without it Android cannot tell which app
+    // the URI belongs to and asks the user to choose.
+    override fun showCalendar() =
+        start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
+
+    /** Starts [intent] in a task of its own, or does nothing when no app answers it. */
+    private fun start(intent: Intent) {
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            // No clock or calendar app installed: the tap does nothing, as on other launchers.
+        } catch (e: SecurityException) {
+            // The app wants a permission this launcher lacks (Samsung's clock wants SET_ALARM,
+            // which the manifest asks for); a tap must never end the home screen.
+        }
     }
 
     override fun uninstall(app: LauncherApp) {

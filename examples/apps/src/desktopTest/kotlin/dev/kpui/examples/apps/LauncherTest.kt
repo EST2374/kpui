@@ -118,6 +118,30 @@ class LauncherTest {
     }
 
     @Test
+    fun theTimeOpensTheClockAndTheDateTheCalendar() {
+        window.clickText("09:41")
+        window.clickText("Wednesday, 2 December")
+        assertEquals(listOf("clock", "calendar"), catalog.launched)
+
+        // Beside the time is wallpaper: a tap there opens nothing.
+        val time = window.boundsOf("time")
+        window.mouseDown(time.x + time.width + 40f, time.y + 10f)
+        window.mouseUp(time.x + time.width + 40f, time.y + 10f)
+        assertEquals(2, catalog.launched.size)
+    }
+
+    @Test
+    fun aSwipeUpThatStartsOnTheClockOpensOnlyTheDrawer() {
+        val time = centerOf("time")
+        window.mouseDown(time.x, time.y, touch = true)
+        window.mouseMove(time.x, time.y - 100f)
+        window.mouseUp(time.x, time.y - 100f)
+        host.renderPng()
+        assertTrue(model.drawerOpen)
+        assertEquals(emptyList(), catalog.launched)
+    }
+
+    @Test
     fun aTapLaunchesTheAppAndTheLauncherComesBackHome() {
         window.clickText("All apps")
         host.renderPng()

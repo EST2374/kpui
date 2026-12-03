@@ -117,6 +117,10 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   Shortcuts have no icons yet, because menu items take none (FEEDBACK, launcher point 8).
   Requests to pin a shortcut wait for H5: the launcher declares no activity for them, so Android
   does not offer it as a place.
+- Also done, outside the plan: a tap on the time opens the clock app at its alarms
+  (`AlarmClock.ACTION_SHOW_ALARMS`, which Samsung's clock opens only for apps with `SET_ALARM`),
+  a tap on the date the calendar app (`CATEGORY_APP_CALENDAR`; viewing today's URI would need
+  `READ_CALENDAR`). Checked on a Galaxy S24.
 
 ### H4 · Gestures
 

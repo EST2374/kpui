@@ -53,6 +53,12 @@ interface AppCatalog {
 
     /** Asks the system to uninstall [app]; it asks the user first. */
     fun uninstall(app: LauncherApp) {}
+
+    /** Opens the user's clock app at its alarms, as a tap on a launcher's clock does. */
+    fun showClock() {}
+
+    /** Opens the user's calendar at today, as a tap on a launcher's date does. */
+    fun showCalendar() {}
 }
 
 /**
@@ -261,6 +267,12 @@ class LauncherModel(
         closeDrawer()
     }
 
+    /** A tap on the clock. */
+    fun openClock() = catalog.showClock()
+
+    /** A tap on the date. */
+    fun openCalendar() = catalog.showCalendar()
+
     fun uninstall(app: LauncherApp) {
         menu = null
         // The app leaves the list and the dock when the launcher is resumed (refresh).
@@ -341,6 +353,14 @@ class SampleCatalog : AppCatalog {
 
     override fun uninstall(app: LauncherApp) {
         uninstalled.add(app.id)
+    }
+
+    override fun showClock() {
+        launched.add("clock")
+    }
+
+    override fun showCalendar() {
+        launched.add("calendar")
     }
 
     private companion object {
