@@ -27,6 +27,12 @@ class Text(val content: String) : Element(), Styled {
     private var painted: TextLayout? = null
     private var paintedWidth = 0f
 
+    /** What a screen reader reads this text as; [Role.Text] by default, a heading for instance. */
+    internal var semanticRole: Role? = null
+
+    /** Sets what a screen reader reads this text as, e.g. [Role.Heading]. */
+    fun role(role: Role): Text = apply { semanticRole = role }
+
     /** Font size. */
     fun size(value: Px): Text = apply { style.fontSize = value.value }
 

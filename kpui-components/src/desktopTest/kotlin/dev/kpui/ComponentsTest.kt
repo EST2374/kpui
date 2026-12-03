@@ -651,6 +651,62 @@ class ComponentsTest {
     }
 
     @Test
+    fun everyComponentTellsAScreenReaderWhatItIs() {
+        view.level = 0.4f
+        view.checked = true
+        frame()
+        assertEquals(
+            """
+            Button "Click"
+            Checkbox "Check" checked
+            Switch unchecked
+            Slider value="40 %"
+            TextField value=""
+            RadioButton "B" unchecked
+            """.trimIndent() + "\n",
+            window.semantics().dump(),
+        )
+    }
+
+    @Test
+    fun aScreenReaderOperatesTheComponents() {
+        frame()
+        fun node(role: Role) = window.semantics().nodes.single { it.role == role }
+        assertTrue(window.performAccessibilityAction(node(Role.Checkbox).id, AccessibilityAction.Default))
+        frame()
+        assertTrue(view.checked)
+        assertEquals(true, node(Role.Checkbox).checked)
+        assertTrue(window.performAccessibilityAction(node(Role.Slider).id, AccessibilityAction.Increment))
+        frame()
+        assertEquals(0.05f, view.level, 0.0001f)
+        assertEquals("5 %", node(Role.Slider).value)
+        assertTrue(window.setTextFromAccessibility(node(Role.TextField).id, "Ada"))
+        frame()
+        assertEquals("Ada", view.name)
+        assertEquals("Ada", node(Role.TextField).value)
+    }
+
+    @Test
+    fun anOpenMenuIsAMenuOfItemsAtTheEndOfTheTree() {
+        overlays { view, window ->
+            window.clickText("Menu")
+            window.renderPng()
+            assertTrue(view.menuOpen)
+            val tree = window.window.semantics()
+            val menu = tree.nodes.single { it.role == Role.Menu }
+            assertEquals(tree.roots.last(), menu.id)
+            // The shortcut is read with its entry.
+            assertEquals(listOf("One", "Two", "Three F3"), menu.children.map { tree.node(it)!!.label })
+            assertEquals(Role.MenuItem, tree.find("One")!!.role)
+            assertFalse(tree.find("Two")!!.enabled)
+            assertTrue(AccessibilityAction.Dismiss in menu.actions)
+            assertTrue(window.window.performAccessibilityAction(menu.id, AccessibilityAction.Dismiss))
+            window.renderPng()
+            assertFalse(view.menuOpen)
+        }
+    }
+
+    @Test
     fun aMenuOpensBelowItsButtonAndChoosesWithMouseOrKeys() {
         overlays { view, window ->
             window.clickText("Menu")

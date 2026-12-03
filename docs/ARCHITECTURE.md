@@ -577,6 +577,37 @@ scrolling if `Window.canScroll` says something under the finger can move in the 
 direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that
 forwards committed text and emulates composing text with backspaces.
 
+### Semantics (roadmap M8)
+
+What a screen reader is told comes from the last painted frame, built only when a host asks
+(`Window.semantics()`, or `onSemanticsChanged` while a screen reader is on), so a window without
+one pays nothing. The nodes are the elements that have semantics (`role`, `label`, `valueText`,
+`checked`, `onAccessibilityAction`, kept in one object per element that has any) or take input,
+and were painted: each has a hitbox, which gives its exact bounds and a stable `ElementId` also
+for views that were only reused or painted around (V1), with nothing cached anew. Their texts
+are found by walking the elements, which a reused view keeps: a role that is read as one thing
+(button, checkbox, slider and the like) takes the texts inside it as its label, a group (no role,
+scroll view, menu, dialog) gets them as text nodes of their own, in tree order between its other
+children. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
+which is exact because every scroll container is a node itself. Open popovers come last, as
+nodes at the top.
+
+Node ids are small integers that stay with their `ElementId` while it is in the tree, which a
+host uses as virtual view ids. After a frame, `onSemanticsChanged` hears which nodes changed and
+whether nodes came, went or moved; a frame that changed nothing is not reported. Actions come
+back through `performAccessibilityAction` (the click handler for `Default`, a scroll by most of
+what a container shows for `ScrollForward`, an open popover's `onClose` for `Dismiss`),
+`focusAccessibilityNode`, `setTextFromAccessibility` and `showAccessibilityNode`, which scrolls
+the containers around a node, and the one around a loose text, until it is in view.
+
+On Android, `KpuiAccessibility` is the view's `AccessibilityNodeProvider`, with the nodes as
+virtual views (Android widget class names by role, so that TalkBack says "button", "check box",
+"seek bar"). The view itself is not focusable for a screen reader, or TalkBack would stop on it
+and read the whole window as one; it still takes keyboard focus. A slider steps with the scroll
+actions, as Android's `SeekBar` does. Exploring by touch goes through `dispatchHoverEvent`,
+which picks the smallest node under the finger. The desktop hosts have none of this yet (see
+[ACCESSIBILITY.md](ACCESSIBILITY.md)).
+
 ### Input methods (roadmap M7)
 
 An input method (IME) turns keys into text in steps: kana into kanji, pinyin into a character,

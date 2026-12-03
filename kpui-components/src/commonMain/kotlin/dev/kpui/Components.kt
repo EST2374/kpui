@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /** SVG path data for the few glyphs the components need, drawn as 24×24 outlines. */
 object Icons {
@@ -117,6 +118,7 @@ fun heading(content: String, level: Int = 1, block: Text.() -> Unit = {}): Text 
         },
     )
     weight(FontWeight.SemiBold)
+    role(Role.Heading)
     block()
 }
 
@@ -171,6 +173,8 @@ fun button(
         cursorPointer()
         focusable()
         enabled(enabled)
+        // A button also before the caller gives it a click handler, or while it has none.
+        role(Role.Button)
         when (variant) {
             ButtonVariant.Default -> {
                 bg(palette.surface)
@@ -236,6 +240,9 @@ private fun toggleRow(
         cursorPointer()
         enabled(enabled)
         onClick { onToggle() }
+        // The row is what a screen reader announces, with its label; the box is part of it.
+        role(if (round) Role.RadioButton else Role.Checkbox)
+        checked(marked)
         whenDisabled { opacity(0.5f) }
         current.styles.apply(this, selector)
         div {
@@ -332,6 +339,8 @@ fun switch(
         focusVisible { focusRing(palette) }
         whenDisabled { opacity(0.5f) }
         onClick { onChange(!checked) }
+        role(Role.Switch)
+        checked(checked)
         current.styles.apply(this, "switch")
         if (checked) current.styles.apply(this, "switch.on")
         div {
@@ -401,8 +410,12 @@ fun slider(
         enabled(enabled)
         onMouseDown { pick(it) }
         onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
+        val delta = if (step > 0f) step else span / 20f
+        role(Role.Slider)
+        valueText(sliderValueText(value, range, step))
+        onAccessibilityAction(AccessibilityAction.Increment) { onChange(snap(value + delta)) }
+        onAccessibilityAction(AccessibilityAction.Decrement) { onChange(snap(value - delta)) }
         onKeyDown { event ->
-            val delta = if (step > 0f) step else span / 20f
             when (event.key) {
                 Keys.Left, Keys.Down -> onChange(snap(value - delta))
                 Keys.Right, Keys.Up -> onChange(snap(value + delta))
@@ -440,6 +453,16 @@ fun slider(
         style()
     }
     return slider
+}
+
+/**
+ * What a screen reader reads as a slider's value: a percentage over 0 to 1, a whole number
+ * with a whole step, or the value with up to two decimals.
+ */
+internal fun sliderValueText(value: Float, range: ClosedFloatingPointRange<Float>, step: Float): String = when {
+    range.start == 0f && range.endInclusive == 1f -> "${(value * 100f).roundToInt()} %"
+    step >= 1f && step == round(step) -> value.roundToInt().toString()
+    else -> ((value * 100f).roundToInt() / 100f).toString().removeSuffix(".0")
 }
 
 /** Adds a [slider] to this element. */
@@ -516,6 +539,8 @@ fun progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
         roundedFull()
         overflowHidden()
         bg(palette.track)
+        role(Role.ProgressBar)
+        valueText("${(progress.coerceIn(0f, 1f) * 100f).roundToInt()} %")
         current.styles.apply(this, "progress")
         div {
             hFull()

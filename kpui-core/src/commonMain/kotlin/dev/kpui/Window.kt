@@ -575,6 +575,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // frame is painted. Showing that frame first would flash the old position, so the
             // frame is drawn again; only the views of the containers that scrolled do any work.
             val shown = if (revealId != null && reveal()) drawFrame(width, height, scale, timeNanos) else scene
+            reportSemantics()
             val handles = handlesBack
             if (handles != reportedBack) {
                 reportedBack = handles
@@ -1733,6 +1734,192 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Semantics (roadmap M8)
+    // -----------------------------------------------------------------------------------------
+
+    // Ids of the elements in the last tree built, and the elements behind them; an element that
+    // is in no tree any more loses its id, one that comes back gets a new one.
+    private var semanticIds = HashMap<ElementId, Int>()
+    private var semanticElements = HashMap<Int, ElementId>()
+    private var building: HashMap<ElementId, Int>? = null
+    private var nextSemanticId = 1
+    private var builtSemantics: SemanticsTree? = null
+    private var builtSemanticsFrame = -1L
+    private var reportedSemantics: SemanticsTree? = null
+
+    /**
+     * Called after every frame with what changed for a screen reader, while it is set: a host
+     * sets it once an assistive technology is on, and passes the changes on (on Android as
+     * accessibility events). The window builds the semantics of each frame only while this is
+     * set or [semantics] is asked for.
+     */
+    var onSemanticsChanged: ((SemanticsUpdate) -> Unit)? = null
+        set(value) {
+            field = value
+            reportedSemantics = null
+        }
+
+    /**
+     * What a screen reader is told about the frame painted last: the elements that have a
+     * [Div.role] or take input, with their labels, values and bounds, and the texts around
+     * them, in reading order. Built when asked, once per frame.
+     */
+    fun semantics(): SemanticsTree {
+        val built = builtSemantics
+        if (built != null && builtSemanticsFrame == frame) return built
+        val ids = HashMap<ElementId, Int>()
+        building = ids
+        val tree = try {
+            SemanticsBuilder(this).build(rootElement, openPopovers.map { it.popover.box })
+        } finally {
+            building = null
+        }
+        semanticIds = ids
+        val elements = HashMap<Int, ElementId>(ids.size * 2)
+        for ((elementId, id) in ids) elements[id] = elementId
+        semanticElements = elements
+        builtSemantics = tree
+        builtSemanticsFrame = frame
+        return tree
+    }
+
+    /** Tells [onSemanticsChanged] what differs from the tree it heard about last. */
+    private fun reportSemantics() {
+        val listener = onSemanticsChanged ?: return
+        val tree = semantics()
+        val before = reportedSemantics
+        reportedSemantics = tree
+        if (before == null) {
+            listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
+            return
+        }
+        val changed = ArrayList<Int>()
+        var structure = before.roots != tree.roots || before.nodes.size != tree.nodes.size
+        for (node in tree.nodes) {
+            val old = before.node(node.id)
+            if (old == null) {
+                structure = true
+                changed.add(node.id)
+                continue
+            }
+            if (old.parent != node.parent || old.childIds != node.childIds) structure = true
+            if (!old.sameContentAs(node) || old.bounds != node.bounds || old.visibleBounds != node.visibleBounds) changed.add(node.id)
+        }
+        if (changed.isNotEmpty() || structure) listener(SemanticsUpdate(changed, structure))
+    }
+
+    /** The id of [id] in the tree being built: the one it had, or a new one. */
+    internal fun semanticsId(id: ElementId): Int {
+        val ids = building!!
+        ids[id]?.let { return it }
+        val known = semanticIds[id] ?: nextSemanticId++
+        ids[id] = known
+        return known
+    }
+
+    internal val windowBounds: Rect get() = bounds
+
+    internal fun hitboxBounds(id: ElementId): Rect? {
+        val index = hitboxes.indexOf(id)
+        return if (index < 0) null else hitboxes.bounds(index)
+    }
+
+    internal fun visibleHitboxBounds(id: ElementId): Rect? {
+        val index = hitboxes.indexOf(id)
+        return if (index < 0) null else hitboxes.visibleBounds(index)
+    }
+
+    internal fun scrollStateOf(id: ElementId): ElementState? = states[id]
+
+    /** The element behind the node [id] of the last [semantics], if it is still shown. */
+    private fun semanticElement(id: Int): Pair<ElementId, Div>? {
+        val elementId = semanticElements[id] ?: return null
+        val element = elementOf(elementId) ?: return null
+        return elementId to element
+    }
+
+    /**
+     * Does what an assistive technology asks of the node [id] of [semantics]: presses it, steps
+     * a slider, scrolls a container, closes a popover. Returns whether something took it. Call
+     * it on the UI thread.
+     */
+    fun performAccessibilityAction(id: Int, action: AccessibilityAction): Boolean {
+        val (elementId, element) = semanticElement(id) ?: return false
+        if (!element.enabled) return false
+        val own = element.semantics?.handler(action)
+        if (own != null) {
+            own()
+            return true
+        }
+        val index = hitboxes.indexOf(elementId)
+        val bounds = hitboxes.bounds(index)
+        return when (action) {
+            AccessibilityAction.Default -> {
+                val click = element.clickHandler ?: return false
+                val event = MouseEvent(bounds.center, MouseButton.Left, Modifiers.None)
+                event.bounds = bounds
+                event.window = this
+                click(event)
+                true
+            }
+            AccessibilityAction.ScrollForward, AccessibilityAction.ScrollBackward -> {
+                val visible = hitboxes.visibleBounds(index)
+                val sign = if (action == AccessibilityAction.ScrollForward) 1f else -1f
+                val center = visible.center
+                if (element.scrollsY) {
+                    scroll(center.x, center.y, 0f, sign * visible.height * PAGE_FRACTION)
+                } else {
+                    scroll(center.x, center.y, sign * visible.width * PAGE_FRACTION, 0f)
+                }
+            }
+            AccessibilityAction.Dismiss -> {
+                val open = openPopovers.lastOrNull { it.boxId == elementId } ?: return false
+                open.popover.onClose()
+                true
+            }
+            else -> false
+        }
+    }
+
+    /**
+     * Scrolls the containers around the node [id] of [semantics] so that it is in view, as a
+     * screen reader asks for the element it moves to; whether the node is known.
+     */
+    fun showAccessibilityNode(id: Int): Boolean {
+        val tree = semantics()
+        var node = tree.node(id) ?: return false
+        val target = node.bounds
+        // A loose text has no hitbox of its own: the node around it scrolls to where it lies.
+        while (true) {
+            val elementId = semanticElements[node.id]
+            if (elementId != null && hitboxes.indexOf(elementId) >= 0) {
+                val box = hitboxes.bounds(hitboxes.indexOf(elementId))
+                val rect = Rect(target.x - box.x, target.y - box.y, target.width, target.height)
+                if (node.id == id) scrollIntoView(elementId, rect) else scrollContentIntoView(elementId, rect)
+                return true
+            }
+            node = tree.node(node.parent) ?: return false
+        }
+    }
+
+    /** Moves focus to the node [id] of [semantics], as a screen reader's focus does; whether it could. */
+    fun focusAccessibilityNode(id: Int): Boolean {
+        val (elementId, element) = semanticElement(id) ?: return false
+        if (!element.focusable || !element.enabled) return false
+        focus(elementId)
+        return true
+    }
+
+    /** Replaces the text of the text field [id] of [semantics], as dictation does; whether it is one. */
+    fun setTextFromAccessibility(id: Int, text: String): Boolean {
+        val (_, element) = semanticElement(id) ?: return false
+        val input = element as? TextInput ?: return false
+        if (!input.enabled) return false
+        input.replaceText(text)
+        return true
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Back
     // -----------------------------------------------------------------------------------------
 
@@ -1780,16 +1967,31 @@ class Window(private val host: WindowHost, private val root: View) {
     fun scrollIntoView(id: ElementId, rect: Rect? = null) {
         revealId = id
         revealRect = rect
+        revealInside = false
         if (id == focused) focusRevealRect = rect
         if (drawingThread == null) scheduleFrame()
     }
+
+    /**
+     * Like [scrollIntoView], for [rect] inside the content of the scroll container [id], which
+     * scrolls itself as well as the containers around it: a loose text a screen reader moves to.
+     */
+    internal fun scrollContentIntoView(id: ElementId, rect: Rect) {
+        scrollIntoView(id, rect)
+        revealInside = true
+    }
+
+    // Whether the pending reveal starts at the target itself, see scrollContentIntoView.
+    private var revealInside = false
 
     /** Carries out the pending [scrollIntoView]; returns whether anything scrolled. */
     private fun reveal(): Boolean {
         val id = revealId ?: return false
         val rect = revealRect
+        val inside = revealInside
         revealId = null
         revealRect = null
+        revealInside = false
         val index = hitboxes.indexOf(id)
         if (index < 0) return false
         val box = hitboxes.bounds(index)
@@ -1800,8 +2002,9 @@ class Window(private val host: WindowHost, private val root: View) {
         left -= REVEAL_MARGIN
         top -= REVEAL_MARGIN
         var scrolled = false
-        // Scroll containers have hitboxes, so they are all on the chain of hitboxes above it.
-        var current = hitboxes.parents[index]
+        // Scroll containers have hitboxes, so they are all on the chain of hitboxes above it;
+        // with [revealInside] the target scrolls its own content too.
+        var current = if (inside) index else hitboxes.parents[index]
         while (current >= 0) {
             val style = hitboxes.elements[current]!!.node.style
             val scrollsX = style.overflowX == Overflow.Scroll
@@ -2658,6 +2861,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Space kept around an element that is scrolled into view, in logical pixels. */
         const val REVEAL_MARGIN = 8f
+
+        /** How far a screen reader's "scroll forward" moves a container, in parts of what it shows. */
+        const val PAGE_FRACTION = 0.8f
 
         /** Room a popover keeps from the window's edges, in logical pixels. */
         const val POPOVER_MARGIN = 8f
