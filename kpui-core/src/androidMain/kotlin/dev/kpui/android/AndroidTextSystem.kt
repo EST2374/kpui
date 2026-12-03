@@ -14,6 +14,7 @@ import dev.kpui.TextSystem
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Text layout through Android's `StaticLayout`. All measurements are in logical pixels: the
@@ -90,9 +91,25 @@ class AndroidTextLayout internal constructor(
 ) : TextLayout {
     override val width: Float = run {
         var widest = 0f
-        for (line in 0 until layout.lineCount) widest = max(widest, layout.getLineWidth(line))
+        for (line in 0 until layout.lineCount) widest = max(widest, lineWidth(line))
         widest
     }
+
+    /**
+     * `getLineWidth` leaves out the spaces a line ends with. Where it was wrapped or cut off,
+     * they hang over; before a hard break or at the end of the text they take room, up to the
+     * layout's width, as in `ShapedTextLayout`.
+     */
+    private fun lineWidth(line: Int): Float {
+        val visible = layout.getLineWidth(line)
+        if (layout.getEllipsisCount(line) > 0) return visible
+        val start = layout.getLineStart(line)
+        var end = layout.getLineEnd(line)
+        if (end > start && text[end - 1] == '\n') end-- else if (end < text.length) return visible
+        if (end == start || !text[end - 1].isWhitespace()) return visible
+        return max(visible, min(Layout.getDesiredWidth(text, start, end, layout.paint), layout.width.toFloat()))
+    }
+
     override val height: Float = layout.height.toFloat()
     override val lineCount: Int = layout.lineCount
 

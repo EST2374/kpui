@@ -128,6 +128,42 @@ class ShapedTextTest {
     }
 
     @Test
+    fun spacesWhereAParagraphEndsTakeRoom() {
+        // An indentation is as wide as its spaces, and so is a word with spaces after it.
+        val indent = layout("    ")
+        assertEquals(20f, indent.width)
+        assertEquals(20f, indent.lines[0].width)
+        assertEquals(indent.maxIntrinsicWidth, indent.width)
+        assertEquals(25f, layout("ab   ").width)
+        // Before a hard break as well, and the caret goes after them.
+        val broken = layout("ab  \ncd")
+        assertEquals(listOf(20f, 10f), broken.lines.map { it.width })
+        assertEquals(20f, broken.caretX(4))
+        // At most as wide as the line: there they hang over, and the text does not wrap for them.
+        val narrow = layout("hello world  ", maxWidth = 32f)
+        assertEquals(listOf("hello ", "world  "), narrow.texts())
+        assertEquals(listOf(25f, 32f), narrow.lines.map { it.width })
+        assertEquals(listOf("ab  "), layout("ab  ", maxWidth = 12f).texts())
+        assertEquals(12f, layout("ab  ", maxWidth = 12f).width)
+    }
+
+    @Test
+    fun alignmentAndUnderlineGoByWhatIsVisible() {
+        val style = TextStyle(fontSize = 10f, align = TextAlign.End, underline = true)
+        val text = layout("ab  ", maxWidth = 40f, style = style)
+        // The spaces hang over the end of the line, as in a Skia paragraph.
+        assertEquals(30f, text.lines[0].left)
+        assertEquals(20f, text.width)
+        val scene = Scene()
+        scene.text(text, 0f, 0f)
+        assertEquals(listOf(Rect(30f, 8.5f, 10f, 1f)), scene.ops.filterIsInstance<DrawOp.Quad>().map { it.bounds })
+        // Nothing under a text of spaces only.
+        val spaces = Scene()
+        spaces.text(layout("   ", style = style), 0f, 0f)
+        assertTrue(spaces.ops.none { it is DrawOp.Quad })
+    }
+
+    @Test
     fun aWordThatIsTooLongIsBrokenWhereTheLineIsFull() {
         val text = layout("ab abcdefgh", maxWidth = 20f)
         assertEquals(listOf("ab ", "abcd", "efgh"), text.texts())
@@ -516,5 +552,50 @@ class ShapedTextTest {
         val glyphs = window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
         assertEquals(listOf("hello ", "world"), glyphs.map { it.text })
         assertEquals(listOf(8f, 18f), glyphs.map { it.y })
+    }
+
+    @Test
+    fun anIndentationPushesTheTextBesideIt() {
+        // A line of code as an editor builds it: the indentation is a text of its own.
+        val view = object : View() {
+            override fun render(): Element = div {
+                row(); textSize(10.px)
+                text("    ") { flexNone() }
+                text("val") { flexNone() }
+                text(" x") { flexNone() }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        val glyphs = window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
+        assertEquals(listOf("    ", "val", " x"), glyphs.map { it.text })
+        assertEquals(listOf(0f, 20f, 35f), glyphs.map { it.x })
+    }
+
+    @Test
+    fun aFieldScrollsToTheSpacesTypedAtItsEnd() {
+        val caretColor = rgb(0xFF00FF)
+        val view = object : View() {
+            var value by state("hello world")
+
+            override fun render(): Element = div {
+                textSize(10.px)
+                textInput(value, { value = it }) { w(40.px); caretColor(caretColor) }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        window.mouseDown(14f, 5f)
+        window.mouseUp(14f, 5f)
+        fun caret(): Float {
+            window.draw(200f, 200f)
+            return window.scene.ops.filterIsInstance<DrawOp.Quad>().single { it.fill == caretColor }.bounds.x
+        }
+        window.keyDown(Keys.End)
+        val atEnd = caret()
+        // The field scrolls on by the spaces, and the caret stays at its right edge, in view.
+        window.textInput("  ")
+        assertEquals("hello world  ", view.value)
+        assertEquals(atEnd, caret())
     }
 }

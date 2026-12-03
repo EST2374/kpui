@@ -24,7 +24,11 @@ class TextLine internal constructor(
     val baseline: Float,
     /** Where the line begins, which alignment decides. */
     val left: Float,
-    /** Width of what is visible: the spaces a wrapped line ends with hang over and do not count. */
+    /**
+     * The room the line takes. The spaces a wrapped line ends with hang over and do not count;
+     * those before a hard break or at the end of the text do, up to the width the text was laid
+     * out at, so that a text of only spaces, an indentation, is as wide as they are.
+     */
     val width: Float,
     /** The glyphs, from left to right. */
     val runs: Array<GlyphRun>,
@@ -37,6 +41,11 @@ class TextLine internal constructor(
      * Underline and strikethrough are placed against this one, as Skia's paragraphs do it.
      */
     internal val exactBaseline: Float,
+    /**
+     * Width of the line without the spaces it ends with: what alignment centres and what an
+     * underline goes under, as in a Skia paragraph.
+     */
+    internal val visibleWidth: Float,
 )
 
 /**
@@ -303,11 +312,12 @@ class ShapedTextLayout internal constructor(
             for (i in runs.indices) {
                 if (runs[i].glyphs.isNotEmpty()) scene.glyphs(runs[i], x, y, line.runX[i], line.baseline, color)
             }
-            if (line.width <= 0f || !(underline || strikethrough)) continue
+            val width = line.visibleWidth
+            if (width <= 0f || !(underline || strikethrough)) continue
             val thickness = metrics.lineThickness
             val top = y + line.exactBaseline - thickness / 2f
-            if (underline) scene.fill(x + line.left, top + metrics.underlineOffset, line.width, thickness, fill)
-            if (strikethrough) scene.fill(x + line.left, top - metrics.strikeoutOffset, line.width, thickness, fill)
+            if (underline) scene.fill(x + line.left, top + metrics.underlineOffset, width, thickness, fill)
+            if (strikethrough) scene.fill(x + line.left, top - metrics.strikeoutOffset, width, thickness, fill)
         }
     }
 }
@@ -618,15 +628,23 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         }
 
         val visibleEnd = paragraph.trimmed(from, to)
-        val width = paragraph.widthBefore(visibleEnd) - paragraph.widthBefore(from) + (dots?.advance ?: 0f)
+        val visible = paragraph.widthBefore(visibleEnd) - paragraph.widthBefore(from) + (dots?.advance ?: 0f)
         val left = if (!maxWidth.isFinite()) 0f else when (style.align) {
             TextAlign.Start -> 0f
-            TextAlign.Center -> (maxWidth - width) / 2f
-            TextAlign.End -> maxWidth - width
+            TextAlign.Center -> (maxWidth - visible) / 2f
+            TextAlign.End -> maxWidth - visible
         }
         if (left != 0f) for (i in runX.indices) runX[i] += left
         // A line broken for its width takes its trailing spaces along, where no caret goes.
         val wrapped = dots != null || to < paragraph.end
+        // Where the line was broken, the spaces before the break hang over its end. Where the
+        // paragraph ends they were put there on purpose: an indentation, the space between two
+        // texts in a row, what was just typed in a field. They take room, as in Compose, but no
+        // more than the line was given, so that they never make a text wrap or overflow.
+        val width = when {
+            wrapped || visibleEnd == to -> visible
+            else -> max(visible, min(paragraph.widthBefore(to) - paragraph.widthBefore(from), maxWidth))
+        }
         val height = floor(ascent + descent + 0.5f)
         return TextLine(
             start = from,
@@ -642,6 +660,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             runX = runX,
             caretEnd = if (wrapped) visibleEnd else to,
             exactBaseline = top + height - descent,
+            visibleWidth = visible,
         )
     }
 
