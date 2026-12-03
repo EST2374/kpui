@@ -1,5 +1,6 @@
 package dev.kpui
 
+import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaFonts
 import dev.kpui.desktop.SkiaSceneRenderer
 import dev.kpui.desktop.SkiaTextSystem
@@ -8,6 +9,7 @@ import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontSlant
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.FontWidth
+import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.paragraph.Alignment
 import org.jetbrains.skia.paragraph.DecorationLineStyle
@@ -220,24 +222,7 @@ class SkiaTextTest {
             val old = reference(text, style, width, Int.MAX_VALUE, false)
             val new = shaped(text, style, width)
             if (breaksAWord(new, width)) continue
-            val w = (330 * scale).toInt()
-            val h = ((new.height + 12f) * scale).toInt()
-            // Not at a whole pixel: positions between pixels must agree as well.
-            val x = 4.25f
-            val y = 5.5f
-            val before = pixels(w, h, scale) { old.paint(it, x, y) }
-            val after = pixels(w, h, scale) { canvas ->
-                val scene = Scene()
-                scene.text(new, x, y)
-                SkiaSceneRenderer(canvas).render(scene)
-            }
-            var worst = 0
-            var ink = 0
-            for (i in before.indices) {
-                val difference = abs((before[i].toInt() and 0xFF) - (after[i].toInt() and 0xFF))
-                if (difference > worst) worst = difference
-                if (before[i] != 0xFF.toByte()) ink++
-            }
+            val (worst, ink) = compare(old, new, scale)
             assertTrue(ink > 0, "'$text' drew nothing")
             assertTrue(
                 worst <= tolerance,
@@ -248,6 +233,80 @@ class SkiaTextTest {
         }
         // All but the few in which a word is wider than the narrow width.
         assertTrue(compared > 3 * styles.size * texts.size * 2 * 9 / 10, "only $compared pictures were compared")
+    }
+
+    /**
+     * Draws [old] and [new] at [scale] and returns the largest difference of a colour channel
+     * between the two pictures, and how many channels the paragraph inked.
+     */
+    private fun compare(old: Paragraph, new: ShapedTextLayout, scale: Float): Pair<Int, Int> {
+        val w = (330 * scale).toInt()
+        val h = ((new.height + 12f) * scale).toInt()
+        // Not at a whole pixel: positions between pixels must agree as well.
+        val x = 4.25f
+        val y = 5.5f
+        val before = pixels(w, h, scale) { old.paint(it, x, y) }
+        val after = pixels(w, h, scale) { canvas ->
+            val scene = Scene()
+            scene.text(new, x, y)
+            SkiaSceneRenderer(canvas).render(scene)
+        }
+        var worst = 0
+        var ink = 0
+        for (i in before.indices) {
+            val difference = abs((before[i].toInt() and 0xFF) - (after[i].toInt() and 0xFF))
+            if (difference > worst) worst = difference
+            if (before[i] != 0xFF.toByte()) ink++
+        }
+        return worst to ink
+    }
+
+    @Test
+    fun spacesWhereAParagraphEndsTakeRoomAndLeaveThePixelsOfASkiaParagraph() {
+        val spaced = listOf("    ", "    indented code", "trailing spaces   ", "two  \nlines   ", "wraps here   and there   ")
+        // Alignment goes by what is visible, and so does the line through the text. (Not the one
+        // under it: a paragraph puts that a fraction of a pixel elsewhere, spaces or not.)
+        val aligned = styles + listOf(
+            TextStyle(fontSize = 14f, align = TextAlign.Center, strikethrough = true),
+            TextStyle(fontSize = 14f, align = TextAlign.End),
+        )
+        for (style in aligned) for (text in spaced) {
+            val what = "'$text' in $style"
+            // On one line they count, as they do in the widest width of a paragraph.
+            val old = reference(text, style, Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
+            val new = shaped(text, style)
+            assertClose(old.maxIntrinsicWidth, new.maxIntrinsicWidth, "widest width of $what")
+            assertClose(new.maxIntrinsicWidth, new.width, "width of $what")
+            // A line of nothing but spaces was the one place where a paragraph counted them.
+            if (text.isBlank()) assertClose(old.longestLine, new.width, "width of $what")
+            // Where lines are wrapped and aligned, glyphs and lines are where they were.
+            for (width in listOf(317.5f, 120f)) {
+                val (worst, _) = compare(reference(text, style, width, Int.MAX_VALUE, false), shaped(text, style, width), 1f)
+                assertTrue(worst <= tolerance, "$what in $width: a pixel differs by $worst")
+            }
+        }
+    }
+
+    @Test
+    fun anIndentationPushesTheTextBesideItInPixels() {
+        // The first column with ink in a picture of [root].
+        fun firstInk(root: () -> Element): Int {
+            val window = HeadlessWindow(120, 24) { object : View() { override fun render() = root() } }
+            val bitmap = Bitmap.makeFromImage(Image.makeFromEncoded(window.renderPng()))
+            window.dispose()
+            for (x in 0 until bitmap.width) for (y in 0 until bitmap.height) {
+                if (bitmap.getColor(x, y) != 0xFFFFFFFF.toInt()) return x
+            }
+            return -1
+        }
+        // A line of code as an editor builds it, the indentation a text of its own, against
+        // the same characters in one text. The box of the indentation is rounded up to a pixel.
+        val apart = firstInk {
+            div { row(); textSize(14.px); fontFamily("monospace"); text("    ") { flexNone() }; text("val") { flexNone() } }
+        }
+        val together = firstInk { div { textSize(14.px); fontFamily("monospace"); text("    val") } }
+        assertTrue(together > 20, "four spaces are wider than $together px")
+        assertTrue(apart - together in 0..1, "'val' starts at $apart px after an indentation, at $together px in one text")
     }
 
     @Test

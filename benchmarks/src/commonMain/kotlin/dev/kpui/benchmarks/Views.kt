@@ -191,8 +191,9 @@ fun codeLine(line: Int, columns: Int): List<Token> {
 
     add(" ".repeat(4 * next(4)), Name)
     while (used < columns) {
-        // Separators lead the token that follows them: trailing spaces have no width in a
-        // paragraph, leading ones do.
+        // Separators lead the token that follows them. Trailing ones would do as well now that
+        // the spaces a text ends with take room; the lines stay as they were, so that results
+        // compare with earlier ones.
         when (next(6)) {
             0 -> add(" " + Keywords[next(Keywords.size)], Keyword)
             1 -> add(" " + Names[next(Names.size)] + "(", Call)
