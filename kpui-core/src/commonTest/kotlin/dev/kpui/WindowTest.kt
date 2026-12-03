@@ -171,6 +171,51 @@ private class PopoverRow : View() {
     }
 }
 
+/** A box that counts how often it is laid out and painted: a visited element from one that was not. */
+private class CountingDiv : Div() {
+    var layouts = 0
+    var paints = 0
+
+    override fun buildLayout(cx: Window): LayoutNode {
+        layouts++
+        return super.buildLayout(cx)
+    }
+
+    override fun paint(origin: Point, cx: Window) {
+        paints++
+        super.paint(origin, cx)
+    }
+}
+
+/**
+ * [count] row views in a column, each a [CountingDiv] of 20 px, or 30 with `tall`, coloured
+ * by its index and its own `value`. [shared] is read by the rows in [readers].
+ */
+private class ProbedList(count: Int, val readers: Set<Int> = emptySet()) : View() {
+    val shared = Model()
+    val probes = arrayOfNulls<CountingDiv>(count)
+    val rows = List(count) { index ->
+        CountingView {
+            val probe = CountingDiv()
+            probes[index] = probe
+            probe.apply {
+                h(if (value >= 10) 30.px else 20.px)
+                bg(rgb(0x10000 * (value % 10) + 0x100 + index))
+                if (index in readers) text("${shared.value}")
+                hover { bg(rgb(0xFFFFFF)) }
+                onClick { value++ }
+            }
+        }
+    }
+
+    override fun render(): Element = div { col(); for (row in rows) child(row) }
+
+    fun reset() = probes.forEach { it!!.layouts = 0; it.paints = 0 }
+
+    /** The rows whose elements were laid out or painted since [reset]. */
+    fun visited(): List<Int> = probes.indices.filter { probes[it]!!.layouts > 0 || probes[it]!!.paints > 0 }
+}
+
 class WindowTest {
     private fun window(content: TestView.() -> Element): Triple<Window, TestView, FakeHost> {
         val host = FakeHost()
@@ -1807,6 +1852,124 @@ class WindowTest {
         assertEquals(1f, Density.current)
         assertTrue(box.children.isEmpty())
         assertEquals("density", Density.toString())
+    }
+
+    @Test
+    fun aChangeInOneRowVisitsThatRowAlone() {
+        val list = ProbedList(40)
+        val host = FakeHost()
+        val window = Window(host, list)
+        window.draw(200f, 1000f)
+        list.reset()
+
+        // A new colour, same size: the row paints again, the picture around it is copied.
+        list.rows[5].value = 1
+        val scene = window.draw(200f, 1000f)
+        assertEquals(listOf(5), list.visited())
+        assertEquals(2, list.rows[5].renders)
+        assertEquals(40, scene.quads().size)
+        assertEquals(Rect(0f, 100f, 200f, 20f), scene.quad(rgb(0x10105)).bounds)
+        assertEquals(Rect(0f, 120f, 200f, 20f), scene.quad(rgb(0x106)).bounds)
+        // The hitboxes of the rows that were not visited are still there, and in order.
+        window.click(10f, 30f * 20f + 5f)
+        assertEquals(1, list.rows[30].value)
+        window.click(10f, 105f)
+        assertEquals(2, list.rows[5].value)
+        window.dispose()
+    }
+
+    @Test
+    fun aRowThatGrowsMovesTheRowsAfterItWithoutVisitingThem() {
+        val list = ProbedList(40)
+        val window = Window(FakeHost(), list)
+        window.draw(200f, 1000f)
+        list.reset()
+
+        list.rows[5].value = 10
+        val scene = window.draw(200f, 1000f)
+        assertEquals(listOf(5), list.visited())
+        assertEquals(Rect(0f, 100f, 200f, 30f), scene.quad(rgb(0x105)).bounds)
+        assertEquals(Rect(0f, 130f, 200f, 20f), scene.quad(rgb(0x106)).bounds)
+        assertEquals(Rect(0f, 790f, 200f, 20f), scene.quad(rgb(0x100 + 39)).bounds)
+        // Input goes to where the rows are now.
+        window.click(10f, 135f)
+        assertEquals(1, list.rows[6].value)
+        window.dispose()
+    }
+
+    @Test
+    fun hoverInOneRowVisitsThatRowAlone() {
+        val list = ProbedList(40)
+        val window = Window(FakeHost(), list)
+        window.draw(200f, 1000f)
+        list.reset()
+
+        window.mouseMove(10f, 65f)
+        val scene = window.draw(200f, 1000f)
+        assertEquals(listOf(3), list.visited())
+        assertEquals(Rect(0f, 60f, 200f, 20f), scene.quad(rgb(0xFFFFFF)).bounds)
+        list.reset()
+        window.mouseMove(10f, 205f)
+        window.draw(200f, 1000f)
+        assertEquals(listOf(3, 10), list.visited())
+        assertEquals(1, list.rows.sumOf { it.renders } / 40)
+        window.dispose()
+    }
+
+    @Test
+    fun aChangedEntityVisitsTheRowsThatReadItAlone() {
+        val list = ProbedList(40, readers = setOf(2, 30))
+        val window = Window(FakeHost(), list)
+        window.draw(200f, 1000f)
+        list.reset()
+
+        list.shared.value = 7
+        window.draw(200f, 1000f)
+        assertEquals(listOf(2, 30), list.visited())
+        assertEquals(listOf(2, 30), list.rows.indices.filter { list.rows[it].renders == 2 })
+        window.dispose()
+    }
+
+    @Test
+    fun rowsThatAreNotVisitedStayWhenTheirParentIsLaidOutInFull() {
+        val list = ProbedList(10)
+        val window = Window(FakeHost(), list)
+        window.draw(200f, 1000f)
+        list.rows[2].value = 1
+        window.draw(200f, 1000f)
+        // A new width lays everything out again; the picture of row 2 is the new one.
+        val scene = window.draw(150f, 1000f)
+        assertEquals(Rect(0f, 40f, 150f, 20f), scene.quad(rgb(0x10102)).bounds)
+        assertEquals(10, scene.quads().size)
+        assertEquals(1, list.rows[0].renders)
+        window.dispose()
+    }
+
+    @Test
+    fun aRowThatChangesOutOfSightShowsTheChangeWhenScrolledTo() {
+        val rows = List(20) { index -> CountingView { div { h(40.px); bg(rgb(0x10000 * value + 0x100 + index)); onClick { value++ } } } }
+        val root = CountingView {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    for (row in rows) child(row)
+                }
+            }
+        }
+        val (window, _) = open(root)
+        // Row 10 is far below the clip; it was left out of the scene and changes there.
+        rows[10].value = 1
+        window.redraw()
+        assertTrue(window.scroll(10f, 10f, 0f, 400f))
+        val scene = window.redraw()
+        assertEquals(Rect(0f, 0f, 100f, 40f), scene.quad(rgb(0x1010A)).bounds)
+        window.click(10f, 10f)
+        assertEquals(2, rows[10].value)
+        // And a visible row next to it still paints around the change.
+        rows[11].value = 1
+        assertEquals(Rect(0f, 40f, 100f, 40f), window.redraw().quad(rgb(0x1010B)).bounds)
+        assertEquals(1, root.renders)
+        window.dispose()
     }
 
     @Test

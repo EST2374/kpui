@@ -207,6 +207,57 @@ internal class HitboxList {
         backHandlers += view.backHandlers
     }
 
+    /**
+     * Appends the hitboxes [from] until [to] of a cached view's list [view], as a part of the
+     * view's picture put together again around views inside it that painted anew. A parent
+     * inside [view] becomes [base] plus its index there, or, once [shifted], the index
+     * [newIndex] gives for it here; one outside gets [parent]. [clipDepth] is the number of
+     * clips around the view.
+     */
+    fun appendRange(
+        view: HitboxList, from: Int, to: Int, parent: Int, clipDepth: Int,
+        base: Int, shifted: Boolean, newIndex: IndexMap,
+    ) {
+        val count = to - from
+        if (count <= 0) return
+        val first = size
+        if (first + count > parents.size) reserve(first + count)
+        val toIds = ids
+        val toElements = elements
+        val toHashes = hashes
+        val toParents = parents
+        val toDepths = clipDepths
+        val toRects = rects
+        val fromIds = view.ids
+        val fromElements = view.elements
+        val fromHashes = view.hashes
+        val fromParents = view.parents
+        val fromDepths = view.clipDepths
+        val fromRects = view.rects
+        // In blocks where nothing changes: a list of thousands of rows copies all of theirs
+        // when one row paints again.
+        fromIds.copyInto(toIds, first, from, to)
+        fromElements.copyInto(toElements, first, from, to)
+        fromHashes.copyInto(toHashes, first, from, to)
+        fromRects.copyInto(toRects, first * 8, from * 8, to * 8)
+        for (i in 0 until count) {
+            val source = from + i
+            val target = first + i
+            val inner = fromParents[source]
+            toParents[target] = if (inner < 0) parent else if (!shifted) base + inner else newIndex.map(inner)
+            toDepths[target] = clipDepth + fromDepths[source]
+        }
+        size = first + count
+        if (view.backHandlers > 0) {
+            for (i in first until size) if (toElements[i]!!.backHandler != null) backHandlers++
+        }
+    }
+
+    /** Turns an index into one list into an index into another. */
+    fun interface IndexMap {
+        fun map(index: Int): Int
+    }
+
     /** How many of the hitboxes from [first] on take the back action. */
     private fun backHandlersFrom(first: Int): Int {
         if (backHandlers == 0) return 0

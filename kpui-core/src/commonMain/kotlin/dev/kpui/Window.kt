@@ -6,6 +6,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
+import kotlinx.coroutines.sync.Mutex
 
 /** What a [Window] needs from the platform it lives on. Implemented by the desktop and Android hosts. */
 interface WindowHost {
@@ -69,9 +70,11 @@ class ElementState internal constructor() {
     internal var scrollbarsShown = false
     internal var lastFrame = 0L
 
-    /** The view cache that listed this state last, and in which of its layouts, so each lists it once. */
-    internal var recordedBy: Any? = null
-    internal var recordedPass = 0
+    /**
+     * The view cache whose elements used this state last. While it is kept as it is, its
+     * elements are not visited, and their state lives on without being asked for.
+     */
+    internal var owner: Any? = null
 
     /**
      * Free-form storage for custom elements and components. A change that should show needs
@@ -170,6 +173,10 @@ class Window(private val host: WindowHost, private val root: View) {
     val scene = Scene()
     private val layoutEngine = LayoutEngine()
 
+    // Children of kept containers that got another node since the last layout pass, see
+    // LayoutEngine.compute; each pass (the tree's, each popover's) takes those of its elements.
+    internal val replacedNodes = ReplacedNodes()
+
     // Kept like the elements of any view that does not render again.
     private val rootElement = ViewElement(root)
 
@@ -243,7 +250,32 @@ class Window(private val host: WindowHost, private val root: View) {
     private val viewCaches = HashMap<ElementId, ViewCache>()
     private val replacedCaches = ArrayList<ViewCache>()
     private var currentView: ViewCache? = null
-    private var liveViews = 0
+
+    // Caches whose view a full layout of the view around them left out; released at the end of
+    // the frame unless taken in again.
+    private val goneCaches = ArrayList<ViewCache>()
+
+    /** True while the elements of [currentView] are visited only where a mark leads, see ViewCache. */
+    internal var partialWalk = false
+
+    // Entities that changed since the last frame; any thread adds, the frame takes them over.
+    // A list under a lock of its own: a set would run the entities' hashCode, the caller's
+    // code, inside the lock. Past a limit (a window that is not drawn for a long time) the
+    // frame looks at every cache instead.
+    private val changedLock = Mutex()
+    private var changedEntities = ArrayList<Entity>()
+    private var takenEntities = ArrayList<Entity>()
+    private var changedOverflow = false
+
+    // The caches that read `state` of an entity, to find from a change what it affects: a
+    // ViewCache, or an ArrayList of them for an entity that several views read.
+    private val dependents = HashMap<Entity, Any>()
+
+    // Views with more than one cache in this window; a change of one is looked for in all.
+    private val multiShown = HashSet<View>()
+
+    // Caches of views that are not cacheable, visited in every frame.
+    private val uncachedCaches = ArrayList<ViewCache>()
 
     // The view whose `update` block of `child(key, ...)` runs, see keyedChild.
     private var updating: View? = null
@@ -266,7 +298,6 @@ class Window(private val host: WindowHost, private val root: View) {
     private var matchedCurrentValues: InheritedValues? = null
     private var epoch = 0
     private var bounds = Rect.Zero
-    private var uncachedViews = false
     @Volatile private var refreshRequested = false
 
     /** Whether the last frame had a view with [View.cacheable] off; such a window follows every change. */
@@ -326,19 +357,19 @@ class Window(private val host: WindowHost, private val root: View) {
      * laid out or painted is laid out and painted again in that frame, like after [invalidate].
      */
     fun requestFrame() {
-        currentView?.stale = true
+        currentView?.let { markStale(it) }
         scheduleFrame()
     }
 
     /** Like [requestFrame] in about [delayMillis] milliseconds, e.g. for a blinking caret. */
     fun requestFrameAfter(delayMillis: Long) {
-        currentView?.stale = true
+        currentView?.let { markStale(it) }
         if (!disposed) host.requestFrameAfter(delayMillis)
     }
 
     /** Ask for another frame right after this one; used while something is animating. */
     fun requestAnimationFrame() {
-        currentView?.stale = true
+        currentView?.let { markStale(it) }
         animating = true
     }
 
@@ -361,8 +392,116 @@ class Window(private val host: WindowHost, private val root: View) {
             if (current.key is View) cache = viewCaches[current]
             current = current.parent
         }
-        if (cache != null) cache.stale = true else refreshRequested = true
+        if (cache != null) markStale(cache) else refreshRequested = true
         scheduleFrame()
+    }
+
+    /** Has the kept elements of [cache] laid out and painted again, see [invalidate]. */
+    private fun markStale(cache: ViewCache) {
+        cache.stale = true
+        markPath(cache)
+    }
+
+    /**
+     * Marks the way from [cache] to the root, so that the next frame visits [cache]: its element
+     * and the elements around it in the view that embeds it, that view's cache, its element and
+     * so on. Where a mark is found, the rest of the way has one already.
+     */
+    internal fun markPath(cache: ViewCache) {
+        var current = cache
+        while (true) {
+            var element: Element? = current.element ?: return
+            while (element != null && !element.dirtyBelow) {
+                element.dirtyBelow = true
+                val parent = element.parent
+                parent?.noteDirtyChild(element.indexInParent)
+                element = parent
+            }
+            val outer = current.parentCache ?: return
+            if (outer.pathDirty) return
+            outer.pathDirty = true
+            current = outer
+        }
+    }
+
+    /** Records that [cache] read `state` of [entity], to find it again when [entity] changes. */
+    internal fun addDependent(entity: Entity, cache: ViewCache) {
+        val known = dependents[entity]
+        when {
+            known == null -> dependents[entity] = cache
+            known is ViewCache -> {
+                // A cache that another took the place of is about to go: the new one replaces it.
+                if (!known.registered) dependents[entity] = cache
+                else if (known !== cache) dependents[entity] = arrayListOf(known, cache)
+            }
+            else -> {
+                @Suppress("UNCHECKED_CAST")
+                val list = known as ArrayList<ViewCache>
+                if (cache !in list) list.add(cache)
+            }
+        }
+    }
+
+    internal fun removeDependent(entity: Entity, cache: ViewCache) {
+        val known = dependents[entity] ?: return
+        if (known === cache) {
+            dependents.remove(entity)
+        } else if (known is ArrayList<*>) {
+            known.remove(cache)
+            if (known.size == 1) dependents[entity] = known[0]!!
+        }
+    }
+
+    /** Marks the caches that a change of the entities since the last frame affects. */
+    private fun markChanges() {
+        while (!changedLock.tryLock()) { /* held for a moment only */ }
+        val changed: ArrayList<Entity>
+        val overflow: Boolean
+        try {
+            changed = changedEntities
+            changedEntities = takenEntities
+            takenEntities = changed
+            overflow = changedOverflow
+            changedOverflow = false
+        } finally {
+            changedLock.unlock()
+        }
+        if (overflow) {
+            for (cache in viewCaches.values) if (cache.registered && !cache.isCurrent()) markPath(cache)
+        }
+        for (k in changed.indices) {
+            val entity = changed[k]
+            if (entity is View) {
+                if (entity in multiShown) {
+                    var count = 0
+                    for (cache in viewCaches.values) if (cache.view === entity) { markPath(cache); count++ }
+                    if (count < 2) multiShown.remove(entity)
+                } else {
+                    val cache = entity.cache
+                    if (cache != null && cache.window === this && cache.registered) markPath(cache)
+                }
+            }
+            when (val readers = dependents[entity]) {
+                null -> {}
+                is ViewCache -> markPath(readers)
+                else -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val list = readers as ArrayList<ViewCache>
+                    for (i in list.indices) markPath(list[i])
+                }
+            }
+        }
+        changed.clear()
+        var i = 0
+        while (i < uncachedCaches.size) {
+            val cache = uncachedCaches[i]
+            if (cache.registered) {
+                markPath(cache)
+                i++
+            } else {
+                uncachedCaches.removeAt(i)
+            }
+        }
     }
 
     /** Asks the host for a frame without touching any view; safe from any thread. */
@@ -372,6 +511,22 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Called by [Entity.notify] for every window that shows the entity. */
     internal fun notified(entity: Entity) {
+        // Recorded in any case: the next frame marks the way to the views that show the entity
+        // or read it (markChanges), and nothing else would find them.
+        while (!changedLock.tryLock()) { /* held for a moment only */ }
+        try {
+            val changed = changedEntities
+            if (changedOverflow) {
+                // Every cache is looked at anyway.
+            } else if (changed.size >= MAX_CHANGED_ENTITIES) {
+                changedOverflow = true
+                changed.clear()
+            } else if (changed.isEmpty() || changed[changed.size - 1] !== entity) {
+                changed.add(entity)
+            }
+        } finally {
+            changedLock.unlock()
+        }
         // Updated at the start of a frame, whose views then see it: no frame more for that.
         if (info.owns(entity) && drawingThread === currentThread()) return
         // A child view that its owner's render hands new data is laid out later in this very
@@ -388,11 +543,18 @@ class Window(private val host: WindowHost, private val root: View) {
     fun dispose() {
         disposed = true
         Kpui.unregister(this)
-        for (cache in viewCaches.values) cache.release()
+        for (cache in viewCaches.values) {
+            cache.registered = false
+            cache.release()
+        }
         viewCaches.clear()
         // Only there after a frame that threw before it got to release them.
         for (i in replacedCaches.indices) replacedCaches[i].release()
         replacedCaches.clear()
+        goneCaches.clear()
+        dependents.clear()
+        multiShown.clear()
+        uncachedCaches.clear()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -458,6 +620,7 @@ class Window(private val host: WindowHost, private val root: View) {
         frameTimeNanos = timeNanos
         frame++
         animating = false
+        markChanges()
         val stats = frameStats
         val started = if (stats != null) nowNanos() else 0L
         stats?.reset()
@@ -467,8 +630,7 @@ class Window(private val host: WindowHost, private val root: View) {
         currentId = null
         currentHitbox = -1
         enterView(null)
-        liveViews = 0
-        uncachedViews = false
+        partialWalk = false
         clips.clear()
         currentClip = null
         textStyles.clear()
@@ -476,8 +638,10 @@ class Window(private val host: WindowHost, private val root: View) {
         currentTextStyle = defaultTextStyle
         inherited = ownInherited
 
+        replacedNodes.clear()
         val node = rootElement.layout(this)
-        layoutEngine.compute(node, width, height)
+        layoutEngine.compute(node, width, height, replacedNodes)
+        replacedNodes.clear()
         val laidOut = if (stats != null) nowNanos() else 0L
 
         hitboxes.clear()
@@ -485,19 +649,19 @@ class Window(private val host: WindowHost, private val root: View) {
         rootElement.paint(Point.Zero, this)
         val open = paintPopovers()
         val painted = if (stats != null) nowNanos() else 0L
+        dropUnusedViews()
         val inspecting = inspector
         if (inspecting != null) {
-            inspecting.viewsShown(frame, liveViews)
+            // Every cache left is shown, whether this frame visited it or not.
+            inspecting.viewsShown(frame, viewCaches.size)
             inspecting.paint(this, mouse, layoutEngine)
         }
-        dropUnusedViews()
 
         updatePopovers(open)
         updateHover()
         val focusedId = focused
         if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
-        val stale = states.entries.iterator()
-        while (stale.hasNext()) if (stale.next().value.lastFrame < frame - 1) stale.remove()
+        dropUnusedStates()
         text.endFrame()
         val staleReadCheck = Kpui.staleReadCheck
         if (staleReadCheck != null) checkStaleReads(staleReadCheck)
@@ -520,6 +684,11 @@ class Window(private val host: WindowHost, private val root: View) {
     // -----------------------------------------------------------------------------------------
 
     fun pushId(key: Any): ElementId = ElementId(currentId, key).also { currentId = it }
+
+    /** A kept [container] got another node than [old] at [index]; layout checks whether it fits. */
+    internal fun nodeReplaced(container: LayoutNode, index: Int, old: LayoutNode) {
+        replacedNodes.add(container, index, old)
+    }
 
     /**
      * Enters the scope of an element that was laid out before, with the id it got then. The
@@ -558,11 +727,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val state = states.getOrPut(id) { ElementState() }
         state.lastFrame = frame
         val view = currentView
-        if (view != null && (state.recordedBy !== view || state.recordedPass != view.pass)) {
-            state.recordedBy = view
-            state.recordedPass = view.pass
-            view.addState(state)
-        }
+        if (view != null) state.owner = view
         return state
     }
 
@@ -710,11 +875,11 @@ class Window(private val host: WindowHost, private val root: View) {
      * elements differ from the ones kept, see [Kpui.staleReadCheck].
      */
     private fun checkStaleReads(report: (StaleRead) -> Unit) {
+        // Every cache in the map is shown; those that did not render in this frame were reused,
+        // whether they were visited or not.
         val reused = ArrayList<ViewCache>()
         for (cache in viewCaches.values) {
-            if (cache.lastFrame == frame && cache.renderedFrame != frame && cache.ready &&
-                !cache.staleReported && cache.view.cacheable
-            ) {
+            if (cache.renderedFrame != frame && cache.ready && !cache.staleReported && cache.view.cacheable) {
                 reused.add(cache)
             }
         }
@@ -758,7 +923,11 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         // Used in this frame already: the view is shown twice under the same element. The two
         // share an id but need elements and layout nodes of their own, so the second one renders.
-        if (cache.lastFrame == frame) return renders("it is shown twice here")
+        // A mark can reach only one of them, so the view around them is always laid out in full.
+        if (cache.lastFrame == frame) {
+            currentView?.showsTwice = true
+            return renders("it is shown twice here")
+        }
         if (cache.view !== view) return renders("it is new")
         if (cache.epoch != epoch) return renders("everything renders again (refresh, scale, font size)")
         if (!cache.isCurrent()) return renders(cache.whyNotCurrent())
@@ -774,19 +943,34 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Whether the layout nodes in [cache] can be used as they are, because nothing changed in
-     * the view or in a view inside it. If so, the cache is marked as used in this frame
-     * together with those of the views inside it. If not, the kept elements have to be laid
-     * out again, between [beginViewLayout] and [endView].
+     * Whether the layout nodes in [cache] can be used as they are: the view is current (which
+     * [keptView] found), nothing only the window knows about changed in it, and no mark leads
+     * into it, so nothing inside it changed either. Then nothing in it is visited; the cache
+     * only takes its place in the view around it. If not, the kept elements are laid out again,
+     * between [beginViewLayout] and [endView].
      */
     internal fun reuseView(cache: ViewCache): Boolean {
         if (!sameTextStyle(cache.textStyle, textStyle)) return layOutAgain(cache, "the text style around it changed")
-        if (!isClean(cache)) {
-            return layOutAgain(cache, if (cache.stale) "hover, focus, scrolling or time changed in it" else "a view inside it changed")
-        }
-        keep(cache)
-        currentView?.addChild(cache)
+        if (cache.stale) return layOutAgain(cache, "hover, focus, scrolling or time changed in it")
+        if (cache.pathDirty) return layOutAgain(cache, "a view inside it changed")
+        cache.lastFrame = frame
+        takeIn(cache)
         return true
+    }
+
+    /** Lists [cache] among the views embedded in the one whose elements are being laid out. */
+    private fun takeIn(cache: ViewCache) {
+        val outer = currentView ?: return
+        // On a marked way through a view, what is not visited stays listed where it was, and
+        // so does what is: only a full layout lists the embedded views anew. What is visited
+        // paints again; the rest of the picture is copied around it.
+        if (partialWalk && outer.holds(cache)) {
+            outer.addDirtySlot(cache.slot)
+            return
+        }
+        // Listed anew on a marked way: the slots no longer follow the picture.
+        if (partialWalk) outer.canRepaintAround = false
+        outer.addChild(cache)
     }
 
     /** `false` for [reuseView], telling the inspector if it is on. */
@@ -803,14 +987,29 @@ class Window(private val host: WindowHost, private val root: View) {
         inspecting.boxes.add(Inspector.Box(id, bounds, label, view?.let { it::class.simpleName }))
     }
 
-    /** Starts laying out the elements [cache] keeps; everything up to [endView] is attributed to it. */
+    /**
+     * Starts laying out the elements [cache] keeps; everything up to [endView] is attributed to
+     * it. If only a view inside it changed (it is not stale and inherits the same text style),
+     * its elements are visited only where the marks lead, see [partialWalk].
+     */
     internal fun beginViewLayout(cache: ViewCache) {
-        cache.beginLayout()
-        cache.textStyle = textStyle
+        val partial = !cache.stale && !cache.showsTwice && sameTextStyle(cache.textStyle, textStyle)
+        cache.dirtyCount = 0
+        if (partial) {
+            cache.pathDirty = false
+            // The picture stays to be copied from; it is no longer one that can be shown as it is.
+            cache.canRepaintAround = cache.painted
+            cache.painted = false
+        } else {
+            cache.canRepaintAround = false
+            cache.beginLayout(frame)
+            cache.textStyle = textStyle
+        }
         cache.lastFrame = frame
-        if (cache.registered) liveViews++
-        currentView?.addChild(cache)
+        takeIn(cache)
         cache.outer = currentView
+        cache.outerPartial = partialWalk
+        partialWalk = partial
         enterView(cache)
     }
 
@@ -838,35 +1037,14 @@ class Window(private val host: WindowHost, private val root: View) {
         return true
     }
 
-    /** A view is clean if it and every view inside it are; asked once per frame and cache. */
-    private fun isClean(cache: ViewCache): Boolean {
-        if (cache.checkedFrame == frame) return cache.checkedClean
-        var clean = cache.epoch == epoch && !cache.stale && cache.isCurrent()
-        val children = cache.children
-        if (children != null) {
-            var i = 0
-            val count = cache.childCount
-            while (clean && i < count) clean = isClean(children[i++]!!)
-        }
-        cache.checkedFrame = frame
-        cache.checkedClean = clean
-        return clean
-    }
-
-    /** Elements of a reused view are not visited, so what they would have kept alive is kept here. */
-    private fun keep(cache: ViewCache) {
-        cache.lastFrame = frame
-        if (cache.registered) liveViews++
-        val used = cache.states
-        if (used != null) for (i in used.indices) used[i].lastFrame = frame
-        val children = cache.children
-        if (children != null) for (i in 0 until cache.childCount) keep(children[i]!!)
-    }
-
-    /** Starts a new cache for [view]; everything up to [endView] is attributed to it. */
-    internal fun beginView(id: ElementId, view: View): ViewCache {
+    /**
+     * Starts a new cache for [view], shown by [element]; everything up to [endView] is
+     * attributed to it.
+     */
+    internal fun beginView(id: ElementId, view: View, element: ViewElement): ViewCache {
         val cache = ViewCache(this, view, id, epoch, textStyle)
         cache.inherited = inherited
+        cache.element = element
         // The entities of the cache this replaces are released at the end of the frame, after
         // the new one took hold of them, so they do not lose and regain the window in between.
         val replaced = viewCaches.put(id, cache)
@@ -875,33 +1053,59 @@ class Window(private val host: WindowHost, private val root: View) {
             replaced.content?.keepText(text)
             replaced.registered = false
             replacedCaches.add(replaced)
-            if (replaced.lastFrame == frame) {
-                // Counted when it was used earlier in this frame, and not among the caches any
-                // more. It still paints what it was used for, so its buffers stay with it.
-                liveViews--
-            } else {
-                cache.takeBuffersOf(replaced)
-            }
+            // One used earlier in this frame still paints what it was used for, so its buffers
+            // stay with it.
+            if (replaced.lastFrame != frame) cache.takeBuffersOf(replaced)
+        }
+        val other = view.cache
+        if (other != null && other !== replaced && other.registered && other.window === this) {
+            // A second place in this window: a change of the view has to find both.
+            multiShown.add(view)
         }
         view.cache = cache
         view.retainedBy(this)
         cache.lastFrame = frame
         cache.renderedFrame = frame
-        liveViews++
-        if (!view.cacheable) uncachedViews = true
-        currentView?.addChild(cache)
-        cache.outer = currentView
+        cache.fullFrame = frame
+        if (!view.cacheable) uncachedCaches.add(cache)
+        val outer = currentView
+        if (outer != null) {
+            // On a marked way, the view that rendered again takes the place of its old cache.
+            if (partialWalk && replaced != null && outer.holds(replaced)) {
+                outer.replaceChild(replaced, cache)
+                outer.addDirtySlot(cache.slot)
+            } else {
+                if (partialWalk) outer.canRepaintAround = false
+                outer.addChild(cache)
+            }
+        }
+        cache.outer = outer
+        cache.outerPartial = partialWalk
+        partialWalk = false
         enterView(cache)
         return cache
     }
 
     internal fun endView(cache: ViewCache) {
+        cache.endLayout(goneCaches)
+        partialWalk = cache.outerPartial
         enterView(cache.outer)
         // Not kept: the outer cache is replaced sooner or later, and this would hold on to it.
         cache.outer = null
     }
 
+    /** Whether the box of [node] at ([x], [y]) lies outside the current clip (or the window). */
+    private fun outsideClip(node: LayoutNode?, x: Float, y: Float): Boolean {
+        if (node == null) return false
+        val area = currentClip ?: bounds
+        return y > area.bottom || y + node.height < area.top || x > area.right || x + node.width < area.left
+    }
+
     internal fun beginViewPaint(cache: ViewCache) {
+        cache.pictureMap?.newPicture()
+        cache.pictureLoose = false
+        cache.dirtyCount = 0
+        cache.canRepaintAround = false
         cache.outer = currentView
         cache.opStart = scene.size
         cache.floatStart = scene.floatCount
@@ -933,6 +1137,10 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.opsChanged()
         cache.opsX = x
         cache.opsY = y
+        // A view paints all of its elements wherever it lies; replayView leaves out a kept one
+        // outside the clip. A picture taken while views outside painted their elements holds
+        // what nobody sees, and repaintAround would copy it on and on: it is not used for that.
+        if (outer != null && !outer.pictureLoose && outsideClip(cache.node, x, y)) outer.pictureLoose = true
 
         if (hitboxes.size > cache.hitboxStart || cache.hitboxes != null) {
             val boxes = cache.hitboxes ?: HitboxList().also { cache.hitboxes = it }
@@ -968,6 +1176,208 @@ class Window(private val host: WindowHost, private val root: View) {
             )
         }
     }
+
+    // What `ViewElement.paint` notes before a view paints, to record afterwards where its part of
+    // the picture of the view around it lies; and the view whose picture is being taken.
+    internal val paintingView: ViewCache? get() = currentView
+    internal val hitboxCount: Int get() = hitboxes.size
+    internal val clipCount: Int get() = clips.size
+    internal val clipRect: Rect? get() = currentClip
+
+    /**
+     * Records in the picture map of [outer] where the view at [slot] put its part of the
+     * picture: from the given counts of the scene and the hitbox list to the present ones,
+     * painted from [origin] under [clip], with [clipCount] clips around it.
+     */
+    internal fun recordSlot(
+        outer: ViewCache, slot: Int,
+        ops: Int, floats: Int, ints: Int, objects: Int, boxes: Int,
+        clip: Rect?, clipCount: Int, origin: Point,
+    ) {
+        val map = outer.pictureMap ?: PictureMap().also { outer.pictureMap = it }
+        val s = scene
+        map.record(
+            slot, clipCount - outer.clipDepth, clip, origin.x, origin.y,
+            ops - outer.opStart, s.size - outer.opStart,
+            floats - outer.floatStart, s.floatCount - outer.floatStart,
+            ints - outer.intStart, s.intCount - outer.intStart,
+            objects - outer.objectStart, s.objectCount - outer.objectStart,
+            boxes - outer.hitboxStart, hitboxes.size - outer.hitboxStart,
+        )
+    }
+
+    // Scratch memory of repaintAround: the old ranges of the slots it repaints, and the
+    // changes of their lengths; and how hitbox indices of the old picture map to the new one.
+    private var oldRanges = IntArray(0)
+    private val lengthChange = IntArray(PictureMap.KINDS)
+    private var segmentStarts = IntArray(0)
+    private var segmentShifts = IntArray(0)
+    private var segmentCount = 0
+    private var segmentBase = 0
+    private val newHitboxIndex = HitboxList.IndexMap { old ->
+        var shift = 0
+        for (i in segmentCount - 1 downTo 0) {
+            if (old >= segmentStarts[i]) {
+                shift = segmentShifts[i]
+                break
+            }
+        }
+        segmentBase + old + shift
+    }
+
+    /**
+     * Paints [cache], whose box is at ([x], [y]), from its last picture where only views inside
+     * it changed: those paint again, in the places and with the clips and hitboxes around them
+     * that they had, and the parts of the picture between them are copied as they are. The
+     * views in between are not visited at all, which is what makes one changed row of a long
+     * list cost about what the row costs. Returns `false` if the picture cannot be reused this
+     * way (it moved, its geometry changed, a changed view is not in it); the caller then
+     * paints the elements.
+     */
+    internal fun repaintAround(cache: ViewCache, x: Float, y: Float): Boolean {
+        val count = cache.dirtyCount
+        if (!cache.canRepaintAround || count == 0 || cache.pictureLoose) return false
+        // The inspector learns where boxes are from their paint, as in replayView.
+        if (inspector != null) return false
+        // Popovers deferred by the views in between would have to be deferred again from the
+        // copied part; the few views that have open ones paint in full instead.
+        if (!cache.popovers.isNullOrEmpty()) return false
+        val map = cache.pictureMap ?: return false
+        val children = cache.children ?: return false
+        if (cache.paintedPass != cache.node?.layoutPass) return false
+        if (x != cache.opsX || y != cache.opsY || x != cache.hitboxX || y != cache.hitboxY) return false
+        val clip = currentClip
+        if (clip != cache.opsClip || clip != cache.clip || clips.size != cache.clipDepth) return false
+        val oldOps = cache.ops ?: Scene()
+        val oldBoxes = cache.hitboxes ?: HitboxList()
+
+        // In the order of the picture, each once; and where each was, before anything moves.
+        val slots = cache.dirtySlots ?: return false
+        slots.sort(0, count)
+        var unique = 0
+        for (i in 0 until count) if (unique == 0 || slots[unique - 1] != slots[i]) slots[unique++] = slots[i]
+        if (oldRanges.size < unique * 2 * PictureMap.KINDS) oldRanges = IntArray(unique * 2 * PictureMap.KINDS)
+        for (i in 0 until unique) {
+            val slot = slots[i]
+            if (slot >= cache.childCount || !map.isRecorded(slot)) return false
+            val child = children[slot] ?: return false
+            if (child.element == null) return false
+            for (kind in 0 until PictureMap.KINDS) {
+                oldRanges[(i * PictureMap.KINDS + kind) * 2] = map.start(slot, kind)
+                oldRanges[(i * PictureMap.KINDS + kind) * 2 + 1] = map.end(slot, kind)
+            }
+            // The hitbox the view's own ones hang from is found through the first of them.
+            if (oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2] >=
+                oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2 + 1]
+            ) {
+                return false
+            }
+        }
+
+        val outerParent = currentHitbox
+        cache.outer = currentView
+        cache.opStart = scene.size
+        cache.floatStart = scene.floatCount
+        cache.intStart = scene.intCount
+        cache.objectStart = scene.objectCount
+        cache.hitboxStart = hitboxes.size
+        cache.deferredStart = deferred.size
+        // What was left out of the picture stays left out; nothing moved.
+        enterView(cache)
+        if (segmentStarts.size < unique + 1) {
+            segmentStarts = IntArray(unique + 1)
+            segmentShifts = IntArray(unique + 1)
+        }
+        segmentCount = 0
+        segmentBase = cache.hitboxStart
+        var op = 0
+        var float = 0
+        var int = 0
+        var obj = 0
+        var box = 0
+        var boxShift = 0
+        // Whether a view that painted again added more or fewer hitboxes than before; until one
+        // does, an index into the old picture is one into the new one, plus where it begins.
+        var boxesMoved = false
+        var complete = false
+        try {
+            for (i in 0 until unique) {
+                val slot = slots[i]
+                val at = i * PictureMap.KINDS * 2
+                // The part of the picture before this view.
+                scene.appendRange(
+                    oldOps,
+                    op, oldRanges[at + PictureMap.OPS * 2],
+                    float, oldRanges[at + PictureMap.FLOATS * 2],
+                    int, oldRanges[at + PictureMap.INTS * 2],
+                    obj, oldRanges[at + PictureMap.OBJECTS * 2],
+                )
+                val boxStart = oldRanges[at + PictureMap.HITBOXES * 2]
+                segmentStarts[segmentCount] = box
+                segmentShifts[segmentCount] = boxShift
+                segmentCount++
+                hitboxes.appendRange(oldBoxes, box, boxStart, outerParent, clips.size, segmentBase, boxesMoved, newHitboxIndex)
+
+                // The view itself, with what was around it when it painted last.
+                val newOps = scene.size
+                val newFloats = scene.floatCount
+                val newInts = scene.intCount
+                val newObjects = scene.objectCount
+                val newBoxes = hitboxes.size
+                val parent = oldBoxes.parents[boxStart]
+                val savedHitbox = currentHitbox
+                val savedClip = currentClip
+                currentHitbox = if (parent < 0) outerParent else newHitboxIndex.map(parent)
+                val depth = map.depth(slot)
+                val childClip = map.clip(slot)
+                for (d in 0 until depth) clips.add(childClip ?: Rect.Zero)
+                if (depth > 0) currentClip = childClip
+                try {
+                    children[slot]!!.element!!.paint(Point(map.originX(slot), map.originY(slot)), this)
+                } finally {
+                    for (d in 0 until depth) clips.removeAt(clips.lastIndex)
+                    currentClip = savedClip
+                    currentHitbox = savedHitbox
+                }
+                lengthChange[PictureMap.OPS] = (scene.size - newOps) - (oldRanges[at + 1] - oldRanges[at])
+                lengthChange[PictureMap.FLOATS] = (scene.floatCount - newFloats) - (oldRanges[at + 3] - oldRanges[at + 2])
+                lengthChange[PictureMap.INTS] = (scene.intCount - newInts) - (oldRanges[at + 5] - oldRanges[at + 4])
+                lengthChange[PictureMap.OBJECTS] = (scene.objectCount - newObjects) - (oldRanges[at + 7] - oldRanges[at + 6])
+                val boxChange = (hitboxes.size - newBoxes) - (oldRanges[at + 9] - oldRanges[at + 8])
+                lengthChange[PictureMap.HITBOXES] = boxChange
+                map.shiftAfter(slot, lengthChange)
+                boxShift += boxChange
+                if (boxChange != 0) boxesMoved = true
+
+                op = oldRanges[at + PictureMap.OPS * 2 + 1]
+                float = oldRanges[at + PictureMap.FLOATS * 2 + 1]
+                int = oldRanges[at + PictureMap.INTS * 2 + 1]
+                obj = oldRanges[at + PictureMap.OBJECTS * 2 + 1]
+                box = oldRanges[at + PictureMap.HITBOXES * 2 + 1]
+            }
+            // The part after the last one.
+            scene.appendRange(oldOps, op, oldOps.size, float, oldOps.floatCount, int, oldOps.intCount, obj, oldOps.objectCount)
+            segmentStarts[segmentCount] = box
+            segmentShifts[segmentCount] = boxShift
+            segmentCount++
+            hitboxes.appendRange(oldBoxes, box, oldBoxes.size, outerParent, clips.size, segmentBase, boxesMoved, newHitboxIndex)
+            complete = true
+        } finally {
+            segmentCount = 0
+            cache.dirtyCount = 0
+            cache.canRepaintAround = false
+            endViewPaint(cache, x, y, complete)
+            // A picture that threw part-way is gone; the next frame paints the view in full.
+            if (!complete) cache.painted = false
+        }
+        return true
+    }
+
+    /**
+     * Whether the last [replayView] that returned `true` left the view out of the scene, as
+     * lying outside the clip. Read right after it, before anything else paints.
+     */
+    internal var replayedOutOfSight = false
 
     /**
      * Paints a reused view from its cache, with its box now at ([x], [y]). Returns `false` if
@@ -1032,6 +1442,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 deferred.add(DeferredPopover(kept.popover, anchor, parent, anchorClip))
             }
         }
+        replayedOutOfSight = !visible
         return true
     }
 
@@ -1041,23 +1452,53 @@ class Window(private val host: WindowHost, private val root: View) {
         return abs(pixels - pixels.roundToInt()) < 0.001f
     }
 
-    /** Forgets the views that were neither rendered nor reused in this frame. */
+    /**
+     * Forgets the views that left the window in this frame: those whose view rendered again,
+     * those that a full layout of the view around them left out, and what was inside either
+     * that no other view took in. Views that were merely not visited stay; nothing is asked of
+     * the caches that nothing changed in.
+     */
     private fun dropUnusedViews() {
-        if (liveViews != viewCaches.size) {
-            val caches = viewCaches.values.iterator()
-            while (caches.hasNext()) {
-                val cache = caches.next()
-                if (cache.lastFrame != frame) {
-                    caches.remove()
-                    cache.registered = false
-                    cache.release()
-                }
-            }
+        for (i in replacedCaches.indices) {
+            val replaced = replacedCaches[i]
+            replaced.release()
+            replaced.forEachOwnChild { dropTree(it) }
         }
-        for (i in replacedCaches.indices) replacedCaches[i].release()
         replacedCaches.clear()
+        for (i in goneCaches.indices) {
+            val gone = goneCaches[i]
+            // Taken in again since, by the view it was in or by another one.
+            if (gone.parentCache?.holds(gone) == true) continue
+            dropTree(gone)
+        }
+        goneCaches.clear()
         enterView(null)
-        hasUncachedViews = uncachedViews
+        hasUncachedViews = uncachedCaches.isNotEmpty()
+    }
+
+    /** Forgets [cache] and the views inside it that still count it as their place. */
+    private fun dropTree(cache: ViewCache) {
+        if (!cache.registered) return
+        cache.registered = false
+        if (viewCaches[cache.id] === cache) viewCaches.remove(cache.id)
+        cache.release()
+        cache.forEachOwnChild { dropTree(it) }
+    }
+
+    /**
+     * Drops element state that no element uses any more. State that was not asked for in the
+     * last two frames goes, unless the view whose elements used it was not laid out in full
+     * since: its elements were not visited, but they are still there.
+     */
+    private fun dropUnusedStates() {
+        val entries = states.entries.iterator()
+        while (entries.hasNext()) {
+            val state = entries.next().value
+            if (state.lastFrame >= frame - 1) continue
+            val owner = state.owner as ViewCache?
+            if (owner != null && owner.registered && owner.fullFrame <= state.lastFrame) continue
+            entries.remove()
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2223,5 +2664,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L
+
+        /** Changed entities a window keeps between two frames before it looks at every cache instead. */
+        const val MAX_CHANGED_ENTITIES = 4096
     }
 }
+
