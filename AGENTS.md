@@ -32,6 +32,8 @@ projects. This file is the shared briefing for every coding agent and for new co
 | The same, replayed with WebGPU (results in `benchmarks/build/results/gpu/`) | `KPUI_RENDERER=gpu ./gradlew :benchmarks:run` |
 | The same scenarios on Kotlin/Native with WebGPU (results in `benchmarks/build/results/native/`) | `./gradlew :benchmarks:runNative` |
 | Compile only | `./gradlew :kpui-core:compileKotlinDesktop :kpui-core:compileAndroidMain` |
+| Write the public API dumps after a deliberate API change (`verify` checks them) | `./gradlew updateKotlinAbi` |
+| What a release would publish, into `build/repo` | `./gradlew publishAllPublicationsToBuildRepository` |
 
 There is no system Gradle; always use `./gradlew`. Android needs `local.properties` with
 `sdk.dir=...` or `ANDROID_HOME`.
@@ -123,6 +125,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
   instance) override in that order.
 - **Comments** explain why, not what. KDoc on every public declaration. Code and docs in English.
 - **No new dependencies** without a reason stated in the PR.
+- **Public API.** The published modules keep their API in `api/`; a change to it needs
+  `./gradlew updateKotlinAbi` and a line under "Unreleased" in `CHANGELOG.md`. Host and renderer
+  API is `@ExperimentalKpuiApi`; see `docs/STABILITY.md`.
 
 ## Verifying a change
 
