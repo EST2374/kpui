@@ -144,6 +144,10 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    the start point in a field of the view. It works, but every app rewrites it, without
    velocity (a fast short flick does not count). *Would help:* `onDrag { start, delta, velocity }`
    or at least `onSwipe(direction)`, which the touch host already has the numbers for.
+   The swipe down that closes the drawer relies on something written nowhere: on a touch
+   screen, `KpuiView` sends a drag as mouse moves only when nothing under the finger can scroll
+   that way, so at a list's top a swipe down arrives as a drag, and anywhere else it scrolls.
+
 4. **Drawing over the wallpaper took reading `KpuiView`.** A wallpaper theme alone is not
    enough: `surface` reports the theme's colour, and `KpuiView` paints the activity window's
    background in it. It works with `bg(Color.Transparent)` and

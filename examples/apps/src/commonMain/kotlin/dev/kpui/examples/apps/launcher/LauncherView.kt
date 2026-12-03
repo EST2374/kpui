@@ -18,13 +18,17 @@ private const val LONG_PRESS_MILLIS = 450L
 /** How far a finger moves up on the home screen before the drawer opens. */
 private const val SWIPE_UP_DISTANCE = 48f
 
+/** How far a finger moves down on the drawer, with its list at the top, before it closes. */
+private const val SWIPE_DOWN_DISTANCE = 64f
+
 /** How far a finger may move before a press stops counting as a long press. */
 private const val PRESS_SLOP = 10f
 
 /**
  * A home screen for a phone: a clock, the dock, and an app drawer that a swipe up (a drag with
- * the mouse) or a tap on "All apps" opens, with a search field over a grid of every app. A long press on
- * an app, or a right click, opens its menu: into or out of the dock, and the app's system page.
+ * the mouse) or a tap on "All apps" opens, with a search field over a grid of every app; a swipe
+ * down with the grid at its top, or back, closes it. A long press on an app, or a right click,
+ * opens its menu: its shortcuts, into or out of the dock, the app's system page, uninstalling.
  *
  * With [systemWallpaper] the view draws no background of its own, so that an Android activity
  * with a wallpaper theme shows the user's wallpaper behind it; otherwise it paints one.
@@ -39,6 +43,8 @@ class LauncherView(
     private var pressStart = Point(0f, 0f)
     private var longPressed = false
     private var swipeStartY = Float.NaN
+    private var pullStartY = Float.NaN
+    private val appsScroll = ScrollHandle()
 
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
@@ -125,6 +131,19 @@ class LauncherView(
     private fun ParentElement.drawer() = div {
         id("drawer")
         flex1(); col()
+        // A swipe down with the list at its top goes back to the home screen, as on Android's
+        // launchers. On a touch screen it arrives here as a drag only then: while the list can
+        // still scroll up, the window scrolls it instead. A mouse drag is checked here.
+        onMouseDown { pullStartY = if (appsScroll.scrollY <= 0f) it.position.y else Float.NaN }
+        onMouseMove { event ->
+            if (!event.isDragging || pullStartY.isNaN()) return@onMouseMove
+            if (event.position.y - pullStartY > SWIPE_DOWN_DISTANCE) {
+                pullStartY = Float.NaN
+                cancelLongPress()
+                model.closeDrawer()
+            }
+        }
+        onMouseUp { pullStartY = Float.NaN }
         div {
             row(); itemsCenter(); gap(8.px); p(12.px, 16.px); flexNone()
             onKey("enter") { model.launchFirstMatch() }
@@ -137,6 +156,7 @@ class LauncherView(
         val apps = model.visibleApps
         div {
             id("apps")
+            trackScroll(appsScroll)
             flex1(); overflowYScroll(); row(); wrap(); p(4.px, 8.px); pb(24.px)
             if (apps.isEmpty()) {
                 div {

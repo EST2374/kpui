@@ -124,6 +124,11 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   framework. The launcher's own timers and fields go, and FEEDBACK points 1 to 3 are closed.
 - A fling up opens the drawer by velocity, even when it is short. The drawer follows the finger
   while it moves (with H12).
+- A swipe down on the drawer, with its list at the top, goes back to the home screen. **Done
+  ahead of I4**, with the same drag as the swipe up: on a touch screen the window passes a swipe
+  on as a drag only when the list cannot scroll that way, so it arrives exactly at the top; a
+  `ScrollHandle` checks the top for the mouse. Checked on a Galaxy S24. With I4 it becomes a
+  framework drag like the rest.
 - A swipe down on the home screen opens the notification shade. That is
   `StatusBarManager.expandNotificationsPanel`, a hidden API that launchers reach through
   reflection, with the `EXPAND_STATUS_BAR` permission. If it is blocked, the gesture does
