@@ -53,6 +53,7 @@ class TextLine internal constructor(
  * own text layout it says what it consists of, down to glyph ids and positions, so any renderer
  * can draw it; painted through [Scene.text], it becomes one [DrawOp.Glyphs] per run.
  */
+@ExperimentalKpuiApi
 class ShapedTextLayout internal constructor(
     override val text: String,
     private val shaped: ShapedText,
@@ -547,6 +548,7 @@ private fun isBreakingSpace(char: Char): Boolean =
  * A text is shaped once and kept, so measuring it at one width and painting it at another
  * shapes it only the first time.
  */
+@ExperimentalKpuiApi
 class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextShaper) : TextSystem {
     private data class Key(val text: String, val font: FontId, val size: Float)
 

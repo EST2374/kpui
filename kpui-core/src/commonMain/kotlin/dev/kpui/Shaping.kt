@@ -15,6 +15,7 @@ value class FontId(val value: Int)
  * from the baseline, both positive; the offsets of the two lines are distances from the baseline
  * to the middle of the line, [underlineOffset] downwards and [strikeoutOffset] upwards.
  */
+@ExperimentalKpuiApi
 class FontMetrics(
     val ascent: Float,
     val descent: Float,
@@ -27,6 +28,7 @@ class FontMetrics(
 )
 
 /** Finds fonts. The first of the three layers of a text system, below [TextShaper]. */
+@ExperimentalKpuiApi
 interface FontSystem {
     /** The face to start with for text in [family] (`null`: the platform's UI font). */
     fun font(family: String?, weight: FontWeight, italic: Boolean): FontId
@@ -45,6 +47,7 @@ interface FontSystem {
 }
 
 /** A stretch of a text in one font: from where the one before it ends up to [end]. */
+@ExperimentalKpuiApi
 class FontRun(val end: Int, val font: FontId)
 
 /**
@@ -54,6 +57,7 @@ class FontRun(val end: Int, val font: FontId)
  *
  * The glyphs are in visual order, left to right, also where the text runs right to left.
  */
+@ExperimentalKpuiApi
 class GlyphRun(
     /** The text the run is part of; it covers the characters from [start] up to [end]. */
     val text: String,
@@ -179,6 +183,7 @@ class GlyphRun(
  * font a character comes from is decided before it is called, and breaking, ordering and
  * aligning lines after it, both in [ShapedTextSystem] and so the same on all platforms.
  */
+@ExperimentalKpuiApi
 interface TextShaper {
     /**
      * Shapes the characters of [text] from [start] up to [end], which contain no line break,

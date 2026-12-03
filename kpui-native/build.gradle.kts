@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.maven.publish)
 }
 
 // The Kotlin/Native desktop (roadmap M6): what the platform gives a native app, through C.
@@ -71,3 +72,10 @@ kotlin {
 // The gallery test compares with the JVM's screenshots; where both run, these come first.
 tasks.named("linuxX64Test") { mustRunAfter(":examples:desktop:screenshots") }
 tasks.matching { it.name == "cinteropWgpuLinuxX64" }.configureEach { dependsOn(":fetchWgpuNative") }
+
+mavenPublishing {
+    pom {
+        name.set("kpui-native")
+        description.set("kpui on Kotlin/Native for Linux: text with HarfBuzz, FreeType, fontconfig and ICU, an SDL3 host and a WebGPU renderer.")
+    }
+}

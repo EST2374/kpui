@@ -1,0 +1,169 @@
+// Klib ABI Dump
+// Targets: [linuxX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.est2374:kpui-native>
+final class dev.kpui.native/ApplicationScope { // dev.kpui.native/ApplicationScope|null[0]
+    final fun window(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., dev.kpui/Color = ..., kotlin/Function0<dev.kpui/View>): dev.kpui.native/SdlWindow // dev.kpui.native/ApplicationScope.window|window(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Boolean;dev.kpui.Color;kotlin.Function0<dev.kpui.View>){}[0]
+}
+
+final class dev.kpui.native/FreeTypeGlyphRasterizer : dev.kpui.gpu/GlyphRasterizer { // dev.kpui.native/FreeTypeGlyphRasterizer|null[0]
+    constructor <init>() // dev.kpui.native/FreeTypeGlyphRasterizer.<init>|<init>(){}[0]
+
+    final fun rasterize(dev.kpui/FontId, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/Int, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.native/FreeTypeGlyphRasterizer.rasterize|rasterize(dev.kpui.FontId;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Int;dev.kpui.gpu.GlyphBitmap){}[0]
+}
+
+final class dev.kpui.native/FreeTypePathRasterizer : dev.kpui.gpu/PathRasterizer { // dev.kpui.native/FreeTypePathRasterizer|null[0]
+    constructor <init>() // dev.kpui.native/FreeTypePathRasterizer.<init>|<init>(){}[0]
+
+    final fun rasterize(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Boolean, kotlin/Float, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.native/FreeTypePathRasterizer.rasterize|rasterize(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Float;dev.kpui.gpu.GlyphBitmap){}[0]
+}
+
+final class dev.kpui.native/HarfBuzzShaper : dev.kpui/TextShaper { // dev.kpui.native/HarfBuzzShaper|null[0]
+    constructor <init>() // dev.kpui.native/HarfBuzzShaper.<init>|<init>(){}[0]
+
+    final fun lineBreaks(kotlin/String, kotlin/Int, kotlin/Int): kotlin/IntArray // dev.kpui.native/HarfBuzzShaper.lineBreaks|lineBreaks(kotlin.String;kotlin.Int;kotlin.Int){}[0]
+    final fun shape(kotlin/String, kotlin/Int, kotlin/Int, kotlin.collections/List<dev.kpui/FontRun>, kotlin/Float): kotlin.collections/List<dev.kpui/GlyphRun> // dev.kpui.native/HarfBuzzShaper.shape|shape(kotlin.String;kotlin.Int;kotlin.Int;kotlin.collections.List<dev.kpui.FontRun>;kotlin.Float){}[0]
+}
+
+final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.native/HeadlessWindow|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Float = ..., dev.kpui/Color = ..., dev.kpui/VirtualClock? = ..., kotlin/Function0<dev.kpui/View>) // dev.kpui.native/HeadlessWindow.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Float;dev.kpui.Color;dev.kpui.VirtualClock?;kotlin.Function0<dev.kpui.View>){}[0]
+
+    final val clock // dev.kpui.native/HeadlessWindow.clock|{}clock[0]
+        final fun <get-clock>(): dev.kpui/VirtualClock? // dev.kpui.native/HeadlessWindow.clock.<get-clock>|<get-clock>(){}[0]
+    final val height // dev.kpui.native/HeadlessWindow.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.native/HeadlessWindow.height.<get-height>|<get-height>(){}[0]
+    final val pixels // dev.kpui.native/HeadlessWindow.pixels|{}pixels[0]
+        final fun <get-pixels>(): dev.kpui.native/Pixels // dev.kpui.native/HeadlessWindow.pixels.<get-pixels>|<get-pixels>(){}[0]
+    final val scale // dev.kpui.native/HeadlessWindow.scale|{}scale[0]
+        final fun <get-scale>(): kotlin/Float // dev.kpui.native/HeadlessWindow.scale.<get-scale>|<get-scale>(){}[0]
+    final val textSystem // dev.kpui.native/HeadlessWindow.textSystem|{}textSystem[0]
+        final fun <get-textSystem>(): dev.kpui.native/NativeTextSystem // dev.kpui.native/HeadlessWindow.textSystem.<get-textSystem>|<get-textSystem>(){}[0]
+    final val width // dev.kpui.native/HeadlessWindow.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.native/HeadlessWindow.width.<get-width>|<get-width>(){}[0]
+    final val window // dev.kpui.native/HeadlessWindow.window|{}window[0]
+        final fun <get-window>(): dev.kpui/Window // dev.kpui.native/HeadlessWindow.window.<get-window>|<get-window>(){}[0]
+
+    final var clipboardText // dev.kpui.native/HeadlessWindow.clipboardText|{}clipboardText[0]
+        final fun <get-clipboardText>(): kotlin/String? // dev.kpui.native/HeadlessWindow.clipboardText.<get-clipboardText>|<get-clipboardText>(){}[0]
+        final fun <set-clipboardText>(kotlin/String?) // dev.kpui.native/HeadlessWindow.clipboardText.<set-clipboardText>|<set-clipboardText>(kotlin.String?){}[0]
+    final var cursor // dev.kpui.native/HeadlessWindow.cursor|{}cursor[0]
+        final fun <get-cursor>(): dev.kpui/Cursor // dev.kpui.native/HeadlessWindow.cursor.<get-cursor>|<get-cursor>(){}[0]
+    final var frameRequested // dev.kpui.native/HeadlessWindow.frameRequested|{}frameRequested[0]
+        final fun <get-frameRequested>(): kotlin/Boolean // dev.kpui.native/HeadlessWindow.frameRequested.<get-frameRequested>|<get-frameRequested>(){}[0]
+    final var textInputActive // dev.kpui.native/HeadlessWindow.textInputActive|{}textInputActive[0]
+        final fun <get-textInputActive>(): kotlin/Boolean // dev.kpui.native/HeadlessWindow.textInputActive.<get-textInputActive>|<get-textInputActive>(){}[0]
+    final var timeNanos // dev.kpui.native/HeadlessWindow.timeNanos|{}timeNanos[0]
+        final fun <get-timeNanos>(): kotlin/Long // dev.kpui.native/HeadlessWindow.timeNanos.<get-timeNanos>|<get-timeNanos>(){}[0]
+
+    final fun advance(kotlin/Long) // dev.kpui.native/HeadlessWindow.advance|advance(kotlin.Long){}[0]
+    final fun boundsOf(kotlin/Any): dev.kpui/Rect // dev.kpui.native/HeadlessWindow.boundsOf|boundsOf(kotlin.Any){}[0]
+    final fun click(dev.kpui/Found) // dev.kpui.native/HeadlessWindow.click|click(dev.kpui.Found){}[0]
+    final fun click(kotlin/Any) // dev.kpui.native/HeadlessWindow.click|click(kotlin.Any){}[0]
+    final fun click(kotlin/Float, kotlin/Float) // dev.kpui.native/HeadlessWindow.click|click(kotlin.Float;kotlin.Float){}[0]
+    final fun clickText(kotlin/String) // dev.kpui.native/HeadlessWindow.clickText|clickText(kotlin.String){}[0]
+    final fun dispose() // dev.kpui.native/HeadlessWindow.dispose|dispose(){}[0]
+    final fun find(kotlin/Function1<dev.kpui/Found, kotlin/Boolean> = ...): kotlin.collections/List<dev.kpui/Found> // dev.kpui.native/HeadlessWindow.find|find(kotlin.Function1<dev.kpui.Found,kotlin.Boolean>){}[0]
+    final fun hoverText(kotlin/String) // dev.kpui.native/HeadlessWindow.hoverText|hoverText(kotlin.String){}[0]
+    final fun render(kotlin/Int = ...): dev.kpui.native/Pixels // dev.kpui.native/HeadlessWindow.render|render(kotlin.Int){}[0]
+    final fun renderFrame(): dev.kpui/Scene // dev.kpui.native/HeadlessWindow.renderFrame|renderFrame(){}[0]
+    final fun requestFrame() // dev.kpui.native/HeadlessWindow.requestFrame|requestFrame(){}[0]
+    final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/HeadlessWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
+    final fun screenshot(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.screenshot|screenshot(kotlin.String){}[0]
+    final fun setCursor(dev.kpui/Cursor) // dev.kpui.native/HeadlessWindow.setCursor|setCursor(dev.kpui.Cursor){}[0]
+    final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/HeadlessWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+    final fun shows(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.shows|shows(kotlin.String){}[0]
+}
+
+final class dev.kpui.native/NativeTextSystem : dev.kpui/TextSystem { // dev.kpui.native/NativeTextSystem|null[0]
+    constructor <init>() // dev.kpui.native/NativeTextSystem.<init>|<init>(){}[0]
+
+    final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui.native/NativeTextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
+}
+
+final class dev.kpui.native/OffscreenTarget { // dev.kpui.native/OffscreenTarget|null[0]
+    constructor <init>(dev.kpui.native/WgpuContext, kotlin/Int, kotlin/Int) // dev.kpui.native/OffscreenTarget.<init>|<init>(dev.kpui.native.WgpuContext;kotlin.Int;kotlin.Int){}[0]
+
+    final val height // dev.kpui.native/OffscreenTarget.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.native/OffscreenTarget.height.<get-height>|<get-height>(){}[0]
+    final val width // dev.kpui.native/OffscreenTarget.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.native/OffscreenTarget.width.<get-width>|<get-width>(){}[0]
+
+    final fun close() // dev.kpui.native/OffscreenTarget.close|close(){}[0]
+    final fun read(): kotlin/IntArray // dev.kpui.native/OffscreenTarget.read|read(){}[0]
+}
+
+final class dev.kpui.native/Pixels { // dev.kpui.native/Pixels|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/IntArray) // dev.kpui.native/Pixels.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.IntArray){}[0]
+
+    final val argb // dev.kpui.native/Pixels.argb|{}argb[0]
+        final fun <get-argb>(): kotlin/IntArray // dev.kpui.native/Pixels.argb.<get-argb>|<get-argb>(){}[0]
+    final val height // dev.kpui.native/Pixels.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.native/Pixels.height.<get-height>|<get-height>(){}[0]
+    final val width // dev.kpui.native/Pixels.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.native/Pixels.width.<get-width>|<get-width>(){}[0]
+}
+
+final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native/SdlWindow|null[0]
+    final val drawsWithGpu // dev.kpui.native/SdlWindow.drawsWithGpu|{}drawsWithGpu[0]
+        final fun <get-drawsWithGpu>(): kotlin/Boolean // dev.kpui.native/SdlWindow.drawsWithGpu.<get-drawsWithGpu>|<get-drawsWithGpu>(){}[0]
+    final val textSystem // dev.kpui.native/SdlWindow.textSystem|{}textSystem[0]
+        final fun <get-textSystem>(): dev.kpui.native/NativeTextSystem // dev.kpui.native/SdlWindow.textSystem.<get-textSystem>|<get-textSystem>(){}[0]
+    final val window // dev.kpui.native/SdlWindow.window|{}window[0]
+        final fun <get-window>(): dev.kpui/Window // dev.kpui.native/SdlWindow.window.<get-window>|<get-window>(){}[0]
+
+    final var clipboardText // dev.kpui.native/SdlWindow.clipboardText|{}clipboardText[0]
+        final fun <get-clipboardText>(): kotlin/String? // dev.kpui.native/SdlWindow.clipboardText.<get-clipboardText>|<get-clipboardText>(){}[0]
+        final fun <set-clipboardText>(kotlin/String?) // dev.kpui.native/SdlWindow.clipboardText.<set-clipboardText>|<set-clipboardText>(kotlin.String?){}[0]
+
+    final fun close() // dev.kpui.native/SdlWindow.close|close(){}[0]
+    final fun requestFrame() // dev.kpui.native/SdlWindow.requestFrame|requestFrame(){}[0]
+    final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/SdlWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
+    final fun resetInputMethod() // dev.kpui.native/SdlWindow.resetInputMethod|resetInputMethod(){}[0]
+    final fun setCursor(dev.kpui/Cursor) // dev.kpui.native/SdlWindow.setCursor|setCursor(dev.kpui.Cursor){}[0]
+    final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/SdlWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+}
+
+final class dev.kpui.native/WgpuContext { // dev.kpui.native/WgpuContext|null[0]
+    final val adapterName // dev.kpui.native/WgpuContext.adapterName|{}adapterName[0]
+        final fun <get-adapterName>(): kotlin/String // dev.kpui.native/WgpuContext.adapterName.<get-adapterName>|<get-adapterName>(){}[0]
+    final val backend // dev.kpui.native/WgpuContext.backend|{}backend[0]
+        final fun <get-backend>(): kotlin/String // dev.kpui.native/WgpuContext.backend.<get-backend>|<get-backend>(){}[0]
+    final val isHardware // dev.kpui.native/WgpuContext.isHardware|{}isHardware[0]
+        final fun <get-isHardware>(): kotlin/Boolean // dev.kpui.native/WgpuContext.isHardware.<get-isHardware>|<get-isHardware>(){}[0]
+
+    final fun checkErrors() // dev.kpui.native/WgpuContext.checkErrors|checkErrors(){}[0]
+    final fun close() // dev.kpui.native/WgpuContext.close|close(){}[0]
+    final fun finish() // dev.kpui.native/WgpuContext.finish|finish(){}[0]
+
+    final object Companion { // dev.kpui.native/WgpuContext.Companion|null[0]
+        final val shared // dev.kpui.native/WgpuContext.Companion.shared|{}shared[0]
+            final fun <get-shared>(): dev.kpui.native/WgpuContext? // dev.kpui.native/WgpuContext.Companion.shared.<get-shared>|<get-shared>(){}[0]
+
+        final fun open(): dev.kpui.native/WgpuContext? // dev.kpui.native/WgpuContext.Companion.open|open(){}[0]
+    }
+}
+
+final class dev.kpui.native/WgpuRenderer { // dev.kpui.native/WgpuRenderer|null[0]
+    constructor <init>(dev.kpui.native/WgpuContext, dev.kpui.gpu/GlyphAtlas, dev.kpui.gpu/ImageStore? = ...) // dev.kpui.native/WgpuRenderer.<init>|<init>(dev.kpui.native.WgpuContext;dev.kpui.gpu.GlyphAtlas;dev.kpui.gpu.ImageStore?){}[0]
+
+    final fun close() // dev.kpui.native/WgpuRenderer.close|close(){}[0]
+    final fun render(dev.kpui.gpu/GpuFrame, dev.kpui.native/OffscreenTarget, kotlin/FloatArray? = ...) // dev.kpui.native/WgpuRenderer.render|render(dev.kpui.gpu.GpuFrame;dev.kpui.native.OffscreenTarget;kotlin.FloatArray?){}[0]
+}
+
+final object dev.kpui.native/FreeTypeFonts : dev.kpui/FontSystem { // dev.kpui.native/FreeTypeFonts|null[0]
+    final fun covers(dev.kpui/FontId, kotlin/Int): kotlin/Boolean // dev.kpui.native/FreeTypeFonts.covers|covers(dev.kpui.FontId;kotlin.Int){}[0]
+    final fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui.native/FreeTypeFonts.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
+    final fun font(kotlin/String?, dev.kpui/FontWeight, kotlin/Boolean): dev.kpui/FontId // dev.kpui.native/FreeTypeFonts.font|font(kotlin.String?;dev.kpui.FontWeight;kotlin.Boolean){}[0]
+    final fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui.native/FreeTypeFonts.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
+}
+
+final fun dev.kpui.native/application(kotlin/Function1<dev.kpui.native/ApplicationScope, kotlin/Unit>) // dev.kpui.native/application|application(kotlin.Function1<dev.kpui.native.ApplicationScope,kotlin.Unit>){}[0]
+final fun dev.kpui.native/decodePng(kotlin/ByteArray): dev.kpui/Image // dev.kpui.native/decodePng|decodePng(kotlin.ByteArray){}[0]
+final fun dev.kpui.native/encodePng(dev.kpui.native/Pixels): kotlin/ByteArray // dev.kpui.native/encodePng|encodePng(dev.kpui.native.Pixels){}[0]
+final fun dev.kpui.native/installNativeImageDecoder() // dev.kpui.native/installNativeImageDecoder|installNativeImageDecoder(){}[0]
+final fun dev.kpui.native/readPng(kotlin/String): dev.kpui.native/Pixels? // dev.kpui.native/readPng|readPng(kotlin.String){}[0]
+final fun dev.kpui.native/writePng(kotlin/String, dev.kpui.native/Pixels): kotlin/Boolean // dev.kpui.native/writePng|writePng(kotlin.String;dev.kpui.native.Pixels){}[0]

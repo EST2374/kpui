@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.maven.publish)
 }
 
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
@@ -49,5 +50,12 @@ kotlin {
             // costs is measured in the benchmarks module, on the editor of its scenarios.
             implementation(project(":examples:gallery"))
         }
+    }
+}
+
+mavenPublishing {
+    pom {
+        name.set("kpui-gpu")
+        description.set("kpui GPU renderer: batching a kpui scene for the GPU, the glyph atlas, and a CPU reference of its shaders.")
     }
 }

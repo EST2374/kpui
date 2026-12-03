@@ -1,0 +1,47 @@
+public final class dev/kpui/wgpu/OffscreenTarget : java/lang/AutoCloseable {
+	public fun <init> (Ldev/kpui/wgpu/WgpuContext;II)V
+	public fun close ()V
+	public final fun getHeight ()I
+	public final fun getView ()Ljava/lang/foreign/MemorySegment;
+	public final fun getWidth ()I
+	public final fun read ()[I
+}
+
+public final class dev/kpui/wgpu/WgpuContext : java/lang/AutoCloseable {
+	public static final field Companion Ldev/kpui/wgpu/WgpuContext$Companion;
+	public final fun checkErrors ()V
+	public fun close ()V
+	public final fun finish ()V
+	public final fun getAdapterName ()Ljava/lang/String;
+	public final fun getBackend ()Ljava/lang/String;
+	public final fun isHardware ()Z
+}
+
+public final class dev/kpui/wgpu/WgpuContext$Companion {
+	public final fun defaultLibrary ()Ljava/nio/file/Path;
+	public final fun open (Ljava/nio/file/Path;)Ldev/kpui/wgpu/WgpuContext;
+	public static synthetic fun open$default (Ldev/kpui/wgpu/WgpuContext$Companion;Ljava/nio/file/Path;ILjava/lang/Object;)Ldev/kpui/wgpu/WgpuContext;
+}
+
+public final class dev/kpui/wgpu/WgpuDesktopSurface : dev/kpui/desktop/DesktopSurface {
+	public fun dispose ()V
+	public fun getComponent ()Ljava/awt/Component;
+	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
+	public fun requestFrame ()V
+	public fun setInputMethodRequests (Ljava/awt/im/InputMethodRequests;)V
+}
+
+public final class dev/kpui/wgpu/WgpuRenderer : java/lang/AutoCloseable {
+	public fun <init> (Ldev/kpui/wgpu/WgpuContext;Ldev/kpui/gpu/GlyphAtlas;ILdev/kpui/gpu/ImageStore;)V
+	public synthetic fun <init> (Ldev/kpui/wgpu/WgpuContext;Ldev/kpui/gpu/GlyphAtlas;ILdev/kpui/gpu/ImageStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close ()V
+	public final fun render (Ldev/kpui/gpu/GpuFrame;Ljava/lang/foreign/MemorySegment;[F)V
+	public static synthetic fun render$default (Ldev/kpui/wgpu/WgpuRenderer;Ldev/kpui/gpu/GpuFrame;Ljava/lang/foreign/MemorySegment;[FILjava/lang/Object;)V
+}
+
+public final class dev/kpui/wgpu/WgpuSurfaceFactory : dev/kpui/desktop/DesktopSurfaceFactory {
+	public fun <init> ()V
+	public fun create-GKXrQ6I (Ldev/kpui/Window;I)Ldev/kpui/desktop/DesktopSurface;
+	public fun getName ()Ljava/lang/String;
+}
+
