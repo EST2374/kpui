@@ -1,6 +1,9 @@
 package dev.kpui.examples.android
 
+import android.annotation.TargetApi
 import android.app.Activity
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -11,6 +14,8 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.MediaStore
 import android.text.format.DateFormat
@@ -20,7 +25,9 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.WallpaperTone
 import java.util.Date
 import java.util.Locale
 
@@ -30,17 +37,24 @@ import java.util.Locale
  */
 class LauncherActivity : Activity() {
     private lateinit var model: LauncherModel
+    private var wallpaper: WallpaperWatcher? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val catalog = AndroidAppCatalog(this)
-        model = LauncherModel(catalog, AndroidClock(this))
+        model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this))
         setKpuiContent { LauncherView(model, systemWallpaper = true) }
         // With three-button navigation Android puts a scrim behind the buttons for contrast; a
         // home screen shows the wallpaper there instead. Only after the content is set: building
         // the window's decor reads the theme's value and would overwrite this one.
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
+        if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { model.wallpaperTone = it }
+    }
+
+    override fun onDestroy() {
+        wallpaper?.stop()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -54,6 +68,34 @@ class LauncherActivity : Activity() {
         super.onNewIntent(intent)
         // The home button while the launcher is already in front.
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) model.goHome()
+    }
+}
+
+/**
+ * Tells [onTone] how light the system wallpaper is, now and whenever it changes. Android 12 and
+ * later say whether dark text reads on it; before that, the wallpaper's main colour decides.
+ */
+@TargetApi(27)
+private class WallpaperWatcher(context: Context, private val onTone: (WallpaperTone) -> Unit) {
+    private val manager = WallpaperManager.getInstance(context)
+    private val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) onTone(toneOf(colors))
+    }
+
+    init {
+        onTone(toneOf(manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)))
+        // On the main thread, where the model's state is changed.
+        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+    }
+
+    fun stop() = manager.removeOnColorsChangedListener(listener)
+
+    private fun toneOf(colors: WallpaperColors?): WallpaperTone = when {
+        // Live wallpapers often report nothing (Samsung's own on a Galaxy S24 does).
+        colors == null -> WallpaperTone.Unknown
+        Build.VERSION.SDK_INT >= 31 ->
+            if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0) WallpaperTone.Light else WallpaperTone.Dark
+        else -> if (colors.primaryColor.luminance() > 0.5f) WallpaperTone.Light else WallpaperTone.Dark
     }
 }
 
@@ -111,6 +153,17 @@ private fun Drawable.toImage(side: Int): Image {
     setBounds(0, 0, side, side)
     draw(Canvas(bitmap))
     return Image(side, side, bitmap)
+}
+
+/** The launcher's layout in the app's `SharedPreferences`, which outlive the process. */
+private class PreferencesStore(context: Context) : LauncherStore {
+    private val preferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+
+    override fun load(): String? = preferences.getString("layout", null)
+
+    override fun save(text: String) {
+        preferences.edit().putString("layout", text).apply()
+    }
 }
 
 /** The time in the user's 12- or 24-hour format, and the date in their language. */

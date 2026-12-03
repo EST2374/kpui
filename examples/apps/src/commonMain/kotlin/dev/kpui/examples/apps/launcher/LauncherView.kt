@@ -44,14 +44,20 @@ class LauncherView(
 
     override fun render(): Element = surface(themes) {
         col()
+        val lightWallpaper = model.wallpaperTone == WallpaperTone.Light
+        // The drawer darkens the wallpaper, so it always has light text; the home screen
+        // follows the wallpaper.
+        val darkInk = lightWallpaper && !model.drawerOpen
         if (systemWallpaper) {
-            bg(Color.Transparent)
-            // The wallpaper is behind the bars too; light icons read best on most of them.
-            reportContentBehindBars(dark = true, color = Color.Transparent)
+            val shaded = model.wallpaperTone == WallpaperTone.Unknown && !model.drawerOpen
+            bg(if (shaded) Shade else Color.Transparent)
+            // The wallpaper is behind the bars too: their icons follow it, as the text does.
+            reportContentBehindBars(dark = !darkInk, color = Color.Transparent)
         } else {
-            bg(linearGradient(160f, 0f to hsla(262f, 0.42f, 0.34f), 0.55f to hsla(228f, 0.48f, 0.22f), 1f to hsla(200f, 0.60f, 0.14f)))
+            bg(if (lightWallpaper) LightWallpaper else DarkWallpaper)
+            reportContentBehindBars(dark = !darkInk, color = if (darkInk) rgb(0xF4EDF2) else rgb(0x101018))
         }
-        textColor(Color.White)
+        textColor(ink(darkInk))
         // The drawer darkens the wallpaper behind the status bar too, so the bar reads on it.
         if (model.drawerOpen) {
             if (systemWallpaper) bg(Color.Black.withAlpha(0.5f)) else bg(rgb(0x101018))
@@ -68,6 +74,7 @@ class LauncherView(
     // -----------------------------------------------------------------------------------------
 
     private fun ParentElement.home() = div {
+        val ink = ink(model.wallpaperTone == WallpaperTone.Light)
         id("home")
         flex1(); col(); p(if (compact) 20.px else 32.px)
         onMouseDown { swipeStartY = it.position.y }
@@ -88,23 +95,24 @@ class LauncherView(
             id("clock")
             col(); gap(2.px); mt(24.px)
             text(model.time) { size(72.px); weight(FontWeight.Light) }
-            text(model.date) { size(17.px); color(Color.White.withAlpha(0.82f)) }
+            text(model.date) { size(17.px); color(ink.withAlpha(0.82f)) }
         }
         div { flex1() }
         div {
             id("all-apps")
             col(); itemsCenter(); gap(2.px); py(10.px); cursorPointer()
             onClick { model.openDrawer() }
-            icon(ChevronUp) { size(22.px); stroke(2.4f); color(Color.White.withAlpha(0.85f)) }
-            text("All apps") { size(12.px); color(Color.White.withAlpha(0.85f)) }
+            icon(ChevronUp) { size(22.px); stroke(2.4f); color(ink.withAlpha(0.85f)) }
+            text("All apps") { size(12.px); color(ink.withAlpha(0.85f)) }
         }
         div {
             id("dock")
             row(); justifyAround(); itemsCenter(); p(12.px); mt(8.px)
-            rounded(28.px); bg(Color.White.withAlpha(0.16f))
+            // Frosted on any wallpaper: a light one takes more white before it shows.
+            rounded(28.px); bg(Color.White.withAlpha(if (ink == Color.White) 0.16f else 0.32f))
             val dock = model.dock
             if (dock.isEmpty()) {
-                text("Long-press an app to add it here") { size(13.px); color(Color.White.withAlpha(0.7f)); py(18.px) }
+                text("Long-press an app to add it here") { size(13.px); color(ink.withAlpha(0.7f)); py(18.px) }
             }
             for (app in dock) appIcon(app, label = false)
         }
@@ -184,7 +192,11 @@ class LauncherView(
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
-            item(if (model.isInDock(app)) "Remove from dock" else "Add to dock") { model.toggleDock(app) }
+            when {
+                model.isInDock(app) -> item("Remove from dock") { model.toggleDock(app) }
+                model.dockIsFull -> item("Dock is full", enabled = false) {}
+                else -> item("Add to dock") { model.toggleDock(app) }
+            }
             item("App info") { model.showDetails(app) }
         }
     }
@@ -215,7 +227,21 @@ class LauncherView(
         pressJob = null
     }
 
+    /** The text colour on the home screen: near black on a light wallpaper, white on a dark one. */
+    private fun ink(dark: Boolean): Color = if (dark) rgb(0x1B1B1F) else Color.White
+
     private companion object {
         const val ChevronUp = "M5 15l7-7 7 7"
+
+        /** Darkens the top (the status bar and the clock) and the bottom (the dock) of a wallpaper of unknown tone. */
+        val Shade = linearGradient(
+            90f,
+            0f to Color.Black.withAlpha(0.32f), 0.28f to Color.Transparent,
+            0.72f to Color.Transparent, 1f to Color.Black.withAlpha(0.32f),
+        )
+
+        /** The view's own wallpapers, where there is no system one (the desktop, the tests). */
+        val DarkWallpaper = linearGradient(160f, 0f to hsla(262f, 0.42f, 0.34f), 0.55f to hsla(228f, 0.48f, 0.22f), 1f to hsla(200f, 0.60f, 0.14f))
+        val LightWallpaper = linearGradient(160f, 0f to hsla(330f, 0.55f, 0.90f), 0.55f to hsla(280f, 0.45f, 0.86f), 1f to hsla(210f, 0.55f, 0.84f))
     }
 }

@@ -34,6 +34,70 @@ interface AppCatalog {
     fun defaultDock(): List<String> = emptyList()
 }
 
+/**
+ * Where the launcher keeps its layout between runs, as one text that [LauncherLayout] writes and
+ * reads. Android keeps it in `SharedPreferences`, the desktop in `java.util.prefs`;
+ * [MemoryStore] keeps it for the tests.
+ */
+interface LauncherStore {
+    /** The text saved last, or `null` if nothing was saved yet. */
+    fun load(): String?
+
+    /** Replaces what is saved with [text]. */
+    fun save(text: String)
+}
+
+/** A [LauncherStore] that keeps the text in memory, for the tests and the desktop preview. */
+class MemoryStore(private var text: String? = null) : LauncherStore {
+    override fun load(): String? = text
+
+    override fun save(text: String) {
+        this.text = text
+    }
+}
+
+/**
+ * What the launcher saves: for now the dock, later its pages, folders and settings
+ * (LAUNCHER-ROADMAP.md). Written as lines of a key and its values, separated by spaces, under a
+ * version line; ids never contain spaces (Android's component names cannot). Unknown keys are
+ * skipped, so an older launcher reads a newer layout as far as it understands it.
+ */
+data class LauncherLayout(val dock: List<String>) {
+    /** The layout as the text [parse] reads. */
+    fun write(): String = buildString {
+        append(HEADER).append(' ').append(VERSION).append('\n')
+        append("dock")
+        for (id in dock) append(' ').append(id)
+        append('\n')
+    }
+
+    companion object {
+        private const val HEADER = "kpui-launcher"
+        private const val VERSION = 1
+
+        /** The layout in [text], or `null` if it is not one this launcher wrote. */
+        fun parse(text: String?): LauncherLayout? {
+            val lines = text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: return null
+            val header = lines.firstOrNull()?.split(' ') ?: return null
+            if (header.size != 2 || header[0] != HEADER || header[1].toIntOrNull() == null) return null
+            var dock: List<String>? = null
+            for (line in lines.drop(1)) {
+                val parts = line.split(' ').filter { it.isNotEmpty() }
+                if (parts.firstOrNull() == "dock") dock = parts.drop(1)
+            }
+            return LauncherLayout(dock ?: return null)
+        }
+    }
+}
+
+/**
+ * How light the wallpaper behind the home screen is. It picks the colour of the clock, the labels
+ * and the system bars' icons: dark ones on a [Light] wallpaper, light ones on a [Dark] one. When
+ * it is [Unknown] (many live wallpapers report no colours), the text is light and a soft shade at
+ * the top and the bottom keeps it readable on whatever is there.
+ */
+enum class WallpaperTone { Dark, Light, Unknown }
+
 /** The clock on the home screen: the time and the date as the platform writes them. */
 fun interface LauncherClock {
     /** The time and the date now, e.g. `"09:41"` and `"Wednesday, 2 December"`. */
@@ -42,20 +106,31 @@ fun interface LauncherClock {
 
 /**
  * The launcher's state: the apps, the ones in the dock, the app drawer and its search, and the
- * menu that a long press opens on an app.
+ * menu that a long press opens on an app. The dock comes from [store] when it holds a layout,
+ * otherwise from [dock], and every change to it is saved there.
  */
 class LauncherModel(
     private val catalog: AppCatalog,
     private val clock: LauncherClock,
     dock: List<String> = catalog.defaultDock(),
+    private val store: LauncherStore = MemoryStore(),
 ) : Entity() {
     /** Every app, by label. */
     var apps by state(sorted(catalog.apps()))
         private set
 
-    /** The ids of the apps in the dock, left to right. Ids of apps that are gone are skipped. */
-    var dockIds by state(dock.ifEmpty { apps.take(DOCK_SIZE).map { it.id } })
+    /**
+     * The ids of the apps in the dock, left to right, at most [DOCK_SIZE]. Apps that were
+     * uninstalled leave it when the apps are read again ([refresh]).
+     */
+    var dockIds by state(initialDock(dock))
         private set
+
+    /**
+     * How light the wallpaper is. Android sets it from the wallpaper's colours and keeps it
+     * current; the desktop's own wallpaper is dark unless a caller sets it.
+     */
+    var wallpaperTone by state(WallpaperTone.Dark)
 
     /** Whether the app drawer covers the home screen. */
     var drawerOpen by state(false)
@@ -87,9 +162,14 @@ class LauncherModel(
 
     fun isInDock(app: LauncherApp): Boolean = app.id in dockIds
 
+    /** Whether the dock has room for another app. */
+    val dockIsFull: Boolean get() = dockIds.size >= DOCK_SIZE
+
     /** Asks the catalog again, after apps were installed or removed. */
     fun refresh() {
         apps = sorted(catalog.apps())
+        val installed = dockIds.filter { id -> apps.any { it.id == id } }
+        if (installed != dockIds) changeDock(installed)
     }
 
     /** Keeps [time] and [date] current, checking every few seconds. Call it once the window exists. */
@@ -149,13 +229,26 @@ class LauncherModel(
         catalog.showDetails(app)
     }
 
-    /** Puts [app] at the end of the dock, or takes it out. In a full dock it takes the last app's place. */
+    /**
+     * Puts [app] at the end of the dock, or takes it out. A full dock takes no more: the menu
+     * offers no "Add to dock" there, instead of pushing another app out unasked.
+     */
     fun toggleDock(app: LauncherApp) {
-        dockIds = when {
-            app.id in dockIds -> dockIds - app.id
-            dockIds.size >= DOCK_SIZE -> dockIds.dropLast(1) + app.id
-            else -> dockIds + app.id
+        when {
+            app.id in dockIds -> changeDock(dockIds - app.id)
+            !dockIsFull -> changeDock(dockIds + app.id)
         }
+    }
+
+    private fun changeDock(ids: List<String>) {
+        dockIds = ids
+        store.save(LauncherLayout(ids).write())
+    }
+
+    /** The saved dock if there is one, else [fallback], else the first apps; without uninstalled apps. */
+    private fun initialDock(fallback: List<String>): List<String> {
+        val ids = LauncherLayout.parse(store.load())?.dock ?: fallback.ifEmpty { apps.take(DOCK_SIZE).map { it.id } }
+        return ids.filter { id -> apps.any { it.id == id } }.distinct().take(DOCK_SIZE)
     }
 
     companion object {

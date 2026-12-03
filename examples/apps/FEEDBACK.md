@@ -162,8 +162,12 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    `AndroidSceneRenderer`. `decodeImage` wants encoded bytes. *Would help:* `Bitmap.toImage()` and
    `Drawable.toImage(size)` in `dev.kpui.android`.
 
-Not kpui's to solve, but noted: the dock lives in memory only, so it is lost when Android ends
-the process (an app stores that in its own preferences).
+7. **Nowhere to keep settings.** Saving the dock (LAUNCHER-ROADMAP.md, H1) took a
+   `LauncherStore` interface, one implementation per platform (`SharedPreferences` on Android,
+   `java.util.prefs` on the desktop) and a text format of its own, since `commonMain` has no
+   serialization. Every app that remembers anything writes the same three pieces again.
+   *Would help:* a small key-value store in kpui (`Kpui.settings` with strings, numbers and
+   lists), which each host backs with what the platform has, and a memory one for the tests.
 
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`

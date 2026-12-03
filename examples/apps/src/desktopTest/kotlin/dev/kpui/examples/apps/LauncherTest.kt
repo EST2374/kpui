@@ -2,10 +2,14 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.WallpaperTone
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -95,6 +99,8 @@ class LauncherTest {
 
     @Test
     fun aLongPressOpensTheMenuWithoutLaunchingAndPinsTheAppToTheDock() {
+        // The dock starts full, so make room first.
+        model.toggleDock(model.dock.last())
         model.openDrawer()
         host.renderPng()
         val maps = centerOf("sample.maps")
@@ -108,11 +114,103 @@ class LauncherTest {
         window.clickText("Add to dock")
         host.renderPng()
         assertNull(model.menu)
-        // The dock was full: Maps takes the last place.
         assertEquals(
             listOf("sample.phone", "sample.messages", "sample.browser", "sample.camera", "sample.maps"),
             model.dockIds,
         )
+    }
+
+    @Test
+    fun theBarsFollowTheWallpaperOnTheHomeScreenAndStayLightOverTheDrawer() {
+        assertEquals(true, window.contentIsDark, "a dark wallpaper wants light icons")
+
+        model.wallpaperTone = WallpaperTone.Light
+        host.renderPng()
+        assertEquals(false, window.contentIsDark, "a light one dark icons")
+        assertTrue(window.shows("09:41"))
+
+        // The drawer darkens the wallpaper, whatever it is.
+        model.openDrawer()
+        host.renderPng()
+        assertEquals(true, window.contentIsDark)
+        model.closeDrawer()
+        host.renderPng()
+        assertEquals(false, window.contentIsDark)
+
+        // A wallpaper that does not say gets light text and icons, over a shade.
+        model.wallpaperTone = WallpaperTone.Unknown
+        host.renderPng()
+        assertEquals(true, window.contentIsDark)
+    }
+
+    @Test
+    fun aFullDockTakesNoMoreApps() {
+        model.openDrawer()
+        host.renderPng()
+        val maps = centerOf("sample.maps")
+        window.mouseDown(maps.x, maps.y, MouseButton.Right)
+        window.mouseUp(maps.x, maps.y, MouseButton.Right)
+        host.renderPng()
+        assertTrue(window.shows("Dock is full"))
+        assertFalse(window.shows("Add to dock"))
+        val before = model.dockIds
+        window.clickText("Dock is full")
+        host.renderPng()
+        assertEquals(before, model.dockIds, "a disabled entry does nothing")
+        model.toggleDock(model.apps.first { it.id == "sample.maps" })
+        assertEquals(before, model.dockIds, "nor does the model push an app out")
+    }
+
+    @Test
+    fun theDockIsSavedAndComesBack() {
+        val store = MemoryStore()
+        val clock = LauncherClock { "09:41" to "Wednesday, 2 December" }
+        val first = LauncherModel(catalog, clock, store = store)
+        first.toggleDock(first.apps.first { it.id == "sample.phone" })
+        first.toggleDock(first.apps.first { it.id == "sample.maps" })
+        val expected = listOf("sample.messages", "sample.browser", "sample.camera", "sample.music", "sample.maps")
+        assertEquals(expected, first.dockIds)
+
+        val second = LauncherModel(catalog, clock, store = store)
+        assertEquals(expected, second.dockIds)
+    }
+
+    @Test
+    fun anEmptiedDockStaysEmpty() {
+        val store = MemoryStore()
+        val clock = LauncherClock { "09:41" to "Wednesday, 2 December" }
+        val first = LauncherModel(catalog, clock, store = store)
+        for (app in first.dock) first.toggleDock(app)
+        assertEquals(emptyList(), LauncherModel(catalog, clock, store = store).dockIds)
+    }
+
+    @Test
+    fun aBrokenOrForeignLayoutFallsBackToTheDefaultDock() {
+        val clock = LauncherClock { "09:41" to "Wednesday, 2 December" }
+        val default = LauncherModel(catalog, clock).dockIds
+        for (text in listOf("", "garbage", "kpui-launcher\ndock a", "other 1\ndock sample.maps", "kpui-launcher 1\n")) {
+            assertEquals(default, LauncherModel(catalog, clock, store = MemoryStore(text)).dockIds, "for \"$text\"")
+        }
+        // A newer layout with keys this launcher does not know still gives its dock.
+        val newer = "kpui-launcher 7\npages 2\ndock sample.maps sample.notes\n"
+        assertEquals(listOf("sample.maps", "sample.notes"), LauncherModel(catalog, clock, store = MemoryStore(newer)).dockIds)
+    }
+
+    @Test
+    fun uninstalledAppsLeaveTheDock() {
+        val apps = SampleCatalog()
+        var gone = setOf<String>()
+        val shrinking = object : AppCatalog by apps {
+            override fun apps() = apps.apps().filter { it.id !in gone }
+        }
+        val store = MemoryStore("kpui-launcher 1\ndock sample.phone sample.unknown sample.maps\n")
+        val m = LauncherModel(shrinking, LauncherClock { "09:41" to "today" }, store = store)
+        assertEquals(listOf("sample.phone", "sample.maps"), m.dockIds, "an id no app has is dropped on load")
+
+        gone = setOf("sample.phone")
+        m.refresh()
+        assertEquals(listOf("sample.maps"), m.dockIds)
+        assertEquals(listOf("sample.maps"), LauncherLayout.parse(store.load())?.dock, "and saved without it")
     }
 
     @Test

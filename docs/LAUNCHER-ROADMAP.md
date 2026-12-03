@@ -13,8 +13,8 @@ workaround in the example that hides the gap.
 
 ## Status
 
-- [ ] H1 Saved layout and a full dock
-- [ ] H2 Bars and text that read on any wallpaper
+- [x] H1 Saved layout and a full dock
+- [x] H2 Bars and text that read on any wallpaper
 - [ ] H3 App shortcuts and a fuller app menu
 - [ ] H4 Gestures · Depends on: I4
 - [ ] H5 Home pages with an icon grid · Depends on: H1, I4
@@ -70,6 +70,11 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   older text falls back to the default dock, a full dock refuses another app.
 - On the phone: change the dock, kill the process (`am force-stop`), start it again, and the
   dock is still the same.
+- **Done.** `LauncherStore` with `MemoryStore`, and `LauncherLayout`, which writes a version line
+  and a `dock` line and skips keys it does not know. A full dock shows a greyed-out "Dock is
+  full". `refresh()` drops apps that were uninstalled and saves the result. Five new cases in
+  `LauncherTest`. On a Galaxy S24, a dock with one app removed survived `am force-stop`.
+  Learned: kpui has no place for settings (FEEDBACK, launcher point 7).
 
 ### H2 · Bars and text that read on any wallpaper
 
@@ -80,6 +85,15 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - Until K3 lands, a soft dark gradient behind the clock keeps light text readable. With K3, a
   text shadow replaces it.
 - Tests: the view with a light and a dark tone (which colours the text gets). Screenshots of both.
+- **Done.** `WallpaperTone` (`Dark`, `Light`, `Unknown`) is state in the model. Android reads it
+  with `WallpaperWatcher` (hints from Android 12, the main colour's luminance before that) and
+  follows changes. A light wallpaper gets near-black text and dark bar icons, the drawer always
+  light ones. Found on the Galaxy S24: Samsung's live wallpaper reports no colours for the home
+  screen (`getWallpaperColors(FLAG_SYSTEM)` is `null`, and the lock screen's belong to another
+  picture). So `Unknown` exists, with light text over a soft shade at the top and the bottom,
+  as Pixel launchers do. The shade replaces the planned gradient behind the clock. A new
+  screenshot shows `launcher-home-light.png`. The navigation bar shows the wallpaper once
+  `KpuiView` drops the contrast scrim for transparent content (PR #61).
 
 ### H3 · App shortcuts and a fuller app menu
 

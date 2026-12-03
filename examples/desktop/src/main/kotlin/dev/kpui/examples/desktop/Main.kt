@@ -5,6 +5,7 @@ import dev.kpui.desktop.application
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.music.MusicView
@@ -36,7 +37,7 @@ fun main(args: Array<String>) {
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.
-            val model = LauncherModel(SampleCatalog(), systemClock)
+            val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }
             model.startClock()
         }
@@ -46,6 +47,18 @@ fun main(args: Array<String>) {
                 if (startup) FirstFrameProbe(GalleryView()) { reportAndExit() } else GalleryView()
             }
         }
+    }
+}
+
+/** The launcher's layout in the user's Java preferences, so a changed dock is there on the next run. */
+private object PreferencesStore : LauncherStore {
+    private val node = java.util.prefs.Preferences.userRoot().node("dev/kpui/examples/launcher")
+
+    override fun load(): String? = node.get("layout", null)
+
+    override fun save(text: String) {
+        node.put("layout", text)
+        node.flush()
     }
 }
 
