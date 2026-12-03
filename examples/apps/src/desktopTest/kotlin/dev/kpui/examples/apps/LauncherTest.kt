@@ -72,6 +72,52 @@ class LauncherTest {
     }
 
     @Test
+    fun aSwipeDownWithTheListAtItsTopClosesTheDrawer() {
+        model.openDrawer()
+        host.renderPng()
+        // Starting on an app, as a finger would: the press must not become a launch or a menu.
+        val start = centerOf("sample.maps")
+        window.mouseDown(start.x, start.y, touch = true)
+        window.mouseMove(start.x, start.y + 40f)
+        host.renderPng()
+        assertTrue(model.drawerOpen, "40 px is not a swipe yet")
+        window.mouseMove(start.x, start.y + 120f)
+        window.mouseUp(start.x, start.y + 120f)
+        host.advance(600)
+        host.renderPng()
+        assertFalse(model.drawerOpen)
+        assertTrue(window.shows("09:41"))
+        assertNull(model.menu)
+        assertEquals(emptyList(), catalog.launched)
+    }
+
+    @Test
+    fun aSwipeDownWithTheListScrolledDoesNotCloseTheDrawer() {
+        // Short enough that the 24 sample apps do not fit.
+        host.resize(390, 480)
+        model.openDrawer()
+        host.renderPng()
+        // Scrolled a little: a swipe down scrolls back (on a touch screen the window does that
+        // instead of sending the drag), and a mouse drag there closes nothing either.
+        assertTrue(window.scroll(195f, 300f, 0f, 120f))
+        host.renderPng()
+        window.mouseDown(195f, 150f)
+        window.mouseMove(195f, 400f)
+        window.mouseUp(195f, 400f)
+        host.renderPng()
+        assertTrue(model.drawerOpen)
+
+        // A swipe up never closes it.
+        window.scroll(195f, 300f, 0f, -1000f)
+        host.renderPng()
+        window.mouseDown(195f, 400f, touch = true)
+        window.mouseMove(195f, 150f)
+        window.mouseUp(195f, 150f)
+        host.renderPng()
+        assertTrue(model.drawerOpen)
+    }
+
+    @Test
     fun aTapLaunchesTheAppAndTheLauncherComesBackHome() {
         window.clickText("All apps")
         host.renderPng()
