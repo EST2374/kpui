@@ -267,7 +267,7 @@ open class Div : Element(), Styled, ParentElement {
     private var autoFocus = false
     private var occluding = false
     internal var showScrollbars = true
-    private var sticksToBottom = false
+    internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
 
     internal var enabled = true
@@ -607,9 +607,10 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Hook for subclasses that build their content late, when [elementId] and with it the
-     * element's state are known. Runs at the start of every layout of this element, which can
-     * be more than one (see [Element.layout]): replace the children, do not add to them, and
-     * keep those that are still right so that their layout is kept too.
+     * element's state are known. Runs in every layout of this element, which can be more than
+     * one (see [Element.layout]), before the children are laid out and with the text style and
+     * inherited values they see: replace the children, do not add to them, and keep those that
+     * are still right so that their layout is kept too.
      */
     protected open fun prepare(cx: Window) {}
 
@@ -626,7 +627,6 @@ open class Div : Element(), Styled, ParentElement {
         val values = provided
         if (values != null) cx.inherited = values
         try {
-            prepare(cx)
             val previous = keptNode
             var resolved = style
             val animated = animations
@@ -672,6 +672,8 @@ open class Div : Element(), Styled, ParentElement {
                 }
                 cx.pushTextStyle(cascaded)
             }
+            // After the text style: a list that measures rows here has to see what they will see.
+            prepare(cx)
 
             val count = children.size
             var nodes = childNodes
@@ -740,7 +742,7 @@ open class Div : Element(), Styled, ParentElement {
             val wasAtBottom = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
             state.maxScrollX = if (scrollsX) max(0f, node.contentWidth - node.width) else 0f
             state.maxScrollY = if (scrollsY) max(0f, node.contentHeight - node.height) else 0f
-            if (sticksToBottom && wasAtBottom) state.scrollY = state.maxScrollY
+            if (sticksToBottom && wasAtBottom && !placesOwnScroll) state.scrollY = state.maxScrollY
             scrollHandle?.attach(cx, elementId, state)
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
             state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
@@ -773,6 +775,12 @@ open class Div : Element(), Styled, ParentElement {
         }
         cx.popId()
     }
+
+    /**
+     * Whether a subclass sets its scroll offset itself before it is painted, as a list that
+     * keeps its position on an item does; [stickToBottom] is then its business too.
+     */
+    internal open val placesOwnScroll: Boolean get() = false
 
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}

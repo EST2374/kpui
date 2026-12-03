@@ -68,7 +68,8 @@ override fun onCreate(savedInstanceState: Bundle?) {
 ## What is in the box
 
 **Elements** (`kpui-core`): `div`, `text`, `img`, `icon` (SVG path data), `canvas` (custom
-drawing), `uniformList` (virtualised, tested with 100,000 rows), `textInput`.
+drawing), `uniformList` and `list` (virtualised, with one row height or rows of any height,
+tested with 100,000 rows), `textInput`.
 
 **Styling**, Tailwind-like, as calls inside the block or chained: flexbox (`flex`, `row`, `col`,
 `wrap`, `gap`, `grow`, `flex1`, `itemsCenter`, `justifyBetween`, ...), sizes in `px` and
@@ -140,7 +141,7 @@ themed(Theme.dark()) { bg(theme.palette.window); button("Run") { } }   // a dark
 | `div().flex().gap_2().child(...)` | `div().flex().gap(2).child(...)`, or as a block: `div { flex(); gap(2); ... }` |
 | `.hover(\|s\| ...)`, `.active(...)` | `hover { }`, `active { }`, `focus { }` |
 | `.id("x")` and element state | `id("x")` and `ElementState` |
-| `uniform_list`, `canvas`, `svg`, `img` | `uniformList`, `canvas`, `icon`, `img` |
+| `uniform_list`, `list`, `canvas`, `svg`, `img` | `uniformList`, `list`, `canvas`, `icon`, `img` |
 | `Scene` and platform renderers | `Scene` and `SceneRenderer` (Skia on desktop, `android.graphics` on Android) |
 | Taffy | an own flexbox engine in `Layout.kt` |
 

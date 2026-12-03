@@ -2533,4 +2533,226 @@ class WindowTest {
         assertTrue("Count 1" in window.redraw().texts())
         window.dispose()
     }
+
+    // -----------------------------------------------------------------------------------------
+    // list: rows of any height
+    // -----------------------------------------------------------------------------------------
+
+    /** Where each text was drawn, by what it says. */
+    private fun Scene.textTops() = ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.y }
+
+    /** Rows of 10, 20 and 30 pixels in turn. */
+    private fun mixedHeight(index: Int) = 10 + index % 3 * 10
+
+    @Test
+    fun aListPlacesRowsOfTheirOwnHeightAndBuildsOnlyThoseInView() {
+        var built = 0
+        val (window, _, _) = window {
+            div {
+                list(count = 10_000, block = { h(100.px) }) { index ->
+                    built++
+                    h(mixedHeight(index).px)
+                    text("Row $index")
+                }
+            }
+        }
+        val rows = window.redraw().textTops()
+        assertEquals(0f, rows["Row 0"])
+        assertEquals(10f, rows["Row 1"])
+        assertEquals(30f, rows["Row 2"])
+        assertEquals(60f, rows["Row 3"])
+        assertTrue(built < 30, "built $built rows")
+
+        // The wheel moves by pixels, across rows of different heights.
+        built = 0
+        window.scroll(10f, 10f, 0f, 15f)
+        val scrolled = window.redraw().textTops()
+        assertEquals(-5f, scrolled["Row 1"])
+        assertEquals(15f, scrolled["Row 2"])
+        assertEquals(45f, scrolled["Row 3"])
+        assertTrue(built <= 2, "only rows coming into reach are built, not $built")
+        window.scroll(10f, 10f, 0f, -15f)
+        assertEquals(0f, window.redraw().textTops()["Row 0"])
+    }
+
+    @Test
+    fun rowsAboveTheViewThatChangeHeightDoNotMoveIt() {
+        val handle = ListHandle()
+        val (window, view, _) = window {
+            div {
+                val tall = count
+                list(count = 1_000, handle = handle, block = { h(100.px) }) { index ->
+                    h((if (index == tall) 50 else 20).px)
+                    text("Row $index")
+                }
+            }
+        }
+        handle.scrollToItem(50)
+        assertEquals(0f, window.redraw().textTops()["Row 50"])
+        assertEquals(50, handle.firstVisibleIndex)
+
+        view.count = 49 // built above the view, so laid out with it
+        val near = window.redraw().textTops()
+        assertEquals(0f, near["Row 50"])
+        assertEquals(-50f, near["Row 49"])
+        view.count = 5 // far above, never built
+        assertEquals(0f, window.redraw().textTops()["Row 50"])
+        assertEquals(50, handle.firstVisibleIndex)
+    }
+
+    @Test
+    fun aKeyedListStaysOnItsItemWhenItemsAreInsertedAbove() {
+        val items = ArrayList((0 until 100).map { "Item $it" })
+        val handle = ListHandle()
+        val (window, view, _) = window {
+            div {
+                count
+                val source = items.toList()
+                list(count = source.size, key = { source[it] }, handle = handle, block = { h(100.px) }) { index ->
+                    h(mixedHeight(index).px)
+                    text(source[index])
+                }
+            }
+        }
+        handle.scrollToItem(30, offset = 5f)
+        assertEquals(-5f, window.redraw().textTops()["Item 30"])
+
+        items.addAll(0, listOf("New 1", "New 2", "New 3"))
+        view.count++
+        window.redraw()
+        assertEquals(-5f, window.redraw().textTops()["Item 30"])
+        assertEquals(33, handle.firstVisibleIndex)
+    }
+
+    @Test
+    fun aListThatSticksToTheBottomStartsThereAndFollowsNewItems() {
+        val messages = ArrayList((0 until 50).map { "Message $it" })
+        val (window, view, _) = window {
+            div {
+                count
+                val source = messages.toList()
+                list(count = source.size, block = { h(100.px); stickToBottom() }) { index ->
+                    h(mixedHeight(index).px)
+                    text(source[index])
+                }
+            }
+        }
+        // Message 49 is 20 tall and ends at the bottom edge.
+        assertEquals(80f, window.redraw().textTops()["Message 49"])
+
+        messages.add("Message 50") // 30 tall
+        view.count++
+        val followed = window.redraw().textTops()
+        assertEquals(70f, followed["Message 50"])
+        assertEquals(50f, followed["Message 49"])
+
+        // Scrolled up, it stays where the user put it.
+        window.scroll(10f, 10f, 0f, -30f)
+        assertEquals(80f, window.redraw().textTops()["Message 49"])
+        messages.add("Message 51")
+        view.count++
+        assertEquals(80f, window.redraw().textTops()["Message 49"])
+    }
+
+    @Test
+    fun aListThatStartsAtTheEndDoesNotFollow() {
+        val messages = ArrayList((0 until 50).map { "Message $it" })
+        val (window, view, _) = window {
+            div {
+                count
+                val source = messages.toList()
+                list(count = source.size, block = { h(100.px); startAtEnd() }) { index ->
+                    h(20.px)
+                    text(source[index])
+                }
+            }
+        }
+        assertEquals(80f, window.redraw().textTops()["Message 49"])
+        messages.add("Message 50")
+        view.count++
+        val rows = window.redraw().textTops()
+        assertEquals(80f, rows["Message 49"])
+        assertFalse(rows.getOrElse("Message 50") { 200f } < 100f, "the new item is below the view")
+    }
+
+    @Test
+    fun aListHandleRevealsItemsAndScrollsToTheEnd() {
+        val handle = ListHandle()
+        val (window, _, _) = window {
+            div {
+                list(count = 100, handle = handle, block = { h(100.px) }) { index ->
+                    h(20.px)
+                    text("Row $index")
+                }
+            }
+        }
+        handle.revealItem(10)
+        assertEquals(80f, window.redraw().textTops()["Row 10"], "below: its bottom at the bottom edge")
+        handle.revealItem(8)
+        assertEquals(40f, window.redraw().textTops()["Row 8"], "in view: nothing moves")
+        handle.revealItem(2)
+        assertEquals(0f, window.redraw().textTops()["Row 2"], "above: its top at the top edge")
+        assertFalse(handle.isAtEnd)
+
+        handle.scrollToEnd()
+        assertEquals(80f, window.redraw().textTops()["Row 99"])
+        assertTrue(handle.isAtEnd)
+        handle.scrollToTop()
+        assertEquals(0f, window.redraw().textTops()["Row 0"])
+        assertEquals(0, handle.firstVisibleIndex)
+    }
+
+    @Test
+    fun aJumpFarIntoAListFillsTheView() {
+        val (window, _, _) = window {
+            div {
+                list(count = 100_000, block = { h(100.px) }) { index ->
+                    h(mixedHeight(index).px)
+                    text("Row $index")
+                }
+            }
+        }
+        window.redraw()
+        window.scroll(10f, 10f, 0f, 1_000_000f)
+        window.redraw()
+        val rows = window.redraw().textTops()
+            .map { (text, top) -> text.removePrefix("Row ").toInt() to top }
+            .sortedBy { it.first }
+        assertTrue(rows.first().first > 1_000, "jumped to ${rows.first().first}")
+        // Rows follow each other without gaps and cover the view from edge to edge.
+        for (i in 1 until rows.size) {
+            val (index, top) = rows[i - 1]
+            assertEquals(index + 1, rows[i].first)
+            assertEquals(top + mixedHeight(index), rows[i].second)
+        }
+        assertTrue(rows.any { it.second <= 0f } && rows.any { it.second + mixedHeight(it.first) >= 100f })
+
+        // And to the very end: the last row ends at the bottom edge.
+        window.scroll(10f, 10f, 0f, 100_000_000f)
+        window.redraw()
+        window.redraw()
+        window.scroll(10f, 10f, 0f, 100_000_000f)
+        window.redraw()
+        assertEquals(100f - mixedHeight(99_999), window.redraw().textTops()["Row 99999"])
+    }
+
+    @Test
+    fun aListMeasuresItsRowsAgainWhenItGetsNarrower() {
+        val long = "x".repeat(30) // 180 wide at 10 pixels: one line at 200, two at 100
+        val host = FakeHost()
+        val window = Window(host, TestView {
+            div {
+                sizeFull()
+                list(count = 50, block = { flex1() }) { index ->
+                    textSize(10.px)
+                    text(if (index == 0) long else "Row $index")
+                }
+            }
+        })
+        window.draw(200f, 200f)
+        assertEquals(12f, window.draw(200f, 200f).textTops()["Row 1"])
+        window.draw(100f, 200f)
+        assertEquals(24f, window.draw(100f, 200f).textTops()["Row 1"])
+        window.dispose()
+    }
 }

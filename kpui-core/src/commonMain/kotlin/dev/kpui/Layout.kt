@@ -150,6 +150,26 @@ internal class LayoutEngine {
     }
 
     /**
+     * The height of [root] when it is [width] wide and as tall as its content, worked out
+     * without writing any geometry: what a virtualised list asks of a row before it places it.
+     * Not to be called while [compute] runs.
+     */
+    fun measureHeight(root: LayoutNode, width: Float): Float {
+        pass = ++Layout.passes
+        itemTop = 0
+        lineTop = 0
+        try {
+            val size = layoutNode(
+                root, width, Float.NaN, width, Float.POSITIVE_INFINITY, width, Float.NaN, perform = false,
+            )
+            return heightOf(size)
+        } finally {
+            for (i in 0 until itemsUsed) items[i]?.node = null
+            itemsUsed = 0
+        }
+    }
+
+    /**
      * Called when the running pass looks into the measurements of [node] for the first time.
      * Nodes used to live for one frame; one that a cached view keeps would collect an entry for
      * every size its surroundings ever took. So what the pass before did not ask for is dropped
