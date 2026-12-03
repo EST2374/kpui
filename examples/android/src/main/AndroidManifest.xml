@@ -4,6 +4,10 @@
     <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
+    <!-- A tap on the launcher's clock shows the alarms; Samsung's clock app lets only apps that
+         may set alarms open them. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
     <queries>

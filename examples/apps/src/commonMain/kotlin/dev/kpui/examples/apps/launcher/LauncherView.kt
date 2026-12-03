@@ -99,9 +99,19 @@ class LauncherView(
 
         div {
             id("clock")
-            col(); gap(2.px); mt(24.px)
-            text(model.time) { size(72.px); weight(FontWeight.Light) }
-            text(model.date) { size(17.px); color(ink.withAlpha(0.82f)) }
+            // Only as wide as the text, so a tap beside it stays a tap on the wallpaper.
+            col(); itemsStart(); gap(2.px); mt(24.px)
+            // The time opens the clock app, the date the calendar, as on Android's launchers.
+            div {
+                id("time"); cursorPointer(); active { opacity(0.6f) }
+                onClick { model.openClock() }
+                text(model.time) { size(72.px); weight(FontWeight.Light) }
+            }
+            div {
+                id("date"); cursorPointer(); active { opacity(0.6f) }
+                onClick { model.openCalendar() }
+                text(model.date) { size(17.px); color(ink.withAlpha(0.82f)) }
+            }
         }
         div { flex1() }
         div {
