@@ -1,0 +1,119 @@
+package dev.kpui.examples.android
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Process
+import android.provider.MediaStore
+import android.text.format.DateFormat
+import dev.kpui.Image
+import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.LauncherApp
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherView
+import java.util.Date
+import java.util.Locale
+
+/**
+ * The launcher example as a home screen: Android offers it when the home button is pressed, and
+ * it shows the installed apps over the user's wallpaper.
+ */
+class LauncherActivity : Activity() {
+    private lateinit var model: LauncherModel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val catalog = AndroidAppCatalog(this)
+        model = LauncherModel(catalog, AndroidClock(this))
+        setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        model.startClock()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Apps may have come or gone while another app was in front.
+        model.refresh()
+        model.tick()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // The home button while the launcher is already in front.
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) model.goHome()
+    }
+}
+
+/** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
+private class AndroidAppCatalog(private val context: Context) : AppCatalog {
+    private val launcherApps = context.getSystemService(LauncherApps::class.java)
+    private val user = Process.myUserHandle()
+    private val iconSide = (56 * context.resources.displayMetrics.density).toInt()
+    private val icons = HashMap<String, Image>()
+
+    override fun apps(): List<LauncherApp> =
+        launcherApps.getActivityList(null, user)
+            // Not the launcher itself: starting it from itself would do nothing.
+            .filter { it.name != LauncherActivity::class.java.name }
+            .map { info ->
+                val id = info.componentName.flattenToString()
+                LauncherApp(
+                    id = id,
+                    label = info.label.toString(),
+                    hue = (id.hashCode() and 0xFFFF) % 360f,
+                    icon = icons.getOrPut(id) { info.getBadgedIcon(0).toImage(iconSide) },
+                )
+            }
+
+    override fun launch(app: LauncherApp) {
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        launcherApps.startMainActivity(component, user, null, null)
+    }
+
+    override fun showDetails(app: LauncherApp) {
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        launcherApps.startAppDetailsActivity(component, user, null, null)
+    }
+
+    /** The apps that answer a call, a message, a web page and a photo, as the phone's own launcher does. */
+    override fun defaultDock(): List<String> {
+        val intents = listOf(
+            Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
+        )
+        val all = apps()
+        return intents.mapNotNull { intent ->
+            val pkg = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName ?: return@mapNotNull null
+            all.firstOrNull { ComponentName.unflattenFromString(it.id)?.packageName == pkg }?.id
+        }.distinct()
+    }
+}
+
+/** Draws a drawable into a square bitmap, the picture kpui's Android renderer draws. */
+private fun Drawable.toImage(side: Int): Image {
+    val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    setBounds(0, 0, side, side)
+    draw(Canvas(bitmap))
+    return Image(side, side, bitmap)
+}
+
+/** The time in the user's 12- or 24-hour format, and the date in their language. */
+private class AndroidClock(private val context: Context) : LauncherClock {
+    override fun now(): Pair<String, String> {
+        val now = Date()
+        val time = DateFormat.getTimeFormat(context).format(now)
+        val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
+        return time to DateFormat.format(pattern, now).toString()
+    }
+}

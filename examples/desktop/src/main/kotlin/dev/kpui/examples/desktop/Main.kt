@@ -3,15 +3,22 @@ package dev.kpui.examples.desktop
 import dev.kpui.*
 import dev.kpui.desktop.application
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import kotlin.system.exitProcess
 
 /**
- * The gallery in a window, or with `--app=chat` / `--app=music` one of the example apps;
+ * The gallery in a window, or with `--app=chat`, `--app=music` or `--app=launcher` one of the
+ * example apps;
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
  * comparing its start with the native program's (roadmap M6).
@@ -27,6 +34,12 @@ fun main(args: Array<String>) {
             installMusicKeys()
             application { window(title = "Music", width = 1280, height = 800) { MusicView() } }
         }
+        "launcher" -> application {
+            // Made-up apps: the desktop has none a phone launcher could show.
+            val model = LauncherModel(SampleCatalog(), systemClock)
+            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }
+            model.startClock()
+        }
         else -> application {
             val startup = "--startup" in args
             window(title = "kpui Gallery", width = 1100, height = 760) {
@@ -34,6 +47,12 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+/** The launcher's clock, in the system's time zone. */
+private val systemClock = LauncherClock {
+    val now = LocalDateTime.now()
+    now.format(DateTimeFormatter.ofPattern("HH:mm")) to now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))
 }
 
 /** Prints the resident memory now and at most so far (Linux), and ends the program. */

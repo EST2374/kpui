@@ -5,6 +5,10 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
@@ -84,6 +88,38 @@ fun main(args: Array<String>) {
 
     overlayShots(::shot)
     appShots(::shot)
+    launcherShots(::shot)
+}
+
+/**
+ * The launcher on a phone: its home screen, the drawer, a search and an app's menu after a long
+ * press. Its clock is fixed, so the shots do not change with the time they are taken.
+ */
+private fun launcherShots(shot: Shot) {
+    fun launcher(name: String, width: Int = 390, interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> }) {
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" })
+        shot(name, width, 800, ThemeMode.Dark, { LauncherView(model) }) { window ->
+            interact(window, model)
+            window.renderPng()
+        }
+    }
+    launcher("launcher-home")
+    launcher("launcher-drawer") { _, model -> model.openDrawer() }
+    launcher("launcher-search") { window, model ->
+        model.openDrawer()
+        window.renderPng()
+        window.clickText("Search apps")
+        window.window.textInput("ca")
+    }
+    launcher("launcher-menu") { window, model ->
+        model.openDrawer()
+        window.renderPng()
+        // A finger resting on "Maps".
+        val maps = window.window.boundsOf("sample.maps")
+        window.window.mouseDown(maps.x + maps.width / 2, maps.y + 20f, touch = true)
+        window.advance(600)
+    }
+    launcher("launcher-drawer-wide", width = 1100) { _, model -> model.openDrawer() }
 }
 
 /** The gallery's Overlays card, at its end: a menu, a dialog, a tooltip and a sheet, opened. */

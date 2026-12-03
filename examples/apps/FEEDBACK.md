@@ -1,6 +1,7 @@
 # Feedback from building the example apps
 
-Notes taken while an AI agent (Claude) built `examples/apps`, a chat app and a music player.
+Notes taken while an AI agent (Claude) built `examples/apps`, a chat app and a music player,
+and later a launcher (see [its own section](#the-launcher)).
 They cover what was hard, what had to be worked around and what helped. The point is to make
 kpui easier to use for agents, and for people, who learn the framework from its code instead of
 from experience. Every point names where it came up and what would have helped.
@@ -112,3 +113,55 @@ from experience. Every point names where it came up and what would have helped.
   screenshot task made every layout mistake visible within a minute.
 - `AGENTS.md` (commands table, "Toolchain facts that are easy to get wrong") saved several
   wrong turns. The gallery is a good, compact reference for each component's signature.
+
+## The launcher
+
+`launcher/` is a phone's home screen: a clock, a dock, and an app drawer with search that a
+swipe up opens; a long press on an app opens its menu (into or out of the dock, the app's system
+page). On Android, `LauncherActivity` is a real home app: it lists the installed apps through
+`LauncherApps` and draws over the user's wallpaper. Checked on the Pixel 8 emulator as the
+default home app (swipe, tap, search + Enter, long press, pinning, back, the home button).
+
+1. **No long press.** A launcher, and every touch app with item menus, needs one. Built in the
+   view from `onMouseDown` (start a coroutine that waits 450 ms), `onMouseUp` and a move of more
+   than 10 px (cancel it), and a flag that swallows the click that follows the lift. The hard
+   part: when the finger starts to scroll, `KpuiView` cancels the press, and the element hears
+   of it only through `onHover(false)`, because the host also calls `mouseExit`. That link is
+   nowhere written; without it a press that turns into a scroll of the drawer opens a menu
+   half a second later. *Would help:* `onLongPress { event -> }` on `Div`, timed by the window
+   (with the platform's slop and timeout) and cancelled by `cancelPress`, which also keeps the
+   click from firing.
+2. **`onScrollWheel` captures touch swipes.** The home screen first opened the drawer on the
+   mouse wheel too. On the device a swipe up then opened the drawer already scrolled to its
+   end. `Window.canScroll` counts any element with a scroll handler as scrollable, so
+   `KpuiView` turned the swipe into scroll events instead of a drag; the handler opened the
+   drawer, and the rest of the swipe went to whatever was under the finger's start point *now*:
+   the new drawer's grid. Desktop tests cannot see this, since `HeadlessWindow` has no touch
+   gestures. Workaround: no wheel on the home screen. *Would help:* `ScrollEvent` saying whether
+   a wheel or a finger made it (or `onScrollWheel` reaching only wheels), and a touch scroll
+   staying with the element it started on.
+3. **No drag or swipe gesture.** The swipe up is `onMouseDown`/`onMouseMove`/`onMouseUp` with
+   the start point in a field of the view. It works, but every app rewrites it, without
+   velocity (a fast short flick does not count). *Would help:* `onDrag { start, delta, velocity }`
+   or at least `onSwipe(direction)`, which the touch host already has the numbers for.
+4. **Drawing over the wallpaper took reading `KpuiView`.** A wallpaper theme alone is not
+   enough: `surface` reports the theme's colour, and `KpuiView` paints the activity window's
+   background in it. It works with `bg(Color.Transparent)` and
+   `reportContentBehindBars(dark = true, color = Color.Transparent)` *after* `surface` (which
+   reports first). *Would help:* one sentence in `KpuiView`'s KDoc, or a `surface` that is
+   transparent by asking.
+5. **No text shadow.** The clock sits on the user's wallpaper; on a light one (the emulator's
+   default is white at the top) white text is barely readable. `shadow()` is for boxes only.
+   *Would help:* `textShadow(...)` on `Text`, as CSS has.
+6. **Android icons into kpui.** `Image(width, height, bitmap)` with an `android.graphics.Bitmap`
+   works because that is what the Android renderer draws; found by reading `Scene.kt` and
+   `AndroidSceneRenderer`. `decodeImage` wants encoded bytes. *Would help:* `Bitmap.toImage()` and
+   `Drawable.toImage(size)` in `dev.kpui.android`.
+
+Not kpui's to solve, but noted: the dock lives in memory only, so it is lost when Android ends
+the process (an app stores that in its own preferences).
+
+What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
+below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
+keeping the content out of the system bars, and the test tools: `boundsOf(id)` found an app
+to press, and the `VirtualClock` let a test wait out the long press.
