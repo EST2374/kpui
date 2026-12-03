@@ -13,7 +13,7 @@ workaround in the example that hides the gap.
 
 ## Status
 
-- [ ] H1 Saved layout and a full dock
+- [x] H1 Saved layout and a full dock
 - [ ] H2 Bars and text that read on any wallpaper
 - [ ] H3 App shortcuts and a fuller app menu
 - [ ] H4 Gestures · Depends on: I4
@@ -70,6 +70,11 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   older text falls back to the default dock, a full dock refuses another app.
 - On the phone: change the dock, kill the process (`am force-stop`), start it again, and the
   dock is still the same.
+- **Done.** `LauncherStore` with `MemoryStore`, and `LauncherLayout`, which writes a version line
+  and a `dock` line and skips keys it does not know. A full dock shows a greyed-out "Dock is
+  full". `refresh()` drops apps that were uninstalled and saves the result. Five new cases in
+  `LauncherTest`. On a Galaxy S24, a dock with one app removed survived `am force-stop`.
+  Learned: kpui has no place for settings (FEEDBACK, launcher point 7).
 
 ### H2 · Bars and text that read on any wallpaper
 

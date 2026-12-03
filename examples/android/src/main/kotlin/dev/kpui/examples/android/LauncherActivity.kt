@@ -19,6 +19,7 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import java.util.Date
 import java.util.Locale
@@ -33,7 +34,7 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val catalog = AndroidAppCatalog(this)
-        model = LauncherModel(catalog, AndroidClock(this))
+        model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this))
         setKpuiContent { LauncherView(model, systemWallpaper = true) }
         model.startClock()
     }
@@ -106,6 +107,17 @@ private fun Drawable.toImage(side: Int): Image {
     setBounds(0, 0, side, side)
     draw(Canvas(bitmap))
     return Image(side, side, bitmap)
+}
+
+/** The launcher's layout in the app's `SharedPreferences`, which outlive the process. */
+private class PreferencesStore(context: Context) : LauncherStore {
+    private val preferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+
+    override fun load(): String? = preferences.getString("layout", null)
+
+    override fun save(text: String) {
+        preferences.edit().putString("layout", text).apply()
+    }
 }
 
 /** The time in the user's 12- or 24-hour format, and the date in their language. */

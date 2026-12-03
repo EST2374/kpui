@@ -184,7 +184,11 @@ class LauncherView(
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
-            item(if (model.isInDock(app)) "Remove from dock" else "Add to dock") { model.toggleDock(app) }
+            when {
+                model.isInDock(app) -> item("Remove from dock") { model.toggleDock(app) }
+                model.dockIsFull -> item("Dock is full", enabled = false) {}
+                else -> item("Add to dock") { model.toggleDock(app) }
+            }
             item("App info") { model.showDetails(app) }
         }
     }
