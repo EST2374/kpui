@@ -25,6 +25,16 @@ kotlin {
     mingwX64()
     macosArm64()
     macosX64()
+    // The browser (roadmap M10). Part 1: the common code and its tests; kpui-web adds the rest.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            // A headless Chrome runs the common tests (CHROME_BIN names one where none is on the
+            // path). Without its sandbox, which Ubuntu's runners do not allow; it runs only our tests.
+            testTask { useKarma { useChromeHeadlessNoSandbox() } }
+        }
+    }
+
     applyDefaultHierarchyTemplate {
         common { group("desktopNative") { withNative() } }
     }

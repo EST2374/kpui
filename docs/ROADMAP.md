@@ -979,7 +979,7 @@ performance cores, or they jump between two results.
 
 ### M10 · Web target (Kotlin/Wasm)
 
-- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41))
+- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · part 1 (common code) done
 
 **Goal.** kpui apps run in the browser, drawn with the browser's WebGPU, from the same views as
 on the desktop and Android. The first app is the gallery, live on the project's site, where
@@ -1032,13 +1032,23 @@ against the native desktop's.
 `kpui-native`'s `GalleryTest` does.
 
 **Parts.** Split as M6 was:
-- [ ] Part 1, common code on `wasmJs`: the targets, the browser's dispatcher, the common tests
+- [x] Part 1, common code on `wasmJs`: the targets, the browser's dispatcher, the common tests
   running in CI.
 - [ ] Part 2, text: the decision above, the gallery drawn offscreen with `kpui-gpu`'s CPU
   reference and compared with the JVM's screenshots.
 - [ ] Part 3, the host and WebGPU: the gallery in a browser tab, input, IME and clipboard.
 - [ ] Part 4, on the site: `examples/web` published by the Pages workflow, sizes and timings
   in PERFORMANCE.md.
+
+**Part 1 done: common code on `wasmJs`.** `kpui-core`, `kpui-components`, `kpui-gpu` and the
+gallery compile for the browser without changes to common code; the common tests of
+`kpui-core` and `kpui-gpu` (206) pass in a headless Chrome and are part of `verify`. The page
+has one thread, so `currentThread()` is one token, and `Dispatchers.Main` runs on the
+browser's event loop, so a page needs no `Kpui.uiDispatcher` of its own. Images are decoded
+by a hook, `WebImageDecoder`, as on the native desktop: whether `kpui-web` fills it with a PNG
+decoder in Kotlin or with a cache of `createImageBitmap` results is left to part 3, where the
+first page needs images. The build fetches Node.js, Yarn and Binaryen through repositories in
+`settings.gradle.kts`, because it refuses repositories that plugins add.
 
 ### Layout track (independent)
 
