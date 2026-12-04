@@ -4,8 +4,9 @@ plugins {
 
 // The browser (roadmap M10): what only a page has, as kpui-native is for Linux. Part 2 is text:
 // fonts that the page brings, HarfBuzz compiled to WebAssembly for shaping, the Unicode
-// bidirectional and line breaking algorithms, and glyphs and paths drawn by the browser's
-// canvas. The host and the WebGPU renderer follow in part 3.
+// bidirectional and line breaking algorithms, and glyphs and paths drawn in Kotlin: hinted as
+// FreeType hints them and covered by exact area, so that a page draws the pixels the JVM and
+// the native desktop draw, in every browser. The host and the WebGPU renderer follow in part 3.
 kotlin {
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs {
