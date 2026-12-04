@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting started · kpui documentation</title>
+  <meta name="description" content="Getting started: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="getting-started.html" aria-current="page">Getting started</a></li>
+        <li><a href="state.html">Views and state</a></li>
+        <li><a href="layout.html">Layout and styling</a></li>
+        <li><a href="theming.html">Components and theming</a></li>
+        <li><a href="input.html">Input, actions and popovers</a></li>
+        <li><a href="testing.html">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Getting started</h1>
+<p class="lead">kpui is a set of Kotlin Multiplatform libraries. An app depends on
+<code>kpui-components</code>, which brings <code>kpui-core</code> along, and on a host for each
+platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-core</code>.</p>
+
+<h2 id="requirements">Requirements</h2>
+<ul>
+  <li>JDK 21 for building; the libraries run on Java 17 and later.</li>
+  <li>For Android, the Android SDK (<code>ANDROID_HOME</code>, or <code>sdk.dir</code> in
+    <code>local.properties</code>). Apps run on Android 7 (API 24) and later.</li>
+  <li>For the WebGPU renderer on the desktop (<code>kpui-wgpu</code>), Java 22 or later.</li>
+</ul>
+
+<h2 id="adding">Adding kpui to a build</h2>
+<p>kpui is not on Maven Central yet. Until it is, there are two ways in:</p>
+<ul>
+  <li><strong>A module next to the examples.</strong> Clone the repository, add a module to
+    <code>settings.gradle.kts</code> and depend on the libraries as projects. This is what CI
+    builds every day.</li>
+  <li><strong>A composite build.</strong> Pull the clone into your own build with
+    <code>includeBuild</code>; Gradle replaces the coordinates <code>dev.kpui:…</code> with the
+    projects. This route is not covered by CI yet.</li>
+</ul>
+<pre class="code"><code class="language-kotlin">// settings.gradle.kts of your project
+includeBuild(&quot;../kpui&quot;)
+
+// build.gradle.kts of a desktop app
+dependencies {
+    implementation(&quot;dev.kpui:kpui-components:0.1.0-SNAPSHOT&quot;)
+    // Skia&#x27;s native code for the machine the app runs on, e.g. Linux on x86-64:
+    runtimeOnly(&quot;org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.2&quot;)
+}</code></pre>
+<p>The libraries expose only <code>skiko-awt</code>; an application picks the Skiko runtime for
+its operating system and architecture (<code>linux</code>, <code>macos</code>,
+<code>windows</code>; <code>x64</code>, <code>arm64</code>).</p>
+
+<h2 id="first-view">A first view</h2>
+<p>A view is a class with <code>render()</code>. Everything it shows comes from
+<code>state</code> properties; assigning one draws the view again.</p>
+<pre class="code"><code class="language-kotlin">import dev.kpui.*
+
+class Counter : View() {
+    private var count by state(0)
+
+    override fun render() = surface {
+        col(); center(); gap(12.px)
+        text(&quot;Count: $count&quot;) { textSize(20.px) }
+        button(&quot;+1&quot;, ButtonVariant.Primary) { onClick { count++ } }
+    }
+}</code></pre>
+<p><code>import dev.kpui.*</code> is the whole DSL, core and components. <code>surface</code> is
+a themed root: it paints the theme's window colour and sets its text colour. A plain
+<code>div</code> works too.</p>
+
+<h2 id="desktop">On the desktop</h2>
+<pre class="code"><code class="language-kotlin">import dev.kpui.desktop.application
+
+fun main() = application {
+    window(title = &quot;Counter&quot;, width = 360, height = 240) { Counter() }
+}</code></pre>
+<p>The window draws with Skia. With <code>kpui-wgpu</code> on the class path and
+<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead, for now on Linux. The process ends
+when the last window closes.</p>
+
+<h2 id="android">On Android</h2>
+<p>In any <code>Activity</code>, also in a project without Kotlin Multiplatform:</p>
+<pre class="code"><code class="language-kotlin">import dev.kpui.android.setKpuiContent
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setKpuiContent { Counter() }
+    }
+}</code></pre>
+<p>Text follows the system's font size, the soft keyboard keeps the focused field in view, and
+the back gesture reaches <code>onBack { }</code> handlers.</p>
+
+<h2 id="examples">Running the examples</h2>
+<p>The repository's gallery shows most of what kpui has, and two example apps, a chat and a
+music player, show it in apps:</p>
+<pre class="code"><code class="language-shell">./gradlew :examples:desktop:run                       # the gallery in a window
+./gradlew :examples:desktop:runChat                   # the chat app
+./gradlew :examples:native:runReleaseExecutableLinuxX64   # the gallery without a JVM (Linux)
+./gradlew :examples:android:assembleDebug             # the gallery as an APK</code></pre>
+<p class="next">Next: <a href="state.html">Views and state</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

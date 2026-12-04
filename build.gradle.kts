@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.android.application) apply false
+    // The root aggregates the libraries' API reference into one site: build/dokka/html.
+    alias(libs.plugins.dokka)
     alias(libs.plugins.maven.publish) apply false
 }
 
@@ -85,6 +87,47 @@ subprojects {
                     url.set("https://github.com/EST2374/kpui")
                     connection.set("scm:git:https://github.com/EST2374/kpui.git")
                     developerConnection.set("scm:git:ssh://git@github.com/EST2374/kpui.git")
+                }
+            }
+        }
+    }
+}
+
+// The API reference of the libraries, published under /api/ on the project's site by the Pages
+// workflow. kpui-native is missing: Dokka would need its cinterop bindings, which are made from
+// the headers of the build machine's FreeType, HarfBuzz, ICU and SDL3.
+val documentedModules = listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-wgpu")
+
+dependencies {
+    for (module in documentedModules) dokka(project(module))
+}
+
+val siteRoot = "https://est2374.github.io/kpui/"
+
+dokka {
+    moduleName.set("kpui")
+    dokkaPublications.html {
+        includes.from("docs/api/README.md")
+    }
+    pluginsConfiguration.html {
+        customStyleSheets.from("docs/api/kpui.css")
+        homepageLink.set(siteRoot)
+        footerMessage.set("kpui · Apache License 2.0 · <a href=\"${siteRoot}docs/\">Guides</a>")
+    }
+}
+
+for (module in documentedModules) {
+    project(module) {
+        plugins.withId("org.jetbrains.dokka") {
+            extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
+                dokkaSourceSets.configureEach {
+                    // Each module's page starts with what it is for.
+                    includes.from(rootProject.file("docs/api/${project.name}.md"))
+                    sourceLink {
+                        localDirectory.set(projectDir.resolve("src"))
+                        remoteUrl("https://github.com/EST2374/kpui/blob/main/${project.name}/src")
+                        remoteLineSuffix.set("#L")
+                    }
                 }
             }
         }

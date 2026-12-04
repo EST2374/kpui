@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Components and theming · kpui documentation</title>
+  <meta name="description" content="Components and theming: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="getting-started.html">Getting started</a></li>
+        <li><a href="state.html">Views and state</a></li>
+        <li><a href="layout.html">Layout and styling</a></li>
+        <li><a href="theming.html" aria-current="page">Components and theming</a></li>
+        <li><a href="input.html">Input, actions and popovers</a></li>
+        <li><a href="testing.html">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Components and theming</h1>
+<p class="lead"><code>kpui-components</code> is a set of functions that assemble
+<code>div</code>s. Each takes its look from the theme, and each look can be changed in three
+layers, as in Qt: the palette, style rules per component, and the single instance.</p>
+
+<h2 id="components">The components</h2>
+<p><code>button</code>, <code>checkbox</code>, <code>radio</code>, <code>switch</code>,
+<code>slider</code>, <code>textField</code>, <code>progressBar</code>, <code>card</code>,
+<code>divider</code>, <code>heading</code>, <code>caption</code> and <code>surface</code>, and
+on popovers <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>,
+<code>commandPalette</code>, <code>tooltip</code>, <code>dialog</code> and <code>sheet</code>.
+Inputs are controlled: you pass the value and get the new one in <code>onChange</code>.</p>
+<pre class="code"><code class="language-kotlin">class Settings : View() {
+    private var name by state(&quot;&quot;)
+    private var notify by state(true)
+    private var volume by state(0.5f)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        card {
+            col(); gap(3)
+            heading(&quot;Profile&quot;)
+            textField(name, placeholder = &quot;Name&quot;) { name = it }
+            checkbox(notify, &quot;Notifications&quot;) { notify = it }
+            slider(volume, style = { w(200.px) }) { volume = it }
+            button(&quot;Save&quot;, ButtonVariant.Primary) { onClick { } }
+        }
+    }
+}</code></pre>
+<p>Every component takes a block (or <code>style</code>) with the whole styling API, so a
+single instance can be changed without a new component.</p>
+
+<h2 id="layers">Three layers</h2>
+<ol>
+  <li><strong>Palette and metrics.</strong> Colours, radii, control heights and the spacing unit
+    of the whole theme. <code>Theme.light()</code> and <code>Theme.dark()</code> are the
+    neutral defaults; <code>withAccent(…)</code> recolours them.</li>
+  <li><strong>Style rules.</strong> Per component, like a Qt style sheet:
+    <code>button { }</code>, <code>button(ButtonVariant.Primary) { }</code>,
+    <code>rule("card") { }</code>. Each component's KDoc names its selectors.</li>
+  <li><strong>The instance.</strong> The block given to the component, applied last.</li>
+</ol>
+<pre class="code"><code class="language-kotlin">fun brandThemes(): Themes {
+    val brand = Theme.light().withAccent(rgb(0x7C3AED)).styled {
+        button { roundedFull() }
+        button(ButtonVariant.Primary) { shadowMd() }
+        rule(&quot;card&quot;) { rounded(18.px) }
+    }
+    return Themes(light = brand)
+}</code></pre>
+
+<h2 id="where">Where a theme applies</h2>
+<p><code>ThemeManager</code> holds the light and dark theme every window starts with, and the
+mode (<code>System</code>, <code>Light</code>, <code>Dark</code>) that picks one; the system's
+choice is followed by default. A window can have its own
+(<code>window.themes = brandThemes()</code>), and so can part of one:</p>
+<pre class="code"><code class="language-kotlin">class DarkPanel : View() {
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        text(&quot;Light around&quot;)
+        themed(Theme.dark()) {
+            p(4); bg(theme.palette.window)
+            button(&quot;Inside a dark panel&quot;) { }
+        }
+    }
+}</code></pre>
+<p>Inside <code>render</code>, <code>theme</code> is the theme in effect at that place. A view
+that reads it renders again when the theme changes; others do not.</p>
+
+<h2 id="own">Components of your own</h2>
+<p>A component is a function that returns a <code>Div</code>, plus the same function on
+<code>ParentElement</code> that adds it. Follow the order of the built-in ones: base look from
+<code>theme</code>, then <code>theme.styles.apply(this, "selector")</code>, then the caller's
+block. Then the three layers work for yours too.</p>
+<p class="next">Next: <a href="input.html">Input, actions and popovers</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

@@ -27,6 +27,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
+| API reference with Dokka (HTML in `build/dokka/html/`, published under `/api/` on the site) | `./gradlew :dokkaGenerate` |
 | Frame benchmarks (under half a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
 | The same scenarios in Compose Desktop, beside kpui's (results in `benchmarks/build/results/compose/`) | `./gradlew :benchmarks:run :benchmarks:compose:run` |
 | The same, replayed with WebGPU (results in `benchmarks/build/results/gpu/`) | `KPUI_RENDERER=gpu ./gradlew :benchmarks:run` |
@@ -124,6 +125,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 - **Components** take the theme from `theme`, apply `theme.styles.apply(this, "selector")` after
   the base look and run the caller's block last, so the three layers (palette, style rules,
   instance) override in that order.
+- **Guides.** The code samples of `site/docs` are compiled and run in `GuideSamplesTest`
+  (kpui-components). An API change that breaks one fails there; fix the sample and the page
+  together.
 - **Comments** explain why, not what. KDoc on every public declaration. Code and docs in English.
 - **No new dependencies** without a reason stated in the PR.
 - **Public API.** The published modules keep their API in `api/`; a change to it needs

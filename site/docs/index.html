@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kpui documentation</title>
+  <meta name="description" content="Overview: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html" aria-current="page">Overview</a></li>
+        <li><a href="getting-started.html">Getting started</a></li>
+        <li><a href="state.html">Views and state</a></li>
+        <li><a href="layout.html">Layout and styling</a></li>
+        <li><a href="theming.html">Components and theming</a></li>
+        <li><a href="input.html">Input, actions and popovers</a></li>
+        <li><a href="testing.html">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Documentation</p>
+<h1>kpui documentation</h1>
+<p class="lead">Guides that take you from a first window to a tested app, and the API
+reference made from the libraries' KDoc. Every code sample on these pages is compiled and run by
+the test suite (<code>GuideSamplesTest</code>), so it builds with the version on
+<code>main</code>.</p>
+
+<div class="doc-cards">
+  <a href="getting-started.html"><h3>Getting started</h3><p>Add kpui to a build, open a window on the desktop, show a view in an Android activity.</p></a>
+  <a href="state.html"><h3>Views and state</h3><p>Entities, views, <code>state</code> properties, child views, events and coroutines.</p></a>
+  <a href="layout.html"><h3>Layout and styling</h3><p>Blocks and flexbox, the spacing scale, hover and active styles, animations, long lists.</p></a>
+  <a href="theming.html"><h3>Components and theming</h3><p>The component set and the three layers of a theme: palette, style rules, instance.</p></a>
+  <a href="input.html"><h3>Input, actions and popovers</h3><p>Clicks and keys, focus, typed actions with keymaps, menus, tooltips and dialogs.</p></a>
+  <a href="testing.html"><h3>Testing</h3><p>Headless windows, finding elements by text, a virtual clock, the stale-read check and the inspector.</p></a>
+  <a class="api" href="../api/"><h3>API reference</h3><p>Every public declaration of <code>kpui-core</code>, <code>kpui-components</code>, <code>kpui-gpu</code> and <code>kpui-wgpu</code>.</p></a>
+</div>
+
+<h2>Going deeper</h2>
+<p>The guides show how to use kpui. Why it is built the way it is, and what a frame does step
+by step, is in the repository:</p>
+<ul>
+  <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">ARCHITECTURE.md</a>: the frame pipeline, view caching, layout, text, input dispatch and the renderers.</li>
+  <li><a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>: what a frame costs, on the JVM, natively and against Compose.</li>
+  <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">ROADMAP.md</a>: what is done, what is open and in which order.</li>
+  <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ACCESSIBILITY.md">ACCESSIBILITY.md</a>: roles, labels and screen readers.</li>
+</ul>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

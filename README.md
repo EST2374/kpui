@@ -5,7 +5,8 @@ framework behind the Zed editor) to Kotlin Multiplatform, with a syntax as light
 Compose. One code base runs on the desktop (Linux, Windows, macOS) and on Android, including
 plain Android projects that do not use Kotlin Multiplatform.
 
-Project site: [est2374.github.io/kpui](https://est2374.github.io/kpui/)
+Project site: [est2374.github.io/kpui](https://est2374.github.io/kpui/), with
+[guides](https://est2374.github.io/kpui/docs/) and the [API reference](https://est2374.github.io/kpui/api/).
 
 | Desktop, light | Desktop, dark | Android |
 | --- | --- | --- |
@@ -221,7 +222,8 @@ kpui-native/       Kotlin/Native on Linux: text, SDL3 windows, the WebGPU render
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), desktop app, Android app, native app
 docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md
-site/              the project site, published to GitHub Pages with docs/images
+site/              the project site and its guides, published to GitHub Pages with docs/images
+                   and the API reference that Dokka makes
 ```
 
 Contributors and coding agents start with [AGENTS.md](AGENTS.md); the internals are described in
