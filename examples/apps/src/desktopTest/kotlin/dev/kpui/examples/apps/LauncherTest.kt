@@ -125,6 +125,28 @@ class LauncherTest {
     }
 
     @Test
+    fun aSwipeDownOnTheHomeScreenPullsDownTheNotifications() {
+        window.mouseDown(195f, 300f, touch = true)
+        window.mouseMove(195f, 330f)
+        assertEquals(emptyList<String>(), catalog.launched, "30 px is no swipe yet")
+        window.mouseMove(195f, 400f)
+        window.mouseMove(195f, 500f)
+        window.mouseUp(195f, 500f)
+        host.renderPng()
+        assertEquals(listOf("notifications"), catalog.launched, "once per swipe")
+        assertFalse(model.drawerOpen)
+
+        // Not in the edit mode, where a finger moves apps around.
+        model.startEditing()
+        host.renderPng()
+        window.mouseDown(195f, 300f, touch = true)
+        window.mouseMove(195f, 450f)
+        window.mouseUp(195f, 450f)
+        host.renderPng()
+        assertEquals(listOf("notifications"), catalog.launched)
+    }
+
+    @Test
     fun aShortPullLetsTheDrawerGlideBack() {
         window.mouseDown(195f, 500f, touch = true)
         window.mouseMove(195f, 460f)

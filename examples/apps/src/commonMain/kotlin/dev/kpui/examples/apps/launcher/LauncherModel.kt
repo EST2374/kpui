@@ -80,6 +80,9 @@ interface AppCatalog {
 
     /** Opens the system's page where the user allows the launcher to read notifications. */
     fun requestNotificationAccess() {}
+
+    /** Pulls down the system's notification shade, as a swipe down on a launcher does. */
+    fun showNotifications() {}
 }
 
 /**
@@ -753,6 +756,9 @@ class LauncherModel(
     /** Asks the platform to let the launcher read notifications, for the badges. */
     fun requestNotificationAccess() = catalog.requestNotificationAccess()
 
+    /** Pulls down the system's notification shade: a swipe down on the home screen. */
+    fun showNotifications() = catalog.showNotifications()
+
     // -----------------------------------------------------------------------------------------
     // The clock widget
     // -----------------------------------------------------------------------------------------
@@ -1143,6 +1149,10 @@ class SampleCatalog : AppCatalog {
 
     override fun requestNotificationAccess() {
         launched.add("notification-access")
+    }
+
+    override fun showNotifications() {
+        launched.add("notifications")
     }
 
     override fun defaultDock(): List<String> =

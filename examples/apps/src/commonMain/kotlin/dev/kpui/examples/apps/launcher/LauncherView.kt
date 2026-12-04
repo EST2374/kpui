@@ -28,6 +28,9 @@ private const val DRAWER_SHIFT = 72f
 /** The part of the drawer's way in which the home screen fades out, before the drawer's apps fade in. */
 private const val CROSSFADE = 0.35f
 
+/** How far a finger swipes down on the home screen before the notification shade comes. */
+private const val SHADE_PULL = 48f
+
 /** How far a finger may move before a press stops counting as a tap or a long press. */
 private const val PRESS_SLOP = 10f
 
@@ -47,7 +50,7 @@ private const val SETTLE_MILLIS = 280
 private const val DRAWER_ROW = 100f
 
 /** What a press on the launcher has turned into, once the finger moved. */
-private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, Drag, WidgetDrag, Ignored }
+private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, Ignored }
 
 /**
  * A press in progress, kept in the view and not in state: nothing is drawn from it. The press
@@ -73,7 +76,7 @@ private class Press(
  * A home screen for a phone: pages of apps in a grid with a clock widget, the dock, and an app
  * drawer with a search field over pages of every app, which a swipe up (a drag with the mouse) or
  * a tap on "All apps" opens. The drawer follows the finger and glides the rest of the way; a swipe
- * down or back closes it. A swipe sideways turns the pages, of the home screen and of the drawer;
+ * down or back closes it. A swipe down on the home screen pulls down the system's notifications. A swipe sideways turns the pages, of the home screen and of the drawer;
  * the dots show where one is and turn them too.
  *
  * A long press on an app, or a right click, opens its menu: its shortcuts, onto or off the home
@@ -857,6 +860,12 @@ class LauncherView(
             Gesture.DrawerSwipe -> drawerSwipe = rubberBand(dx, model.drawerPage, drawerPages - 1)
             Gesture.PullUp -> pull = (-dy / pullHeight).coerceIn(0f, 1f)
             Gesture.PullDown -> pull = (1f - dy / pullHeight).coerceIn(0f, 1f)
+            // Once, as soon as the swipe is clearly one: the system's shade follows the finger
+            // no further, it opens on its own.
+            Gesture.ShadeDown -> if (dy > SHADE_PULL) {
+                p.gesture = Gesture.Ignored
+                model.showNotifications()
+            }
             Gesture.Ignored -> {}
             Gesture.None -> {
                 if (hypot(dx, dy) <= PRESS_SLOP) return
@@ -885,6 +894,7 @@ class LauncherView(
                         p.gesture = Gesture.PageSwipe
                     }
                     dy < 0 && !model.editing -> p.gesture = Gesture.PullUp
+                    !model.editing -> p.gesture = Gesture.ShadeDown
                     else -> p.gesture = Gesture.Ignored
                 }
                 if (p.gesture != Gesture.Drag && p.gesture != Gesture.WidgetDrag) movePress(at)
