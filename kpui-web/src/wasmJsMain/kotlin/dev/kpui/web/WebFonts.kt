@@ -93,6 +93,19 @@ class WebFonts : FontSystem {
             return null
         }
 
+        /** The structure of the face's `CFF ` table, if it has one: FreeType hints its glyphs with their own hints. */
+        private val cff: CffFont? by lazy { Table(file.referenceTable("CFF ")).let { if (it.size > 0) CffFont.read(it, upem) else null } }
+
+        /**
+         * [glyph] hinted for [size] pixels from the hints in a CFF face ([hintCff]), in pixels with y
+         * upwards, or null if the face is not CFF or the glyph's charstring is broken.
+         */
+        fun cffOutline(glyph: Int, size: Float): Outline? {
+            val cff = cff ?: return null
+            // A view of HarfBuzz's memory, read through before HarfBuzz is called again.
+            return hintCff(cff, Table(file.referenceTable("CFF ")), glyph, size)
+        }
+
         /** The outline of [codePoint]'s glyph in font units, or null if the face lacks it. */
         fun outline(codePoint: Int): Outline? = outline(font, upem, codePoint)
 

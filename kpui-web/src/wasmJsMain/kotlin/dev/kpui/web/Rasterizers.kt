@@ -41,15 +41,26 @@ class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
         val face = fonts.face(font)
         val hbFont = face.font
         if (face.color) return colorGlyph(face, glyph, size, subpixelX, into)
-        // Outlines in font units; the shaper sets its own scale before each run.
-        hbFont.setScale(face.upem, face.upem)
-        val svg = hbFont.glyphToPath(glyph)
-        if (svg.isEmpty()) return false
-        val outline = Outline.parse(svg)
+        // A CFF face is hinted with its own hints, as FreeType does; others with the auto-hinter.
+        val cff = face.cffOutline(glyph, size)
+        val outline: Outline
+        val scale: Float
+        val ys: FloatArray
+        if (cff != null) {
+            outline = cff
+            scale = 1f
+            ys = cff.ys
+        } else {
+            // Outlines in font units; the shaper sets its own scale before each run.
+            hbFont.setScale(face.upem, face.upem)
+            val svg = hbFont.glyphToPath(glyph)
+            if (svg.isEmpty()) return false
+            outline = Outline.parse(svg)
+            scale = size / face.upem
+            val metrics = face.hints.styleOf(glyph)?.let { face.hints.metrics(it) }
+            ys = if (metrics != null) hintVertically(outline, face.upem, size, metrics) else hintCjk(outline, size, face.hints.cjk)
+        }
         if (outline.xs.isEmpty()) return false
-        val scale = size / face.upem
-        val metrics = face.hints.styleOf(glyph)?.let { face.hints.metrics(it) }
-        val ys = if (metrics != null) hintVertically(outline, face.upem, size, metrics) else hintCjk(outline, size, face.hints.cjk)
         val lean = if (face.slant) SLANT else 0f
 
         // The outline in pixels, y downwards, leant for a synthetic italic.
