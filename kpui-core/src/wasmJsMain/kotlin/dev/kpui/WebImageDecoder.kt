@@ -7,6 +7,7 @@ package dev.kpui
  * it returns carries its pixels in [Image.platformImage] as a `ByteArray`: RGBA, premultiplied,
  * row after row, as on the native desktop, which is what the GPU renderer's image store takes.
  */
+@ExperimentalKpuiApi
 object WebImageDecoder {
     /** Turns the bytes of an image file into an [Image]; throws [IllegalArgumentException] if it cannot. */
     var decode: ((ByteArray) -> Image)? = null

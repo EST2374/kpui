@@ -17,9 +17,11 @@ Compose, for the desktop (JVM and Kotlin/Native) and Android.
   blocks or chains, flexbox layout, input (mouse, keys, touch on Android, IME composition),
   text shaped in common code, scrolling, `uniformList` and `list` for rows of any height,
   popovers, typed actions with keymaps, window size classes, themes and inherited values, the
-  inspector, finding elements and a virtual clock for tests, and the desktop (AWT and Skia) and
-  Android hosts. Targets: JVM desktop, Android (API 24+), Linux, macOS and Windows on
-  Kotlin/Native.
+  inspector, finding elements and a virtual clock for tests, semantics for screen readers
+  (`role`, `label`, `valueText`, `checked`, `onAccessibilityAction`; TalkBack on Android), and
+  the desktop (AWT and Skia) and Android hosts. Targets: JVM desktop, Android (API 24+), Linux,
+  macOS and Windows on Kotlin/Native, and the browser (Kotlin/Wasm) for common code only, with
+  no browser host yet.
 - `kpui-components`: theming in three layers (palette, style rules, instance) and buttons,
   checkboxes, radio buttons, switches, sliders, text fields, progress bars, cards, menus, a menu
   bar, context menus, tooltips, dialogs, sheets and a command palette.

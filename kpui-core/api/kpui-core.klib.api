@@ -1,5 +1,6 @@
 // Klib ABI Dump
-// Targets: [linuxX64, macosArm64, macosX64, mingwX64]
+// Targets: [linuxX64, macosArm64, macosX64, mingwX64, wasmJs]
+// Alias: native => [linuxX64, macosArm64, macosX64, mingwX64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -16,6 +17,21 @@ open annotation class dev.kpui/InternalKpuiApi : kotlin/Annotation { // dev.kpui
 
 open annotation class dev.kpui/KpuiDsl : kotlin/Annotation { // dev.kpui/KpuiDsl|null[0]
     constructor <init>() // dev.kpui/KpuiDsl.<init>|<init>(){}[0]
+}
+
+final enum class dev.kpui/AccessibilityAction : kotlin/Enum<dev.kpui/AccessibilityAction> { // dev.kpui/AccessibilityAction|null[0]
+    enum entry Decrement // dev.kpui/AccessibilityAction.Decrement|null[0]
+    enum entry Default // dev.kpui/AccessibilityAction.Default|null[0]
+    enum entry Dismiss // dev.kpui/AccessibilityAction.Dismiss|null[0]
+    enum entry Increment // dev.kpui/AccessibilityAction.Increment|null[0]
+    enum entry ScrollBackward // dev.kpui/AccessibilityAction.ScrollBackward|null[0]
+    enum entry ScrollForward // dev.kpui/AccessibilityAction.ScrollForward|null[0]
+
+    final val entries // dev.kpui/AccessibilityAction.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/AccessibilityAction> // dev.kpui/AccessibilityAction.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/AccessibilityAction // dev.kpui/AccessibilityAction.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/AccessibilityAction> // dev.kpui/AccessibilityAction.values|values#static(){}[0]
 }
 
 final enum class dev.kpui/Align : kotlin/Enum<dev.kpui/Align> { // dev.kpui/Align|null[0]
@@ -151,6 +167,32 @@ final enum class dev.kpui/Position : kotlin/Enum<dev.kpui/Position> { // dev.kpu
 
     final fun valueOf(kotlin/String): dev.kpui/Position // dev.kpui/Position.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<dev.kpui/Position> // dev.kpui/Position.values|values#static(){}[0]
+}
+
+final enum class dev.kpui/Role : kotlin/Enum<dev.kpui/Role> { // dev.kpui/Role|null[0]
+    enum entry Button // dev.kpui/Role.Button|null[0]
+    enum entry Checkbox // dev.kpui/Role.Checkbox|null[0]
+    enum entry Dialog // dev.kpui/Role.Dialog|null[0]
+    enum entry Heading // dev.kpui/Role.Heading|null[0]
+    enum entry Image // dev.kpui/Role.Image|null[0]
+    enum entry List // dev.kpui/Role.List|null[0]
+    enum entry Menu // dev.kpui/Role.Menu|null[0]
+    enum entry MenuItem // dev.kpui/Role.MenuItem|null[0]
+    enum entry None // dev.kpui/Role.None|null[0]
+    enum entry ProgressBar // dev.kpui/Role.ProgressBar|null[0]
+    enum entry RadioButton // dev.kpui/Role.RadioButton|null[0]
+    enum entry ScrollView // dev.kpui/Role.ScrollView|null[0]
+    enum entry Slider // dev.kpui/Role.Slider|null[0]
+    enum entry Switch // dev.kpui/Role.Switch|null[0]
+    enum entry Tab // dev.kpui/Role.Tab|null[0]
+    enum entry Text // dev.kpui/Role.Text|null[0]
+    enum entry TextField // dev.kpui/Role.TextField|null[0]
+
+    final val entries // dev.kpui/Role.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/Role> // dev.kpui/Role.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/Role // dev.kpui/Role.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/Role> // dev.kpui/Role.values|values#static(){}[0]
 }
 
 final enum class dev.kpui/SizeClass : kotlin/Enum<dev.kpui/SizeClass> { // dev.kpui/SizeClass|null[0]
@@ -1171,6 +1213,58 @@ final class dev.kpui/ScrollHandle { // dev.kpui/ScrollHandle|null[0]
     final fun scrollToY(kotlin/Float) // dev.kpui/ScrollHandle.scrollToY|scrollToY(kotlin.Float){}[0]
 }
 
+final class dev.kpui/SemanticsNode { // dev.kpui/SemanticsNode|null[0]
+    final val actions // dev.kpui/SemanticsNode.actions|{}actions[0]
+        final fun <get-actions>(): kotlin.collections/Set<dev.kpui/AccessibilityAction> // dev.kpui/SemanticsNode.actions.<get-actions>|<get-actions>(){}[0]
+    final val bounds // dev.kpui/SemanticsNode.bounds|{}bounds[0]
+        final fun <get-bounds>(): dev.kpui/Rect // dev.kpui/SemanticsNode.bounds.<get-bounds>|<get-bounds>(){}[0]
+    final val checked // dev.kpui/SemanticsNode.checked|{}checked[0]
+        final fun <get-checked>(): kotlin/Boolean? // dev.kpui/SemanticsNode.checked.<get-checked>|<get-checked>(){}[0]
+    final val children // dev.kpui/SemanticsNode.children|{}children[0]
+        final fun <get-children>(): kotlin.collections/List<kotlin/Int> // dev.kpui/SemanticsNode.children.<get-children>|<get-children>(){}[0]
+    final val editable // dev.kpui/SemanticsNode.editable|{}editable[0]
+        final fun <get-editable>(): kotlin/Boolean // dev.kpui/SemanticsNode.editable.<get-editable>|<get-editable>(){}[0]
+    final val enabled // dev.kpui/SemanticsNode.enabled|{}enabled[0]
+        final fun <get-enabled>(): kotlin/Boolean // dev.kpui/SemanticsNode.enabled.<get-enabled>|<get-enabled>(){}[0]
+    final val focusable // dev.kpui/SemanticsNode.focusable|{}focusable[0]
+        final fun <get-focusable>(): kotlin/Boolean // dev.kpui/SemanticsNode.focusable.<get-focusable>|<get-focusable>(){}[0]
+    final val focused // dev.kpui/SemanticsNode.focused|{}focused[0]
+        final fun <get-focused>(): kotlin/Boolean // dev.kpui/SemanticsNode.focused.<get-focused>|<get-focused>(){}[0]
+    final val id // dev.kpui/SemanticsNode.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // dev.kpui/SemanticsNode.id.<get-id>|<get-id>(){}[0]
+    final val label // dev.kpui/SemanticsNode.label|{}label[0]
+        final fun <get-label>(): kotlin/String // dev.kpui/SemanticsNode.label.<get-label>|<get-label>(){}[0]
+    final val parent // dev.kpui/SemanticsNode.parent|{}parent[0]
+        final fun <get-parent>(): kotlin/Int // dev.kpui/SemanticsNode.parent.<get-parent>|<get-parent>(){}[0]
+    final val role // dev.kpui/SemanticsNode.role|{}role[0]
+        final fun <get-role>(): dev.kpui/Role // dev.kpui/SemanticsNode.role.<get-role>|<get-role>(){}[0]
+    final val value // dev.kpui/SemanticsNode.value|{}value[0]
+        final fun <get-value>(): kotlin/String? // dev.kpui/SemanticsNode.value.<get-value>|<get-value>(){}[0]
+    final val visibleBounds // dev.kpui/SemanticsNode.visibleBounds|{}visibleBounds[0]
+        final fun <get-visibleBounds>(): dev.kpui/Rect // dev.kpui/SemanticsNode.visibleBounds.<get-visibleBounds>|<get-visibleBounds>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/SemanticsNode.toString|toString(){}[0]
+}
+
+final class dev.kpui/SemanticsTree { // dev.kpui/SemanticsTree|null[0]
+    final val nodes // dev.kpui/SemanticsTree.nodes|{}nodes[0]
+        final fun <get-nodes>(): kotlin.collections/Collection<dev.kpui/SemanticsNode> // dev.kpui/SemanticsTree.nodes.<get-nodes>|<get-nodes>(){}[0]
+    final val roots // dev.kpui/SemanticsTree.roots|{}roots[0]
+        final fun <get-roots>(): kotlin.collections/List<kotlin/Int> // dev.kpui/SemanticsTree.roots.<get-roots>|<get-roots>(){}[0]
+
+    final fun dump(): kotlin/String // dev.kpui/SemanticsTree.dump|dump(){}[0]
+    final fun find(kotlin/String): dev.kpui/SemanticsNode? // dev.kpui/SemanticsTree.find|find(kotlin.String){}[0]
+    final fun node(kotlin/Int): dev.kpui/SemanticsNode? // dev.kpui/SemanticsTree.node|node(kotlin.Int){}[0]
+    final fun toString(): kotlin/String // dev.kpui/SemanticsTree.toString|toString(){}[0]
+}
+
+final class dev.kpui/SemanticsUpdate { // dev.kpui/SemanticsUpdate|null[0]
+    final val changed // dev.kpui/SemanticsUpdate.changed|{}changed[0]
+        final fun <get-changed>(): kotlin.collections/List<kotlin/Int> // dev.kpui/SemanticsUpdate.changed.<get-changed>|<get-changed>(){}[0]
+    final val structure // dev.kpui/SemanticsUpdate.structure|{}structure[0]
+        final fun <get-structure>(): kotlin/Boolean // dev.kpui/SemanticsUpdate.structure.<get-structure>|<get-structure>(){}[0]
+}
+
 final class dev.kpui/ShapedTextLayout : dev.kpui/TextLayout { // dev.kpui/ShapedTextLayout|null[0]
     final val color // dev.kpui/ShapedTextLayout.color|{}color[0]
         final fun <get-color>(): dev.kpui/Color // dev.kpui/ShapedTextLayout.color.<get-color>|<get-color>(){}[0]
@@ -1437,6 +1531,7 @@ final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text
     final fun ellipsis(): dev.kpui/Text // dev.kpui/Text.ellipsis|ellipsis(){}[0]
     final fun maxLines(kotlin/Int): dev.kpui/Text // dev.kpui/Text.maxLines|maxLines(kotlin.Int){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Text.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
+    final fun role(dev.kpui/Role): dev.kpui/Text // dev.kpui/Text.role|role(dev.kpui.Role){}[0]
     final fun size(dev.kpui/Px): dev.kpui/Text // dev.kpui/Text.size|size(dev.kpui.Px){}[0]
     final fun size(kotlin/Int): dev.kpui/Text // dev.kpui/Text.size|size(kotlin.Int){}[0]
     final fun weight(dev.kpui/FontWeight): dev.kpui/Text // dev.kpui/Text.weight|weight(dev.kpui.FontWeight){}[0]
@@ -1603,6 +1698,9 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final var onFrameStats // dev.kpui/Window.onFrameStats|{}onFrameStats[0]
         final fun <get-onFrameStats>(): kotlin/Function1<dev.kpui/FrameStats, kotlin/Unit>? // dev.kpui/Window.onFrameStats.<get-onFrameStats>|<get-onFrameStats>(){}[0]
         final fun <set-onFrameStats>(kotlin/Function1<dev.kpui/FrameStats, kotlin/Unit>?) // dev.kpui/Window.onFrameStats.<set-onFrameStats>|<set-onFrameStats>(kotlin.Function1<dev.kpui.FrameStats,kotlin.Unit>?){}[0]
+    final var onSemanticsChanged // dev.kpui/Window.onSemanticsChanged|{}onSemanticsChanged[0]
+        final fun <get-onSemanticsChanged>(): kotlin/Function1<dev.kpui/SemanticsUpdate, kotlin/Unit>? // dev.kpui/Window.onSemanticsChanged.<get-onSemanticsChanged>|<get-onSemanticsChanged>(){}[0]
+        final fun <set-onSemanticsChanged>(kotlin/Function1<dev.kpui/SemanticsUpdate, kotlin/Unit>?) // dev.kpui/Window.onSemanticsChanged.<set-onSemanticsChanged>|<set-onSemanticsChanged>(kotlin.Function1<dev.kpui.SemanticsUpdate,kotlin.Unit>?){}[0]
     final var scale // dev.kpui/Window.scale|{}scale[0]
         final fun <get-scale>(): kotlin/Float // dev.kpui/Window.scale.<get-scale>|<get-scale>(){}[0]
     final var width // dev.kpui/Window.width|{}width[0]
@@ -1625,6 +1723,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun draw(kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Long = ...): dev.kpui/Scene // dev.kpui/Window.draw|draw(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Long){}[0]
     final fun endComposition() // dev.kpui/Window.endComposition|endComposition(){}[0]
     final fun focus(dev.kpui/ElementId) // dev.kpui/Window.focus|focus(dev.kpui.ElementId){}[0]
+    final fun focusAccessibilityNode(kotlin/Int): kotlin/Boolean // dev.kpui/Window.focusAccessibilityNode|focusAccessibilityNode(kotlin.Int){}[0]
     final fun focusNext() // dev.kpui/Window.focusNext|focusNext(){}[0]
     final fun focusPrevious() // dev.kpui/Window.focusPrevious|focusPrevious(){}[0]
     final fun invalidate(dev.kpui/ElementId) // dev.kpui/Window.invalidate|invalidate(dev.kpui.ElementId){}[0]
@@ -1643,6 +1742,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun mouseMove(kotlin/Float, kotlin/Float, dev.kpui/Modifiers = ...) // dev.kpui/Window.mouseMove|mouseMove(kotlin.Float;kotlin.Float;dev.kpui.Modifiers){}[0]
     final fun mouseUp(kotlin/Float, kotlin/Float, dev.kpui/MouseButton = ..., dev.kpui/Modifiers = ..., kotlin/Int = ...) // dev.kpui/Window.mouseUp|mouseUp(kotlin.Float;kotlin.Float;dev.kpui.MouseButton;dev.kpui.Modifiers;kotlin.Int){}[0]
     final fun nowNanos(): kotlin/Long // dev.kpui/Window.nowNanos|nowNanos(){}[0]
+    final fun performAccessibilityAction(kotlin/Int, dev.kpui/AccessibilityAction): kotlin/Boolean // dev.kpui/Window.performAccessibilityAction|performAccessibilityAction(kotlin.Int;dev.kpui.AccessibilityAction){}[0]
     final fun popClip() // dev.kpui/Window.popClip|popClip(){}[0]
     final fun popId() // dev.kpui/Window.popId|popId(){}[0]
     final fun popTextStyle() // dev.kpui/Window.popTextStyle|popTextStyle(){}[0]
@@ -1656,7 +1756,10 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun revealFocused() // dev.kpui/Window.revealFocused|revealFocused(){}[0]
     final fun scroll(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Modifiers = ...): kotlin/Boolean // dev.kpui/Window.scroll|scroll(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Modifiers){}[0]
     final fun scrollIntoView(dev.kpui/ElementId, dev.kpui/Rect? = ...) // dev.kpui/Window.scrollIntoView|scrollIntoView(dev.kpui.ElementId;dev.kpui.Rect?){}[0]
+    final fun semantics(): dev.kpui/SemanticsTree // dev.kpui/Window.semantics|semantics(){}[0]
     final fun setComposition(kotlin/String, kotlin/Int = ...): kotlin/Boolean // dev.kpui/Window.setComposition|setComposition(kotlin.String;kotlin.Int){}[0]
+    final fun setTextFromAccessibility(kotlin/Int, kotlin/String): kotlin/Boolean // dev.kpui/Window.setTextFromAccessibility|setTextFromAccessibility(kotlin.Int;kotlin.String){}[0]
+    final fun showAccessibilityNode(kotlin/Int): kotlin/Boolean // dev.kpui/Window.showAccessibilityNode|showAccessibilityNode(kotlin.Int){}[0]
     final fun snap(dev.kpui/Rect): dev.kpui/Rect // dev.kpui/Window.snap|snap(dev.kpui.Rect){}[0]
     final fun snap(kotlin/Float): kotlin/Float // dev.kpui/Window.snap|snap(kotlin.Float){}[0]
     final fun snap(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float): dev.kpui/Rect // dev.kpui/Window.snap|snap(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
@@ -1784,6 +1887,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun animate(kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ..., kotlin/Function2<dev.kpui/StyleScope, kotlin/Float, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.animate|animate(kotlin.Float;kotlin.Int;dev.kpui.Easing;kotlin.Function2<dev.kpui.StyleScope,kotlin.Float,kotlin.Unit>){}[0]
     final fun autoFocus(): dev.kpui/Div // dev.kpui/Div.autoFocus|autoFocus(){}[0]
     final fun caretBounds(kotlin/Function0<dev.kpui/Rect?>): dev.kpui/Div // dev.kpui/Div.caretBounds|caretBounds(kotlin.Function0<dev.kpui.Rect?>){}[0]
+    final fun checked(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.checked|checked(kotlin.Boolean){}[0]
     final fun clearChildren() // dev.kpui/Div.clearChildren|clearChildren(){}[0]
     final fun enabled(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.enabled|enabled(kotlin.Boolean){}[0]
     final fun focus(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focus|focus(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
@@ -1793,7 +1897,9 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun id(kotlin/Any): dev.kpui/Div // dev.kpui/Div.id|id(kotlin.Any){}[0]
     final fun keepFocus(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.keepFocus|keepFocus(kotlin.Boolean){}[0]
     final fun keyContext(kotlin/String): dev.kpui/Div // dev.kpui/Div.keyContext|keyContext(kotlin.String){}[0]
+    final fun label(kotlin/String): dev.kpui/Div // dev.kpui/Div.label|label(kotlin.String){}[0]
     final fun occlude(): dev.kpui/Div // dev.kpui/Div.occlude|occlude(){}[0]
+    final fun onAccessibilityAction(dev.kpui/AccessibilityAction, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessibilityAction|onAccessibilityAction(dev.kpui.AccessibilityAction;kotlin.Function0<kotlin.Unit>){}[0]
     final fun onBack(kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onBack|onBack(kotlin.Function0<kotlin.Unit>){}[0]
     final fun onClick(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onClick|onClick(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onComposition(kotlin/Function1<dev.kpui/CompositionEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onComposition|onComposition(kotlin.Function1<dev.kpui.CompositionEvent,kotlin.Unit>){}[0]
@@ -1808,9 +1914,11 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onMouseUp(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseUp|onMouseUp(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onScrollWheel(kotlin/Function1<dev.kpui/ScrollEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onScrollWheel|onScrollWheel(kotlin.Function1<dev.kpui.ScrollEvent,kotlin.Unit>){}[0]
     final fun onTextInput(kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onTextInput|onTextInput(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
+    final fun role(dev.kpui/Role): dev.kpui/Div // dev.kpui/Div.role|role(dev.kpui.Role){}[0]
     final fun scrollbars(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.scrollbars|scrollbars(kotlin.Boolean){}[0]
     final fun stickToBottom(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.stickToBottom|stickToBottom(kotlin.Boolean){}[0]
     final fun trackScroll(dev.kpui/ScrollHandle): dev.kpui/Div // dev.kpui/Div.trackScroll|trackScroll(dev.kpui.ScrollHandle){}[0]
+    final fun valueText(kotlin/String): dev.kpui/Div // dev.kpui/Div.valueText|valueText(kotlin.String){}[0]
     final fun whenDisabled(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.whenDisabled|whenDisabled(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final inline fun <#A1: reified dev.kpui/Action> onAction(noinline kotlin/Function2<dev.kpui/ActionEvent, #A1, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAction|onAction(kotlin.Function2<dev.kpui.ActionEvent,0:0,kotlin.Unit>){0§<dev.kpui.Action>}[0]
     open fun <#A1: dev.kpui/Element> add(#A1): #A1 // dev.kpui/Div.add|add(0:0){0§<dev.kpui.Element>}[0]
@@ -1892,12 +2000,6 @@ final object dev.kpui/Kpui { // dev.kpui/Kpui|null[0]
 
 final object dev.kpui/Layout { // dev.kpui/Layout|null[0]
     final fun compute(dev.kpui/LayoutNode, kotlin/Float, kotlin/Float) // dev.kpui/Layout.compute|compute(dev.kpui.LayoutNode;kotlin.Float;kotlin.Float){}[0]
-}
-
-final object dev.kpui/NativeImageDecoder { // dev.kpui/NativeImageDecoder|null[0]
-    final var decode // dev.kpui/NativeImageDecoder.decode|{}decode[0]
-        final fun <get-decode>(): kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>? // dev.kpui/NativeImageDecoder.decode.<get-decode>|<get-decode>(){}[0]
-        final fun <set-decode>(kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>?) // dev.kpui/NativeImageDecoder.decode.<set-decode>|<set-decode>(kotlin.Function1<kotlin.ByteArray,dev.kpui.Image>?){}[0]
 }
 
 final object dev.kpui/SystemAppearance { // dev.kpui/SystemAppearance|null[0]
@@ -2089,3 +2191,17 @@ final fun dev.kpui/windowSize(): dev.kpui/Size // dev.kpui/windowSize|windowSize
 final fun dev.kpui/windowSizeClass(): dev.kpui/SizeClass // dev.kpui/windowSizeClass|windowSizeClass(){}[0]
 final inline fun <#A: dev.kpui/ParentElement, #B: reified dev.kpui/View> (#A).dev.kpui/child(kotlin/Any, noinline kotlin/Function0<#B>, noinline kotlin/Function1<#B, kotlin/Unit> = ...): #A // dev.kpui/child|child@0:0(kotlin.Any;kotlin.Function0<0:1>;kotlin.Function1<0:1,kotlin.Unit>){0§<dev.kpui.ParentElement>;1§<dev.kpui.View>}[0]
 final inline fun <#A: reified kotlin/Any> (dev.kpui/Entity).dev.kpui/subscribe(dev.kpui/Entity, crossinline kotlin/Function1<#A, kotlin/Unit>): dev.kpui/Subscription // dev.kpui/subscribe|subscribe@dev.kpui.Entity(dev.kpui.Entity;kotlin.Function1<0:0,kotlin.Unit>){0§<kotlin.Any>}[0]
+
+// Targets: [native]
+final object dev.kpui/NativeImageDecoder { // dev.kpui/NativeImageDecoder|null[0]
+    final var decode // dev.kpui/NativeImageDecoder.decode|{}decode[0]
+        final fun <get-decode>(): kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>? // dev.kpui/NativeImageDecoder.decode.<get-decode>|<get-decode>(){}[0]
+        final fun <set-decode>(kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>?) // dev.kpui/NativeImageDecoder.decode.<set-decode>|<set-decode>(kotlin.Function1<kotlin.ByteArray,dev.kpui.Image>?){}[0]
+}
+
+// Targets: [wasmJs]
+final object dev.kpui/WebImageDecoder { // dev.kpui/WebImageDecoder|null[0]
+    final var decode // dev.kpui/WebImageDecoder.decode|{}decode[0]
+        final fun <get-decode>(): kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>? // dev.kpui/WebImageDecoder.decode.<get-decode>|<get-decode>(){}[0]
+        final fun <set-decode>(kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>?) // dev.kpui/WebImageDecoder.decode.<set-decode>|<set-decode>(kotlin.Function1<kotlin.ByteArray,dev.kpui.Image>?){}[0]
+}
