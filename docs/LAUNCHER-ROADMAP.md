@@ -2,9 +2,10 @@
 
 The launcher in [examples/apps](../examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/launcher)
 is a phone's home screen built on kpui. On Android, `LauncherActivity` is a real home app over
-the user's wallpaper. Today it has a clock, a dock of five apps, an app drawer with search, and
-a menu on a long press. This roadmap takes it to what a good modern launcher offers: pages of
-icons, drag and drop, folders, widgets, badges, shortcuts and a search that finds more than apps.
+the user's wallpaper. Today it has a clock, pages of apps, a dock of five apps, an app drawer
+with search, a menu on a long press, drag and drop and an edit mode. This roadmap takes it to
+what a good modern launcher offers: folders, widgets, badges, shortcuts and a search that finds
+more than apps.
 
 It has two purposes. The launcher becomes an app worth using. More importantly, every item tests
 kpui on something a real app needs. What is missing in the framework goes into
@@ -17,8 +18,8 @@ workaround in the example that hides the gap.
 - [x] H2 Bars and text that read on any wallpaper
 - [x] H3 App shortcuts and a fuller app menu
 - [ ] H4 Gestures · Depends on: I4
-- [ ] H5 Home pages with an icon grid · Depends on: H1, I4
-- [ ] H6 Drag and drop · Depends on: H5, K1
+- [x] H5 Home pages with an icon grid (ahead of I4)
+- [x] H6 Drag and drop (ahead of K1)
 - [ ] H7 Folders · Depends on: H6
 - [ ] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
 - [ ] H9 Notification badges
@@ -153,6 +154,21 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - Saved with H1.
 - Tests: the grid's cells at phone and tablet width, swiping between pages, adding to a full
   page goes to the next one.
+- **Done ahead of I4,** with an edit mode that was not planned. Pages of a 4×5 grid whose cells
+  hold an app or nothing: an app stays on the cell it was dropped on, and free cells stay free.
+  Saved as one `page` line each in a version 2 layout, `-` for a free cell; an older layout gets
+  the catalog's `defaultHome` (empty on Android). The clock stays above the pages. A swipe
+  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip glides
+  with `animate`; dots above the dock show where one is and turn them on a tap. "Add to home"
+  (the first free cell) and "Remove from home" in the app's menu. An app is in one place only,
+  a page or the dock. Pages stay, empty or not, until "Remove page" takes them; only a page
+  that a drag opened at the side goes again when the app lands elsewhere.
+  A long press on a free place starts the **edit mode**: outlined pages, a "−" on every app that
+  takes it off, a press that moves drags at once, and a bar with Wallpaper
+  (`ACTION_SET_WALLPAPER`), Add page, Remove page and Done; a tap on a free place, back and the
+  home button end it.
+  Not yet: more columns on wide windows, a fling (no velocity before I4), and the pager as a
+  component in `kpui-components` (with I4's fling).
 
 ### H6 · Drag and drop
 
@@ -163,6 +179,17 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   screen.
 - Tests: dragging changes the saved layout, a drop outside every target returns the icon, and a
   drag at the edge changes the page.
+- **Done ahead of K1.** A long press opens the menu; moving the finger then closes it and lifts
+  the app, from a page, the dock or the drawer (which closes under it). It follows the finger
+  with a shadow and lands on the cell under it; an app there moves on to the next free cell,
+  with the ones between (the dock's apps make room). A full page or dock takes nothing. Resting
+  28 px from a side for 0.6 s turns the page (past the last one a new page appears). At the top,
+  "Remove" (or "Cancel" from the drawer) and "Uninstall" for apps that are not the system's.
+  A drop anywhere else returns it. The drop targets are `onHover` on the cells (FEEDBACK,
+  launcher 9). The framework got `Window.holdPress()`: after a long press the drawer's list
+  must not take the move as a scroll. Checked on a Galaxy S24 as the home app: a long press
+  and a vertical drag out of the drawer, dropping onto a new page at the edge, a swipe back,
+  dragging into the dock and onto "Remove". Haptics wait for K4.
 
 ### H7 · Folders
 
