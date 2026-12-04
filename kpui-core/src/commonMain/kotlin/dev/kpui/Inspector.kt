@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
  * Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)   // in debug builds
  * ```
  */
+@ExperimentalKpuiApi
 object ToggleInspector : Action
 
 /**

@@ -52,6 +52,10 @@ The launcher example has a roadmap of its own, [LAUNCHER-ROADMAP.md](LAUNCHER-RO
 pages, drag and drop, folders, widgets and more, each a test of kpui on a real app. Most of it
 waits on I4; it adds framework items K1 (drag and drop) to K4 (haptics).
 
+The chat example has one too, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md): a real messenger on
+Matrix, independent of any single company. It needs I1, M7's Android part, V2 and A2, and adds
+K5 (picking files), K6 (notifications) and K7 (secrets).
+
 Not planned on purpose: parity with Compose's component set or Material, a navigation library
 before an app needs one, and further renderer back ends while macOS has none.
 
@@ -1334,7 +1338,7 @@ block has no gaps.
 ### Product track (P)
 
 - [x] P1 Compose twin of the benchmarks and input latency · Depends on: M0 ([#1](https://github.com/EST2374/kpui/issues/1))
-- [ ] P2 Publishing to Maven and API stability ([#15](https://github.com/EST2374/kpui/issues/15))
+- [x] P2 Publishing to Maven and API stability ([#15](https://github.com/EST2374/kpui/issues/15))
 
 **P1 · Measure the claim.** "Faster than Compose" is kpui's pitch and is not measured. Build
 M0's optional Compose Desktop twin of `bigList`, `smallChange` and `textHeavy` in a separate,
@@ -1357,6 +1361,17 @@ follow-up in PERFORMANCE.md. Results and where Compose does better are in
 the platform modules to Maven with versions and a changelog. Mark what is stable in `kpui-core`
 and keep the rest behind opt-in annotations, as `@InternalKpuiApi` does today. Needs a decision
 on the repository and the group id from the maintainer.
+
+Done: Maven Central as `io.github.est2374:kpui-*` (the maintainer's choice, 2026-12-03), for
+`kpui-core`, `kpui-components` and `kpui-gpu` on all their targets, `kpui-wgpu` (JVM, with the
+Linux wgpu-native inside) and `kpui-native` (linuxX64). A tag `v<version>` runs the release
+workflow, which uploads a signed deployment that is published in the Central Portal by hand
+(RELEASING.md); `publishAllPublicationsToBuildRepository` writes the same into `build/repo`,
+which a separate project was built and run against. The public API of each module is kept in
+`api/` by Kotlin's built-in ABI validation, checked by `verify` (STABILITY.md). What hosts and
+renderers implement is `@ExperimentalKpuiApi` (opt-in with a warning); the three platform
+modules are experimental as a whole. The release itself needs the Central account, its token
+and a GPG key as repository secrets, which only the maintainer can set up.
 
 ### Capstone · kpui Editor (track E)
 
