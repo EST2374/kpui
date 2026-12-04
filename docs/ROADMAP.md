@@ -983,7 +983,7 @@ performance cores, or they jump between two results.
 
 ### M10 · Web target (Kotlin/Wasm)
 
-- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · part 1 (common code) done
+- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · parts 1 (common code) and 2 (text) done
 
 **Goal.** kpui apps run in the browser, drawn with the browser's WebGPU, from the same views as
 on the desktop and Android. The first app is the gallery, live on the project's site, where
@@ -1038,7 +1038,7 @@ against the native desktop's.
 **Parts.** Split as M6 was:
 - [x] Part 1, common code on `wasmJs`: the targets, the browser's dispatcher, the common tests
   running in CI.
-- [ ] Part 2, text: the decision above, the gallery drawn offscreen with `kpui-gpu`'s CPU
+- [x] Part 2, text: the decision above, the gallery drawn offscreen with `kpui-gpu`'s CPU
   reference and compared with the JVM's screenshots.
 - [ ] Part 3, the host and WebGPU: the gallery in a browser tab, input, IME and clipboard.
 - [ ] Part 4, on the site: `examples/web` published by the Pages workflow, sizes and timings
@@ -1053,6 +1053,44 @@ by a hook, `WebImageDecoder`, as on the native desktop: whether `kpui-web` fills
 decoder in Kotlin or with a cache of `createImageBitmap` results is left to part 3, where the
 first page needs images. The build fetches Node.js, Yarn and Binaryen through repositories in
 `settings.gradle.kts`, because it refuses repositories that plugins add.
+
+**Part 2 done: text.** `kpui-web` shapes with HarfBuzz from `harfbuzzjs`, Skia's and
+`kpui-native`'s shaper, and takes the bidirectional algorithm and line breaking from `bidi-js`
+and `linebreak`. A page registers its fonts with `WebFonts` (`register`, `load`); fallbacks,
+synthetic bold and italic and colour emoji follow the JVM's rules. FreeType was not compiled
+in: `harfbuzzjs` does not ship it, and the browser's canvas draws different pixels in every
+browser and mode (headless or not, GPU or not). So glyphs are drawn in Kotlin, from
+HarfBuzz's outlines:
+- coverage by exact area, as FreeType's and Skia's rasterisers compute it (`Coverage.kt`);
+- hinted as FreeType hints them in light mode, which Skia asks for on Linux, in the same
+  fixed-point numbers: a port of the auto-hinter's Latin writing system (Latin, Greek,
+  Cyrillic, Hebrew, Arabic) and of its CJK one, the fallback for every other glyph
+  (`LightHinting.kt`, `CjkHinting.kt`). CFF fonts such as Noto Sans CJK are not auto-hinted by
+  FreeType but hinted by its Adobe CFF engine from the hints in the font, so that engine is
+  ported as well (`CffHinting.kt`);
+- colour emoji from the font's PNGs (CBDT), decoded in Kotlin (`Png.kt`) and scaled with a box
+  filter, as `kpui-native` does.
+
+The gallery drawn offscreen with the CPU reference (`GalleryTest`, pictures in
+`kpui-web/build/web-gallery/`) against the JVM's screenshots, M5's threshold being a mean of
+0.3, 1% over 8 and a worst pixel of 112:
+
+| Picture | Worst | Over 8 | Mean |
+| --- | --- | --- | --- |
+| light | 79 | 0.65% | 0.207 |
+| dark | 67 | 0.68% | 0.277 |
+| phone | 79 | 0.83% | 0.270 |
+| text | 105 | 0.91% | 0.290 |
+| selection | 79 | 0.67% | 0.216 |
+| composition | 79 | 0.68% | 0.218 |
+| interaction | 79 | 0.65% | 0.209 |
+
+With only the fonts CI installs (Noto's TTFs, no CJK, no emoji) all seven pass as well. The
+worst text pixel is on a colour emoji, scaled slightly differently from Skia. Left out:
+horizontal moves of the CJK auto-hinter (under a 64th of a pixel), CFF2 and variable fonts,
+Type 1, `seac` accents and COLR emoji. The text code that a page downloads besides kpui:
+HarfBuzz 444 KB (179 KB compressed with gzip), its JavaScript 32 KB (7 KB), `bidi-js` 12 KB
+(6 KB) and `linebreak` 34 KB (12 KB); fonts come on top.
 
 ### Layout track (independent)
 
@@ -1553,7 +1591,7 @@ from the desktop's language server. The editor's scenarios are part of `./gradle
 | [compose-native](https://github.com/brahmkshatriya/compose-native) | Compose fork on Kotlin/Native for Linux, Windows and macOS; overlaps with M6's goal | Active but young (~3 months, 1.13.0-beta01) |
 | [KMP roadmap, Aug 2025](https://blog.jetbrains.com/kotlin/2025/08/kmp-roadmap-aug-2025/) | No official plan for Compose Desktop on Kotlin/Native | – |
 | [wgpu4k](https://github.com/wgpu4k/wgpu4k) | WebGPU bindings for KMP; candidate for M5 | Beta 0.1.1, K/N desktop in progress |
-| [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs) | HarfBuzz compiled to WebAssembly; candidate for M10's text | Active |
+| [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs) | HarfBuzz compiled to WebAssembly; M10's shaper in `kpui-web` | Active |
 | [Compose Multiplatform for Web](https://www.jetbrains.com/compose-multiplatform/) | Kotlin/Wasm UI drawn with Skiko's WebAssembly build; the other way M10 could go | Active (JetBrains) |
 | [AccessKit](https://github.com/AccessKit/accesskit) | Cross-platform accessibility with a C API; candidate for M8 | Active |
 | [Taffy](https://github.com/DioxusLabs/taffy) | Layout engine used by GPUI; reference for the layout track | Active |

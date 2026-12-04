@@ -47,6 +47,7 @@ include(":kpui-core")
 include(":kpui-components")
 include(":kpui-gpu")
 include(":kpui-native")
+include(":kpui-web")
 include(":kpui-wgpu")
 include(":benchmarks")
 // The same scenarios written with Compose Desktop, for comparison (roadmap P1). Not part of verify.
