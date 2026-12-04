@@ -198,6 +198,19 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     taking none and the inspector flagging an offset that is ignored; for a pager, a
     `translate(x, y)` that moves the paint and the hitboxes without a new layout.
 
+11. **Nothing glides in.** `animate` starts at its target the first time, so a panel that is
+    added to the tree (the drawer) appears at once and only animates when it changes later. The
+    drawer needed both: in when it appears, out before it goes. *Fixed in the framework:*
+    `animate(target, from = 0f)` starts there when the element appears. Gliding *out* still
+    takes the app keeping the element for the animation's length (`drawerMoving` in the model).
+12. **A fading overlay still takes input.** While the drawer glides out at a low opacity, its
+    apps keep their hitboxes over the home screen. *Would help:* a way to make an element and
+    its children take no input (`pointerEvents(false)`), as CSS has.
+13. **`boundsOf` finds only elements with input.** A test could not ask where the drawer's grid
+    or a page is, only where an app or a cell is (things with handlers or an id given to an
+    interactive element). The error lists what it knows, which made this quick to see.
+    *Would help:* bounds of any element with an id, visible or not.
+
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
 keeping the content out of the system bars, and the test tools: `boundsOf(id)` found an app

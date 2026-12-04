@@ -5,9 +5,13 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
+import dev.kpui.examples.apps.launcher.ClockAlign
+import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.music.MusicModel
@@ -98,8 +102,13 @@ fun main(args: Array<String>) {
  * with the time they are taken.
  */
 private fun launcherShots(shot: Shot) {
-    fun launcher(name: String, width: Int = 390, interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> }) {
-        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" })
+    fun launcher(
+        name: String,
+        width: Int = 390,
+        layout: String? = null,
+        interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
+    ) {
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
         shot(name, width, 800, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -107,15 +116,20 @@ private fun launcherShots(shot: Shot) {
     }
     launcher("launcher-home")
     launcher("launcher-home-light") { _, model -> model.wallpaperTone = WallpaperTone.Light }
-    launcher("launcher-drawer") { _, model -> model.openDrawer() }
+    launcher("launcher-drawer") { window, model ->
+        model.openDrawer()
+        window.advance(600)
+    }
     launcher("launcher-search") { window, model ->
         model.openDrawer()
+        window.advance(600)
         window.renderPng()
         window.clickText("Search apps")
         window.window.textInput("ca")
     }
     launcher("launcher-menu") { window, model ->
         model.openDrawer()
+        window.advance(600)
         window.renderPng()
         // A finger resting on "Maps".
         val maps = window.window.boundsOf("sample.maps")
@@ -124,20 +138,55 @@ private fun launcherShots(shot: Shot) {
     }
     launcher("launcher-shortcuts") { window, model ->
         model.openDrawer()
+        window.advance(600)
         window.renderPng()
         // A finger resting on "Messages", whose shortcuts come first in its menu.
         val messages = window.window.boundsOf("sample.messages")
         window.window.mouseDown(messages.x + messages.width / 2, messages.y + 20f, touch = true)
         window.advance(600)
     }
-    launcher("launcher-drawer-wide", width = 1100) { _, model -> model.openDrawer() }
+    launcher("launcher-drawer-wide", width = 1100) { window, model ->
+        model.openDrawer()
+        window.advance(600)
+    }
+    // The search at the bottom, as the settings offer, and badges on the icons.
+    launcher("launcher-drawer-bottom") { window, model ->
+        model.changeSettings { it.copy(searchBar = SearchBarPlace.Bottom) }
+        model.badges = mapOf("sample.messages" to 4, "sample.mail" to 12)
+        model.openDrawer()
+        window.advance(600)
+    }
+    launcher("launcher-badges") { _, model ->
+        model.badges = mapOf("sample.messages" to 4, "sample.mail" to 12, "sample.phone" to 1)
+    }
+    // The settings over the edit mode, with the clock centred and large.
+    launcher("launcher-settings") { window, model ->
+        model.changeSettings { it.copy(clockAlign = ClockAlign.Center, clockSize = ClockSize.Large) }
+        model.openSettings()
+        window.advance(600)
+    }
     // A finger resting on a free place of the home screen starts the edit mode.
     launcher("launcher-edit") { window, _ ->
         window.window.mouseDown(300f, 440f, touch = true)
         window.advance(600)
         window.window.mouseUp(300f, 440f)
     }
-    // "Maps" lifted after a long press and carried to the second row, which makes room for it.
+    // The clock lifted in the edit mode and carried down the page, where two rows are free.
+    val fourApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page - - - - - - - - sample.mail sample.calendar sample.maps sample.notes\n"
+    launcher("launcher-widget-drag", layout = fourApps) { window, model ->
+        model.startEditing()
+        window.renderPng()
+        val clock = window.window.boundsOf("clock")
+        val x = clock.x + clock.width / 2
+        val y = clock.y + clock.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        val slot = window.window.boundsOf("cell-0-17")
+        window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+    }
+    // "Maps" lifted after a long press and carried to the next row, which makes room for it.
     launcher("launcher-drag") { window, _ ->
         val maps = window.window.boundsOf("sample.maps")
         val x = maps.x + maps.width / 2
@@ -146,7 +195,7 @@ private fun launcherShots(shot: Shot) {
         window.advance(600)
         window.window.mouseMove(x + 20f, y + 20f)
         window.renderPng()
-        val slot = window.window.boundsOf("cell-0-5")
+        val slot = window.window.boundsOf("cell-0-13")
         window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
     }
 }

@@ -30,8 +30,11 @@ interface AppCatalog {
     /** The apps that can be started, in any order. */
     fun apps(): List<LauncherApp>
 
-    /** Starts [app]. */
-    fun launch(app: LauncherApp)
+    /**
+     * Starts [app]. [from] is where its icon is in the window, for an animation that opens the
+     * app out of it; `null` where there is none.
+     */
+    fun launch(app: LauncherApp, from: Rect? = null)
 
     /** Shows the system's page about [app] (its storage, permissions, uninstall). */
     fun showDetails(app: LauncherApp) {}
@@ -68,6 +71,15 @@ interface AppCatalog {
      * launchers start with an empty first page; the desktop's sample fills one.
      */
     fun defaultHome(): List<String> = emptyList()
+
+    /**
+     * Whether the launcher may read which apps have notifications, for the badges on their
+     * icons. Android asks the user to allow it in the system's settings.
+     */
+    fun hasNotificationAccess(): Boolean = false
+
+    /** Opens the system's page where the user allows the launcher to read notifications. */
+    fun requestNotificationAccess() {}
 }
 
 /**
@@ -93,15 +105,21 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
 }
 
 /**
- * What the launcher saves: the dock and the home screen's pages, later folders and settings
- * (LAUNCHER-ROADMAP.md). Written as lines of a key and its values, separated by spaces, under a
- * version line; ids never contain spaces (Android's component names cannot). Each page is a line
- * of its own, an empty one included, with its cells in reading order: an app's id, or `-` for a
- * free cell (free cells at the end are left out). Unknown keys are skipped, so an older launcher
- * reads a newer layout as far as it understands it. [pages] is `null` in a layout from before
- * pages (version 1).
+ * What the launcher saves: the dock, the home screen's pages, its widgets and the settings, later
+ * folders (LAUNCHER-ROADMAP.md). Written as lines of a key and its values, separated by spaces,
+ * under a version line; ids never contain spaces (Android's component names cannot). Each page is
+ * a line of its own, an empty one included, with its cells in reading order: an app's id, or `-`
+ * for a free cell (free cells at the end are left out). The widgets are one line of
+ * `name:page:row`, and each setting a `set` line with its key and value. Unknown keys are skipped,
+ * so an older launcher reads a newer layout as far as it understands it. [pages] is `null` in a
+ * layout from before pages (version 1), [widgets] in one from before widgets.
  */
-data class LauncherLayout(val dock: List<String>, val pages: List<List<String?>>? = null) {
+data class LauncherLayout(
+    val dock: List<String>,
+    val pages: List<List<String?>>? = null,
+    val widgets: Map<String, WidgetSpot>? = null,
+    val settings: Map<String, String> = emptyMap(),
+) {
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
         append(HEADER).append(' ').append(VERSION).append('\n')
@@ -113,6 +131,12 @@ data class LauncherLayout(val dock: List<String>, val pages: List<List<String?>>
             for (i in 0..page.indexOfLast { it != null }) append(' ').append(page[i] ?: FREE)
             append('\n')
         }
+        if (widgets != null) {
+            append("widgets")
+            for ((name, spot) in widgets) append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
+            append('\n')
+        }
+        for ((key, value) in settings) append("set ").append(key).append(' ').append(value).append('\n')
     }
 
     companion object {
@@ -127,14 +151,22 @@ data class LauncherLayout(val dock: List<String>, val pages: List<List<String?>>
             if (header.size != 2 || header[0] != HEADER || header[1].toIntOrNull() == null) return null
             var dock: List<String>? = null
             val pages = ArrayList<List<String?>>()
+            var widgets: Map<String, WidgetSpot>? = null
+            val settings = LinkedHashMap<String, String>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
                     "dock" -> dock = parts.drop(1)
                     "page" -> pages.add(parts.drop(1).map { if (it == FREE) null else it })
+                    "widgets" -> widgets = parts.drop(1).mapNotNull { entry ->
+                        val (name, page, row) = entry.split(':').takeIf { it.size == 3 } ?: return@mapNotNull null
+                        WidgetSpot(page.toIntOrNull() ?: return@mapNotNull null, row.toIntOrNull() ?: return@mapNotNull null)
+                            .let { name to it }
+                    }.toMap()
+                    "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null })
+            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings)
         }
     }
 }
@@ -149,6 +181,63 @@ sealed interface HomeCell {
 
     /** Nothing: the wallpaper. */
     data object Free : HomeCell
+
+    /** Under the clock widget, which spans [LauncherModel.WIDGET_ROWS] rows of the page's width. */
+    data object Widget : HomeCell
+
+    /** Where the dragged clock widget would land: free, and outlined. */
+    data object WidgetLanding : HomeCell
+}
+
+/** Where a widget is: on page [page], from row [row] down; it spans the page's width. */
+data class WidgetSpot(val page: Int, val row: Int)
+
+/**
+ * The clock widget being dragged: where the finger is ([at]) and where it would land ([over]),
+ * or whether it is over "Remove" ([removing]). Neither: it goes back.
+ */
+data class WidgetDrag(val at: Point, val over: WidgetSpot?, val removing: Boolean = false)
+
+/** Where the app drawer's search field is: at the top, or at the bottom, where a thumb reaches it. */
+enum class SearchBarPlace { Top, Bottom }
+
+/** How the clock widget sets its time and date: from the left edge, or centred. */
+enum class ClockAlign { Start, Center }
+
+/** How large the clock widget's time is. */
+enum class ClockSize { Normal, Large }
+
+/**
+ * What the user can change in the launcher's settings (from the edit mode). Saved with the
+ * layout as `set` lines; a value this launcher does not know keeps the default.
+ */
+data class LauncherSettings(
+    val searchBar: SearchBarPlace = SearchBarPlace.Top,
+    val clockAlign: ClockAlign = ClockAlign.Start,
+    val clockSize: ClockSize = ClockSize.Normal,
+    /** Whether app icons show how many notifications their app has. */
+    val badges: Boolean = true,
+) {
+    /** The settings as the `set` lines of a [LauncherLayout]. */
+    fun toMap(): Map<String, String> = linkedMapOf(
+        "search" to searchBar.name.lowercase(),
+        "clock-align" to clockAlign.name.lowercase(),
+        "clock-size" to clockSize.name.lowercase(),
+        "badges" to if (badges) "on" else "off",
+    )
+
+    companion object {
+        /** The settings in [map], with the default for every key it lacks or does not know. */
+        fun of(map: Map<String, String>): LauncherSettings {
+            val default = LauncherSettings()
+            return LauncherSettings(
+                searchBar = SearchBarPlace.entries.firstOrNull { it.name.lowercase() == map["search"] } ?: default.searchBar,
+                clockAlign = ClockAlign.entries.firstOrNull { it.name.lowercase() == map["clock-align"] } ?: default.clockAlign,
+                clockSize = ClockSize.entries.firstOrNull { it.name.lowercase() == map["clock-size"] } ?: default.clockSize,
+                badges = map["badges"]?.let { it != "off" } ?: default.badges,
+            )
+        }
+    }
 }
 
 /** Where an app that is being dragged was picked up. */
@@ -232,6 +321,43 @@ class LauncherModel(
     var pages by state(initialPages())
         private set
 
+    /**
+     * Where the clock widget is, `null` when the user took it off. It spans [WIDGET_ROWS] rows of
+     * its page, whose cells there stay free.
+     */
+    var clockSpot by state(initialClock())
+        private set
+
+    /** What the user chose in the settings. */
+    var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
+        private set
+
+    /** Whether the settings sheet is open, over the edit mode. */
+    var settingsOpen by state(false)
+        private set
+
+    /** The clock widget being dragged, if it is. */
+    var widgetDrag by state<WidgetDrag?>(null)
+        private set
+
+    /**
+     * How many notifications each app has, by app id, as the platform reports them; apps
+     * without any are left out. Shown on the icons when [LauncherSettings.badges] is on.
+     */
+    var badges by state(emptyMap<String, Int>())
+
+    /** Whether the launcher may read notifications for the [badges], as the catalog says. */
+    var notificationAccess by state(catalog.hasNotificationAccess())
+        private set
+
+    /**
+     * Counts each time the launcher was left for another app or the screen went off ([leave]).
+     * The view keys what animates by it, so that coming back shows the home screen at once
+     * instead of gliding there.
+     */
+    var visits by state(0)
+        private set
+
     // The page a drag at the screen's side added past the last one: it goes again if the app
     // lands elsewhere, since nobody asked for it.
     private var draggedOpenPage = -1
@@ -261,6 +387,19 @@ class LauncherModel(
     /** Whether the app drawer covers the home screen. */
     var drawerOpen by state(false)
         private set
+
+    /**
+     * Whether the drawer is gliding in or out: then the home screen and the drawer are both
+     * shown, the one over the other.
+     */
+    var drawerMoving by state(false)
+        private set
+
+    /** The drawer's page, from 0; the view knows how many apps fit on one. */
+    var drawerPage by state(0)
+        private set
+
+    private var drawerJob: Job? = null
 
     /** What is typed into the drawer's search field. */
     var query by state("")
@@ -299,6 +438,9 @@ class LauncherModel(
     /** Whether [app] is on one of the home screen's pages. */
     fun isOnHome(app: LauncherApp): Boolean = pages.any { app.id in it }
 
+    /** How many notifications [app] has, as its badge shows them; 0 when badges are off. */
+    fun badge(app: LauncherApp): Int = if (settings.badges) badges[app.id] ?: 0 else 0
+
     /** Whether the dock has room for another app. */
     val dockIsFull: Boolean get() = dockIds.size >= DOCK_SIZE
 
@@ -311,14 +453,35 @@ class LauncherModel(
         val current = drag
         var shown = if (current == null) cells else withoutApp(cells, current.app.id)
         val over = current?.over as? DropSlot.Page
-        if (over?.page == index) shown = place(shown, over.index, LANDING) ?: shown
-        return shown.map { id ->
-            when (id) {
-                null -> HomeCell.Free
-                LANDING -> HomeCell.Landing
+        if (over?.page == index) shown = place(shown, over.index, LANDING, blocked(index)) ?: shown
+        val widget = clockSpot?.takeIf { it.page == index && widgetDrag == null }
+        val landing = widgetDrag?.over?.takeIf { it.page == index }
+        return shown.mapIndexed { i, id ->
+            val row = i / COLUMNS
+            when {
+                widget != null && row - widget.row in 0 until WIDGET_ROWS -> HomeCell.Widget
+                landing != null && row - landing.row in 0 until WIDGET_ROWS -> HomeCell.WidgetLanding
+                id == null -> HomeCell.Free
+                id == LANDING -> HomeCell.Landing
                 else -> app(id)?.let { HomeCell.App(it) } ?: HomeCell.Free
             }
         }
+    }
+
+    /** Which cells of page [index] the clock widget covers; none while it is being dragged. */
+    private fun blocked(index: Int): BooleanArray {
+        val blocked = BooleanArray(PAGE_SIZE)
+        val spot = clockSpot
+        if (spot != null && spot.page == index && widgetDrag == null) {
+            for (i in spot.row * COLUMNS until (spot.row + WIDGET_ROWS) * COLUMNS) blocked[i] = true
+        }
+        return blocked
+    }
+
+    /** The first cell of page [index] that is free and not under the widget, or -1. */
+    private fun firstFree(index: Int, cells: List<String?> = pages[index]): Int {
+        val blocked = blocked(index)
+        return cells.indices.firstOrNull { cells[it] == null && !blocked[it] } ?: -1
     }
 
     /**
@@ -335,8 +498,14 @@ class LauncherModel(
         return list
     }
 
+    /** Asks the catalog whether the launcher may read notifications, which the user may have changed. */
+    fun checkNotificationAccess() {
+        notificationAccess = catalog.hasNotificationAccess()
+    }
+
     /** Asks the catalog again, after apps were installed or removed. */
     fun refresh() {
+        checkNotificationAccess()
         apps = sorted(catalog.apps())
         val installed = dockIds.filter { app(it) != null }
         val installedPages = pages.map { page -> page.map { id -> id?.takeIf { app(it) != null } } }
@@ -361,33 +530,102 @@ class LauncherModel(
         date = d
     }
 
+    /** Opens the drawer at its first page; it glides in. */
     fun openDrawer() {
         menu = null
-        drawerOpen = true
+        if (!drawerOpen) drawerPage = 0
+        moveDrawer(true)
     }
 
+    /** Closes the drawer, which glides out, and forgets the search. */
     fun closeDrawer() {
-        drawerOpen = false
+        if (drawerOpen) moveDrawer(false)
         query = ""
         menu = null
     }
 
     /**
+     * Lets the drawer glide to where it is, open or closed: after a finger pulled it part of
+     * the way and let go.
+     */
+    fun settleDrawer() = moveDrawer(drawerOpen)
+
+    private fun moveDrawer(open: Boolean) {
+        drawerOpen = open
+        drawerMoving = true
+        drawerJob?.cancel()
+        drawerJob = launch {
+            delay(DRAWER_MILLIS.toLong())
+            drawerMoving = false
+        }
+    }
+
+    /** Shows page [index] of the drawer. */
+    fun showDrawerPage(index: Int) {
+        drawerPage = index.coerceAtLeast(0)
+    }
+
+    /** Searches the drawer for [text], from its first page. */
+    fun search(text: String) {
+        query = text
+        drawerPage = 0
+    }
+
+    /**
      * What the home button does when the launcher is already in front: back to the home screen
-     * and its first page, out of the edit mode.
+     * and its first page, out of the edit mode; what is open glides away.
      */
     fun goHome() {
         closeDrawer()
-        drag = null
+        cancelDrag()
+        settingsOpen = false
         if (editing) stopEditing()
         page = 0
     }
 
-    fun open(app: LauncherApp) {
+    /**
+     * The launcher went out of sight: an app came in front, the screen went off, or the recent
+     * apps were shown. Coming back shows the home screen's first page, closed and out of the
+     * edit mode, at once, with nothing gliding there.
+     */
+    fun leave() {
+        drawerJob?.cancel()
+        drawerJob = null
+        launchJob?.cancel()
+        launchJob = null
+        drawerOpen = false
+        drawerMoving = false
+        query = ""
+        drawerPage = 0
         menu = null
-        catalog.launch(app)
-        // Coming back to the launcher shows the home screen, as launchers do.
-        closeDrawer()
+        cancelDrag()
+        settingsOpen = false
+        editing = false
+        page = 0
+        visits++
+    }
+
+    private var launchJob: Job? = null
+
+    /**
+     * Starts [app], opening it out of its icon at [from] where the platform can. The drawer
+     * stays until the app covers it ([leave]), or closes after a moment where nothing does (the
+     * desktop): closing it at once would show the home screen before the app.
+     */
+    fun open(app: LauncherApp, from: Rect? = null) {
+        menu = null
+        catalog.launch(app, from)
+        closeSoon()
+    }
+
+    private fun closeSoon() {
+        if (!drawerOpen) return
+        launchJob?.cancel()
+        launchJob = launch {
+            delay(LEAVE_MILLIS)
+            launchJob = null
+            closeDrawer()
+        }
     }
 
     /** Launches the first app the search finds, for Enter in the search field. */
@@ -408,7 +646,7 @@ class LauncherModel(
     fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
         menu = null
         catalog.startShortcut(app, shortcut)
-        closeDrawer()
+        closeSoon()
     }
 
     /** A tap on the clock. */
@@ -447,11 +685,11 @@ class LauncherModel(
     fun addToHome(app: LauncherApp) {
         menu = null
         if (isOnHome(app)) return
-        val target = pages.indexOfFirst { null in it }
+        val target = pages.indices.firstOrNull { firstFree(it) >= 0 } ?: -1
         val newPages = if (target >= 0) {
-            pages.mapIndexed { i, cells -> if (i == target) place(cells, cells.indexOf(null), app.id)!! else cells }
+            pages.mapIndexed { i, cells -> if (i == target) cells.toMutableList().apply { set(firstFree(i), app.id) } else cells }
         } else {
-            pages + listOf(place(emptyPage(), 0, app.id)!!)
+            pages + listOf(emptyPage().toMutableList().apply { set(0, app.id) })
         }
         changeLayout(dockIds - app.id, newPages)
         page = if (target >= 0) target else newPages.lastIndex
@@ -478,9 +716,81 @@ class LauncherModel(
         editing = true
     }
 
-    /** Leaves the edit mode. */
+    /** Leaves the edit mode, and the settings with it. */
     fun stopEditing() {
         editing = false
+        settingsOpen = false
+    }
+
+    /** Opens the settings sheet, in the edit mode. */
+    fun openSettings() {
+        editing = true
+        settingsOpen = true
+    }
+
+    fun closeSettings() {
+        settingsOpen = false
+    }
+
+    /** Changes the settings and saves them. */
+    fun changeSettings(change: (LauncherSettings) -> LauncherSettings) {
+        settings = change(settings)
+        save()
+    }
+
+    /** Asks the platform to let the launcher read notifications, for the badges. */
+    fun requestNotificationAccess() = catalog.requestNotificationAccess()
+
+    // -----------------------------------------------------------------------------------------
+    // The clock widget
+    // -----------------------------------------------------------------------------------------
+
+    /** Takes the clock widget off the home screen; the settings bring it back. */
+    fun removeClock() {
+        clockSpot = null
+        save()
+    }
+
+    /**
+     * Puts the clock widget back: on the first page with [WIDGET_ROWS] free rows, or on a new
+     * page after the last. Shows that page.
+     */
+    fun addClock() {
+        if (clockSpot != null) return
+        val spot = pages.indices.firstNotNullOfOrNull { p -> (0..ROWS - WIDGET_ROWS).firstOrNull { fitsWidget(p, it) }?.let { WidgetSpot(p, it) } }
+        if (spot == null) {
+            pages = pages + listOf(emptyPage())
+            clockSpot = WidgetSpot(pages.lastIndex, 0)
+        } else {
+            clockSpot = spot
+        }
+        page = clockSpot!!.page
+        save()
+    }
+
+    /** Whether rows [row] to [row] + [WIDGET_ROWS] - 1 of page [page] hold no app. */
+    private fun fitsWidget(page: Int, row: Int): Boolean {
+        val cells = pages.getOrNull(page) ?: return false
+        if (row < 0 || row > ROWS - WIDGET_ROWS) return false
+        return (row * COLUMNS until (row + WIDGET_ROWS) * COLUMNS).all { cells[it] == null }
+    }
+
+    /** Lifts the clock widget, the finger at [at]. It would land where it was. */
+    fun startWidgetDrag(at: Point) {
+        val spot = clockSpot ?: return
+        menu = null
+        editing = true
+        draggedOpenPage = -1
+        widgetDrag = WidgetDrag(at, spot)
+    }
+
+    /**
+     * Where the widget lands with the finger over cell [index] of page [page]: the band of rows
+     * that starts at the finger's row, or the one that ends there; `null` if apps are in the way.
+     */
+    private fun widgetSpotAt(page: Int, index: Int): WidgetSpot? {
+        val row = (index / COLUMNS).coerceAtMost(ROWS - WIDGET_ROWS)
+        return listOf(row, row - 1).firstOrNull { fitsWidget(page, it) }?.let { WidgetSpot(page, it) }
     }
 
     /** Adds an empty page after the last one and shows it; it stays until it is removed. */
@@ -489,11 +799,22 @@ class LauncherModel(
         page = pages.lastIndex
     }
 
-    /** Removes the page shown, with its apps (they stay in the drawer). The last page stays, emptied. */
+    /**
+     * Removes the page shown, with its apps (they stay in the drawer) and the clock widget if it
+     * is there. The last page stays, emptied.
+     */
     fun removePage() {
-        val rest = pages.filterIndexed { i, _ -> i != page }.ifEmpty { listOf(emptyPage()) }
+        val removed = page
+        val rest = pages.filterIndexed { i, _ -> i != removed }.ifEmpty { listOf(emptyPage()) }
+        clockSpot = clockSpot?.let { spot ->
+            when {
+                spot.page == removed -> null
+                spot.page > removed -> spot.copy(page = spot.page - 1)
+                else -> spot
+            }
+        }
         changeLayout(dockIds, rest)
-        page = page.coerceAtMost(rest.lastIndex)
+        page = removed.coerceAtMost(rest.lastIndex)
     }
 
     /** Opens the system's wallpaper picker. */
@@ -510,7 +831,13 @@ class LauncherModel(
      */
     fun startDrag(app: LauncherApp, source: DragSource, at: Point) {
         menu = null
-        if (source == DragSource.Drawer) closeDrawer()
+        // At once, without gliding: the places under the finger must take the app now.
+        if (source == DragSource.Drawer) {
+            drawerJob?.cancel()
+            drawerOpen = false
+            drawerMoving = false
+            query = ""
+        }
         val home = pages.indexOfFirst { app.id in it }
         val origin = when {
             source == DragSource.Dock && app.id in dockIds -> DropSlot.Dock(dockIds.indexOf(app.id))
@@ -527,6 +854,7 @@ class LauncherModel(
     /** The finger moved to [at] while dragging. */
     fun dragTo(at: Point) {
         drag = drag?.copy(at = at)
+        widgetDrag = widgetDrag?.copy(at = at)
     }
 
     /**
@@ -534,44 +862,76 @@ class LauncherModel(
      * without a free cell, or a full dock, takes it nowhere.
      */
     fun dragOver(slot: DropSlot) {
+        widgetDrag?.let { widget ->
+            widgetDrag = when (slot) {
+                is DropSlot.Page -> widget.copy(over = widgetSpotAt(slot.page, slot.index), removing = false)
+                DropSlot.Remove -> widget.copy(over = null, removing = true)
+                else -> widget.copy(over = null, removing = false)
+            }
+        }
         val current = drag ?: return
         drag = current.copy(over = fit(slot, current.app.id))
     }
 
     /** The dragged app left [slot]: lifted there it would go back. */
     fun dragOut(slot: DropSlot) {
+        widgetDrag?.let { widget ->
+            val left = when (slot) {
+                is DropSlot.Page -> widget.over != null && widget.over == widgetSpotAt(slot.page, slot.index)
+                DropSlot.Remove -> widget.removing
+                else -> false
+            }
+            if (left) widgetDrag = widget.copy(over = null, removing = false)
+        }
         val current = drag ?: return
         if (current.over != null && current.over == fit(slot, current.app.id)) drag = current.copy(over = null)
     }
 
     /**
-     * Shows the page in [direction] (-1 or 1) while an app is dragged to the screen's edge. Past
-     * the last page a new one appears, unless the last holds nothing but the dragged app; it
-     * goes again if the app lands elsewhere. The app would land on the page's first free cell.
+     * Shows the page in [direction] (-1 or 1) while an app or the clock widget is dragged to the
+     * screen's edge. Past the last page a new one appears, unless the last holds nothing but
+     * what is dragged; it goes again if that lands elsewhere. Where it would land is the cell
+     * under the finger, which the view reports once the page is there.
      */
     fun dragToPage(direction: Int) {
-        val current = drag ?: return
+        val current = drag
+        val widget = widgetDrag
+        if (current == null && widget == null) return
         val target = page + direction
         if (target < 0) return
         if (target > pages.lastIndex) {
-            if (pages.last().all { it == null || it == current.app.id }) return
+            val lastIsEmpty = pages.last().all { it == null || it == current?.app?.id } &&
+                (clockSpot?.page != pages.lastIndex || widget != null)
+            if (lastIsEmpty) return
             changeLayout(dockIds, pages + listOf(emptyPage()), save = false)
             draggedOpenPage = target
         }
         page = target
-        val free = withoutApp(pages[target], current.app.id).indexOf(null)
-        drag = current.copy(over = if (free < 0) null else DropSlot.Page(target, free))
+        if (current != null) drag = current.copy(over = null)
+        if (widget != null) widgetDrag = widget.copy(over = null, removing = false)
     }
 
     /** Lifts the finger: the app lands where [AppDrag.over] says, or goes back. */
     fun drop() {
+        widgetDrag?.let { widget ->
+            widgetDrag = null
+            when {
+                widget.removing -> clockSpot = null
+                widget.over != null -> {
+                    clockSpot = widget.over
+                    page = widget.over.page
+                }
+            }
+            changeLayout(dockIds, withoutDraggedOpenPage(pages))
+            return
+        }
         val current = drag ?: return
         drag = null
         val id = current.app.id
         val off = pages.map { withoutApp(it, id) }
         when (val over = current.over) {
             is DropSlot.Page -> {
-                val placed = off.getOrNull(over.page)?.let { place(it, over.index, id) }
+                val placed = off.getOrNull(over.page)?.let { place(it, over.index, id, blocked(over.page)) }
                 if (placed != null) {
                     val newPages = off.mapIndexed { i, cells -> if (i == over.page) placed else cells }
                     changeLayout(dockIds - id, withoutDraggedOpenPage(newPages))
@@ -599,8 +959,9 @@ class LauncherModel(
 
     /** Puts the dragged app back where it was, as back does. */
     fun cancelDrag() {
-        if (drag == null) return
+        if (drag == null && widgetDrag == null) return
         drag = null
+        widgetDrag = null
         changeLayout(dockIds, withoutDraggedOpenPage(pages))
     }
 
@@ -608,8 +969,9 @@ class LauncherModel(
     private fun fit(slot: DropSlot, id: String): DropSlot? = when (slot) {
         is DropSlot.Page -> {
             val cells = pages.getOrNull(slot.page)
-            if (cells == null || cells.none { it == null || it == id }) null
-            else DropSlot.Page(slot.page, slot.index.coerceIn(0, PAGE_SIZE - 1))
+            val index = slot.index.coerceIn(0, PAGE_SIZE - 1)
+            if (cells == null || blocked(slot.page)[index] || firstFree(slot.page, withoutApp(cells, id)) < 0) null
+            else DropSlot.Page(slot.page, index)
         }
         is DropSlot.Dock -> {
             val count = dockIds.count { it != id }
@@ -622,7 +984,7 @@ class LauncherModel(
     private fun withoutDraggedOpenPage(pages: List<List<String?>>): List<List<String?>> {
         val added = draggedOpenPage
         draggedOpenPage = -1
-        if (added !in pages.indices || pages[added].any { it != null }) return pages
+        if (added !in pages.indices || pages[added].any { it != null } || clockSpot?.page == added) return pages
         return pages.filterIndexed { i, _ -> i != added }
     }
 
@@ -630,7 +992,12 @@ class LauncherModel(
         dockIds = dock
         this.pages = pages
         page = page.coerceIn(0, pages.lastIndex)
-        if (save) store.save(LauncherLayout(dock, pages).write())
+        if (save) save()
+    }
+
+    private fun save() {
+        val widgets = clockSpot?.let { mapOf(CLOCK to it) } ?: emptyMap()
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap()).write())
     }
 
     private fun app(id: String): LauncherApp? = apps.firstOrNull { it.id == id }
@@ -646,12 +1013,32 @@ class LauncherModel(
      * uninstalled apps, apps in the dock and an app's second place leave their cells free.
      */
     private fun initialPages(): List<List<String?>> {
-        val saved = LauncherLayout.parse(store.load())?.pages ?: catalog.defaultHome().chunked(PAGE_SIZE)
+        // A new home screen has the clock widget at the top of its first page and the apps below.
+        val saved = LauncherLayout.parse(store.load())?.pages
+            ?: (List<String?>(WIDGET_ROWS * COLUMNS) { null } + catalog.defaultHome()).chunked(PAGE_SIZE)
         val seen = HashSet<String>(dockIds)
         val pages = saved.map { page ->
             List(PAGE_SIZE) { i -> page.getOrNull(i)?.takeIf { id -> app(id) != null && seen.add(id) } }
         }
         return pages.ifEmpty { listOf(emptyPage()) }
+    }
+
+    /**
+     * The saved place of the clock widget, if it still fits there. A layout from before widgets,
+     * when the clock stood above the pages, puts it on the first page with room, from the top.
+     */
+    private fun initialClock(): WidgetSpot? {
+        val widgets = LauncherLayout.parse(store.load())?.widgets
+        if (widgets != null) {
+            val saved = widgets[CLOCK] ?: return null
+            if (fitsWidget(saved.page, saved.row)) return saved
+        }
+        return pages.indices.firstNotNullOfOrNull { p ->
+            (0..ROWS - WIDGET_ROWS).firstOrNull { fitsWidget(p, it) }?.let { WidgetSpot(p, it) }
+        } ?: run {
+            pages = pages + listOf(emptyPage())
+            WidgetSpot(pages.lastIndex, 0)
+        }
     }
 
     companion object {
@@ -670,6 +1057,17 @@ class LauncherModel(
         /** How many shortcuts an app's menu lists, as Android's own launcher does. */
         const val MAX_SHORTCUTS = 4
 
+        /** How many rows of a page the clock widget spans. */
+        const val WIDGET_ROWS = 2
+
+        /** How long the drawer takes to glide in or out. */
+        const val DRAWER_MILLIS = 240
+
+        /** How long the drawer stays after an app was started from it, where nothing covers it. */
+        const val LEAVE_MILLIS = 500L
+
+        private const val CLOCK = "clock"
+
         private fun sorted(apps: List<LauncherApp>) = apps.sortedBy { it.label.lowercase() }
 
         // Stands for the dragged app in pageCells; ids never contain spaces.
@@ -684,14 +1082,18 @@ class LauncherModel(
          * up to the next free cell; with none after it, the ones before it move back. `null`
          * when no cell is free.
          */
-        private fun place(cells: List<String?>, at: Int, id: String): List<String?>? {
+        private fun place(cells: List<String?>, at: Int, id: String, blocked: BooleanArray): List<String?>? {
+            if (blocked[at]) return null
             val result = cells.toMutableList()
+            // The cells apps may move through, in reading order: the widget's are skipped.
+            val open = result.indices.filter { !blocked[it] }
+            val k = open.indexOf(at)
             if (result[at] != null) {
-                val after = (at + 1 until result.size).firstOrNull { result[it] == null }
-                val before = (at - 1 downTo 0).firstOrNull { result[it] == null }
+                val after = (k + 1 until open.size).firstOrNull { result[open[it]] == null }
+                val before = (k - 1 downTo 0).firstOrNull { result[open[it]] == null }
                 when {
-                    after != null -> for (i in after downTo at + 1) result[i] = result[i - 1]
-                    before != null -> for (i in before until at) result[i] = result[i + 1]
+                    after != null -> for (j in after downTo k + 1) result[open[j]] = result[open[j - 1]]
+                    before != null -> for (j in before until k) result[open[j]] = result[open[j + 1]]
                     else -> return null
                 }
             }
@@ -718,8 +1120,17 @@ class SampleCatalog : AppCatalog {
 
     private fun idOf(label: String) = "sample.${label.lowercase().replace(' ', '.')}"
 
-    override fun launch(app: LauncherApp) {
+    override fun launch(app: LauncherApp, from: Rect?) {
         launched.add(app.id)
+    }
+
+    /** Whether the user allowed the badges; the tests and the desktop say yes. */
+    var notificationAccess = true
+
+    override fun hasNotificationAccess(): Boolean = notificationAccess
+
+    override fun requestNotificationAccess() {
+        launched.add("notification-access")
     }
 
     override fun defaultDock(): List<String> =
