@@ -1,0 +1,203 @@
+public final class dev/kpui/gpu/AtlasPacker {
+	public fun <init> (II)V
+	public final fun allocate (II)I
+	public final fun clear ()V
+	public final fun getHeight ()I
+	public final fun getWidth ()I
+}
+
+public final class dev/kpui/gpu/CpuRenderer {
+	public fun <init> (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/gpu/ImageStore;)V
+	public synthetic fun <init> (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/gpu/ImageStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun render (Ldev/kpui/gpu/GpuFrame;[I)V
+}
+
+public final class dev/kpui/gpu/GlyphAtlas {
+	public fun <init> (Ldev/kpui/gpu/GlyphRasterizer;IILdev/kpui/gpu/PathRasterizer;)V
+	public synthetic fun <init> (Ldev/kpui/gpu/GlyphRasterizer;IILdev/kpui/gpu/PathRasterizer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun beginFrame ()V
+	public final fun getDrawsPaths ()Z
+	public final fun getPageSize ()I
+	public final fun getPages ()Ljava/util/List;
+	public final fun markUploaded ()V
+	public final fun mask (Ldev/kpui/Path;FFIIZF)[I
+	public final fun tile-8YjrGFs (IIFII)I
+	public final fun tileHeight (I)I
+	public final fun tileLeft (I)I
+	public final fun tilePage (I)I
+	public final fun tileTop (I)I
+	public final fun tileWidth (I)I
+	public final fun tileX (I)I
+	public final fun tileY (I)I
+}
+
+public final class dev/kpui/gpu/GlyphAtlas$Page {
+	public final fun getColor ()Z
+	public final fun getDirty ()[I
+	public final fun getId ()I
+	public final fun getMasks ()Z
+	public final fun getPixels ()[B
+}
+
+public final class dev/kpui/gpu/GlyphAtlasKt {
+	public static final field SUBPIXELS I
+}
+
+public final class dev/kpui/gpu/GlyphBitmap {
+	public fun <init> ()V
+	public final fun getColor ()Z
+	public final fun getHeight ()I
+	public final fun getLeft ()I
+	public final fun getPixels ()[B
+	public final fun getTop ()I
+	public final fun getWidth ()I
+	public final fun reset (IIZ)V
+	public final fun setColor (Z)V
+	public final fun setHeight (I)V
+	public final fun setLeft (I)V
+	public final fun setPixels ([B)V
+	public final fun setTop (I)V
+	public final fun setWidth (I)V
+}
+
+public final class dev/kpui/gpu/GlyphInstance {
+	public static final field BOUNDS I
+	public static final field CLIP_RADII I
+	public static final field CLIP_RECT I
+	public static final field COLOR I
+	public static final field INSTANCE Ldev/kpui/gpu/GlyphInstance;
+	public static final field SIZE I
+	public static final field TILE I
+}
+
+public abstract interface class dev/kpui/gpu/GlyphRasterizer {
+	public abstract fun rasterize-T524HRc (IIFFILdev/kpui/gpu/GlyphBitmap;)Z
+}
+
+public final class dev/kpui/gpu/GpuFrame {
+	public static final field BEGIN_LAYER I
+	public static final field Companion Ldev/kpui/gpu/GpuFrame$Companion;
+	public static final field DRAW_GLYPHS I
+	public static final field DRAW_IMAGES I
+	public static final field DRAW_QUADS I
+	public static final field DRAW_SHADOWS I
+	public static final field END_LAYER I
+	public fun <init> ()V
+	public final fun count (I)I
+	public final fun first (I)I
+	public final fun getCommandCount ()I
+	public final fun getDrawCalls ()I
+	public final fun getGlyphs ()Ldev/kpui/gpu/InstanceBuffer;
+	public final fun getHeight ()I
+	public final fun getImages ()Ldev/kpui/gpu/InstanceBuffer;
+	public final fun getQuads ()Ldev/kpui/gpu/InstanceBuffer;
+	public final fun getShadows ()Ldev/kpui/gpu/InstanceBuffer;
+	public final fun getSkipped ()I
+	public final fun getWidth ()I
+	public final fun kind (I)I
+	public final fun opacity (I)F
+	public final fun texture (I)I
+}
+
+public final class dev/kpui/gpu/GpuFrame$Companion {
+	public final fun isDraw (I)Z
+}
+
+public final class dev/kpui/gpu/ImageInstance {
+	public static final field BOUNDS I
+	public static final field CLIP_RADII I
+	public static final field CLIP_RECT I
+	public static final field INSTANCE Ldev/kpui/gpu/ImageInstance;
+	public static final field OPACITY I
+	public static final field RADII I
+	public static final field SIZE I
+	public static final field SOURCE I
+}
+
+public final class dev/kpui/gpu/ImageStore {
+	public fun <init> (ILkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (ILkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCount ()I
+	public final fun height (I)I
+	public final fun id (Ldev/kpui/Image;)I
+	public final fun pixels (I)[B
+	public final fun width (I)I
+}
+
+public final class dev/kpui/gpu/InstanceBuffer {
+	public fun <init> (I)V
+	public final fun getCount ()I
+	public final fun getData ()[F
+	public final fun getStride ()I
+}
+
+public abstract interface class dev/kpui/gpu/PathRasterizer {
+	public abstract fun rasterize (Ldev/kpui/Path;FFFFZFLdev/kpui/gpu/GlyphBitmap;)Z
+}
+
+public final class dev/kpui/gpu/QuadInstance {
+	public static final field BORDER_COLOR I
+	public static final field BORDER_WIDTHS I
+	public static final field BOUNDS I
+	public static final field CLIP_RADII I
+	public static final field CLIP_RECT I
+	public static final field GRADIENT I
+	public static final field INSTANCE Ldev/kpui/gpu/QuadInstance;
+	public static final field MAX_STOPS I
+	public static final field RADII I
+	public static final field SIZE I
+	public static final field STOP_COLORS I
+	public static final field STOP_COUNT I
+	public static final field STOP_POSITIONS I
+}
+
+public final class dev/kpui/gpu/SceneBatcher {
+	public fun <init> (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/gpu/ImageStore;)V
+	public synthetic fun <init> (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/gpu/ImageStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun batch (Ldev/kpui/Scene;FIILdev/kpui/gpu/GpuFrame;)V
+}
+
+public final class dev/kpui/gpu/Shaders {
+	public static final field COLOR_GLYPH_FRAGMENT Ljava/lang/String;
+	public static final field GLYPH_FRAGMENT Ljava/lang/String;
+	public static final field GLYPH_VERTEX Ljava/lang/String;
+	public static final field IMAGE_FRAGMENT Ljava/lang/String;
+	public static final field IMAGE_VERTEX Ljava/lang/String;
+	public static final field INSTANCE Ldev/kpui/gpu/Shaders;
+	public static final field LAYER_FRAGMENT Ljava/lang/String;
+	public static final field LAYER_VERTEX Ljava/lang/String;
+	public static final field QUAD_FRAGMENT Ljava/lang/String;
+	public static final field QUAD_VERTEX Ljava/lang/String;
+	public static final field SHADOW_FRAGMENT Ljava/lang/String;
+	public static final field SHADOW_VERTEX Ljava/lang/String;
+	public final fun getWGSL ()Ljava/lang/String;
+}
+
+public final class dev/kpui/gpu/ShadowInstance {
+	public static final field BOUNDS I
+	public static final field CLIP_RADII I
+	public static final field CLIP_RECT I
+	public static final field COLOR I
+	public static final field HOLE I
+	public static final field HOLE_RADII I
+	public static final field INSTANCE Ldev/kpui/gpu/ShadowInstance;
+	public static final field RADII I
+	public static final field SIGMA I
+	public static final field SIZE I
+}
+
+public final class dev/kpui/gpu/SkiaGlyphRasterizer : dev/kpui/gpu/GlyphRasterizer {
+	public fun <init> ()V
+	public fun rasterize-T524HRc (IIFFILdev/kpui/gpu/GlyphBitmap;)Z
+}
+
+public final class dev/kpui/gpu/SkiaImagesKt {
+	public static final fun skiaImagePixels (Ldev/kpui/Image;)[B
+	public static final fun skiaImageStore ()Ldev/kpui/gpu/ImageStore;
+}
+
+public final class dev/kpui/gpu/SkiaPathRasterizer : dev/kpui/gpu/PathRasterizer {
+	public fun <init> ()V
+	public fun rasterize (Ldev/kpui/Path;FFFFZFLdev/kpui/gpu/GlyphBitmap;)Z
+}
+

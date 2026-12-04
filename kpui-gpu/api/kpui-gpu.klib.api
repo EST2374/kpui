@@ -1,0 +1,282 @@
+// Klib ABI Dump
+// Targets: [linuxX64, macosArm64, macosX64, mingwX64, wasmJs]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.est2374:kpui-gpu>
+abstract interface dev.kpui.gpu/GlyphRasterizer { // dev.kpui.gpu/GlyphRasterizer|null[0]
+    abstract fun rasterize(dev.kpui/FontId, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/Int, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.gpu/GlyphRasterizer.rasterize|rasterize(dev.kpui.FontId;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Int;dev.kpui.gpu.GlyphBitmap){}[0]
+}
+
+abstract interface dev.kpui.gpu/PathRasterizer { // dev.kpui.gpu/PathRasterizer|null[0]
+    abstract fun rasterize(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Boolean, kotlin/Float, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.gpu/PathRasterizer.rasterize|rasterize(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Float;dev.kpui.gpu.GlyphBitmap){}[0]
+}
+
+final class dev.kpui.gpu/AtlasPacker { // dev.kpui.gpu/AtlasPacker|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // dev.kpui.gpu/AtlasPacker.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val height // dev.kpui.gpu/AtlasPacker.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.gpu/AtlasPacker.height.<get-height>|<get-height>(){}[0]
+    final val width // dev.kpui.gpu/AtlasPacker.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.gpu/AtlasPacker.width.<get-width>|<get-width>(){}[0]
+
+    final fun allocate(kotlin/Int, kotlin/Int): kotlin/Int // dev.kpui.gpu/AtlasPacker.allocate|allocate(kotlin.Int;kotlin.Int){}[0]
+    final fun clear() // dev.kpui.gpu/AtlasPacker.clear|clear(){}[0]
+}
+
+final class dev.kpui.gpu/CpuRenderer { // dev.kpui.gpu/CpuRenderer|null[0]
+    constructor <init>(dev.kpui.gpu/GlyphAtlas, dev.kpui.gpu/ImageStore? = ...) // dev.kpui.gpu/CpuRenderer.<init>|<init>(dev.kpui.gpu.GlyphAtlas;dev.kpui.gpu.ImageStore?){}[0]
+
+    final fun render(dev.kpui.gpu/GpuFrame, kotlin/IntArray) // dev.kpui.gpu/CpuRenderer.render|render(dev.kpui.gpu.GpuFrame;kotlin.IntArray){}[0]
+}
+
+final class dev.kpui.gpu/GlyphAtlas { // dev.kpui.gpu/GlyphAtlas|null[0]
+    constructor <init>(dev.kpui.gpu/GlyphRasterizer, kotlin/Int = ..., kotlin/Int = ..., dev.kpui.gpu/PathRasterizer? = ...) // dev.kpui.gpu/GlyphAtlas.<init>|<init>(dev.kpui.gpu.GlyphRasterizer;kotlin.Int;kotlin.Int;dev.kpui.gpu.PathRasterizer?){}[0]
+
+    final val drawsPaths // dev.kpui.gpu/GlyphAtlas.drawsPaths|{}drawsPaths[0]
+        final fun <get-drawsPaths>(): kotlin/Boolean // dev.kpui.gpu/GlyphAtlas.drawsPaths.<get-drawsPaths>|<get-drawsPaths>(){}[0]
+    final val pageSize // dev.kpui.gpu/GlyphAtlas.pageSize|{}pageSize[0]
+        final fun <get-pageSize>(): kotlin/Int // dev.kpui.gpu/GlyphAtlas.pageSize.<get-pageSize>|<get-pageSize>(){}[0]
+    final val pages // dev.kpui.gpu/GlyphAtlas.pages|{}pages[0]
+        final fun <get-pages>(): kotlin.collections/List<dev.kpui.gpu/GlyphAtlas.Page> // dev.kpui.gpu/GlyphAtlas.pages.<get-pages>|<get-pages>(){}[0]
+
+    final fun beginFrame() // dev.kpui.gpu/GlyphAtlas.beginFrame|beginFrame(){}[0]
+    final fun markUploaded() // dev.kpui.gpu/GlyphAtlas.markUploaded|markUploaded(){}[0]
+    final fun mask(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Int, kotlin/Int, kotlin/Boolean, kotlin/Float): kotlin/IntArray? // dev.kpui.gpu/GlyphAtlas.mask|mask(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Float){}[0]
+    final fun tile(dev.kpui/FontId, kotlin/Int, kotlin/Float, kotlin/Int, kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tile|tile(dev.kpui.FontId;kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int){}[0]
+    final fun tileHeight(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tileHeight|tileHeight(kotlin.Int){}[0]
+    final fun tileLeft(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tileLeft|tileLeft(kotlin.Int){}[0]
+    final fun tilePage(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tilePage|tilePage(kotlin.Int){}[0]
+    final fun tileTop(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tileTop|tileTop(kotlin.Int){}[0]
+    final fun tileWidth(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tileWidth|tileWidth(kotlin.Int){}[0]
+    final fun tileX(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tileX|tileX(kotlin.Int){}[0]
+    final fun tileY(kotlin/Int): kotlin/Int // dev.kpui.gpu/GlyphAtlas.tileY|tileY(kotlin.Int){}[0]
+
+    final class Page { // dev.kpui.gpu/GlyphAtlas.Page|null[0]
+        final val color // dev.kpui.gpu/GlyphAtlas.Page.color|{}color[0]
+            final fun <get-color>(): kotlin/Boolean // dev.kpui.gpu/GlyphAtlas.Page.color.<get-color>|<get-color>(){}[0]
+        final val dirty // dev.kpui.gpu/GlyphAtlas.Page.dirty|{}dirty[0]
+            final fun <get-dirty>(): kotlin/IntArray // dev.kpui.gpu/GlyphAtlas.Page.dirty.<get-dirty>|<get-dirty>(){}[0]
+        final val id // dev.kpui.gpu/GlyphAtlas.Page.id|{}id[0]
+            final fun <get-id>(): kotlin/Int // dev.kpui.gpu/GlyphAtlas.Page.id.<get-id>|<get-id>(){}[0]
+        final val masks // dev.kpui.gpu/GlyphAtlas.Page.masks|{}masks[0]
+            final fun <get-masks>(): kotlin/Boolean // dev.kpui.gpu/GlyphAtlas.Page.masks.<get-masks>|<get-masks>(){}[0]
+        final val pixels // dev.kpui.gpu/GlyphAtlas.Page.pixels|{}pixels[0]
+            final fun <get-pixels>(): kotlin/ByteArray // dev.kpui.gpu/GlyphAtlas.Page.pixels.<get-pixels>|<get-pixels>(){}[0]
+    }
+}
+
+final class dev.kpui.gpu/GlyphBitmap { // dev.kpui.gpu/GlyphBitmap|null[0]
+    constructor <init>() // dev.kpui.gpu/GlyphBitmap.<init>|<init>(){}[0]
+
+    final var color // dev.kpui.gpu/GlyphBitmap.color|{}color[0]
+        final fun <get-color>(): kotlin/Boolean // dev.kpui.gpu/GlyphBitmap.color.<get-color>|<get-color>(){}[0]
+        final fun <set-color>(kotlin/Boolean) // dev.kpui.gpu/GlyphBitmap.color.<set-color>|<set-color>(kotlin.Boolean){}[0]
+    final var height // dev.kpui.gpu/GlyphBitmap.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.gpu/GlyphBitmap.height.<get-height>|<get-height>(){}[0]
+        final fun <set-height>(kotlin/Int) // dev.kpui.gpu/GlyphBitmap.height.<set-height>|<set-height>(kotlin.Int){}[0]
+    final var left // dev.kpui.gpu/GlyphBitmap.left|{}left[0]
+        final fun <get-left>(): kotlin/Int // dev.kpui.gpu/GlyphBitmap.left.<get-left>|<get-left>(){}[0]
+        final fun <set-left>(kotlin/Int) // dev.kpui.gpu/GlyphBitmap.left.<set-left>|<set-left>(kotlin.Int){}[0]
+    final var pixels // dev.kpui.gpu/GlyphBitmap.pixels|{}pixels[0]
+        final fun <get-pixels>(): kotlin/ByteArray // dev.kpui.gpu/GlyphBitmap.pixels.<get-pixels>|<get-pixels>(){}[0]
+        final fun <set-pixels>(kotlin/ByteArray) // dev.kpui.gpu/GlyphBitmap.pixels.<set-pixels>|<set-pixels>(kotlin.ByteArray){}[0]
+    final var top // dev.kpui.gpu/GlyphBitmap.top|{}top[0]
+        final fun <get-top>(): kotlin/Int // dev.kpui.gpu/GlyphBitmap.top.<get-top>|<get-top>(){}[0]
+        final fun <set-top>(kotlin/Int) // dev.kpui.gpu/GlyphBitmap.top.<set-top>|<set-top>(kotlin.Int){}[0]
+    final var width // dev.kpui.gpu/GlyphBitmap.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.gpu/GlyphBitmap.width.<get-width>|<get-width>(){}[0]
+        final fun <set-width>(kotlin/Int) // dev.kpui.gpu/GlyphBitmap.width.<set-width>|<set-width>(kotlin.Int){}[0]
+
+    final fun reset(kotlin/Int, kotlin/Int, kotlin/Boolean) // dev.kpui.gpu/GlyphBitmap.reset|reset(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+}
+
+final class dev.kpui.gpu/GpuFrame { // dev.kpui.gpu/GpuFrame|null[0]
+    constructor <init>() // dev.kpui.gpu/GpuFrame.<init>|<init>(){}[0]
+
+    final val drawCalls // dev.kpui.gpu/GpuFrame.drawCalls|{}drawCalls[0]
+        final fun <get-drawCalls>(): kotlin/Int // dev.kpui.gpu/GpuFrame.drawCalls.<get-drawCalls>|<get-drawCalls>(){}[0]
+    final val glyphs // dev.kpui.gpu/GpuFrame.glyphs|{}glyphs[0]
+        final fun <get-glyphs>(): dev.kpui.gpu/InstanceBuffer // dev.kpui.gpu/GpuFrame.glyphs.<get-glyphs>|<get-glyphs>(){}[0]
+    final val images // dev.kpui.gpu/GpuFrame.images|{}images[0]
+        final fun <get-images>(): dev.kpui.gpu/InstanceBuffer // dev.kpui.gpu/GpuFrame.images.<get-images>|<get-images>(){}[0]
+    final val quads // dev.kpui.gpu/GpuFrame.quads|{}quads[0]
+        final fun <get-quads>(): dev.kpui.gpu/InstanceBuffer // dev.kpui.gpu/GpuFrame.quads.<get-quads>|<get-quads>(){}[0]
+    final val shadows // dev.kpui.gpu/GpuFrame.shadows|{}shadows[0]
+        final fun <get-shadows>(): dev.kpui.gpu/InstanceBuffer // dev.kpui.gpu/GpuFrame.shadows.<get-shadows>|<get-shadows>(){}[0]
+
+    final var commandCount // dev.kpui.gpu/GpuFrame.commandCount|{}commandCount[0]
+        final fun <get-commandCount>(): kotlin/Int // dev.kpui.gpu/GpuFrame.commandCount.<get-commandCount>|<get-commandCount>(){}[0]
+    final var height // dev.kpui.gpu/GpuFrame.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.gpu/GpuFrame.height.<get-height>|<get-height>(){}[0]
+    final var skipped // dev.kpui.gpu/GpuFrame.skipped|{}skipped[0]
+        final fun <get-skipped>(): kotlin/Int // dev.kpui.gpu/GpuFrame.skipped.<get-skipped>|<get-skipped>(){}[0]
+    final var width // dev.kpui.gpu/GpuFrame.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.gpu/GpuFrame.width.<get-width>|<get-width>(){}[0]
+
+    final fun count(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.count|count(kotlin.Int){}[0]
+    final fun first(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.first|first(kotlin.Int){}[0]
+    final fun kind(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.kind|kind(kotlin.Int){}[0]
+    final fun opacity(kotlin/Int): kotlin/Float // dev.kpui.gpu/GpuFrame.opacity|opacity(kotlin.Int){}[0]
+    final fun texture(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.texture|texture(kotlin.Int){}[0]
+
+    final object Companion { // dev.kpui.gpu/GpuFrame.Companion|null[0]
+        final const val BEGIN_LAYER // dev.kpui.gpu/GpuFrame.Companion.BEGIN_LAYER|{}BEGIN_LAYER[0]
+            final fun <get-BEGIN_LAYER>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.BEGIN_LAYER.<get-BEGIN_LAYER>|<get-BEGIN_LAYER>(){}[0]
+        final const val DRAW_GLYPHS // dev.kpui.gpu/GpuFrame.Companion.DRAW_GLYPHS|{}DRAW_GLYPHS[0]
+            final fun <get-DRAW_GLYPHS>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.DRAW_GLYPHS.<get-DRAW_GLYPHS>|<get-DRAW_GLYPHS>(){}[0]
+        final const val DRAW_IMAGES // dev.kpui.gpu/GpuFrame.Companion.DRAW_IMAGES|{}DRAW_IMAGES[0]
+            final fun <get-DRAW_IMAGES>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.DRAW_IMAGES.<get-DRAW_IMAGES>|<get-DRAW_IMAGES>(){}[0]
+        final const val DRAW_QUADS // dev.kpui.gpu/GpuFrame.Companion.DRAW_QUADS|{}DRAW_QUADS[0]
+            final fun <get-DRAW_QUADS>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.DRAW_QUADS.<get-DRAW_QUADS>|<get-DRAW_QUADS>(){}[0]
+        final const val DRAW_SHADOWS // dev.kpui.gpu/GpuFrame.Companion.DRAW_SHADOWS|{}DRAW_SHADOWS[0]
+            final fun <get-DRAW_SHADOWS>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.DRAW_SHADOWS.<get-DRAW_SHADOWS>|<get-DRAW_SHADOWS>(){}[0]
+        final const val END_LAYER // dev.kpui.gpu/GpuFrame.Companion.END_LAYER|{}END_LAYER[0]
+            final fun <get-END_LAYER>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.END_LAYER.<get-END_LAYER>|<get-END_LAYER>(){}[0]
+
+        final fun isDraw(kotlin/Int): kotlin/Boolean // dev.kpui.gpu/GpuFrame.Companion.isDraw|isDraw(kotlin.Int){}[0]
+    }
+}
+
+final class dev.kpui.gpu/ImageStore { // dev.kpui.gpu/ImageStore|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Function1<dev.kpui/Image, kotlin/ByteArray?>) // dev.kpui.gpu/ImageStore.<init>|<init>(kotlin.Int;kotlin.Function1<dev.kpui.Image,kotlin.ByteArray?>){}[0]
+
+    final val count // dev.kpui.gpu/ImageStore.count|{}count[0]
+        final fun <get-count>(): kotlin/Int // dev.kpui.gpu/ImageStore.count.<get-count>|<get-count>(){}[0]
+
+    final fun height(kotlin/Int): kotlin/Int // dev.kpui.gpu/ImageStore.height|height(kotlin.Int){}[0]
+    final fun id(dev.kpui/Image): kotlin/Int // dev.kpui.gpu/ImageStore.id|id(dev.kpui.Image){}[0]
+    final fun pixels(kotlin/Int): kotlin/ByteArray // dev.kpui.gpu/ImageStore.pixels|pixels(kotlin.Int){}[0]
+    final fun width(kotlin/Int): kotlin/Int // dev.kpui.gpu/ImageStore.width|width(kotlin.Int){}[0]
+}
+
+final class dev.kpui.gpu/InstanceBuffer { // dev.kpui.gpu/InstanceBuffer|null[0]
+    constructor <init>(kotlin/Int) // dev.kpui.gpu/InstanceBuffer.<init>|<init>(kotlin.Int){}[0]
+
+    final val stride // dev.kpui.gpu/InstanceBuffer.stride|{}stride[0]
+        final fun <get-stride>(): kotlin/Int // dev.kpui.gpu/InstanceBuffer.stride.<get-stride>|<get-stride>(){}[0]
+
+    final var count // dev.kpui.gpu/InstanceBuffer.count|{}count[0]
+        final fun <get-count>(): kotlin/Int // dev.kpui.gpu/InstanceBuffer.count.<get-count>|<get-count>(){}[0]
+    final var data // dev.kpui.gpu/InstanceBuffer.data|{}data[0]
+        final fun <get-data>(): kotlin/FloatArray // dev.kpui.gpu/InstanceBuffer.data.<get-data>|<get-data>(){}[0]
+}
+
+final class dev.kpui.gpu/SceneBatcher { // dev.kpui.gpu/SceneBatcher|null[0]
+    constructor <init>(dev.kpui.gpu/GlyphAtlas, dev.kpui.gpu/ImageStore? = ...) // dev.kpui.gpu/SceneBatcher.<init>|<init>(dev.kpui.gpu.GlyphAtlas;dev.kpui.gpu.ImageStore?){}[0]
+
+    final fun batch(dev.kpui/Scene, kotlin/Float, kotlin/Int, kotlin/Int, dev.kpui.gpu/GpuFrame) // dev.kpui.gpu/SceneBatcher.batch|batch(dev.kpui.Scene;kotlin.Float;kotlin.Int;kotlin.Int;dev.kpui.gpu.GpuFrame){}[0]
+}
+
+final object dev.kpui.gpu/GlyphInstance { // dev.kpui.gpu/GlyphInstance|null[0]
+    final const val BOUNDS // dev.kpui.gpu/GlyphInstance.BOUNDS|{}BOUNDS[0]
+        final fun <get-BOUNDS>(): kotlin/Int // dev.kpui.gpu/GlyphInstance.BOUNDS.<get-BOUNDS>|<get-BOUNDS>(){}[0]
+    final const val CLIP_RADII // dev.kpui.gpu/GlyphInstance.CLIP_RADII|{}CLIP_RADII[0]
+        final fun <get-CLIP_RADII>(): kotlin/Int // dev.kpui.gpu/GlyphInstance.CLIP_RADII.<get-CLIP_RADII>|<get-CLIP_RADII>(){}[0]
+    final const val CLIP_RECT // dev.kpui.gpu/GlyphInstance.CLIP_RECT|{}CLIP_RECT[0]
+        final fun <get-CLIP_RECT>(): kotlin/Int // dev.kpui.gpu/GlyphInstance.CLIP_RECT.<get-CLIP_RECT>|<get-CLIP_RECT>(){}[0]
+    final const val COLOR // dev.kpui.gpu/GlyphInstance.COLOR|{}COLOR[0]
+        final fun <get-COLOR>(): kotlin/Int // dev.kpui.gpu/GlyphInstance.COLOR.<get-COLOR>|<get-COLOR>(){}[0]
+    final const val SIZE // dev.kpui.gpu/GlyphInstance.SIZE|{}SIZE[0]
+        final fun <get-SIZE>(): kotlin/Int // dev.kpui.gpu/GlyphInstance.SIZE.<get-SIZE>|<get-SIZE>(){}[0]
+    final const val TILE // dev.kpui.gpu/GlyphInstance.TILE|{}TILE[0]
+        final fun <get-TILE>(): kotlin/Int // dev.kpui.gpu/GlyphInstance.TILE.<get-TILE>|<get-TILE>(){}[0]
+}
+
+final object dev.kpui.gpu/ImageInstance { // dev.kpui.gpu/ImageInstance|null[0]
+    final const val BOUNDS // dev.kpui.gpu/ImageInstance.BOUNDS|{}BOUNDS[0]
+        final fun <get-BOUNDS>(): kotlin/Int // dev.kpui.gpu/ImageInstance.BOUNDS.<get-BOUNDS>|<get-BOUNDS>(){}[0]
+    final const val CLIP_RADII // dev.kpui.gpu/ImageInstance.CLIP_RADII|{}CLIP_RADII[0]
+        final fun <get-CLIP_RADII>(): kotlin/Int // dev.kpui.gpu/ImageInstance.CLIP_RADII.<get-CLIP_RADII>|<get-CLIP_RADII>(){}[0]
+    final const val CLIP_RECT // dev.kpui.gpu/ImageInstance.CLIP_RECT|{}CLIP_RECT[0]
+        final fun <get-CLIP_RECT>(): kotlin/Int // dev.kpui.gpu/ImageInstance.CLIP_RECT.<get-CLIP_RECT>|<get-CLIP_RECT>(){}[0]
+    final const val OPACITY // dev.kpui.gpu/ImageInstance.OPACITY|{}OPACITY[0]
+        final fun <get-OPACITY>(): kotlin/Int // dev.kpui.gpu/ImageInstance.OPACITY.<get-OPACITY>|<get-OPACITY>(){}[0]
+    final const val RADII // dev.kpui.gpu/ImageInstance.RADII|{}RADII[0]
+        final fun <get-RADII>(): kotlin/Int // dev.kpui.gpu/ImageInstance.RADII.<get-RADII>|<get-RADII>(){}[0]
+    final const val SIZE // dev.kpui.gpu/ImageInstance.SIZE|{}SIZE[0]
+        final fun <get-SIZE>(): kotlin/Int // dev.kpui.gpu/ImageInstance.SIZE.<get-SIZE>|<get-SIZE>(){}[0]
+    final const val SOURCE // dev.kpui.gpu/ImageInstance.SOURCE|{}SOURCE[0]
+        final fun <get-SOURCE>(): kotlin/Int // dev.kpui.gpu/ImageInstance.SOURCE.<get-SOURCE>|<get-SOURCE>(){}[0]
+}
+
+final object dev.kpui.gpu/QuadInstance { // dev.kpui.gpu/QuadInstance|null[0]
+    final const val BORDER_COLOR // dev.kpui.gpu/QuadInstance.BORDER_COLOR|{}BORDER_COLOR[0]
+        final fun <get-BORDER_COLOR>(): kotlin/Int // dev.kpui.gpu/QuadInstance.BORDER_COLOR.<get-BORDER_COLOR>|<get-BORDER_COLOR>(){}[0]
+    final const val BORDER_WIDTHS // dev.kpui.gpu/QuadInstance.BORDER_WIDTHS|{}BORDER_WIDTHS[0]
+        final fun <get-BORDER_WIDTHS>(): kotlin/Int // dev.kpui.gpu/QuadInstance.BORDER_WIDTHS.<get-BORDER_WIDTHS>|<get-BORDER_WIDTHS>(){}[0]
+    final const val BOUNDS // dev.kpui.gpu/QuadInstance.BOUNDS|{}BOUNDS[0]
+        final fun <get-BOUNDS>(): kotlin/Int // dev.kpui.gpu/QuadInstance.BOUNDS.<get-BOUNDS>|<get-BOUNDS>(){}[0]
+    final const val CLIP_RADII // dev.kpui.gpu/QuadInstance.CLIP_RADII|{}CLIP_RADII[0]
+        final fun <get-CLIP_RADII>(): kotlin/Int // dev.kpui.gpu/QuadInstance.CLIP_RADII.<get-CLIP_RADII>|<get-CLIP_RADII>(){}[0]
+    final const val CLIP_RECT // dev.kpui.gpu/QuadInstance.CLIP_RECT|{}CLIP_RECT[0]
+        final fun <get-CLIP_RECT>(): kotlin/Int // dev.kpui.gpu/QuadInstance.CLIP_RECT.<get-CLIP_RECT>|<get-CLIP_RECT>(){}[0]
+    final const val GRADIENT // dev.kpui.gpu/QuadInstance.GRADIENT|{}GRADIENT[0]
+        final fun <get-GRADIENT>(): kotlin/Int // dev.kpui.gpu/QuadInstance.GRADIENT.<get-GRADIENT>|<get-GRADIENT>(){}[0]
+    final const val MAX_STOPS // dev.kpui.gpu/QuadInstance.MAX_STOPS|{}MAX_STOPS[0]
+        final fun <get-MAX_STOPS>(): kotlin/Int // dev.kpui.gpu/QuadInstance.MAX_STOPS.<get-MAX_STOPS>|<get-MAX_STOPS>(){}[0]
+    final const val RADII // dev.kpui.gpu/QuadInstance.RADII|{}RADII[0]
+        final fun <get-RADII>(): kotlin/Int // dev.kpui.gpu/QuadInstance.RADII.<get-RADII>|<get-RADII>(){}[0]
+    final const val SIZE // dev.kpui.gpu/QuadInstance.SIZE|{}SIZE[0]
+        final fun <get-SIZE>(): kotlin/Int // dev.kpui.gpu/QuadInstance.SIZE.<get-SIZE>|<get-SIZE>(){}[0]
+    final const val STOP_COLORS // dev.kpui.gpu/QuadInstance.STOP_COLORS|{}STOP_COLORS[0]
+        final fun <get-STOP_COLORS>(): kotlin/Int // dev.kpui.gpu/QuadInstance.STOP_COLORS.<get-STOP_COLORS>|<get-STOP_COLORS>(){}[0]
+    final const val STOP_COUNT // dev.kpui.gpu/QuadInstance.STOP_COUNT|{}STOP_COUNT[0]
+        final fun <get-STOP_COUNT>(): kotlin/Int // dev.kpui.gpu/QuadInstance.STOP_COUNT.<get-STOP_COUNT>|<get-STOP_COUNT>(){}[0]
+    final const val STOP_POSITIONS // dev.kpui.gpu/QuadInstance.STOP_POSITIONS|{}STOP_POSITIONS[0]
+        final fun <get-STOP_POSITIONS>(): kotlin/Int // dev.kpui.gpu/QuadInstance.STOP_POSITIONS.<get-STOP_POSITIONS>|<get-STOP_POSITIONS>(){}[0]
+}
+
+final object dev.kpui.gpu/Shaders { // dev.kpui.gpu/Shaders|null[0]
+    final const val COLOR_GLYPH_FRAGMENT // dev.kpui.gpu/Shaders.COLOR_GLYPH_FRAGMENT|{}COLOR_GLYPH_FRAGMENT[0]
+        final fun <get-COLOR_GLYPH_FRAGMENT>(): kotlin/String // dev.kpui.gpu/Shaders.COLOR_GLYPH_FRAGMENT.<get-COLOR_GLYPH_FRAGMENT>|<get-COLOR_GLYPH_FRAGMENT>(){}[0]
+    final const val GLYPH_FRAGMENT // dev.kpui.gpu/Shaders.GLYPH_FRAGMENT|{}GLYPH_FRAGMENT[0]
+        final fun <get-GLYPH_FRAGMENT>(): kotlin/String // dev.kpui.gpu/Shaders.GLYPH_FRAGMENT.<get-GLYPH_FRAGMENT>|<get-GLYPH_FRAGMENT>(){}[0]
+    final const val GLYPH_VERTEX // dev.kpui.gpu/Shaders.GLYPH_VERTEX|{}GLYPH_VERTEX[0]
+        final fun <get-GLYPH_VERTEX>(): kotlin/String // dev.kpui.gpu/Shaders.GLYPH_VERTEX.<get-GLYPH_VERTEX>|<get-GLYPH_VERTEX>(){}[0]
+    final const val IMAGE_FRAGMENT // dev.kpui.gpu/Shaders.IMAGE_FRAGMENT|{}IMAGE_FRAGMENT[0]
+        final fun <get-IMAGE_FRAGMENT>(): kotlin/String // dev.kpui.gpu/Shaders.IMAGE_FRAGMENT.<get-IMAGE_FRAGMENT>|<get-IMAGE_FRAGMENT>(){}[0]
+    final const val IMAGE_VERTEX // dev.kpui.gpu/Shaders.IMAGE_VERTEX|{}IMAGE_VERTEX[0]
+        final fun <get-IMAGE_VERTEX>(): kotlin/String // dev.kpui.gpu/Shaders.IMAGE_VERTEX.<get-IMAGE_VERTEX>|<get-IMAGE_VERTEX>(){}[0]
+    final const val LAYER_FRAGMENT // dev.kpui.gpu/Shaders.LAYER_FRAGMENT|{}LAYER_FRAGMENT[0]
+        final fun <get-LAYER_FRAGMENT>(): kotlin/String // dev.kpui.gpu/Shaders.LAYER_FRAGMENT.<get-LAYER_FRAGMENT>|<get-LAYER_FRAGMENT>(){}[0]
+    final const val LAYER_VERTEX // dev.kpui.gpu/Shaders.LAYER_VERTEX|{}LAYER_VERTEX[0]
+        final fun <get-LAYER_VERTEX>(): kotlin/String // dev.kpui.gpu/Shaders.LAYER_VERTEX.<get-LAYER_VERTEX>|<get-LAYER_VERTEX>(){}[0]
+    final const val QUAD_FRAGMENT // dev.kpui.gpu/Shaders.QUAD_FRAGMENT|{}QUAD_FRAGMENT[0]
+        final fun <get-QUAD_FRAGMENT>(): kotlin/String // dev.kpui.gpu/Shaders.QUAD_FRAGMENT.<get-QUAD_FRAGMENT>|<get-QUAD_FRAGMENT>(){}[0]
+    final const val QUAD_VERTEX // dev.kpui.gpu/Shaders.QUAD_VERTEX|{}QUAD_VERTEX[0]
+        final fun <get-QUAD_VERTEX>(): kotlin/String // dev.kpui.gpu/Shaders.QUAD_VERTEX.<get-QUAD_VERTEX>|<get-QUAD_VERTEX>(){}[0]
+    final const val SHADOW_FRAGMENT // dev.kpui.gpu/Shaders.SHADOW_FRAGMENT|{}SHADOW_FRAGMENT[0]
+        final fun <get-SHADOW_FRAGMENT>(): kotlin/String // dev.kpui.gpu/Shaders.SHADOW_FRAGMENT.<get-SHADOW_FRAGMENT>|<get-SHADOW_FRAGMENT>(){}[0]
+    final const val SHADOW_VERTEX // dev.kpui.gpu/Shaders.SHADOW_VERTEX|{}SHADOW_VERTEX[0]
+        final fun <get-SHADOW_VERTEX>(): kotlin/String // dev.kpui.gpu/Shaders.SHADOW_VERTEX.<get-SHADOW_VERTEX>|<get-SHADOW_VERTEX>(){}[0]
+
+    final val WGSL // dev.kpui.gpu/Shaders.WGSL|{}WGSL[0]
+        final fun <get-WGSL>(): kotlin/String // dev.kpui.gpu/Shaders.WGSL.<get-WGSL>|<get-WGSL>(){}[0]
+}
+
+final object dev.kpui.gpu/ShadowInstance { // dev.kpui.gpu/ShadowInstance|null[0]
+    final const val BOUNDS // dev.kpui.gpu/ShadowInstance.BOUNDS|{}BOUNDS[0]
+        final fun <get-BOUNDS>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.BOUNDS.<get-BOUNDS>|<get-BOUNDS>(){}[0]
+    final const val CLIP_RADII // dev.kpui.gpu/ShadowInstance.CLIP_RADII|{}CLIP_RADII[0]
+        final fun <get-CLIP_RADII>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.CLIP_RADII.<get-CLIP_RADII>|<get-CLIP_RADII>(){}[0]
+    final const val CLIP_RECT // dev.kpui.gpu/ShadowInstance.CLIP_RECT|{}CLIP_RECT[0]
+        final fun <get-CLIP_RECT>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.CLIP_RECT.<get-CLIP_RECT>|<get-CLIP_RECT>(){}[0]
+    final const val COLOR // dev.kpui.gpu/ShadowInstance.COLOR|{}COLOR[0]
+        final fun <get-COLOR>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.COLOR.<get-COLOR>|<get-COLOR>(){}[0]
+    final const val HOLE // dev.kpui.gpu/ShadowInstance.HOLE|{}HOLE[0]
+        final fun <get-HOLE>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.HOLE.<get-HOLE>|<get-HOLE>(){}[0]
+    final const val HOLE_RADII // dev.kpui.gpu/ShadowInstance.HOLE_RADII|{}HOLE_RADII[0]
+        final fun <get-HOLE_RADII>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.HOLE_RADII.<get-HOLE_RADII>|<get-HOLE_RADII>(){}[0]
+    final const val RADII // dev.kpui.gpu/ShadowInstance.RADII|{}RADII[0]
+        final fun <get-RADII>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.RADII.<get-RADII>|<get-RADII>(){}[0]
+    final const val SIGMA // dev.kpui.gpu/ShadowInstance.SIGMA|{}SIGMA[0]
+        final fun <get-SIGMA>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.SIGMA.<get-SIGMA>|<get-SIGMA>(){}[0]
+    final const val SIZE // dev.kpui.gpu/ShadowInstance.SIZE|{}SIZE[0]
+        final fun <get-SIZE>(): kotlin/Int // dev.kpui.gpu/ShadowInstance.SIZE.<get-SIZE>|<get-SIZE>(){}[0]
+}
+
+final const val dev.kpui.gpu/SUBPIXELS // dev.kpui.gpu/SUBPIXELS|{}SUBPIXELS[0]
+    final fun <get-SUBPIXELS>(): kotlin/Int // dev.kpui.gpu/SUBPIXELS.<get-SUBPIXELS>|<get-SUBPIXELS>(){}[0]

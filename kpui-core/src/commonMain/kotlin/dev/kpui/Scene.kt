@@ -24,6 +24,7 @@ expect fun decodeImage(bytes: ByteArray): Image
  * Write with [quad], [text] and their siblings, read with [replay]. [ops] gives the same content
  * as [DrawOp] objects for tests and tools.
  */
+@ExperimentalKpuiApi
 class Scene {
     internal var kinds = NO_BYTES
     internal var floats = NO_FLOATS
@@ -535,6 +536,7 @@ class Scene {
  * these. Rectangles come as x, y, width and height, corner radii clockwise from the top left,
  * border widths in the order top, right, bottom, left.
  */
+@ExperimentalKpuiApi
 interface SceneVisitor {
     /** A box. [fill] is `null` and [borderColor] transparent where there is nothing to draw. */
     fun quad(
@@ -591,6 +593,7 @@ interface SceneVisitor {
  * One operation of a [Scene] as an object. A scene does not store these (see there); they are
  * what [Scene.ops] returns and what [Scene.add] accepts.
  */
+@ExperimentalKpuiApi
 sealed interface DrawOp {
     /** A filled and/or bordered box with optional rounded corners. */
     class Quad(
@@ -640,6 +643,7 @@ sealed interface DrawOp {
 }
 
 /** Replays a [Scene] onto a platform canvas. */
+@ExperimentalKpuiApi
 interface SceneRenderer {
     fun render(scene: Scene)
 }

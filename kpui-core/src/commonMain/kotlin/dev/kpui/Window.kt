@@ -9,6 +9,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 
 /** What a [Window] needs from the platform it lives on. Implemented by the desktop and Android hosts. */
+@ExperimentalKpuiApi
 interface WindowHost {
     val textSystem: TextSystem
 
@@ -335,6 +336,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * paints again in every frame instead of replaying what it painted, so that the inspector
      * knows where each box is, the frames are timed, and the pointer moving draws a frame.
      */
+    @ExperimentalKpuiApi
     var inspecting: Boolean
         get() = inspector != null
         set(value) {
