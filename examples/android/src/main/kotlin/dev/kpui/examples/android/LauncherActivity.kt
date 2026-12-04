@@ -211,6 +211,18 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         start(intent)
     }
 
+    override fun showNotifications() {
+        // StatusBarManager.expandNotificationsPanel is hidden API, but on the list that apps may
+        // call (launchers do, for this very gesture); it needs EXPAND_STATUS_BAR, which is granted
+        // at install. A system that refuses it leaves the swipe without effect.
+        try {
+            val statusBar = context.getSystemService("statusbar") ?: return
+            statusBar.javaClass.getMethod("expandNotificationsPanel").invoke(statusBar)
+        } catch (e: ReflectiveOperationException) {
+        } catch (e: RuntimeException) {
+        }
+    }
+
     override fun showDetails(app: LauncherApp) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
         launcherApps.startAppDetailsActivity(component, user, null, null)

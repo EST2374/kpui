@@ -7,6 +7,8 @@
     <!-- A tap on the launcher's clock shows the alarms; Samsung's clock app lets only apps that
          may set alarms open them. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- A swipe down on the home screen pulls down the notification shade. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
 
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->

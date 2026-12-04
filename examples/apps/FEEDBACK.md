@@ -210,6 +210,19 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     or a page is, only where an app or a cell is (things with handlers or an id given to an
     interactive element). The error lists what it knows, which made this quick to see.
     *Would help:* bounds of any element with an id, visible or not.
+14. **`renderPng` plays animations to their end.** A test that drew the frame after "back" to
+    see the drawer gliding out found it already gone: the headless window renders frames until
+    none is requested. *Would help:* a `renderFrame()` that draws exactly one frame, next to it.
+15. **A view depends on a whole entity.** The drawer's apps read the model, and so did the flag
+    that says the drawer is open; opening it rendered every app again. Keeping them took moving
+    two flags into an entity of their own behind the model's properties, and the home screen
+    and the drawer into child views. *Would help:* dependencies per `state` property, or a
+    note in ARCHITECTURE.md on splitting a model for this.
+16. **Hover order between an element and its parent.** A finger that jumps onto an icon hears
+    the icon's enter before its cell's, and a cell rebuilt by a render can hear its enter again.
+    The folder target needed a flag for "over the icon" to keep the cell's timer from moving
+    the apps. *Would help:* a drop-target API (K1) that reports the innermost target, or a
+    documented order of enter events.
 
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
