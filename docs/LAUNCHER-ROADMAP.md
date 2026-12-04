@@ -20,7 +20,7 @@ workaround in the example that hides the gap.
 - [ ] H4 Gestures · Depends on: I4
 - [x] H5 Home pages with an icon grid (ahead of I4)
 - [x] H6 Drag and drop (ahead of K1)
-- [ ] H7 Folders · Depends on: H6
+- [x] H7 Folders · Depends on: H6
 - [ ] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
 - [x] H9 Notification badges
 - [ ] H10 Search beyond apps · Depends on: H1
@@ -137,7 +137,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - A swipe down on the home screen opens the notification shade. That is
   `StatusBarManager.expandNotificationsPanel`, a hidden API that launchers reach through
   reflection, with the `EXPAND_STATUS_BAR` permission. If it is blocked, the gesture does
-  nothing; it never crashes.
+  nothing; it never crashes. **Done ahead of I4:** a press on the home screen that moves down
+  more than 48 px calls `AppCatalog.showNotifications()` once, not in the edit mode, where the
+  finger moves apps. Checked on a Galaxy S24: the shade comes down.
 - A double tap on an empty place locks the screen through an accessibility service that the user
   turns on (`GLOBAL_ACTION_LOCK_SCREEN`). The settings (H11) explain why it needs one.
 - Tests: `LauncherTest` drives each gesture through I4's touch API with synthetic times.
@@ -204,6 +206,17 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   app.
 - The folder's icon shows the first four apps small.
 - Tests: making, opening, renaming and dissolving a folder. The saved layout has it.
+- **Done.** A folder is a cell holding an id `folder:N`, with its name and apps in the model
+  and in a `folder` line of the saved layout (the name escaped, so it may hold spaces). An app
+  dragged onto another app's icon, or onto a folder, shows a halo there and lands in it; the
+  rest of a cell still moves the apps aside, but only after the finger rests there for 300 ms,
+  so that a finger on its way to the icon crosses the cell's edge without moving anything. A
+  tap opens the folder over the home screen (a plain overlay, not an I3 popover: the window's
+  gestures have to see the presses in it, to lift an app out). Its name is a text field. A long
+  press lifts an app out, the folder closes under it, and a folder left with one app is that
+  app again. A folder is dragged and removed like an app, has no menu, does not go into the
+  dock or into another folder, and its badge adds up its apps'. Seven cases in `LauncherTest`;
+  made, opened and dissolved by touch on the emulator.
 
 ### H8 · Widgets
 
@@ -225,6 +238,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   cells under it take no app, and apps that make room skip them. Saved as a `widgets clock:page:row`
   line; a layout from before puts it on the first page with two free rows. The settings choose
   its alignment (left or centred) and size. Not yet: Android's own widgets (K2), resizing.
+- **What K2 has to solve first.** A native view draws above kpui's whole canvas, so a widget
+  would show through the drawer, an open folder and a dragged app. K2 needs the window to tell
+  the host, per frame, which platform boxes are visible and where, hidden while something kpui
+  draws covers them (the drawer gliding in, a scrim), and to hand the box's input to the native
+  view. Binding a widget the first time shows the system's own permission dialog
+  (`ACTION_APPWIDGET_BIND`), which the user answers on the phone.
 
 ### H9 · Notification badges
 
@@ -281,7 +300,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 
 ## Measurements
 
-Taken on a Galaxy S24 (120 Hz, debug build) on 2026-12-04, before and after the changes above.
+Taken on a Galaxy S24 (120 Hz) on 2026-12-04: the debug build before and after the changes
+above, then a release build (`assembleRelease`, signed with the debug key so that it installs
+over the debug build with its data), and the drawer kept as views of their own.
 
 | | Before | After |
 | --- | --- | --- |
@@ -294,9 +315,21 @@ Taken on a Galaxy S24 (120 Hz, debug build) on 2026-12-04, before and after the 
 | Screen off, 60 s | 80 ms CPU, 2 frames | |
 | Memory (PSS) | 82 MB, 17 MB of it graphics | |
 
-The drawer's first frame is still the slow one (22–36 ms): it builds the shown page and its
-neighbours with their labels each time it opens. Caching the drawer's elements between openings
-would help; a child view is dropped from its cache when it leaves the tree.
+| | Release build | Release, drawer kept |
+| --- | --- | --- |
+| Cold start | 490 ms | 495–510 ms |
+| Opening and closing the drawer | p50 9 ms, p90 16 ms, p99 40 ms, 12 % janky | p50 6–7 ms, p90 10–12 ms, p99 17–19 ms, 9 % janky |
+
+For comparison, Samsung's One UI launcher on the same phone: drawer p50 5 ms, p90 7 ms, p99
+22 ms, 6 % janky.
+
+What made the drawer cheap: the home screen's and the drawer's contents are views of their own
+that stay in the tree, hidden while they do not show (`display: none` costs no paint), so a
+pull renders only the root that moves them; whatever is fully faded is hidden instead of drawn
+at opacity 0, which on Android is a full-screen `saveLayerAlpha`; and the drawer's shade is a
+colour with alpha instead of an opacity. A view depends on whole entities, so the drawer's
+open and moving flags moved into an entity of their own (`DrawerMotion`), or opening it would
+have rendered the apps again (FEEDBACK.md, launcher 15).
 
 ## How each item is checked
 
