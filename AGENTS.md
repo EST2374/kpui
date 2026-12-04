@@ -191,9 +191,11 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   and kpui-native): changing the version means comparing every struct used. Call the method
   handles with `invoke`, not `invokeExact`; a function that returns a struct takes a
   `SegmentAllocator` first.
-- Kotlin/Native targets are `linuxX64`, `mingwX64`, `macosArm64`, `macosX64` in the three
-  library modules; their code goes in `desktopNativeMain`. A Linux host runs only the Linux
-  tests and cross-compiles the rest; the `macos*Test` tasks are disabled there. Coroutines
+- Kotlin/Native targets are `linuxX64` in the three library modules and the gallery, plus
+  `mingwX64`, `macosArm64`, `macosX64` only with `-Pkpui.allNativeTargets` (releases pass it;
+  Windows and macOS are deferred, see M5b and M6 part 6 in the roadmap). Their code goes in
+  `desktopNativeMain` and must stay free of Linux-only APIs, since releases still compile it for
+  Windows and macOS. The klib ABI dumps list the everyday targets; update them without the property. Coroutines
   that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
   not exist on the native desktop.
 - The browser target is `wasmJs` (roadmap M10) in `kpui-core`, `kpui-components`, `kpui-gpu`

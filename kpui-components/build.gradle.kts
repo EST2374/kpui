@@ -24,9 +24,13 @@ kotlin {
 
     // Kotlin/Native desktop (roadmap M6). What all four share lives in desktopNativeMain.
     linuxX64()
-    mingwX64()
-    macosArm64()
-    macosX64()
+    // Windows and macOS only with -Pkpui.allNativeTargets (releases pass it): nothing runs there
+    // yet (M5b and M6 part 6 are deferred), and their cross-compiles slowed every build.
+    if (providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)) {
+        mingwX64()
+        macosArm64()
+        macosX64()
+    }
     // The browser (roadmap M10). Part 1: the common code and its tests; kpui-web adds the rest.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs { browser() }

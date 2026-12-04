@@ -42,11 +42,15 @@ in parallel on branches of their own.
 2. **Compose's comfort without its runtime (P1).** D1 reactive props and stale-read check;
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
-3. **Platforms (P2).** M5b GPU on macOS and Windows (brought forward from "deferred"); M8
-   accessibility; P2 Maven publishing and API stability; M10 the web target, which puts the
+3. **Platforms (P2).** M8 accessibility; P2 Maven publishing and API stability; M10 the web target, which puts the
    live gallery on the project's site.
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
+
+Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
+and a Windows machine are part of the work, the builds leave out their targets, which slowed
+every build without anything running there; `-Pkpui.allNativeTargets` brings them back, and
+releases pass it.
 
 The launcher example has a roadmap of its own, [LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md):
 pages, drag and drop, folders, widgets and more, each a test of kpui on a real app. Most of it
@@ -755,7 +759,9 @@ within 0.0046 on average. macOS and Windows are M5b's.
 
 **Why deferred.** Moved out of M5 by the maintainer on 2026-11-17: it needs a Mac and a Windows
 machine to build on and look at, and nothing else waits for it. It fits well next to M6, which
-needs the same machines.
+needs the same machines. Briefly brought forward into P2, deferred again on 2026-12-04 with
+M6 part 6; until then the Windows and macOS targets are built only with
+`-Pkpui.allNativeTargets`.
 
 **Design.**
 - A `DesktopSurface` per OS in `kpui-wgpu`, as Linux has: on macOS a `CAMetalLayer` under the
@@ -812,7 +818,7 @@ host.
   in place of `Dispatchers.Main` (the JVM desktop and Android keep `Dispatchers.Main` as their
   default; a native host sets its event loop's dispatcher). The common tests of `kpui-core` and
   `kpui-gpu` run on `linuxX64`; the Windows and macOS libraries are cross-compiled on Linux,
-  and `verify` does both. `decodeImage` throws on native until part 3.
+  and `verify` does both (since 2026-12-04 only with `-Pkpui.allNativeTargets`). `decodeImage` throws on native until part 3.
 - [x] Part 2, text, drawn offscreen (done before the host, which needs text to show anything):
   a `kpui-native` module (Linux) with bindings to FreeType, HarfBuzz, fontconfig, ICU and
   libpng through cinterop. `FreeTypeFonts` finds fonts as Skia does, `HarfBuzzShaper` shapes
@@ -861,7 +867,8 @@ host.
 
 - [ ] Part 6, macOS and Windows: font discovery there (DirectWrite, CoreText) or fontconfig
   shipped along, SDL3 and wgpu-native's surfaces there, running there, packaging (`.app`,
-  zip), and the CI matrix. It needs a Mac and a Windows machine, as M5b does. ([#16](https://github.com/EST2374/kpui/issues/16))
+  zip), and the CI matrix. It needs a Mac and a Windows machine, as M5b does. Deferred with
+  M5b on 2026-12-04; it starts by building with `-Pkpui.allNativeTargets` again. ([#16](https://github.com/EST2374/kpui/issues/16))
 
 ### M7 · IME
 

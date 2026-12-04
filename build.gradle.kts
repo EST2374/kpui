@@ -9,6 +9,11 @@ plugins {
     alias(libs.plugins.maven.publish) apply false
 }
 
+// Windows and macOS targets of the Kotlin/Native libraries, off unless asked for: nothing runs
+// there yet (roadmap M5b and M6 part 6 are deferred) and their cross-compiles slowed every build.
+// Releases pass -Pkpui.allNativeTargets, so the published libraries keep all of them.
+val allNativeTargets = providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)
+
 // wgpu-native, fetched once for kpui-wgpu and kpui-native.
 apply(from = "gradle/wgpu-native.gradle.kts")
 
@@ -152,15 +157,18 @@ tasks.register("verify") {
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
     )
-    // Kotlin/Native (roadmap M6): the common tests run on Linux; Windows and macOS libraries are
-    // cross-compiled, which is as far as a Linux host gets with them.
+    // Kotlin/Native (roadmap M6): the common tests run on Linux. Windows and macOS libraries are
+    // cross-compiled only with -Pkpui.allNativeTargets, as releases do (see the libraries' builds).
     dependsOn(":kpui-core:linuxX64Test", ":kpui-gpu:linuxX64Test")
     // Text with HarfBuzz, FreeType, fontconfig and ICU, the gallery against the screenshots, and
     // the SDL3 host with SDL's offscreen driver.
     dependsOn(":kpui-native:linuxX64Test")
     // The public API of the published libraries is what their api/ dumps say (roadmap P2).
+    // Their klib dumps list the targets of an everyday build, so with -Pkpui.allNativeTargets the
+    // check of the three libraries with Windows and macOS targets would fail on that header alone;
+    // a release comes from a commit whose CI checked them.
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-native", ":kpui-wgpu")) {
-        dependsOn("$module:checkKotlinAbi")
+        if (!allNativeTargets || module == ":kpui-native" || module == ":kpui-wgpu") dependsOn("$module:checkKotlinAbi")
     }
     // The gallery as a native program with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64")
@@ -169,8 +177,9 @@ tasks.register("verify") {
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
     dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
-        for (target in listOf("LinuxX64", "MingwX64", "MacosArm64", "MacosX64")) {
-            dependsOn("$module:compileKotlin$target")
+        dependsOn("$module:compileKotlinLinuxX64")
+        if (allNativeTargets) {
+            for (target in listOf("MingwX64", "MacosArm64", "MacosX64")) dependsOn("$module:compileKotlin$target")
         }
     }
 }
