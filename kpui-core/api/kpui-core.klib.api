@@ -1106,6 +1106,25 @@ final class dev.kpui/Popover : dev.kpui/Element { // dev.kpui/Popover|null[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Popover.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
 }
 
+final class dev.kpui/RangeValue { // dev.kpui/RangeValue|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/RangeValue.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+
+    final val max // dev.kpui/RangeValue.max|{}max[0]
+        final fun <get-max>(): kotlin/Float // dev.kpui/RangeValue.max.<get-max>|<get-max>(){}[0]
+    final val min // dev.kpui/RangeValue.min|{}min[0]
+        final fun <get-min>(): kotlin/Float // dev.kpui/RangeValue.min.<get-min>|<get-min>(){}[0]
+    final val value // dev.kpui/RangeValue.value|{}value[0]
+        final fun <get-value>(): kotlin/Float // dev.kpui/RangeValue.value.<get-value>|<get-value>(){}[0]
+
+    final fun component1(): kotlin/Float // dev.kpui/RangeValue.component1|component1(){}[0]
+    final fun component2(): kotlin/Float // dev.kpui/RangeValue.component2|component2(){}[0]
+    final fun component3(): kotlin/Float // dev.kpui/RangeValue.component3|component3(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ...): dev.kpui/RangeValue // dev.kpui/RangeValue.copy|copy(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/RangeValue.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/RangeValue.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/RangeValue.toString|toString(){}[0]
+}
+
 final class dev.kpui/Rect { // dev.kpui/Rect|null[0]
     constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/Rect.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 
@@ -1236,6 +1255,8 @@ final class dev.kpui/SemanticsNode { // dev.kpui/SemanticsNode|null[0]
         final fun <get-label>(): kotlin/String // dev.kpui/SemanticsNode.label.<get-label>|<get-label>(){}[0]
     final val parent // dev.kpui/SemanticsNode.parent|{}parent[0]
         final fun <get-parent>(): kotlin/Int // dev.kpui/SemanticsNode.parent.<get-parent>|<get-parent>(){}[0]
+    final val range // dev.kpui/SemanticsNode.range|{}range[0]
+        final fun <get-range>(): dev.kpui/RangeValue? // dev.kpui/SemanticsNode.range.<get-range>|<get-range>(){}[0]
     final val role // dev.kpui/SemanticsNode.role|{}role[0]
         final fun <get-role>(): dev.kpui/Role // dev.kpui/SemanticsNode.role.<get-role>|<get-role>(){}[0]
     final val value // dev.kpui/SemanticsNode.value|{}value[0]
@@ -1917,6 +1938,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onMouseUp(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseUp|onMouseUp(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onScrollWheel(kotlin/Function1<dev.kpui/ScrollEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onScrollWheel|onScrollWheel(kotlin.Function1<dev.kpui.ScrollEvent,kotlin.Unit>){}[0]
     final fun onTextInput(kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onTextInput|onTextInput(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
+    final fun rangeValue(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<kotlin/Float>): dev.kpui/Div // dev.kpui/Div.rangeValue|rangeValue(kotlin.Float;kotlin.ranges.ClosedFloatingPointRange<kotlin.Float>){}[0]
     final fun role(dev.kpui/Role): dev.kpui/Div // dev.kpui/Div.role|role(dev.kpui.Role){}[0]
     final fun scrollbars(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.scrollbars|scrollbars(kotlin.Boolean){}[0]
     final fun stickToBottom(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.stickToBottom|stickToBottom(kotlin.Boolean){}[0]

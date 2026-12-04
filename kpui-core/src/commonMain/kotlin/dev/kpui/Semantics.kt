@@ -57,11 +57,15 @@ enum class AccessibilityAction {
     Dismiss,
 }
 
+/** Where a slider or progress bar stands, as a number between [min] and [max] (see [Div.rangeValue]). */
+data class RangeValue(val value: Float, val min: Float, val max: Float)
+
 /** What a [Div] says about itself; an object of its own because few elements have it. */
 internal class SemanticsProps {
     var role: Role? = null
     var label: String? = null
     var valueText: String? = null
+    var range: RangeValue? = null
     var checked: Boolean? = null
     var actions: ArrayList<Pair<AccessibilityAction, () -> Unit>>? = null
 
@@ -83,6 +87,8 @@ class SemanticsNode internal constructor(
     val value: String?,
     /** For a checkbox, switch or radio button: whether it is on. */
     val checked: Boolean?,
+    /** For a slider or progress bar: where it stands, as a number. */
+    val range: RangeValue?,
     val enabled: Boolean,
     val focusable: Boolean,
     val focused: Boolean,
@@ -102,7 +108,7 @@ class SemanticsNode internal constructor(
 
     /** Whether anything but the position differs from [other]: what a host announces again. */
     internal fun sameContentAs(other: SemanticsNode): Boolean =
-        role == other.role && label == other.label && value == other.value && checked == other.checked &&
+        role == other.role && label == other.label && value == other.value && checked == other.checked && range == other.range &&
             enabled == other.enabled && focused == other.focused && actions == other.actions &&
             editable == other.editable && focusable == other.focusable
 
@@ -204,7 +210,7 @@ internal class SemanticsBuilder(private val window: Window) {
                 val id = window.semanticsId(ElementId(owner, TextKey(element.indexInParent)))
                 attach(
                     SemanticsNode(
-                        id, parent?.id ?: -1, element.semanticRole ?: Role.Text, content.trim(), null, null,
+                        id, parent?.id ?: -1, element.semanticRole ?: Role.Text, content.trim(), null, null, null,
                         enabled = true, focusable = false, focused = false,
                         bounds = bounds, visibleBounds = bounds.intersect(visible),
                         actions = emptySet(), editable = false,
@@ -267,6 +273,7 @@ internal class SemanticsBuilder(private val window: Window) {
             label = text.ifEmpty { input?.placeholderText ?: "" },
             value = props?.valueText ?: input?.currentText,
             checked = props?.checked,
+            range = props?.range,
             enabled = element.enabled,
             focusable = element.focusable,
             focused = window.isFocused(elementId),

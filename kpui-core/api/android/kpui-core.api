@@ -242,6 +242,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	protected fun paintOverlay (Ldev/kpui/Rect;Ldev/kpui/Window;)V
 	protected fun prepare (Ldev/kpui/Window;)V
+	public final fun rangeValue (FLkotlin/ranges/ClosedFloatingPointRange;)Ldev/kpui/Div;
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Div;
 	public final fun scrollbars (Z)Ldev/kpui/Div;
 	public final fun stickToBottom (Z)Ldev/kpui/Div;
@@ -1040,6 +1041,21 @@ public final class dev/kpui/Px$Companion {
 	public final fun getZero-BeYzXSo ()F
 }
 
+public final class dev/kpui/RangeValue {
+	public fun <init> (FFF)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun copy (FFF)Ldev/kpui/RangeValue;
+	public static synthetic fun copy$default (Ldev/kpui/RangeValue;FFFILjava/lang/Object;)Ldev/kpui/RangeValue;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMax ()F
+	public final fun getMin ()F
+	public final fun getValue ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/Rect {
 	public static final field Companion Ldev/kpui/Rect$Companion;
 	public fun <init> (FFFF)V
@@ -1171,6 +1187,7 @@ public final class dev/kpui/SemanticsNode {
 	public final fun getId ()I
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getParent ()I
+	public final fun getRange ()Ldev/kpui/RangeValue;
 	public final fun getRole ()Ldev/kpui/Role;
 	public final fun getValue ()Ljava/lang/String;
 	public final fun getVisibleBounds ()Ldev/kpui/Rect;

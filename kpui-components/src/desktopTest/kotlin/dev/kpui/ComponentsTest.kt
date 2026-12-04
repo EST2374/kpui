@@ -680,6 +680,8 @@ class ComponentsTest {
         frame()
         assertEquals(0.05f, view.level, 0.0001f)
         assertEquals("5 %", node(Role.Slider).value)
+        // The same as a number, for screen readers on the desktop.
+        assertEquals(RangeValue(0.05f, 0f, 1f), node(Role.Slider).range)
         assertTrue(window.setTextFromAccessibility(node(Role.TextField).id, "Ada"))
         frame()
         assertEquals("Ada", view.name)
