@@ -13,6 +13,7 @@ projects. This file is the shared briefing for every coding agent and for new co
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | The same common tests in a headless Chrome (Kotlin/Wasm) | `./gradlew :kpui-core:wasmJsBrowserTest :kpui-gpu:wasmJsBrowserTest` |
+| Text in the browser and the gallery against the screenshots (pictures in `kpui-web/build/web-gallery/`) | `./gradlew :kpui-web:wasmJsBrowserTest` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
@@ -54,6 +55,7 @@ kpui-core/         the framework
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...), package dev.kpui
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-native/       Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
+kpui-web/          the browser (M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin as FreeType does
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner, JVM and native (see benchmarks/README.md)
   compose/         the same scenarios in Compose Desktop, for comparison; the only module with Compose
@@ -201,6 +203,12 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   fetched through the ivy repositories in `settings.gradle.kts`, since the build refuses
   repositories added by plugins.
   There `decodeImage` goes through `WebImageDecoder`, which the page's module fills.
+- `kpui-web` draws glyphs itself, hinted by ports of FreeType's light auto-hinter and of its
+  Adobe CFF engine (`LightHinting.kt`, `CjkHinting.kt`, `CffHinting.kt`): a change there is
+  checked against FreeType's own points, not by eye. What `harfbuzzjs` returns from
+  `referenceTable` is a view of HarfBuzz's memory, which the next HarfBuzz call may move: read
+  it at once or keep a copy (`jsCopy`). Its tests serve the machine's fonts through
+  `karma.config.d/kpui.js`, the same that the JVM's screenshots are drawn with.
 - `kpui-native` links the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (headers via
   `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
   from the headers on the build machine, so code must not depend on a field's signedness that
