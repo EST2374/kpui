@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
@@ -185,6 +186,19 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         val slot = window.window.boundsOf("cell-0-17")
         window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+    }
+    // Widgets added from the picker below the apps (the sample ones kpui draws; Android shows
+    // apps' widgets in the same cells), and the picker itself over the edit mode.
+    val clockOnly = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page" + " -".repeat(LauncherModel.PAGE_SIZE) + "\n"
+    launcher("launcher-widgets", layout = clockOnly) { window, model ->
+        for (provider in SampleWidgets().providers()) model.pickWidget(provider)
+        window.advance(600)
+    }
+    launcher("launcher-widget-picker") { window, model ->
+        model.startEditing()
+        model.openWidgetPicker()
+        window.advance(600)
     }
     // "Maps" lifted after a long press and carried to the next row, beside an icon there, where
     // the apps make room once it rests; and in the middle of an icon, to make a folder.

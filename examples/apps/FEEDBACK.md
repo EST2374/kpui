@@ -223,6 +223,18 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     The folder target needed a flag for "over the icon" to keep the cell's timer from moving
     the apps. *Would help:* a drop-target API (K1) that reports the innermost target, or a
     documented order of enter events.
+17. **What a platform view paints shows through a transparent native view.** A widget box
+    first had a grey placeholder with the widget's name, for while the native view is hidden.
+    Android's widgets have transparent parts (the clock's corners), and the placeholder showed
+    through them: kpui's canvas is under the native view, not hidden by it. Now the launcher
+    paints nothing in the box of an app's widget. *Would help:* a sentence in `PlatformView`'s
+    KDoc, or the host clearing the box's pixels while the native view shows.
+18. **A covered native view hides as a whole.** K2 hides a native view when anything kpui
+    paints later overlaps it, even a corner: the drawer gliding in hides the widget at once
+    rather than covering it bit by bit. It is right for a home screen (the content painted in
+    the box shows meanwhile), but a video under a small tooltip would blink. *Would help:* a
+    choice per platform view between hiding and clipping out what covers it, where the shapes
+    allow it.
 
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`

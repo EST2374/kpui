@@ -113,6 +113,7 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * ids never contain spaces (Android's component names cannot). Each page is a line of its own, an
  * empty one included, with its cells in reading order: an app's or a folder's id, or `-` for a
  * free cell (free cells at the end are left out). The widgets are one line of `name:page:row`,
+ * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high,
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, and each setting a `set` line with its key and value. Unknown keys are skipped, so an
  * older launcher reads a newer layout as far as it understands it. [pages] is `null` in a layout
@@ -138,7 +139,10 @@ data class LauncherLayout(
         }
         if (widgets != null) {
             append("widgets")
-            for ((name, spot) in widgets) append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
+            for ((name, spot) in widgets) {
+                append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
+                if (spot.rows != LauncherModel.WIDGET_ROWS) append(':').append(spot.rows)
+            }
             append('\n')
         }
         for (folder in folders) {
@@ -175,9 +179,13 @@ data class LauncherLayout(
                     "dock" -> dock = parts.drop(1)
                     "page" -> pages.add(parts.drop(1).map { if (it == FREE) null else it })
                     "widgets" -> widgets = parts.drop(1).mapNotNull { entry ->
-                        val (name, page, row) = entry.split(':').takeIf { it.size == 3 } ?: return@mapNotNull null
-                        WidgetSpot(page.toIntOrNull() ?: return@mapNotNull null, row.toIntOrNull() ?: return@mapNotNull null)
-                            .let { name to it }
+                        val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 } ?: return@mapNotNull null
+                        val rows = if (fields.size == 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
+                        WidgetSpot(
+                            fields[1].toIntOrNull() ?: return@mapNotNull null,
+                            fields[2].toIntOrNull() ?: return@mapNotNull null,
+                            rows,
+                        ).let { fields[0] to it }
                     }.toMap()
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
                     "folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
@@ -201,11 +209,11 @@ sealed interface HomeCell {
     /** Nothing: the wallpaper. */
     data object Free : HomeCell
 
-    /** Under the clock widget, which spans [LauncherModel.WIDGET_ROWS] rows of the page's width. */
-    data object Widget : HomeCell
+    /** Under the widget [id], which spans [rows] rows of the page's width from this cell's row. */
+    data class Widget(val id: String, val rows: Int) : HomeCell
 
-    /** Where the dragged clock widget would land: free, and outlined. */
-    data object WidgetLanding : HomeCell
+    /** Where the dragged widget would land, [rows] rows from this cell's: free, and outlined. */
+    data class WidgetLanding(val rows: Int) : HomeCell
 
     /** A folder, with [apps] as its icon shows them: without an app that is being dragged out. */
     data class Folder(val folder: LauncherFolder, val apps: List<LauncherApp>) : HomeCell
@@ -217,14 +225,14 @@ sealed interface HomeCell {
  */
 data class LauncherFolder(val id: String, val name: String, val apps: List<String>)
 
-/** Where a widget is: on page [page], from row [row] down; it spans the page's width. */
-data class WidgetSpot(val page: Int, val row: Int)
+/** Where a widget is: on page [page], from row [row] down, [rows] rows high; it spans the page's width. */
+data class WidgetSpot(val page: Int, val row: Int, val rows: Int = LauncherModel.WIDGET_ROWS)
 
 /**
- * The clock widget being dragged: where the finger is ([at]) and where it would land ([over]),
+ * The widget [id] being dragged: where the finger is ([at]) and where it would land ([over]),
  * or whether it is over "Remove" ([removing]). Neither: it goes back.
  */
-data class WidgetDrag(val at: Point, val over: WidgetSpot?, val removing: Boolean = false)
+data class WidgetDrag(val id: String, val at: Point, val over: WidgetSpot?, val removing: Boolean = false)
 
 /** Where the app drawer's search field is: at the top, or at the bottom, where a thumb reaches it. */
 enum class SearchBarPlace { Top, Bottom }
@@ -341,6 +349,7 @@ class LauncherModel(
     private val clock: LauncherClock,
     dock: List<String> = catalog.defaultDock(),
     private val store: LauncherStore = MemoryStore(),
+    private val widgetHost: LauncherWidgets = SampleWidgets(),
 ) : Entity() {
     /** Every app, by label. */
     var apps by state(sorted(catalog.apps()))
@@ -370,10 +379,21 @@ class LauncherModel(
         private set
 
     /**
-     * Where the clock widget is, `null` when the user took it off. It spans [WIDGET_ROWS] rows of
-     * its page, whose cells there stay free.
+     * The home screen's widgets by id: the clock ([CLOCK]) and those of the [LauncherWidgets].
+     * Each spans rows of its page, whose cells there stay free.
      */
-    var clockSpot by state(initialClock())
+    var widgets by state(initialWidgets())
+        private set
+
+    /** Where the clock widget is, `null` when the user took it off. */
+    val clockSpot: WidgetSpot? get() = widgets[CLOCK]
+
+    /** Whether the picker of widgets is open, over the edit mode. */
+    var widgetPickerOpen by state(false)
+        private set
+
+    /** The widgets the picker offers, read when it opens. */
+    var widgetProviders by state(emptyList<WidgetProvider>())
         private set
 
     /** What the user chose in the settings. */
@@ -384,7 +404,7 @@ class LauncherModel(
     var settingsOpen by state(false)
         private set
 
-    /** The clock widget being dragged, if it is. */
+    /** The widget being dragged, if one is. */
     var widgetDrag by state<WidgetDrag?>(null)
         private set
 
@@ -523,13 +543,15 @@ class LauncherModel(
         var shown = if (current == null) cells else withoutApp(cells, current.app.id)
         val over = current?.over as? DropSlot.Page
         if (over?.page == index) shown = place(shown, over.index, LANDING, blocked(index)) ?: shown
-        val widget = clockSpot?.takeIf { it.page == index && widgetDrag == null }
+        val dragged = widgetDrag?.id
+        val onPage = widgets.entries.filter { (id, spot) -> spot.page == index && id != dragged }
         val landing = widgetDrag?.over?.takeIf { it.page == index }
         return shown.mapIndexed { i, id ->
             val row = i / COLUMNS
+            val widget = onPage.firstOrNull { row - it.value.row in 0 until it.value.rows }
             when {
-                widget != null && row - widget.row in 0 until WIDGET_ROWS -> HomeCell.Widget
-                landing != null && row - landing.row in 0 until WIDGET_ROWS -> HomeCell.WidgetLanding
+                widget != null -> HomeCell.Widget(widget.key, widget.value.rows)
+                landing != null && row - landing.row in 0 until landing.rows -> HomeCell.WidgetLanding(landing.rows)
                 id == null -> HomeCell.Free
                 id == LANDING -> HomeCell.Landing
                 id in folders -> folders.getValue(id).let { folder ->
@@ -540,17 +562,17 @@ class LauncherModel(
         }
     }
 
-    /** Which cells of page [index] the clock widget covers; none while it is being dragged. */
-    private fun blocked(index: Int): BooleanArray {
+    /** Which cells of page [index] the widgets cover, except [except]'s (the dragged one's). */
+    private fun blocked(index: Int, except: String? = widgetDrag?.id): BooleanArray {
         val blocked = BooleanArray(PAGE_SIZE)
-        val spot = clockSpot
-        if (spot != null && spot.page == index && widgetDrag == null) {
-            for (i in spot.row * COLUMNS until (spot.row + WIDGET_ROWS) * COLUMNS) blocked[i] = true
+        for ((id, spot) in widgets) {
+            if (spot.page != index || id == except) continue
+            for (i in spot.row * COLUMNS until (spot.row + spot.rows) * COLUMNS) blocked[i] = true
         }
         return blocked
     }
 
-    /** The first cell of page [index] that is free and not under the widget, or -1. */
+    /** The first cell of page [index] that is free and not under a widget, or -1. */
     private fun firstFree(index: Int, cells: List<String?> = pages[index]): Int {
         val blocked = blocked(index)
         return cells.indices.firstOrNull { cells[it] == null && !blocked[it] } ?: -1
@@ -826,10 +848,11 @@ class LauncherModel(
         editing = true
     }
 
-    /** Leaves the edit mode, and the settings with it. */
+    /** Leaves the edit mode, and the settings and the widget picker with it. */
     fun stopEditing() {
         editing = false
         settingsOpen = false
+        widgetPickerOpen = false
     }
 
     /** Opens the settings sheet, in the edit mode. */
@@ -855,12 +878,19 @@ class LauncherModel(
     fun showNotifications() = catalog.showNotifications()
 
     // -----------------------------------------------------------------------------------------
-    // The clock widget
+    // Widgets
     // -----------------------------------------------------------------------------------------
 
+    /** What widget [id] is, for the place it takes; `null` for the clock and for unknown ones. */
+    fun widgetInfo(id: String): WidgetInfo? = if (id == CLOCK) null else widgetHost.describe(id)
+
     /** Takes the clock widget off the home screen; the settings bring it back. */
-    fun removeClock() {
-        clockSpot = null
+    fun removeClock() = removeWidget(CLOCK)
+
+    /** Takes widget [id] off the home screen. The host frees it; the clock comes back from the settings. */
+    fun removeWidget(id: String) {
+        if (id !in widgets) return
+        changeWidgets(widgets - id)
         save()
     }
 
@@ -869,41 +899,95 @@ class LauncherModel(
      * page after the last. Shows that page.
      */
     fun addClock() {
-        if (clockSpot != null) return
-        val spot = pages.indices.firstNotNullOfOrNull { p -> (0..ROWS - WIDGET_ROWS).firstOrNull { fitsWidget(p, it) }?.let { WidgetSpot(p, it) } }
-        if (spot == null) {
-            pages = pages + listOf(emptyPage())
-            clockSpot = WidgetSpot(pages.lastIndex, 0)
-        } else {
-            clockSpot = spot
-        }
-        page = clockSpot!!.page
-        save()
+        if (CLOCK !in widgets) addWidget(CLOCK, WIDGET_ROWS, from = 0)
     }
 
-    /** Whether rows [row] to [row] + [WIDGET_ROWS] - 1 of page [page] hold no app. */
-    private fun fitsWidget(page: Int, row: Int): Boolean {
-        val cells = pages.getOrNull(page) ?: return false
-        if (row < 0 || row > ROWS - WIDGET_ROWS) return false
-        return (row * COLUMNS until (row + WIDGET_ROWS) * COLUMNS).all { cells[it] == null }
-    }
-
-    /** Lifts the clock widget, the finger at [at]. It would land where it was. */
-    fun startWidgetDrag(at: Point) {
-        val spot = clockSpot ?: return
-        menu = null
+    /** Opens the picker of widgets, in the edit mode. */
+    fun openWidgetPicker() {
+        widgetProviders = widgetHost.providers().sortedWith(compareBy({ it.app.lowercase() }, { it.label.lowercase() }))
+        settingsOpen = false
         editing = true
-        draggedOpenPage = -1
-        widgetDrag = WidgetDrag(at, spot)
+        widgetPickerOpen = true
+    }
+
+    fun closeWidgetPicker() {
+        widgetPickerOpen = false
     }
 
     /**
-     * Where the widget lands with the finger over cell [index] of page [page]: the band of rows
-     * that starts at the finger's row, or the one that ends there; `null` if apps are in the way.
+     * Adds a widget of [provider] to the page shown, or the next with room. The host may ask the
+     * user first; the widget comes once it is made, and not if the user said no.
      */
-    private fun widgetSpotAt(page: Int, index: Int): WidgetSpot? {
-        val row = (index / COLUMNS).coerceAtMost(ROWS - WIDGET_ROWS)
-        return listOf(row, row - 1).firstOrNull { fitsWidget(page, it) }?.let { WidgetSpot(page, it) }
+    fun pickWidget(provider: WidgetProvider) {
+        widgetPickerOpen = false
+        val from = page
+        widgetHost.create(provider) { id ->
+            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from)
+        }
+    }
+
+    /**
+     * Puts widget [id], [rows] high, on page [from] or the first page after it with room, from
+     * the top, or on a new page after the last; shows that page.
+     */
+    private fun addWidget(id: String, rows: Int, from: Int) {
+        val order = (from.coerceIn(0, pages.lastIndex)..pages.lastIndex) + (0 until from.coerceIn(0, pages.lastIndex))
+        var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows) }
+        if (spot == null) {
+            pages = pages + listOf(emptyPage())
+            spot = WidgetSpot(pages.lastIndex, 0, rows)
+        }
+        changeWidgets(widgets + (id to spot))
+        page = spot.page
+        save()
+    }
+
+    /** The highest place on page [page] where a widget [rows] high fits, or `null`. */
+    private fun firstSpot(page: Int, rows: Int, except: String? = null): WidgetSpot? =
+        (0..ROWS - rows).firstOrNull { fitsWidget(page, it, rows, except) }?.let { WidgetSpot(page, it, rows) }
+
+    /**
+     * Whether rows [row] to [row] + [rows] - 1 of page [page] hold no app and no widget but
+     * [except].
+     */
+    private fun fitsWidget(page: Int, row: Int, rows: Int, except: String? = null): Boolean {
+        val cells = pages.getOrNull(page) ?: return false
+        if (row < 0 || row > ROWS - rows) return false
+        val blocked = blocked(page, except)
+        return (row * COLUMNS until (row + rows) * COLUMNS).all { cells[it] == null && !blocked[it] }
+    }
+
+    /**
+     * The widgets become [new]: the host shows those and frees the ones that are gone. The
+     * clock is the launcher's own.
+     */
+    private fun changeWidgets(new: Map<String, WidgetSpot>) {
+        val gone = widgets.keys - new.keys
+        widgets = new
+        for (id in gone) if (id != CLOCK) widgetHost.delete(id)
+        if (gone.isNotEmpty() || new.size != gone.size) widgetHost.show(new.keys - CLOCK)
+    }
+
+    /** Lifts widget [id] (the clock unless said otherwise), the finger at [at]. It would land where it was. */
+    fun startWidgetDrag(at: Point, id: String = CLOCK) {
+        val spot = widgets[id] ?: return
+        menu = null
+        editing = true
+        draggedOpenPage = -1
+        widgetDrag = WidgetDrag(id, at, spot)
+    }
+
+    /**
+     * Where the dragged widget lands with the finger over cell [index] of page [page]: the band
+     * of rows that starts at the finger's row, or the one that ends there; `null` if something
+     * is in the way.
+     */
+    private fun widgetSpotAt(drag: WidgetDrag, page: Int, index: Int): WidgetSpot? {
+        val rows = widgets[drag.id]?.rows ?: return null
+        val row = (index / COLUMNS).coerceAtMost(ROWS - rows)
+        return listOf(row, row - rows + 1).distinct()
+            .firstOrNull { fitsWidget(page, it, rows, except = drag.id) }
+            ?.let { WidgetSpot(page, it, rows) }
     }
 
     /** Adds an empty page after the last one and shows it; it stays until it is removed. */
@@ -913,19 +997,16 @@ class LauncherModel(
     }
 
     /**
-     * Removes the page shown, with its apps (they stay in the drawer) and the clock widget if it
-     * is there. The last page stays, emptied.
+     * Removes the page shown, with its apps (they stay in the drawer) and its widgets. The last
+     * page stays, emptied.
      */
     fun removePage() {
         val removed = page
         val rest = pages.filterIndexed { i, _ -> i != removed }.ifEmpty { listOf(emptyPage()) }
-        clockSpot = clockSpot?.let { spot ->
-            when {
-                spot.page == removed -> null
-                spot.page > removed -> spot.copy(page = spot.page - 1)
-                else -> spot
-            }
-        }
+        changeWidgets(
+            widgets.filterValues { it.page != removed }
+                .mapValues { (_, spot) -> if (spot.page > removed) spot.copy(page = spot.page - 1) else spot },
+        )
         changeLayout(dockIds, rest)
         page = removed.coerceAtMost(rest.lastIndex)
     }
@@ -979,7 +1060,7 @@ class LauncherModel(
     fun dragOver(slot: DropSlot) {
         widgetDrag?.let { widget ->
             widgetDrag = when (slot) {
-                is DropSlot.Page -> widget.copy(over = widgetSpotAt(slot.page, slot.index), removing = false)
+                is DropSlot.Page -> widget.copy(over = widgetSpotAt(widget, slot.page, slot.index), removing = false)
                 DropSlot.Remove -> widget.copy(over = null, removing = true)
                 else -> widget.copy(over = null, removing = false)
             }
@@ -992,7 +1073,7 @@ class LauncherModel(
     fun dragOut(slot: DropSlot) {
         widgetDrag?.let { widget ->
             val left = when (slot) {
-                is DropSlot.Page -> widget.over != null && widget.over == widgetSpotAt(slot.page, slot.index)
+                is DropSlot.Page -> widget.over != null && widget.over == widgetSpotAt(widget, slot.page, slot.index)
                 DropSlot.Remove -> widget.removing
                 else -> false
             }
@@ -1003,7 +1084,7 @@ class LauncherModel(
     }
 
     /**
-     * Shows the page in [direction] (-1 or 1) while an app or the clock widget is dragged to the
+     * Shows the page in [direction] (-1 or 1) while an app or a widget is dragged to the
      * screen's edge. Past the last page a new one appears, unless the last holds nothing but
      * what is dragged; it goes again if that lands elsewhere. Where it would land is the cell
      * under the finger, which the view reports once the page is there.
@@ -1016,7 +1097,7 @@ class LauncherModel(
         if (target < 0) return
         if (target > pages.lastIndex) {
             val lastIsEmpty = pages.last().all { it == null || it == current?.app?.id } &&
-                (clockSpot?.page != pages.lastIndex || widget != null)
+                widgets.none { (id, spot) -> spot.page == pages.lastIndex && id != widget?.id }
             if (lastIsEmpty) return
             changeLayout(dockIds, pages + listOf(emptyPage()), save = false)
             draggedOpenPage = target
@@ -1031,9 +1112,9 @@ class LauncherModel(
         widgetDrag?.let { widget ->
             widgetDrag = null
             when {
-                widget.removing -> clockSpot = null
+                widget.removing -> changeWidgets(widgets - widget.id)
                 widget.over != null -> {
-                    clockSpot = widget.over
+                    changeWidgets(widgets + (widget.id to widget.over))
                     page = widget.over.page
                 }
             }
@@ -1130,7 +1211,7 @@ class LauncherModel(
     private fun withoutDraggedOpenPage(pages: List<List<String?>>): List<List<String?>> {
         val added = draggedOpenPage
         draggedOpenPage = -1
-        if (added !in pages.indices || pages[added].any { it != null } || clockSpot?.page == added) return pages
+        if (added !in pages.indices || pages[added].any { it != null } || widgets.values.any { it.page == added }) return pages
         return pages.filterIndexed { i, _ -> i != added }
     }
 
@@ -1177,7 +1258,6 @@ class LauncherModel(
     }
 
     private fun save() {
-        val widgets = clockSpot?.let { mapOf(CLOCK to it) } ?: emptyMap()
         store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList()).write())
     }
 
@@ -1217,21 +1297,40 @@ class LauncherModel(
     }
 
     /**
-     * The saved place of the clock widget, if it still fits there. A layout from before widgets,
-     * when the clock stood above the pages, puts it on the first page with room, from the top.
+     * The saved widgets that still fit where they were and that the host still knows; the host
+     * frees the others. The clock goes to the first page with room if it does not fit, and a
+     * layout from before widgets, when the clock stood above the pages, puts it there too.
      */
-    private fun initialClock(): WidgetSpot? {
-        val widgets = LauncherLayout.parse(store.load())?.widgets
-        if (widgets != null) {
-            val saved = widgets[CLOCK] ?: return null
-            if (fitsWidget(saved.page, saved.row)) return saved
+    private fun initialWidgets(): Map<String, WidgetSpot> {
+        // Read while `widgets` is not set yet: what fits is checked against those taken so far.
+        val saved = LauncherLayout.parse(store.load())?.widgets
+        val taken = LinkedHashMap<String, WidgetSpot>()
+        fun fits(spot: WidgetSpot): Boolean {
+            val cells = pages.getOrNull(spot.page) ?: return false
+            if (spot.rows < 1 || spot.row < 0 || spot.row > ROWS - spot.rows) return false
+            return (spot.row until spot.row + spot.rows).all { row ->
+                (row * COLUMNS until (row + 1) * COLUMNS).all { cells[it] == null } &&
+                    taken.values.none { it.page == spot.page && row - it.row in 0 until it.rows }
+            }
         }
-        return pages.indices.firstNotNullOfOrNull { p ->
-            (0..ROWS - WIDGET_ROWS).firstOrNull { fitsWidget(p, it) }?.let { WidgetSpot(p, it) }
-        } ?: run {
-            pages = pages + listOf(emptyPage())
-            WidgetSpot(pages.lastIndex, 0)
+        for ((id, spot) in saved.orEmpty()) {
+            when {
+                id != CLOCK && widgetHost.describe(id) == null -> {}
+                fits(spot) -> taken[id] = spot
+                id != CLOCK -> widgetHost.delete(id)
+            }
         }
+        if (saved == null || (CLOCK in saved && CLOCK !in taken)) {
+            val spot = pages.indices.firstNotNullOfOrNull { p ->
+                (0..ROWS - WIDGET_ROWS).map { WidgetSpot(p, it) }.firstOrNull { fits(it) }
+            } ?: run {
+                pages = pages + listOf(emptyPage())
+                WidgetSpot(pages.lastIndex, 0)
+            }
+            taken[CLOCK] = spot
+        }
+        widgetHost.show(taken.keys - CLOCK)
+        return taken
     }
 
     companion object {
@@ -1259,7 +1358,11 @@ class LauncherModel(
         /** How long the drawer stays after an app was started from it, where nothing covers it. */
         const val LEAVE_MILLIS = 500L
 
-        private const val CLOCK = "clock"
+        /** The id of the launcher's own clock widget. */
+        const val CLOCK = "clock"
+
+        /** The key of the platform view that shows widget [id] (K2). */
+        fun widgetKey(id: String): String = "widget:$id"
 
         private const val FOLDER = "folder:"
 
