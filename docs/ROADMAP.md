@@ -52,6 +52,10 @@ The launcher example has a roadmap of its own, [LAUNCHER-ROADMAP.md](LAUNCHER-RO
 pages, drag and drop, folders, widgets and more, each a test of kpui on a real app. Most of it
 waits on I4; it adds framework items K1 (drag and drop) to K4 (haptics).
 
+The chat example has one too, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md): a real messenger on
+Matrix, independent of any single company. It needs I1, M7's Android part, V2 and A2, and adds
+K5 (picking files), K6 (notifications) and K7 (secrets).
+
 Not planned on purpose: parity with Compose's component set or Material, a navigation library
 before an app needs one, and further renderer back ends while macOS has none.
 
