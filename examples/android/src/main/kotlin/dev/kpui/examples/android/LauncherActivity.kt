@@ -192,6 +192,10 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showCalendar() =
         start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
 
+    // The system's picker (on a Galaxy, Samsung's wallpaper settings), or a choice of the apps
+    // that set wallpapers where there are several.
+    override fun pickWallpaper() = start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+
     /** Starts [intent] in a task of its own, or does nothing when no app answers it. */
     private fun start(intent: Intent) {
         try {

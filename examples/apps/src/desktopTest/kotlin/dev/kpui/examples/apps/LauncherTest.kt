@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -348,5 +349,306 @@ class LauncherTest {
         window.clickText("Remove from dock")
         host.renderPng()
         assertFalse("sample.phone" in model.dockIds)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Pages, the edit mode, dragging
+    // -----------------------------------------------------------------------------------------
+
+    private val firstPage = listOf(
+        "sample.mail", "sample.calendar", "sample.maps", "sample.notes",
+        "sample.weather", "sample.gallery", "sample.clock", "sample.settings",
+    )
+
+    /** A finger resting on [id] until the long press, then moving a little: the app is lifted. */
+    private fun lift(id: String): Point {
+        val at = centerOf(id)
+        window.mouseDown(at.x, at.y, touch = true)
+        host.advance(600)
+        host.renderPng()
+        window.mouseMove(at.x + 15f, at.y + 15f)
+        host.renderPng()
+        return at
+    }
+
+    /** Moves the finger to the middle of [id] and draws the frame that follows. */
+    private fun moveTo(id: String): Point {
+        val at = centerOf(id)
+        window.mouseMove(at.x, at.y)
+        host.renderPng()
+        return at
+    }
+
+    private fun liftFinger(at: Point) {
+        window.mouseUp(at.x, at.y)
+        host.renderPng()
+    }
+
+    @Test
+    fun theHomeScreenStartsWithTheCatalogsFirstPage() {
+        assertEquals(listOf(firstPage), model.pages)
+        assertTrue(window.shows("Maps"))
+        assertFalse(window.shows("Terminal"), "the rest is in the drawer")
+    }
+
+    @Test
+    fun aLongPressAndAMoveDragsAnAppToAnotherCellAndTheOthersMakeRoom() {
+        lift("sample.maps")
+        assertEquals(DragSource.Home, model.drag?.source)
+        assertNull(model.menu, "the menu closes as the app is lifted")
+        val at = moveTo("cell-0-5")
+        assertEquals(
+            listOf("sample.mail", "sample.calendar", "sample.notes", "sample.weather", "sample.gallery", null),
+            model.pageEntries(0).take(6).map { it?.id },
+            "a gap where it would land",
+        )
+        liftFinger(at)
+        assertNull(model.drag)
+        val expected = listOf(
+            "sample.mail", "sample.calendar", "sample.notes", "sample.weather",
+            "sample.gallery", "sample.maps", "sample.clock", "sample.settings",
+        )
+        assertEquals(listOf(expected), model.pages)
+        assertEquals(emptyList(), catalog.launched, "a drag is no tap")
+    }
+
+    @Test
+    fun aDropOutsideEveryPlaceReturnsTheApp() {
+        lift("sample.maps")
+        moveTo("cell-0-6")
+        // Beside the clock, under the drop bar's gap: no place takes an app there.
+        window.mouseMove(380f, 200f)
+        host.renderPng()
+        assertNull(model.drag?.over)
+        liftFinger(Point(380f, 200f))
+        assertEquals(listOf(firstPage), model.pages)
+    }
+
+    @Test
+    fun anAppDraggedIntoTheDockLeavesItsPageAndIsSaved() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        // A full dock takes nothing.
+        lift("sample.maps")
+        moveTo("dock-slot-1")
+        assertNull(model.drag?.over)
+        liftFinger(centerOf("dock-slot-1"))
+        assertEquals(firstPage, model.pages.single())
+
+        model.toggleDock(model.dock.last())
+        host.renderPng()
+        lift("sample.maps")
+        val at = moveTo("dock-slot-1")
+        liftFinger(at)
+        assertEquals(listOf("sample.phone", "sample.maps", "sample.messages", "sample.browser", "sample.camera"), model.dockIds)
+        assertFalse("sample.maps" in model.pages.single())
+        val saved = LauncherLayout.parse(store.load())
+        assertEquals(model.dockIds, saved?.dock)
+        assertEquals(model.pages, saved?.pages)
+    }
+
+    @Test
+    fun anAppDroppedOnRemoveLeavesTheHomeScreenAndOnUninstallIsUninstalled() {
+        lift("sample.maps")
+        assertTrue(window.shows("Remove"))
+        val remove = moveTo("drop-remove")
+        liftFinger(remove)
+        assertFalse(model.isOnHome(model.apps.first { it.id == "sample.maps" }))
+        assertTrue(model.apps.any { it.id == "sample.maps" }, "it stays in the drawer")
+
+        lift("sample.weather")
+        val uninstall = moveTo("drop-uninstall")
+        liftFinger(uninstall)
+        assertEquals(listOf("sample.weather"), catalog.uninstalled)
+
+        // An app of the system offers no uninstall.
+        lift("sample.settings")
+        assertFalse(window.shows("Uninstall"))
+        window.mouseUp(0f, 0f)
+    }
+
+    @Test
+    fun restingAtTheScreensSideTurnsThePageAndMakesANewOne() {
+        lift("sample.maps")
+        val edge = moveTo("edge-right")
+        host.advance(700)
+        host.renderPng()
+        host.advance(400)
+        host.renderPng()
+        assertEquals(1, model.page)
+        assertEquals(2, model.pages.size, "past the last page a new one")
+        liftFinger(edge)
+        assertEquals(listOf(firstPage - "sample.maps", listOf("sample.maps")), model.pages)
+        assertEquals(1, model.page)
+        assertTrue(window.shows("Maps"))
+        assertFalse(window.shows("Mail"), "the first page is out of sight")
+    }
+
+    @Test
+    fun aSwipeSidewaysTurnsThePagesAndTheDotsShowWhere() {
+        val two = "kpui-launcher 2\ndock sample.phone\npage sample.mail sample.maps\npage sample.notes\n"
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(two))
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        assertTrue(window.shows("Mail"))
+        assertFalse(window.shows("Notes"))
+
+        // From an app, as a finger would; it is no tap.
+        val maps = centerOf("sample.maps")
+        window.mouseDown(maps.x, maps.y, touch = true)
+        window.mouseMove(maps.x - 40f, maps.y)
+        host.renderPng()
+        window.mouseMove(maps.x - 160f, maps.y)
+        window.mouseUp(maps.x - 160f, maps.y)
+        host.advance(400)
+        host.renderPng()
+        host.advance(400)
+        host.renderPng()
+        assertEquals(1, model.page)
+        assertTrue(window.shows("Notes"))
+        assertEquals(emptyList(), catalog.launched)
+
+        // A short swipe stays; past the last page nothing comes.
+        window.mouseDown(300f, 500f, touch = true)
+        window.mouseMove(260f, 500f)
+        window.mouseUp(260f, 500f)
+        assertEquals(1, model.page)
+        window.mouseDown(300f, 500f, touch = true)
+        window.mouseMove(50f, 500f)
+        window.mouseUp(50f, 500f)
+        assertEquals(1, model.page)
+
+        window.click("dot-0")
+        assertEquals(0, model.page)
+    }
+
+    @Test
+    fun aLongPressOnAFreePlaceStartsTheEditModeAndATapThereEndsIt() {
+        window.mouseDown(300f, 600f, touch = true)
+        host.advance(600)
+        window.mouseUp(300f, 600f)
+        host.renderPng()
+        assertTrue(model.editing)
+        assertTrue(window.shows("Done"))
+        assertTrue(window.shows("Add page"))
+
+        window.mouseDown(300f, 600f, touch = true)
+        window.mouseUp(300f, 600f)
+        host.renderPng()
+        assertFalse(model.editing)
+
+        // A long press on the clock is no long press on a free place.
+        val time = centerOf("time")
+        window.mouseDown(time.x, time.y, touch = true)
+        host.advance(600)
+        window.mouseUp(time.x, time.y)
+        host.renderPng()
+        assertFalse(model.editing)
+    }
+
+    @Test
+    fun theEditModeDragsAtOnceAndItsBadgesTakeAppsOff() {
+        model.startEditing()
+        host.renderPng()
+        // No long press needed.
+        val notes = centerOf("sample.notes")
+        window.mouseDown(notes.x, notes.y, touch = true)
+        window.mouseMove(notes.x - 20f, notes.y)
+        host.renderPng()
+        val at = moveTo("cell-0-0")
+        liftFinger(at)
+        assertEquals("sample.notes", model.pages.single().first())
+        assertTrue(model.editing, "dropping stays in the edit mode")
+
+        // A tap on an app launches nothing here; its badge takes it off.
+        window.click("sample.mail")
+        host.renderPng()
+        assertEquals(emptyList(), catalog.launched)
+        val mail = window.boundsOf("sample.mail")
+        window.mouseDown(mail.x + 6f, mail.y + 2f)
+        window.mouseUp(mail.x + 6f, mail.y + 2f)
+        host.renderPng()
+        assertFalse("sample.mail" in model.pages.single())
+
+        assertTrue(window.back())
+        host.renderPng()
+        assertFalse(model.editing)
+    }
+
+    @Test
+    fun pagesAddedInTheEditModeStayOnlyWithAppsOnThem() {
+        model.startEditing()
+        host.renderPng()
+        window.clickText("Add page")
+        host.renderPng()
+        assertEquals(2, model.pages.size)
+        assertEquals(1, model.page)
+        window.clickText("Done")
+        host.renderPng()
+        assertEquals(listOf(firstPage), model.pages, "the empty page goes")
+
+        model.startEditing()
+        model.addPage()
+        model.showPage(0)
+        host.renderPng()
+        window.clickText("Remove page")
+        host.renderPng()
+        assertEquals(listOf(emptyList<String>()), model.pages, "its apps go off the home screen")
+        window.clickText("Wallpaper")
+        assertEquals(listOf("wallpaper"), catalog.launched)
+    }
+
+    @Test
+    fun anAppDraggedOutOfTheDrawerLandsOnTheHomeScreen() {
+        model.openDrawer()
+        host.renderPng()
+        val terminal = centerOf("sample.terminal")
+        window.mouseDown(terminal.x, terminal.y, touch = true)
+        host.advance(600)
+        host.renderPng()
+        assertTrue(window.shows("Add to home"), "the long press opens the menu first")
+        assertFalse(window.canScroll(terminal.x, terminal.y, 0f, 40f), "the list no longer takes the finger")
+        window.mouseMove(terminal.x, terminal.y - 15f)
+        host.renderPng()
+        assertFalse(model.drawerOpen, "the drawer closes under the lifted app")
+        assertEquals(DragSource.Drawer, model.drag?.source)
+        assertTrue(window.shows("Cancel"))
+        val at = moveTo("cell-0-1")
+        liftFinger(at)
+        assertEquals(listOf("sample.mail", "sample.terminal"), model.pages.single().take(2))
+    }
+
+    @Test
+    fun addToHomeFillsTheFirstFreeCellThenANewPage() {
+        model.openDrawer()
+        host.renderPng()
+        openMenuOn("sample.terminal")
+        window.clickText("Add to home")
+        host.renderPng()
+        assertEquals("sample.terminal", model.pages.single().last())
+
+        // 24 apps, three in the dock: the first page takes 20, the 21st starts a second.
+        model.toggleDock(model.dock[0])
+        model.toggleDock(model.dock[0])
+        for (app in model.apps.filter { !model.isOnHome(it) && !model.isInDock(it) }) model.addToHome(app)
+        assertEquals(listOf(LauncherModel.PAGE_SIZE, 1), model.pages.map { it.size })
+        assertEquals(1, model.page, "it shows where the last one went")
+    }
+
+    @Test
+    fun pagesAreSavedWithEmptyOnesAndAnOlderLayoutGetsTheFirstPage() {
+        val layout = LauncherLayout(listOf("a"), listOf(listOf("b", "c"), emptyList(), listOf("d")))
+        assertEquals(layout, LauncherLayout.parse(layout.write()))
+        val older = "kpui-launcher 1\ndock sample.phone\n"
+        val m = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = MemoryStore(older))
+        assertEquals(listOf("sample.phone"), m.dockIds)
+        assertEquals(listOf(firstPage), m.pages)
+        // An app in the dock is not on a page too, and a page holds no app twice.
+        val twice = "kpui-launcher 2\ndock sample.mail\npage sample.mail sample.maps sample.maps\n"
+        assertEquals(listOf(listOf("sample.maps")), LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(twice)).pages)
     }
 }

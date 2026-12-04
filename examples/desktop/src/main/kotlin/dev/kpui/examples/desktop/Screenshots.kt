@@ -93,8 +93,9 @@ fun main(args: Array<String>) {
 }
 
 /**
- * The launcher on a phone: its home screen, the drawer, a search and an app's menu after a long
- * press. Its clock is fixed, so the shots do not change with the time they are taken.
+ * The launcher on a phone: its home screen, the drawer, a search, an app's menu after a long
+ * press, the edit mode and an app being dragged. Its clock is fixed, so the shots do not change
+ * with the time they are taken.
  */
 private fun launcherShots(shot: Shot) {
     fun launcher(name: String, width: Int = 390, interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> }) {
@@ -130,6 +131,24 @@ private fun launcherShots(shot: Shot) {
         window.advance(600)
     }
     launcher("launcher-drawer-wide", width = 1100) { _, model -> model.openDrawer() }
+    // A finger resting on a free place of the home screen starts the edit mode.
+    launcher("launcher-edit") { window, _ ->
+        window.window.mouseDown(300f, 440f, touch = true)
+        window.advance(600)
+        window.window.mouseUp(300f, 440f)
+    }
+    // "Maps" lifted after a long press and carried to the second row, which makes room for it.
+    launcher("launcher-drag") { window, _ ->
+        val maps = window.window.boundsOf("sample.maps")
+        val x = maps.x + maps.width / 2
+        val y = maps.y + 20f
+        window.window.mouseDown(x, y, touch = true)
+        window.advance(600)
+        window.window.mouseMove(x + 20f, y + 20f)
+        window.renderPng()
+        val slot = window.window.boundsOf("cell-0-5")
+        window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+    }
 }
 
 /**

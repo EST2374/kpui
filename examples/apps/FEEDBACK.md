@@ -179,6 +179,25 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    the `Div` that `item` returns. So the shortcuts are text for now. *Would help:*
    `item(label, icon = ...)` with an `Image` or a path, as menus in desktop toolkits have.
 
+9. **No drag and drop, no drop targets.** Pages, a lifted app and places to drop it (LAUNCHER-ROADMAP.md,
+   H5 and H6) are built from the mouse handlers again: the root of the view sees every press
+   last and decides between tap, long press, swipe and drag, with fields that the app or
+   control under the finger sets on the way up. The drop targets are `onHover` on each cell,
+   dock slot and drop zone, because the window updates the hover under a held button too and
+   calls the old target's `onHover(false)` before the new one's `onHover(true)`. Both facts are
+   written nowhere; the picture under the finger has to take no input, or it would be the
+   only thing hovered. A long press in the drawer followed by a move first became a scroll of
+   the list: `KpuiView` asks `canScroll` once the finger passes the slop. That one needed the
+   framework: `Window.holdPress()` keeps a press from becoming a scroll (`feat/hold-press`).
+   *Would help:* K1 of LAUNCHER-ROADMAP.md, `onDragStart`/`onDrop` with the position on any
+   element, and a long press that holds the press by itself.
+10. **`left()` moves only absolute elements.** The pages are a strip moved by `left(...)`, which
+    did nothing on a `relative()` element: offsets apply only with `absolute()`, and
+    `relative()` merely restores the default. Found in the tests (the next page stayed out of
+    sight). *Would help:* offsets on relative elements, as in CSS, or `relative()` documented as
+    taking none and the inspector flagging an offset that is ignored; for a pager, a
+    `translate(x, y)` that moves the paint and the hitboxes without a new layout.
+
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
 keeping the content out of the system bars, and the test tools: `boundsOf(id)` found an app
