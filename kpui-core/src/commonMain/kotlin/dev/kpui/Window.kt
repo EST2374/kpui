@@ -212,6 +212,8 @@ class Window(private val host: WindowHost, private val root: View) {
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
     private var pressed: List<ElementId> = emptyList()
+    // Set by holdPress: the press stays a drag and never becomes a scroll.
+    private var pressHeld = false
     private var active: Set<ElementId> = emptySet()
     private var cursor = Cursor.Default
 
@@ -2237,6 +2239,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val chain = chainAt(point)
         if (button == MouseButton.Left) {
             pressed = chain.map { it.id }
+            pressHeld = false
             active = pressed.toSet()
             for (hitbox in chain) if (hitbox.element.activeStyle != null) invalidate(hitbox.id)
             if (chain.none { it.element.keepsFocus }) {
@@ -2292,7 +2295,19 @@ class Window(private val host: WindowHost, private val root: View) {
         releasePress()
     }
 
+    /**
+     * Keeps the press in progress from turning into a scroll. Until the finger lifts, [canScroll]
+     * answers `false`, so a touch host goes on sending its moves as a drag ([mouseMove] with
+     * `isDragging`) even over a list that could scroll. An element calls it when the press has
+     * become a gesture of its own: a long press that picks an item up to drag it out of a list.
+     * Does nothing when no press is in progress.
+     */
+    fun holdPress() {
+        if (pressed.isNotEmpty()) pressHeld = true
+    }
+
     private fun releasePress() {
+        pressHeld = false
         pressed = emptyList()
         if (active.isNotEmpty()) {
             for (id in active) if (elementOf(id)?.activeStyle != null) invalidate(id)
@@ -2331,8 +2346,12 @@ class Window(private val host: WindowHost, private val root: View) {
         return false
     }
 
-    /** Whether a scroll by the given delta at this point would move anything; used for touch gestures. */
+    /**
+     * Whether a scroll by the given delta at this point would move anything; used for touch
+     * gestures. Always `false` while a press is held ([holdPress]).
+     */
     fun canScroll(x: Float, y: Float, deltaX: Float, deltaY: Float): Boolean {
+        if (pressHeld) return false
         for (hitbox in chainAt(Point(x, y))) {
             val element = hitbox.element
             if (element.scrollHandler != null) return true
