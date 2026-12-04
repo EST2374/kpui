@@ -11,7 +11,7 @@ on the desktop, with a counterpart for Android phones from the same model and vi
 the same way that Zed is the reason GPUI exists. The [input track](#input-track-independent)
 closes the gaps between today's text fields and an editor.
 
-Status as of 2026-11. Update the status table and the milestone checkboxes when a milestone lands.
+Status as of 2026-12. Update the status table and the milestone checkboxes when a milestone lands.
 Designs live here; who works on an item, its discussion and its progress live in its GitHub
 issue, linked next to the item.
 
@@ -23,12 +23,13 @@ issue, linked next to the item.
 | Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
 | Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
-| Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/components/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
+| Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
 Further gaps that the advantages depend on: input methods compose in place on the desktop
 (M7, part 1) but not yet on Android, where composing is emulated with backspaces in
-[KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); no
-accessibility; and no grid layout, baseline alignment or `margin: auto`.
+[KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
+readers only on Android (M8, part 1), not yet on the desktop; and no grid layout, baseline
+alignment or `margin: auto`.
 
 ## What comes next
 
@@ -36,15 +37,16 @@ accessibility; and no grid layout, baseline alignment or `margin: auto`.
 order. Pick the first open item whose dependencies have landed; items on the same line can run
 in parallel on branches of their own.
 
-1. **Credibility and the editor's foundation (P0).** P1 Compose twin and latency;
+1. **Credibility and the editor's foundation (P0), done.** P1 Compose twin and latency;
    A1 typed actions and key contexts; I3 popovers; V1 skipping unchanged child views;
    V2 lists with rows of any height.
-2. **Compose's comfort without its runtime (P1).** D1 reactive props and stale-read check;
+2. **Compose's comfort without its runtime (P1), done.** D1 reactive props and stale-read check;
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M5b GPU on macOS and Windows (brought forward from "deferred"); M8
-   accessibility; P2 Maven publishing and API stability; M10 the web target, which puts the
-   live gallery on the project's site.
+   accessibility (part 1, Android, done); P2 Maven publishing and API stability (done, the
+   first release is still to be made); M10 the web target (parts 1 and 2, common code and
+   text, done), which puts the live gallery on the project's site.
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
 

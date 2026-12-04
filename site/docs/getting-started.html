@@ -46,7 +46,7 @@ platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-co
 
 <h2 id="requirements">Requirements</h2>
 <ul>
-  <li>JDK 21 for building; the libraries run on Java 17 and later.</li>
+  <li>JDK 25 for building (the desktop example, the benchmarks and <code>kpui-wgpu</code> need it); the libraries run on Java 17 and later.</li>
   <li>For Android, the Android SDK (<code>ANDROID_HOME</code>, or <code>sdk.dir</code> in
     <code>local.properties</code>). Apps run on Android 7 (API 24) and later.</li>
   <li>For the WebGPU renderer on the desktop (<code>kpui-wgpu</code>), Java 22 or later.</li>
@@ -59,7 +59,7 @@ platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-co
     <code>settings.gradle.kts</code> and depend on the libraries as projects. This is what CI
     builds every day.</li>
   <li><strong>A composite build.</strong> Pull the clone into your own build with
-    <code>includeBuild</code>; Gradle replaces the coordinates <code>dev.kpui:…</code> with the
+    <code>includeBuild</code>; Gradle replaces the coordinates <code>io.github.est2374:kpui-…</code> with the
     projects. This route is not covered by CI yet.</li>
 </ul>
 <pre class="code"><code class="language-kotlin">// settings.gradle.kts of your project
@@ -67,7 +67,7 @@ includeBuild(&quot;../kpui&quot;)
 
 // build.gradle.kts of a desktop app
 dependencies {
-    implementation(&quot;dev.kpui:kpui-components:0.1.0-SNAPSHOT&quot;)
+    implementation(&quot;io.github.est2374:kpui-components:0.1.0&quot;)
     // Skia&#x27;s native code for the machine the app runs on, e.g. Linux on x86-64:
     runtimeOnly(&quot;org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.2&quot;)
 }</code></pre>
