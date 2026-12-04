@@ -32,7 +32,13 @@ internal fun jsFetchBytes(url: String): Promise<JsAny> = js(
     """fetch(url).then(r => { if (!r.ok) throw new Error(url + ': ' + r.status); return r.arrayBuffer(); })""",
 )
 
-/** The font table [table] as big-endian numbers: what [Face.referenceTable] returns. */
+/** A copy of a typed array, which stays valid when the memory it was a view of grows. */
+internal fun jsCopy(array: JsAny): JsAny = js("array.slice()")
+
+/**
+ * The font table [table] as big-endian numbers: what [Face.referenceTable] returns. That is a view
+ * of HarfBuzz's memory, which a later call can move: read it at once, or keep a [jsCopy].
+ */
 internal class Table(private val bytes: JsAny?) {
     val size: Int = if (bytes == null) 0 else jsLength(bytes)
 

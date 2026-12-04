@@ -41,8 +41,7 @@ class WebFonts : FontSystem {
     ) {
         var latin: BooleanArray? = null
 
-        private val cblc by lazy { Table(file.referenceTable("CBLC")) }
-        private val cbdt by lazy { Table(file.referenceTable("CBDT")) }
+        private val cblc by lazy { Table(file.referenceTable("CBLC")?.let { jsCopy(it) }) }
 
         /** The `CBLC` record of the largest bitmap strike, or -1: the one HarfBuzz takes the PNGs from. */
         private val strike: Int by lazy {
@@ -84,6 +83,7 @@ class WebFonts : FontSystem {
                     2, 5 -> return cblc.s8(sub + 12 + 2) to cblc.s8(sub + 12 + 3)
                     else -> return null
                 }
+                val cbdt = Table(file.referenceTable("CBDT"))
                 return when (imageFormat) {
                     // Small metrics: height, width, bearingX, bearingY, advance; big ones start alike.
                     17, 18 -> cbdt.s8(offset + 2) to cbdt.s8(offset + 3)
@@ -270,8 +270,9 @@ class WebFonts : FontSystem {
                 lineGap = 0
             }
         }
-        val underlinePosition = post.s16(8)
         val underlineThickness = post.s16(10)
+        // FreeType moves the position half the thickness down (sfobjs.c), and Skia adds it back.
+        val underlinePosition = post.s16(8) - underlineThickness / 2
         val skiaThickness = underlineThickness * scale
         val skiaUnderline = -(underlinePosition + underlineThickness / 2) * scale
         val hasOs2 = os2.size >= 30 && os2.u16(0) != 0xFFFF
