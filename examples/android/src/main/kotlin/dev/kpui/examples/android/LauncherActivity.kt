@@ -46,6 +46,7 @@ import java.util.Locale
  */
 class LauncherActivity : Activity() {
     private lateinit var model: LauncherModel
+    private lateinit var widgets: AndroidWidgets
     private var wallpaper: WallpaperWatcher? = null
     private var packagesChanged = false
 
@@ -67,8 +68,9 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val catalog = AndroidAppCatalog(this)
-        model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this))
-        setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        widgets = AndroidWidgets(this)
+        model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets)
+        widgets.view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         // With three-button navigation Android puts a scrim behind the buttons for contrast; a
         // home screen shows the wallpaper there instead. Only after the content is set: building
         // the window's decor reads the theme's value and would overwrite this one.
@@ -100,8 +102,15 @@ class LauncherActivity : Activity() {
         model.tick()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Widgets update their views only while their host listens.
+        widgets.startListening()
+    }
+
     override fun onStop() {
         super.onStop()
+        widgets.stopListening()
         // An app came in front, the screen went off or the recent apps are shown: coming back
         // shows the first page, out of the drawer and the edit mode, as Android's launchers do.
         model.leave()
@@ -113,6 +122,12 @@ class LauncherActivity : Activity() {
             val pkg = ComponentName.unflattenFromString(app.id)?.packageName ?: return@mapNotNull null
             byPackage[pkg]?.let { app.id to it }
         }.toMap()
+    }
+
+    @Deprecated("Activity results")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!widgets.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -326,7 +341,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 }
 
 /** Draws a drawable into a square bitmap, the picture kpui's Android renderer draws. */
-private fun Drawable.toImage(side: Int): Image {
+internal fun Drawable.toImage(side: Int): Image {
     val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
     setBounds(0, 0, side, side)
     draw(Canvas(bitmap))

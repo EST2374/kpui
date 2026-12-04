@@ -55,6 +55,13 @@ private const val FOLDER_COLUMNS = 4
 /** How long a page takes to settle after a swipe. */
 private const val SETTLE_MILLIS = 280
 
+/**
+ * How far a widget other than the clock is inset in its band, which has a border of 1 all the
+ * time, so that the widget keeps its size in the edit mode; the remove badge sits in the corner
+ * of that room, beside the widget.
+ */
+private const val WIDGET_INSET = 14f
+
 /** How tall a row of the drawer's grid is at least. */
 private const val DRAWER_ROW = 100f
 
@@ -63,7 +70,7 @@ private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, Sha
 
 /**
  * A press in progress, kept in the view and not in state: nothing is drawn from it. The press
- * starts on an app ([app], [source]), on the clock widget ([widget]) or on a free place, in the
+ * starts on an app ([app], [source]), on a widget ([widget], its id) or on a free place, in the
  * drawer or on the home screen.
  */
 private class Press(
@@ -71,7 +78,7 @@ private class Press(
     val start: Point,
     val app: LauncherApp?,
     val source: DragSource?,
-    val widget: Boolean,
+    val widget: String?,
     val inDrawer: Boolean,
     /** Whether a long press here starts the edit mode: on the home screen, off any app or control. */
     val onFreePlace: Boolean,
@@ -110,9 +117,9 @@ class LauncherView(
 ) : View() {
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
-    // last: an app, the clock widget, or a control whose long press means nothing.
+    // last: an app, a widget, or a control whose long press means nothing.
     private var pressedApp: Pair<LauncherApp, DragSource>? = null
-    private var pressedWidget = false
+    private var pressedWidget: String? = null
     private var pressedControl = false
     // The click that follows a long press, a drag or a swipe is not a tap.
     private var swallowClick = false
@@ -199,6 +206,7 @@ class LauncherView(
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.settingsOpen) settingsSheet()
+        if (model.widgetPickerOpen) widgetPicker()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -273,15 +281,23 @@ class LauncherView(
             val cells = model.pageCells(index)
             var row = 0
             while (row < LauncherModel.ROWS) {
-                when (cells[row * LauncherModel.COLUMNS]) {
-                    HomeCell.Widget -> clockWidget(ink).grow(LauncherModel.WIDGET_ROWS.toFloat()).basis(Px.Zero)
-                    HomeCell.WidgetLanding -> widgetLanding(index, row, cells)
-                    else -> gridRow(index, row, cells)
-                }
-                row += if (cells[row * LauncherModel.COLUMNS] is HomeCell.Widget || cells[row * LauncherModel.COLUMNS] is HomeCell.WidgetLanding) {
-                    LauncherModel.WIDGET_ROWS
-                } else {
-                    1
+                row += when (val first = cells[row * LauncherModel.COLUMNS]) {
+                    is HomeCell.Widget -> {
+                        if (first.id == LauncherModel.CLOCK) {
+                            clockWidget(ink).grow(first.rows.toFloat()).basis(Px.Zero)
+                        } else {
+                            hostedWidget(first.id).grow(first.rows.toFloat()).basis(Px.Zero)
+                        }
+                        first.rows
+                    }
+                    is HomeCell.WidgetLanding -> {
+                        widgetLanding(index, row, first.rows, cells)
+                        first.rows
+                    }
+                    else -> {
+                        gridRow(index, row, cells)
+                        1
+                    }
                 }
             }
         }
@@ -296,12 +312,12 @@ class LauncherView(
         }
     }
 
-    /** Where the dragged clock would land: its rows, outlined, whose cells still take the finger. */
-    private fun ParentElement.widgetLanding(page: Int, row: Int, cells: List<HomeCell>) = div {
+    /** Where the dragged widget would land: its rows, outlined, whose cells still take the finger. */
+    private fun ParentElement.widgetLanding(page: Int, row: Int, rows: Int, cells: List<HomeCell>) = div {
         id("widget-landing")
-        grow(LauncherModel.WIDGET_ROWS.toFloat()); basis(Px.Zero); col(); mx(8.px)
+        grow(rows.toFloat()); basis(Px.Zero); col(); mx(8.px)
         rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
-        for (r in row until row + LauncherModel.WIDGET_ROWS) gridRow(page, r, cells)
+        for (r in row until row + rows) gridRow(page, r, cells)
     }
 
     /**
@@ -319,7 +335,7 @@ class LauncherView(
             is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home, onto = onto)
             is HomeCell.Folder -> folderIcon(content, source, onto)
             HomeCell.Landing -> landingGap(source)
-            HomeCell.Free, HomeCell.Widget, HomeCell.WidgetLanding -> {}
+            HomeCell.Free, is HomeCell.Widget, is HomeCell.WidgetLanding -> {}
         }
     }
 
@@ -395,7 +411,7 @@ class LauncherView(
         if (settings.clockAlign == ClockAlign.Center) itemsCenter() else itemsStart()
         onMouseDown { event ->
             event.propagate()
-            if (event.button == MouseButton.Left) pressedWidget = true
+            if (event.button == MouseButton.Left) pressedWidget = LauncherModel.CLOCK
         }
         // Under the drop bar while an app is dragged.
         if (model.drag != null) opacity(0.2f)
@@ -419,13 +435,88 @@ class LauncherView(
         }
     }
 
-    /** The clock under the finger while it is dragged. */
+    /** The widget under the finger while it is dragged: the clock, or what stands for another. */
     private fun ParentElement.draggedWidget(drag: WidgetDrag) = div {
         absolute(); left((drag.at.x - 110f).px); top((drag.at.y - 50f).px); w(220.px)
         col(); itemsCenter(); p(8.px); opacity(0.9f); rounded(24.px)
         bg(Color.Black.withAlpha(0.35f)); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
-        text(model.time) { size(56.px); weight(FontWeight.Light); color(Color.White) }
-        text(model.date) { size(13.px); color(Color.White.withAlpha(0.82f)) }
+        if (drag.id == LauncherModel.CLOCK) {
+            text(model.time) { size(56.px); weight(FontWeight.Light); color(Color.White) }
+            text(model.date) { size(13.px); color(Color.White.withAlpha(0.82f)) }
+        } else {
+            val info = model.widgetInfo(drag.id)
+            val rows = model.widgets[drag.id]?.rows ?: 1
+            div {
+                w(204.px); h((rows * 44).px); flexNone(); col(); rounded(18.px); overflowHidden()
+                widgetFace(info)
+            }
+        }
+    }
+
+    /**
+     * A widget other than the clock: a band of the page's width whose middle is a platform view
+     * (K2) that shows an Android widget, or what kpui draws in its place: a sample widget, or the
+     * widget's name while its native view is hidden. A long press starts the edit mode, where it
+     * is dragged and taken off like the clock.
+     */
+    private fun ParentElement.hostedWidget(id: String) = div {
+        id("widget-$id")
+        // The badge sits in this padding, at the corner, beside the widget and not over it: a
+        // native view under kpui content is hidden as a whole.
+        col(); relative(); minH(0.px); mx(10.px); p(WIDGET_INSET.px)
+        onMouseDown { event ->
+            event.propagate()
+            if (event.button == MouseButton.Left) pressedWidget = id
+        }
+        if (model.drag != null) opacity(0.2f)
+        rounded(24.px)
+        if (model.editing) {
+            bg(Color.White.withAlpha(0.08f)); border(1.px, Color.White.withAlpha(0.3f))
+        } else {
+            border(1.px, Color.Transparent)
+        }
+        val info = model.widgetInfo(id)
+        platformView(LauncherModel.widgetKey(id)) {
+            flex1(); col(); minH(0.px); rounded(18.px); overflowHidden()
+            // An app's widget is drawn by its native view, above this, and a transparent widget
+            // would show whatever is painted here: only the samples are painted.
+            if (info?.sample != null) widgetFace(info)
+        }
+        if (model.editing) {
+            val offset = (WIDGET_INSET - 24f)
+            removeBadge("remove-$id") { model.removeWidget(id) }.absolute().top(offset.px).left(offset.px)
+        }
+    }
+
+    /** What kpui draws for a widget: a sample widget, or the widget's name in a frame (while dragged). */
+    private fun Div.widgetFace(info: WidgetInfo?) {
+        when (info?.sample) {
+            SampleWidget.Weather -> {
+                p(14.px); col(); justifyCenter(); gap(2.px); bg(rgb(0x2F6FB5).withAlpha(0.85f)); textColor(Color.White)
+                div {
+                    row(); itemsCenter(); gap(10.px)
+                    div { size(30.px); roundedFull(); bg(rgb(0xFFD54F)); flexNone() }
+                    text("18°") { size(40.px); weight(FontWeight.Light) }
+                }
+                text("Partly cloudy · Berlin") { size(13.px); color(Color.White.withAlpha(0.85f)) }
+                text("H 21°  L 12°") { size(12.px); color(Color.White.withAlpha(0.7f)) }
+            }
+            SampleWidget.NowPlaying -> {
+                px(14.px); row(); itemsCenter(); gap(12.px); bg(rgb(0x3A2A4A).withAlpha(0.9f)); textColor(Color.White)
+                div { size(40.px); rounded(10.px); bg(rgb(0xE0679F)); flexNone() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    text("Golden Hour") { size(14.px); weight(FontWeight.Medium); ellipsis() }
+                    text("The Midnight Bus") { size(12.px); color(Color.White.withAlpha(0.7f)); ellipsis() }
+                }
+                icon(PlayIcon) { size(22.px); stroke(2.2f); color(Color.White) }
+            }
+            null -> {
+                col(); itemsCenter(); justifyCenter(); p(12.px)
+                bg(Color.Black.withAlpha(0.3f)); border(1.px, Color.White.withAlpha(0.25f))
+                text(info?.label ?: "Widget") { size(13.px); color(Color.White.withAlpha(0.85f)); ellipsis() }
+            }
+        }
     }
 
     /** The dots that show the pages, [count] of them with [current] filled; a tap shows that one. */
@@ -461,6 +552,7 @@ class LauncherView(
         row(); justifyCenter(); gap(4.px); py(8.px); px(if (compact) 10.px else 28.px); flexNone()
         editButton("wallpaper", "Wallpaper", WallpaperIcon, ink) { model.pickWallpaper() }
         editButton("add-page", "Add page", PlusIcon, ink) { model.addPage() }
+        editButton("open-widgets", "Widgets", WidgetsIcon, ink) { model.openWidgetPicker() }
         editButton("remove-page", "Remove page", TrashIcon, ink) { model.removePage() }
         editButton("open-settings", "Settings", SlidersIcon, ink) { model.openSettings() }
         editButton("done", "Done", CheckIcon, ink) { model.stopEditing() }
@@ -475,7 +567,8 @@ class LauncherView(
         control()
         onClick { action() }
         icon(path) { size(20.px); stroke(2f); color(ink) }
-        text(label) { size(10.px); color(ink); ellipsis(); maxW(Fraction(1f)) }
+        // Six buttons share a phone's width: a long label takes a second line rather than an ellipsis.
+        text(label) { size(10.px); color(ink); textCenter(); maxW(Fraction(1f)) }
     }
 
     private fun ParentElement.dock(ink: Color) = div {
@@ -719,6 +812,49 @@ class LauncherView(
         }
     }
 
+    /** A sheet over the edit mode that lists the widgets there are; a tap adds one to the page shown. */
+    private fun ParentElement.widgetPicker() = div {
+        id("widget-picker")
+        absolute(); left(0.px); right(0.px); bottom(0.px); maxH(Fraction(0.75f))
+        col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
+        roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+        shadow(Color.Black.withAlpha(0.5f), 24.px)
+        animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
+        control()
+        div {
+            row(); itemsCenter(); flexNone()
+            text("Widgets") { size(20.px); weight(FontWeight.Medium); flex1() }
+            div {
+                id("close-widgets"); px(14.px); py(8.px); roundedFull(); cursorPointer(); bg(Color.White.withAlpha(0.12f))
+                active { opacity(0.6f) }
+                onClick { model.closeWidgetPicker() }
+                text("Close") { size(14.px) }
+            }
+        }
+        val providers = model.widgetProviders
+        if (providers.isEmpty()) text("No widgets to add") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        div {
+            id("widget-list")
+            col(); gap(6.px); minH(0.px); shrink(1f); overflowYScroll()
+            for (provider in providers) div {
+                id("pick-${provider.id}")
+                row(); itemsCenter(); gap(12.px); p(10.px); rounded(16.px); cursorPointer(); flexNone()
+                bg(Color.White.withAlpha(0.06f)); active { opacity(0.6f) }
+                onClick { model.pickWidget(provider) }
+                val image = provider.icon
+                if (image != null) img(image) { size(36.px); flexNone() }
+                else cover(provider.app, 220f, 260f, 36.px, radius = 10.px)
+                div {
+                    col(); flex1(); minW(0.px)
+                    text(provider.label) { size(15.px); ellipsis() }
+                    text("${provider.app} · ${LauncherModel.COLUMNS} × ${provider.rows}") {
+                        size(12.px); color(Color.White.withAlpha(0.6f)); ellipsis()
+                    }
+                }
+            }
+        }
+    }
+
     private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
         row(); itemsCenter(); gap(8.px)
         text(label) { size(15.px); flex1(); color(Color.White.withAlpha(0.9f)) }
@@ -947,7 +1083,7 @@ class LauncherView(
 
     private fun forgetPressedElement() {
         pressedApp = null
-        pressedWidget = false
+        pressedWidget = null
         pressedControl = false
     }
 
@@ -955,7 +1091,7 @@ class LauncherView(
         cancelLongPress()
         swallowClick = false
         val app = pressedApp
-        val widget = pressedWidget && !model.drawerOpen
+        val widget = pressedWidget.takeIf { !model.drawerOpen }
         val control = pressedControl
         forgetPressedElement()
         val p = Press(
@@ -963,12 +1099,12 @@ class LauncherView(
             start = event.position,
             app = app?.first,
             source = app?.second,
-            widget = widget && app == null,
+            widget = widget.takeIf { app == null },
             inDrawer = model.drawerOpen,
-            onFreePlace = app == null && !widget && !control && !model.drawerOpen && model.openFolder == null,
+            onFreePlace = app == null && widget == null && !control && !model.drawerOpen && model.openFolder == null,
         )
         press = p
-        if (p.app != null || (p.widget && !model.editing) || (p.onFreePlace && !model.editing)) startLongPress(p)
+        if (p.app != null || (p.widget != null && !model.editing) || (p.onFreePlace && !model.editing)) startLongPress(p)
     }
 
     private fun startLongPress(p: Press) {
@@ -980,8 +1116,9 @@ class LauncherView(
             swallowClick = true
             val app = p.app
             when {
-                p.widget -> {
+                p.widget != null -> {
                     // As on Android's launchers: the widget is lifted once the finger moves.
+                    // Holding the press takes it from an Android widget's own view (K2).
                     p.window.holdPress()
                     model.startEditing()
                 }
@@ -1042,10 +1179,10 @@ class LauncherView(
                 when {
                     app != null && (p.longPressed || (model.editing && p.source != DragSource.Drawer)) ->
                         startDrag(p, app, at)
-                    p.widget && (p.longPressed || model.editing) -> {
+                    p.widget != null && (p.longPressed || model.editing) -> {
                         p.window.holdPress()
                         p.gesture = Gesture.WidgetDrag
-                        model.startWidgetDrag(at)
+                        model.startWidgetDrag(at, p.widget)
                     }
                     p.longPressed -> p.gesture = Gesture.Ignored
                     model.openFolder != null -> p.gesture = Gesture.Ignored
@@ -1065,6 +1202,9 @@ class LauncherView(
                     !model.editing -> p.gesture = Gesture.ShadeDown
                     else -> p.gesture = Gesture.Ignored
                 }
+                // A swipe or a pull is the launcher's: an Android widget under the finger lets go
+                // of the press (K2), so that its buttons do not take the release.
+                if (p.gesture != Gesture.Ignored) p.window.holdPress()
                 if (p.gesture != Gesture.Drag && p.gesture != Gesture.WidgetDrag) movePress(at)
             }
         }
@@ -1153,6 +1293,8 @@ class LauncherView(
     private companion object {
         const val ChevronUp = "M5 15l7-7 7 7"
         const val PlusIcon = "M12 5v14M5 12h14"
+        const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
+        const val PlayIcon = "M8 5l11 7-11 7z"
         const val MinusIcon = "M6 12h12"
         const val CloseIcon = "M6 6l12 12M18 6L6 18"
         const val CheckIcon = "M5 12.5l4.5 4.5L19 7"

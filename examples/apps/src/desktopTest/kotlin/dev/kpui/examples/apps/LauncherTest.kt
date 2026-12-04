@@ -14,6 +14,9 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.LauncherWidgets
+import dev.kpui.examples.apps.launcher.SampleWidgets
+import dev.kpui.examples.apps.launcher.WidgetProvider
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperTone
@@ -533,7 +536,7 @@ class LauncherTest {
             model.pageCells(0).drop(clockCells).take(10).map { (it as? HomeCell.App)?.app?.id },
         )
         assertEquals(HomeCell.Landing, model.pageCells(0)[13], "an outline where it would land")
-        assertEquals(HomeCell.Widget, model.pageCells(0)[0], "the clock keeps its rows")
+        assertEquals(HomeCell.Widget(LauncherModel.CLOCK, 2), model.pageCells(0)[0], "the clock keeps its rows")
         liftFinger(at)
         assertNull(model.drag)
         val expected = home(
@@ -993,7 +996,7 @@ class LauncherTest {
         val at = restAtSide(1, "cell-0-11")
         assertEquals(1, model.page)
         assertEquals(WidgetSpot(1, 2), model.widgetDrag?.over, "the rows under the finger")
-        assertEquals(HomeCell.WidgetLanding, model.pageCells(1)[8], "outlined there")
+        assertEquals(HomeCell.WidgetLanding(2), model.pageCells(1)[8], "outlined there")
         liftFinger(at)
         assertEquals(WidgetSpot(1, 2), model.clockSpot)
         assertEquals(HomeCell.Free, model.pageCells(0)[0], "its old rows take apps now")
@@ -1073,5 +1076,181 @@ class LauncherTest {
         host.renderPng()
         window.click("allow-notifications")
         assertEquals(listOf("notification-access"), catalog.launched)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Widgets of apps (H8): kpui-drawn samples here, Android's widgets in the same cells
+    // -----------------------------------------------------------------------------------------
+
+    /** Sample widgets that remember what the launcher told them, as Android's host is told. */
+    private class RecordingWidgets(private val known: Boolean = true) : LauncherWidgets {
+        private val samples = SampleWidgets()
+        val shown = ArrayList<Set<String>>()
+        val deleted = ArrayList<String>()
+
+        override fun providers() = samples.providers()
+        override fun create(provider: WidgetProvider, done: (String?) -> Unit) = samples.create(provider, done)
+        override fun describe(id: String) = if (known) samples.describe(id) else null
+        override fun show(ids: Set<String>) {
+            samples.show(ids)
+            shown.add(ids)
+        }
+        override fun delete(id: String) { deleted.add(id) }
+    }
+
+    private fun openWith(store: MemoryStore, widgets: LauncherWidgets) {
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store, widgetHost = widgets)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+    }
+
+    /** Adds the sample widget [kind] (`Weather`, `NowPlaying`) through the edit mode's picker. */
+    private fun pickWidget(kind: String) {
+        model.startEditing()
+        host.renderPng()
+        window.click("open-widgets")
+        host.renderPng()
+        window.click("pick-sample-$kind")
+        host.renderPng()
+    }
+
+    @Test
+    fun aWidgetFromThePickerTakesRowsWhereThereIsRoomAndIsSaved() {
+        val store = MemoryStore()
+        val widgets = RecordingWidgets()
+        openWith(store, widgets)
+        pickWidget("Weather")
+        assertFalse(model.widgetPickerOpen)
+        // The first page has the clock and the apps: the weather goes onto a new page.
+        val id = "sample-Weather-1"
+        assertEquals(WidgetSpot(1, 0, 2), model.widgets[id])
+        assertEquals(1, model.page)
+        assertEquals(HomeCell.Widget(id, 2), model.pageCells(1)[4])
+        assertEquals(setOf(id), widgets.shown.last(), "the host shows it")
+        // Its box is a platform view, which a host with native views fills; here kpui draws it.
+        assertTrue(window.shows("18°"))
+        val box = host.platformViews.single()
+        assertEquals(LauncherModel.widgetKey(id), box.key)
+        assertTrue(box.shown, "nothing covers it, the edit mode's badge included")
+        // A one-row widget fits under it on the same page.
+        pickWidget("NowPlaying")
+        assertEquals(WidgetSpot(1, 2, 1), model.widgets["sample-NowPlaying-2"])
+        assertTrue(window.shows("Golden Hour"))
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store, widgetHost = RecordingWidgets())
+        assertEquals(model.widgets, again.widgets, "saved, with their heights")
+    }
+
+    @Test
+    fun aWidgetIsDraggedRemovedAndItsHostIsToldItIsGone() {
+        val widgets = RecordingWidgets()
+        openWith(MemoryStore(), widgets)
+        // Onto the page shown: a new, empty one.
+        model.addPage()
+        pickWidget("NowPlaying")
+        val id = "sample-NowPlaying-1"
+        assertEquals(WidgetSpot(1, 0, 1), model.widgets[id])
+
+        // In the edit mode a press that moves lifts it; it lands on the rows under the finger.
+        val start = centerOf("widget-$id")
+        window.mouseDown(start.x, start.y, touch = true)
+        window.mouseMove(start.x, start.y + 20f)
+        host.renderPng()
+        assertEquals(id, model.widgetDrag?.id)
+        assertTrue(host.platformViews.isEmpty(), "lifted, it is no box on the page")
+        val at = moveTo("cell-1-13")
+        assertEquals(WidgetSpot(1, 3, 1), model.widgetDrag?.over)
+        assertEquals(HomeCell.WidgetLanding(1), model.pageCells(1)[12])
+        liftFinger(at)
+        assertEquals(WidgetSpot(1, 3, 1), model.widgets[id])
+        assertTrue(widgets.deleted.isEmpty())
+
+        window.click("remove-$id")
+        host.renderPng()
+        assertNull(model.widgets[id])
+        assertEquals(listOf(id), widgets.deleted)
+        assertEquals(emptySet(), widgets.shown.last())
+    }
+
+    @Test
+    fun whatTheLauncherDrawsOverAWidgetHidesItsNativeView() {
+        openWith(MemoryStore(), RecordingWidgets())
+        pickWidget("Weather")
+        model.stopEditing()
+        host.renderPng()
+        assertTrue(host.platformViews.single().shown)
+        // The picker sheet comes up from the bottom, short of the widget at the top: only what
+        // overlaps it hides it.
+        model.openWidgetPicker()
+        host.renderPng()
+        assertTrue(host.platformViews.single().shown, "the picker is below it")
+        model.stopEditing()
+        host.renderPng()
+        // An app from the dock dragged over it.
+        lift(model.dockIds.first())
+        val at = moveTo("widget-sample-Weather-1")
+        assertTrue(host.platformViews.single().covered, "the dragged app is over it")
+        liftFinger(at)
+        model.stopEditing()
+        host.renderPng()
+        assertTrue(host.platformViews.single().shown)
+        // The drawer glides over the home screen.
+        openDrawer()
+        assertFalse(host.platformViews.any { it.shown }, "the drawer covers it")
+        window.back()
+        settle()
+        assertTrue(host.platformViews.single().shown)
+        // Another page: it is clipped away with its page.
+        model.showPage(0)
+        settle()
+        assertFalse(host.platformViews.single().shown)
+    }
+
+    @Test
+    fun aLongPressOnANativeWidgetStartsTheEditModeAndTakesThePress() {
+        openWith(MemoryStore(), RecordingWidgets())
+        pickWidget("Weather")
+        model.stopEditing()
+        host.renderPng()
+        // As Android's host does: the press goes to the widget's view and to the launcher.
+        val at = centerOf("widget-sample-Weather-1")
+        val key = window.platformViewAt(at.x, at.y)
+        assertEquals(LauncherModel.widgetKey("sample-Weather-1"), key)
+        window.mouseDown(at.x, at.y, touch = true, sharedWith = key)
+        host.advance(600)
+        host.renderPng()
+        assertTrue(model.editing, "a long press on it starts the edit mode")
+        window.mouseUp(at.x, at.y)
+        host.renderPng()
+        assertTrue(model.editing)
+        // A swipe that starts on it turns the page.
+        model.stopEditing()
+        host.renderPng()
+        window.mouseDown(at.x, at.y, touch = true, sharedWith = key)
+        window.mouseMove(at.x + 40f, at.y)
+        window.mouseMove(at.x + 160f, at.y)
+        window.mouseUp(at.x + 160f, at.y)
+        settle()
+        assertEquals(0, model.page)
+    }
+
+    @Test
+    fun savedWidgetsThatAreGoneOrNoLongerFitAreDropped() {
+        val layout = LauncherLayout(
+            dock = emptyList(),
+            pages = listOf(page("sample.maps"), page()),
+            widgets = mapOf("clock" to WidgetSpot(1, 0), "sample-Weather-4" to WidgetSpot(0, 0, 2), "sample-NowPlaying-5" to WidgetSpot(1, 2, 1)),
+        )
+        assertEquals(layout.widgets, LauncherLayout.parse(layout.write())?.widgets, "heights survive the text")
+        val widgets = RecordingWidgets()
+        val m = LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(layout.write()), widgetHost = widgets)
+        // Maps is in the weather's first row now.
+        assertNull(m.widgets["sample-Weather-4"])
+        assertEquals(listOf("sample-Weather-4"), widgets.deleted)
+        assertEquals(WidgetSpot(1, 2, 1), m.widgets["sample-NowPlaying-5"])
+        assertEquals(setOf("sample-NowPlaying-5"), widgets.shown.single())
+        // A host that no longer knows them (an uninstalled app's widgets) loses them all.
+        val gone = LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(layout.write()), widgetHost = RecordingWidgets(known = false))
+        assertEquals(setOf("clock"), gone.widgets.keys)
     }
 }

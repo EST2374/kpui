@@ -1,0 +1,198 @@
+package dev.kpui.examples.android
+
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
+import dev.kpui.android.KpuiView
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherWidgets
+import dev.kpui.examples.apps.launcher.WidgetInfo
+import dev.kpui.examples.apps.launcher.WidgetProvider
+import kotlin.math.ceil
+
+/**
+ * Android's app widgets on the launcher's home screen (H8): an [AppWidgetHost] of its own makes
+ * them, and each one's [AppWidgetHostView] is a platform view (K2) of [view], under the key
+ * [LauncherModel.widgetKey]. A widget's id for the launcher is `app-` and its app widget id.
+ *
+ * Binding a widget needs the user's permission the first time: [create] asks for it with
+ * Android's own dialog (`ACTION_APPWIDGET_BIND`) and then starts the widget's configuration, if
+ * it has one; the activity hands both results to [onActivityResult].
+ */
+class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
+    private val manager = AppWidgetManager.getInstance(activity)
+    private val host = AppWidgetHost(activity, HOST_ID)
+    private val density = activity.resources.displayMetrics.density
+    private val iconSide = (36 * density).toInt()
+
+    /** The view that shows the widgets; set once the activity has it. */
+    var view: KpuiView? = null
+        set(value) {
+            field = value
+            show(shown)
+        }
+
+    // The widgets the home screen has, their views, and whether ids that the layout lost (a
+    // crash between binding and saving) were freed yet.
+    private var shown: Set<String> = emptySet()
+    private val views = HashMap<String, AppWidgetHostView>()
+    private var orphansFreed = false
+
+    // The widget being made: its app widget id, its provider and who waits for it.
+    private var pendingId = -1
+    private var pendingDone: ((String?) -> Unit)? = null
+
+    fun startListening() = host.startListening()
+
+    fun stopListening() = host.stopListening()
+
+    override fun providers(): List<WidgetProvider> {
+        val packages = activity.packageManager
+        return manager.installedProviders.map { info ->
+            val app = try {
+                packages.getApplicationLabel(packages.getApplicationInfo(info.provider.packageName, 0)).toString()
+            } catch (e: Exception) {
+                info.provider.packageName
+            }
+            WidgetProvider(
+                id = info.provider.flattenToString(),
+                label = info.loadLabel(packages),
+                app = app,
+                rows = rowsOf(info),
+                icon = info.loadIcon(activity, activity.resources.displayMetrics.densityDpi)?.toImage(iconSide),
+            )
+        }
+    }
+
+    /** How many rows of a page [info]'s widget takes: what it asks for from Android 12 on, else by its height. */
+    private fun rowsOf(info: AppWidgetProviderInfo): Int {
+        val rows = if (Build.VERSION.SDK_INT >= 31 && info.targetCellHeight > 0) {
+            info.targetCellHeight
+        } else {
+            ceil(info.minHeight / density / ROW_DP).toInt()
+        }
+        return rows.coerceIn(1, LauncherModel.ROWS)
+    }
+
+    override fun create(provider: WidgetProvider, done: (String?) -> Unit) {
+        val component = ComponentName.unflattenFromString(provider.id) ?: return done(null)
+        cancelPending()
+        val id = host.allocateAppWidgetId()
+        pendingId = id
+        pendingDone = done
+        if (manager.bindAppWidgetIdIfAllowed(id, component)) {
+            configure(id)
+        } else {
+            // The system asks the user; the answer comes to onActivityResult.
+            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, component)
+            activity.startActivityForResult(intent, REQUEST_BIND)
+        }
+    }
+
+    /** Starts the configuration of the bound widget [id] if it has one; otherwise it is done. */
+    private fun configure(id: Int) {
+        val info = manager.getAppWidgetInfo(id)
+        if (info?.configure == null) {
+            finish(true)
+            return
+        }
+        try {
+            host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQUEST_CONFIGURE, null)
+        } catch (e: RuntimeException) {
+            // Not exported or gone: the widget is not made.
+            finish(false)
+        }
+    }
+
+    /** What the bind dialog or the configuration answered; returns whether it was one of those. */
+    fun onActivityResult(requestCode: Int, resultCode: Int): Boolean {
+        if (requestCode != REQUEST_BIND && requestCode != REQUEST_CONFIGURE) return false
+        if (pendingId < 0) return true
+        when {
+            resultCode != Activity.RESULT_OK -> finish(false)
+            requestCode == REQUEST_BIND -> configure(pendingId)
+            else -> finish(true)
+        }
+        return true
+    }
+
+    private fun finish(made: Boolean) {
+        val id = pendingId
+        val done = pendingDone
+        pendingId = -1
+        pendingDone = null
+        if (!made) host.deleteAppWidgetId(id)
+        done?.invoke(if (made) PREFIX + id else null)
+    }
+
+    private fun cancelPending() {
+        if (pendingId >= 0) finish(false)
+    }
+
+    override fun describe(id: String): WidgetInfo? {
+        val info = appWidgetId(id)?.let { manager.getAppWidgetInfo(it) } ?: return null
+        return WidgetInfo(info.loadLabel(activity.packageManager))
+    }
+
+    override fun show(ids: Set<String>) {
+        shown = ids
+        val target = view ?: return
+        if (!orphansFreed && Build.VERSION.SDK_INT >= 26) {
+            orphansFreed = true
+            val known = ids.mapNotNull { appWidgetId(it) }.toSet()
+            for (id in host.appWidgetIds) if (id !in known && id != pendingId) host.deleteAppWidgetId(id)
+        }
+        for (id in views.keys - ids) views.remove(id)?.let { target.removePlatformView(LauncherModel.widgetKey(id)) }
+        for (id in ids) {
+            if (id in views) continue
+            val appWidgetId = appWidgetId(id) ?: continue
+            val info = manager.getAppWidgetInfo(appWidgetId) ?: continue
+            val hostView = host.createView(activity, appWidgetId, info)
+            // The widget lays itself out for the size it gets; it hears of it when the box changes.
+            hostView.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                    tellSize(v as AppWidgetHostView, (right - left) / density, (bottom - top) / density)
+                }
+            }
+            views[id] = hostView
+            target.addPlatformView(LauncherModel.widgetKey(id), hostView)
+        }
+    }
+
+    private fun tellSize(view: AppWidgetHostView, width: Float, height: Float) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            view.updateAppWidgetSize(Bundle(), listOf(SizeF(width, height)))
+        } else {
+            @Suppress("DEPRECATION")
+            view.updateAppWidgetSize(null, width.toInt(), height.toInt(), width.toInt(), height.toInt())
+        }
+    }
+
+    override fun delete(id: String) {
+        val appWidgetId = appWidgetId(id) ?: return
+        views.remove(id)?.let { view?.removePlatformView(LauncherModel.widgetKey(id)) }
+        host.deleteAppWidgetId(appWidgetId)
+    }
+
+    private fun appWidgetId(id: String): Int? = if (id.startsWith(PREFIX)) id.removePrefix(PREFIX).toIntOrNull() else null
+
+    private companion object {
+        /** The host's own id, which keeps its widgets apart from other hosts' in this app ("kp"). */
+        const val HOST_ID = 0x6B70
+        const val PREFIX = "app-"
+        const val REQUEST_BIND = 0x6B71
+        const val REQUEST_CONFIGURE = 0x6B72
+
+        /** How tall a widget's row is taken to be, for one that does not say in cells. */
+        const val ROW_DP = 90f
+    }
+}

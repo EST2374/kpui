@@ -21,7 +21,7 @@ workaround in the example that hides the gap.
 - [x] H5 Home pages with an icon grid (ahead of I4)
 - [x] H6 Drag and drop (ahead of K1)
 - [x] H7 Folders · Depends on: H6
-- [ ] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
+- [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
 - [x] H9 Notification badges
 - [ ] H10 Search beyond apps · Depends on: H1
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
@@ -238,13 +238,24 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   page), its "−" takes it off, and the settings show it again on the first page with room. The
   cells under it take no app, and apps that make room skip them. Saved as a `widgets clock:page:row`
   line; a layout from before puts it on the first page with two free rows. The settings choose
-  its alignment (left or centred) and size. Not yet: Android's own widgets (K2), resizing.
-- **What K2 has to solve first.** A native view draws above kpui's whole canvas, so a widget
-  would show through the drawer, an open folder and a dragged app. K2 needs the window to tell
-  the host, per frame, which platform boxes are visible and where, hidden while something kpui
-  draws covers them (the drawer gliding in, a scrim), and to hand the box's input to the native
-  view. Binding a widget the first time shows the system's own permission dialog
-  (`ACTION_APPWIDGET_BIND`), which the user answers on the phone.
+  its alignment (left or centred) and size.
+- **Done, but for resizing.** Android's own widgets: the edit bar's "Widgets" opens a picker
+  over `getInstalledProviders()` (icon, app, size in cells). A pick binds the widget with
+  `bindAppWidgetIdIfAllowed`, else the system's `ACTION_APPWIDGET_BIND` dialog asks the user,
+  then the widget's configuration activity runs if it has one; a "no" anywhere frees the id.
+  The widget takes the rows it asks for (`targetCellHeight`, else its minimum height) across the
+  page's width, on the first page with room (a new page if none has), and is moved, taken off
+  with its "−" and saved like the clock: `widgets clock:0:0 app-7:1:3:1`, the last number its
+  rows when not two. The `AppWidgetHost` (own host id) gets told which ids are gone, and on
+  start frees ids the layout lost. Its `AppWidgetHostView` is a K2 platform view: hidden while
+  the drawer, a dragged app or itself being dragged covers any of it, clipped while the pages
+  slide, and a long press or swipe that starts on it is still the launcher's. The desktop, the
+  tests and the screenshots (`launcher-widgets`, `launcher-widget-picker`) use kpui-drawn
+  weather and now-playing samples. Five cases in `LauncherTest`. Checked on the Pixel 8
+  emulator: the bind dialog (cancelled), Clock's "Digital" with its configuration, Chrome's
+  search bar, dragging, removing (the host's widget count drops), a tap that opens Chrome, a
+  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing, widgets
+  narrower than the page, and previews in the picker (it shows the app's icon).
 
 ### H9 · Notification badges
 
