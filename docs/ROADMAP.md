@@ -45,7 +45,8 @@ in parallel on branches of their own.
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M8 accessibility (part 1, Android, done); P2 Maven publishing and API
    stability (done, the first release is still to be made); M10 the web target (parts 1 and 2,
-   common code and text, done), which puts the live gallery on the project's site.
+   common code and text, done), which puts the live gallery on the project's site; M11 Linux
+   on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
 
@@ -88,6 +89,8 @@ M0 benchmark ─► M1 view caching ─► M2 allocation diet ──────
 M4 text pipeline ─► M5 GPU renderer ─► M6 Kotlin/Native desktop ─► M9 K/N performance
                          │                  │
                          └─► M5b GPU on macOS and Windows (deferred)
+                                            │
+                                            ├─► M11 Linux on ARM64 (part 3, phones, + I4)
                                             │
 M3 fluent styling (independent)             ├─► M7 IME (JVM + Android parts can start now)
 Layout track L1–L3 (independent)            └─► M8 accessibility (Android part can start now)
@@ -1100,6 +1103,92 @@ horizontal moves of the CJK auto-hinter (under a 64th of a pixel), CFF2 and vari
 Type 1, `seac` accents and COLR emoji. The text code that a page downloads besides kpui:
 HarfBuzz 444 KB (179 KB compressed with gzip), its JavaScript 32 KB (7 KB), `bidi-js` 12 KB
 (6 KB) and `linebreak` 34 KB (12 KB); fonts come on top.
+
+### M11 · Linux on ARM64 (phones and small boards)
+
+- [ ] Done · Depends on: M6 parts 1 to 5 (landed); I4 for part 3
+
+**Goal.** The native kpui (no JVM, no Android) runs on 64-bit ARM Linux: phones with a
+mainline Linux (postmarketOS, Mobian, PureOS on the Librem 5, the PinePhone Pro, Android phones
+that postmarketOS supports), single-board computers such as the Raspberry Pi 4 and 5, and ARM
+laptops. The gallery is the first program; the launcher, the messenger and the editor's phone
+lane follow from the same views.
+
+**Why.** kpui wants to be usable without depending on one large company. Android forks without
+Google's services (GrapheneOS, LineageOS, /e/OS, CalyxOS) need nothing from this milestone:
+kpui on Android uses only `android.graphics` and AOSP's APIs, no Play services. What is missing
+is the step off Android itself. Today the native build exists only for `linuxX64`, and the JVM
+route on a phone costs the second of start-up and the hundred megabytes that M6 part 5 measured
+on a laptop. The code is ready for it: common code is architecture-neutral, and the native
+platform layer (FreeType, HarfBuzz, fontconfig, ICU, libpng, SDL3, wgpu-native) exists for
+ARM64 in every distribution named above.
+
+**Design.**
+- **Targets.** `linuxArm64` next to `linuxX64` in `kpui-core`, `kpui-components`, `kpui-gpu`,
+  `kpui-native`, `examples/gallery`, `examples/native` and the native benchmarks. The two share
+  their code in a `linuxMain` source set (Kotlin's default hierarchy already makes one), so
+  `kpui-native`'s `linuxX64Main` moves there; no file should need to know the CPU.
+- **cinterop.** The `.def` files name `x86_64-linux-gnu` in their linker paths; they get
+  per-target options (`linkerOpts.linux_arm64 = ... -L/usr/lib/aarch64-linux-gnu`), and the
+  build calls `pkg-config` with the target's directory (`PKG_CONFIG_LIBDIR`) instead of the
+  host's. Bindings are generated from the target's headers; the FreeType rule in AGENTS.md
+  (assign with `convert()`) already covers differences between versions.
+- **Where it is built.** Decide in the PR between
+  - cross-compiling on an x86-64 host against the distribution's `arm64` multiarch packages
+    (`libfreetype-dev:arm64` and the rest, SDL3 built for `aarch64`), running the tests under
+    `qemu-aarch64` or on an ARM machine, or
+  - building on an ARM64 host directly (GitHub's `ubuntu-24.04-arm` runners are free for
+    public repositories), if the Kotlin/Native compiler of the pinned Kotlin runs there.
+  Start with whichever makes `./gradlew :kpui-native:linuxArm64Test` pass in CI with the least
+  machinery; the other stays a documented way for contributors.
+- **wgpu-native.** `gradle/wgpu-native.gradle.kts` picks the archive for the machine the build
+  runs on. It must pick it for the target instead, and know `linux-aarch64` (released by
+  wgpu-native for the pinned version; its checksum goes next to the others).
+- **GPUs.** wgpu reaches the GPU through Vulkan, or through OpenGL ES 3 where there is no
+  Vulkan. On the devices above that means Mesa's drivers: `v3dv` (Raspberry Pi), `turnip`
+  (Qualcomm Adreno), `panvk`/`panfrost` (Mali), `etnaviv` (Librem 5). A device whose GPU has
+  neither, such as the original PinePhone's Mali-400, uses the CPU reference
+  (`KPUI_RENDERER=cpu` chosen automatically, as without an adapter today). Which devices get
+  which path is measured and listed, not assumed.
+- **Phones (part 3).** A phone's Linux is a Wayland session (Phosh, Plasma Mobile, Sxmo) and
+  needs from the SDL host what Android's host already does: touch through I4's common
+  `Window.touchDown/Move/Up` (SDL's `SDL_EVENT_FINGER_*`; SDL's synthesised mouse events give
+  taps but no drag scrolling or fling), the on-screen keyboard when a text field has focus
+  (SDL's text input on Wayland's `text-input-v3`, which Phosh's squeekboard and Plasma's
+  Maliit answer), the keyboard's height as an inset so the field stays visible (I2), rotation,
+  and the display's fractional scale. Battery matters there: the host draws no frames while
+  nothing changes, checked by measuring idle power and wake-ups on a phone.
+- **Packaging.** `linuxTarball` for `aarch64`. Flatpak (Flathub builds `aarch64`) or a
+  postmarketOS/Alpine package is the way to users and is decided at the end, with the
+  maintainer; Alpine uses musl, which Kotlin/Native does not target, so there the program runs
+  through `gcompat` or Flatpak.
+
+**Files.** The library modules' and examples' `build.gradle.kts`,
+`kpui-native/src/nativeInterop/cinterop/*.def`, `kpui-native/src/linuxX64Main` (moved to
+`linuxMain`), `gradle/wgpu-native.gradle.kts`, the root project's `verify`, the CI workflow,
+[SdlWindow.kt](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
+AGENTS.md (commands and toolchain facts).
+
+**Acceptance.** `./gradlew :kpui-native:linuxArm64Test` passes in CI, gallery screenshots
+included, within the same thresholds as on x86-64. The gallery runs in a window on at least
+one ARM64 board and one Linux phone, drawn with WebGPU where the GPU allows; start-up, memory
+and a gallery frame are measured there with `--startup` and `--bench` and recorded in
+PERFORMANCE.md beside the x86-64 numbers. On the phone, scrolling by touch and typing with the
+on-screen keyboard work in the gallery's text field.
+
+**Progress.**
+
+- [ ] Part 1, the target: `linuxArm64` in every native module, the `linuxMain` move, per-target
+  cinterop and pkg-config, wgpu-native for `aarch64`, and CI building and testing it (the
+  choice of cross-compiling or an ARM host made and written into AGENTS.md).
+- [ ] Part 2, on hardware: the gallery on a Raspberry Pi (or another ARM64 board) and on a
+  phone with mainline Linux, GPU path per device, numbers in PERFORMANCE.md, an `aarch64`
+  tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
+  runtime, which `gradle/skiko-runtime.gradle.kts` already picks; `kpui-wgpu` needs the
+  `aarch64` archive from part 1).
+- [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
+  I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
+  decided with the maintainer.
 
 ### Layout track (independent)
 
