@@ -1,0 +1,363 @@
+# AccessKit, through which the native windows talk to screen readers (roadmap M8): its Unix
+# adapter speaks AT-SPI, which Orca reads. Its header is fetched by the root project
+# (gradle/accesskit.gradle.kts); only the functions below are bound, none of the header's.
+#
+# The library is loaded when a window first wants it (dlopen), not linked: a program that does
+# not ship libaccesskit.so next to itself runs as before, without a screen reader. It is looked
+# for where the program's run path and LD_LIBRARY_PATH say.
+headerFilter = kpui_accesskit_glue_only
+linkerOpts = -ldl -lpthread
+
+---
+
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <SDL3/SDL_events.h>
+#include "accesskit.h"
+
+/*
+ * Roles, actions and states as AccessKit numbers them, for Kotlin, which sees none of the
+ * header: they follow the header when the version changes.
+ */
+enum {
+    KPUI_AK_ROLE_UNKNOWN = ACCESSKIT_ROLE_UNKNOWN,
+    KPUI_AK_ROLE_WINDOW = ACCESSKIT_ROLE_WINDOW,
+    KPUI_AK_ROLE_GENERIC_CONTAINER = ACCESSKIT_ROLE_GENERIC_CONTAINER,
+    KPUI_AK_ROLE_LABEL = ACCESSKIT_ROLE_LABEL,
+    KPUI_AK_ROLE_BUTTON = ACCESSKIT_ROLE_BUTTON,
+    KPUI_AK_ROLE_CHECK_BOX = ACCESSKIT_ROLE_CHECK_BOX,
+    KPUI_AK_ROLE_SWITCH = ACCESSKIT_ROLE_SWITCH,
+    KPUI_AK_ROLE_RADIO_BUTTON = ACCESSKIT_ROLE_RADIO_BUTTON,
+    KPUI_AK_ROLE_SLIDER = ACCESSKIT_ROLE_SLIDER,
+    KPUI_AK_ROLE_PROGRESS_INDICATOR = ACCESSKIT_ROLE_PROGRESS_INDICATOR,
+    KPUI_AK_ROLE_TEXT_INPUT = ACCESSKIT_ROLE_TEXT_INPUT,
+    KPUI_AK_ROLE_HEADING = ACCESSKIT_ROLE_HEADING,
+    KPUI_AK_ROLE_IMAGE = ACCESSKIT_ROLE_IMAGE,
+    KPUI_AK_ROLE_TAB = ACCESSKIT_ROLE_TAB,
+    KPUI_AK_ROLE_MENU_ITEM = ACCESSKIT_ROLE_MENU_ITEM,
+    KPUI_AK_ROLE_MENU = ACCESSKIT_ROLE_MENU,
+    KPUI_AK_ROLE_DIALOG = ACCESSKIT_ROLE_DIALOG,
+    KPUI_AK_ROLE_LIST = ACCESSKIT_ROLE_LIST,
+    KPUI_AK_ROLE_SCROLL_VIEW = ACCESSKIT_ROLE_SCROLL_VIEW,
+
+    KPUI_AK_ACTION_CLICK = ACCESSKIT_ACTION_CLICK,
+    KPUI_AK_ACTION_FOCUS = ACCESSKIT_ACTION_FOCUS,
+    KPUI_AK_ACTION_INCREMENT = ACCESSKIT_ACTION_INCREMENT,
+    KPUI_AK_ACTION_DECREMENT = ACCESSKIT_ACTION_DECREMENT,
+    KPUI_AK_ACTION_SCROLL_UP = ACCESSKIT_ACTION_SCROLL_UP,
+    KPUI_AK_ACTION_SCROLL_DOWN = ACCESSKIT_ACTION_SCROLL_DOWN,
+    KPUI_AK_ACTION_SCROLL_LEFT = ACCESSKIT_ACTION_SCROLL_LEFT,
+    KPUI_AK_ACTION_SCROLL_RIGHT = ACCESSKIT_ACTION_SCROLL_RIGHT,
+    KPUI_AK_ACTION_SCROLL_INTO_VIEW = ACCESSKIT_ACTION_SCROLL_INTO_VIEW,
+    KPUI_AK_ACTION_SET_VALUE = ACCESSKIT_ACTION_SET_VALUE,
+    KPUI_AK_ACTION_COLLAPSE = ACCESSKIT_ACTION_COLLAPSE,
+
+    KPUI_AK_TOGGLED_FALSE = ACCESSKIT_TOGGLED_FALSE,
+    KPUI_AK_TOGGLED_TRUE = ACCESSKIT_TOGGLED_TRUE,
+
+    /* What kpui_ak_take hands out. */
+    KPUI_AK_ACTIVATED = 1,
+    KPUI_AK_DEACTIVATED = 2,
+    KPUI_AK_ACTION = 3,
+};
+
+/* The library's functions, found when it is loaded. */
+static struct {
+    int tried;
+    int loaded;
+    __typeof__(accesskit_unix_adapter_new) *unix_adapter_new;
+    __typeof__(accesskit_unix_adapter_free) *unix_adapter_free;
+    __typeof__(accesskit_unix_adapter_set_root_window_bounds) *unix_adapter_set_root_window_bounds;
+    __typeof__(accesskit_unix_adapter_update_if_active) *unix_adapter_update_if_active;
+    __typeof__(accesskit_unix_adapter_update_window_focus_state) *unix_adapter_update_window_focus_state;
+    __typeof__(accesskit_node_new) *node_new;
+    __typeof__(accesskit_node_set_label) *node_set_label;
+    __typeof__(accesskit_node_set_value) *node_set_value;
+    __typeof__(accesskit_node_set_bounds) *node_set_bounds;
+    __typeof__(accesskit_node_set_transform) *node_set_transform;
+    __typeof__(accesskit_node_add_action) *node_add_action;
+    __typeof__(accesskit_node_push_child) *node_push_child;
+    __typeof__(accesskit_node_set_toggled) *node_set_toggled;
+    __typeof__(accesskit_node_set_numeric_value) *node_set_numeric_value;
+    __typeof__(accesskit_node_set_min_numeric_value) *node_set_min_numeric_value;
+    __typeof__(accesskit_node_set_max_numeric_value) *node_set_max_numeric_value;
+    __typeof__(accesskit_node_set_disabled) *node_set_disabled;
+    __typeof__(accesskit_node_set_read_only) *node_set_read_only;
+    __typeof__(accesskit_node_set_clips_children) *node_set_clips_children;
+    __typeof__(accesskit_tree_update_with_capacity_and_focus) *tree_update_with_capacity_and_focus;
+    __typeof__(accesskit_tree_update_push_node) *tree_update_push_node;
+    __typeof__(accesskit_tree_update_set_tree_info) *tree_update_set_tree_info;
+    __typeof__(accesskit_tree_update_free) *tree_update_free;
+    __typeof__(accesskit_tree_update_debug) *tree_update_debug;
+    __typeof__(accesskit_tree_info_new) *tree_info_new;
+    __typeof__(accesskit_tree_info_set_toolkit_name) *tree_info_set_toolkit_name;
+    __typeof__(accesskit_string_free) *string_free;
+    __typeof__(accesskit_action_request_free) *action_request_free;
+} kpui_ak;
+
+static pthread_mutex_t kpui_ak_load_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* Loads the library once; whether it is there with every function this file uses. */
+static int kpui_ak_load(void) {
+    pthread_mutex_lock(&kpui_ak_load_mutex);
+    if (!kpui_ak.tried) {
+        kpui_ak.tried = 1;
+        void *library = dlopen("libaccesskit.so", RTLD_NOW | RTLD_LOCAL);
+        int ok = library != NULL;
+#define KPUI_AK_FIND(field, name) \
+        if (ok) { *(void **)&kpui_ak.field = dlsym(library, #name); ok = kpui_ak.field != NULL; }
+        KPUI_AK_FIND(unix_adapter_new, accesskit_unix_adapter_new)
+        KPUI_AK_FIND(unix_adapter_free, accesskit_unix_adapter_free)
+        KPUI_AK_FIND(unix_adapter_set_root_window_bounds, accesskit_unix_adapter_set_root_window_bounds)
+        KPUI_AK_FIND(unix_adapter_update_if_active, accesskit_unix_adapter_update_if_active)
+        KPUI_AK_FIND(unix_adapter_update_window_focus_state, accesskit_unix_adapter_update_window_focus_state)
+        KPUI_AK_FIND(node_new, accesskit_node_new)
+        KPUI_AK_FIND(node_set_label, accesskit_node_set_label)
+        KPUI_AK_FIND(node_set_value, accesskit_node_set_value)
+        KPUI_AK_FIND(node_set_bounds, accesskit_node_set_bounds)
+        KPUI_AK_FIND(node_set_transform, accesskit_node_set_transform)
+        KPUI_AK_FIND(node_add_action, accesskit_node_add_action)
+        KPUI_AK_FIND(node_push_child, accesskit_node_push_child)
+        KPUI_AK_FIND(node_set_toggled, accesskit_node_set_toggled)
+        KPUI_AK_FIND(node_set_numeric_value, accesskit_node_set_numeric_value)
+        KPUI_AK_FIND(node_set_min_numeric_value, accesskit_node_set_min_numeric_value)
+        KPUI_AK_FIND(node_set_max_numeric_value, accesskit_node_set_max_numeric_value)
+        KPUI_AK_FIND(node_set_disabled, accesskit_node_set_disabled)
+        KPUI_AK_FIND(node_set_read_only, accesskit_node_set_read_only)
+        KPUI_AK_FIND(node_set_clips_children, accesskit_node_set_clips_children)
+        KPUI_AK_FIND(tree_update_with_capacity_and_focus, accesskit_tree_update_with_capacity_and_focus)
+        KPUI_AK_FIND(tree_update_push_node, accesskit_tree_update_push_node)
+        KPUI_AK_FIND(tree_update_set_tree_info, accesskit_tree_update_set_tree_info)
+        KPUI_AK_FIND(tree_update_free, accesskit_tree_update_free)
+        KPUI_AK_FIND(tree_update_debug, accesskit_tree_update_debug)
+        KPUI_AK_FIND(tree_info_new, accesskit_tree_info_new)
+        KPUI_AK_FIND(tree_info_set_toolkit_name, accesskit_tree_info_set_toolkit_name)
+        KPUI_AK_FIND(string_free, accesskit_string_free)
+        KPUI_AK_FIND(action_request_free, accesskit_action_request_free)
+#undef KPUI_AK_FIND
+        if (!ok && library != NULL) dlclose(library);
+        kpui_ak.loaded = ok;
+    }
+    int loaded = kpui_ak.loaded;
+    pthread_mutex_unlock(&kpui_ak_load_mutex);
+    return loaded;
+}
+
+/* Whether the library could be loaded. */
+static int kpui_ak_available(void) { return kpui_ak_load(); }
+
+/* -------------------------------------------------------------------------------------------
+ * Building trees: Kotlin makes the nodes and the update with these, on the UI thread.
+ * ------------------------------------------------------------------------------------------- */
+
+static void *kpui_ak_node_new(int role) { return kpui_ak.node_new((accesskit_role)role); }
+static void kpui_ak_node_set_label(void *node, const char *text) { kpui_ak.node_set_label(node, text); }
+static void kpui_ak_node_set_value(void *node, const char *text) { kpui_ak.node_set_value(node, text); }
+static void kpui_ak_node_add_action(void *node, int action) { kpui_ak.node_add_action(node, (accesskit_action)action); }
+static void kpui_ak_node_push_child(void *node, uint64_t child) { kpui_ak.node_push_child(node, child); }
+static void kpui_ak_node_set_toggled(void *node, int toggled) { kpui_ak.node_set_toggled(node, (accesskit_toggled)toggled); }
+
+/* A slider's or progress bar's value, as a number in [min, max]: AT-SPI's Value interface. */
+static void kpui_ak_node_set_range(void *node, double value, double min, double max) {
+    kpui_ak.node_set_numeric_value(node, value);
+    kpui_ak.node_set_min_numeric_value(node, min);
+    kpui_ak.node_set_max_numeric_value(node, max);
+}
+static void kpui_ak_node_set_disabled(void *node) { kpui_ak.node_set_disabled(node); }
+static void kpui_ak_node_set_read_only(void *node) { kpui_ak.node_set_read_only(node); }
+static void kpui_ak_node_set_clips_children(void *node) { kpui_ak.node_set_clips_children(node); }
+
+static void kpui_ak_node_set_bounds(void *node, double x0, double y0, double x1, double y1) {
+    struct accesskit_rect rect = { x0, y0, x1, y1 };
+    kpui_ak.node_set_bounds(node, rect);
+}
+
+/* Scales the node's coordinates (and its children's) by [scale]: logical pixels to the window's. */
+static void kpui_ak_node_set_scale(void *node, double scale) {
+    struct accesskit_affine affine = { { scale, 0.0, 0.0, scale, 0.0, 0.0 } };
+    kpui_ak.node_set_transform(node, affine);
+}
+
+/* A new update that says which node has the focus; with [root] >= 0 it carries the whole tree. */
+static void *kpui_ak_update_new(size_t capacity, uint64_t focus, int64_t root) {
+    struct accesskit_tree_update *update = kpui_ak.tree_update_with_capacity_and_focus(capacity, focus);
+    if (root >= 0) {
+        struct accesskit_tree_info *info = kpui_ak.tree_info_new((accesskit_node_id)root);
+        kpui_ak.tree_info_set_toolkit_name(info, "kpui");
+        kpui_ak.tree_update_set_tree_info(update, info);
+    }
+    return update;
+}
+
+/* Adds [node] to [update], which takes it. */
+static void kpui_ak_update_push(void *update, uint64_t id, void *node) { kpui_ak.tree_update_push_node(update, id, node); }
+
+static void kpui_ak_update_free(void *update) { kpui_ak.tree_update_free(update); }
+
+/* The update as AccessKit prints it, for tests; free it with kpui_ak_string_free. */
+static char *kpui_ak_update_debug(void *update) { return kpui_ak.tree_update_debug(update); }
+
+static void kpui_ak_string_free(char *text) { kpui_ak.string_free(text); }
+
+/* -------------------------------------------------------------------------------------------
+ * The adapter. AccessKit calls its handlers from a thread of its own; they queue what came and
+ * wake SDL's event loop with an event of kpui's type for the window, and the UI thread takes
+ * it from the queue (kpui_ak_take). Nothing from that thread reaches Kotlin.
+ * ------------------------------------------------------------------------------------------- */
+
+/* One thing the UI thread is to do: KPUI_AK_ACTIVATED, KPUI_AK_DEACTIVATED or KPUI_AK_ACTION. */
+typedef struct {
+    int kind;
+    int action;
+    uint64_t target;
+    /* The text of a SET_VALUE action, or NULL; kpui_ak_take hands it over, kpui_ak_text_free frees it. */
+    char *text;
+    int has_number;
+    double number;
+} KpuiAkRequest;
+
+#define KPUI_AK_QUEUE_SIZE 64
+
+typedef struct {
+    struct accesskit_unix_adapter *adapter;
+    pthread_mutex_t mutex;
+    uint32_t event_type;
+    uint32_t window;
+    KpuiAkRequest queue[KPUI_AK_QUEUE_SIZE];
+    int head;
+    int count;
+} KpuiAccessKit;
+
+static void kpui_ak_wake(KpuiAccessKit *ak) {
+    SDL_Event event;
+    memset(&event, 0, sizeof event);
+    event.type = ak->event_type;
+    event.user.windowID = ak->window;
+    SDL_PushEvent(&event);
+}
+
+/* Queues [request]; a full queue drops it, as a screen reader repeats what got no answer. */
+static void kpui_ak_queue(KpuiAccessKit *ak, KpuiAkRequest request) {
+    pthread_mutex_lock(&ak->mutex);
+    if (ak->count < KPUI_AK_QUEUE_SIZE) {
+        ak->queue[(ak->head + ak->count) % KPUI_AK_QUEUE_SIZE] = request;
+        ak->count++;
+    } else {
+        free(request.text);
+    }
+    pthread_mutex_unlock(&ak->mutex);
+    kpui_ak_wake(ak);
+}
+
+/* A screen reader came: the tree follows from the UI thread, so none is given here. */
+static struct accesskit_tree_update *kpui_ak_on_activate(void *data) {
+    KpuiAkRequest request = { KPUI_AK_ACTIVATED, 0, 0, NULL, 0, 0.0 };
+    kpui_ak_queue(data, request);
+    return NULL;
+}
+
+static void kpui_ak_on_deactivate(void *data) {
+    KpuiAkRequest request = { KPUI_AK_DEACTIVATED, 0, 0, NULL, 0, 0.0 };
+    kpui_ak_queue(data, request);
+}
+
+static void kpui_ak_on_action(struct accesskit_action_request *action, void *data) {
+    KpuiAkRequest request = { KPUI_AK_ACTION, (int)action->action, action->target_node, NULL, 0, 0.0 };
+    if (action->data.has_value) {
+        if (action->data.value.tag == ACCESSKIT_ACTION_DATA_VALUE && action->data.value.value != NULL) {
+            request.text = strdup(action->data.value.value);
+        } else if (action->data.value.tag == ACCESSKIT_ACTION_DATA_NUMERIC_VALUE) {
+            request.has_number = 1;
+            request.number = action->data.value.numeric_value;
+        }
+    }
+    kpui_ak.action_request_free(action);
+    kpui_ak_queue(data, request);
+}
+
+/*
+ * An adapter for the SDL window [window]; its handlers wake the loop with events of
+ * [event_type]. NULL when the library is missing.
+ */
+static KpuiAccessKit *kpui_ak_new(uint32_t event_type, uint32_t window) {
+    if (!kpui_ak_load()) return NULL;
+    KpuiAccessKit *ak = calloc(1, sizeof(KpuiAccessKit));
+    if (ak == NULL) return NULL;
+    pthread_mutex_init(&ak->mutex, NULL);
+    ak->event_type = event_type;
+    ak->window = window;
+    ak->adapter = kpui_ak.unix_adapter_new(kpui_ak_on_activate, ak, kpui_ak_on_action, ak, kpui_ak_on_deactivate, ak);
+    if (ak->adapter == NULL) {
+        pthread_mutex_destroy(&ak->mutex);
+        free(ak);
+        return NULL;
+    }
+    return ak;
+}
+
+/* Ends the adapter; its thread calls no handler after this returns. */
+static void kpui_ak_free(KpuiAccessKit *ak) {
+    kpui_ak.unix_adapter_free(ak->adapter);
+    for (int i = 0; i < ak->count; i++) free(ak->queue[(ak->head + i) % KPUI_AK_QUEUE_SIZE].text);
+    pthread_mutex_destroy(&ak->mutex);
+    free(ak);
+}
+
+/* Takes the oldest request into [out]; 0 when there is none. */
+static int kpui_ak_take(KpuiAccessKit *ak, KpuiAkRequest *out) {
+    pthread_mutex_lock(&ak->mutex);
+    int taken = ak->count > 0;
+    if (taken) {
+        *out = ak->queue[ak->head];
+        ak->head = (ak->head + 1) % KPUI_AK_QUEUE_SIZE;
+        ak->count--;
+    }
+    pthread_mutex_unlock(&ak->mutex);
+    return taken;
+}
+
+static void kpui_ak_text_free(char *text) { free(text); }
+
+/* Queues [request] as if a screen reader had sent it, for tests. */
+static void kpui_ak_simulate(KpuiAccessKit *ak, int kind, int action, uint64_t target, const char *text,
+                             int has_number, double number) {
+    KpuiAkRequest request = { kind, action, target, text != NULL ? strdup(text) : NULL, has_number, number };
+    kpui_ak_queue(ak, request);
+}
+
+typedef struct {
+    struct accesskit_tree_update *update;
+    int taken;
+} KpuiAkPending;
+
+static struct accesskit_tree_update *kpui_ak_factory(void *data) {
+    KpuiAkPending *pending = data;
+    pending->taken = 1;
+    return pending->update;
+}
+
+/*
+ * Hands [update] to the screen reader if one listens, and frees it otherwise. Returns whether
+ * it was taken.
+ */
+static int kpui_ak_send(KpuiAccessKit *ak, void *update) {
+    KpuiAkPending pending = { update, 0 };
+    kpui_ak.unix_adapter_update_if_active(ak->adapter, kpui_ak_factory, &pending);
+    if (!pending.taken) kpui_ak.tree_update_free(update);
+    return pending.taken;
+}
+
+static void kpui_ak_set_window_focused(KpuiAccessKit *ak, int focused) {
+    kpui_ak.unix_adapter_update_window_focus_state(ak->adapter, focused != 0);
+}
+
+/* Where the window is on the screen, with ([outer]) and without its frame. Only X11 knows. */
+static void kpui_ak_set_window_bounds(KpuiAccessKit *ak, double ox0, double oy0, double ox1, double oy1,
+                                      double ix0, double iy0, double ix1, double iy1) {
+    struct accesskit_rect outer = { ox0, oy0, ox1, oy1 };
+    struct accesskit_rect inner = { ix0, iy0, ix1, iy1 };
+    kpui_ak.unix_adapter_set_root_window_bounds(ak->adapter, outer, inner);
+}

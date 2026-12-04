@@ -1,7 +1,8 @@
 # Accessibility
 
 What kpui tells screen readers, how an app adds to it, and how to check it by hand (roadmap
-M8). How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md), "Semantics".
+M8). Screen readers reach kpui on Android (TalkBack) and in native Linux windows (Orca, through
+AT-SPI). How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md), "Semantics".
 
 ## What an app gets without doing anything
 
@@ -30,9 +31,9 @@ div {
     onClick { toggle() }
 }
 
-// An action besides the click.
+// An action besides the click; a value read as words and, for the desktop, as a number.
 div {
-    role(Role.Slider); valueText("$rating of 5")
+    role(Role.Slider); valueText("$rating of 5"); rangeValue(rating.toFloat(), 0f..5f)
     onAccessibilityAction(AccessibilityAction.Increment) { rating++ }
     onAccessibilityAction(AccessibilityAction.Decrement) { rating-- }
 }
@@ -73,8 +74,44 @@ What was checked so far (2026-12-03, Android 17 emulator, TalkBack): touching, d
 swiping forward and back through the gallery including scrolling, and that the tree Android
 sees (`adb shell uiautomator dump`) has the roles, labels and states above.
 
+## Checking with Orca (Linux, native)
+
+A native program (`kpui-native`) tells AT-SPI about its windows through
+[AccessKit](https://github.com/AccessKit/accesskit)'s library, `libaccesskit.so`, which it loads
+when it starts: from next to the program, from the build (`build/accesskit/`) for tests and
+debug builds, or where `LD_LIBRARY_PATH` says. Without it the program runs as before, and
+screen readers see nothing of it. `./gradlew :examples:native:linuxTarball` packs it.
+
+1. Run the gallery: `./gradlew :examples:native:runReleaseExecutableLinuxX64`.
+2. Start Orca (`orca`, or Super+Alt+S on GNOME). Check that:
+   - Tab moves through the controls and Orca reads each with its name, role and state: the
+     counter's "+" as a button, "I agree to the terms" as a check box that is not checked, the
+     sliders with their values;
+   - Orca's flat review and its mouse review read the texts between them, in order;
+   - Space or Enter presses a button and Orca reads the counter's new value when it is
+     reviewed; checkboxes, switches and radio buttons read their new state;
+   - the arrow keys move a focused slider, and Orca reads its new value.
+
+Without Orca, `kpui-native/scripts/check-atspi.sh` shows what AT-SPI sees and operates it as
+Orca would, on a D-Bus session of its own (it leaves the desktop's settings alone):
+
+```bash
+./gradlew :examples:native:linkDebugExecutableLinuxX64
+kpui-native/scripts/check-atspi.sh examples/native/build/bin/linuxX64/debugExecutable/kpui-gallery.kexe \
+    --press "+:button" --press "I agree to the terms:check box" --set "Steps:slider=9"
+```
+
+What was checked so far (2026-12-04, Arch Linux, at-spi2-core 2.62, with the script above, not
+yet with Orca itself): the gallery's tree with roles, names, states, values and positions;
+pressing buttons, checkboxes and radio buttons; a slider set through AT-SPI's Value interface
+moves one step towards the number.
+
 ## Not done yet
 
-The desktop: AccessKit on the native hosts (UIA, NSAccessibility, AT-SPI) and the JVM window
-(Java Access Bridge or AccessKit). Until then VoiceOver, NVDA and Orca see nothing of a kpui
-window. See the roadmap, M8.
+- Text fields tell their text as a value, but not through AT-SPI's Text interface (no caret,
+  selection or echo of typed text from the screen reader): that needs AccessKit's text runs.
+- The JVM window (Java Access Bridge or AccessKit) and the native hosts on macOS and Windows
+  (which come with M6's part 6): VoiceOver and NVDA see nothing of a kpui window yet.
+- Tab follows the order of painting, not the semantics tree (the same for the components).
+
+See the roadmap, M8.

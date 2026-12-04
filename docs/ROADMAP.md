@@ -924,7 +924,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android) and part 2a (native Linux) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -958,6 +958,23 @@ since `TextInput` has a `value`, and `onAction(...)` is `onAccessibilityAction`,
 `onAction` for typed actions; a role read as one thing takes its texts as its label. Left for
 part 2: AccessKit on the native hosts and the JVM window (VoiceOver, NVDA, Orca), and focus
 order following the tree (Tab still follows paint order, which is the same for the components).
+
+**Part 2a done: the native window on Linux** (ARCHITECTURE.md, "Semantics"; steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). `SdlWindow` hands its semantics to AccessKit's Unix
+adapter (accesskit-c 0.23.2), so Orca sees kpui windows through AT-SPI. Decisions: the library
+is loaded with `dlopen` instead of being linked, so that a program without it still runs and
+the libraries that build on `kpui-native` need no linker flags; it is fetched from AccessKit's
+release on GitHub (an archive of 66 MB with every platform, of which the header and the Linux
+library are kept; 2 MB stripped, which `linuxTarball` packs). Loaded, it adds 1.6 MB to the
+gallery's memory at its first frame (103.5 MB against 101.9 MB, offscreen, three runs each),
+with no screen reader listening. AccessKit's thread never reaches
+Kotlin: C queues its requests and wakes the event loop. Sliders and progress bars needed a
+number for AT-SPI's Value interface, so semantics gained `rangeValue` (`RangeValue`); a value
+set through it moves a slider one step towards the number. Checked with AT-SPI on a bus of its
+own (`kpui-native/scripts/check-atspi.sh`), not yet with Orca itself. Left for the following
+parts: text fields through AT-SPI's Text interface (caret, selection, echo of typed text, which
+needs AccessKit's text runs), the JVM window, the native hosts on macOS and Windows with M6's
+part 6, Android reading `rangeValue`, and Tab following the tree.
 
 ### M9 · Kotlin/Native performance
 
