@@ -65,11 +65,12 @@ jobs:
       - name: Install SDL3
         run: sudo cp -a "$HOME/sdl3/." /usr/local/ && sudo ldconfig
 
+      # Windows and macOS libraries are built for releases only (-Pkpui.allNativeTargets).
       - name: Verify
-        run: ./gradlew verify --stacktrace
+        run: ./gradlew verify -Pkpui.allNativeTargets --stacktrace
 
       - name: Publish to Maven Central
-        run: ./gradlew publishToMavenCentral --no-configuration-cache --stacktrace
+        run: ./gradlew publishToMavenCentral -Pkpui.allNativeTargets --no-configuration-cache --stacktrace
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

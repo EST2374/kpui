@@ -1,5 +1,5 @@
 // Klib ABI Dump
-// Targets: [linuxX64, macosArm64, macosX64, mingwX64, wasmJs]
+// Targets: [linuxX64, wasmJs]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
