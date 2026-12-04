@@ -173,6 +173,11 @@ class LauncherView(
     private fun ParentElement.home() = div {
         val ink = ink(model.wallpaperTone == WallpaperTone.Light)
         id("home")
+        // The home screen fades out as the drawer comes in, twice as fast, so that the icons of
+        // the two never show through each other. It reappears faded out while the drawer
+        // glides away; anywhere else (the launcher starting, coming back) it is there at once.
+        val from = if (model.drawerMoving) 1f else drawerTarget()
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = from) { t -> opacity((1f - 2f * t).coerceIn(0f, 1f)) }
         flex1(); col(); relative(); py(if (compact) 12.px else 24.px)
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (!swallowClick && model.editing) model.stopEditing() }
@@ -436,22 +441,34 @@ class LauncherView(
     private fun ParentElement.drawer() = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
-        col(); textColor(Color.White)
-        val safe = SystemAppearance.safeArea
-        pt(safe.top.px); pb(safe.bottom.px); pl(safe.left.px); pr(safe.right.px)
+        textColor(Color.White)
+        // The shade over the wallpaper comes with the drawer from the start.
         bg(if (systemWallpaper) Color.Black.withAlpha(0.55f) else rgb(0x101018))
-        val pulling = pull >= 0f
-        val target = if (pulling) pull else if (model.drawerOpen) 1f else 0f
-        animate(target, if (pulling) 0 else LauncherModel.DRAWER_MILLIS, Easing.EaseOut, from = 0f) { t ->
-            opacity(t)
-            val shift = (1f - t) * DRAWER_SHIFT
-            top(shift.px); bottom((-shift).px)
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        val safe = SystemAppearance.safeArea
+        div {
+            id("drawer-content")
+            absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px); col()
+            pt(safe.top.px); pb(safe.bottom.px); pl(safe.left.px); pr(safe.right.px)
+            // Its apps only in the second half, once the home screen's are gone (they fade out
+            // in the first): the two grids never show through each other.
+            animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t ->
+                opacity((2f * t - 1f).coerceIn(0f, 1f))
+                val shift = (1f - t) * DRAWER_SHIFT
+                top(shift.px); bottom((-shift).px)
+            }
+            val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
+            if (!bottomSearch) searchBar()
+            drawerPager(pageWidth - safe.horizontal, windowHeight - safe.vertical)
+            if (bottomSearch) searchBar()
         }
-        val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
-        if (!bottomSearch) searchBar()
-        drawerPager(pageWidth - safe.horizontal, windowHeight - safe.vertical)
-        if (bottomSearch) searchBar()
     }
+
+    /** Where the drawer is going: 1 open, 0 closed, or where the finger pulled it. */
+    private fun drawerTarget(): Float = if (pull >= 0f) pull else if (model.drawerOpen) 1f else 0f
+
+    /** A finger moves the drawer at once; otherwise it glides. */
+    private fun drawerMillis(): Int = if (pull >= 0f) 0 else LauncherModel.DRAWER_MILLIS
 
     private fun ParentElement.searchBar() = div {
         id("search")
