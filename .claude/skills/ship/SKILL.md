@@ -13,7 +13,8 @@ The maintainer publishes everything themselves. You stop at local commits: never
    `test`.
 2. Run the `verify` skill. Do not continue with failing tests or broken screenshots.
 3. Review `git diff` yourself: no debug output, no stray files, docs updated (README,
-   `docs/ARCHITECTURE.md`, `AGENTS.md` when commands or conventions changed).
+   `docs/ARCHITECTURE.md`, `AGENTS.md` when commands or conventions changed; the roadmap's
+   checkbox when an item lands; `CHANGELOG.md` and the `api/` dumps when public API changed).
 4. Commit locally with a Conventional Commit subject (`feat(components): add tabs`) and a body
    that says why. One concern per commit. No `Co-Authored-By` trailer and no "generated with"
    line: commits carry the maintainer's identity only.

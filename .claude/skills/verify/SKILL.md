@@ -35,7 +35,12 @@ never report success for a step you skipped.
    button for lack of room below, "Duplicate" under the pointer, "Archive" faded, "Delete" red),
    `gallery-dialog.png` (a dialog in the middle over a dimmed page), `gallery-tooltip.png`
    (a dark bubble above "Hover me"), `gallery-sheet-phone.png` and `gallery-sheet-phone-dark.png`
-   (a sheet along the bottom edge, full width, rounded only at the top, over a dimmed page).
+   (a sheet along the bottom edge, full width, rounded only at the top, over a dimmed page),
+   `gallery-menubar.png` and `gallery-menubar-dark.png` (the Commands card's "File" menu open
+   from its menu bar, "Duplicate note" under the pointer), `gallery-palette.png` and
+   `gallery-palette-phone-dark.png` (the command palette, opened with Ctrl+Shift+P and filtered
+   by "n", at desktop and phone width), `gallery-inspector.png` (the inspector after "+" was
+   clicked once: the "+" button's box and the view that rendered).
    Look for clipped or wrapped text, overlapping boxes, missing borders and wrong colours.
    If the change is not visible in the gallery, add it to
    `examples/gallery/.../GalleryView.kt` or add a shot to `examples/desktop/.../Screenshots.kt`.
@@ -58,4 +63,8 @@ never report success for a step you skipped.
    adb emu kill
    ```
 
-4. **Everything at once** (what CI runs): `./gradlew verify`
+4. **Public API.** If a published module's public API changed on purpose, run
+   `./gradlew updateKotlinAbi`, check the diff of `*/api/*.api` and add a line under
+   "Unreleased" in `CHANGELOG.md`; `verify` fails on an API dump that is out of date.
+
+5. **Everything at once** (what CI runs): `./gradlew verify`
