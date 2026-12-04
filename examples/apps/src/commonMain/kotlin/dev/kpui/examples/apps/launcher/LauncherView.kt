@@ -111,13 +111,28 @@ class LauncherView(
     // What the last frame measured, for the gestures: the window's size and the drawer's pages.
     private var pageWidth = 0f
     private var windowHeight = 0f
-    private var drawerPages = 1
+
+    // The home screen's and the drawer's contents are views of their own, kept while the launcher
+    // lives and in the tree even where they do not show: a finger pulling the drawer, or the
+    // drawer opening, renders only what moves them, not their apps (LAUNCHER-ROADMAP.md, drawer
+    // cache).
+    private val homeContent = HomeContent()
+    private val drawerContent = DrawerContent()
 
     /** How far a sideways swipe has moved the pages, while the finger is down. */
-    private var swipe by state(0f)
-    private var swiping by state(false)
-    private var drawerSwipe by state(0f)
-    private var drawerSwiping by state(false)
+    private var swipe: Float
+        get() = homeContent.swipe
+        set(value) { homeContent.swipe = value }
+    private var swiping: Boolean
+        get() = homeContent.swiping
+        set(value) { homeContent.swiping = value }
+    private var drawerSwipe: Float
+        get() = drawerContent.swipe
+        set(value) { drawerContent.swipe = value }
+    private var drawerSwiping: Boolean
+        get() = drawerContent.swiping
+        set(value) { drawerContent.swiping = value }
+    private val drawerPages: Int get() = drawerContent.pages
 
     /** How far a finger has pulled the drawer in (0 closed, 1 open), or -1 while none does. */
     private var pull by state(-1f)
@@ -131,9 +146,7 @@ class LauncherView(
         pageWidth = size.width
         windowHeight = size.height
         val lightWallpaper = model.wallpaperTone == WallpaperTone.Light
-        val pulling = pull >= 0f
-        val drawerShown = model.drawerOpen || model.drawerMoving || pulling
-        val homeShown = !model.drawerOpen || model.drawerMoving || pulling
+        val drawerShown = model.drawerOpen || model.drawerMoving || pull >= 0f
         // The drawer darkens the wallpaper, so it always has light text; the home screen
         // follows the wallpaper.
         val darkInk = lightWallpaper && !model.drawerOpen
@@ -162,8 +175,8 @@ class LauncherView(
         onMouseMove { event -> if (event.isDragging) movePress(event.position) }
         onMouseUp { event -> if (event.button == MouseButton.Left) endPress() }
 
-        if (homeShown) home()
-        if (drawerShown) drawer()
+        home()
+        drawer(drawerShown)
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.settingsOpen) settingsSheet()
@@ -174,21 +187,32 @@ class LauncherView(
     // -----------------------------------------------------------------------------------------
 
     private fun ParentElement.home() = div {
-        val ink = ink(model.wallpaperTone == WallpaperTone.Light)
         id("home")
         // The home screen fades out in the first part of the drawer's way, the drawer's apps
-        // come in the rest, so that the icons of the two never show through each other. It
-        // reappears faded out while the drawer glides away; anywhere else (the launcher starting,
-        // coming back) it is there at once.
-        val from = if (model.drawerMoving) 1f else drawerTarget()
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = from) { t -> fade(1f - t / CROSSFADE) }
-        flex1(); col(); relative(); py(if (compact) 12.px else 24.px)
+        // come in the rest, so that the icons of the two never show through each other.
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t -> fade(1f - t / CROSSFADE) }
+        flex1(); col()
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (!swallowClick && model.editing) model.stopEditing() }
+        child(homeContent)
+    }
+
+    /** What the home screen shows: its pages, the dots, the dock and the bars of the edit mode. */
+    private inner class HomeContent : View() {
+        /** How far a sideways swipe has moved the pages, while the finger is down. */
+        var swipe by state(0f)
+        var swiping by state(false)
+
+        override fun render(): Element = div { homeParts() }
+    }
+
+    private fun Div.homeParts() {
+        val ink = ink(model.wallpaperTone == WallpaperTone.Light)
+        flex1(); col(); relative(); py(if (compact) 12.px else 24.px)
         // No onScrollWheel for the mouse wheel: on Android it would turn every swipe here into
         // scroll events, and the rest of the swipe would scroll the drawer that just opened
         // (FEEDBACK.md, launcher 2).
-        pager(pageWidth, ink)
+        pager(windowSize().width, ink)
         pageDots("dot", model.pages.size, model.page, ink, always = model.editing) { model.showPage(it) }
         if (model.editing) editBar(ink) else allApps(ink)
         dock(ink)
@@ -439,16 +463,17 @@ class LauncherView(
 
     /**
      * The drawer, over the home screen and the bars: a search field (at the top or the bottom, as
-     * the settings say) and pages of apps. It glides in when it appears and out before it goes,
-     * and follows a finger that pulls it.
+     * the settings say) and pages of apps. It glides in and out, and follows a finger that pulls
+     * it. Closed, it stays in the tree, hidden, so that its apps are ready when it opens.
      */
-    private fun ParentElement.drawer() = div {
+    private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         textColor(Color.White)
+        if (!shown) hidden()
         // The shade over the wallpaper comes with the drawer from the start: in its colour, which
         // costs nothing, where an opacity would draw the whole screen into a layer of its own.
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t ->
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
             bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
         }
         val safe = SystemAppearance.safeArea
@@ -458,14 +483,31 @@ class LauncherView(
             pt(safe.top.px); pb(safe.bottom.px); pl(safe.left.px); pr(safe.right.px)
             // Its apps only once the home screen's are gone: the two grids never show through
             // each other.
-            animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t ->
+            animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
                 fade((t - CROSSFADE) / (1f - CROSSFADE))
                 val shift = (1f - t) * DRAWER_SHIFT
                 top(shift.px); bottom((-shift).px)
             }
+            child(drawerContent)
+        }
+    }
+
+    /** What the drawer shows: the search field and the pages of apps. */
+    private inner class DrawerContent : View() {
+        /** How far a sideways swipe has moved the drawer's pages, while the finger is down. */
+        var swipe by state(0f)
+        var swiping by state(false)
+
+        /** How many pages the last render made: the gestures need it, nothing draws it. */
+        var pages = 1
+
+        override fun render(): Element = div {
+            flex1(); col(); minH(0.px)
+            val safe = SystemAppearance.safeArea
+            val size = windowSize()
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
             if (!bottomSearch) searchBar()
-            drawerPager(pageWidth - safe.horizontal, windowHeight - safe.vertical)
+            pages = drawerPager(size.width - safe.horizontal, size.height - safe.vertical, swipe, swiping)
             if (bottomSearch) searchBar()
         }
     }
@@ -481,8 +523,10 @@ class LauncherView(
     /** Where the drawer is going: 1 open, 0 closed, or where the finger pulled it. */
     private fun drawerTarget(): Float = if (pull >= 0f) pull else if (model.drawerOpen) 1f else 0f
 
-    /** A finger moves the drawer at once; otherwise it glides. */
-    private fun drawerMillis(): Int = if (pull >= 0f) 0 else LauncherModel.DRAWER_MILLIS
+    /**
+     * A finger moves the drawer at once, and so does leaving the launcher; otherwise it glides.
+     */
+    private fun drawerMillis(): Int = if (pull >= 0f || !model.drawerMoving) 0 else LauncherModel.DRAWER_MILLIS
 
     private fun ParentElement.searchBar() = div {
         id("search")
@@ -496,14 +540,14 @@ class LauncherView(
         }) { model.search(it) }
     }
 
-    private fun ParentElement.drawerPager(width: Float, height: Float) {
+    /** The drawer's pages of apps and their dots; returns how many pages there are. */
+    private fun ParentElement.drawerPager(width: Float, height: Float, swipe: Float, swiping: Boolean): Int {
         val apps = model.visibleApps
         val columns = if (compact) 4 else (width / 104f).toInt().coerceAtLeast(4)
         // The search field and the dots take the rest.
         val rows = ((height - 100f) / DRAWER_ROW).toInt().coerceIn(3, 8)
         val perPage = columns * rows
         val count = ((apps.size + perPage - 1) / perPage).coerceAtLeast(1)
-        drawerPages = count
         val current = model.drawerPage.coerceAtMost(count - 1)
         div {
             id("apps")
@@ -517,7 +561,7 @@ class LauncherView(
             div {
                 id("drawer-strip-${model.visits}")
                 absolute(); top(0.px); bottom(0.px); row(); w((width * count).px)
-                animate(-current * width + drawerSwipe, if (drawerSwiping) 0 else SETTLE_MILLIS) { left(it.px) }
+                animate(-current * width + swipe, if (swiping) 0 else SETTLE_MILLIS) { left(it.px) }
                 for (p in 0 until count) div {
                     id("drawer-page-$p")
                     w(width.px); flexNone(); col(); px(8.px); py(4.px)
@@ -543,6 +587,7 @@ class LauncherView(
             h(28.px); flexNone(); col(); justifyCenter()
             pageDots("drawer-dot", count, current, Color.White, always = false) { model.showDrawerPage(it) }
         }
+        return count
     }
 
     // -----------------------------------------------------------------------------------------

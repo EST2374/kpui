@@ -100,6 +100,30 @@ class LauncherTest {
         assertFalse(window.shows("Search apps"))
     }
 
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun pullingAndOpeningTheDrawerBuildNoAppsAgain() {
+        val rendered = ArrayList<Int>()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        window.mouseDown(195f, 500f, touch = true)
+        window.mouseMove(195f, 400f)
+        host.renderPng()
+        window.mouseMove(195f, 300f)
+        host.renderPng()
+        window.mouseUp(195f, 300f)
+        settle()
+        assertTrue(model.drawerOpen)
+        assertTrue(window.shows("Search apps"))
+        // Only the launcher's root, which moves the home screen and the drawer: their contents
+        // are views of their own whose data did not change.
+        assertTrue(rendered.all { it <= 1 }, "views rendered per frame: $rendered")
+
+        rendered.clear()
+        model.search("ma")
+        host.renderPng()
+        assertTrue(rendered.max() > 1, "a search renders the drawer's apps: $rendered")
+    }
+
     @Test
     fun aShortPullLetsTheDrawerGlideBack() {
         window.mouseDown(195f, 500f, touch = true)

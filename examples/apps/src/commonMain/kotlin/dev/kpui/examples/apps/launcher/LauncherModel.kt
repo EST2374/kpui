@@ -288,6 +288,12 @@ fun interface LauncherClock {
     fun now(): Pair<String, String>
 }
 
+/** Whether the drawer is open and whether it is on its way: [LauncherModel.drawerOpen]. */
+private class DrawerMotion : Entity() {
+    var open by state(false)
+    var moving by state(false)
+}
+
 /**
  * The launcher's state: the apps, the dock, the home screen's pages, the app drawer and its
  * search, the menu that a long press opens on an app, the edit mode and an app being dragged.
@@ -384,16 +390,22 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
+    // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
+    // and opening the drawer should not build them again.
+    private val drawerMotion = DrawerMotion()
+
     /** Whether the app drawer covers the home screen. */
-    var drawerOpen by state(false)
-        private set
+    var drawerOpen: Boolean
+        get() = drawerMotion.open
+        private set(value) { drawerMotion.open = value }
 
     /**
      * Whether the drawer is gliding in or out: then the home screen and the drawer are both
      * shown, the one over the other.
      */
-    var drawerMoving by state(false)
-        private set
+    var drawerMoving: Boolean
+        get() = drawerMotion.moving
+        private set(value) { drawerMotion.moving = value }
 
     /** The drawer's page, from 0; the view knows how many apps fit on one. */
     var drawerPage by state(0)
