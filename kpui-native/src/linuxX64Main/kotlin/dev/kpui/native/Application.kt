@@ -62,6 +62,9 @@ internal class EventLoop private constructor() {
     /** An event of kpui's own that only wakes the loop: something was dispatched or a frame wanted. */
     private val wakeType: UInt = SDL_RegisterEvents(1)
 
+    /** An event of kpui's own for a window: a screen reader asked for something (see [NativeAccessibility]). */
+    val accessibilityType: UInt = SDL_RegisterEvents(1)
+
     val isEmpty: Boolean get() = windows.isEmpty()
 
     val isLoopThread: Boolean get() = pthread_self() == thread
@@ -116,6 +119,7 @@ internal class EventLoop private constructor() {
     private fun handle(event: SDL_Event) {
         when (val type = event.type) {
             wakeType -> {}
+            accessibilityType -> windows[event.user.windowID]?.handleAccessibility()
             SDL_EVENT_QUIT -> for (window in windows.values.toList()) window.close()
             SDL_EVENT_SYSTEM_THEME_CHANGED -> SystemAppearance.isDark = isDarkTheme()
             else -> if (type in WINDOW_EVENTS || type in INPUT_EVENTS) {

@@ -413,6 +413,7 @@ fun slider(
         val delta = if (step > 0f) step else span / 20f
         role(Role.Slider)
         valueText(sliderValueText(value, range, step))
+        rangeValue(value, range)
         onAccessibilityAction(AccessibilityAction.Increment) { onChange(snap(value + delta)) }
         onAccessibilityAction(AccessibilityAction.Decrement) { onChange(snap(value - delta)) }
         onKeyDown { event ->
@@ -541,6 +542,7 @@ fun progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
         bg(palette.track)
         role(Role.ProgressBar)
         valueText("${(progress.coerceIn(0f, 1f) * 100f).roundToInt()} %")
+        rangeValue(progress.coerceIn(0f, 1f), 0f..1f)
         current.styles.apply(this, "progress")
         div {
             hFull()

@@ -646,8 +646,19 @@ virtual views (Android widget class names by role, so that TalkBack says "button
 "seek bar"). The view itself is not focusable for a screen reader, or TalkBack would stop on it
 and read the whole window as one; it still takes keyboard focus. A slider steps with the scroll
 actions, as Android's `SeekBar` does. Exploring by touch goes through `dispatchHoverEvent`,
-which picks the smallest node under the finger. The desktop hosts have none of this yet (see
-[ACCESSIBILITY.md](ACCESSIBILITY.md)).
+which picks the smallest node under the finger.
+
+On the native desktop (Linux), `NativeAccessibility` hands the tree to AccessKit's Unix adapter,
+which speaks AT-SPI: node ids are the semantics ids, under a window node 0 whose transform
+scales logical pixels to SDL's window coordinates. AccessKit asks and answers on a thread of its
+own, so the C side of `accesskit.def` queues what it hears (a screen reader came or went, an
+action) and wakes the event loop with an event of kpui's; the loop takes the queue on the UI
+thread. AccessKit is loaded with `dlopen` and only its handful of functions are bound, so a
+program that does not ship the library runs as before. A change of structure sends the whole
+tree, which AccessKit compares with the last one itself; other frames send the nodes that
+changed. A slider's number (`rangeValue`) becomes AT-SPI's Value interface; setting it moves the
+slider one step towards the number, since kpui's sliders know their steps. The JVM window has
+none of this yet (see [ACCESSIBILITY.md](ACCESSIBILITY.md)).
 
 ### Input methods (roadmap M7)
 

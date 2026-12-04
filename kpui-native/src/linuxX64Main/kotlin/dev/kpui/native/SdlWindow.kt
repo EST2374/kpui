@@ -36,7 +36,8 @@ import kotlin.math.roundToInt
  */
 class SdlWindow internal constructor(
     private val loop: EventLoop,
-    title: String,
+    /** The window's title, which a screen reader reads for it. */
+    internal val title: String,
     width: Int,
     height: Int,
     resizable: Boolean,
@@ -92,6 +93,9 @@ class SdlWindow internal constructor(
     /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
     private var inputArea: dev.kpui.Rect? = null
 
+    /** What tells screen readers about the window; null where AccessKit's library is missing. */
+    internal val accessibility: NativeAccessibility?
+
     init {
         val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
         sdl = SDL_CreateWindow(title, width, height, flags) ?: error("SDL could not open a window: ${sdlError()}")
@@ -114,6 +118,7 @@ class SdlWindow internal constructor(
         id = SDL_GetWindowID(sdl)
         window = Window(this, root)
         loop.register(this)
+        accessibility = NativeAccessibility.create(this, loop.accessibilityType)
         // Shown before the first frame: on Wayland a surface takes no picture before it is a window.
         SDL_ShowWindow(sdl)
         drawIfWanted(nowMillis())
@@ -125,6 +130,7 @@ class SdlWindow internal constructor(
         closed = true
         loop.unregister(this)
         if (textInput) SDL_StopTextInput(sdl)
+        accessibility?.close()
         window.dispose()
         gpu?.close()
         texture?.let { SDL_DestroyTexture(it) }
@@ -294,6 +300,41 @@ class SdlWindow internal constructor(
         return made
     }
 
+    /** Logical pixels to SDL's window coordinates, as its mouse events give them. */
+    internal val logicalToWindow: Float get() = scale() / density()
+
+    /** Whether the window has the keyboard. */
+    internal val hasInputFocus: Boolean get() = SDL_GetWindowFlags(sdl) and SDL_WINDOW_INPUT_FOCUS != 0uL
+
+    /**
+     * Where the window is on the screen, in SDL's coordinates: with its frame (left, top, right,
+     * bottom), then without. Only X11 tells a program where its window is; elsewhere it is at 0, 0.
+     */
+    internal fun screenBounds(): DoubleArray = memScoped {
+        val x = alloc<IntVar>()
+        val y = alloc<IntVar>()
+        val w = alloc<IntVar>()
+        val h = alloc<IntVar>()
+        SDL_GetWindowPosition(sdl, x.ptr, y.ptr)
+        SDL_GetWindowSize(sdl, w.ptr, h.ptr)
+        val top = alloc<IntVar>()
+        val left = alloc<IntVar>()
+        val bottom = alloc<IntVar>()
+        val right = alloc<IntVar>()
+        // Fails where the frame is unknown (Wayland), leaving the borders at 0.
+        SDL_GetWindowBordersSize(sdl, top.ptr, left.ptr, bottom.ptr, right.ptr)
+        val x0 = x.value.toDouble()
+        val y0 = y.value.toDouble()
+        val x1 = x0 + w.value
+        val y1 = y0 + h.value
+        doubleArrayOf(x0 - left.value, y0 - top.value, x1 + right.value, y1 + bottom.value, x0, y0, x1, y1)
+    }
+
+    /** Does what screen readers asked for, on the UI thread; the loop calls it when AccessKit woke it. */
+    internal fun handleAccessibility() {
+        if (!closed) accessibility?.handleRequests()
+    }
+
     /** The display's scale: logical pixels to the window's pixels. */
     private fun scale(): Float = SDL_GetWindowDisplayScale(sdl).takeIf { it > 0f } ?: 1f
 
@@ -308,8 +349,14 @@ class SdlWindow internal constructor(
         val toLogical = density() / scale()
         when (event.type) {
             SDL_EVENT_WINDOW_CLOSE_REQUESTED -> close()
-            SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_RESIZED,
-            SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
+            SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
+            SDL_EVENT_WINDOW_RESIZED -> {
+                requestFrame()
+                accessibility?.windowMoved()
+            }
+            SDL_EVENT_WINDOW_MOVED -> accessibility?.windowMoved()
+            SDL_EVENT_WINDOW_FOCUS_GAINED -> accessibility?.windowFocused(true)
+            SDL_EVENT_WINDOW_FOCUS_LOST -> accessibility?.windowFocused(false)
             SDL_EVENT_WINDOW_EXPOSED -> present()
             SDL_EVENT_WINDOW_MOUSE_LEAVE -> window.mouseExit()
             SDL_EVENT_MOUSE_MOTION -> window.mouseMove(event.motion.x * toLogical, event.motion.y * toLogical, modifiers())

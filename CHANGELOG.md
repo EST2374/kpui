@@ -13,6 +13,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   On Android `KpuiView` is now a `ViewGroup`: `addPlatformView(key, view)` shows a `View` there.
   `Scene` has the operation `platformView`, `SceneVisitor` a method for it with an empty
   default, and `DrawOp` the class `PlatformView`.
+- `kpui-native`: screen readers on Linux. Windows tell AT-SPI (Orca) what they show through
+  AccessKit's library, which a program loads when it starts and runs without.
+- `kpui-core`: `Div.rangeValue(value, range)` gives a slider's or progress bar's value as a
+  number; `SemanticsNode.range` (`RangeValue`). The components' sliders and progress bars set it.
 - `kpui-core`: `Window.holdPress()` keeps the press in progress from becoming a scroll, so a
   long press can pick an item up and drag it out of a scrolling list.
 - `kpui-core`: `Div.animate(..., from = ...)` and `Window.animate(..., from = ...)` start an

@@ -16,6 +16,8 @@ val allNativeTargets = providers.gradleProperty("kpui.allNativeTargets").map { i
 
 // wgpu-native, fetched once for kpui-wgpu and kpui-native.
 apply(from = "gradle/wgpu-native.gradle.kts")
+// AccessKit's C library, for kpui-native's screen reader support.
+apply(from = "gradle/accesskit.gradle.kts")
 
 allprojects {
     group = providers.gradleProperty("kpui.group").get()

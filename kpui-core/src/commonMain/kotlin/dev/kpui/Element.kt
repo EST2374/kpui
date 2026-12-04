@@ -674,6 +674,14 @@ open class Div : Element(), Styled, ParentElement {
     /** A value read after the label: "40 %" for a slider, "3 of 10" for a pager. */
     fun valueText(text: String): Div = apply { semanticsProps().valueText = text }
 
+    /**
+     * Where a slider or progress bar stands in [range], as a number: screen readers on the
+     * desktop take a slider's value from it, and [valueText] says how it is read.
+     */
+    fun rangeValue(value: Float, range: ClosedFloatingPointRange<Float>): Div = apply {
+        semanticsProps().range = RangeValue(value, range.start, range.endInclusive)
+    }
+
     /** Whether a checkbox, switch or radio button is on, for a screen reader. */
     fun checked(value: Boolean): Div = apply { semanticsProps().checked = value }
 

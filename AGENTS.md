@@ -229,6 +229,11 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
+- `kpui-native` loads AccessKit (`libaccesskit.so`, screen readers through AT-SPI) with
+  `dlopen`, so nothing links it and only the functions in `accesskit.def`'s C part are bound;
+  a new AccessKit function goes there, with its address looked up in `kpui_ak_load`. The root
+  project fetches it (`gradle/accesskit.gradle.kts`) into `build/accesskit/`, which the tests'
+  and debug programs' run paths name.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without
