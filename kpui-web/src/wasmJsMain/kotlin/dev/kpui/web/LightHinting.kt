@@ -1,37 +1,23 @@
 package dev.kpui.web
 
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.round
+import kotlin.math.roundToInt
+
+// Light hinting as FreeType's auto-hinter does it for Latin script (src/autofit/aflatin.c and
+// afhints.c, FreeType 2.14), which Skia asks for on Linux and kpui-native uses directly: the
+// glyphs on the JVM's screenshots are drawn with it. This is a port of the parts that light
+// hinting runs (vertical only, stems keep their widths), in the same 26.6 fixed-point numbers,
+// so that the same outline lands on the same pixels. FreeType is used under the FreeType
+// License (FTL): portions of this file are copyright (C) 2003-2025 by David Turner, Robert
+// Wilhelm, and Werner Lemberg.
 
 /**
  * A glyph's outline as HarfBuzz draws it, in font units with y upwards: commands `M`, `L`, `Q`,
  * `C` and `Z` and the points they take, in [xs] and [ys].
  */
 internal class Outline(val commands: CharArray, val xs: FloatArray, val ys: FloatArray) {
-    /** The outline as an SVG path, with [ys] replaced by [hintedYs] and [xs] times [scaleX]. */
-    fun toSvg(scaleX: Float, hintedYs: FloatArray): String {
-        val out = StringBuilder(commands.size * 24)
-        var p = 0
-        for (command in commands) {
-            out.append(command)
-            val points = when (command) {
-                'M', 'L' -> 1
-                'Q' -> 2
-                'C' -> 3
-                else -> 0
-            }
-            for (k in 0 until points) {
-                if (k > 0) out.append(' ')
-                out.append(xs[p] * scaleX).append(',').append(hintedYs[p])
-                p++
-            }
-        }
-        return out.toString()
-    }
-
     companion object {
         /** Reads what harfbuzzjs's `glyphToPath` writes: `M1,2L3,4Q5,6 7,8C...Z`. */
         fun parse(svg: String): Outline {
@@ -59,270 +45,1262 @@ internal class Outline(val commands: CharArray, val xs: FloatArray, val ys: Floa
     }
 }
 
-/**
- * Where a face's letters line up, in font units, y upwards: the tops of flat and of round
- * lowercase letters (`x`, `o`) and capitals (`H`, `O`), the bottom of round letters (`o`) and of
- * descenders (`p`). `NaN` where the face lacks the letter.
- */
-internal class Blues(
-    val xHeight: Float,
-    val xHeightRound: Float,
-    val capHeight: Float,
-    val capHeightRound: Float,
-    val baselineRound: Float,
-    val descender: Float,
-)
+/** A blue zone: a height that letters line up at ([ref]) and how far round ones overshoot it ([shoot]), in font units. */
+internal class Blue(val ref: Int, val shoot: Int, val top: Boolean, val adjustment: Boolean, val neutral: Boolean = false)
+
+/** Letters whose tops or bottoms make a blue zone, as afblue.dat lists them. */
+internal class BlueLetters(val letters: String, val top: Boolean, val xHeight: Boolean = false, val neutral: Boolean = false)
 
 /**
- * Light hinting, vertical only: what FreeType's auto-hinter does in its "light" mode, which
- * Skia uses on Linux for the JVM's text and kpui-native for its own, reduced to its main steps.
- * Without it, glyphs drawn from their outlines are softer at their tops, bottoms and horizontal
- * strokes than the same text on the desktop.
+ * The scripts that FreeType hints with its Latin writing system, each with its blue zones, the
+ * letters it measures stroke thickness on, and the characters it is used for (afscript.h,
+ * afblue.dat, afranges.c). A glyph of none of them is left as it is here; FreeType hints those
+ * with its CJK writing system, which is not ported.
+ */
+internal enum class HintingStyle(private val ranges: IntArray, val standard: String, private val blueLetters: List<BlueLetters>) {
+    Arabic(
+        intArrayOf(0x0600, 0x06FF, 0x0750, 0x07FF, 0x0870, 0x089F, 0x08A0, 0x08FF, 0xFB50, 0xFDFF, 0xFE70, 0xFEFF, 0x10EC0, 0x10EFF, 0x1EE00, 0x1EEFF),
+        "\u0644\u062D\u0640",
+        listOf(
+            BlueLetters("\u0627\u0625\u0644\u0643\u0637\u0638", top = true),
+            BlueLetters("\u062A\u062B\u0637\u0638\u0643", top = false),
+            BlueLetters("\u0640", top = false, neutral = true),
+        ),
+    ),
+    Cyrillic(
+        intArrayOf(0x0400, 0x04FF, 0x0500, 0x052F, 0x2DE0, 0x2DFF, 0xA640, 0xA69F, 0x1C80, 0x1C8F, 0x1E030, 0x1E08F),
+        "\u043E\u041E",
+        listOf(
+            BlueLetters("\u0411\u0412\u0415\u041F\u0417\u041E\u0421\u042D", top = true),
+            BlueLetters("\u0411\u0412\u0415\u0428\u0417\u041E\u0421\u042D", top = false),
+            BlueLetters("\u0445\u043F\u043D\u0448\u0435\u0437\u043E\u0441", top = true, xHeight = true),
+            BlueLetters("\u0445\u043F\u043D\u0448\u0435\u0437\u043E\u0441", top = false),
+            BlueLetters("\u0440\u0443\u0444", top = false),
+        ),
+    ),
+    Greek(
+        intArrayOf(0x0370, 0x03FF, 0x1F00, 0x1FFF),
+        "\u03BF\u039F",
+        listOf(
+            BlueLetters("\u0393\u0392\u0395\u0396\u0398\u039F\u03A9", top = true),
+            BlueLetters("\u0392\u0394\u0396\u039E\u0398\u039F", top = false),
+            BlueLetters("\u03B2\u03B8\u03B4\u03B6\u03BB\u03BE", top = true),
+            BlueLetters("\u03B1\u03B5\u03B9\u03BF\u03C0\u03C3\u03C4\u03C9", top = true, xHeight = true),
+            BlueLetters("\u03B1\u03B5\u03B9\u03BF\u03C0\u03C3\u03C4\u03C9", top = false),
+            BlueLetters("\u03B2\u03B3\u03B7\u03BC\u03C1\u03C6\u03C7\u03C8", top = false),
+        ),
+    ),
+    Hebrew(
+        intArrayOf(0x0590, 0x05FF, 0xFB1D, 0xFB4F),
+        "\u05DD",
+        listOf(
+            BlueLetters("\u05D1\u05D3\u05D4\u05D7\u05DA\u05DB\u05DD\u05E1", top = true),
+            BlueLetters("\u05D1\u05D8\u05DB\u05DD\u05E1\u05E6", top = false),
+            BlueLetters("\u05E7\u05DA\u05DF\u05E3\u05E5", top = false),
+        ),
+    ),
+    Latin(
+        intArrayOf(
+            0x0020, 0x007F, 0x00A0, 0x00A9, 0x00AB, 0x00B1, 0x00B4, 0x00B8, 0x00BB, 0x00FF, 0x0100, 0x017F,
+            0x0180, 0x024F, 0x0250, 0x02AF, 0x02B9, 0x02DF, 0x02E5, 0x02FF, 0x0300, 0x036F, 0x1AB0, 0x1ABE,
+            0x1D00, 0x1D2B, 0x1D6B, 0x1D77, 0x1D79, 0x1D7F, 0x1D80, 0x1D9A, 0x1DC0, 0x1DFF, 0x1E00, 0x1EFF,
+            0x2000, 0x206F, 0x20A0, 0x20B8, 0x20BA, 0x20CF, 0x2150, 0x218F, 0x2C60, 0x2C7B, 0x2C7E, 0x2C7F,
+            0x2E00, 0x2E7F, 0xA720, 0xA76F, 0xA771, 0xA7F0, 0xA7F2, 0xA7F7, 0xA7FA, 0xA7FF, 0xAB30, 0xAB5B,
+            0xAB60, 0xAB68, 0xAB6A, 0xAB6F, 0xFB00, 0xFB06, 0x1D400, 0x1D7FF, 0x1DF00, 0x1DFFF,
+        ),
+        "oO0",
+        listOf(
+            BlueLetters("THEZOCQS", top = true),
+            BlueLetters("HEZLOCUS", top = false),
+            BlueLetters("fijkdbh", top = true),
+            BlueLetters("uvxzoesc", top = true, xHeight = true),
+            BlueLetters("nrxzoesc", top = false),
+            BlueLetters("pqgjy", top = false),
+        ),
+    );
+
+    /** The characters of the style: pairs of first and last. */
+    fun ranges(): IntArray = ranges
+
+    internal fun blues(): List<BlueLetters> = blueLetters
+
+    companion object {
+        /** The style for a run of [WebShaper.scriptOf]'s [script], or null. */
+        fun ofScript(script: Int): HintingStyle? = when (script) {
+            1 -> Latin
+            2 -> Greek
+            3 -> Cyrillic
+            5 -> Hebrew
+            6 -> Arabic
+            else -> null
+        }
+    }
+}
+
+/**
+ * What the auto-hinter measures of a face for a [HintingStyle] once (af_latin_metrics_init): its
+ * blue zones, and the thickness of the horizontal strokes of the style's standard letter.
+ */
+internal class LatinMetrics(
+    val upem: Int,
+    val blues: List<Blue>,
+    /** Horizontal stroke thicknesses, ascending, in font units. */
+    val widths: IntArray,
+    /** The largest extent of the letters measured, at least the em; limits the x-height fit. */
+    val maxHeight: Int,
+) {
+    val edgeDistanceThreshold = (if (widths.isNotEmpty()) widths[0] else 50 * upem / 2048) / 5
+}
+
+/**
+ * The hinting of one font face: the [HintingStyle] of each glyph, from the characters that map
+ * to it (af_face_globals_compute_style_coverage) or the run it was shaped in, and the face's
+ * [LatinMetrics] per style. Measured on first use.
+ */
+internal class FaceHinting(private val upem: Int, private val glyphOf: (Int) -> Int, private val outlineOf: (Int) -> Outline?) {
+    private var styles: HashMap<Int, HintingStyle>? = null
+    private val metrics = HashMap<HintingStyle, LatinMetrics?>()
+
+    private fun styles(): HashMap<Int, HintingStyle> = styles ?: HashMap<Int, HintingStyle>().also { map ->
+        // In FreeType's order of styles: a glyph that several scripts share gets the first.
+        for (style in HintingStyle.entries) {
+            val ranges = style.ranges()
+            for (i in 0 until ranges.size step 2) for (c in ranges[i]..ranges[i + 1]) {
+                val glyph = glyphOf(c)
+                if (glyph != 0 && glyph !in map) map[glyph] = style
+            }
+        }
+        styles = map
+    }
+
+    /** The style [glyph] is hinted in, or null to leave it as it is. */
+    fun styleOf(glyph: Int): HintingStyle? = styles()[glyph]
+
+    /**
+     * Gives [glyph] the [style] of a run it was shaped in, unless a character maps to it: how a
+     * ligature or an Arabic joining form gets its script, as FreeType finds it through HarfBuzz.
+     */
+    fun noteStyle(glyph: Int, style: HintingStyle) {
+        val map = styles()
+        if (glyph !in map) map[glyph] = style
+    }
+
+    /** The face's metrics for [style], or null if FreeType would not hint with it. */
+    fun metrics(style: HintingStyle): LatinMetrics? =
+        if (style in metrics) metrics[style] else latinMetrics(upem, style, outlineOf).also { metrics[style] = it }
+}
+
+/**
+ * Measures a face as [LatinMetrics] for [style]; [outlineOf] gives a character's outline in font
+ * units, or null. Null if the face has none of the style's blue letters, as FreeType then does
+ * not hint with it.
+ */
+internal fun latinMetrics(upem: Int, style: HintingStyle, outlineOf: (Int) -> Outline?): LatinMetrics? {
+    val flatThreshold = upem / 14
+    val blues = ArrayList<Blue>()
+    var maxHeight = upem
+    for (zone in style.blues()) {
+        val top = zone.top
+        val flats = ArrayList<Int>()
+        val rounds = ArrayList<Int>()
+        var ascender = 0
+        var descender = 0
+        for (letter in zone.letters) {
+            val points = outlineOf(letter.code)?.let { FontPoints(it) } ?: continue
+            if (points.count <= 2) continue
+            val x = points.fx
+            val y = points.fy
+            // The highest (or lowest) point, and the contour it is in.
+            var best = -1
+            var contourFirst = -1
+            var contourLast = -1
+            for (c in points.contourFirst.indices) {
+                val first = points.contourFirst[c]
+                val last = points.contourLast[c]
+                if (last <= first) continue
+                for (p in first..last) {
+                    if (best < 0 || (if (top) y[p] > y[best] else y[p] < y[best])) {
+                        best = p
+                        if (top) ascender = max(ascender, y[p]) else descender = min(descender, y[p])
+                    } else if (top) {
+                        descender = min(descender, y[p])
+                    } else {
+                        ascender = max(ascender, y[p])
+                    }
+                }
+                if (best > contourLast) { contourFirst = first; contourLast = last }
+            }
+            if (best < 0) continue
+            // How far the outline stays at that height on either side: a flat top or bottom
+            // runs between points on the curve, a round one is reached by a control point.
+            val bestX = x[best]
+            val bestY = y[best]
+            var segmentFirst = best
+            var segmentLast = best
+            var onFirst = if (points.flags[best] == 0) best else -1
+            var onLast = onFirst
+            var prev = best
+            do {
+                prev = if (prev > contourFirst) prev - 1 else contourLast
+                val dist = abs(y[prev] - bestY)
+                if (dist > 5 && abs(x[prev] - bestX) <= 20 * dist) break
+                segmentFirst = prev
+                if (points.flags[prev] == 0) {
+                    onFirst = prev
+                    if (onLast < 0) onLast = prev
+                }
+            } while (prev != best)
+            var next = best
+            do {
+                next = if (next < contourLast) next + 1 else contourFirst
+                val dist = abs(y[next] - bestY)
+                if (dist > 5 && abs(x[next] - bestX) <= 20 * dist) break
+                segmentLast = next
+                if (points.flags[next] == 0) {
+                    onLast = next
+                    if (onFirst < 0) onFirst = next
+                }
+            } while (next != best)
+            val round = if (onFirst >= 0 && onLast >= 0 && abs(x[onLast] - x[onFirst]) > flatThreshold) {
+                false
+            } else {
+                points.flags[segmentFirst] != 0 || points.flags[segmentLast] != 0
+            }
+            // A neutral zone (Arabic's joining line) is measured on flat letters only.
+            if (round && zone.neutral) continue
+            if (round) rounds.add(bestY) else flats.add(bestY)
+        }
+        if (flats.isEmpty() && rounds.isEmpty()) continue
+        flats.sort()
+        rounds.sort()
+        var ref = if (flats.isEmpty()) rounds[rounds.size / 2] else flats[flats.size / 2]
+        var shoot = if (rounds.isEmpty()) flats[flats.size / 2] else rounds[rounds.size / 2]
+        // An overshoot on the wrong side of its line is no overshoot.
+        if (shoot != ref && top xor (shoot > ref)) {
+            ref = (shoot + ref) / 2
+            shoot = ref
+        }
+        maxHeight = max(maxHeight, max(ascender, -descender))
+        blues.add(Blue(ref, shoot, top, zone.xHeight, zone.neutral))
+    }
+    if (blues.isEmpty()) return null
+    // Zones that overlap are cut back, in the order of their heights (af_latin_metrics_init_blues).
+    val sorted = blues.indices.sortedBy { if (blues[it].top) blues[it].ref else blues[it].shoot }.toMutableList()
+    val refs = IntArray(blues.size) { blues[it].ref }
+    val shoots = IntArray(blues.size) { blues[it].shoot }
+    for (i in 0 until sorted.size - 1) {
+        val a = sorted[i]
+        val b = sorted[i + 1]
+        val bValue = if (blues[b].top) shoots[b] else refs[b]
+        if (blues[a].top) { if (shoots[a] > bValue) shoots[a] = bValue } else if (refs[a] > bValue) refs[a] = bValue
+    }
+    val fixed = blues.indices.map { Blue(refs[it], shoots[it], blues[it].top, blues[it].adjustment, blues[it].neutral) }
+
+    // The thickness of the horizontal strokes of the standard letter, as af_latin_metrics_init_widths measures it.
+    val widths = ArrayList<Int>()
+    val standard = style.standard.firstNotNullOfOrNull { c -> outlineOf(c.code)?.let { FontPoints(it) }?.takeIf { it.count > 0 } }
+    if (standard != null) {
+        val hints = Hints(standard, upem, 0x10000)
+        hints.computeSegments()
+        hints.linkSegments(0)
+        val segments = hints.segments
+        for (i in segments.indices) {
+            val link = segments[i].link ?: continue
+            if (link.link === segments[i] && segments.indexOf(link) > i && widths.size < 16) widths.add(abs(segments[i].pos - link.pos))
+        }
+    }
+    return LatinMetrics(upem, fixed, quantize(widths, upem / 100), maxHeight)
+}
+
+/** Sorts [widths] and replaces each group within [threshold] of its smallest by its mean (af_sort_and_quantize_widths). */
+private fun quantize(widths: List<Int>, threshold: Int): IntArray {
+    if (widths.size <= 1) return widths.toIntArray()
+    val sorted = widths.sorted()
+    val out = ArrayList<Int>()
+    var start = 0
+    while (start < sorted.size) {
+        var end = start + 1
+        while (end < sorted.size && sorted[end] - sorted[start] <= threshold) end++
+        out.add(sorted.subList(start, end).sum() / (end - start))
+        start = end
+    }
+    return out.toIntArray()
+}
+
+/**
+ * Light hinting of [outline] (font units) at [size] pixels per em: returns the outline's y in
+ * pixels, upwards, for each of its points; x is only scaled, by the caller.
  *
  * 1. The vertical scale is adjusted a little so that the height of round lowercase letters
  *    falls on a whole pixel.
- * 2. Horizontal edges are found: straight horizontal stretches of the outline and the tops and
- *    bottoms of curves. An edge near one of the face's [Blues] (baseline, x-height, cap height,
- *    descender) is put on that line, rounded to the pixel grid, with its overshoot kept as
- *    FreeType keeps it (none below half a pixel).
- * 3. Horizontal strokes (an edge with ink above it facing one with ink below it, overlapping)
- *    get a lightly rounded thickness ([strokeWidth]) and are put on the grid by their middle or
- *    by the edge that moves less.
- * 4. Everything else moves with the edges around it: y is mapped piecewise linearly from the
- *    edges' old positions to their new ones.
- *
- * x is only scaled. Returns the outline's y in pixels, upwards.
+ * 2. Segments of the outline that run horizontally are found, joined into edges and paired into
+ *    strokes.
+ * 3. Edges near a blue zone go to its line on the pixel grid, the first stroke to the grid, and
+ *    the others keep their distance to it, their thickness unchanged.
+ * 4. The other points move with the edges around them.
  */
-internal fun hintVertically(outline: Outline, upem: Int, size: Float, blues: Blues?): FloatArray {
-    val ys = outline.ys
-    var scale = size / upem
-    if (blues != null && !blues.xHeightRound.isNaN() && blues.xHeightRound > 0f) {
-        // FreeType: fitted = (scaled + 40) & ~63, in 64ths of a pixel.
-        val scaled = blues.xHeightRound * scale
-        val fitted = floor((scaled * 64f + 40f) / 64f)
-        if (fitted > 0f) scale *= fitted / scaled
-    }
-    val pixels = FloatArray(ys.size) { ys[it] * scale }
-    val xScale = size / upem
-    val edges = findEdges(outline, FloatArray(ys.size) { outline.xs[it] * xScale }, pixels, upem / 200f * scale)
-    if (edges.isEmpty()) return pixels
+internal fun hintVertically(outline: Outline, upem: Int, size: Float, metrics: LatinMetrics): FloatArray {
+    val result = FloatArray(outline.ys.size)
+    val points = FontPoints(outline)
+    var scale = divFix((size * 64f).roundToInt(), upem)
 
-    // Which side of an edge the ink is on follows from the way the outlines run.
-    val clockwise = signedArea(outline) < 0f
-    for (edge in edges) edge.top = if (clockwise) edge.direction > 0 else edge.direction < 0
-
-    // 2. The blue zones, fitted to the grid.
-    if (blues != null) {
-        val threshold = min(upem / 40f * scale, 0.5f)
-        val tops = listOf(blues.xHeight to blues.xHeightRound, blues.capHeight to blues.capHeightRound)
-        val bottoms = listOf(0f to blues.baselineRound, blues.descender to blues.descender)
-        for (edge in edges) {
-            var best = threshold
-            for ((flat, round) in if (edge.top) tops else bottoms) {
-                if (flat.isNaN()) continue
-                val ref = flat * scale
-                val fittedRef = round(ref)
-                val shoot = if (round.isNaN()) ref else round * scale
-                val delta = shoot - ref
-                val fittedDelta = when {
-                    abs(delta) < 0.5f -> 0f
-                    abs(delta) < 0.75f -> 0.5f
-                    else -> 1f
-                } * (if (delta < 0f) -1f else 1f)
-                val toRef = abs(edge.y - ref)
-                val toShoot = abs(edge.y - shoot)
-                if (toRef < best) { best = toRef; edge.fitted = fittedRef }
-                if (toShoot < best) { best = toShoot; edge.fitted = fittedRef + fittedDelta }
-            }
+    // 1. The x-height on the grid, if that changes no height by more than two pixels.
+    metrics.blues.firstOrNull { it.adjustment }?.let { blue ->
+        val scaled = mulFix(blue.shoot, scale)
+        val fitted = (scaled + 40) and -64
+        if (scaled != fitted && scaled != 0) {
+            val adjusted = mulDiv(scale, fitted, scaled)
+            val dist = mulFix(metrics.maxHeight, adjusted - scale)
+            if (dist > -128 && dist < 128) scale = adjusted
         }
     }
 
-    // 3. Strokes: a bottom edge (ink above) with the nearest top edge above it that overlaps,
-    // placed from the bottom up as FreeType's af_latin_hint_edges places them.
-    val maxStroke = upem * 0.25f * scale
-    var anchor: Edge? = null
-    for (bottom in edges) {
-        if (bottom.top) continue
-        var partner: Edge? = null
-        for (top in edges) {
-            if (!top.top || top.y <= bottom.y || top.y - bottom.y > maxStroke) continue
-            if (min(top.maxX, bottom.maxX) - max(top.minX, bottom.minX) <= 0f) continue
-            if (partner == null || top.y < partner.y) partner = top
-        }
-        val top = partner ?: continue
-        val width = strokeWidth(top.y - bottom.y, bottom.round || top.round)
-        val b = bottom.fitted
-        val t = top.fitted
-        when {
-            !b.isNaN() && !t.isNaN() -> {}
-            !b.isNaN() -> top.fitted = b + width
-            !t.isNaN() -> bottom.fitted = t - width
-            else -> {
-                // The first stroke placed is the anchor; the others keep their distance to it.
-                val position = anchor?.let { it.fitted + (bottom.y - it.y) } ?: bottom.y
-                val length = top.y - bottom.y
-                if (width < 1.5f) {
-                    // A thin stroke: its middle goes near a pixel edge, the stroke off it.
-                    val up = if (width <= 1f) 0.5f else 38f / 64f
-                    val down = if (width <= 1f) 0.5f else 26f / 64f
-                    val center = position + length / 2f
-                    var at = round(center)
-                    at = if (abs(center - (at - up)) < abs(center - (at + down))) at - up else at + down
-                    bottom.fitted = at - width / 2f
-                } else if (anchor == null) {
-                    bottom.fitted = round(position)
-                } else {
-                    // Whichever edge moves less goes on the grid.
-                    val first = round(position)
-                    val second = round(position + length) - width
-                    bottom.fitted = if (abs(first - position) < abs(second - position)) first else second
-                }
-                top.fitted = bottom.fitted + width
-                if (anchor == null) anchor = bottom
-            }
-        }
+    if (points.count > 0) {
+        val hints = Hints(points, upem, scale)
+        // 2.
+        hints.computeSegments()
+        hints.linkSegments(if (metrics.widths.isNotEmpty()) metrics.widths.last() else 0)
+        hints.computeEdges(metrics.edgeDistanceThreshold)
+        // 3.
+        hints.computeBlueEdges(metrics)
+        hints.hintEdges()
+        // 4.
+        hints.alignEdgePoints()
+        hints.alignStrongPoints()
+        hints.alignWeakPoints()
+        for (p in 0 until points.count) result[points.source[p]] = hints.y[p] / 64f
     }
-
-    // 4. A monotone map from the edges' old positions to their new ones.
-    val anchors = edges.filter { !it.fitted.isNaN() }.sortedBy { it.y }
-    if (anchors.isEmpty()) return pixels
-    val from = ArrayList<Float>(anchors.size)
-    val to = ArrayList<Float>(anchors.size)
-    for (edge in anchors) {
-        if (from.isNotEmpty() && (edge.y <= from.last() || edge.fitted < to.last())) continue
-        from.add(edge.y)
-        to.add(edge.fitted)
-    }
-    for (i in pixels.indices) pixels[i] = map(pixels[i], from, to)
-    return pixels
+    points.complete(result)
+    return result
 }
+
+// ---------------------------------------------------------------------------------------------
+// FreeType's fixed-point arithmetic.
+// ---------------------------------------------------------------------------------------------
+
+private fun mulFix(a: Int, b: Int): Int {
+    val r = ((abs(a.toLong()) * abs(b.toLong()) + 0x8000L) shr 16).toInt()
+    return if ((a < 0) != (b < 0)) -r else r
+}
+
+private fun divFix(a: Int, b: Int): Int {
+    if (b == 0) return Int.MAX_VALUE
+    val ub = abs(b.toLong())
+    val r = (((abs(a.toLong()) shl 16) + (ub shr 1)) / ub).toInt()
+    return if ((a < 0) != (b < 0)) -r else r
+}
+
+private fun mulDiv(a: Int, b: Int, c: Int): Int {
+    if (c == 0) return Int.MAX_VALUE
+    val uc = abs(c.toLong())
+    val r = ((abs(a.toLong()) * abs(b.toLong()) + (uc shr 1)) / uc).toInt()
+    return if (((a < 0) != (b < 0)) != (c < 0)) -r else r
+}
+
+private fun pixRound(x: Int) = (x + 32) and -64
+
+// ---------------------------------------------------------------------------------------------
+// The outline as the font stores it.
+// ---------------------------------------------------------------------------------------------
+
+private const val CONIC = 1
+private const val CUBIC = 2
+private const val CONTROL = CONIC or CUBIC
+private const val TOUCH = 4
+private const val WEAK = 8
 
 /**
- * The thickness FreeType's light hinting gives a horizontal stroke [width] pixels thick: thin
- * ones thickened (to a pixel if [round]), up to three pixels the fraction nudged to a sixth or
- * five sixths, wider ones rounded (af_latin_compute_stem_width).
+ * The points of an [Outline] as the font file has them, which is what FreeType hints: HarfBuzz
+ * adds the points on the curve that TrueType leaves implied (halfway between two control
+ * points) and repeats a contour's first point at its end; these are left out here and put
+ * back by [complete].
  */
-private fun strokeWidth(width: Float, round: Boolean): Float {
-    var w = width
-    if (round) {
-        if (w < 80f / 64f) w = 1f
-    } else if (w < 56f / 64f) {
-        w = 56f / 64f
-    }
-    return if (w < 3f) {
-        val whole = floor(w)
-        val fraction = w - whole
-        whole + when {
-            fraction < 10f / 64f -> fraction
-            fraction < 32f / 64f -> 10f / 64f
-            fraction < 54f / 64f -> 54f / 64f
-            else -> fraction
+private class FontPoints(private val outline: Outline) {
+    var count = 0
+    private val n = outline.xs.size
+    /** The index in the outline of each point. */
+    val source = IntArray(n)
+    val fx = IntArray(n)
+    val fy = IntArray(n)
+    /** [CONIC] or [CUBIC] for control points. */
+    val flags = IntArray(n)
+    val next = IntArray(n)
+    val prev = IntArray(n)
+    val contourFirst = ArrayList<Int>()
+    val contourLast = ArrayList<Int>()
+    /** Outline points left out: pairs of a point and the one it repeats. */
+    private val copies = ArrayList<Int>()
+    /** Outline points left out: triples of a point and the two controls it is halfway between. */
+    private val implied = ArrayList<Int>()
+
+    init {
+        val contour = ArrayList<Int>()
+        val types = ArrayList<Int>()
+        var p = 0
+        for (command in outline.commands) {
+            when (command) {
+                'M' -> { flush(contour, types); contour.add(p++); types.add(0) }
+                'L' -> { contour.add(p++); types.add(0) }
+                'Q' -> { contour.add(p++); types.add(CONIC); contour.add(p++); types.add(0) }
+                'C' -> { contour.add(p++); types.add(CUBIC); contour.add(p++); types.add(CUBIC); contour.add(p++); types.add(0) }
+                'Z' -> flush(contour, types)
+            }
         }
-    } else {
-        round(w)
+        flush(contour, types)
     }
-}
 
-private class Edge(val y: Float, val minX: Float, val maxX: Float, val direction: Int, val round: Boolean = false) {
-    /** Whether the ink is below the edge, which makes it the top of a stroke. */
-    var top = false
-    var fitted = Float.NaN
-}
+    private fun same(a: Int, b: Int) = outline.xs[a] == outline.xs[b] && outline.ys[a] == outline.ys[b]
 
-private fun map(y: Float, from: List<Float>, to: List<Float>): Float {
-    if (y <= from[0]) return y + (to[0] - from[0])
-    val last = from.size - 1
-    if (y >= from[last]) return y + (to[last] - from[last])
-    var i = 1
-    while (from[i] < y) i++
-    val t = (y - from[i - 1]) / (from[i] - from[i - 1])
-    return to[i - 1] + t * (to[i] - to[i - 1])
-}
-
-/** Twice the signed area of the outline's polygon of points: negative when it runs clockwise. */
-private fun signedArea(outline: Outline): Float {
-    var area = 0f
-    var start = -1
-    var p = 0
-    var previous = -1
-    fun close() {
-        if (start >= 0 && previous >= 0) area += outline.xs[previous] * outline.ys[start] - outline.xs[start] * outline.ys[previous]
-    }
-    for (command in outline.commands) {
-        val points = when (command) { 'M', 'L' -> 1; 'Q' -> 2; 'C' -> 3; else -> 0 }
-        if (command == 'M') { close(); start = p; previous = -1 }
-        for (k in 0 until points) {
-            if (previous >= 0) area += outline.xs[previous] * outline.ys[p] - outline.xs[p] * outline.ys[previous]
-            previous = p
-            p++
+    private fun flush(contour: ArrayList<Int>, types: ArrayList<Int>) {
+        var size = contour.size
+        if (size > 1 && types[size - 1] == 0 && same(contour[0], contour[size - 1])) {
+            copies.add(contour[size - 1]); copies.add(contour[0])
+            size--
         }
-    }
-    close()
-    return area
-}
-
-/**
- * The horizontal edges of [outline], whose points are at [xs] and [ys] in pixels: straight
- * horizontal lines (or control legs) longer than [tolerance], and points on the curve where it
- * turns with a horizontal tangent (both neighbours at its height, on either side). Edges at the
- * same height and in the same direction are merged.
- */
-private fun findEdges(outline: Outline, xs: FloatArray, ys: FloatArray, tolerance: Float): List<Edge> {
-    val found = ArrayList<Edge>()
-    // The points of each contour in order, to look at each point with its neighbours.
-    val contour = ArrayList<Int>()
-    val onCurve = ArrayList<Boolean>()
-
-    fun flush() {
-        val n = contour.size
-        // A contour that ends where it starts repeats its first point.
-        val count = if (n > 1 && xs[contour[0]] == xs[contour[n - 1]] && ys[contour[0]] == ys[contour[n - 1]]) n - 1 else n
-        if (count >= 2) {
-            for (k in 0 until count) {
-                val a = contour[k]
-                val b = contour[(k + 1) % count]
-                val c = contour[(k + count - 1) % count]
-                if (abs(ys[a] - ys[b]) <= tolerance && abs(xs[a] - xs[b]) > tolerance) {
-                    // A control leg rather than a line: the edge of a curve.
-                    val curved = !onCurve[k] || !onCurve[(k + 1) % count]
-                    found.add(Edge((ys[a] + ys[b]) / 2f, min(xs[a], xs[b]), max(xs[a], xs[b]), if (xs[b] > xs[a]) 1 else -1, curved))
-                }
-                if (onCurve[k] && abs(ys[c] - ys[a]) <= tolerance && abs(ys[b] - ys[a]) <= tolerance &&
-                    (xs[c] - xs[a]) * (xs[b] - xs[a]) < 0f
-                ) {
-                    found.add(Edge(ys[a], min(xs[b], xs[c]), max(xs[b], xs[c]), if (xs[b] > xs[c]) 1 else -1, round = true))
-                }
+        val keep = BooleanArray(size) { true }
+        val xs = outline.xs
+        val ys = outline.ys
+        for (k in 0 until size) {
+            if (types[k] != 0) continue
+            val a = (k + size - 1) % size
+            val b = (k + 1) % size
+            if (a == k || types[a] != CONIC || types[b] != CONIC) continue
+            val i = contour[k]
+            val ia = contour[a]
+            val ib = contour[b]
+            if (abs(2f * xs[i] - xs[ia] - xs[ib]) < 0.01f && abs(2f * ys[i] - ys[ia] - ys[ib]) < 0.01f) {
+                keep[k] = false
+                implied.add(i); implied.add(ia); implied.add(ib)
+            }
+        }
+        val first = count
+        for (k in 0 until size) {
+            if (!keep[k]) continue
+            val i = contour[k]
+            source[count] = i
+            fx[count] = xs[i].roundToInt()
+            fy[count] = ys[i].roundToInt()
+            flags[count] = types[k]
+            count++
+        }
+        if (count > first) {
+            contourFirst.add(first)
+            contourLast.add(count - 1)
+            for (q in first until count) {
+                next[q] = if (q == count - 1) first else q + 1
+                prev[q] = if (q == first) count - 1 else q - 1
             }
         }
         contour.clear()
-        onCurve.clear()
+        types.clear()
     }
 
-    var p = 0
-    for (command in outline.commands) {
-        if (command == 'M') flush()
-        when (command) {
-            'M', 'L' -> { contour.add(p++); onCurve.add(true) }
-            'Q' -> { contour.add(p++); onCurve.add(false); contour.add(p++); onCurve.add(true) }
-            'C' -> repeat(3) { contour.add(p++); onCurve.add(it == 2) }
-        }
+    /** Fills in [ys] for the points left out, from those of the others. */
+    fun complete(ys: FloatArray) {
+        for (k in 0 until implied.size step 3) ys[implied[k]] = (ys[implied[k + 1]] + ys[implied[k + 2]]) / 2f
+        for (k in 0 until copies.size step 2) ys[copies[k]] = ys[copies[k + 1]]
     }
-    flush()
-    if (found.isEmpty()) return found
 
-    found.sortBy { it.y }
-    val merged = ArrayList<Edge>()
-    for (edge in found) {
-        val index = merged.indexOfLast { it.direction == edge.direction && abs(it.y - edge.y) <= tolerance }
-        if (index < 0) {
-            merged.add(edge)
-        } else {
-            val same = merged[index]
-            // The longer one decides the height.
-            val y = if (edge.maxX - edge.minX > same.maxX - same.minX) edge.y else same.y
-            // An edge is straight if any of its parts is.
-            merged[index] = Edge(y, min(same.minX, edge.minX), max(same.maxX, edge.maxX), same.direction, same.round && edge.round)
+    /** Whether the outer contours run counter-clockwise, as PostScript's do (FT_Outline_Get_Orientation). */
+    fun postScript(): Boolean {
+        var area = 0L
+        for (c in contourFirst.indices) {
+            var previous = contourLast[c]
+            for (p in contourFirst[c]..contourLast[c]) {
+                area += (fy[p] - fy[previous]).toLong() * (fx[p] + fx[previous])
+                previous = p
+            }
+        }
+        return area > 0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The auto-hinter's analysis of a glyph, for the vertical dimension (horizontal edges).
+// ---------------------------------------------------------------------------------------------
+
+private const val DIR_NONE = 4
+private const val DIR_RIGHT = 1
+private const val DIR_LEFT = -1
+private const val DIR_UP = 2
+private const val DIR_DOWN = -2
+
+private const val EDGE_ROUND = 1
+private const val EDGE_SERIF = 2
+private const val EDGE_DONE = 4
+private const val EDGE_NEUTRAL = 8
+
+private class Segment {
+    var dir = 0
+    var first = 0
+    var last = 0
+    var pos = 0
+    var delta = 0
+    var minCoord = 0
+    var maxCoord = 0
+    var height = 0
+    var flags = 0
+    var score = 32000
+    var link: Segment? = null
+    var serif: Segment? = null
+    var edge: Edge? = null
+
+    fun copyFrom(o: Segment) {
+        dir = o.dir; first = o.first; last = o.last; pos = o.pos; delta = o.delta
+        minCoord = o.minCoord; maxCoord = o.maxCoord; height = o.height; flags = o.flags
+        score = o.score; link = o.link; serif = o.serif; edge = o.edge
+    }
+}
+
+private class Edge(val fpos: Int, var dir: Int, val opos: Int) {
+    var pos = opos
+    var flags = 0
+    val segments = ArrayList<Segment>(2)
+    var link: Edge? = null
+    var serif: Edge? = null
+    var hasBlue = false
+    var blue = 0
+}
+
+/** Direction of a vector, or none if it is not within about 4 degrees of an axis (af_direction_compute). */
+private fun direction(dx: Int, dy: Int): Int {
+    val dir: Int
+    val long: Int
+    val short: Int
+    if (dy >= dx) {
+        if (dy >= -dx) { dir = DIR_UP; long = dy; short = dx } else { dir = DIR_LEFT; long = -dx; short = dy }
+    } else {
+        if (dy >= -dx) { dir = DIR_RIGHT; long = dx; short = dy } else { dir = DIR_DOWN; long = -dy; short = dx }
+    }
+    return if (long <= 14 * abs(short)) DIR_NONE else dir
+}
+
+private fun hypot(x: Int, y: Int): Int {
+    val ax = abs(x)
+    val ay = abs(y)
+    return if (ax > ay) ax + (3 * ay shr 3) else ay + (3 * ax shr 3)
+}
+
+private fun cornerIsFlat(inX: Int, inY: Int, outX: Int, outY: Int): Boolean {
+    val dIn = hypot(inX, inY)
+    val dOut = hypot(outX, outY)
+    val dHypot = hypot(inX + outX, inY + outY)
+    return dIn + dOut - dHypot < (dHypot shr 4)
+}
+
+private class Hints(val points: FontPoints, val upem: Int, val scale: Int) {
+    private val n = points.count
+    private val fx = points.fx
+    private val fy = points.fy
+    private val next = points.next
+    private val prev = points.prev
+    val flags = IntArray(n) { points.flags[it] }
+    private val inDir = IntArray(n) { DIR_NONE }
+    private val outDir = IntArray(n) { DIR_NONE }
+    /** Original and hinted y, 26.6. */
+    val oy = IntArray(n) { mulFix(fy[it], scale) }
+    val y = oy.copyOf()
+
+    /** For a TrueType outline left, for a PostScript one right: the direction of the bottoms of strokes. */
+    val majorDir = if (points.postScript()) DIR_RIGHT else DIR_LEFT
+    val segments = ArrayList<Segment>()
+    val edges = ArrayList<Edge>()
+
+    init { reload() }
+
+    /** Directions in and out of each point, and which points are weak (af_glyph_hints_reload). */
+    private fun reload() {
+        val nearLimit = 20 * upem / 2048
+        val nearLimit2 = 2 * nearLimit - 1
+        // The next and previous points that are not near, in u and v.
+        val u = IntArray(n)
+        val v = IntArray(n)
+        for (c in points.contourFirst.indices) {
+            var first = points.contourFirst[c]
+            var point = first
+            var before = prev[first]
+            while (before != first) {
+                if (abs(fx[point] - fx[before]) + abs(fy[point] - fy[before]) >= nearLimit2) break
+                point = before
+                before = prev[before]
+            }
+            first = point
+            var curr = first
+            u[curr] = first
+            v[first] = curr
+            var outX = 0
+            var outY = 0
+            var after = first
+            do {
+                point = after
+                after = next[point]
+                outX += fx[after] - fx[point]
+                outY += fy[after] - fy[point]
+                if (abs(outX) + abs(outY) < nearLimit) {
+                    flags[after] = flags[after] or WEAK
+                    continue
+                }
+                u[curr] = after
+                v[after] = curr
+                val dir = direction(outX, outY)
+                outDir[curr] = dir
+                curr = next[curr]
+                while (curr != after) {
+                    inDir[curr] = dir
+                    outDir[curr] = dir
+                    curr = next[curr]
+                }
+                inDir[after] = dir
+                u[curr] = first
+                v[first] = curr
+                outX = 0
+                outY = 0
+            } while (after != first)
+        }
+        // Runs of vectors into the same quadrant count as one.
+        for (p in 0 until n) {
+            if (flags[p] and WEAK != 0) continue
+            if (inDir[p] == DIR_NONE && outDir[p] == DIR_NONE) {
+                val nextU = u[p]
+                val prevV = v[p]
+                val inX = fx[p] - fx[prevV]
+                val inY = fy[p] - fy[prevV]
+                val outX = fx[nextU] - fx[p]
+                val outY = fy[nextU] - fy[p]
+                if ((inX xor outX) >= 0 && (inY xor outY) >= 0) {
+                    flags[p] = flags[p] or WEAK
+                    u[prevV] = nextU
+                    v[nextU] = prevV
+                }
+            }
+        }
+        for (p in 0 until n) {
+            if (flags[p] and WEAK != 0) continue
+            if (flags[p] and CONTROL != 0) {
+                flags[p] = flags[p] or WEAK
+            } else if (outDir[p] == inDir[p]) {
+                if (outDir[p] != DIR_NONE) {
+                    flags[p] = flags[p] or WEAK
+                } else {
+                    val nextU = u[p]
+                    val prevV = v[p]
+                    if (cornerIsFlat(fx[p] - fx[prevV], fy[p] - fy[prevV], fx[nextU] - fx[p], fy[nextU] - fy[p])) {
+                        u[prevV] = nextU
+                        v[nextU] = prevV
+                        flags[p] = flags[p] or WEAK
+                    }
+                }
+            } else if (inDir[p] == -outDir[p]) {
+                flags[p] = flags[p] or WEAK
+            }
         }
     }
-    return merged
+
+    /** Runs of points that go horizontally (af_latin_hints_compute_segments): pos is y, coord x. */
+    fun computeSegments() {
+        val majorDir = abs(this.majorDir)
+        var segmentDir = majorDir
+        val flatThreshold = upem / 14
+        segments.clear()
+        for (c in points.contourFirst.indices) {
+            var point = points.contourFirst[c]
+            var last = prev[point]
+            var onEdge = false
+            var minPos = 32000
+            var maxPos = -32000
+            var minCoord = 32000
+            var maxCoord = -32000
+            var minFlags = 0
+            var maxFlags = 0
+            var minOn = 32000
+            var maxOn = -32000
+            var prevSegment: Segment? = null
+            var prevMinPos = minPos
+            var prevMaxPos = maxPos
+            var prevMinCoord = minCoord
+            var prevMaxCoord = maxCoord
+            var prevMinFlags = minFlags
+            var prevMaxFlags = maxFlags
+            var prevMinOn = minOn
+            var prevMaxOn = maxOn
+            var segment: Segment? = null
+
+            // Start where no segment runs through.
+            if (abs(outDir[last]) == majorDir && abs(outDir[point]) == majorDir) {
+                last = point
+                while (true) {
+                    point = prev[point]
+                    if (abs(outDir[point]) != majorDir) {
+                        point = next[point]
+                        break
+                    }
+                    if (point == last) break
+                }
+            }
+            last = point
+            var passed = false
+            while (true) {
+                if (onEdge) {
+                    val seg = segment!!
+                    val u = fy[point]
+                    if (u < minPos) minPos = u
+                    if (u > maxPos) maxPos = u
+                    val v = fx[point]
+                    if (v < minCoord) { minCoord = v; minFlags = flags[point] }
+                    if (v > maxCoord) { maxCoord = v; maxFlags = flags[point] }
+                    if (flags[point] and CONTROL == 0) {
+                        if (v < minOn) minOn = v
+                        if (v > maxOn) maxOn = v
+                    }
+                    if (outDir[point] != segmentDir || point == last) {
+                        val previous = prevSegment
+                        if (previous == null || seg.first != previous.last) {
+                            seg.last = point
+                            seg.pos = (minPos + maxPos) shr 1
+                            seg.delta = (maxPos - minPos) shr 1
+                            if ((minFlags or maxFlags) and CONTROL != 0 && maxOn - minOn < flatThreshold) seg.flags = seg.flags or EDGE_ROUND
+                            seg.minCoord = minCoord
+                            seg.maxCoord = maxCoord
+                            seg.height = maxCoord - minCoord
+                            prevSegment = seg
+                            prevMinPos = minPos; prevMaxPos = maxPos
+                            prevMinCoord = minCoord; prevMaxCoord = maxCoord
+                            prevMinFlags = minFlags; prevMaxFlags = maxFlags
+                            prevMinOn = minOn; prevMaxOn = maxOn
+                        } else {
+                            // A segment that turns back on the previous one is merged with it.
+                            if (inDir[previous.last] == inDir[point]) {
+                                if (prevMinPos < minPos) minPos = prevMinPos
+                                if (prevMaxPos > maxPos) maxPos = prevMaxPos
+                                if (prevMinCoord < minCoord) { minCoord = prevMinCoord; minFlags = prevMinFlags }
+                                if (prevMaxCoord > maxCoord) { maxCoord = prevMaxCoord; maxFlags = prevMaxFlags }
+                                if (prevMinOn < minOn) minOn = prevMinOn
+                                if (prevMaxOn > maxOn) maxOn = prevMaxOn
+                                previous.last = point
+                                previous.pos = (minPos + maxPos) shr 1
+                                previous.delta = (maxPos - minPos) shr 1
+                                previous.flags = if ((minFlags or maxFlags) and CONTROL != 0 && maxOn - minOn < flatThreshold) {
+                                    previous.flags or EDGE_ROUND
+                                } else {
+                                    previous.flags and EDGE_ROUND.inv()
+                                }
+                                previous.minCoord = minCoord
+                                previous.maxCoord = maxCoord
+                                previous.height = maxCoord - minCoord
+                            } else if (abs(prevMaxCoord - prevMinCoord) > abs(maxCoord - minCoord)) {
+                                if (minPos < prevMinPos) prevMinPos = minPos
+                                if (maxPos > prevMaxPos) prevMaxPos = maxPos
+                                previous.last = point
+                                previous.pos = (prevMinPos + prevMaxPos) shr 1
+                                previous.delta = (prevMaxPos - prevMinPos) shr 1
+                            } else {
+                                if (prevMinPos < minPos) minPos = prevMinPos
+                                if (prevMaxPos > maxPos) maxPos = prevMaxPos
+                                seg.last = point
+                                seg.pos = (minPos + maxPos) shr 1
+                                seg.delta = (maxPos - minPos) shr 1
+                                if ((minFlags or maxFlags) and CONTROL != 0 && maxOn - minOn < flatThreshold) seg.flags = seg.flags or EDGE_ROUND
+                                seg.minCoord = minCoord
+                                seg.maxCoord = maxCoord
+                                seg.height = maxCoord - minCoord
+                                previous.copyFrom(seg)
+                                prevMinPos = minPos; prevMaxPos = maxPos
+                                prevMinCoord = minCoord; prevMaxCoord = maxCoord
+                                prevMinFlags = minFlags; prevMaxFlags = maxFlags
+                                prevMinOn = minOn; prevMaxOn = maxOn
+                            }
+                            segments.removeAt(segments.size - 1)
+                        }
+                        onEdge = false
+                        segment = null
+                    }
+                }
+                if (point == last) {
+                    if (passed) break
+                    passed = true
+                }
+                if (!onEdge && (abs(outDir[point]) == majorDir || point == prev[point])) {
+                    if (segments.size > 1000) {
+                        segments.clear()
+                        return
+                    }
+                    segmentDir = outDir[point]
+                    val seg = Segment()
+                    segments.add(seg)
+                    seg.dir = segmentDir
+                    seg.first = point
+                    seg.last = point
+                    minPos = fy[point]; maxPos = minPos
+                    minCoord = fx[point]; maxCoord = minCoord
+                    minFlags = flags[point]; maxFlags = minFlags
+                    if (flags[point] and CONTROL != 0) {
+                        minOn = 32000; maxOn = -32000
+                    } else {
+                        minOn = fx[point]; maxOn = minOn
+                    }
+                    onEdge = true
+                    segment = seg
+                    if (point == prev[point]) {
+                        // A contour of one point.
+                        seg.pos = minPos
+                        if (flags[point] and CONTROL != 0) seg.flags = seg.flags or EDGE_ROUND
+                        seg.minCoord = fx[point]
+                        seg.maxCoord = fx[point]
+                        seg.height = 0
+                        onEdge = false
+                        segment = null
+                    }
+                }
+                point = next[point]
+            }
+        }
+        // A segment's height includes half the way to its neighbours beyond it.
+        for (seg in segments) {
+            val firstV = fx[seg.first]
+            val lastV = fx[seg.last]
+            if (firstV < lastV) {
+                val p = prev[seg.first]
+                if (fx[p] < firstV) seg.height += (firstV - fx[p]) shr 1
+                val q = next[seg.last]
+                if (fx[q] > lastV) seg.height += (fx[q] - lastV) shr 1
+            } else {
+                val p = prev[seg.first]
+                if (fx[p] > firstV) seg.height += (fx[p] - firstV) shr 1
+                val q = next[seg.last]
+                if (fx[q] < lastV) seg.height += (lastV - fx[q]) shr 1
+            }
+        }
+    }
+
+    /** Pairs segments into strokes, or marks a segment a serif of one (af_latin_hints_link_segments). */
+    fun linkSegments(maxWidth: Int) {
+        val lenThreshold = (8 * upem / 2048).coerceAtLeast(1)
+        val lenScore = 6000 * upem / 2048
+        val distScore = 3000
+        for (seg1 in segments) {
+            if (seg1.dir != majorDir) continue
+            for (seg2 in segments) {
+                if (seg1.dir + seg2.dir != 0 || seg2.pos <= seg1.pos) continue
+                val len = min(seg1.maxCoord, seg2.maxCoord) - max(seg1.minCoord, seg2.minCoord)
+                if (len < lenThreshold) continue
+                val dist = seg2.pos - seg1.pos
+                val demerit = if (maxWidth != 0) {
+                    val delta = (dist shl 10) / maxWidth - (1 shl 10)
+                    when {
+                        delta > 10000 -> 32000
+                        delta > 0 -> delta * delta / distScore
+                        else -> 0
+                    }
+                } else {
+                    dist
+                }
+                val score = demerit + lenScore / len
+                if (score < seg1.score) { seg1.score = score; seg1.link = seg2 }
+                if (score < seg2.score) { seg2.score = score; seg2.link = seg1 }
+            }
+        }
+        for (seg1 in segments) {
+            val seg2 = seg1.link ?: continue
+            if (seg2.link !== seg1) {
+                seg1.link = null
+                seg1.serif = seg2.link
+            }
+        }
+    }
+
+    /** Joins segments at about the same height into edges, in order of height (af_latin_hints_compute_edges). */
+    fun computeEdges(edgeDistance: Int) {
+        val segmentWidthThreshold = divFix(32, scale)
+        var threshold = mulFix(edgeDistance, scale)
+        if (threshold > 64 / 4) threshold = 64 / 4
+        threshold = divFix(threshold, scale)
+        for (seg in segments) {
+            if (seg.height < 0 || seg.delta > segmentWidthThreshold || seg.dir == DIR_NONE) continue
+            val found = edges.firstOrNull { abs(seg.pos - it.fpos) < threshold && it.dir == seg.dir }
+            if (found != null) {
+                found.segments.add(seg)
+                continue
+            }
+            val edge = Edge(seg.pos, seg.dir, mulFix(seg.pos, scale))
+            edge.segments.add(seg)
+            // In order of height; of two at the same height, the one in the major direction last.
+            var at = edges.size
+            while (at > 0) {
+                if (edges[at - 1].fpos < seg.pos) break
+                if (edges[at - 1].fpos == seg.pos && seg.dir == majorDir) break
+                at--
+            }
+            edges.add(at, edge)
+        }
+        for (seg in segments) {
+            if (seg.dir != DIR_NONE) continue
+            edges.firstOrNull { abs(seg.pos - it.fpos) < threshold }?.segments?.add(seg)
+        }
+        for (edge in edges) for (seg in edge.segments) seg.edge = edge
+        for (edge in edges) {
+            var round = 0
+            var straight = 0
+            var ups = 0
+            var downs = 0
+            for (seg in edge.segments) {
+                if (seg.flags and EDGE_ROUND != 0) round++ else straight++
+                if (seg.dir == DIR_RIGHT) ups += seg.maxCoord - seg.minCoord else downs += seg.maxCoord - seg.minCoord
+                val serif = seg.serif
+                val isSerif = serif != null && serif.edge != null && serif.edge !== edge
+                val link = seg.link
+                if ((link != null && link.edge != null) || isSerif) {
+                    var edge2 = if (isSerif) edge.serif else edge.link
+                    val seg2 = if (isSerif) serif!! else link!!
+                    if (edge2 != null) {
+                        if (abs(seg.pos - seg2.pos) < abs(edge.fpos - edge2.fpos)) edge2 = seg2.edge
+                    } else {
+                        edge2 = seg2.edge
+                    }
+                    if (isSerif) {
+                        edge.serif = edge2
+                        edge2!!.flags = edge2.flags or EDGE_SERIF
+                    } else {
+                        edge.link = edge2
+                    }
+                }
+            }
+            edge.flags = if (round > 0 && round >= straight) EDGE_ROUND else 0
+            edge.dir = when {
+                ups > downs -> DIR_RIGHT
+                ups < downs -> -DIR_RIGHT
+                else -> 0
+            }
+            if (edge.serif != null && edge.link != null) edge.serif = null
+        }
+    }
+
+    /** Which blue zone line, if any, each edge goes to (af_latin_hints_compute_blue_edges). */
+    fun computeBlueEdges(metrics: LatinMetrics) {
+        // The zones at this scale: active when their overshoot is under ¾ pixel.
+        val blues = metrics.blues
+        val refFit = IntArray(blues.size)
+        val shootFit = IntArray(blues.size)
+        val active = BooleanArray(blues.size)
+        for (i in blues.indices) {
+            val blue = blues[i]
+            val dist = mulFix(blue.ref - blue.shoot, scale)
+            if (dist in -48..48) {
+                var delta = abs(dist)
+                delta = when {
+                    delta < 32 -> 0
+                    delta < 48 -> 32
+                    else -> 64
+                }
+                if (dist < 0) delta = -delta
+                refFit[i] = pixRound(mulFix(blue.ref, scale))
+                shootFit[i] = refFit[i] - delta
+                active[i] = true
+            }
+        }
+        for (edge in edges) {
+            var bestDist = mulFix(metrics.upem / 40, scale)
+            if (bestDist > 64 / 2) bestDist = 64 / 2
+            var found = false
+            var neutral = false
+            var best = 0
+            for (i in blues.indices) {
+                if (!active[i]) continue
+                val blue = blues[i]
+                val majorDirection = edge.dir == majorDir
+                if (!(blue.top xor majorDirection) && !blue.neutral) continue
+                var dist = mulFix(abs(edge.fpos - blue.ref), scale)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = refFit[i]
+                    found = true
+                    neutral = blue.neutral
+                }
+                if (edge.flags and EDGE_ROUND != 0 && dist != 0 && !blue.neutral) {
+                    val underRef = edge.fpos < blue.ref
+                    if (blue.top xor underRef) {
+                        dist = mulFix(abs(edge.fpos - blue.shoot), scale)
+                        if (dist < bestDist) {
+                            bestDist = dist
+                            best = shootFit[i]
+                            found = true
+                            neutral = false
+                        }
+                    }
+                }
+            }
+            if (found) {
+                edge.hasBlue = true
+                edge.blue = best
+                if (neutral) edge.flags = edge.flags or EDGE_NEUTRAL
+            }
+        }
+    }
+
+    /** Puts the edges on the grid (af_latin_hint_edges, light: stems keep their widths). */
+    fun hintEdges() {
+        var anchor: Edge? = null
+        var hasNonStemEdges = false
+
+        // Edges at blue zones, and the edges of their strokes.
+        for (edge in edges) {
+            if (edge.flags and EDGE_DONE != 0) continue
+            var edge2 = edge.link
+            var edge1: Edge? = null
+            val blue: Int
+            // Of a stroke at two zones, one neutral, only the other one counts.
+            if (edge.hasBlue && edge2 != null && edge2.hasBlue) {
+                if (edge2.flags and EDGE_NEUTRAL != 0) {
+                    edge2.hasBlue = false
+                    edge2.flags = edge2.flags and EDGE_NEUTRAL.inv()
+                } else if (edge.flags and EDGE_NEUTRAL != 0) {
+                    edge.hasBlue = false
+                    edge.flags = edge.flags and EDGE_NEUTRAL.inv()
+                }
+            }
+            if (edge.hasBlue) {
+                edge1 = edge
+                blue = edge.blue
+            } else if (edge2 != null && edge2.hasBlue) {
+                edge1 = edge2
+                blue = edge2.blue
+                edge2 = edge
+            } else {
+                continue
+            }
+            edge1.pos = blue
+            edge1.flags = edge1.flags or EDGE_DONE
+            if (edge2 != null && !edge2.hasBlue) {
+                alignLinked(edge1, edge2)
+                edge2.flags = edge2.flags or EDGE_DONE
+            }
+            if (anchor == null) anchor = edge
+        }
+
+        // Strokes.
+        for (index in edges.indices) {
+            val edge = edges[index]
+            if (edge.flags and EDGE_DONE != 0) continue
+            val edge2 = edge.link
+            if (edge2 == null) {
+                hasNonStemEdges = true
+                continue
+            }
+            if (edge2.hasBlue) {
+                alignLinked(edge2, edge)
+                edge.flags = edge.flags or EDGE_DONE
+                continue
+            }
+            val currentAnchor = anchor
+            if (currentAnchor == null) {
+                val length = edge2.opos - edge.opos
+                if (length < 96) {
+                    val (up, down) = if (length <= 64) 32 to 32 else 38 to 26
+                    val center = edge.opos + (length shr 1)
+                    var at = pixRound(center)
+                    at = if (abs(center - (at - up)) < abs(center - (at + down))) at - up else at + down
+                    edge.pos = at - length / 2
+                    edge2.pos = edge.pos + length
+                } else {
+                    edge.pos = pixRound(edge.opos)
+                }
+                anchor = edge
+                edge.flags = edge.flags or EDGE_DONE
+                alignLinked(edge, edge2)
+            } else {
+                val position = currentAnchor.pos + (edge.opos - currentAnchor.opos)
+                val length = edge2.opos - edge.opos
+                val center = position + (length shr 1)
+                if (edge2.flags and EDGE_DONE != 0) {
+                    edge.pos = edge2.pos - length
+                } else if (length < 96) {
+                    val (up, down) = if (length <= 64) 32 to 32 else 38 to 26
+                    var at = pixRound(center)
+                    at = if (abs(center - (at - up)) < abs(center - (at + down))) at - up else at + down
+                    edge.pos = at - length / 2
+                    edge2.pos = at + length / 2
+                } else {
+                    val first = pixRound(position)
+                    val second = pixRound(position + length) - length
+                    val delta1 = abs(first + (length shr 1) - center)
+                    val delta2 = abs(second + (length shr 1) - center)
+                    edge.pos = if (delta1 < delta2) first else second
+                    edge2.pos = edge.pos + length
+                }
+                edge.flags = edge.flags or EDGE_DONE
+                edge2.flags = edge2.flags or EDGE_DONE
+                if (index > 0 && edge.pos < edges[index - 1].pos) {
+                    val link = edge.link
+                    if (link != null && abs(link.pos - edges[index - 1].pos) > 16) edge.pos = edges[index - 1].pos
+                }
+            }
+        }
+
+        // Serifs and edges on their own.
+        if (!hasNonStemEdges && anchor != null) return
+        for (index in edges.indices) {
+            val edge = edges[index]
+            if (edge.flags and EDGE_DONE != 0) continue
+            var delta = 1000
+            val serif = edge.serif
+            if (serif != null) {
+                delta = serif.opos - edge.opos
+                val top: Edge
+                val bottom: Edge
+                if (delta < 0) {
+                    delta = -delta
+                    top = edge
+                    bottom = serif
+                } else {
+                    top = serif
+                    bottom = edge
+                }
+                if (delta < 64 + 32) {
+                    // Not a serif if other edges overlap between the two.
+                    val minPos = min(extent(top, false), extent(bottom, false))
+                    val maxPos = max(extent(top, true), extent(bottom, true))
+                    for (e in edges.indexOf(bottom) + 1 until edges.indexOf(top)) {
+                        val eMin = extent(edges[e], false)
+                        val eMax = extent(edges[e], true)
+                        if (!((eMin < minPos && eMax < minPos) || (eMin > maxPos && eMax > maxPos))) {
+                            delta = 1000
+                            break
+                        }
+                    }
+                    if (delta == 1000) continue
+                }
+            }
+            if (delta < 64 + 16) {
+                edge.pos = serif!!.pos + (edge.opos - serif.opos)
+            } else if (anchor == null) {
+                edge.pos = pixRound(edge.opos)
+                anchor = edge
+            } else {
+                var before = index - 1
+                while (before >= 0 && edges[before].flags and EDGE_DONE == 0) before--
+                var after = index + 1
+                while (after < edges.size && edges[after].flags and EDGE_DONE == 0) after++
+                if (before >= 0 && after < edges.size) {
+                    val b = edges[before]
+                    val a = edges[after]
+                    edge.pos = if (a.opos == b.opos) b.pos else b.pos + mulDiv(edge.opos - b.opos, a.pos - b.pos, a.opos - b.opos)
+                } else {
+                    edge.pos = anchor.pos + ((edge.opos - anchor.opos + 16) and -32)
+                }
+            }
+            edge.flags = edge.flags or EDGE_DONE
+            val link = edge.link
+            if (index > 0 && edge.pos < edges[index - 1].pos) {
+                if (link != null && abs(link.pos - edges[index - 1].pos) > 16) edge.pos = edges[index - 1].pos
+            }
+            if (index + 1 < edges.size && edges[index + 1].flags and EDGE_DONE != 0 && edge.pos > edges[index + 1].pos) {
+                if (index > 0 && link != null && abs(link.pos - edges[index - 1].pos) > 16) edge.pos = edges[index + 1].pos
+            }
+        }
+    }
+
+    /** The smallest or largest x of the ends of an edge's first and last segments. */
+    private fun extent(edge: Edge, largest: Boolean): Int {
+        val a = edge.segments.first()
+        val b = edge.segments.last()
+        val values = intArrayOf(fx[a.first], fx[a.last], fx[b.first], fx[b.last])
+        return if (largest) values.max() else values.min()
+    }
+
+    /** A stroke's other edge, at its unchanged distance (af_latin_align_linked_edge in light mode). */
+    private fun alignLinked(base: Edge, stem: Edge) {
+        stem.pos = base.pos + (stem.opos - base.opos)
+    }
+
+    /** The points of every segment go where its edge went. */
+    fun alignEdgePoints() {
+        for (seg in segments) {
+            val edge = seg.edge ?: continue
+            var p = seg.first
+            while (true) {
+                y[p] = edge.pos
+                flags[p] = flags[p] or TOUCH
+                if (p == seg.last) break
+                p = next[p]
+            }
+        }
+    }
+
+    /** Strong points between edges move in proportion to them (af_glyph_hints_align_strong_points). */
+    fun alignStrongPoints() {
+        if (edges.isEmpty()) return
+        for (p in 0 until n) {
+            if (flags[p] and (TOUCH or WEAK) != 0) continue
+            val u = fy[p]
+            val first = edges.first()
+            val last = edges.last()
+            y[p] = when {
+                first.fpos - u >= 0 -> first.pos - (first.opos - oy[p])
+                u - last.fpos >= 0 -> last.pos + (oy[p] - last.opos)
+                else -> {
+                    var at = 0
+                    while (edges[at].fpos < u) at++
+                    if (edges[at].fpos == u) {
+                        edges[at].pos
+                    } else {
+                        val before = edges[at - 1]
+                        val after = edges[at]
+                        before.pos + mulFix(u - before.fpos, divFix(after.pos - before.pos, after.fpos - before.fpos))
+                    }
+                }
+            }
+            flags[p] = flags[p] or TOUCH
+        }
+    }
+
+    /** The other points move with their touched neighbours on the contour (af_glyph_hints_align_weak_points). */
+    fun alignWeakPoints() {
+        val u = y
+        val v = oy
+        for (c in points.contourFirst.indices) {
+            val first = points.contourFirst[c]
+            val end = points.contourLast[c]
+            var point = first
+            while (point <= end && flags[point] and TOUCH == 0) point++
+            if (point > end) continue
+            val firstTouched = point
+            var lastTouched: Int
+            while (true) {
+                while (point < end && flags[point + 1] and TOUCH != 0) point++
+                lastTouched = point
+                point++
+                while (point <= end && flags[point] and TOUCH == 0) point++
+                if (point > end) break
+                interpolate(lastTouched + 1, point - 1, lastTouched, point, u, v)
+            }
+            if (lastTouched == firstTouched) {
+                val delta = u[firstTouched] - v[firstTouched]
+                if (delta != 0) for (p in first..end) if (p != firstTouched) u[p] = v[p] + delta
+            } else {
+                if (lastTouched < end) interpolate(lastTouched + 1, end, lastTouched, firstTouched, u, v)
+                if (firstTouched > 0) interpolate(first, firstTouched - 1, lastTouched, firstTouched, u, v)
+            }
+        }
+    }
+
+    private fun interpolate(p1: Int, p2: Int, a: Int, b: Int, u: IntArray, v: IntArray) {
+        if (p1 > p2) return
+        val ref1 = if (v[a] > v[b]) b else a
+        val ref2 = if (v[a] > v[b]) a else b
+        val v1 = v[ref1]
+        val v2 = v[ref2]
+        val u1 = u[ref1]
+        val u2 = u[ref2]
+        val d1 = u1 - v1
+        val d2 = u2 - v2
+        val scale = if (u1 == u2 || v1 == v2) 0 else divFix(u2 - u1, v2 - v1)
+        for (p in p1..p2) {
+            val at = v[p]
+            u[p] = when {
+                at <= v1 -> at + d1
+                at >= v2 -> at + d2
+                u1 == u2 || v1 == v2 -> u1
+                else -> u1 + mulFix(at - v1, scale)
+            }
+        }
+    }
 }

@@ -79,6 +79,7 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
         val infos = buffer.getGlyphInfos()
         val positions = buffer.getGlyphPositions()
         val n = infos.length
+        val hintingStyle = HintingStyle.ofScript(runScript(part, from, to))
         val ids = IntArray(n)
         val xy = FloatArray(2 * n)
         val clusters = IntArray(n)
@@ -87,6 +88,7 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
             val info = infos[i]!!
             val position = positions[i]!!
             ids[i] = info.codepoint
+            if (hintingStyle != null) fonts.face(font).hints.noteStyle(info.codepoint, hintingStyle)
             clusters[i] = info.cluster + start
             xy[2 * i] = (x + position.xOffset) / 65536f
             xy[2 * i + 1] = -position.yOffset / 65536f
@@ -104,6 +106,19 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
             clusters = clusters,
             advance = x / 65536f,
         )
+    }
+
+    /** The script of the first letter of [part] from [from] to [to] that has one, or [COMMON]. */
+    private fun runScript(part: String, from: Int, to: Int): Int {
+        var i = from
+        while (i < to) {
+            val c = part[i]
+            val codePoint = if (c.isHighSurrogate() && i + 1 < to) ((c.code - 0xD800) shl 10) + (part[i + 1].code - 0xDC00) + 0x10000 else c.code
+            val script = scriptOf(codePoint)
+            if (script != COMMON) return script
+            i += if (codePoint >= 0x10000) 2 else 1
+        }
+        return COMMON
     }
 
     /** Fills [levelEnds] and [levels] with the runs of one direction; returns how many there are. */

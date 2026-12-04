@@ -35,29 +35,13 @@ class WebFonts : FontSystem {
         val slant: Boolean = false,
         /** The face this one is made from, or itself. */
         val base: Int,
+        /** How its glyphs are hinted; shared with the styles made from it. */
+        val hints: FaceHinting = FaceHinting(upem, { font.glyph(it)?.toDouble()?.toInt() ?: 0 }, { outline(font, upem, it) }),
     ) {
         var latin: BooleanArray? = null
 
-        /** Where the face's letters line up, for hinting; read on first use. */
-        val blues: Blues by lazy { readBlues() }
-
-        private fun readBlues(): Blues {
-            font.setScale(upem, upem)
-            fun extents(codePoint: Int): GlyphExtents? {
-                val glyph = font.glyph(codePoint)?.toDouble()?.toInt() ?: 0
-                return if (glyph == 0) null else font.glyphExtents(glyph)
-            }
-            fun top(codePoint: Int): Float = extents(codePoint)?.yBearing?.toFloat() ?: Float.NaN
-            fun bottom(codePoint: Int): Float = extents(codePoint)?.let { (it.yBearing + it.height).toFloat() } ?: Float.NaN
-            return Blues(
-                xHeight = top('x'.code),
-                xHeightRound = top('o'.code),
-                capHeight = top('H'.code),
-                capHeightRound = top('O'.code),
-                baselineRound = bottom('o'.code),
-                descender = bottom('p'.code),
-            )
-        }
+        /** The outline of [codePoint]'s glyph in font units, or null if the face lacks it. */
+        fun outline(codePoint: Int): Outline? = outline(font, upem, codePoint)
 
         fun covers(codePoint: Int): Boolean {
             val glyph = font.glyph(codePoint)?.toDouble()?.toInt() ?: 0
@@ -157,7 +141,7 @@ class WebFonts : FontSystem {
             faces.add(
                 Face(
                     face.file, face.font, face.family, face.weight, face.italic, face.upem, face.color,
-                    embolden, slant, base,
+                    embolden, slant, base, face.hints,
                 ),
             )
             FontId(faces.size - 1)
@@ -197,7 +181,7 @@ class WebFonts : FontSystem {
                     faces.add(
                         Face(
                             face.file, face.font, face.family, face.weight, face.italic, face.upem, face.color,
-                            wanted.embolden, wanted.slant, best,
+                            wanted.embolden, wanted.slant, best, face.hints,
                         ),
                     )
                     FontId(faces.size - 1)
@@ -253,4 +237,12 @@ class WebFonts : FontSystem {
     }
 
     private fun key(font: FontId, number: Int): Long = (font.value.toLong() shl 32) or (number.toLong() and 0xFFFFFFFFL)
+}
+
+/** The outline of [codePoint]'s glyph in [font] at [upem], in font units, or null if it lacks one. */
+private fun outline(font: Font, upem: Int, codePoint: Int): Outline? {
+    val glyph = font.glyph(codePoint)?.toDouble()?.toInt() ?: 0
+    if (glyph == 0) return null
+    font.setScale(upem, upem)
+    return Outline.parse(font.glyphToPath(glyph))
 }

@@ -46,7 +46,8 @@ class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
         val outline = Outline.parse(svg)
         if (outline.xs.isEmpty()) return false
         val scale = size / face.upem
-        val ys = hintVertically(outline, face.upem, size, face.blues)
+        val metrics = face.hints.styleOf(glyph)?.let { face.hints.metrics(it) }
+        val ys = if (metrics != null) hintVertically(outline, face.upem, size, metrics) else FloatArray(outline.ys.size) { outline.ys[it] * scale }
         val lean = if (face.slant) SLANT else 0f
 
         // The outline in pixels, y downwards, leant for a synthetic italic.
