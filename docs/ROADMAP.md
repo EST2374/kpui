@@ -1303,6 +1303,33 @@ them.
 - Tests: `WindowTest` (dragging a handle moves that end of the selection, toolbar actions);
   screenshots at phone width.
 
+### Framework items from the example apps (K)
+
+The launcher's roadmap ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) lists framework items K1
+to K4 that its items need; each moves here when it starts.
+
+- [x] K2 Platform views
+
+**K2 · Platform views.**
+- An element reserves a box for a native view, keyed by an id. After each frame the window tells
+  the host which boxes there are, with their bounds and the part the clips leave, and the host
+  places the native views there. Desktop and native hosts have none; the element shows what the
+  app paints in its place.
+- A native view draws above the whole canvas, so a box is hidden while kpui content covers it:
+  a drawer, a scrim, a popover, a dragged item.
+- On Android `KpuiView` becomes a `ViewGroup` that places and clips its children after each
+  layout. Input inside a box goes to the native view.
+- Tests: `WindowTest`.
+- **Done** (ARCHITECTURE.md, "Platform views"). Covering is found from the paint order: the
+  element writes a marker into the scene after its children, and whatever is drawn after the
+  marker over the visible part hides the box. Cached views and popovers need nothing extra.
+  The window shares a press on a shown box with the elements around it, as Android's
+  `onInterceptTouchEvent` does, so the launcher's long press and page swipe keep working over
+  a widget; `holdPress()` takes the press from the native view. Beyond the design: the opacity
+  of the layers around a box reaches the native view, and TalkBack finds the shown native
+  views. Nine cases in `WindowTest`. Not done: rounded clips (a native view is clipped to a
+  rectangle), and a native view that is partly covered is hidden as a whole.
+
 ### Actions track (A)
 
 - [x] A1 Typed actions and key contexts ([#2](https://github.com/EST2374/kpui/issues/2))

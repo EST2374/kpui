@@ -111,6 +111,8 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
             info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_FOCUS)
             info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
             for (root in tree.roots) info.addChild(view, root)
+            // Native views are children of the view, after the elements they are painted over.
+            for (child in view.shownPlatformViews) info.addChild(child)
             return info
         }
         val node = tree.node(virtualViewId) ?: return null

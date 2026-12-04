@@ -38,6 +38,21 @@ interface WindowHost {
      */
     fun setHandlesBack(handles: Boolean) {}
 
+    /**
+     * Where the [PlatformView]s are, after a frame that moved, showed or hid one, in paint order
+     * (see [Window.platformViews]). A host with native views places each at its box, clipped to
+     * [PlatformViewBox.visible], and hides those that are not [PlatformViewBox.shown] or not
+     * in the list. The desktop and the tests have none, and ignore it.
+     */
+    fun placePlatformViews(boxes: List<PlatformViewBox>) {}
+
+    /**
+     * The press that the native view [key] shares with the window ([Window.mouseDown] with
+     * `sharedWith`) is the window's from now on, because an element held it
+     * ([Window.holdPress]): the native view gets a cancel and no more of it.
+     */
+    fun takePlatformPress(key: Any) {}
+
     var clipboardText: String?
 }
 
@@ -215,6 +230,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var pressed: List<ElementId> = emptyList()
     // Set by holdPress: the press stays a drag and never becomes a scroll.
     private var pressHeld = false
+    // The platform view that shares the press, which then makes no click, and whether an
+    // element took it from that view (holdPress).
+    private var platformPress: Any? = null
+    private var platformPressTaken = false
     private var active: Set<ElementId> = emptySet()
     private var cursor = Cursor.Default
 
@@ -237,6 +256,10 @@ class Window(private val host: WindowHost, private val root: View) {
 
     // What the host was last told by setHandlesBack.
     private var reportedBack = false
+
+    // The platform views of the frame painted last, and what the host was last told of them.
+    private var placedViews: List<PlatformViewBox> = emptyList()
+    private var reportedViews: List<PlatformViewBox> = emptyList()
 
     // What the focused element last asked to have in view, to bring back when the window shrinks.
     private var focusRevealRect: Rect? = null
@@ -585,6 +608,10 @@ class Window(private val host: WindowHost, private val root: View) {
                 reportedBack = handles
                 host.setHandlesBack(handles)
             }
+            if (placedViews != reportedViews) {
+                reportedViews = placedViews
+                host.placePlatformViews(placedViews)
+            }
             return shown
         } finally {
             currentView = null
@@ -653,6 +680,8 @@ class Window(private val host: WindowHost, private val root: View) {
         deferred.clear()
         rootElement.paint(Point.Zero, this)
         val open = paintPopovers()
+        // Before the inspector's overlay, which is not part of the UI.
+        placedViews = scene.findPlatformViews(bounds)
         val painted = if (stats != null) nowNanos() else 0L
         dropUnusedViews()
         val inspecting = inspector
@@ -1944,6 +1973,28 @@ class Window(private val host: WindowHost, private val root: View) {
      * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
      * that back closes, so that [back] goes somewhere.
      */
+    /**
+     * The [PlatformView]s of the frame painted last, in paint order: where each is, how much
+     * of it shows and whether something covers it. The host hears of a change through
+     * [WindowHost.placePlatformViews].
+     */
+    val platformViews: List<PlatformViewBox> get() = placedViews
+
+    /**
+     * The key of the [PlatformView] that a press at ([x], [y]) reaches, if it is shown there and
+     * no element painted later takes presses at that point; `null` otherwise. A host that has
+     * a native view for it hands the press to that view and passes the key to [mouseDown].
+     */
+    fun platformViewAt(x: Float, y: Float): Any? {
+        if (placedViews.isEmpty()) return null
+        val index = hitboxes.indexAt(x, y)
+        if (index < 0) return null
+        val element = hitboxes.elements[index] as? PlatformView ?: return null
+        val point = Point(x, y)
+        for (box in placedViews) if (box.key == element.key && box.shown && box.visible.contains(point)) return box.key
+        return null
+    }
+
     val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
 
     /**
@@ -2236,6 +2287,10 @@ class Window(private val host: WindowHost, private val root: View) {
      * A button went down at ([x], [y]). The left one moves focus to the focusable element there,
      * or takes it away. With [touch], that happens in [mouseUp] instead, and not at all if the
      * host calls [cancelPress] first because the touch became a scroll.
+     *
+     * [sharedWith] is the key of a [PlatformView] whose native view took the press too (see
+     * [platformViewAt]): the elements here see it, but it moves no focus and makes no click,
+     * and [holdPress] takes it from the native view.
      */
     fun mouseDown(
         x: Float,
@@ -2244,6 +2299,7 @@ class Window(private val host: WindowHost, private val root: View) {
         modifiers: Modifiers = Modifiers.None,
         clickCount: Int = 1,
         touch: Boolean = false,
+        sharedWith: Any? = null,
     ) {
         val point = Point(x, y)
         mouse = point
@@ -2255,9 +2311,12 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left) {
             pressed = chain.map { it.id }
             pressHeld = false
+            platformPress = sharedWith
+            platformPressTaken = false
             active = pressed.toSet()
             for (hitbox in chain) if (hitbox.element.activeStyle != null) invalidate(hitbox.id)
-            if (chain.none { it.element.keepsFocus }) {
+            // A press on a native view is that view's to focus.
+            if (sharedWith == null && chain.none { it.element.keepsFocus }) {
                 val target = chain.firstOrNull { it.element.focusable && it.element.enabled }?.id
                 focusPending = touch
                 pendingFocus = if (touch) target else null
@@ -2291,9 +2350,12 @@ class Window(private val host: WindowHost, private val root: View) {
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
         bubble(releaseChain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseUpHandler }
         if (button == MouseButton.Left) {
-            val pressedSet = wasPressed.toSet()
-            val clickChain = chainAt(point).filter { it.id in pressedSet }
-            bubble(clickChain, MouseEvent(point, button, modifiers, clickCount)) { it.clickHandler }
+            // A press that a native view had is its click, not one of the elements around it.
+            if (platformPress == null) {
+                val pressedSet = wasPressed.toSet()
+                val clickChain = chainAt(point).filter { it.id in pressedSet }
+                bubble(clickChain, MouseEvent(point, button, modifiers, clickCount)) { it.clickHandler }
+            }
             releasePress()
         }
         updateHover()
@@ -2315,14 +2377,23 @@ class Window(private val host: WindowHost, private val root: View) {
      * answers `false`, so a touch host goes on sending its moves as a drag ([mouseMove] with
      * `isDragging`) even over a list that could scroll. An element calls it when the press has
      * become a gesture of its own: a long press that picks an item up to drag it out of a list.
-     * Does nothing when no press is in progress.
+     * A press shared with a [PlatformView] is taken from its native view
+     * ([WindowHost.takePlatformPress]). Does nothing when no press is in progress.
      */
     fun holdPress() {
-        if (pressed.isNotEmpty()) pressHeld = true
+        if (pressed.isEmpty()) return
+        pressHeld = true
+        val key = platformPress
+        if (key != null && !platformPressTaken) {
+            platformPressTaken = true
+            host.takePlatformPress(key)
+        }
     }
 
     private fun releasePress() {
         pressHeld = false
+        platformPress = null
+        platformPressTaken = false
         pressed = emptyList()
         if (active.isNotEmpty()) {
             for (id in active) if (elementOf(id)?.activeStyle != null) invalidate(id)

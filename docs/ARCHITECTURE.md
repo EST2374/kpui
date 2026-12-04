@@ -516,6 +516,47 @@ between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a
 Shift+F10 sends), `tooltip`, `dialog` (centred, modal) and `sheet` (along the bottom edge, full
 width, clear of the navigation bar).
 
+### Platform views (roadmap K2)
+
+A `platformView(key) { }` is a `Div` that reserves a box for a native view of the platform:
+an Android `View` such as another app's widget, a map or a video. Its children and background
+are what shows where the host has no native view (the desktop, tests) and while it is hidden.
+After its children it writes a marker into the scene (`Scene.platformView`), an operation that
+draws nothing. Because the marker is in the scene, a cached view keeps it, moves it and leaves it
+out with the rest of its operations, and the paint order is the scene's order.
+
+After the popovers are painted, the window goes once through the scene (`findPlatformViews`)
+and makes a `PlatformViewBox` per marker: the element's box, the part of it the clips leave
+(rectangles; rounded corners are ignored), the product of the opacity layers around it, and
+whether anything drawn after it overlaps that part. A native view is drawn above the whole
+canvas, so nothing kpui paints can be above it; it is hidden instead, while a drawer, a scrim,
+a popover or a dragged item covers any of it, and the element's own content shows in its place.
+Only what paints counts: a quad without fill or border, glyphs in a transparent colour or
+anything in a layer of opacity 0 covers nothing, and boxes that only share an edge do not
+overlap. Text is taken as the band from a font size above its baseline to a quarter of one
+below. A frame without markers costs one loop over the operations' kinds.
+
+`Window.platformViews` holds the boxes of the last frame, and the host hears of them through
+`WindowHost.placePlatformViews` whenever they changed. Input works the way Android's
+`onInterceptTouchEvent` does. `Window.platformViewAt(x, y)` names the shown platform view whose
+hitbox is topmost at a point (a platform view always has one, so a transparent element above it
+that takes presses keeps them). A host whose native view took the press passes its key to
+`mouseDown(sharedWith = key)`: the elements around the box see the press, its moves and its
+release, so a long press or a swipe can still be theirs, but it moves no focus and makes no
+click. An element that makes the press its own calls `holdPress()`, which the window passes on
+as `WindowHost.takePlatformPress(key)`; the host cancels the native view's touch.
+
+On Android `KpuiView` is a `ViewGroup`. `addPlatformView(key, view)` adds the native view as a
+child; after each frame that moved a box, and in `onLayout` when a child asked for layout, the
+child is measured to its box, laid out there, clipped with `clipBounds` to the visible part,
+given the opacity as `alpha`, and made invisible when its box is not shown. Placing happens in
+`onDraw`, before `dispatchDraw` draws the children, so a native view moves in the same frame
+as the canvas around it. `dispatchTouchEvent` hands a touch that starts on a shown box to the
+child and to the window; a scroll that the window starts, a held press, or a box that stops
+showing cancels the child's part. A child that calls `requestDisallowInterceptTouchEvent`
+keeps the rest of the touch, and the window's part of it is cancelled. Screen readers find
+the shown native views as children of the view's node.
+
 ### Actions and key bindings (roadmap A1)
 
 Commands are values, as in GPUI: `object Save : Action`, `data class GoToLine(val line: Int) :
@@ -681,7 +722,7 @@ composes in place and puts its candidates next to the caret needs a person:
 ## Scene and renderers
 
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector, clip
-push/pop and opacity-layer push/pop. `scene.text(layout, x, y)` writes a shaped layout as one
+push/pop, opacity-layer push/pop and the marker of a platform view, which draws nothing. `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 

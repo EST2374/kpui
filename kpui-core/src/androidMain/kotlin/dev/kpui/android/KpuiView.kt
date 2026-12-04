@@ -12,9 +12,11 @@ import android.text.InputType
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyEvent
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.BaseInputConnection
@@ -29,12 +31,14 @@ import dev.kpui.Cursor
 import dev.kpui.Edges
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
+import dev.kpui.PlatformViewBox
 import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import android.view.View as AndroidView
 import dev.kpui.View as KpuiRootView
 
@@ -56,11 +60,19 @@ import dev.kpui.View as KpuiRootView
  * goes to the element with [dev.kpui.Div.onBack] while one is shown, and closes the activity
  * otherwise. Screen readers such as TalkBack see the elements' semantics ([dev.kpui.Div.role],
  * [dev.kpui.Window.semantics]) as virtual views.
+ *
+ * Native views go where the UI has a [dev.kpui.PlatformView] with their key: register them with
+ * [addPlatformView]. They are children of this view, placed and clipped after every frame that
+ * moves them, and hidden while kpui paints anything over them. A touch on one goes to it, and
+ * the elements around its box see the touch too, until one of them holds the press
+ * ([dev.kpui.Window.holdPress]) or it becomes a scroll: the native view then gets a cancel. A
+ * native view that asks its parents not to intercept (a list scrolling inside a widget) keeps
+ * the rest of the touch to itself.
  */
 class KpuiView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : AndroidView(context, attrs), WindowHost {
+) : ViewGroup(context, attrs), WindowHost {
     override val textSystem: TextSystem = androidTextSystem()
 
     private val density = resources.displayMetrics.density
@@ -95,7 +107,19 @@ class KpuiView @JvmOverloads constructor(
     private var backCallback: Any? = null
     private var backDispatcher: Any? = null
 
+    // Native views by key, and where the window put their boxes last.
+    private val platformViews = LinkedHashMap<Any, AndroidView>()
+    private var platformBoxes: List<PlatformViewBox> = emptyList()
+
+    // The native view that shares the touch in progress, and whether it asked to keep the rest
+    // of it (requestDisallowInterceptTouchEvent), which the window then no longer sees.
+    private var touchTarget: AndroidView? = null
+    private var touchTargetKey: Any? = null
+    private var touchKeptByTarget = false
+
     init {
+        // A view group draws only its children unless told otherwise.
+        setWillNotDraw(false)
         isFocusable = true
         isFocusableInTouchMode = true
         updateAppearance(resources.configuration)
@@ -228,6 +252,152 @@ class KpuiView @JvmOverloads constructor(
     }
 
     // -----------------------------------------------------------------------------------------
+    // Platform views (roadmap K2)
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Shows [view] wherever the UI has a [dev.kpui.PlatformView] with [key], replacing a view
+     * added with that key before. Until a frame shows its box, it is invisible.
+     */
+    fun addPlatformView(key: Any, view: AndroidView) {
+        if (platformViews[key] === view) return
+        removePlatformView(key)
+        platformViews[key] = view
+        view.visibility = INVISIBLE
+        addView(view)
+        place(key, view)
+    }
+
+    /** Removes the native view added with [key], if there is one. */
+    fun removePlatformView(key: Any) {
+        val view = platformViews.remove(key) ?: return
+        if (touchTarget === view) {
+            touchTarget = null
+            touchTargetKey = null
+        }
+        removeView(view)
+    }
+
+    /** The native view added with [key], or `null`. */
+    fun platformView(key: Any): AndroidView? = platformViews[key]
+
+    /** The native views that are shown, for screen readers. */
+    internal val shownPlatformViews: List<AndroidView>
+        get() = platformViews.values.filter { it.visibility == VISIBLE }
+
+    override fun placePlatformViews(boxes: List<PlatformViewBox>) {
+        platformBoxes = boxes
+        for ((key, view) in platformViews) place(key, view)
+    }
+
+    /** Puts [view] where its box is, measured to its size and clipped to what shows of it. */
+    private fun place(key: Any, view: AndroidView) {
+        val box = platformBoxes.firstOrNull { it.key == key && it.shown }
+        if (box == null) {
+            if (touchTarget === view) cancelTouchTarget()
+            if (view.visibility != INVISIBLE) view.visibility = INVISIBLE
+            return
+        }
+        val b = box.bounds
+        val left = (b.x * density).roundToInt()
+        val top = (b.y * density).roundToInt()
+        val right = (b.right * density).roundToInt()
+        val bottom = (b.bottom * density).roundToInt()
+        val width = right - left
+        val height = bottom - top
+        if (view.isLayoutRequested || view.measuredWidth != width || view.measuredHeight != height) {
+            view.measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+            )
+        }
+        view.layout(left, top, right, bottom)
+        val v = box.visible
+        val clip = if (v == b) {
+            null
+        } else {
+            android.graphics.Rect(
+                (v.x * density).roundToInt() - left, (v.y * density).roundToInt() - top,
+                (v.right * density).roundToInt() - left, (v.bottom * density).roundToInt() - top,
+            )
+        }
+        if (view.clipBounds != clip) view.clipBounds = clip
+        if (view.alpha != box.opacity) view.alpha = box.opacity
+        if (view.visibility != VISIBLE) view.visibility = VISIBLE
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Native views get their size from their box when they are placed, in onLayout.
+        setMeasuredDimension(
+            getDefaultSize(suggestedMinimumWidth, widthMeasureSpec),
+            getDefaultSize(suggestedMinimumHeight, heightMeasureSpec),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        // A native view that asked for layout (its content changed) is measured again here.
+        for ((key, view) in platformViews) place(key, view)
+    }
+
+    override fun takePlatformPress(key: Any) {
+        if (touchTargetKey == key) cancelTouchTarget()
+    }
+
+    /** Hands [event] to [target] in its own coordinates; returns whether it took it. */
+    private fun forward(target: AndroidView, event: MotionEvent): Boolean {
+        val copy = MotionEvent.obtain(event)
+        copy.offsetLocation((scrollX - target.left).toFloat(), (scrollY - target.top).toFloat())
+        val handled = target.dispatchTouchEvent(copy)
+        copy.recycle()
+        return handled
+    }
+
+    /** The native view loses the touch in progress: it gets a cancel and nothing more of it. */
+    private fun cancelTouchTarget() {
+        val target = touchTarget ?: return
+        touchTarget = null
+        touchTargetKey = null
+        val now = SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        target.dispatchTouchEvent(cancel)
+        cancel.recycle()
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        // The native view keeps the touch: what the window started with it ends without effect.
+        if (disallowIntercept && touchTarget != null && !touchKeptByTarget) {
+            touchKeptByTarget = true
+            window?.cancelPress()
+            window?.mouseExit()
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val current = window ?: return super.dispatchTouchEvent(event)
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelTouchTarget()
+            touchKeptByTarget = false
+            val key = current.platformViewAt(event.x / density, event.y / density)
+            val view = if (key != null) platformViews[key] else null
+            if (view != null && view.visibility == VISIBLE && forward(view, event)) {
+                touchTarget = view
+                touchTargetKey = key
+            }
+        } else {
+            touchTarget?.let { forward(it, event) }
+        }
+        if (!touchKeptByTarget) onTouchEvent(event)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            touchTarget = null
+            touchTargetKey = null
+            touchKeptByTarget = false
+        }
+        return true
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Accessibility (roadmap M8): the window's semantics as virtual views, see KpuiAccessibility
     // -----------------------------------------------------------------------------------------
 
@@ -317,7 +487,7 @@ class KpuiView @JvmOverloads constructor(
                 current.mouseMove(x, y)
                 // Focus moves when the finger lifts: a touch that turns into a scroll must not
                 // take it from a text field and close the keyboard.
-                current.mouseDown(x, y, touch = true)
+                current.mouseDown(x, y, touch = true, sharedWith = touchTargetKey)
             }
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(event)
@@ -331,6 +501,7 @@ class KpuiView @JvmOverloads constructor(
                         val horizontal = abs(dx) > abs(dy)
                         if (current.canScroll(downX, downY, if (horizontal) dx else 0f, if (horizontal) 0f else dy)) {
                             scrolling = true
+                            cancelTouchTarget()
                             current.cancelPress()
                             current.mouseExit()
                             parent?.requestDisallowInterceptTouchEvent(true)

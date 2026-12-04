@@ -502,7 +502,7 @@ internal class ViewCache(
         for (i in 0 until scene.size) {
             val kind = scene.kinds[i].toInt()
             when (kind) {
-                Scene.QUAD, Scene.PICTURE -> include(f[at], f[at + 1], f[at] + f[at + 2], f[at + 1] + f[at + 3])
+                Scene.QUAD, Scene.PICTURE, Scene.PLATFORM_VIEW -> include(f[at], f[at + 1], f[at] + f[at + 2], f[at + 1] + f[at + 3])
                 Scene.SHADOW -> {
                     val shadow = scene.objects[obj] as BoxShadow
                     // A blur reaches about three sigma, and sigma is half the blur radius.

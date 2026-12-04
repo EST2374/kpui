@@ -48,7 +48,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   and clipped to the element's visible bounds. Input inside the box goes to the native view.
   Popovers cannot cover a native view, the same limit `AndroidView` has inside a `SurfaceView`;
   the API states this. Desktop and native hosts have no such views; there the element shows
-  what the app paints in its place.
+  what the app paints in its place. **Done**, see K2 in [ROADMAP.md](ROADMAP.md): the native
+  view is hidden while anything painted later covers it.
 - **K3 · Text shadow** (FEEDBACK, launcher point 5): `textShadow(...)` on text, drawn by every
   renderer, so that a clock reads on a light wallpaper.
 - **K4 · Haptics.** `Window.performHaptic(kind)`, which a host maps to
