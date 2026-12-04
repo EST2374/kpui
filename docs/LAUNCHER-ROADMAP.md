@@ -22,7 +22,7 @@ workaround in the example that hides the gap.
 - [x] H6 Drag and drop (ahead of K1)
 - [ ] H7 Folders · Depends on: H6
 - [ ] H8 Widgets · Depends on: H5, K2 (H6 for moving them)
-- [ ] H9 Notification badges
+- [x] H9 Notification badges
 - [ ] H10 Search beyond apps · Depends on: H1
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
 - [ ] H12 Motion and transitions · Depends on: I4
@@ -169,6 +169,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   home button end it.
   Not yet: more columns on wide windows, a fling (no velocity before I4), and the pager as a
   component in `kpui-components` (with I4's fling).
+  Later, after the maintainer's first days with it as the home app: the clock became a widget in
+  the grid (H8), a page turned by a drag at the side lands the app on the cell under the finger
+  (it showed its outline in the first free cell, top left), and leaving the launcher (an app in
+  front, the recent apps, the screen off) brings back the first page, out of the drawer and the
+  edit mode, at once (`LauncherModel.leave()` from `onStop`; the edit mode used to survive the
+  screen going off). A swipe turns a page at 15 % of the width instead of 20 %.
 
 ### H6 · Drag and drop
 
@@ -212,6 +218,13 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   the same cells. Everything about the layout is tested there.
 - On the phone: add a clock widget and a calendar widget, resize one, restart the launcher, and
   both are back.
+- **Started with the clock.** The clock is a kpui-drawn widget that spans two rows of a page's
+  width, where it was fixed above the pages before. A long press on it starts the edit mode;
+  there a press that moves drags it onto any two free rows of any page (the side turns the
+  page), its "−" takes it off, and the settings show it again on the first page with room. The
+  cells under it take no app, and apps that make room skip them. Saved as a `widgets clock:page:row`
+  line; a layout from before puts it on the first page with two free rows. The settings choose
+  its alignment (left or centred) and size. Not yet: Android's own widgets (K2), resizing.
 
 ### H9 · Notification badges
 
@@ -220,6 +233,11 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   accent, or a count where the setting asks for one.
 - Without the permission, nothing changes and nothing asks again by itself.
 - Tests: the model with made-up notifications shows dots on the right icons and in folders.
+- **Done** with counts: `BadgeListener` counts each package's notifications, without group
+  summaries and ongoing ones (music, downloads), and the icons show the number in red at their
+  corner, "99+" above 99. The settings turn them off, and while the user has not allowed
+  notification access they offer a row that opens the system's page for this listener
+  (`ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS`). Folders wait for H7.
 
 ### H10 · Search beyond apps
 
@@ -239,6 +257,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - Icon packs in the widespread format (`appfilter.xml` of packs that answer
   `org.adw.launcher.THEMES`) replace icons by component name and fall back to the app's own.
 - Everything saved with H1, and applied without a restart.
+- **Started:** a "Settings" button in the edit mode's bar opens a sheet with the clock widget
+  (shown, alignment, size), where the drawer's search sits (top or bottom) and the badges. Saved
+  as `set key value` lines; a value this launcher does not know keeps the default.
 
 ### H12 · Motion and transitions
 
@@ -248,8 +269,34 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - Apps open from their icon: `ActivityOptions.makeClipRevealAnimation` with the icon's bounds,
   which the click's `event.bounds` already carries.
 - With K4, a long press, a drop and a page snap are felt.
+- **Started:** the drawer follows the finger up and down and glides the rest of the way in
+  240 ms (it opens past a fifth of the pull), fading and sliding; the framework got
+  `animate(..., from = ...)` for it, so that an element can glide in when it appears. Apps open
+  from their icon with `makeClipRevealAnimation`, and the drawer stays until the app covers it
+  instead of closing under the finger, which showed the home screen for a moment. The drawer
+  is pages of a grid instead of one long list (the maintainer's wish), with dots and a search
+  that starts at the first page. Not yet: settling by velocity (I4).
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
+
+## Measurements
+
+Taken on a Galaxy S24 (120 Hz, debug build) on 2026-12-04, before and after the changes above.
+
+| | Before | After |
+| --- | --- | --- |
+| Cold start (`am start -S`, process killed) | 650–690 ms to the first frame | |
+| Back to the home screen from another app | 37–45 ms (`am start -W`, HOT) | 35–39 ms, one frame of 24 ms |
+| Swiping home pages | p50 8 ms, p99 23 ms, 2.7 % janky | unchanged |
+| Opening and closing the drawer | 24 frames, p50 18 ms, p99 73 ms: it jumped | 162 frames, p50 10 ms, p99 36 ms, 16 % janky |
+| Scrolling the drawer's list / turning its pages | p50 16 ms, GPU 11 ms | p50 8 ms, GPU 2 ms |
+| Idle on the home screen, 60 s | 50 ms CPU, 1 frame | |
+| Screen off, 60 s | 80 ms CPU, 2 frames | |
+| Memory (PSS) | 82 MB, 17 MB of it graphics | |
+
+The drawer's first frame is still the slow one (22–36 ms): it builds the shown page and its
+neighbours with their labels each time it opens. Caching the drawer's elements between openings
+would help; a child view is dropped from its cache when it leaves the tree.
 
 ## How each item is checked
 

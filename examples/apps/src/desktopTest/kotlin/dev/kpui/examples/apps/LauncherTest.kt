@@ -3,6 +3,10 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.ClockAlign
+import dev.kpui.examples.apps.launcher.LauncherSettings
+import dev.kpui.examples.apps.launcher.SearchBarPlace
+import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.HomeCell
 import dev.kpui.examples.apps.launcher.LauncherClock
@@ -49,6 +53,18 @@ class LauncherTest {
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
+    /** Opens the drawer and lets it glide in, so that only the drawer is shown. */
+    private fun openDrawer() {
+        model.openDrawer()
+        settle()
+    }
+
+    /** Lets what glides (the drawer, the pages) arrive, and draws the frame after. */
+    private fun settle() {
+        host.advance(600)
+        host.renderPng()
+    }
+
     private fun centerOf(id: String): Point {
         val b = window.boundsOf(id)
         return Point(b.x + b.width / 2, b.y + b.height / 2)
@@ -61,22 +77,38 @@ class LauncherTest {
         window.mouseMove(195f, 470f)
         host.renderPng()
         assertFalse(model.drawerOpen, "30 px is not a swipe yet")
+        assertTrue(window.shows("Search apps"), "the drawer follows the finger")
         window.mouseMove(195f, 400f)
         window.mouseUp(195f, 400f)
-        host.renderPng()
+        settle()
         assertTrue(model.drawerOpen)
         assertTrue(window.shows("Search apps"))
+        assertFalse(window.shows("09:41"), "once it is open, the home screen goes")
 
         assertTrue(window.back())
         host.renderPng()
         assertFalse(model.drawerOpen)
+        assertTrue(window.shows("Search apps"), "it glides out")
+        settle()
         assertTrue(window.shows("09:41"))
+        assertFalse(window.shows("Search apps"))
     }
 
     @Test
-    fun aSwipeDownWithTheListAtItsTopClosesTheDrawer() {
-        model.openDrawer()
+    fun aShortPullLetsTheDrawerGlideBack() {
+        window.mouseDown(195f, 500f, touch = true)
+        window.mouseMove(195f, 460f)
+        window.mouseMove(195f, 440f)
+        window.mouseUp(195f, 440f)
         host.renderPng()
+        assertFalse(model.drawerOpen)
+        settle()
+        assertFalse(window.shows("Search apps"))
+    }
+
+    @Test
+    fun aSwipeDownClosesTheDrawer() {
+        openDrawer()
         // Starting on an app, as a finger would: the press must not become a launch or a menu.
         val start = centerOf("sample.maps")
         window.mouseDown(start.x, start.y, touch = true)
@@ -85,8 +117,7 @@ class LauncherTest {
         assertTrue(model.drawerOpen, "40 px is not a swipe yet")
         window.mouseMove(start.x, start.y + 120f)
         window.mouseUp(start.x, start.y + 120f)
-        host.advance(600)
-        host.renderPng()
+        settle()
         assertFalse(model.drawerOpen)
         assertTrue(window.shows("09:41"))
         assertNull(model.menu)
@@ -94,29 +125,34 @@ class LauncherTest {
     }
 
     @Test
-    fun aSwipeDownWithTheListScrolledDoesNotCloseTheDrawer() {
-        // Short enough that the 24 sample apps do not fit.
-        host.resize(390, 480)
-        model.openDrawer()
-        host.renderPng()
-        // Scrolled a little: a swipe down scrolls back (on a touch screen the window does that
-        // instead of sending the drag), and a mouse drag there closes nothing either.
-        assertTrue(window.scroll(195f, 300f, 0f, 120f))
-        host.renderPng()
-        window.mouseDown(195f, 150f)
-        window.mouseMove(195f, 400f)
-        window.mouseUp(195f, 400f)
-        host.renderPng()
-        assertTrue(model.drawerOpen)
+    fun theDrawerShowsItsAppsOnPagesThatASwipeTurns() {
+        // Four rows of four: the 24 sample apps take two pages.
+        host.resize(390, 500)
+        openDrawer()
+        assertEquals(0, model.drawerPage)
+        assertTrue(window.shows("Browser"))
+        assertFalse(window.shows("Terminal"), "Terminal is on the second page")
+        assertTrue(window.boundsOf("drawer-dot-1").width > 0f)
 
-        // A swipe up never closes it.
-        window.scroll(195f, 300f, 0f, -1000f)
-        host.renderPng()
+        window.mouseDown(300f, 250f, touch = true)
+        window.mouseMove(260f, 250f)
+        window.mouseMove(100f, 250f)
+        window.mouseUp(100f, 250f)
+        settle()
+        assertEquals(1, model.drawerPage)
+        assertTrue(window.shows("Terminal"))
+        assertFalse(window.shows("Browser"))
+        assertTrue(model.drawerOpen)
+        assertEquals(emptyList(), catalog.launched)
+
+        // A swipe up does nothing; a search starts at the first page.
         window.mouseDown(195f, 400f, touch = true)
         window.mouseMove(195f, 150f)
         window.mouseUp(195f, 150f)
-        host.renderPng()
+        settle()
         assertTrue(model.drawerOpen)
+        model.search("t")
+        assertEquals(0, model.drawerPage)
     }
 
     @Test
@@ -146,17 +182,35 @@ class LauncherTest {
     @Test
     fun aTapLaunchesTheAppAndTheLauncherComesBackHome() {
         window.clickText("All apps")
-        host.renderPng()
-        window.clickText("Maps")
+        settle()
+        window.click("sample.maps")
         host.renderPng()
         assertEquals(listOf("sample.maps"), catalog.launched)
+        assertTrue(model.drawerOpen, "the drawer stays until the app covers it, or the home screen would flash")
+        settle()
+        assertFalse(model.drawerOpen, "with nothing covering it, it closes after a moment")
+    }
+
+    @Test
+    fun leavingTheLauncherBringsBackTheFirstPageClosedAndOutOfTheEditMode() {
+        model.addPage()
+        model.startEditing()
+        model.showPage(1)
+        openDrawer()
+        model.leave()
+        host.renderPng()
+        assertEquals(0, model.page)
+        assertFalse(model.editing)
         assertFalse(model.drawerOpen)
+        assertFalse(window.shows("Search apps"), "at once, with nothing gliding")
+        val mail = window.boundsOf("sample.mail").x
+        settle()
+        assertEquals(mail, window.boundsOf("sample.mail").x, "the first page is there at once")
     }
 
     @Test
     fun theSearchFiltersAndEnterLaunchesTheFirstMatch() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         window.clickText("Search apps")
         window.textInput("cal")
         host.renderPng()
@@ -165,7 +219,7 @@ class LauncherTest {
         assertFalse(window.shows("Maps"))
         window.keyDown(Keys.Enter)
         assertEquals(listOf("sample.calculator"), catalog.launched)
-        host.renderPng()
+        settle()
         assertEquals("", model.query, "the drawer forgets the search when it closes")
     }
 
@@ -173,8 +227,7 @@ class LauncherTest {
     fun aLongPressOpensTheMenuWithoutLaunchingAndPinsTheAppToTheDock() {
         // The dock starts full, so make room first.
         model.toggleDock(model.dock.last())
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         val maps = centerOf("sample.maps")
         window.mouseDown(maps.x, maps.y, touch = true)
         host.advance(600)
@@ -202,8 +255,7 @@ class LauncherTest {
         assertTrue(window.shows("09:41"))
 
         // The drawer darkens the wallpaper, whatever it is.
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         assertEquals(true, window.contentIsDark)
         model.closeDrawer()
         host.renderPng()
@@ -224,8 +276,7 @@ class LauncherTest {
 
     @Test
     fun theMenuListsTheAppsShortcutsAndStartsOne() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         openMenuOn("sample.maps")
         // Maps has five; the menu shows the first four, then the app's own entries.
         for (label in listOf("Home", "Work", "Saved places", "Share location", "App info")) {
@@ -234,7 +285,7 @@ class LauncherTest {
         assertFalse(window.shows("Offline maps"))
 
         window.clickText("Work")
-        host.renderPng()
+        settle()
         assertEquals(listOf("sample.maps#work"), catalog.launched)
         assertNull(model.menu)
         assertFalse(model.drawerOpen, "coming back shows the home screen, as after launching an app")
@@ -242,8 +293,7 @@ class LauncherTest {
 
     @Test
     fun onlyAppsTheUserInstalledCanBeUninstalled() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         openMenuOn("sample.camera")
         assertTrue(window.shows("Take a selfie"))
         assertFalse(window.shows("Uninstall"), "the camera came with the phone")
@@ -260,8 +310,7 @@ class LauncherTest {
 
     @Test
     fun aFullDockTakesNoMoreApps() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         val maps = centerOf("sample.maps")
         window.mouseDown(maps.x, maps.y, MouseButton.Right)
         window.mouseUp(maps.x, maps.y, MouseButton.Right)
@@ -330,8 +379,7 @@ class LauncherTest {
 
     @Test
     fun aPressThatMovesIsNoLongPress() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         val maps = centerOf("sample.maps")
         window.mouseDown(maps.x, maps.y, touch = true)
         window.mouseMove(maps.x + 30f, maps.y)
@@ -364,6 +412,12 @@ class LauncherTest {
     /** [ids] in the cells from the first on, the rest of the page free. */
     private fun page(vararg ids: String?): List<String?> = ids.toList() + List(LauncherModel.PAGE_SIZE - ids.size) { null }
 
+    /** The cells the clock widget takes at the top of the first page. */
+    private val clockCells = LauncherModel.WIDGET_ROWS * LauncherModel.COLUMNS
+
+    /** [ids] in the cells under the clock widget, from the first on. */
+    private fun home(vararg ids: String?): List<String?> = page(*(arrayOfNulls<String>(clockCells).toList() + ids).toTypedArray())
+
     /** The apps of [cells] in reading order, without the free cells. */
     private fun appsOf(cells: List<String?>) = cells.filterNotNull()
 
@@ -393,7 +447,7 @@ class LauncherTest {
 
     @Test
     fun theHomeScreenStartsWithTheCatalogsFirstPage() {
-        assertEquals(listOf(page(*firstPage.toTypedArray())), model.pages)
+        assertEquals(listOf(home(*firstPage.toTypedArray())), model.pages)
         assertTrue(window.shows("Maps"))
         assertFalse(window.shows("Terminal"), "the rest is in the drawer")
     }
@@ -404,16 +458,17 @@ class LauncherTest {
         assertEquals(DragSource.Home, model.drag?.source)
         assertNull(model.menu, "the menu closes as the app is lifted")
         // Over Gallery's cell: Gallery and the two after it move on to the next free cell.
-        val at = moveTo("cell-0-5")
+        val at = moveTo("cell-0-13")
         assertEquals(
             listOf("sample.mail", "sample.calendar", null, "sample.notes", "sample.weather", null,
                 "sample.gallery", "sample.clock", "sample.settings", null),
-            model.pageCells(0).take(10).map { (it as? HomeCell.App)?.app?.id },
+            model.pageCells(0).drop(clockCells).take(10).map { (it as? HomeCell.App)?.app?.id },
         )
-        assertEquals(HomeCell.Landing, model.pageCells(0)[5], "an outline where it would land")
+        assertEquals(HomeCell.Landing, model.pageCells(0)[13], "an outline where it would land")
+        assertEquals(HomeCell.Widget, model.pageCells(0)[0], "the clock keeps its rows")
         liftFinger(at)
         assertNull(model.drag)
-        val expected = page(
+        val expected = home(
             "sample.mail", "sample.calendar", null, "sample.notes", "sample.weather",
             "sample.maps", "sample.gallery", "sample.clock", "sample.settings",
         )
@@ -428,7 +483,7 @@ class LauncherTest {
         liftFinger(at)
         val cells = model.pages.single()
         assertEquals("sample.maps", cells[18])
-        assertNull(cells[2])
+        assertNull(cells[10])
         assertEquals(firstPage - "sample.maps" + "sample.maps", appsOf(cells), "nothing else moved")
         assertTrue(window.shows("Maps"))
     }
@@ -443,21 +498,21 @@ class LauncherTest {
         first.addPage()
         val second = LauncherModel(catalog, clock, store = store)
         assertEquals(first.pages, second.pages)
-        assertNull(second.pages[0][1])
-        assertEquals("sample.maps", second.pages[0][2])
+        assertNull(second.pages[0][9])
+        assertEquals("sample.maps", second.pages[0][10])
         assertEquals(2, second.pages.size, "the empty page too")
     }
 
     @Test
     fun aDropOutsideEveryPlaceReturnsTheApp() {
         lift("sample.maps")
-        moveTo("cell-0-6")
-        // Beside the clock, under the drop bar's gap: no place takes an app there.
+        moveTo("cell-0-14")
+        // On the clock, under the drop bar's gap: no place takes an app there.
         window.mouseMove(380f, 200f)
         host.renderPng()
         assertNull(model.drag?.over)
         liftFinger(Point(380f, 200f))
-        assertEquals(listOf(page(*firstPage.toTypedArray())), model.pages)
+        assertEquals(listOf(home(*firstPage.toTypedArray())), model.pages)
     }
 
     @Test
@@ -509,16 +564,13 @@ class LauncherTest {
     @Test
     fun restingAtTheScreensSideTurnsThePageAndMakesANewOne() {
         lift("sample.maps")
-        val edge = moveTo("edge-right")
-        host.advance(700)
-        host.renderPng()
-        host.advance(400)
-        host.renderPng()
+        val edge = restAtSide(1, "cell-0-11")
         assertEquals(1, model.page)
         assertEquals(2, model.pages.size, "past the last page a new one")
+        assertEquals(HomeCell.Landing, model.pageCells(1)[11], "the outline is under the finger, not in the first cell")
         liftFinger(edge)
         assertEquals(firstPage - "sample.maps", appsOf(model.pages[0]))
-        assertEquals(page("sample.maps"), model.pages[1])
+        assertEquals(page(*arrayOfNulls<String>(11), "sample.maps"), model.pages[1])
         assertEquals(1, model.page)
         assertTrue(window.shows("Maps"))
         assertFalse(window.shows("Mail"), "the first page is out of sight")
@@ -530,23 +582,31 @@ class LauncherTest {
     @Test
     fun aPageADragOpenedAtTheSideGoesWhenTheAppLandsElsewhere() {
         lift("sample.maps")
-        moveTo("edge-right")
-        host.advance(700)
-        host.renderPng()
-        host.advance(400)
-        host.renderPng()
+        restAtSide(1, "cell-0-11")
         assertEquals(2, model.pages.size)
         // Back to the first page and into a cell there.
-        moveTo("edge-left")
+        restAtSide(-1, "cell-1-8")
+        assertEquals(0, model.page)
+        val at = moveTo("cell-0-18")
+        liftFinger(at)
+        assertEquals(1, model.pages.size, "nobody asked for the second page")
+        assertEquals("sample.maps", model.pages[0][18])
+    }
+
+    /**
+     * Moves the dragging finger to the screen's side ([direction] -1 left, 1 right), level with
+     * [cell], and rests there until the page has turned and settled.
+     */
+    private fun restAtSide(direction: Int, cell: String): Point {
+        val y = centerOf(cell).y
+        val at = Point(if (direction < 0) 5f else window.boundsOf("launcher").width - 5f, y)
+        window.mouseMove(at.x, at.y)
+        host.renderPng()
         host.advance(700)
         host.renderPng()
         host.advance(400)
         host.renderPng()
-        assertEquals(0, model.page)
-        val at = moveTo("cell-0-12")
-        liftFinger(at)
-        assertEquals(1, model.pages.size, "nobody asked for the second page")
-        assertEquals("sample.maps", model.pages[0][12])
+        return at
     }
 
     @Test
@@ -603,13 +663,14 @@ class LauncherTest {
         host.renderPng()
         assertFalse(model.editing)
 
-        // A long press on the clock is no long press on a free place.
+        // A long press on the clock starts it too, as on a widget, and opens no clock app.
         val time = centerOf("time")
         window.mouseDown(time.x, time.y, touch = true)
         host.advance(600)
         window.mouseUp(time.x, time.y)
         host.renderPng()
-        assertFalse(model.editing)
+        assertTrue(model.editing)
+        assertEquals(emptyList(), catalog.launched)
     }
 
     @Test
@@ -621,9 +682,9 @@ class LauncherTest {
         window.mouseDown(notes.x, notes.y, touch = true)
         window.mouseMove(notes.x - 20f, notes.y)
         host.renderPng()
-        val at = moveTo("cell-0-0")
+        val at = moveTo("cell-0-8")
         liftFinger(at)
-        assertEquals("sample.notes", model.pages.single().first())
+        assertEquals("sample.notes", model.pages.single()[8])
         assertTrue(model.editing, "dropping stays in the edit mode")
 
         // A tap on an app launches nothing here; its badge takes it off.
@@ -652,23 +713,22 @@ class LauncherTest {
         window.clickText("Done")
         host.renderPng()
         assertEquals(2, model.pages.size, "an added page stays, empty as it is")
-        assertTrue(window.shows("09:41"))
         assertEquals(1, model.page)
 
         model.startEditing()
         model.showPage(0)
         host.renderPng()
-        window.clickText("Remove page")
+        window.click("remove-page")
         host.renderPng()
         assertEquals(listOf(page()), model.pages, "its apps go off the home screen")
+        assertNull(model.clockSpot, "and its clock")
         window.clickText("Wallpaper")
         assertEquals(listOf("wallpaper"), catalog.launched)
     }
 
     @Test
     fun anAppDraggedOutOfTheDrawerLandsOnTheHomeScreen() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         val terminal = centerOf("sample.terminal")
         window.mouseDown(terminal.x, terminal.y, touch = true)
         host.advance(600)
@@ -680,25 +740,24 @@ class LauncherTest {
         assertFalse(model.drawerOpen, "the drawer closes under the lifted app")
         assertEquals(DragSource.Drawer, model.drag?.source)
         assertTrue(window.shows("Cancel"))
-        val at = moveTo("cell-0-1")
+        val at = moveTo("cell-0-9")
         liftFinger(at)
-        assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().take(3))
+        assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().drop(clockCells).take(3))
     }
 
     @Test
     fun addToHomeFillsTheFirstFreeCellThenANewPage() {
-        model.openDrawer()
-        host.renderPng()
+        openDrawer()
         openMenuOn("sample.terminal")
         window.clickText("Add to home")
         host.renderPng()
-        assertEquals("sample.terminal", model.pages.single()[firstPage.size], "the first free cell")
+        assertEquals("sample.terminal", model.pages.single()[clockCells + firstPage.size], "the first free cell")
 
-        // 24 apps, three in the dock: the first page takes 20, the 21st starts a second.
+        // 24 apps, three in the dock: the first page takes 12 beside the clock, the 13th starts a second.
         model.toggleDock(model.dock[0])
         model.toggleDock(model.dock[0])
         for (app in model.apps.filter { !model.isOnHome(it) && !model.isInDock(it) }) model.addToHome(app)
-        assertEquals(listOf(LauncherModel.PAGE_SIZE, 1), model.pages.map { appsOf(it).size })
+        assertEquals(listOf(LauncherModel.PAGE_SIZE - clockCells, 9), model.pages.map { appsOf(it).size })
         assertEquals(1, model.page, "it shows where the last one went")
     }
 
@@ -710,9 +769,117 @@ class LauncherTest {
         val older = "kpui-launcher 1\ndock sample.phone\n"
         val m = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = MemoryStore(older))
         assertEquals(listOf("sample.phone"), m.dockIds)
-        assertEquals(listOf(page(*firstPage.toTypedArray())), m.pages)
+        assertEquals(listOf(home(*firstPage.toTypedArray())), m.pages)
         // An app in the dock is not on a page too, and a page holds no app twice.
         val twice = "kpui-launcher 2\ndock sample.mail\npage sample.mail sample.maps sample.maps\n"
         assertEquals(listOf(page(null, "sample.maps")), LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(twice)).pages)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The clock widget, the settings, the badges
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun theClockIsAWidgetThatMovesToAnotherPageAndComesBackFromTheSettings() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        assertEquals(WidgetSpot(0, 0), model.clockSpot)
+        model.addPage()
+        model.showPage(0)
+        model.startEditing()
+        host.renderPng()
+
+        // In the edit mode a press that moves lifts the clock at once.
+        val clock = centerOf("clock")
+        window.mouseDown(clock.x, clock.y, touch = true)
+        window.mouseMove(clock.x, clock.y + 20f)
+        host.renderPng()
+        assertTrue(model.widgetDrag != null)
+        val at = restAtSide(1, "cell-0-11")
+        assertEquals(1, model.page)
+        assertEquals(WidgetSpot(1, 2), model.widgetDrag?.over, "the rows under the finger")
+        assertEquals(HomeCell.WidgetLanding, model.pageCells(1)[8], "outlined there")
+        liftFinger(at)
+        assertEquals(WidgetSpot(1, 2), model.clockSpot)
+        assertEquals(HomeCell.Free, model.pageCells(0)[0], "its old rows take apps now")
+        assertEquals(WidgetSpot(1, 2), LauncherModel(catalog, LauncherClock { "" to "" }, store = store).clockSpot, "saved")
+
+        // Its badge takes it off; the settings bring it back, at the first rows with room.
+        window.click("remove-clock")
+        host.renderPng()
+        assertNull(model.clockSpot)
+        window.click("open-settings")
+        host.renderPng()
+        window.click("clock-shown")
+        host.renderPng()
+        assertEquals(WidgetSpot(0, 0), model.clockSpot)
+        assertEquals(0, model.page)
+    }
+
+    @Test
+    fun aClockOverAppsLandsNowhere() {
+        model.startEditing()
+        host.renderPng()
+        val clock = centerOf("clock")
+        window.mouseDown(clock.x, clock.y, touch = true)
+        window.mouseMove(clock.x, clock.y + 20f)
+        host.renderPng()
+        val at = moveTo("cell-0-13")
+        assertNull(model.widgetDrag?.over, "Mail to Settings fill the rows there")
+        liftFinger(at)
+        assertEquals(WidgetSpot(0, 0), model.clockSpot)
+    }
+
+    @Test
+    fun theSettingsMoveTheSearchToTheBottomAndAreSaved() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        model.startEditing()
+        host.renderPng()
+        window.click("open-settings")
+        host.renderPng()
+        window.click("search-bottom")
+        window.click("clock-center")
+        host.renderPng()
+        assertEquals(SearchBarPlace.Bottom, model.settings.searchBar)
+        assertEquals(ClockAlign.Center, model.settings.clockAlign)
+        assertTrue(window.back())
+        host.renderPng()
+        assertFalse(model.settingsOpen)
+        assertTrue(model.editing, "back closes the settings first")
+
+        model.stopEditing()
+        openDrawer()
+        assertTrue(window.boundsOf("search").y > window.boundsOf("sample.weather").y, "the search is under the apps")
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(model.settings, again.settings)
+        assertEquals(LauncherSettings(), LauncherSettings.of(mapOf("search" to "sideways", "badges" to "maybe")), "unknown values keep the default")
+    }
+
+    @Test
+    fun iconsShowHowManyNotificationsTheirAppHas() {
+        model.badges = mapOf("sample.mail" to 3, "sample.phone" to 120)
+        host.renderPng()
+        assertTrue(window.shows("3"))
+        assertTrue(window.shows("99+"))
+        model.changeSettings { it.copy(badges = false) }
+        host.renderPng()
+        assertFalse(window.shows("3"))
+    }
+
+    @Test
+    fun withoutAccessTheSettingsAskForIt() {
+        catalog.notificationAccess = false
+        model.refresh()
+        model.openSettings()
+        host.renderPng()
+        window.click("allow-notifications")
+        assertEquals(listOf("notification-access"), catalog.launched)
     }
 }

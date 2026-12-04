@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.annotation.TargetApi
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
@@ -20,10 +21,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.text.format.DateFormat
 import dev.kpui.Image
+import dev.kpui.Rect
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
@@ -43,6 +47,22 @@ import java.util.Locale
 class LauncherActivity : Activity() {
     private lateinit var model: LauncherModel
     private var wallpaper: WallpaperWatcher? = null
+    private var packagesChanged = false
+
+    // Apps installed, removed or updated while the launcher was out of sight are read again when
+    // it comes back, once; reading the list on every return would delay the home screen's first
+    // frame (the wallpaper alone showed for a moment).
+    private val packages = object : LauncherApps.Callback() {
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+
+        private fun changed() {
+            if (hasWindowFocus()) model.refresh() else packagesChanged = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,18 +75,44 @@ class LauncherActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { model.wallpaperTone = it }
+        BadgeListener.onChange = { showBadges(it) }
+        showBadges(BadgeListener.counts)
+        // On the main thread, where the model's state is changed.
+        getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
     }
 
     override fun onDestroy() {
         wallpaper?.stop()
+        BadgeListener.onChange = null
+        getSystemService(LauncherApps::class.java).unregisterCallback(packages)
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
-        // Apps may have come or gone while another app was in front.
-        model.refresh()
+        if (packagesChanged) {
+            packagesChanged = false
+            model.refresh()
+        } else {
+            // The user may have allowed the badges in the system's settings meanwhile.
+            model.checkNotificationAccess()
+        }
         model.tick()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // An app came in front, the screen went off or the recent apps are shown: coming back
+        // shows the first page, out of the drawer and the edit mode, as Android's launchers do.
+        model.leave()
+    }
+
+    /** The badges by app id, from the notifications counted per package. */
+    private fun showBadges(byPackage: Map<String, Int>) {
+        model.badges = model.apps.mapNotNull { app ->
+            val pkg = ComponentName.unflattenFromString(app.id)?.packageName ?: return@mapNotNull null
+            byPackage[pkg]?.let { app.id to it }
+        }.toMap()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,9 +171,44 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 )
             }
 
-    override fun launch(app: LauncherApp) {
+    /**
+     * Starts [app] out of its icon at [from]: the app's window grows from there, as it does from
+     * Android's own launchers, instead of the system's default animation.
+     */
+    override fun launch(app: LauncherApp, from: Rect?) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
-        launcherApps.startMainActivity(component, user, null, null)
+        val density = context.resources.displayMetrics.density
+        val bounds = from?.let {
+            android.graphics.Rect(
+                (it.x * density).toInt(), (it.y * density).toInt(),
+                ((it.x + it.width) * density).toInt(), ((it.y + it.height) * density).toInt(),
+            )
+        }
+        val root = (context as? Activity)?.window?.decorView
+        val options = if (bounds != null && root != null) {
+            ActivityOptions.makeClipRevealAnimation(root, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
+        } else {
+            null
+        }
+        try {
+            launcherApps.startMainActivity(component, user, bounds, options)
+        } catch (e: RuntimeException) {
+            // Removed or disabled since the list was read (ActivityNotFoundException,
+            // SecurityException): the tap does nothing, and the home screen stays.
+        }
+    }
+
+    override fun hasNotificationAccess(): Boolean = BadgeListener.isAllowed(context)
+
+    override fun requestNotificationAccess() {
+        val listener = ComponentName(context, BadgeListener::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= 30) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener.flattenToString())
+        } else {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
+        start(intent)
     }
 
     override fun showDetails(app: LauncherApp) {
