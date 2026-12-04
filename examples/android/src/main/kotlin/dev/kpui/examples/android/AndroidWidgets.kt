@@ -55,7 +55,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
 
     override fun providers(): List<WidgetProvider> {
         val packages = activity.packageManager
-        return manager.installedProviders.map { info ->
+        return manager.installedProviders.filter { info -> shownInPicker(info) }.map { info ->
             val app = try {
                 packages.getApplicationLabel(packages.getApplicationInfo(info.provider.packageName, 0)).toString()
             } catch (e: Exception) {
@@ -69,6 +69,15 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
                 icon = info.loadIcon(activity, activity.resources.displayMetrics.densityDpi)?.toImage(iconSide),
             )
         }
+    }
+
+    /**
+     * Whether [info] belongs in the picker: a home screen widget its app does not hide there.
+     * Samsung's weather app has a hidden copy of each widget, which doubled the list.
+     */
+    private fun shownInPicker(info: AppWidgetProviderInfo): Boolean {
+        if (info.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN == 0) return false
+        return Build.VERSION.SDK_INT < 28 || info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER == 0
     }
 
     /** How many rows of a page [info]'s widget takes: what it asks for from Android 12 on, else by its height. */
@@ -98,10 +107,16 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         }
     }
 
-    /** Starts the configuration of the bound widget [id] if it has one; otherwise it is done. */
+    /**
+     * Starts the configuration of the bound widget [id] if it needs one; otherwise it is done.
+     * A widget whose configuration is optional is placed at once, as Android's own launcher does:
+     * Samsung's weather editor answers "cancelled" even to its save button, which lost the widget.
+     */
     private fun configure(id: Int) {
         val info = manager.getAppWidgetInfo(id)
-        if (info?.configure == null) {
+        val optional = Build.VERSION.SDK_INT >= 31 &&
+            info != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (info?.configure == null || optional) {
             finish(true)
             return
         }
