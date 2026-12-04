@@ -10,6 +10,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** How far a curve's lines may stray from it, in pixels. */
@@ -22,8 +23,8 @@ private const val FLATNESS = 0.02f
  * Skia makes it: the outline moved outwards by a 48th of the size on each side, or leant a
  * quarter of the height to the right.
  *
- * Not yet: colour glyphs, whose PNGs a page cannot decode at once (roadmap M10, part 3); an
- * emoji draws nothing.
+ * Colour glyphs (emoji as PNGs in the font's `CBDT` table) are decoded here ([decodePng]) and
+ * scaled from the font's size with a box filter, as kpui-native scales FreeType's.
  */
 class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
     private val coverage = Coverage()
@@ -39,6 +40,7 @@ class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
     ): Boolean {
         val face = fonts.face(font)
         val hbFont = face.font
+        if (face.color) return colorGlyph(face, glyph, size, subpixelX, into)
         // Outlines in font units; the shaper sets its own scale before each run.
         hbFont.setScale(face.upem, face.upem)
         val svg = hbFont.glyphToPath(glyph)
@@ -47,7 +49,7 @@ class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
         if (outline.xs.isEmpty()) return false
         val scale = size / face.upem
         val metrics = face.hints.styleOf(glyph)?.let { face.hints.metrics(it) }
-        val ys = if (metrics != null) hintVertically(outline, face.upem, size, metrics) else FloatArray(outline.ys.size) { outline.ys[it] * scale }
+        val ys = if (metrics != null) hintVertically(outline, face.upem, size, metrics) else hintCjk(outline, size, face.hints.cjk)
         val lean = if (face.slant) SLANT else 0f
 
         // The outline in pixels, y downwards, leant for a synthetic italic.
@@ -88,6 +90,59 @@ class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
         coverage.reset(width, height)
         fill(polylines, coverage, 1f, 0f, 0f, 1f, subpixelX - left, -top.toFloat())
         return coverage.write(into.pixels)
+    }
+
+    /** A bitmap glyph from the font's largest size, scaled down with a box filter. */
+    private fun colorGlyph(face: WebFonts.Face, glyph: Int, size: Float, subpixelX: Float, into: GlyphBitmap): Boolean {
+        val ppem = face.strikePpem
+        if (ppem <= 0) return false
+        val pixels = decodePng(face.font.getGlyphColorPng(glyph)?.toByteArray() ?: return false) ?: return false
+        val (bearingX, bearingY) = face.bitmapBearings(glyph) ?: return false
+        val scale = size / ppem
+        val sourceWidth = pixels.width
+        val sourceHeight = pixels.height
+        val x0 = bearingX * scale + subpixelX
+        val y0 = -bearingY * scale
+        val left = floor(x0).toInt()
+        val top = floor(y0).toInt()
+        val width = ceil(x0 + sourceWidth * scale).toInt() - left
+        val height = ceil(y0 + sourceHeight * scale).toInt() - top
+        if (width <= 0 || height <= 0) return false
+        into.reset(width, height, color = true)
+        into.left = left
+        into.top = top
+        val source = pixels.argb
+        // Each target pixel averages the source pixels it covers, weighted by how much.
+        val sum = FloatArray(4)
+        for (ty in 0 until height) for (tx in 0 until width) {
+            val sx0 = (left + tx - x0) / scale
+            val sx1 = (left + tx + 1 - x0) / scale
+            val sy0 = (top + ty - y0) / scale
+            val sy1 = (top + ty + 1 - y0) / scale
+            sum.fill(0f)
+            var area = 0f
+            var sy = max(0, floor(sy0).toInt())
+            while (sy < min(sourceHeight, ceil(sy1).toInt())) {
+                val wy = min(sy1, sy + 1f) - max(sy0, sy.toFloat())
+                var sx = max(0, floor(sx0).toInt())
+                while (sx < min(sourceWidth, ceil(sx1).toInt())) {
+                    val w = (min(sx1, sx + 1f) - max(sx0, sx.toFloat())) * wy
+                    val c = source[sy * sourceWidth + sx]
+                    sum[0] += ((c ushr 16) and 0xFF) * w
+                    sum[1] += ((c ushr 8) and 0xFF) * w
+                    sum[2] += (c and 0xFF) * w
+                    sum[3] += (c ushr 24) * w
+                    area += w
+                    sx++
+                }
+                sy++
+            }
+            val full = (sx1 - sx0) * (sy1 - sy0)
+            if (area <= 0f || full <= 0f) continue
+            val out = 4 * (ty * width + tx)
+            for (c in 0 until 4) into.pixels[out + c] = (sum[c] / full).roundToInt().coerceIn(0, 255).toByte()
+        }
+        return true
     }
 
     private companion object {

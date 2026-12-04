@@ -6,6 +6,7 @@ import dev.kpui.FontSystem
 import dev.kpui.FontWeight
 import kotlinx.coroutines.await
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * The fonts of a page. A browser does not let a page list or read the system's fonts, so a page
@@ -39,6 +40,58 @@ class WebFonts : FontSystem {
         val hints: FaceHinting = FaceHinting(upem, { font.glyph(it)?.toDouble()?.toInt() ?: 0 }, { outline(font, upem, it) }),
     ) {
         var latin: BooleanArray? = null
+
+        private val cblc by lazy { Table(file.referenceTable("CBLC")) }
+        private val cbdt by lazy { Table(file.referenceTable("CBDT")) }
+
+        /** The `CBLC` record of the largest bitmap strike, or -1: the one HarfBuzz takes the PNGs from. */
+        private val strike: Int by lazy {
+            // Header: version (4), numSizes (4); then BitmapSize records of 48 bytes, ppemY at 45.
+            if (cblc.size < 8) return@lazy -1
+            var best = -1
+            for (i in 0 until cblc.u32(4)) {
+                val at = 8 + 48 * i
+                if (at + 48 > cblc.size) break
+                if (best < 0 || cblc.u8(at + 45) > cblc.u8(best + 45)) best = at
+            }
+            best
+        }
+
+        /** The size in pixels per em of the bitmap strike, or 0. */
+        val strikePpem: Int get() = if (strike < 0) 0 else cblc.u8(strike + 45)
+
+        /**
+         * Where [glyph]'s bitmap begins in the strike's pixels, right of and above the origin
+         * (`horiBearingX`, `horiBearingY` of its glyph metrics), or null if it has none.
+         */
+        fun bitmapBearings(glyph: Int): Pair<Int, Int>? {
+            if (strike < 0) return null
+            val arrayOffset = cblc.u32(strike)
+            for (i in 0 until cblc.u32(strike + 8)) {
+                val entry = arrayOffset + 8 * i
+                val first = cblc.u16(entry)
+                val last = cblc.u16(entry + 2)
+                if (glyph !in first..last) continue
+                val sub = arrayOffset + cblc.u32(entry + 4)
+                val indexFormat = cblc.u16(sub)
+                val imageFormat = cblc.u16(sub + 2)
+                val imageData = cblc.u32(sub + 4)
+                val k = glyph - first
+                val offset = when (indexFormat) {
+                    1 -> imageData + cblc.u32(sub + 8 + 4 * k)
+                    3 -> imageData + cblc.u16(sub + 8 + 2 * k)
+                    // Fixed size, big metrics in the index (formats 2 and 5).
+                    2, 5 -> return cblc.s8(sub + 12 + 2) to cblc.s8(sub + 12 + 3)
+                    else -> return null
+                }
+                return when (imageFormat) {
+                    // Small metrics: height, width, bearingX, bearingY, advance; big ones start alike.
+                    17, 18 -> cbdt.s8(offset + 2) to cbdt.s8(offset + 3)
+                    else -> null
+                }
+            }
+            return null
+        }
 
         /** The outline of [codePoint]'s glyph in font units, or null if the face lacks it. */
         fun outline(codePoint: Int): Outline? = outline(font, upem, codePoint)

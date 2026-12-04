@@ -2,24 +2,22 @@ package dev.kpui.web
 
 import dev.kpui.FontWeight
 import kotlinx.coroutines.test.runTest
-import kotlin.math.round
 import kotlin.test.Test
 
 class HintProbeTest {
     @Test
     fun probe() = runTest {
         val fonts = machineFonts()
-        val face = fonts.face(fonts.font(null, FontWeight.Normal, false))
-        println("PROBE family ${face.family} upem ${face.upem} widths ${face.hints.metrics(HintingStyle.Latin)!!.widths.toList()} max ${face.hints.metrics(HintingStyle.Latin)!!.maxHeight}")
-        for (b in face.hints.metrics(HintingStyle.Latin)!!.blues) println("PROBE blue ref ${b.ref} shoot ${b.shoot} top ${b.top} adj ${b.adjustment}")
-        val size = 28f
-        for (c in "eHa") {
-            val outline = face.outline(c.code)!!
-            val hinted = hintVertically(outline, face.upem, size, face.hints.metrics(HintingStyle.Latin)!!)
-            for (i in outline.ys.indices) {
-                fun r(v: Float) = round(v * 1000) / 1000
-                println("PROBE $c $i x ${r(outline.xs[i] * size / face.upem)} y ${r(outline.ys[i] * size / face.upem)} -> ${r(hinted[i])}")
-            }
-        }
+        val latin = fonts.font(null, FontWeight.Normal, false)
+        val id = fonts.fallback(latin, 0x1F600)
+        println("PROBE fallback $id families ${fonts.families}")
+        val face = fonts.face(id!!)
+        println("PROBE family ${face.family} color ${face.color} ppem ${face.strikePpem}")
+        val glyph = face.font.glyph(0x1F600)?.toDouble()?.toInt() ?: 0
+        val png = face.font.getGlyphColorPng(glyph)
+        println("PROBE glyph $glyph png ${png?.toByteArray()?.size}")
+        val pixels = png?.toByteArray()?.let { decodePng(it) }
+        println("PROBE decoded ${pixels?.width}x${pixels?.height} mid ${pixels?.argb?.get(pixels.argb.size / 2)?.toUInt()?.toString(16)}")
+        println("PROBE bearings ${face.bitmapBearings(glyph)}")
     }
 }

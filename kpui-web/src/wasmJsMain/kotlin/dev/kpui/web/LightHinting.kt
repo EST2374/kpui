@@ -54,8 +54,8 @@ internal class BlueLetters(val letters: String, val top: Boolean, val xHeight: B
 /**
  * The scripts that FreeType hints with its Latin writing system, each with its blue zones, the
  * letters it measures stroke thickness on, and the characters it is used for (afscript.h,
- * afblue.dat, afranges.c). A glyph of none of them is left as it is here; FreeType hints those
- * with its CJK writing system, which is not ported.
+ * afblue.dat, afranges.c). A glyph of none of them is hinted with the CJK writing system
+ * ([hintCjk]), FreeType's fallback.
  */
 internal enum class HintingStyle(private val ranges: IntArray, val standard: String, private val blueLetters: List<BlueLetters>) {
     Arabic(
@@ -185,6 +185,9 @@ internal class FaceHinting(private val upem: Int, private val glyphOf: (Int) -> 
         if (glyph !in map) map[glyph] = style
     }
 
+    /** The face's metrics for glyphs of no [HintingStyle], hinted with the CJK writing system. */
+    val cjk: CjkMetrics by lazy { cjkMetrics(upem, outlineOf) }
+
     /** The face's metrics for [style], or null if FreeType would not hint with it. */
     fun metrics(style: HintingStyle): LatinMetrics? =
         if (style in metrics) metrics[style] else latinMetrics(upem, style, outlineOf).also { metrics[style] = it }
@@ -296,11 +299,18 @@ internal fun latinMetrics(upem: Int, style: HintingStyle, outlineOf: (Int) -> Ou
     }
     val fixed = blues.indices.map { Blue(refs[it], shoots[it], blues[it].top, blues[it].adjustment, blues[it].neutral) }
 
-    // The thickness of the horizontal strokes of the standard letter, as af_latin_metrics_init_widths measures it.
+    return LatinMetrics(upem, fixed, strokeWidths(upem, style.standard, outlineOf), maxHeight)
+}
+
+/**
+ * The thickness of the horizontal strokes of the first of [standard] the face has, ascending, in
+ * font units (af_latin_metrics_init_widths, af_cjk_metrics_init_widths).
+ */
+internal fun strokeWidths(upem: Int, standard: String, outlineOf: (Int) -> Outline?): IntArray {
     val widths = ArrayList<Int>()
-    val standard = style.standard.firstNotNullOfOrNull { c -> outlineOf(c.code)?.let { FontPoints(it) }?.takeIf { it.count > 0 } }
-    if (standard != null) {
-        val hints = Hints(standard, upem, 0x10000)
+    val points = standard.firstNotNullOfOrNull { c -> outlineOf(c.code)?.let { FontPoints(it) }?.takeIf { it.count > 0 } }
+    if (points != null) {
+        val hints = Hints(points, upem, 0x10000)
         hints.computeSegments()
         hints.linkSegments(0)
         val segments = hints.segments
@@ -309,7 +319,7 @@ internal fun latinMetrics(upem: Int, style: HintingStyle, outlineOf: (Int) -> Ou
             if (link.link === segments[i] && segments.indexOf(link) > i && widths.size < 16) widths.add(abs(segments[i].pos - link.pos))
         }
     }
-    return LatinMetrics(upem, fixed, quantize(widths, upem / 100), maxHeight)
+    return quantize(widths, upem / 100)
 }
 
 /** Sorts [widths] and replaces each group within [threshold] of its smallest by its mean (af_sort_and_quantize_widths). */
@@ -378,36 +388,36 @@ internal fun hintVertically(outline: Outline, upem: Int, size: Float, metrics: L
 // FreeType's fixed-point arithmetic.
 // ---------------------------------------------------------------------------------------------
 
-private fun mulFix(a: Int, b: Int): Int {
+internal fun mulFix(a: Int, b: Int): Int {
     val r = ((abs(a.toLong()) * abs(b.toLong()) + 0x8000L) shr 16).toInt()
     return if ((a < 0) != (b < 0)) -r else r
 }
 
-private fun divFix(a: Int, b: Int): Int {
+internal fun divFix(a: Int, b: Int): Int {
     if (b == 0) return Int.MAX_VALUE
     val ub = abs(b.toLong())
     val r = (((abs(a.toLong()) shl 16) + (ub shr 1)) / ub).toInt()
     return if ((a < 0) != (b < 0)) -r else r
 }
 
-private fun mulDiv(a: Int, b: Int, c: Int): Int {
+internal fun mulDiv(a: Int, b: Int, c: Int): Int {
     if (c == 0) return Int.MAX_VALUE
     val uc = abs(c.toLong())
     val r = ((abs(a.toLong()) * abs(b.toLong()) + (uc shr 1)) / uc).toInt()
     return if (((a < 0) != (b < 0)) != (c < 0)) -r else r
 }
 
-private fun pixRound(x: Int) = (x + 32) and -64
+internal fun pixRound(x: Int) = (x + 32) and -64
 
 // ---------------------------------------------------------------------------------------------
 // The outline as the font stores it.
 // ---------------------------------------------------------------------------------------------
 
-private const val CONIC = 1
-private const val CUBIC = 2
-private const val CONTROL = CONIC or CUBIC
-private const val TOUCH = 4
-private const val WEAK = 8
+internal const val CONIC = 1
+internal const val CUBIC = 2
+internal const val CONTROL = CONIC or CUBIC
+internal const val TOUCH = 4
+internal const val WEAK = 8
 
 /**
  * The points of an [Outline] as the font file has them, which is what FreeType hints: HarfBuzz
@@ -415,7 +425,7 @@ private const val WEAK = 8
  * points) and repeats a contour's first point at its end; these are left out here and put
  * back by [complete].
  */
-private class FontPoints(private val outline: Outline) {
+internal class FontPoints(private val outline: Outline) {
     var count = 0
     private val n = outline.xs.size
     /** The index in the outline of each point. */
@@ -519,18 +529,18 @@ private class FontPoints(private val outline: Outline) {
 // The auto-hinter's analysis of a glyph, for the vertical dimension (horizontal edges).
 // ---------------------------------------------------------------------------------------------
 
-private const val DIR_NONE = 4
-private const val DIR_RIGHT = 1
-private const val DIR_LEFT = -1
-private const val DIR_UP = 2
-private const val DIR_DOWN = -2
+internal const val DIR_NONE = 4
+internal const val DIR_RIGHT = 1
+internal const val DIR_LEFT = -1
+internal const val DIR_UP = 2
+internal const val DIR_DOWN = -2
 
-private const val EDGE_ROUND = 1
-private const val EDGE_SERIF = 2
-private const val EDGE_DONE = 4
-private const val EDGE_NEUTRAL = 8
+internal const val EDGE_ROUND = 1
+internal const val EDGE_SERIF = 2
+internal const val EDGE_DONE = 4
+internal const val EDGE_NEUTRAL = 8
 
-private class Segment {
+internal class Segment {
     var dir = 0
     var first = 0
     var last = 0
@@ -541,6 +551,8 @@ private class Segment {
     var height = 0
     var flags = 0
     var score = 32000
+    /** How far it overlaps its link (CJK only). */
+    var len = 0
     var link: Segment? = null
     var serif: Segment? = null
     var edge: Edge? = null
@@ -548,11 +560,11 @@ private class Segment {
     fun copyFrom(o: Segment) {
         dir = o.dir; first = o.first; last = o.last; pos = o.pos; delta = o.delta
         minCoord = o.minCoord; maxCoord = o.maxCoord; height = o.height; flags = o.flags
-        score = o.score; link = o.link; serif = o.serif; edge = o.edge
+        score = o.score; len = o.len; link = o.link; serif = o.serif; edge = o.edge
     }
 }
 
-private class Edge(val fpos: Int, var dir: Int, val opos: Int) {
+internal class Edge(val fpos: Int, var dir: Int, val opos: Int) {
     var pos = opos
     var flags = 0
     val segments = ArrayList<Segment>(2)
@@ -588,11 +600,11 @@ private fun cornerIsFlat(inX: Int, inY: Int, outX: Int, outY: Int): Boolean {
     return dIn + dOut - dHypot < (dHypot shr 4)
 }
 
-private class Hints(val points: FontPoints, val upem: Int, val scale: Int) {
+internal class Hints(val points: FontPoints, val upem: Int, val scale: Int) {
     private val n = points.count
-    private val fx = points.fx
-    private val fy = points.fy
-    private val next = points.next
+    val fx = points.fx
+    val fy = points.fy
+    val next = points.next
     private val prev = points.prev
     val flags = IntArray(n) { points.flags[it] }
     private val inDir = IntArray(n) { DIR_NONE }

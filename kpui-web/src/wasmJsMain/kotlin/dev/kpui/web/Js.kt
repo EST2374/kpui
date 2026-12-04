@@ -10,6 +10,9 @@ internal fun jsLength(array: JsAny): Int = js("array.length")
 
 internal fun jsByte(array: JsAny, index: Int): Int = js("array[index]")
 
+/** The bytes of a `Uint8Array`. */
+internal fun JsAny.toByteArray(): ByteArray = ByteArray(jsLength(this)) { jsByte(this, it).toByte() }
+
 internal fun jsInt(array: JsAny, index: Int): Int = js("array[index]")
 
 /** A new `Uint8Array` with [size] bytes. */
@@ -37,4 +40,10 @@ internal class Table(private val bytes: JsAny?) {
         if (offset + 2 > size) 0 else (jsByte(bytes!!, offset) shl 8) or jsByte(bytes, offset + 1)
 
     fun s16(offset: Int): Int = u16(offset).toShort().toInt()
+
+    fun u8(offset: Int): Int = if (offset + 1 > size) 0 else jsByte(bytes!!, offset)
+
+    fun s8(offset: Int): Int = u8(offset).toByte().toInt()
+
+    fun u32(offset: Int): Int = (u16(offset) shl 16) or u16(offset + 2)
 }
