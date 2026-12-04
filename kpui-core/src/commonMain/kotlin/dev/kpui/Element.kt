@@ -311,6 +311,7 @@ private class AnimatedStyle(
     val target: Float,
     val durationMillis: Int,
     val easing: Easing,
+    val from: Float,
     val apply: StyleScope.(Float) -> Unit,
 )
 
@@ -581,9 +582,26 @@ open class Div : Element(), Styled, ParentElement {
         durationMillis: Int = 150,
         easing: Easing = Easing.EaseOut,
         apply: StyleScope.(Float) -> Unit,
+    ): Div = animate(target, durationMillis, easing, from = target, apply)
+
+    /**
+     * Like [animate], but an element that appears glides in: in the first frame that shows it,
+     * the value starts at [from] instead of at [target]. For a panel that slides or fades in
+     * when it is added to the tree:
+     *
+     * ```
+     * if (open) div { animate(1f, 250, from = 0f) { t -> opacity(t); mt(((1 - t) * 40).px) } }
+     * ```
+     */
+    fun animate(
+        target: Float,
+        durationMillis: Int = 150,
+        easing: Easing = Easing.EaseOut,
+        from: Float,
+        apply: StyleScope.(Float) -> Unit,
     ): Div {
         val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
-        list.add(AnimatedStyle(target, durationMillis, easing, apply))
+        list.add(AnimatedStyle(target, durationMillis, easing, from, apply))
         return this
     }
 
@@ -802,7 +820,7 @@ open class Div : Element(), Styled, ParentElement {
                     disabledStyle?.invoke(scope)
                 }
                 animated?.forEachIndexed { index, animation ->
-                    val value = cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing)
+                    val value = cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
                     animation.apply(scope, value)
                 }
             }

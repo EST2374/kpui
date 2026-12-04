@@ -8,6 +8,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-core`: `Window.holdPress()` keeps the press in progress from becoming a scroll, so a
   long press can pick an item up and drag it out of a scrolling list.
+- `kpui-core`: `Div.animate(..., from = ...)` and `Window.animate(..., from = ...)` start an
+  animation at a value of their own when the element appears, so that a panel can slide or fade
+  in when it is added to the tree.
 
 ## 0.1.0
 

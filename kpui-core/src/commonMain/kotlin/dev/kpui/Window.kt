@@ -812,8 +812,21 @@ class Window(private val host: WindowHost, private val root: View) {
         target: Float,
         durationMillis: Int = 150,
         easing: Easing = Easing.EaseOut,
+    ): Float = animate(id, key, target, durationMillis, easing, from = target)
+
+    /**
+     * Like [animate], but the first call for a given [id] and [key] starts at [from] and moves
+     * towards [target] from there, so that an element glides in when it appears.
+     */
+    fun animate(
+        id: ElementId,
+        key: Any,
+        target: Float,
+        durationMillis: Int = 150,
+        easing: Easing = Easing.EaseOut,
+        from: Float,
     ): Float {
-        val animation = state(id).slot(key) { Animation(target) }
+        val animation = state(id).slot(key) { Animation(from) }
         if (animation.to != target) {
             animation.from = animation.value
             animation.to = target
