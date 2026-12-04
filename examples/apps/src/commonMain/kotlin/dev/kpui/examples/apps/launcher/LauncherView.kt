@@ -25,6 +25,9 @@ private const val PULL_TURN = 0.2f
 /** How far the drawer slides as it glides in or out. */
 private const val DRAWER_SHIFT = 72f
 
+/** The part of the drawer's way in which the home screen fades out, before the drawer's apps fade in. */
+private const val CROSSFADE = 0.35f
+
 /** How far a finger may move before a press stops counting as a tap or a long press. */
 private const val PRESS_SLOP = 10f
 
@@ -173,11 +176,12 @@ class LauncherView(
     private fun ParentElement.home() = div {
         val ink = ink(model.wallpaperTone == WallpaperTone.Light)
         id("home")
-        // The home screen fades out as the drawer comes in, twice as fast, so that the icons of
-        // the two never show through each other. It reappears faded out while the drawer
-        // glides away; anywhere else (the launcher starting, coming back) it is there at once.
+        // The home screen fades out in the first part of the drawer's way, the drawer's apps
+        // come in the rest, so that the icons of the two never show through each other. It
+        // reappears faded out while the drawer glides away; anywhere else (the launcher starting,
+        // coming back) it is there at once.
         val from = if (model.drawerMoving) 1f else drawerTarget()
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = from) { t -> opacity((1f - 2f * t).coerceIn(0f, 1f)) }
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = from) { t -> fade(1f - t / CROSSFADE) }
         flex1(); col(); relative(); py(if (compact) 12.px else 24.px)
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (!swallowClick && model.editing) model.stopEditing() }
@@ -442,18 +446,20 @@ class LauncherView(
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         textColor(Color.White)
-        // The shade over the wallpaper comes with the drawer from the start.
-        bg(if (systemWallpaper) Color.Black.withAlpha(0.55f) else rgb(0x101018))
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        // The shade over the wallpaper comes with the drawer from the start: in its colour, which
+        // costs nothing, where an opacity would draw the whole screen into a layer of its own.
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t ->
+            bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
+        }
         val safe = SystemAppearance.safeArea
         div {
             id("drawer-content")
             absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px); col()
             pt(safe.top.px); pb(safe.bottom.px); pl(safe.left.px); pr(safe.right.px)
-            // Its apps only in the second half, once the home screen's are gone (they fade out
-            // in the first): the two grids never show through each other.
+            // Its apps only once the home screen's are gone: the two grids never show through
+            // each other.
             animate(drawerTarget(), drawerMillis(), Easing.EaseOut, from = 0f) { t ->
-                opacity((2f * t - 1f).coerceIn(0f, 1f))
+                fade((t - CROSSFADE) / (1f - CROSSFADE))
                 val shift = (1f - t) * DRAWER_SHIFT
                 top(shift.px); bottom((-shift).px)
             }
@@ -462,6 +468,14 @@ class LauncherView(
             drawerPager(pageWidth - safe.horizontal, windowHeight - safe.vertical)
             if (bottomSearch) searchBar()
         }
+    }
+
+    /**
+     * [value] as the opacity, clamped. Fully transparent, the element is hidden instead: it is
+     * not drawn into a layer for nothing, and it takes no taps (FEEDBACK.md, launcher 12).
+     */
+    private fun StyleScope.fade(value: Float) {
+        if (value <= 0f) hidden() else opacity(value.coerceAtMost(1f))
     }
 
     /** Where the drawer is going: 1 open, 0 closed, or where the finger pulled it. */
