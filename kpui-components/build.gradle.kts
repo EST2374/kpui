@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.dokka)
+    alias(libs.plugins.maven.publish)
 }
 
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
@@ -42,5 +43,12 @@ kotlin {
             implementation(kotlin("test"))
             implementation(skikoRuntime)
         }
+    }
+}
+
+mavenPublishing {
+    pom {
+        name.set("kpui-components")
+        description.set("kpui components: theming in layers and a component set (buttons, inputs, menus, dialogs, a command palette).")
     }
 }

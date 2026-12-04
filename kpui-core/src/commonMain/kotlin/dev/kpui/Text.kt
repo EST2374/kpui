@@ -7,6 +7,7 @@ import kotlin.math.min
  * Shapes and measures text. [ShapedTextSystem] is the one for the desktop and for Android from
  * version 12 on; older Android versions have one around `StaticLayout`.
  */
+@ExperimentalKpuiApi
 interface TextSystem {
     /**
      * Lays [text] out at [maxWidth] (use [Float.POSITIVE_INFINITY] for a single unwrapped line).
@@ -103,6 +104,7 @@ interface TextLayout {
  * the previous frame. Elements that stay keep their layouts themselves and ask for nothing;
  * when their view does render again, they hand them back with [remember] first.
  */
+@ExperimentalKpuiApi
 class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private data class Key(
         val text: String, val style: TextStyle, val maxWidth: Float, val maxLines: Int, val ellipsis: Boolean,

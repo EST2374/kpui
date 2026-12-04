@@ -25,3 +25,6 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+# Publishing to Maven Central (roadmap P2): its Central Portal has no plain-Gradle upload, and the
+# plugin also signs, makes the sources and javadoc jars and fills the POM of every KMP target.
+maven-publish = { id = "com.vanniktech.maven.publish", version = "0.37.0" }

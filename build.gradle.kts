@@ -6,14 +6,15 @@ plugins {
     alias(libs.plugins.android.application) apply false
     // The root aggregates the libraries' API reference into one site: build/dokka/html.
     alias(libs.plugins.dokka)
+    alias(libs.plugins.maven.publish) apply false
 }
 
 // wgpu-native, fetched once for kpui-wgpu and kpui-native.
 apply(from = "gradle/wgpu-native.gradle.kts")
 
 allprojects {
-    group = "dev.kpui"
-    version = "0.1.0-SNAPSHOT"
+    group = providers.gradleProperty("kpui.group").get()
+    version = providers.gradleProperty("kpui.version").get()
 
     // Kotlin/Wasm downloads Node.js, Yarn and Binaryen from repositories of its own; with no
     // base URL it takes them from those in settings.gradle.kts instead.
@@ -25,6 +26,70 @@ allprojects {
     }
     plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenPlugin> {
         the<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenEnvSpec>().downloadBaseUrl.set(null as String?)
+    }
+}
+
+// The repository's own code builds on the experimental API of kpui-core freely; applications
+// opt in where they use it (docs/STABILITY.md).
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+        compilerOptions.optIn.add("dev.kpui.ExperimentalKpuiApi")
+    }
+}
+
+// What every published library says about itself (roadmap P2). The modules that are published
+// apply the plugin and give their name and description; the rest is the same for all.
+subprojects {
+    // A repository in the build directory, to look at what a release would contain and to try
+    // it from another project before it goes out: ./gradlew publishAllPublicationsToBuildRepository
+    plugins.withId("maven-publish") {
+        extensions.configure<PublishingExtension> {
+            repositories {
+                maven {
+                    name = "build"
+                    url = uri(rootProject.layout.buildDirectory.dir("repo"))
+                }
+            }
+        }
+    }
+    // The public API of every published library is kept in api/*.api and checked by verify:
+    // a change to it shows in review and goes into CHANGELOG.md (roadmap P2).
+    plugins.withId("com.vanniktech.maven.publish") {
+        @OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
+        when (val kotlin = extensions.getByName("kotlin")) {
+            is org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension -> kotlin.abiValidation()
+            is org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension -> kotlin.abiValidation()
+        }
+    }
+    plugins.withId("com.vanniktech.maven.publish") {
+        extensions.configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {
+            publishToMavenCentral(automaticRelease = false)
+            // Signed when a key is given (the release workflow's secrets); a local publish is not.
+            if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
+            pom {
+                url.set("https://github.com/EST2374/kpui")
+                inceptionYear.set("2026")
+                licenses {
+                    license {
+                        name.set("The Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                        distribution.set("repo")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("EST2374")
+                        name.set("EST2374")
+                        url.set("https://github.com/EST2374")
+                    }
+                }
+                scm {
+                    url.set("https://github.com/EST2374/kpui")
+                    connection.set("scm:git:https://github.com/EST2374/kpui.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/EST2374/kpui.git")
+                }
+            }
+        }
     }
 }
 
@@ -93,6 +158,10 @@ tasks.register("verify") {
     // Text with HarfBuzz, FreeType, fontconfig and ICU, the gallery against the screenshots, and
     // the SDL3 host with SDL's offscreen driver.
     dependsOn(":kpui-native:linuxX64Test")
+    // The public API of the published libraries is what their api/ dumps say (roadmap P2).
+    for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-native", ":kpui-wgpu")) {
+        dependsOn("$module:checkKotlinAbi")
+    }
     // The gallery as a native program with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64")
     // The browser (roadmap M10): the common tests in a headless Chrome, and the gallery compiled.

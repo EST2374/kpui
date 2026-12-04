@@ -193,9 +193,23 @@ Requirements: JDK 21 and, for the Android targets, the Android SDK (`ANDROID_HOM
 ./gradlew :benchmarks:runNative                # the same on Kotlin/Native, see docs/PERFORMANCE.md
 ```
 
-kpui is not published to a Maven repository yet. To try it in your own code, add a module to
-this repository next to the examples, or pull the repository into your build as a Gradle
-composite build (`includeBuild`); the composite route is not covered by CI yet.
+## Using it in your project
+
+Releases go to Maven Central from 0.1.0 on (see [CHANGELOG.md](CHANGELOG.md)):
+
+```kotlin
+// build.gradle.kts of a Kotlin Multiplatform or Kotlin/JVM module
+dependencies {
+    implementation("io.github.est2374:kpui-components:0.1.0")   // brings kpui-core along
+    // A desktop JVM app also needs Skia's native part for the machine it runs on:
+    implementation("org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.2")  // or -macos-arm64, -windows-x64, ...
+}
+```
+
+`kpui-core` and `kpui-components` cover the JVM desktop, Android (API 24+) and Kotlin/Native on
+Linux, macOS and Windows. `kpui-gpu`, `kpui-wgpu` and `kpui-native` are experimental and run on
+Linux. What is stable and what is not: [docs/STABILITY.md](docs/STABILITY.md); how releases are
+made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Project layout
 
@@ -225,7 +239,7 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - grid layout, baseline alignment, `margin: auto`
 - multi-line text editing, IME composition on Android, right-to-left text
 - blurred shadows on Android below API 28 (they render with hard edges)
-- iOS and Web targets, Maven publishing, accessibility
+- iOS and Web targets, accessibility
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in

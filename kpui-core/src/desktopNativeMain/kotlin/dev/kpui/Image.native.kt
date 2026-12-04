@@ -9,6 +9,7 @@ import kotlin.concurrent.Volatile
  * [Image.platformImage] as a `ByteArray`: RGBA, premultiplied, row after row, which is what the
  * GPU renderer's image store takes.
  */
+@ExperimentalKpuiApi
 object NativeImageDecoder {
     /** Turns the bytes of an image file into an [Image]; throws [IllegalArgumentException] if it cannot. */
     @Volatile

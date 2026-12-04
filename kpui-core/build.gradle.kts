@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.dokka)
+    alias(libs.plugins.maven.publish)
 }
 
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
@@ -60,5 +61,12 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.coroutines.android)
         }
+    }
+}
+
+mavenPublishing {
+    pom {
+        name.set("kpui-core")
+        description.set("kpui: a GPUI-style UI framework for Kotlin Multiplatform with the ergonomics of Jetpack Compose. Views, elements, layout, input, and the desktop and Android hosts.")
     }
 }

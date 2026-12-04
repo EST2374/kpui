@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.dokka)
+    alias(libs.plugins.maven.publish)
 }
 
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
@@ -47,4 +48,11 @@ tasks.test {
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dkpui.wgpu.library=${library.absolutePath}") })
     // Calls into native code are allowed for this module; the JVM warns about them otherwise.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+mavenPublishing {
+    pom {
+        name.set("kpui-wgpu")
+        description.set("kpui WebGPU backend for the JVM: wgpu-native through the Java foreign function interface (Java 22 or later, Linux).")
+    }
 }
