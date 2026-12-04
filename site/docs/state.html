@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Views and state · kpui documentation</title>
+  <meta name="description" content="Views and state: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="getting-started.html">Getting started</a></li>
+        <li><a href="state.html" aria-current="page">Views and state</a></li>
+        <li><a href="layout.html">Layout and styling</a></li>
+        <li><a href="theming.html">Components and theming</a></li>
+        <li><a href="input.html">Input, actions and popovers</a></li>
+        <li><a href="testing.html">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Views and state</h1>
+<p class="lead">State lives in entities. A view is an entity that renders. kpui renders a view
+again when, and only when, something it read changed; all other views keep their elements,
+layout and draw operations from the last frame.</p>
+
+<h2 id="state">State properties</h2>
+<p><code>var x by state(initial)</code> inside an <code>Entity</code> or <code>View</code> is a
+property that asks for a frame when it is assigned a different value. There is no
+<code>remember</code> and no compiler plugin: the view is an ordinary object that lives as long
+as something holds it.</p>
+<p>A model that several views show is an <code>Entity</code> of its own. A view that reads a
+model's <code>state</code> in <code>render</code> follows it without subscribing:</p>
+<pre class="code"><code class="language-kotlin">data class Added(val item: String)
+
+class TodoModel : Entity() {
+    var items by state(listOf&lt;String&gt;())
+
+    fun add(item: String) {
+        items = items + item
+        emit(Added(item))
+    }
+}
+
+class TodoView(private val model: TodoModel) : View() {
+    private var draft by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        div {
+            row(); gap(2)
+            textField(draft, placeholder = &quot;New item&quot;, style = { flex1() }) { draft = it }
+            button(&quot;Add&quot;, ButtonVariant.Primary) {
+                onClick { if (draft.isNotBlank()) { model.add(draft); draft = &quot;&quot; } }
+            }
+        }
+        for (item in model.items) child(item, ::ItemRow) { it.label = item }
+    }
+}</code></pre>
+<div class="note"><strong>The one rule.</strong> <code>render</code> must be a function of
+<code>state</code> properties. A plain field, a list changed in place or a constructor argument
+that changes later is not seen, and the view keeps showing what it showed. Replace collections
+instead of mutating them (<code>items = items + item</code>), or call <code>notify()</code>
+after a change kpui cannot see. The <a href="testing.html#stale-reads">stale-read check</a>
+finds the places where this goes wrong.</div>
+
+<h2 id="children">Child views</h2>
+<p>A view embeds another with <code>child(view)</code>, or with a key:
+<code>child(key, create) { update }</code>. The keyed form is how a parent hands data to
+children. <code>create</code> runs once per key; the same instance comes back in every render
+with its own state, and <code>update</code> assigns its <code>state</code> properties, so the
+child renders again only when its data differs.</p>
+<pre class="code"><code class="language-kotlin">class ItemRow : View() {
+    var label by state(&quot;&quot;)
+    private var done by state(false)
+
+    override fun render() = checkbox(done, label) { done = it }
+}</code></pre>
+<p>A keyed child lives while a window shows it. When a render leaves its key out, it is
+released: its coroutines end and its subscriptions are cancelled. A child that has to survive
+being hidden is kept in a field of the parent and embedded with <code>child(view)</code>.</p>
+
+<h2 id="events">Events between entities</h2>
+<p><code>emit(event)</code> sends a value to whoever subscribed for its type.
+<code>subscribe&lt;E&gt;(source) { }</code> ends with the subscribing entity, so nothing has to
+be cancelled by hand. <code>observe(entity) { }</code> runs on every change of another entity.</p>
+<pre class="code"><code class="language-kotlin">class LastAdded(model: TodoModel) : View() {
+    private var last by state(&quot;nothing yet&quot;)
+
+    init {
+        subscribe&lt;Added&gt;(model) { last = it.item }
+    }
+
+    override fun render() = text(&quot;Last added: $last&quot;)
+}</code></pre>
+
+<h2 id="coroutines">Coroutines</h2>
+<p><code>launch { }</code> starts a coroutine on the UI thread that ends when the entity is
+released. Assigning state from it redraws as usual; switch to another dispatcher inside it for
+blocking work. Use <code>Kpui.uiDispatcher</code>, not <code>Dispatchers.Main</code>, which does
+not exist on the native desktop.</p>
+<pre class="code"><code class="language-kotlin">class Stopwatch : View() {
+    private var seconds by state(0)
+
+    init {
+        launch {
+            while (true) {
+                delay(1000)
+                seconds++
+            }
+        }
+    }
+
+    override fun render() = text(&quot;$seconds s&quot;)
+}</code></pre>
+
+<h2 id="window-size">The window's size</h2>
+<p><code>windowSize()</code> and <code>windowSizeClass()</code> (<code>Compact</code>,
+<code>Medium</code>, <code>Expanded</code>, at 600 and 840 logical pixels) are state too. A
+view that reads the class renders again when a resize crosses a breakpoint; views that read
+neither are reused through a resize.</p>
+<pre class="code"><code class="language-kotlin">class Adaptive : View() {
+    override fun render() = div {
+        if (windowSizeClass() == SizeClass.Compact) col() else row()
+        gap(2)
+        text(&quot;Sidebar&quot;)
+        text(&quot;Content&quot;)
+    }
+}</code></pre>
+
+<h2 id="threads">Threads</h2>
+<p>Views render and draw on the platform's UI thread. Assigning <code>state</code> and calling
+<code>notify()</code> is safe from any thread: it only marks the entity and asks for a frame.</p>
+<p class="next">Next: <a href="layout.html">Layout and styling</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

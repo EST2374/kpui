@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Layout and styling · kpui documentation</title>
+  <meta name="description" content="Layout and styling: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="getting-started.html">Getting started</a></li>
+        <li><a href="state.html">Views and state</a></li>
+        <li><a href="layout.html" aria-current="page">Layout and styling</a></li>
+        <li><a href="theming.html">Components and theming</a></li>
+        <li><a href="input.html">Input, actions and popovers</a></li>
+        <li><a href="testing.html">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Layout and styling</h1>
+<p class="lead">Elements are styled with Tailwind-like calls: inside a block, or chained the way
+GPUI does. Both make the same elements and can be mixed.</p>
+
+<h2 id="blocks">Blocks and chains</h2>
+<pre class="code"><code class="language-kotlin">class Toolbar : View() {
+    private var open by state(false)
+
+    override fun render() = div {
+        row(); itemsCenter(); gap(2); px(4); h(48.px)
+        borderB(1.px); borderColor(theme.palette.border)
+        text(&quot;Inbox&quot;) { semibold() }
+        spacer()
+        div {
+            p(2); rounded(6.px); cursorPointer()
+            hover { bg(theme.palette.surfaceHover) }
+            active { bg(theme.palette.surfacePressed) }
+            animate(if (open) 1f else 0.6f) { t -&gt; opacity(t) }
+            onClick { open = !open }
+            text(if (open) &quot;Close&quot; else &quot;Open&quot;)
+        }
+    }
+}</code></pre>
+<p>The same tree as a chain. Every call returns the element it was called on, and
+<code>child(…)</code> adds children:</p>
+<pre class="code"><code class="language-kotlin">fun toolbarAsChain(open: Boolean, toggle: () -&gt; Unit): Div =
+    div().row().itemsCenter().gap(2).px(4).h(48.px)
+        .child(text(&quot;Inbox&quot;).semibold())
+        .child(spacer())
+        .child(button(if (open) &quot;Close&quot; else &quot;Open&quot;).onClick { toggle() })</code></pre>
+
+<h2 id="units">Sizes and the spacing scale</h2>
+<p>Lengths are logical pixels (<code>16.px</code>) or percentages (<code>50.percent</code>). A
+whole number is that many steps of the theme's spacing unit, 4 px by default:
+<code>gap(2)</code> is 8 px, <code>p(4)</code> 16 px. A theme with another unit scales every
+spacing written that way.</p>
+
+<h2 id="flexbox">Blocks and flexbox</h2>
+<p>A <code>div</code> is a block: it stacks its children at full width, like a column without
+gaps. <code>center()</code>, <code>items*()</code> and <code>justify*()</code> place them.
+<code>row()</code>, <code>col()</code> and <code>flex()</code> make it a flex container with
+the usual rules:</p>
+<table>
+  <thead><tr><th>Calls</th><th>What they do</th></tr></thead>
+  <tbody>
+    <tr><td><code>row()</code>, <code>col()</code>, <code>wrap()</code></td><td>Direction and wrapping</td></tr>
+    <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between children (flex only)</td></tr>
+    <tr><td><code>grow()</code>, <code>shrink()</code>, <code>basis(…)</code>, <code>flex1()</code>, <code>flexNone()</code></td><td>How a child takes or gives up room</td></tr>
+    <tr><td><code>itemsCenter()</code>, <code>justifyBetween()</code>, <code>selfEnd()</code>, …</td><td>Alignment along both axes</td></tr>
+    <tr><td><code>w(…)</code>, <code>h(…)</code>, <code>minW(…)</code>, <code>maxH(…)</code>, <code>wFull()</code></td><td>Sizes; boxes are border-box</td></tr>
+    <tr><td><code>p(…)</code>, <code>px(…)</code>, <code>m(…)</code>, <code>mt(…)</code>, …</td><td>Padding and margin</td></tr>
+    <tr><td><code>absolute()</code>, <code>top(…)</code>, <code>inset(…)</code></td><td>Positioning against the parent's padding box</td></tr>
+    <tr><td><code>overflowYScroll()</code>, <code>overflowHidden()</code></td><td>Scrolling and clipping</td></tr>
+  </tbody>
+</table>
+<p>Grid layout, baseline alignment and <code>margin: auto</code> are not there yet.</p>
+
+<h2 id="look">Look and text</h2>
+<p><code>bg(…)</code> takes a colour or a gradient; <code>border(…)</code>,
+<code>rounded(…)</code>, <code>shadowSm()</code> to <code>shadowLg()</code> and
+<code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
+<code>bold()</code>, <code>textColor</code>, <code>lineHeight</code>) are inherited by the text
+inside an element, as in CSS.</p>
+
+<h2 id="states">Hover, active, focus</h2>
+<p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and
+<code>focusVisible { }</code> take the same calls and apply while the element is in that state.
+They do not render the view again: the window lays out and paints the elements it has, which is
+cheap. <code>animate(target) { t -> … }</code> eases a value towards its target over frames the
+same way.</p>
+
+<h2 id="lists">Long lists</h2>
+<p><code>uniformList</code> builds only the rows in view, for rows of one height; it is tested
+with 100,000 rows. <code>list</code> does the same for rows of any height (chats, feeds) and
+keeps its position by item key when the data changes.</p>
+<pre class="code"><code class="language-kotlin">class Names(private val names: List&lt;String&gt;) : View() {
+    override fun render() = div {
+        col(); h(320.px)
+        uniformList(count = names.size, itemHeight = 32.px, block = { flex1() }) { index -&gt;
+            px(3); itemsCenter()
+            text(names[index])
+        }
+    }
+}</code></pre>
+<p>For drawing of your own, <code>canvas(draw = { … })</code> paints with rectangles, paths and
+text; <code>icon(…)</code> draws SVG path data; <code>img(…)</code> shows a picture.</p>
+<p class="next">Next: <a href="theming.html">Components and theming</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Input, actions and popovers · kpui documentation</title>
+  <meta name="description" content="Input, actions and popovers: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="getting-started.html">Getting started</a></li>
+        <li><a href="state.html">Views and state</a></li>
+        <li><a href="layout.html">Layout and styling</a></li>
+        <li><a href="theming.html">Components and theming</a></li>
+        <li><a href="input.html" aria-current="page">Input, actions and popovers</a></li>
+        <li><a href="testing.html">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Input, actions and popovers</h1>
+<p class="lead">Input goes to the elements of the last painted frame. A handler consumes its
+event unless it calls <code>event.propagate()</code>.</p>
+
+<h2 id="pointer">Pointer and touch</h2>
+<p><code>onClick</code>, <code>onMouseDown</code>, <code>onMouseUp</code>,
+<code>onMouseMove</code> and <code>onHover</code> take mouse and touch alike. A click needs
+press and release on the same element; while a button is held, moves go to the element it was
+pressed on, which is what lets a slider be dragged past its ends. Touches scroll with fling;
+a touch that turns into a scroll is not a click.</p>
+
+<h2 id="focus">Focus and keys</h2>
+<p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
+only when focus came from the keyboard (<code>focusVisible { }</code>, like CSS's
+<code>:focus-visible</code>). <code>onKey("escape") { }</code> is a shortcut for one element;
+<code>onKeyDown</code> takes every key.</p>
+
+<h2 id="actions">Actions and keymaps</h2>
+<p>Commands are values, as in GPUI. Elements handle them with <code>onAction</code> and name a
+context with <code>keyContext</code>; a <code>Keymap</code> binds keys and key sequences to them,
+optionally only inside a context:</p>
+<pre class="code"><code class="language-kotlin">object Save : Action
+object OpenMenu : Action
+
+val editorKeys = Keymap {
+    bind(&quot;ctrl-s&quot;, Save, context = &quot;Editor&quot;)
+    bind(&quot;ctrl-k ctrl-m&quot;, OpenMenu)
+}</code></pre>
+<p>The window consults <code>Kpui.keymap</code> (an app's defaults, then a user's keymap) and
+then its own <code>window.keymap</code>; later bindings win. A key goes from the focused element
+outwards, so the deepest binding wins and a text field keeps its own <code>ctrl-a</code> inside
+an editor. Keys that the focused element uses itself (typing in a field, Space on a button) go
+to no binding. <code>window.dispatch(action)</code> sends an action without a key, for menus and
+tests.</p>
+
+<h2 id="popovers">Menus, tooltips and dialogs</h2>
+<p>Popovers are drawn above everything, outside the clip of the scroll container their anchor
+is in, and get input first. They are controlled like inputs: shown while <code>open</code> is
+true, closed through <code>onClose</code> on Escape, a press outside or the back gesture.</p>
+<pre class="code"><code class="language-kotlin">class Editor : View() {
+    private var saved by state(0)
+    private var menuOpen by state(false)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        keyContext(&quot;Editor&quot;)
+        onAction&lt;Save&gt; { saved++ }
+        onKey(&quot;escape&quot;) { menuOpen = false }
+        text(&quot;Saved $saved times&quot;)
+        button(&quot;File&quot;) {
+            id(&quot;file&quot;)
+            onClick { menuOpen = !menuOpen }
+            menu(menuOpen, onClose = { menuOpen = false }) {
+                item(&quot;Save&quot;, shortcut = &quot;Ctrl+S&quot;) { saved++ }
+                item(&quot;Delete&quot;, danger = true) { }
+            }
+        }
+    }
+}</code></pre>
+<p><code>tooltip("Save the file")</code> on any element shows after the pointer rests on it.
+<code>dialog</code> is centred and modal, <code>sheet</code> comes from the bottom edge, and
+<code>commandPalette</code> lists the actions that the focused element can take, with their
+keys.</p>
+
+<h2 id="scrolling">Scrolling from code</h2>
+<p>A <code>ScrollHandle</code> kept in a view and given to a container with
+<code>trackScroll(handle)</code> scrolls it (<code>scrollTo</code>,
+<code>scrollToTop</code>, <code>scrollToBottom</code>). <code>stickToBottom()</code> keeps a chat or a log at its newest
+line as content arrives.</p>
+
+<h2 id="text">Text entry</h2>
+<p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard
+and input methods on the desktop; on Android the soft keyboard opens and the field stays in
+view above it. Multi-line editing and composing text on Android are open items of the
+roadmap.</p>
+<p class="next">Next: <a href="testing.html">Testing</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

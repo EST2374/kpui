@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Testing · kpui documentation</title>
+  <meta name="description" content="Testing: a guide to kpui, a Kotlin Multiplatform UI framework modelled on GPUI.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Docs</a>
+        <a class="keep" href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Guides">
+      <p>Guides</p>
+      <ul>
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="getting-started.html">Getting started</a></li>
+        <li><a href="state.html">Views and state</a></li>
+        <li><a href="layout.html">Layout and styling</a></li>
+        <li><a href="theming.html">Components and theming</a></li>
+        <li><a href="input.html">Input, actions and popovers</a></li>
+        <li><a href="testing.html" aria-current="page">Testing</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Testing</h1>
+<p class="lead">A <code>HeadlessWindow</code> draws real frames without a screen, with the same
+text and renderer as a desktop window. Tests drive it the way a user would: by what the frame
+shows, not by coordinates.</p>
+
+<h2 id="headless">A headless window</h2>
+<pre class="code"><code class="language-kotlin">@Test
+fun theCounterCounts() {
+    val window = HeadlessWindow(360, 240) { Counter() }
+    window.clickText(&quot;+1&quot;)
+    assertTrue(window.shows(&quot;Count: 1&quot;))
+    window.dispose()
+}</code></pre>
+<p><code>clickText</code> and <code>hoverText</code> look for a visible line that reads
+exactly that; <code>click(key)</code> and <code>boundsOf(key)</code> for an element with that
+<code>id(key)</code>; <code>find { }</code> lists everything that takes input and every line of
+text, with what the clips leave visible. No match, or several, fails with a list of what is
+there. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
+narrow to test a compact layout.</p>
+<p>Common tests (<code>commonTest</code>) use a <code>Window</code> with a host of their own and
+have the same lookups; they run on the JVM, on Kotlin/Native and in a browser.</p>
+
+<h2 id="time">Time</h2>
+<p><code>advance(millis)</code> moves the frame clock: animations, the caret, a tooltip's delay.
+Give the window a <code>VirtualClock</code> and coroutines wait for it too, so a model that
+calls <code>delay</code> is tested without waiting:</p>
+<pre class="code"><code class="language-kotlin">val clock = VirtualClock()
+val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
+window.advance(3000)
+assertTrue(window.shows(&quot;3 s&quot;))</code></pre>
+
+<h2 id="stale-reads">The stale-read check</h2>
+<p>A view whose <code>render</code> reads something that is not <code>state</code> shows
+outdated elements without an error. <code>Kpui.staleReadCheck</code> makes that a message: while
+it is set, every reused view is rendered a second time after each frame and compared with what
+it kept. The first difference is reported, with the view, the path to the element and what
+changed.</p>
+<pre class="code"><code class="language-kotlin">val reads = ArrayList&lt;StaleRead&gt;()
+Kpui.staleReadCheck = { reads.add(it) }
+// … drive the window …
+assertEquals(emptyList(), reads)</code></pre>
+<p>It costs a render of every reused view per frame, so turn it on in tests and debug builds
+only.</p>
+
+<h2 id="inspector">The inspector</h2>
+<p><code>window.inspecting = true</code>, or the action <code>ToggleInspector</code> bound to a
+key, draws an overlay: the box under the pointer with its id and size, a timeline of the last
+frames, and which views rendered or were laid out again in the last frame, and why.</p>
+<pre class="code"><code class="language-kotlin">Kpui.keymap.bind(&quot;ctrl-shift-i&quot;, ToggleInspector)</code></pre>
+<p>While it is off it costs nothing; the benchmarks show no difference.</p>
+<p class="next">Back to the <a href="index.html">overview</a>, or on to the <a href="../api/">API reference</a>.</p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site/docs">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>
