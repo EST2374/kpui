@@ -1,9 +1,11 @@
 # Working on kpui
 
 kpui is a Kotlin Multiplatform UI framework modelled on [GPUI](https://www.gpui.rs/), the
-framework behind the Zed editor, with the ergonomics of Jetpack Compose. It targets desktop
-(JVM, via Skiko) and Android (via `android.graphics`) and is also usable from plain Android
-projects. This file is the shared briefing for every coding agent and for new contributors.
+framework behind the Zed editor, with the ergonomics of Jetpack Compose. It targets the desktop
+(JVM via Skiko, and Kotlin/Native with SDL3 and WebGPU on Linux) and Android (via
+`android.graphics`), is also usable from plain Android projects, and is on its way into the
+browser (Kotlin/Wasm, M10). This file is the shared briefing for every coding agent and for
+new contributors.
 
 ## Commands
 
@@ -62,10 +64,12 @@ benchmarks/        frame-cost scenarios and their runner, JVM and native (see be
 examples/gallery/  shared demo view (KMP)
 examples/apps/     a chat app, a music player and a home-screen launcher (KMP; FEEDBACK.md)
 examples/desktop/  JVM app + the `screenshots` task
-examples/android/  plain Android app (no KMP plugin) hosting the gallery
+examples/android/  plain Android app (no KMP plugin) hosting the gallery, the chat, the music player
+                   and the launcher
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
-                   PERFORMANCE.md, ASSESSMENT.md, README images
+                   PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md, RELEASING.md,
+                   api/ (module pages for Dokka), README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 
@@ -191,11 +195,12 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   and kpui-native): changing the version means comparing every struct used. Call the method
   handles with `invoke`, not `invokeExact`; a function that returns a struct takes a
   `SegmentAllocator` first.
-- Kotlin/Native targets are `linuxX64` in the three library modules and the gallery, plus
-  `mingwX64`, `macosArm64`, `macosX64` only with `-Pkpui.allNativeTargets` (releases pass it;
-  Windows and macOS are deferred, see M5b and M6 part 6 in the roadmap). Their code goes in
-  `desktopNativeMain` and must stay free of Linux-only APIs, since releases still compile it for
-  Windows and macOS. The klib ABI dumps list the everyday targets; update them without the property. Coroutines
+- Kotlin/Native targets are `linuxX64` in `kpui-core`, `kpui-components`, `kpui-gpu` and the
+  gallery (`kpui-native` is `linuxX64` only), plus `mingwX64`, `macosArm64`, `macosX64` only with
+  `-Pkpui.allNativeTargets` (releases pass it; Windows and macOS are deferred, see M5b and M6
+  part 6 in the roadmap). Their code goes in `desktopNativeMain` and must stay free of
+  Linux-only APIs, since releases still compile it for Windows and macOS. The klib ABI dumps
+  list the everyday targets; update them without the property. Coroutines
   that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
   not exist on the native desktop.
 - The browser target is `wasmJs` (roadmap M10) in `kpui-core`, `kpui-components`, `kpui-gpu`
@@ -240,8 +245,9 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
 Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll, and touch text selection;
-the GPU renderer's windows on macOS and Windows (M5b, deferred); iOS, and the browser beyond common code (M10);
-publishing to Maven. The larger items have milestones with designs and acceptance criteria in
+the GPU renderer's windows on macOS and Windows (M5b); iOS, and the browser beyond common code
+and text (M10, parts 3 and 4); screen readers on the desktop (M8). The larger items have
+milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android
 phones (track E in `docs/ROADMAP.md`).
