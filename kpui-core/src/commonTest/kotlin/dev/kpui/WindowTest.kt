@@ -1371,6 +1371,26 @@ class WindowTest {
     }
 
     @Test
+    fun anAnimatedStyleWithAStartGlidesInWhenItsElementAppears() {
+        val host = FakeHost()
+        val view = TestView {
+            div {
+                if (count > 0) div { size(10.px); bg(Color.Black); animate(100f, 100, from = 0f) { ml(it.px) } }
+            }
+        }
+        val window = Window(host, view)
+        fun x(time: Long) = window.draw(200f, 200f, 1f, time * 1_000_000L).quads().singleOrNull()?.bounds?.x
+        assertEquals(null, x(0))
+        view.count = 1
+        assertEquals(0f, x(10), "it starts at `from`")
+        val midway = x(60)!!
+        assertTrue(midway > 0f && midway < 100f)
+        assertEquals(100f, x(200))
+        view.count = 2
+        assertEquals(100f, x(210), "once there it stays, as without `from`")
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {

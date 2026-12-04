@@ -198,7 +198,9 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public fun <init> ()V
 	public final fun active (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
+	public final fun animate (FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun animate (FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun animate$default (Ldev/kpui/Div;FILdev/kpui/Easing;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun autoFocus ()Ldev/kpui/Div;
 	protected fun buildLayout (Ldev/kpui/Window;)Ldev/kpui/LayoutNode;
@@ -1710,6 +1712,8 @@ public final class dev/kpui/VirtualListKt {
 public final class dev/kpui/Window {
 	public fun <init> (Ldev/kpui/WindowHost;Ldev/kpui/View;)V
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;)F
+	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
+	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;ILjava/lang/Object;)F
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;
