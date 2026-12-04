@@ -271,6 +271,12 @@ public final class dev/kpui/DrawOp$Picture : dev/kpui/DrawOp {
 	public final fun getSource ()Ldev/kpui/Rect;
 }
 
+public final class dev/kpui/DrawOp$PlatformView : dev/kpui/DrawOp {
+	public fun <init> (Ljava/lang/Object;Ldev/kpui/Rect;)V
+	public final fun getBounds ()Ldev/kpui/Rect;
+	public final fun getKey ()Ljava/lang/Object;
+}
+
 public final class dev/kpui/DrawOp$PopClip : dev/kpui/DrawOp {
 	public static final field INSTANCE Ldev/kpui/DrawOp$PopClip;
 	public fun equals (Ljava/lang/Object;)Z
@@ -971,6 +977,37 @@ public final class dev/kpui/Placement : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Placement;
 }
 
+public final class dev/kpui/PlatformView : dev/kpui/Div {
+	public final fun getKey ()Ljava/lang/Object;
+}
+
+public final class dev/kpui/PlatformViewBox {
+	public fun <init> (Ljava/lang/Object;Ldev/kpui/Rect;Ldev/kpui/Rect;FZ)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun component2 ()Ldev/kpui/Rect;
+	public final fun component3 ()Ldev/kpui/Rect;
+	public final fun component4 ()F
+	public final fun component5 ()Z
+	public final fun copy (Ljava/lang/Object;Ldev/kpui/Rect;Ldev/kpui/Rect;FZ)Ldev/kpui/PlatformViewBox;
+	public static synthetic fun copy$default (Ldev/kpui/PlatformViewBox;Ljava/lang/Object;Ldev/kpui/Rect;Ldev/kpui/Rect;FZILjava/lang/Object;)Ldev/kpui/PlatformViewBox;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBounds ()Ldev/kpui/Rect;
+	public final fun getCovered ()Z
+	public final fun getKey ()Ljava/lang/Object;
+	public final fun getOpacity ()F
+	public final fun getShown ()Z
+	public final fun getVisible ()Ldev/kpui/Rect;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PlatformViewKt {
+	public static final fun platformView (Ldev/kpui/ParentElement;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ldev/kpui/PlatformView;
+	public static final fun platformView (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ldev/kpui/PlatformView;
+	public static synthetic fun platformView$default (Ldev/kpui/ParentElement;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/PlatformView;
+	public static synthetic fun platformView$default (Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/PlatformView;
+}
+
 public final class dev/kpui/Point {
 	public static final field Companion Ldev/kpui/Point$Companion;
 	public fun <init> (FF)V
@@ -1107,6 +1144,7 @@ public final class dev/kpui/Scene {
 	public final fun getSize ()I
 	public final fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
 	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public final fun platformView (Ljava/lang/Object;Ldev/kpui/Rect;)V
 	public final fun popClip ()V
 	public final fun popLayer ()V
 	public final fun pushClip (Ldev/kpui/Rect;Ldev/kpui/Corners;)V
@@ -1127,6 +1165,7 @@ public abstract interface class dev/kpui/SceneRenderer {
 public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
 	public abstract fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun platformView (Ljava/lang/Object;FFFF)V
 	public abstract fun popClip ()V
 	public abstract fun popLayer ()V
 	public abstract fun pushClip (FFFFFFFF)V
@@ -1135,6 +1174,10 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public abstract fun text (Ldev/kpui/TextLayout;FF)V
 	public abstract fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
+}
+
+public final class dev/kpui/SceneVisitor$DefaultImpls {
+	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 }
 
 public final class dev/kpui/ScrollEvent : dev/kpui/InputEvent {
@@ -1753,6 +1796,7 @@ public final class dev/kpui/Window {
 	public final fun getKeymap ()Ldev/kpui/Keymap;
 	public final fun getOnFrameStats ()Lkotlin/jvm/functions/Function1;
 	public final fun getOnSemanticsChanged ()Lkotlin/jvm/functions/Function1;
+	public final fun getPlatformViews ()Ljava/util/List;
 	public final fun getScale ()F
 	public final fun getScene ()Ldev/kpui/Scene;
 	public final fun getText ()Ldev/kpui/TextLayoutCache;
@@ -1772,8 +1816,8 @@ public final class dev/kpui/Window {
 	public static synthetic fun keyDown$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ZILjava/lang/Object;)Z
 	public final fun keyUp (Ljava/lang/String;Ldev/kpui/Modifiers;)Z
 	public static synthetic fun keyUp$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ILjava/lang/Object;)Z
-	public final fun mouseDown (FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IZ)V
-	public static synthetic fun mouseDown$default (Ldev/kpui/Window;FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IZILjava/lang/Object;)V
+	public final fun mouseDown (FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IZLjava/lang/Object;)V
+	public static synthetic fun mouseDown$default (Ldev/kpui/Window;FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IZLjava/lang/Object;ILjava/lang/Object;)V
 	public final fun mouseExit ()V
 	public final fun mouseMove (FFLdev/kpui/Modifiers;)V
 	public static synthetic fun mouseMove$default (Ldev/kpui/Window;FFLdev/kpui/Modifiers;ILjava/lang/Object;)V
@@ -1781,6 +1825,7 @@ public final class dev/kpui/Window {
 	public static synthetic fun mouseUp$default (Ldev/kpui/Window;FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IILjava/lang/Object;)V
 	public final fun nowNanos ()J
 	public final fun performAccessibilityAction (ILdev/kpui/AccessibilityAction;)Z
+	public final fun platformViewAt (FF)Ljava/lang/Object;
 	public final fun popClip ()V
 	public final fun popId ()V
 	public final fun popTextStyle ()V
@@ -1818,6 +1863,7 @@ public final class dev/kpui/Window {
 public abstract interface class dev/kpui/WindowHost {
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
+	public fun placePlatformViews (Ljava/util/List;)V
 	public abstract fun requestFrame ()V
 	public abstract fun requestFrameAfter (J)V
 	public fun resetInputMethod ()V
@@ -1825,11 +1871,14 @@ public abstract interface class dev/kpui/WindowHost {
 	public abstract fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public abstract fun setTextInputActive (Z)V
+	public fun takePlatformPress (Ljava/lang/Object;)V
 }
 
 public final class dev/kpui/WindowHost$DefaultImpls {
+	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
+	public static fun takePlatformPress (Ldev/kpui/WindowHost;Ljava/lang/Object;)V
 }
 
 public final class dev/kpui/WindowInfo {
@@ -1854,6 +1903,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun <init> ()V
 	public fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun platformView (Ljava/lang/Object;FFFF)V
 	public fun popClip ()V
 	public fun popLayer ()V
 	public fun pushClip (FFFFFFFF)V
@@ -1896,11 +1946,13 @@ public final class dev/kpui/android/AndroidTextSystem : dev/kpui/TextSystem {
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
 }
 
-public final class dev/kpui/android/KpuiView : android/view/View, dev/kpui/WindowHost {
+public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/WindowHost {
 	public fun <init> (Landroid/content/Context;)V
 	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
 	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun addPlatformView (Ljava/lang/Object;Landroid/view/View;)V
 	public fun computeScroll ()V
+	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;
 	public fun getClipboardText ()Ljava/lang/String;
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
@@ -1910,6 +1962,10 @@ public final class dev/kpui/android/KpuiView : android/view/View, dev/kpui/Windo
 	public fun onKeyDown (ILandroid/view/KeyEvent;)Z
 	public fun onKeyUp (ILandroid/view/KeyEvent;)Z
 	public fun onTouchEvent (Landroid/view/MotionEvent;)Z
+	public fun placePlatformViews (Ljava/util/List;)V
+	public final fun platformView (Ljava/lang/Object;)Landroid/view/View;
+	public final fun removePlatformView (Ljava/lang/Object;)V
+	public fun requestDisallowInterceptTouchEvent (Z)V
 	public fun requestFrame ()V
 	public fun requestFrameAfter (J)V
 	public fun resetInputMethod ()V
@@ -1918,6 +1974,7 @@ public final class dev/kpui/android/KpuiView : android/view/View, dev/kpui/Windo
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public fun setTextInputActive (Z)V
+	public fun takePlatformPress (Ljava/lang/Object;)V
 }
 
 public final class dev/kpui/android/KpuiViewKt {

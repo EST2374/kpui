@@ -1,6 +1,8 @@
 package dev.kpui
 
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.round
 
 /**
@@ -196,6 +198,17 @@ class Scene {
         begin(POP_LAYER)
     }
 
+    /**
+     * Marks where the platform view [key] lies and when it was painted: it draws nothing, but
+     * everything after it in the scene that overlaps it hides the native view (see
+     * [PlatformView]). A [PlatformView] element writes it after its children.
+     */
+    fun platformView(key: Any, bounds: Rect) {
+        val at = begin(PLATFORM_VIEW)
+        putRect(at, bounds)
+        objects[objectCount++] = key
+    }
+
     /** Appends [op]; the same as calling the function named after its kind. */
     fun add(op: DrawOp) {
         when (op) {
@@ -209,6 +222,7 @@ class Scene {
             DrawOp.PopClip -> popClip()
             is DrawOp.PushLayer -> pushLayer(op.opacity)
             DrawOp.PopLayer -> popLayer()
+            is DrawOp.PlatformView -> platformView(op.key, op.bounds)
         }
     }
 
@@ -290,6 +304,7 @@ class Scene {
                 POP_CLIP -> visitor.popClip()
                 PUSH_LAYER -> visitor.pushLayer(f[at])
                 POP_LAYER -> visitor.popLayer()
+                PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
             }
             at += FLOATS[kind]
             int += INTS[kind]
@@ -375,9 +390,175 @@ class Scene {
                 override fun popClip() { result.add(DrawOp.PopClip) }
                 override fun pushLayer(opacity: Float) { result.add(DrawOp.PushLayer(opacity)) }
                 override fun popLayer() { result.add(DrawOp.PopLayer) }
+                override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
+                    result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
+                }
             })
             return result
         }
+
+    // -----------------------------------------------------------------------------------------
+    // Platform views
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * A box for every [platformView] marker in the scene, in paint order, with
+     * the part of it the clips leave inside [area], the opacity of the layers around it and
+     * whether anything drawn after it overlaps that part. Only what paints counts: a box
+     * without fill or border, text in a transparent colour or anything in a layer of opacity 0
+     * covers nothing. Text is taken as the band from a font size above its baseline to a
+     * quarter below, the extent of its letters; clips are taken as rectangles.
+     */
+    internal fun findPlatformViews(area: Rect): List<PlatformViewBox> {
+        var markers = 0
+        for (i in 0 until size) if (kinds[i].toInt() == PLATFORM_VIEW) markers++
+        if (markers == 0) return emptyList()
+        // The clip in effect after each push, four floats each, and the opacity of each layer.
+        var clipStack = FloatArray(16)
+        var clipDepth = 0
+        var opacityStack = FloatArray(8)
+        var layerDepth = 0
+        var clipL = area.left
+        var clipT = area.top
+        var clipR = area.right
+        var clipB = area.bottom
+        var opacity = 1f
+        // The visible part of each box found so far, and whether something covered it yet.
+        val keys = arrayOfNulls<Any>(markers)
+        val boxes = arrayOfNulls<Rect>(markers)
+        val opacities = FloatArray(markers)
+        var found = 0
+        val visible = FloatArray(markers * 4)
+        val covered = BooleanArray(markers)
+        val f = floats
+        var at = 0
+        var int = 0
+        var obj = 0
+        for (i in 0 until size) {
+            val kind = kinds[i].toInt()
+            var left = 0f
+            var top = 0f
+            var right = 0f
+            var bottom = 0f
+            var paints = false
+            when (kind) {
+                QUAD -> {
+                    val fill = objects[obj] as Fill?
+                    val bordered = Color(ints[int]).alpha != 0 &&
+                        (f[at + 8] > 0f || f[at + 9] > 0f || f[at + 10] > 0f || f[at + 11] > 0f)
+                    paints = bordered || (fill != null && !(fill is Color && fill.isTransparent))
+                    left = f[at]; top = f[at + 1]; right = f[at] + f[at + 2]; bottom = f[at + 1] + f[at + 3]
+                }
+                SHADOW -> {
+                    val shadow = objects[obj] as BoxShadow
+                    paints = !shadow.color.isTransparent
+                    val reach = max(0f, shadow.spread) + shadow.blur
+                    left = f[at] + shadow.offsetX - reach
+                    top = f[at + 1] + shadow.offsetY - reach
+                    right = f[at] + f[at + 2] + shadow.offsetX + reach
+                    bottom = f[at + 1] + f[at + 3] + shadow.offsetY + reach
+                }
+                TEXT -> {
+                    val layout = objects[obj] as TextLayout
+                    paints = true
+                    left = f[at]; top = f[at + 1]; right = f[at] + layout.width; bottom = f[at + 1] + layout.height
+                }
+                GLYPHS -> {
+                    val run = objects[obj] as GlyphRun
+                    paints = Color(ints[int]).alpha != 0
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    left = x; top = y - run.size; right = x + run.advance; bottom = y + run.size / 4f
+                }
+                PICTURE -> {
+                    paints = true
+                    left = f[at]; top = f[at + 1]; right = f[at] + f[at + 2]; bottom = f[at + 1] + f[at + 3]
+                }
+                VECTOR -> {
+                    val points = (objects[obj] as Path).points
+                    paints = Color(ints[int]).alpha != 0 || Color(ints[int + 1]).alpha != 0
+                    val scaleX = f[at + 2]
+                    val scaleY = f[at + 3]
+                    val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) / 2f
+                    left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
+                    right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
+                    var j = 0
+                    while (j + 1 < points.size) {
+                        val x = f[at] + points[j] * scaleX
+                        val y = f[at + 1] + points[j + 1] * scaleY
+                        left = min(left, x - reach); right = max(right, x + reach)
+                        top = min(top, y - reach); bottom = max(bottom, y + reach)
+                        j += 2
+                    }
+                }
+                PUSH_CLIP -> {
+                    if (clipDepth * 4 + 4 > clipStack.size) clipStack = clipStack.copyOf(clipStack.size * 2)
+                    clipStack[clipDepth * 4] = clipL
+                    clipStack[clipDepth * 4 + 1] = clipT
+                    clipStack[clipDepth * 4 + 2] = clipR
+                    clipStack[clipDepth * 4 + 3] = clipB
+                    clipDepth++
+                    clipL = max(clipL, f[at]); clipT = max(clipT, f[at + 1])
+                    clipR = min(clipR, f[at] + f[at + 2]); clipB = min(clipB, f[at + 1] + f[at + 3])
+                }
+                POP_CLIP -> if (clipDepth > 0) {
+                    clipDepth--
+                    clipL = clipStack[clipDepth * 4]
+                    clipT = clipStack[clipDepth * 4 + 1]
+                    clipR = clipStack[clipDepth * 4 + 2]
+                    clipB = clipStack[clipDepth * 4 + 3]
+                }
+                PUSH_LAYER -> {
+                    if (layerDepth == opacityStack.size) opacityStack = opacityStack.copyOf(opacityStack.size * 2)
+                    opacityStack[layerDepth++] = opacity
+                    opacity *= f[at].coerceIn(0f, 1f)
+                }
+                POP_LAYER -> if (layerDepth > 0) opacity = opacityStack[--layerDepth]
+                PLATFORM_VIEW -> {
+                    // A native view is drawn above the whole canvas, so one painted later covers
+                    // this one where they overlap, as kpui content would.
+                    paints = true
+                    left = f[at]; top = f[at + 1]; right = f[at] + f[at + 2]; bottom = f[at + 1] + f[at + 3]
+                }
+            }
+            if (paints && opacity > 0f) {
+                // What the clip leaves of it; covering needs an overlap of some area, so boxes
+                // that only touch along an edge do not count.
+                val l = max(left, clipL)
+                val t = max(top, clipT)
+                val r = min(right, clipR)
+                val b = min(bottom, clipB)
+                if (l < r && t < b) {
+                    for (k in 0 until found) {
+                        if (covered[k]) continue
+                        val v = k * 4
+                        if (l < visible[v + 2] && r > visible[v] && t < visible[v + 3] && b > visible[v + 1]) covered[k] = true
+                    }
+                }
+            }
+            if (kind == PLATFORM_VIEW) {
+                val x = f[at]
+                val y = f[at + 1]
+                val v = found * 4
+                visible[v] = max(x, clipL)
+                visible[v + 1] = max(y, clipT)
+                visible[v + 2] = max(visible[v], min(x + f[at + 2], clipR))
+                visible[v + 3] = max(visible[v + 1], min(y + f[at + 3], clipB))
+                keys[found] = objects[obj]
+                boxes[found] = Rect(x, y, f[at + 2], f[at + 3])
+                opacities[found] = opacity
+                found++
+            }
+            at += FLOATS[kind]
+            int += INTS[kind]
+            obj += OBJECTS[kind]
+        }
+        return List(found) { k ->
+            val v = k * 4
+            val part = Rect(visible[v], visible[v + 1], visible[v + 2] - visible[v], visible[v + 3] - visible[v + 1])
+            PlatformViewBox(keys[k]!!, boxes[k]!!, part, opacities[k], covered[k])
+        }
+    }
 
     // -----------------------------------------------------------------------------------------
     // Parts of a scene, kept by cached views
@@ -472,7 +653,7 @@ class Scene {
         for (i in 0 until size) {
             val kind = kinds[i].toInt()
             when (kind) {
-                QUAD, SHADOW, PICTURE, PUSH_CLIP -> {
+                QUAD, SHADOW, PICTURE, PUSH_CLIP, PLATFORM_VIEW -> {
                     val x = f[at]
                     val y = f[at + 1]
                     val width = f[at + 2]
@@ -514,11 +695,12 @@ class Scene {
         const val PUSH_LAYER = 7
         const val POP_LAYER = 8
         const val GLYPHS = 9
+        const val PLATFORM_VIEW = 10
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4, 4)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1)
 
         private const val ON_PIXEL = 0.001f
 
@@ -587,6 +769,12 @@ interface SceneVisitor {
     fun pushLayer(opacity: Float)
 
     fun popLayer()
+
+    /**
+     * Where the platform view [key] lies ([Scene.platformView]). It draws nothing; the host
+     * places the native view from what [Window.platformViews] says.
+     */
+    fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {}
 }
 
 /**
@@ -640,6 +828,9 @@ sealed interface DrawOp {
     /** Draws everything up to the matching [PopLayer] as a group with the given [opacity]. */
     class PushLayer(val opacity: Float) : DrawOp
     data object PopLayer : DrawOp
+
+    /** Where the platform view [key] lies; draws nothing ([Scene.platformView]). */
+    class PlatformView(val key: Any, val bounds: Rect) : DrawOp
 }
 
 /** Replays a [Scene] onto a platform canvas. */

@@ -4,6 +4,7 @@ import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Found
 import dev.kpui.Kpui
+import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.View
@@ -195,6 +196,12 @@ class HeadlessWindow(
 
     /** Whether a visible line of text contains [text]. */
     fun shows(text: String): Boolean = current().shows(text)
+
+    /**
+     * Where the window's platform views are and whether they would show ([Window.platformViews]).
+     * A headless window has no native views; what the elements paint in their place is drawn.
+     */
+    val platformViews: List<PlatformViewBox> get() = current().platformViews
 
     private fun current(): Window {
         if (frameRequested) renderFrame()

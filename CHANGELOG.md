@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: platform views. `platformView(key) { }` reserves a box for a native view, and
+  `Window.platformViews` and `WindowHost.placePlatformViews` say where each is, what of it
+  shows and whether kpui content painted later covers it. A press on one is shared
+  (`Window.platformViewAt`, `mouseDown(sharedWith = ...)`, `WindowHost.takePlatformPress`).
+  On Android `KpuiView` is now a `ViewGroup`: `addPlatformView(key, view)` shows a `View` there.
+  `Scene` has the operation `platformView`, `SceneVisitor` a method for it with an empty
+  default, and `DrawOp` the class `PlatformView`.
 - `kpui-core`: `Window.holdPress()` keeps the press in progress from becoming a scroll, so a
   long press can pick an item up and drag it out of a scrolling list.
 - `kpui-core`: `Div.animate(..., from = ...)` and `Window.animate(..., from = ...)` start an

@@ -54,6 +54,18 @@ internal class FakeHost : WindowHost {
     override fun setTextInputActive(active: Boolean) { imeActive = active }
     override fun resetInputMethod() { inputMethodResets++ }
     override fun setHandlesBack(handles: Boolean) { backTaken = handles }
+
+    /** What placePlatformViews said last, and how often it was called. */
+    var platformViews: List<PlatformViewBox> = emptyList()
+    var placements = 0
+    val takenPresses = ArrayList<Any>()
+
+    override fun placePlatformViews(boxes: List<PlatformViewBox>) {
+        platformViews = boxes
+        placements++
+    }
+
+    override fun takePlatformPress(key: Any) { takenPresses.add(key) }
 }
 
 private class TestView(private val content: TestView.() -> Element) : View() {
@@ -3142,6 +3154,205 @@ class WindowTest {
         assertEquals(12f, window.draw(200f, 200f).textTops()["Row 1"])
         window.draw(100f, 200f)
         assertEquals(24f, window.draw(100f, 200f).textTops()["Row 1"])
+        window.dispose()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Platform views (roadmap K2)
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aPlatformViewTellsTheHostWhereItIsOnlyWhenThatChanges() {
+        val (window, view, host) = window {
+            div {
+                div { h(30.px) }
+                platformView("map") { w(100.px); h((40 + count).px); bg(rgb(0x808080)); text("Map") }
+            }
+        }
+        val box = host.platformViews.single()
+        assertEquals("map", box.key)
+        assertEquals(Rect(0f, 30f, 100f, 40f), box.bounds)
+        assertEquals(box.bounds, box.visible)
+        assertTrue(box.shown)
+        assertEquals(listOf(box), window.platformViews)
+        // What it paints is what shows where there is no native view.
+        assertEquals(listOf("Map"), window.find { it.text != null }.map { it.text })
+        val placements = host.placements
+        window.redraw()
+        assertEquals(placements, host.placements, "an unchanged frame tells the host nothing")
+        view.count = 10
+        window.redraw()
+        assertEquals(Rect(0f, 30f, 100f, 50f), host.platformViews.single().bounds)
+        window.dispose()
+    }
+
+    @Test
+    fun aPlatformViewThatIsNoLongerPaintedIsGoneFromTheList() {
+        val (window, view, host) = window {
+            div { if (count == 0) platformView("video") { size(50.px) } }
+        }
+        assertEquals(1, host.platformViews.size)
+        view.count = 1
+        window.redraw()
+        assertTrue(host.platformViews.isEmpty())
+        assertTrue(window.platformViews.isEmpty())
+        window.dispose()
+    }
+
+    @Test
+    fun aPlatformViewIsClippedByTheContainersAroundIt() {
+        val (window, _, host) = window {
+            div {
+                div {
+                    id("list"); h(60.px); overflowYScroll()
+                    div { h(40.px) }
+                    platformView("web") { h(50.px) }
+                    div { h(200.px) }
+                }
+            }
+        }
+        val box = host.platformViews.single()
+        assertEquals(Rect(0f, 40f, 200f, 50f), box.bounds)
+        assertEquals(Rect(0f, 40f, 200f, 20f), box.visible)
+        assertTrue(box.shown)
+        // Scrolled out of the list: still painted, but nothing of it shows.
+        window.scroll(10f, 10f, 0f, 120f)
+        window.redraw()
+        val scrolled = host.platformViews.single()
+        assertTrue(scrolled.visible.isEmpty, scrolled.toString())
+        assertFalse(scrolled.shown)
+        window.dispose()
+    }
+
+    @Test
+    fun whatIsPaintedAfterAPlatformViewOverItHidesIt() {
+        val (window, view, host) = window {
+            val clear = this.text == "clear"
+            div {
+                sizeFull()
+                platformView("widget") { w(100.px); h(60.px); div { sizeFull(); bg(rgb(0x00FF00)) } }
+                // A drawer: painted later and over the widget once it slides in.
+                div {
+                    absolute(); left(0.px); top((200 - count).px); w(200.px); h(200.px)
+                    bg(if (clear) null else rgb(0x202020))
+                }
+                div { absolute(); left(0.px); top(70.px); w(200.px); h(10.px); bg(rgb(0xFF0000)) }
+            }
+        }
+        // Its own content and a box below it, which touches nothing of it, do not count.
+        assertFalse(host.platformViews.single().covered)
+        view.count = 150
+        window.redraw()
+        assertTrue(host.platformViews.single().covered)
+        assertFalse(host.platformViews.single().shown)
+        // A box that paints nothing covers nothing.
+        view.text = "clear"
+        window.redraw()
+        assertTrue(host.platformViews.single().shown)
+        window.dispose()
+    }
+
+    @Test
+    fun aPopoverOverAPlatformViewHidesIt() {
+        val (window, view, host) = window {
+            div {
+                platformView("widget") {
+                    size(100.px)
+                    popover(open = count == 1, onClose = { count = 0 }, takesFocus = false, placement = Placement.Top) {
+                        div { w(40.px); h(20.px); bg(rgb(0xFFFFFF)) }
+                    }
+                }
+            }
+        }
+        assertTrue(host.platformViews.single().shown)
+        view.count = 1
+        window.redraw()
+        // A popover that does not fit above goes below the anchor: over the box here.
+        assertTrue(host.platformViews.single().covered)
+        window.dispose()
+    }
+
+    @Test
+    fun aFadedPlatformViewReportsItsOpacityAndATransparentOneIsHidden() {
+        val (window, view, host) = window {
+            div {
+                opacity(if (count == 0) 0.5f else 0f)
+                platformView("video") { size(50.px) }
+            }
+        }
+        assertEquals(0.5f, host.platformViews.single().opacity)
+        view.count = 1
+        window.redraw()
+        assertFalse(host.platformViews.single().shown)
+        window.dispose()
+    }
+
+    @Test
+    fun aPlatformViewInACachedViewMovesWithIt() {
+        val inner = CountingView { div { platformView("map") { size(40.px) } } }
+        val outer = CountingView { div { div { h(value.px) }; child(inner) } }
+        val host = FakeHost()
+        val window = Window(host, outer)
+        window.draw(200f, 200f)
+        assertEquals(Rect(0f, 0f, 40f, 40f), host.platformViews.single().bounds)
+        outer.value = 25
+        window.draw(200f, 200f)
+        assertEquals(1, inner.renders, "the inner view is reused, not rendered")
+        assertEquals(Rect(0f, 25f, 40f, 40f), host.platformViews.single().bounds)
+        window.dispose()
+    }
+
+    @Test
+    fun aPressOnAPlatformViewIsSharedAndMakesNoClick() {
+        val (window, view, host) = window {
+            div {
+                sizeFull()
+                onMouseDown { log.add("down") }
+                onMouseMove { log.add("move") }
+                onMouseUp { log.add("up") }
+                onClick { log.add("click") }
+                platformView("widget") { size(100.px) }
+                // Takes presses where it lies, over the widget, but paints nothing.
+                div { absolute(); left(0.px); top(80.px); size(20.px); onClick { count++ } }
+            }
+        }
+        assertEquals("widget", window.platformViewAt(50f, 50f))
+        assertEquals(null, window.platformViewAt(10f, 90f), "an element above takes presses there")
+        assertEquals(null, window.platformViewAt(150f, 150f))
+        window.mouseDown(50f, 50f, touch = true, sharedWith = "widget")
+        window.mouseMove(52f, 50f)
+        window.mouseUp(52f, 50f)
+        assertEquals(listOf("down", "move", "up"), view.log, "the elements around see it, but no click")
+        assertTrue(host.takenPresses.isEmpty())
+        // An element that makes the press its own takes it from the native view, once.
+        view.log.clear()
+        window.mouseDown(50f, 50f, touch = true, sharedWith = "widget")
+        window.holdPress()
+        window.holdPress()
+        assertEquals(listOf<Any>("widget"), host.takenPresses)
+        window.mouseUp(50f, 50f)
+        assertEquals(listOf("down", "up"), view.log)
+        // Without a native view (the desktop), a press there is an ordinary one.
+        view.log.clear()
+        window.mouseDown(50f, 50f)
+        window.mouseUp(50f, 50f)
+        assertEquals(listOf("down", "up", "click"), view.log)
+        window.dispose()
+    }
+
+    @Test
+    fun aCoveredPlatformViewTakesNoPress() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                platformView("widget") { size(100.px) }
+                if (count == 1) div { absolute(); left(0.px); top(0.px); size(200.px); bg(rgb(0x000000)) }
+            }
+        }
+        assertEquals("widget", window.platformViewAt(50f, 50f))
+        view.count = 1
+        window.redraw()
+        assertEquals(null, window.platformViewAt(50f, 50f))
         window.dispose()
     }
 }

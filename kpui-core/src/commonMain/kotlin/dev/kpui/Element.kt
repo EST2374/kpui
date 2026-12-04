@@ -767,7 +767,7 @@ open class Div : Element(), Styled, ParentElement {
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll ||
-            semantics != null
+            semantics != null || this is PlatformView
 
     // -----------------------------------------------------------------------------------------
     // Layout and paint
