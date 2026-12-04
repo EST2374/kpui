@@ -96,10 +96,12 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * What the launcher saves: the dock and the home screen's pages, later folders and settings
  * (LAUNCHER-ROADMAP.md). Written as lines of a key and its values, separated by spaces, under a
  * version line; ids never contain spaces (Android's component names cannot). Each page is a line
- * of its own, an empty one included. Unknown keys are skipped, so an older launcher reads a newer
- * layout as far as it understands it. [pages] is `null` in a layout from before pages (version 1).
+ * of its own, an empty one included, with its cells in reading order: an app's id, or `-` for a
+ * free cell (free cells at the end are left out). Unknown keys are skipped, so an older launcher
+ * reads a newer layout as far as it understands it. [pages] is `null` in a layout from before
+ * pages (version 1).
  */
-data class LauncherLayout(val dock: List<String>, val pages: List<List<String>>? = null) {
+data class LauncherLayout(val dock: List<String>, val pages: List<List<String?>>? = null) {
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
         append(HEADER).append(' ').append(VERSION).append('\n')
@@ -108,7 +110,7 @@ data class LauncherLayout(val dock: List<String>, val pages: List<List<String>>?
         append('\n')
         for (page in pages.orEmpty()) {
             append("page")
-            for (id in page) append(' ').append(id)
+            for (i in 0..page.indexOfLast { it != null }) append(' ').append(page[i] ?: FREE)
             append('\n')
         }
     }
@@ -116,6 +118,7 @@ data class LauncherLayout(val dock: List<String>, val pages: List<List<String>>?
     companion object {
         private const val HEADER = "kpui-launcher"
         private const val VERSION = 2
+        private const val FREE = "-"
 
         /** The layout in [text], or `null` if it is not one this launcher wrote. */
         fun parse(text: String?): LauncherLayout? {
@@ -123,12 +126,12 @@ data class LauncherLayout(val dock: List<String>, val pages: List<List<String>>?
             val header = lines.firstOrNull()?.split(' ') ?: return null
             if (header.size != 2 || header[0] != HEADER || header[1].toIntOrNull() == null) return null
             var dock: List<String>? = null
-            val pages = ArrayList<List<String>>()
+            val pages = ArrayList<List<String?>>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
                     "dock" -> dock = parts.drop(1)
-                    "page" -> pages.add(parts.drop(1))
+                    "page" -> pages.add(parts.drop(1).map { if (it == FREE) null else it })
                 }
             }
             return LauncherLayout(dock ?: return null, pages.ifEmpty { null })
@@ -136,12 +139,27 @@ data class LauncherLayout(val dock: List<String>, val pages: List<List<String>>?
     }
 }
 
+/** What a cell of a home page shows. */
+sealed interface HomeCell {
+    /** An app. */
+    data class App(val app: LauncherApp) : HomeCell
+
+    /** The place the dragged app would land on if the finger lifted now. */
+    data object Landing : HomeCell
+
+    /** Nothing: the wallpaper. */
+    data object Free : HomeCell
+}
+
 /** Where an app that is being dragged was picked up. */
 enum class DragSource { Home, Dock, Drawer }
 
 /** A place an app can be dropped on while it is dragged. */
 sealed interface DropSlot {
-    /** Before the app at [index] of page [page], counted without the dragged app; at the end when past it. */
+    /**
+     * Cell [index] of page [page]. A free cell takes the app; an app already there moves on to
+     * the next free cell, and the apps between it and that cell with it.
+     */
     data class Page(val page: Int, val index: Int) : DropSlot
 
     /** Before the dock's app at [index], counted without the dragged app. */
@@ -207,11 +225,16 @@ class LauncherModel(
         private set
 
     /**
-     * The home screen's pages, each the ids of its apps in reading order, at most [PAGE_SIZE];
-     * never no page. A page that becomes empty disappears, except while [editing].
+     * The home screen's pages, each [PAGE_SIZE] cells in reading order that hold an app's id, or
+     * `null` where the cell is free; never no page. A page stays until "Remove page" takes it,
+     * empty or not.
      */
     var pages by state(initialPages())
         private set
+
+    // The page a drag at the screen's side added past the last one: it goes again if the app
+    // lands elsewhere, since nobody asked for it.
+    private var draggedOpenPage = -1
 
     /** The page the home screen shows, from 0. */
     var page by state(0)
@@ -280,16 +303,28 @@ class LauncherModel(
     val dockIsFull: Boolean get() = dockIds.size >= DOCK_SIZE
 
     /**
-     * What page [index] shows, in reading order: its apps without the one being dragged, and
-     * `null` where that one would land.
+     * What the cells of page [index] show, in reading order: without the app being dragged, and
+     * with the other apps already moved aside where it would land.
      */
-    fun pageEntries(index: Int): List<LauncherApp?> {
-        val ids = pages.getOrNull(index) ?: return emptyList()
-        val over = drag?.over as? DropSlot.Page
-        return entries(ids, if (over?.page == index) over.index else -1)
+    fun pageCells(index: Int): List<HomeCell> {
+        val cells = pages.getOrNull(index) ?: return emptyList()
+        val current = drag
+        var shown = if (current == null) cells else withoutApp(cells, current.app.id)
+        val over = current?.over as? DropSlot.Page
+        if (over?.page == index) shown = place(shown, over.index, LANDING) ?: shown
+        return shown.map { id ->
+            when (id) {
+                null -> HomeCell.Free
+                LANDING -> HomeCell.Landing
+                else -> app(id)?.let { HomeCell.App(it) } ?: HomeCell.Free
+            }
+        }
     }
 
-    /** What the dock shows, as [pageEntries] does for a page. */
+    /**
+     * What the dock shows, left to right: its apps without the one being dragged, and `null`
+     * where that one would land. The dock has no free places between its apps.
+     */
     fun dockEntries(): List<LauncherApp?> = entries(dockIds, (drag?.over as? DropSlot.Dock)?.index ?: -1)
 
     private fun entries(ids: List<String>, gap: Int): List<LauncherApp?> {
@@ -304,7 +339,7 @@ class LauncherModel(
     fun refresh() {
         apps = sorted(catalog.apps())
         val installed = dockIds.filter { app(it) != null }
-        val installedPages = pages.map { page -> page.filter { app(it) != null } }
+        val installedPages = pages.map { page -> page.map { id -> id?.takeIf { app(it) != null } } }
         if (installed != dockIds || installedPages != pages) changeLayout(installed, installedPages)
     }
 
@@ -401,7 +436,7 @@ class LauncherModel(
     fun toggleDock(app: LauncherApp) {
         when {
             app.id in dockIds -> changeLayout(dockIds - app.id, pages)
-            !dockIsFull -> changeLayout(dockIds + app.id, withoutApp(pages, app.id))
+            !dockIsFull -> changeLayout(dockIds + app.id, pages.map { withoutApp(it, app.id) })
         }
     }
 
@@ -412,20 +447,20 @@ class LauncherModel(
     fun addToHome(app: LauncherApp) {
         menu = null
         if (isOnHome(app)) return
-        val target = pages.indexOfFirst { it.size < PAGE_SIZE }
+        val target = pages.indexOfFirst { null in it }
         val newPages = if (target >= 0) {
-            pages.mapIndexed { i, ids -> if (i == target) ids + app.id else ids }
+            pages.mapIndexed { i, cells -> if (i == target) place(cells, cells.indexOf(null), app.id)!! else cells }
         } else {
-            pages + listOf(listOf(app.id))
+            pages + listOf(place(emptyPage(), 0, app.id)!!)
         }
         changeLayout(dockIds - app.id, newPages)
         page = if (target >= 0) target else newPages.lastIndex
     }
 
-    /** Takes [app] off the home screen and out of the dock; it stays in the drawer. */
+    /** Takes [app] off the home screen and out of the dock; it stays in the drawer, its cell stays free. */
     fun removeFromHome(app: LauncherApp) {
         menu = null
-        changeLayout(dockIds - app.id, settle(withoutApp(pages, app.id)))
+        changeLayout(dockIds - app.id, pages.map { withoutApp(it, app.id) })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -443,21 +478,20 @@ class LauncherModel(
         editing = true
     }
 
-    /** Leaves the edit mode; pages left empty there disappear. */
+    /** Leaves the edit mode. */
     fun stopEditing() {
         editing = false
-        changeLayout(dockIds, settle(pages))
     }
 
-    /** Adds an empty page after the last one and shows it; in the edit mode. */
+    /** Adds an empty page after the last one and shows it; it stays until it is removed. */
     fun addPage() {
-        changeLayout(dockIds, pages + listOf(emptyList()))
+        changeLayout(dockIds, pages + listOf(emptyPage()))
         page = pages.lastIndex
     }
 
     /** Removes the page shown, with its apps (they stay in the drawer). The last page stays, emptied. */
     fun removePage() {
-        val rest = pages.filterIndexed { i, _ -> i != page }.ifEmpty { listOf(emptyList()) }
+        val rest = pages.filterIndexed { i, _ -> i != page }.ifEmpty { listOf(emptyPage()) }
         changeLayout(dockIds, rest)
         page = page.coerceAtMost(rest.lastIndex)
     }
@@ -486,6 +520,7 @@ class LauncherModel(
             }
             else -> null
         }
+        draggedOpenPage = -1
         drag = AppDrag(app, source, at, origin, catalog.canUninstall(app))
     }
 
@@ -495,8 +530,8 @@ class LauncherModel(
     }
 
     /**
-     * The dragged app is over [slot]: it would land there, in a place that has room. A full page
-     * or dock takes it nowhere.
+     * The dragged app is over [slot]: it would land there, in a place that has room. A page
+     * without a free cell, or a full dock, takes it nowhere.
      */
     fun dragOver(slot: DropSlot) {
         val current = drag ?: return
@@ -511,19 +546,21 @@ class LauncherModel(
 
     /**
      * Shows the page in [direction] (-1 or 1) while an app is dragged to the screen's edge. Past
-     * the last page a new one appears, unless the last holds nothing but the dragged app. The
-     * app would land at the end of that page.
+     * the last page a new one appears, unless the last holds nothing but the dragged app; it
+     * goes again if the app lands elsewhere. The app would land on the page's first free cell.
      */
     fun dragToPage(direction: Int) {
         val current = drag ?: return
         val target = page + direction
         if (target < 0) return
         if (target > pages.lastIndex) {
-            if (pages.last().all { it == current.app.id }) return
-            changeLayout(dockIds, pages + listOf(emptyList()), save = false)
+            if (pages.last().all { it == null || it == current.app.id }) return
+            changeLayout(dockIds, pages + listOf(emptyPage()), save = false)
+            draggedOpenPage = target
         }
         page = target
-        drag = current.copy(over = fit(DropSlot.Page(target, PAGE_SIZE), current.app.id))
+        val free = withoutApp(pages[target], current.app.id).indexOf(null)
+        drag = current.copy(over = if (free < 0) null else DropSlot.Page(target, free))
     }
 
     /** Lifts the finger: the app lands where [AppDrag.over] says, or goes back. */
@@ -531,28 +568,32 @@ class LauncherModel(
         val current = drag ?: return
         drag = null
         val id = current.app.id
+        val off = pages.map { withoutApp(it, id) }
         when (val over = current.over) {
             is DropSlot.Page -> {
-                val newPages = withoutApp(pages, id).mapIndexed { i, ids ->
-                    if (i == over.page) ids.toMutableList().apply { add(over.index.coerceAtMost(size), id) } else ids
+                val placed = off.getOrNull(over.page)?.let { place(it, over.index, id) }
+                if (placed != null) {
+                    val newPages = off.mapIndexed { i, cells -> if (i == over.page) placed else cells }
+                    changeLayout(dockIds - id, withoutDraggedOpenPage(newPages))
+                    page = over.page.coerceAtMost(pages.lastIndex)
+                } else {
+                    changeLayout(dockIds, withoutDraggedOpenPage(pages))
                 }
-                changeLayout(dockIds - id, settle(newPages))
-                page = over.page.coerceAtMost(pages.lastIndex)
             }
             is DropSlot.Dock -> {
                 val newDock = (dockIds - id).toMutableList().apply { add(over.index.coerceAtMost(size), id) }
-                changeLayout(newDock, settle(withoutApp(pages, id)))
+                changeLayout(newDock, withoutDraggedOpenPage(off))
             }
             DropSlot.Remove -> if (current.source != DragSource.Drawer) {
-                changeLayout(dockIds - id, settle(withoutApp(pages, id)))
+                changeLayout(dockIds - id, withoutDraggedOpenPage(off))
             } else {
-                changeLayout(dockIds, settle(pages))
+                changeLayout(dockIds, withoutDraggedOpenPage(pages))
             }
             DropSlot.Uninstall -> {
-                changeLayout(dockIds, settle(pages))
+                changeLayout(dockIds, withoutDraggedOpenPage(pages))
                 catalog.uninstall(current.app)
             }
-            null -> changeLayout(dockIds, settle(pages))
+            null -> changeLayout(dockIds, withoutDraggedOpenPage(pages))
         }
     }
 
@@ -560,14 +601,15 @@ class LauncherModel(
     fun cancelDrag() {
         if (drag == null) return
         drag = null
-        changeLayout(dockIds, settle(pages))
+        changeLayout(dockIds, withoutDraggedOpenPage(pages))
     }
 
-    /** [slot] as the drop would use it: within the place's apps, or `null` where it has no room. */
+    /** [slot] as the drop would use it: within the place, or `null` where it has no room. */
     private fun fit(slot: DropSlot, id: String): DropSlot? = when (slot) {
         is DropSlot.Page -> {
-            val count = pages.getOrNull(slot.page)?.count { it != id }
-            if (count == null || count >= PAGE_SIZE) null else DropSlot.Page(slot.page, slot.index.coerceIn(0, count))
+            val cells = pages.getOrNull(slot.page)
+            if (cells == null || cells.none { it == null || it == id }) null
+            else DropSlot.Page(slot.page, slot.index.coerceIn(0, PAGE_SIZE - 1))
         }
         is DropSlot.Dock -> {
             val count = dockIds.count { it != id }
@@ -576,11 +618,15 @@ class LauncherModel(
         DropSlot.Remove, DropSlot.Uninstall -> slot
     }
 
-    /** [pages] without the empty ones, except in the edit mode; never no page. */
-    private fun settle(pages: List<List<String>>): List<List<String>> =
-        if (editing) pages else pages.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) }
+    /** [pages] without the page a drag added at the side, if nothing landed there. */
+    private fun withoutDraggedOpenPage(pages: List<List<String?>>): List<List<String?>> {
+        val added = draggedOpenPage
+        draggedOpenPage = -1
+        if (added !in pages.indices || pages[added].any { it != null }) return pages
+        return pages.filterIndexed { i, _ -> i != added }
+    }
 
-    private fun changeLayout(dock: List<String>, pages: List<List<String>>, save: Boolean = true) {
+    private fun changeLayout(dock: List<String>, pages: List<List<String?>>, save: Boolean = true) {
         dockIds = dock
         this.pages = pages
         page = page.coerceIn(0, pages.lastIndex)
@@ -596,14 +642,16 @@ class LauncherModel(
     }
 
     /**
-     * The saved pages if there are some, else the catalog's first page; without uninstalled apps
-     * and those in the dock, each app once, no page longer than [PAGE_SIZE].
+     * The saved pages if there are some, else the catalog's first page, each [PAGE_SIZE] cells;
+     * uninstalled apps, apps in the dock and an app's second place leave their cells free.
      */
-    private fun initialPages(): List<List<String>> {
+    private fun initialPages(): List<List<String?>> {
         val saved = LauncherLayout.parse(store.load())?.pages ?: catalog.defaultHome().chunked(PAGE_SIZE)
         val seen = HashSet<String>(dockIds)
-        val pages = saved.map { page -> page.filter { id -> apps.any { it.id == id } && seen.add(id) }.take(PAGE_SIZE) }
-        return pages.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) }
+        val pages = saved.map { page ->
+            List(PAGE_SIZE) { i -> page.getOrNull(i)?.takeIf { id -> app(id) != null && seen.add(id) } }
+        }
+        return pages.ifEmpty { listOf(emptyPage()) }
     }
 
     companion object {
@@ -624,7 +672,32 @@ class LauncherModel(
 
         private fun sorted(apps: List<LauncherApp>) = apps.sortedBy { it.label.lowercase() }
 
-        private fun withoutApp(pages: List<List<String>>, id: String) = pages.map { page -> page.filter { it != id } }
+        // Stands for the dragged app in pageCells; ids never contain spaces.
+        private const val LANDING = " landing"
+
+        private fun emptyPage(): List<String?> = List(PAGE_SIZE) { null }
+
+        private fun withoutApp(cells: List<String?>, id: String) = cells.map { if (it == id) null else it }
+
+        /**
+         * [cells] with [id] in cell [at]. An app already there moves on, with the ones after it,
+         * up to the next free cell; with none after it, the ones before it move back. `null`
+         * when no cell is free.
+         */
+        private fun place(cells: List<String?>, at: Int, id: String): List<String?>? {
+            val result = cells.toMutableList()
+            if (result[at] != null) {
+                val after = (at + 1 until result.size).firstOrNull { result[it] == null }
+                val before = (at - 1 downTo 0).firstOrNull { result[it] == null }
+                when {
+                    after != null -> for (i in after downTo at + 1) result[i] = result[i - 1]
+                    before != null -> for (i in before until at) result[i] = result[i + 1]
+                    else -> return null
+                }
+            }
+            result[at] = id
+            return result
+        }
     }
 }
 

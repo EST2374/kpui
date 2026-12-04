@@ -68,13 +68,14 @@ private class Press(
  *
  * A long press on an app, or a right click, opens its menu: its shortcuts, onto or off the home
  * screen and the dock, the app's system page, uninstalling. Moving the finger after a long press
- * drags the app instead: onto another cell, which makes room, into the dock, onto the next page
- * by resting at the screen's side, or onto "Remove" and "Uninstall" at the top. From the drawer
- * it carries the app onto the home screen.
+ * drags the app instead: onto any cell, free or not (an app there moves on to make room), into
+ * the dock, onto the next page by resting at the screen's side, or onto "Remove" and "Uninstall"
+ * at the top. From the drawer it carries the app onto the home screen.
  *
  * A long press on a free place starts the edit mode: the pages get an outline, apps a button
  * that takes them off, a press that moves drags an app right away, and a bar offers the
  * wallpaper, adding and removing pages, and "Done". A tap on a free place or back ends it.
+ * Pages stay, empty or not, until "Remove page" takes them.
  *
  * With [systemWallpaper] the view draws no background of its own, so that an Android activity
  * with a wallpaper theme shows the user's wallpaper behind it; otherwise it paints one.
@@ -211,12 +212,12 @@ class LauncherView(
             if (model.editing) {
                 rounded(24.px); border(1.px, Color.White.withAlpha(0.45f)); bg(Color.White.withAlpha(0.06f)); py(4.px)
             }
-            val entries = model.pageEntries(index)
+            val cells = model.pageCells(index)
             for (row in 0 until LauncherModel.ROWS) div {
                 flex1(); row()
                 for (column in 0 until LauncherModel.COLUMNS) {
                     val cell = row * LauncherModel.COLUMNS + column
-                    cell(DropSlot.Page(index, cell), "cell-$index-$cell", entries, cell, DragSource.Home)
+                    cell(DropSlot.Page(index, cell), "cell-$index-$cell", cells[cell], DragSource.Home)
                         .w(Fraction(1f / LauncherModel.COLUMNS))
                 }
             }
@@ -224,19 +225,19 @@ class LauncherView(
     }
 
     /**
-     * A place an app can be dropped on: a page's cell or a dock's slot, showing [entries]'s app
-     * at [index], the gap the dragged app would fill, or nothing.
+     * A place an app can be dropped on, a page's cell or a dock's slot, showing [content]: an
+     * app, the outline of the place the dragged app would land on, or nothing.
      */
-    private fun ParentElement.cell(slot: DropSlot, key: String, entries: List<LauncherApp?>, index: Int, source: DragSource) = div {
+    private fun ParentElement.cell(slot: DropSlot, key: String, content: HomeCell, source: DragSource) = div {
         id(key)
         col(); itemsCenter(); justifyCenter(); minW(0.px)
         onHover { inside ->
             if (model.drag != null) if (inside) model.dragOver(slot) else model.dragOut(slot)
         }
-        val app = entries.getOrNull(index)
-        when {
-            app != null -> appIcon(app, source, label = source == DragSource.Home)
-            index < entries.size -> landingGap(source)
+        when (content) {
+            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home)
+            HomeCell.Landing -> landingGap(source)
+            HomeCell.Free -> {}
         }
     }
 
@@ -320,10 +321,13 @@ class LauncherView(
                 text("Long-press an app to add it here") { size(13.px); color(ink.withAlpha(0.7f)) }
             }
         }
-        for (i in entries.indices) cell(DropSlot.Dock(i), "dock-slot-$i", entries, i, DragSource.Dock).flex1()
+        for ((i, app) in entries.withIndex()) {
+            val content = if (app == null) HomeCell.Landing else HomeCell.App(app)
+            cell(DropSlot.Dock(i), "dock-slot-$i", content, DragSource.Dock).flex1()
+        }
         // While dragging, the dock's free room takes an app at its end.
         if (drag != null && entries.size < LauncherModel.DOCK_SIZE) {
-            cell(DropSlot.Dock(entries.size), "dock-end", entries, entries.size, DragSource.Dock).flex1().h(56.px)
+            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(56.px)
         }
     }
 

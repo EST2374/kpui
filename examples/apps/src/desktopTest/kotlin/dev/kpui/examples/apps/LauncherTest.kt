@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.DragSource
+import dev.kpui.examples.apps.launcher.HomeCell
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -360,6 +361,12 @@ class LauncherTest {
         "sample.weather", "sample.gallery", "sample.clock", "sample.settings",
     )
 
+    /** [ids] in the cells from the first on, the rest of the page free. */
+    private fun page(vararg ids: String?): List<String?> = ids.toList() + List(LauncherModel.PAGE_SIZE - ids.size) { null }
+
+    /** The apps of [cells] in reading order, without the free cells. */
+    private fun appsOf(cells: List<String?>) = cells.filterNotNull()
+
     /** A finger resting on [id] until the long press, then moving a little: the app is lifted. */
     private fun lift(id: String): Point {
         val at = centerOf(id)
@@ -386,7 +393,7 @@ class LauncherTest {
 
     @Test
     fun theHomeScreenStartsWithTheCatalogsFirstPage() {
-        assertEquals(listOf(firstPage), model.pages)
+        assertEquals(listOf(page(*firstPage.toTypedArray())), model.pages)
         assertTrue(window.shows("Maps"))
         assertFalse(window.shows("Terminal"), "the rest is in the drawer")
     }
@@ -396,20 +403,49 @@ class LauncherTest {
         lift("sample.maps")
         assertEquals(DragSource.Home, model.drag?.source)
         assertNull(model.menu, "the menu closes as the app is lifted")
+        // Over Gallery's cell: Gallery and the two after it move on to the next free cell.
         val at = moveTo("cell-0-5")
         assertEquals(
-            listOf("sample.mail", "sample.calendar", "sample.notes", "sample.weather", "sample.gallery", null),
-            model.pageEntries(0).take(6).map { it?.id },
-            "a gap where it would land",
+            listOf("sample.mail", "sample.calendar", null, "sample.notes", "sample.weather", null,
+                "sample.gallery", "sample.clock", "sample.settings", null),
+            model.pageCells(0).take(10).map { (it as? HomeCell.App)?.app?.id },
         )
+        assertEquals(HomeCell.Landing, model.pageCells(0)[5], "an outline where it would land")
         liftFinger(at)
         assertNull(model.drag)
-        val expected = listOf(
-            "sample.mail", "sample.calendar", "sample.notes", "sample.weather",
-            "sample.gallery", "sample.maps", "sample.clock", "sample.settings",
+        val expected = page(
+            "sample.mail", "sample.calendar", null, "sample.notes", "sample.weather",
+            "sample.maps", "sample.gallery", "sample.clock", "sample.settings",
         )
-        assertEquals(listOf(expected), model.pages)
+        assertEquals(listOf(expected), model.pages, "its old cell stays free")
         assertEquals(emptyList(), catalog.launched, "a drag is no tap")
+    }
+
+    @Test
+    fun anAppLandsOnTheFreeCellItIsDroppedOn() {
+        lift("sample.maps")
+        val at = moveTo("cell-0-18")
+        liftFinger(at)
+        val cells = model.pages.single()
+        assertEquals("sample.maps", cells[18])
+        assertNull(cells[2])
+        assertEquals(firstPage - "sample.maps" + "sample.maps", appsOf(cells), "nothing else moved")
+        assertTrue(window.shows("Maps"))
+    }
+
+    @Test
+    fun aFreeCellIsSavedAndComesBack() {
+        val store = MemoryStore()
+        val clock = LauncherClock { "09:41" to "Wednesday, 2 December" }
+        val first = LauncherModel(catalog, clock, store = store)
+        first.removeFromHome(first.apps.first { it.id == "sample.calendar" })
+        first.startEditing()
+        first.addPage()
+        val second = LauncherModel(catalog, clock, store = store)
+        assertEquals(first.pages, second.pages)
+        assertNull(second.pages[0][1])
+        assertEquals("sample.maps", second.pages[0][2])
+        assertEquals(2, second.pages.size, "the empty page too")
     }
 
     @Test
@@ -421,7 +457,7 @@ class LauncherTest {
         host.renderPng()
         assertNull(model.drag?.over)
         liftFinger(Point(380f, 200f))
-        assertEquals(listOf(firstPage), model.pages)
+        assertEquals(listOf(page(*firstPage.toTypedArray())), model.pages)
     }
 
     @Test
@@ -436,7 +472,7 @@ class LauncherTest {
         moveTo("dock-slot-1")
         assertNull(model.drag?.over)
         liftFinger(centerOf("dock-slot-1"))
-        assertEquals(firstPage, model.pages.single())
+        assertEquals(firstPage, appsOf(model.pages.single()))
 
         model.toggleDock(model.dock.last())
         host.renderPng()
@@ -447,7 +483,7 @@ class LauncherTest {
         assertFalse("sample.maps" in model.pages.single())
         val saved = LauncherLayout.parse(store.load())
         assertEquals(model.dockIds, saved?.dock)
-        assertEquals(model.pages, saved?.pages)
+        assertEquals(model.pages, saved?.pages?.map { it + List(LauncherModel.PAGE_SIZE - it.size) { null } })
     }
 
     @Test
@@ -481,10 +517,36 @@ class LauncherTest {
         assertEquals(1, model.page)
         assertEquals(2, model.pages.size, "past the last page a new one")
         liftFinger(edge)
-        assertEquals(listOf(firstPage - "sample.maps", listOf("sample.maps")), model.pages)
+        assertEquals(firstPage - "sample.maps", appsOf(model.pages[0]))
+        assertEquals(page("sample.maps"), model.pages[1])
         assertEquals(1, model.page)
         assertTrue(window.shows("Maps"))
         assertFalse(window.shows("Mail"), "the first page is out of sight")
+        // Its only app taken off, the page stays.
+        model.removeFromHome(model.apps.first { it.id == "sample.maps" })
+        assertEquals(listOf(firstPage - "sample.maps", emptyList()), model.pages.map { appsOf(it) })
+    }
+
+    @Test
+    fun aPageADragOpenedAtTheSideGoesWhenTheAppLandsElsewhere() {
+        lift("sample.maps")
+        moveTo("edge-right")
+        host.advance(700)
+        host.renderPng()
+        host.advance(400)
+        host.renderPng()
+        assertEquals(2, model.pages.size)
+        // Back to the first page and into a cell there.
+        moveTo("edge-left")
+        host.advance(700)
+        host.renderPng()
+        host.advance(400)
+        host.renderPng()
+        assertEquals(0, model.page)
+        val at = moveTo("cell-0-12")
+        liftFinger(at)
+        assertEquals(1, model.pages.size, "nobody asked for the second page")
+        assertEquals("sample.maps", model.pages[0][12])
     }
 
     @Test
@@ -589,15 +651,16 @@ class LauncherTest {
         assertEquals(1, model.page)
         window.clickText("Done")
         host.renderPng()
-        assertEquals(listOf(firstPage), model.pages, "the empty page goes")
+        assertEquals(2, model.pages.size, "an added page stays, empty as it is")
+        assertTrue(window.shows("09:41"))
+        assertEquals(1, model.page)
 
         model.startEditing()
-        model.addPage()
         model.showPage(0)
         host.renderPng()
         window.clickText("Remove page")
         host.renderPng()
-        assertEquals(listOf(emptyList<String>()), model.pages, "its apps go off the home screen")
+        assertEquals(listOf(page()), model.pages, "its apps go off the home screen")
         window.clickText("Wallpaper")
         assertEquals(listOf("wallpaper"), catalog.launched)
     }
@@ -619,7 +682,7 @@ class LauncherTest {
         assertTrue(window.shows("Cancel"))
         val at = moveTo("cell-0-1")
         liftFinger(at)
-        assertEquals(listOf("sample.mail", "sample.terminal"), model.pages.single().take(2))
+        assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().take(3))
     }
 
     @Test
@@ -629,26 +692,27 @@ class LauncherTest {
         openMenuOn("sample.terminal")
         window.clickText("Add to home")
         host.renderPng()
-        assertEquals("sample.terminal", model.pages.single().last())
+        assertEquals("sample.terminal", model.pages.single()[firstPage.size], "the first free cell")
 
         // 24 apps, three in the dock: the first page takes 20, the 21st starts a second.
         model.toggleDock(model.dock[0])
         model.toggleDock(model.dock[0])
         for (app in model.apps.filter { !model.isOnHome(it) && !model.isInDock(it) }) model.addToHome(app)
-        assertEquals(listOf(LauncherModel.PAGE_SIZE, 1), model.pages.map { it.size })
+        assertEquals(listOf(LauncherModel.PAGE_SIZE, 1), model.pages.map { appsOf(it).size })
         assertEquals(1, model.page, "it shows where the last one went")
     }
 
     @Test
     fun pagesAreSavedWithEmptyOnesAndAnOlderLayoutGetsTheFirstPage() {
-        val layout = LauncherLayout(listOf("a"), listOf(listOf("b", "c"), emptyList(), listOf("d")))
+        val layout = LauncherLayout(listOf("a"), listOf(listOf("b", null, "c"), emptyList(), listOf(null, "d")))
         assertEquals(layout, LauncherLayout.parse(layout.write()))
+        assertTrue("page b - c\n" in layout.write())
         val older = "kpui-launcher 1\ndock sample.phone\n"
         val m = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = MemoryStore(older))
         assertEquals(listOf("sample.phone"), m.dockIds)
-        assertEquals(listOf(firstPage), m.pages)
+        assertEquals(listOf(page(*firstPage.toTypedArray())), m.pages)
         // An app in the dock is not on a page too, and a page holds no app twice.
         val twice = "kpui-launcher 2\ndock sample.mail\npage sample.mail sample.maps sample.maps\n"
-        assertEquals(listOf(listOf("sample.maps")), LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(twice)).pages)
+        assertEquals(listOf(page(null, "sample.maps")), LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(twice)).pages)
     }
 }

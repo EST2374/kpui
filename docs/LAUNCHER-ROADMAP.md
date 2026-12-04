@@ -154,17 +154,19 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - Saved with H1.
 - Tests: the grid's cells at phone and tablet width, swiping between pages, adding to a full
   page goes to the next one.
-- **Done ahead of I4,** with an edit mode that was not planned. Pages of a 4×5 grid in reading
-  order (an app fills the first free cell, there are no holes), saved as one `page` line each
-  in a version 2 layout; an older layout gets the catalog's `defaultHome` (empty on Android).
-  The clock stays above the pages. A swipe sideways turns them (a fifth of the width, a rubber
-  band at the ends) and the strip glides with `animate`; dots above the dock show where one is
-  and turn them on a tap. "Add to home" and "Remove from home" in the app's menu. An app is in
-  one place only, a page or the dock. A page that becomes empty disappears.
+- **Done ahead of I4,** with an edit mode that was not planned. Pages of a 4×5 grid whose cells
+  hold an app or nothing: an app stays on the cell it was dropped on, and free cells stay free.
+  Saved as one `page` line each in a version 2 layout, `-` for a free cell; an older layout gets
+  the catalog's `defaultHome` (empty on Android). The clock stays above the pages. A swipe
+  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip glides
+  with `animate`; dots above the dock show where one is and turn them on a tap. "Add to home"
+  (the first free cell) and "Remove from home" in the app's menu. An app is in one place only,
+  a page or the dock. Pages stay, empty or not, until "Remove page" takes them; only a page
+  that a drag opened at the side goes again when the app lands elsewhere.
   A long press on a free place starts the **edit mode**: outlined pages, a "−" on every app that
   takes it off, a press that moves drags at once, and a bar with Wallpaper
   (`ACTION_SET_WALLPAPER`), Add page, Remove page and Done; a tap on a free place, back and the
-  home button end it, and pages left empty go then.
+  home button end it.
   Not yet: more columns on wide windows, a fling (no velocity before I4), and the pager as a
   component in `kpui-components` (with I4's fling).
 
@@ -179,7 +181,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   drag at the edge changes the page.
 - **Done ahead of K1.** A long press opens the menu; moving the finger then closes it and lifts
   the app, from a page, the dock or the drawer (which closes under it). It follows the finger
-  with a shadow; the cells and dock slots make room, a full page or dock takes nothing, resting
+  with a shadow and lands on the cell under it; an app there moves on to the next free cell,
+  with the ones between (the dock's apps make room). A full page or dock takes nothing. Resting
   28 px from a side for 0.6 s turns the page (past the last one a new page appears). At the top,
   "Remove" (or "Cancel" from the drawer) and "Uninstall" for apps that are not the system's.
   A drop anywhere else returns it. The drop targets are `onHover` on the cells (FEEDBACK,
