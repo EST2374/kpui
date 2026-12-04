@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Window.holdPress()` keeps the press in progress from becoming a scroll, so a
+  long press can pick an item up and drag it out of a scrolling list.
+
 ## 0.1.0
 
 The first release. kpui is a UI framework in the style of GPUI with the ergonomics of Jetpack

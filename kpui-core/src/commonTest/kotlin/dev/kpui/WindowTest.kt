@@ -1100,6 +1100,36 @@ class WindowTest {
     }
 
     @Test
+    fun aHeldPressNeverBecomesAScroll() {
+        val moves = ArrayList<Boolean>()
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    onMouseMove { moves.add(it.isDragging) }
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        window.mouseDown(10f, 10f, touch = true)
+        assertTrue(window.canScroll(10f, 10f, 0f, 20f), "a touch host would scroll the list")
+        window.holdPress()
+        assertFalse(window.canScroll(10f, 10f, 0f, 20f), "a held press stays a drag")
+        window.mouseMove(10f, 40f)
+        assertEquals(listOf(true), moves)
+        window.mouseUp(10f, 40f)
+        assertTrue(window.canScroll(10f, 10f, 0f, 20f), "the next press may scroll again")
+
+        // Without a press there is nothing to hold.
+        window.holdPress()
+        assertTrue(window.canScroll(10f, 10f, 0f, 20f))
+        window.mouseDown(10f, 10f, touch = true)
+        window.holdPress()
+        window.cancelPress()
+        assertTrue(window.canScroll(10f, 10f, 0f, 20f), "nor after the host cancelled it")
+    }
+
+    @Test
     fun focusVisibleStylesFollowTheKeyboardAndNotThePointer() {
         val plain = rgb(0xFF0000)
         val ring = rgb(0x00FF00)

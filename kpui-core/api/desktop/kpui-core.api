@@ -1754,6 +1754,7 @@ public final class dev/kpui/Window {
 	public final fun getText ()Ldev/kpui/TextLayoutCache;
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
+	public final fun holdPress ()V
 	public final fun invalidate (Ldev/kpui/ElementId;)V
 	public final fun isActionAvailable (Ldev/kpui/Action;)Z
 	public final fun isActionAvailable (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
