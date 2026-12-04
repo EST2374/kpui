@@ -10,6 +10,8 @@ plugins {
 // the machine that builds, and Windows and macOS come with their hosts.
 // wgpu-native is fetched once for the build by the root project (gradle/wgpu-native.gradle.kts).
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
+// AccessKit's header and library, also fetched by the root project (gradle/accesskit.gradle.kts).
+val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 
 val nativeLibraries = listOf("freetype2", "harfbuzz", "fontconfig", "icu-uc", "libpng")
 
@@ -41,6 +43,8 @@ kotlin {
         // run time: next to the program, else in that directory (for tests and development).
         binaries.all {
             linkerOpts("-L${wgpuNativeDirectory.resolve("lib")}", "-rpath", "\$ORIGIN", "-rpath", "${wgpuNativeDirectory.resolve("lib")}")
+            // AccessKit is loaded at run time, not linked: its directory only goes into the run path.
+            linkerOpts("-rpath", "${accessKitDirectory.resolve("lib")}")
         }
         // The host: windows and input through SDL3 (roadmap M6, part 3).
         compilations.getByName("main").cinterops.create("sdl") {
@@ -49,6 +53,16 @@ kotlin {
             // SDL built from source (as CI does) installs to /usr/local.
             compilerOpts(
                 pkgConfig(listOf("sdl3"), "--cflags") +
+                    listOf("-idirafter", "/usr/local/include", "-idirafter", "/usr/include"),
+            )
+        }
+        // Screen readers: AccessKit's Unix adapter, which speaks AT-SPI (roadmap M8, part 2).
+        compilations.getByName("main").cinterops.create("accesskit") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/accesskit.def"))
+            packageName("dev.kpui.native.accesskit")
+            compilerOpts(
+                listOf("-I${accessKitDirectory.resolve("include")}") +
+                    pkgConfig(listOf("sdl3"), "--cflags") +
                     listOf("-idirafter", "/usr/local/include", "-idirafter", "/usr/include"),
             )
         }
@@ -72,6 +86,9 @@ kotlin {
 // The gallery test compares with the JVM's screenshots; where both run, these come first.
 tasks.named("linuxX64Test") { mustRunAfter(":examples:desktop:screenshots") }
 tasks.matching { it.name == "cinteropWgpuLinuxX64" }.configureEach { dependsOn(":fetchWgpuNative") }
+tasks.matching { it.name == "cinteropAccesskitLinuxX64" }.configureEach { dependsOn(":fetchAccessKit") }
+// The tests load AccessKit from where the build fetched it.
+tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchAccessKit") }
 
 mavenPublishing {
     pom {

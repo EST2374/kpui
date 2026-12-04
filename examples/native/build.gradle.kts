@@ -4,11 +4,13 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
-// The gallery as a native program (roadmap M6): no JVM, one binary and wgpu-native's library.
+// The gallery as a native program (roadmap M6): no JVM, one binary, wgpu-native's library and
+// AccessKit's, which the program loads to talk to screen readers (and runs without).
 // Linux for now. Run it with ./gradlew :examples:native:runReleaseExecutableLinuxX64, with
 // -PrunArgs=--bench for what a frame costs or -PrunArgs=--startup for its start; pack it with
 // ./gradlew :examples:native:linuxTarball.
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
+val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 
 kotlin {
     linuxX64 {
@@ -19,7 +21,7 @@ kotlin {
             // release builds, which are packaged, name no directory of the machine they were built on.
             val lib = wgpuNativeDirectory.resolve("lib")
             linkerOpts("-L$lib", "-rpath", "\$ORIGIN")
-            if (buildType == NativeBuildType.DEBUG) linkerOpts("-rpath", "$lib")
+            if (buildType == NativeBuildType.DEBUG) linkerOpts("-rpath", "$lib", "-rpath", "${accessKitDirectory.resolve("lib")}")
         }
     }
 
@@ -33,11 +35,14 @@ kotlin {
     }
 }
 
-tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative") }
+tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
 
-// The release program run from the build finds wgpu-native where the build fetched it.
+// The release program run from the build finds wgpu-native and AccessKit where the build fetched them.
 tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {
-    (this as AbstractExecTask<*>).environment("LD_LIBRARY_PATH", wgpuNativeDirectory.resolve("lib").absolutePath)
+    (this as AbstractExecTask<*>).environment(
+        "LD_LIBRARY_PATH",
+        listOf(wgpuNativeDirectory, accessKitDirectory).joinToString(":") { it.resolve("lib").absolutePath },
+    )
 }
 
 // A native run task is a plain Exec task, which has no --args option (only JavaExec does), so
@@ -59,18 +64,30 @@ val stripProgram = tasks.register<Exec>("stripProgram") {
     commandLine("sh", "-c", "mkdir -p '${stripped.parent}' && strip -o '$stripped' '$program'")
 }
 
-// The gallery to run elsewhere: the program and wgpu-native's library next to it, where the
-// program looks first. The system brings SDL3, FreeType, HarfBuzz, fontconfig, ICU and libpng,
+// AccessKit's library as released carries its debugging information, ten times its size.
+val stripAccessKit = tasks.register<Exec>("stripAccessKit") {
+    description = "Strips AccessKit's library for packing."
+    dependsOn(":fetchAccessKit")
+    val library = accessKitDirectory.resolve("lib/libaccesskit.so")
+    val stripped = layout.buildDirectory.file("dist/stripped/libaccesskit.so").get().asFile
+    inputs.file(library)
+    outputs.file(stripped)
+    commandLine("sh", "-c", "mkdir -p '${stripped.parent}' && strip -o '$stripped' '$library'")
+}
+
+// The gallery to run elsewhere: the program and the libraries of wgpu-native and AccessKit next
+// to it, where the program looks first. The system brings SDL3, FreeType, HarfBuzz, fontconfig, ICU and libpng,
 // in the versions it was linked against: in practice, the distribution it was built on.
 tasks.register<Tar>("linuxTarball") {
     group = "distribution"
-    description = "Packs the native gallery and wgpu-native into build/dist/kpui-gallery-linux-x86_64.tar.gz."
+    description = "Packs the native gallery, wgpu-native and AccessKit into build/dist/kpui-gallery-linux-x86_64.tar.gz."
     dependsOn(":fetchWgpuNative")
     from(stripProgram) {
         // Archives get the same permissions everywhere; a program needs to be executable.
         filePermissions { unix("rwxr-xr-x") }
     }
     from(wgpuNativeDirectory.resolve("lib")) { include("libwgpu_native.so") }
+    from(stripAccessKit)
     into("kpui-gallery")
     compression = Compression.GZIP
     archiveFileName.set("kpui-gallery-linux-x86_64.tar.gz")
