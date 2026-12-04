@@ -1,0 +1,6 @@
+/* The site's accent on Dokka's pages, so that the reference and the guides look related. */
+:root {
+  --active-tab-border-color: #2f6fe4;
+  --active-section-color: #2f6fe4;
+  --hover-link-color: #2f6fe4;
+}

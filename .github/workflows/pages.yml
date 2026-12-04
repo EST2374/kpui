@@ -1,13 +1,22 @@
 name: Pages
 
 # Publishes the project site in site/ to GitHub Pages. The screenshots it shows are the ones
-# the README uses, copied from docs/images, so the site and the README never disagree.
+# the README uses, copied from docs/images, so the site and the README never disagree. The API
+# reference under /api/ is made by Dokka from the libraries' KDoc, so a change of their sources
+# publishes the site again.
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
       - "docs/images/**"
+      - "docs/api/**"
+      - "kpui-core/src/*Main/**"
+      - "kpui-components/src/*Main/**"
+      - "kpui-gpu/src/*Main/**"
+      - "kpui-wgpu/src/main/**"
+      - "gradle/libs.versions.toml"
+      - "build.gradle.kts"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -24,11 +33,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 25 for kpui-wgpu, as in CI; the last one is the default.
+          java-version: |
+            25
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: API reference
+        run: ./gradlew :dokkaGenerate --stacktrace
+
       - name: Assemble the site
         run: |
           mkdir -p _site/images
           cp -r site/. _site/
           cp docs/images/*.png _site/images/
+          cp -r build/dokka/html _site/api
 
       - uses: actions/upload-pages-artifact@v3
         with:
