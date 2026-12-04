@@ -98,7 +98,7 @@ fun main(args: Array<String>) {
 
 /**
  * The launcher on a phone: its home screen, the drawer, a search, an app's menu after a long
- * press, the edit mode and an app being dragged. Its clock is fixed, so the shots do not change
+ * press, the edit mode, an app being dragged and folders. Its clock is fixed, so the shots do not change
  * with the time they are taken.
  */
 private fun launcherShots(shot: Shot) {
@@ -186,8 +186,9 @@ private fun launcherShots(shot: Shot) {
         val slot = window.window.boundsOf("cell-0-17")
         window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
     }
-    // "Maps" lifted after a long press and carried to the next row, which makes room for it.
-    launcher("launcher-drag") { window, _ ->
+    // "Maps" lifted after a long press and carried to the next row, beside an icon there, where
+    // the apps make room once it rests; and in the middle of an icon, to make a folder.
+    fun liftMaps(window: HeadlessWindow) {
         val maps = window.window.boundsOf("sample.maps")
         val x = maps.x + maps.width / 2
         val y = maps.y + 20f
@@ -195,8 +196,28 @@ private fun launcherShots(shot: Shot) {
         window.advance(600)
         window.window.mouseMove(x + 20f, y + 20f)
         window.renderPng()
+    }
+    launcher("launcher-drag") { window, _ ->
+        liftMaps(window)
+        val slot = window.window.boundsOf("cell-0-13")
+        window.window.mouseMove(slot.x + 6f, slot.y + slot.height / 2)
+        window.renderPng()
+        window.advance(350)
+    }
+    launcher("launcher-folder-onto") { window, _ ->
+        liftMaps(window)
         val slot = window.window.boundsOf("cell-0-13")
         window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+    }
+    // A folder on the home screen, and the same folder opened, with a badge from one of its apps.
+    val withFolder = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
+        "page - - - - - - - - sample.mail folder:1 sample.maps sample.notes\n" +
+        "folder folder:1 n:Day%20to%20day sample.calendar sample.weather sample.gallery sample.clock sample.settings\n"
+    launcher("launcher-folder", layout = withFolder) { _, model ->
+        model.badges = mapOf("sample.calendar" to 2, "sample.weather" to 1)
+    }
+    launcher("launcher-folder-open", layout = withFolder) { _, model ->
+        model.openFolder("folder:1")
     }
 }
 

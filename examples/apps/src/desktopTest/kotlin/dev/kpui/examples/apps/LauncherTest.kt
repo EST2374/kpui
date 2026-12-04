@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
+import dev.kpui.examples.apps.launcher.DropSlot
 import dev.kpui.examples.apps.launcher.HomeCell
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
@@ -492,6 +493,20 @@ class LauncherTest {
         return at
     }
 
+    /**
+     * Moves the finger into the cell [id], beside the icon in it, and rests there until the apps
+     * have made room: in the middle, on the icon, the dragged app would go into a folder.
+     */
+    private fun moveBeside(id: String): Point {
+        val b = window.boundsOf(id)
+        val at = Point(b.x + 6f, b.y + b.height / 2)
+        window.mouseMove(at.x, at.y)
+        host.renderPng()
+        host.advance(350)
+        host.renderPng()
+        return at
+    }
+
     private fun liftFinger(at: Point) {
         window.mouseUp(at.x, at.y)
         host.renderPng()
@@ -509,8 +524,9 @@ class LauncherTest {
         lift("sample.maps")
         assertEquals(DragSource.Home, model.drag?.source)
         assertNull(model.menu, "the menu closes as the app is lifted")
-        // Over Gallery's cell: Gallery and the two after it move on to the next free cell.
-        val at = moveTo("cell-0-13")
+        // Over Gallery's cell, beside its icon: Gallery and the two after it move on to the next
+        // free cell, once the finger rests.
+        val at = moveBeside("cell-0-13")
         assertEquals(
             listOf("sample.mail", "sample.calendar", null, "sample.notes", "sample.weather", null,
                 "sample.gallery", "sample.clock", "sample.settings", null),
@@ -526,6 +542,130 @@ class LauncherTest {
         )
         assertEquals(listOf(expected), model.pages, "its old cell stays free")
         assertEquals(emptyList(), catalog.launched, "a drag is no tap")
+    }
+
+    @Test
+    fun passingOverAnAppDoesNotMoveItBeforeTheFingerRests() {
+        lift("sample.maps")
+        val b = window.boundsOf("cell-0-13")
+        window.mouseMove(b.x + 6f, b.y + b.height / 2)
+        host.renderPng()
+        assertEquals("sample.gallery", (model.pageCells(0)[13] as? HomeCell.App)?.app?.id, "on its way, nothing moves")
+        host.advance(350)
+        host.renderPng()
+        assertEquals(HomeCell.Landing, model.pageCells(0)[13], "resting, the apps make room")
+        window.mouseUp(b.x + 6f, b.y + b.height / 2)
+    }
+
+    @Test
+    fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
+        lift("sample.maps")
+        val b = window.boundsOf("cell-0-13")
+        window.mouseMove(b.x + 4f, b.y + b.height / 2)
+        host.renderPng()
+        host.advance(100)
+        val icon = moveTo("cell-0-13")
+        host.advance(400)
+        host.renderPng()
+        assertEquals(DropSlot.Folder(0, 13), model.drag?.over, "resting on the icon keeps it a folder")
+        liftFinger(icon)
+        assertEquals(listOf("sample.gallery", "sample.maps"), model.folders.values.single().apps)
+    }
+
+    @Test
+    fun aFingerThatJumpsOntoAnIconFromAnotherCellAndRestsMakesAFolder() {
+        lift("sample.maps")
+        moveTo("cell-0-18")
+        host.advance(100)
+        val icon = moveTo("cell-0-13")
+        host.advance(400)
+        host.renderPng()
+        assertEquals(DropSlot.Folder(0, 13), model.drag?.over)
+        liftFinger(icon)
+        assertEquals(listOf("sample.gallery", "sample.maps"), model.folders.values.single().apps)
+    }
+
+    @Test
+    fun anAppDroppedOntoAnotherMakesAFolderThatOpensAndIsSaved() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        lift("sample.maps")
+        val at = moveTo("cell-0-13")
+        assertEquals(DropSlot.Folder(0, 13), model.drag?.over, "onto Gallery's icon")
+        assertEquals("sample.gallery", (model.pageCells(0)[13] as? HomeCell.App)?.app?.id, "Gallery stays")
+        liftFinger(at)
+        val folder = model.folders.values.single()
+        assertEquals(listOf("sample.gallery", "sample.maps"), folder.apps)
+        assertEquals(folder.id, model.pages.single()[13])
+        assertNull(model.pages.single()[10], "Maps left its cell")
+        assertTrue(window.shows("Folder"))
+        assertFalse(window.shows("Maps"), "its apps show only small, without labels")
+        assertEquals(listOf(folder), LauncherModel(catalog, LauncherClock { "" to "" }, store = store).folders.values.toList())
+
+        // A third app joins it.
+        lift("sample.weather")
+        liftFinger(moveTo(folder.id))
+        assertEquals(listOf("sample.gallery", "sample.maps", "sample.weather"), model.folders.getValue(folder.id).apps)
+
+        // A tap opens it; its name can be changed, and is saved.
+        window.click(folder.id)
+        host.renderPng()
+        assertEquals(folder.id, model.openFolder)
+        assertTrue(window.shows("Maps") && window.shows("Gallery") && window.shows("Weather"))
+        window.click("folder-name")
+        window.keyDown(Keys.End)
+        repeat(6) { window.keyDown(Keys.Backspace) }
+        window.textInput("Trips")
+        host.renderPng()
+        assertEquals("Trips", model.folders.getValue(folder.id).name)
+        assertEquals("Trips", LauncherModel(catalog, LauncherClock { "" to "" }, store = store).folders.getValue(folder.id).name)
+        // A tap on one of its apps starts it.
+        window.click("sample.maps")
+        assertEquals(listOf("sample.maps"), catalog.launched)
+        assertTrue(window.back())
+        host.renderPng()
+        assertNull(model.openFolder, "back closes it")
+    }
+
+    @Test
+    fun anAppDraggedOutOfAFolderOfTwoTurnsItBackIntoTheOther() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        val folder = model.folders.keys.single()
+        window.click(folder)
+        host.renderPng()
+        // A long press lifts an app out; the folder closes under it.
+        lift("sample.maps")
+        assertNull(model.openFolder)
+        assertEquals(DragSource.Folder, model.drag?.source)
+        liftFinger(moveTo("cell-0-18"))
+        assertEquals(emptyMap(), model.folders)
+        assertEquals("sample.gallery", model.pages.single()[13], "the folder is Gallery again")
+        assertEquals("sample.maps", model.pages.single()[18])
+    }
+
+    @Test
+    fun aFolderIsDraggedAndRemovedAsAnAppIs() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        val folder = model.folders.keys.single()
+        lift(folder)
+        assertNull(model.menu, "a folder has no menu")
+        assertEquals(folder, model.drag?.app?.id)
+        liftFinger(moveTo("cell-0-18"))
+        assertEquals(folder, model.pages.single()[18])
+        assertNull(model.pages.single()[13])
+        // Not into the dock, nor into another folder: onto an app it lands beside it.
+        lift(folder)
+        moveTo("sample.mail")
+        assertNull(model.drag?.over)
+        val remove = moveTo("drop-remove")
+        liftFinger(remove)
+        assertEquals(emptyMap(), model.folders)
+        assertFalse(model.isOnHome(model.apps.first { it.id == "sample.maps" }), "its apps stay in the drawer")
     }
 
     @Test
@@ -734,7 +874,7 @@ class LauncherTest {
         window.mouseDown(notes.x, notes.y, touch = true)
         window.mouseMove(notes.x - 20f, notes.y)
         host.renderPng()
-        val at = moveTo("cell-0-8")
+        val at = moveBeside("cell-0-8")
         liftFinger(at)
         assertEquals("sample.notes", model.pages.single()[8])
         assertTrue(model.editing, "dropping stays in the edit mode")
@@ -792,7 +932,7 @@ class LauncherTest {
         assertFalse(model.drawerOpen, "the drawer closes under the lifted app")
         assertEquals(DragSource.Drawer, model.drag?.source)
         assertTrue(window.shows("Cancel"))
-        val at = moveTo("cell-0-9")
+        val at = moveBeside("cell-0-9")
         liftFinger(at)
         assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().drop(clockCells).take(3))
     }

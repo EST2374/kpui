@@ -43,6 +43,15 @@ private const val EDGE_WIDTH = 28f
 /** How long a dragged app rests at the screen's side before the page turns, and turns again. */
 private const val EDGE_MILLIS = 600L
 
+/**
+ * How long a dragged app rests over another app's cell, off its icon, before the apps make room:
+ * a finger on its way to the icon, to make a folder, crosses the cell's edge first.
+ */
+private const val REORDER_MILLIS = 300L
+
+/** How many apps an open folder shows in a row. */
+private const val FOLDER_COLUMNS = 4
+
 /** How long a page takes to settle after a swipe. */
 private const val SETTLE_MILLIS = 280
 
@@ -110,6 +119,11 @@ class LauncherView(
     private var longPressJob: Job? = null
     private var edgeJob: Job? = null
     private var edgeDirection = 0
+    // The page's cell a dragged app is over, the icon in it if the app is over that, and the
+    // wait before the apps there make room.
+    private var hoveredSlot: DropSlot? = null
+    private var hoveredIcon: DropSlot.Folder? = null
+    private var reorderJob: Job? = null
     private var overPager = false
     // What the last frame measured, for the gestures: the window's size and the drawer's pages.
     private var pageWidth = 0f
@@ -167,6 +181,7 @@ class LauncherView(
             when {
                 model.settingsOpen -> model.closeSettings()
                 model.menu != null -> model.closeMenu()
+                model.openFolder != null -> model.closeFolder()
                 model.drag != null || model.widgetDrag != null -> model.cancelDrag()
                 model.drawerOpen -> model.closeDrawer()
                 model.editing -> model.stopEditing()
@@ -180,6 +195,7 @@ class LauncherView(
 
         home()
         drawer(drawerShown)
+        model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.settingsOpen) settingsSheet()
@@ -295,13 +311,66 @@ class LauncherView(
     private fun ParentElement.cell(slot: DropSlot, key: String, content: HomeCell, source: DragSource) = div {
         id(key)
         col(); itemsCenter(); justifyCenter(); minW(0.px)
-        onHover { inside ->
-            if (model.drag != null || model.widgetDrag != null) if (inside) model.dragOver(slot) else model.dragOut(slot)
-        }
+        // An app or a folder on a page is a place to drop onto, by its icon, too.
+        val onto = (slot as? DropSlot.Page)?.let { DropSlot.Folder(it.page, it.index) }
+        val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
+        onHover { inside -> hoverCell(slot, occupied, inside) }
         when (content) {
-            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home)
+            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home, onto = onto)
+            is HomeCell.Folder -> folderIcon(content, source, onto)
             HomeCell.Landing -> landingGap(source)
             HomeCell.Free, HomeCell.Widget, HomeCell.WidgetLanding -> {}
+        }
+    }
+
+    /**
+     * A dragged app or the clock entered or left [slot]. Over an app's cell ([occupied]), the
+     * apps make room only once the finger rests there: it may be on its way to the icon.
+     */
+    private fun hoverCell(slot: DropSlot, occupied: Boolean, inside: Boolean) {
+        if (model.drag == null && model.widgetDrag == null) return
+        if (inside) {
+            if (occupied && model.drag != null) {
+                // The icon's enter may come before its cell's, and a cell may hear it again when
+                // it is built anew: a wait that runs goes on, and none starts over the icon.
+                hoveredSlot = slot
+                if (reorderJob == null && hoveredIcon == null && model.drag?.over != slot) {
+                    reorderJob = launch {
+                        delay(REORDER_MILLIS)
+                        reorderJob = null
+                        if (hoveredSlot == slot && hoveredIcon == null && model.drag != null) model.dragOver(slot)
+                    }
+                }
+            } else {
+                hoveredSlot = slot
+                reorderJob?.cancel()
+                reorderJob = null
+                model.dragOver(slot)
+            }
+        } else {
+            if (hoveredSlot == slot) {
+                hoveredSlot = null
+                reorderJob?.cancel()
+                reorderJob = null
+            }
+            model.dragOut(slot)
+        }
+    }
+
+    /** A dragged app is over the icon of the app or folder that [onto] names, or left it. */
+    private fun hoverIcon(onto: DropSlot.Folder, inside: Boolean) {
+        if (model.drag == null) return
+        val cell = DropSlot.Page(onto.page, onto.index)
+        if (inside) {
+            hoveredIcon = onto
+            reorderJob?.cancel()
+            reorderJob = null
+            model.dragOver(onto)
+        } else if (hoveredIcon == onto) {
+            hoveredIcon = null
+            model.dragOut(onto)
+            // Still in the icon's cell: the apps there make room after a rest, as on entering it.
+            if (hoveredSlot == cell) hoverCell(cell, occupied = true, inside = true)
         }
     }
 
@@ -457,7 +526,8 @@ class LauncherView(
         val side = 64f
         absolute(); left((drag.at.x - side / 2).px); top((drag.at.y - side / 2).px)
         opacity(0.95f); rounded((side * 0.3f).px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
-        appGlyph(drag.app, side.px)
+        val folder = model.folders[drag.app.id]
+        if (folder != null) folderGlyph(model.appsOf(folder), side.px) else appGlyph(drag.app, side.px)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -674,7 +744,7 @@ class LauncherView(
     // One app
     // -----------------------------------------------------------------------------------------
 
-    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean) = div {
+    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: DropSlot.Folder? = null) = div {
         id(app.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
@@ -700,6 +770,7 @@ class LauncherView(
         val side = iconSide(label)
         div {
             relative(); flexNone()
+            if (onto != null) dropOntoIcon(onto, side)
             appGlyph(app, side)
             val count = model.badge(app)
             if (count > 0) countBadge(count)
@@ -727,6 +798,100 @@ class LauncherView(
             }
             item("App info") { model.showDetails(app) }
             if (model.menuCanUninstall) item("Uninstall", danger = true) { model.uninstall(app) }
+        }
+    }
+
+    /**
+     * Makes the icon box it is called in a place to drop an app onto ([onto]), with a halo behind
+     * the icon while the dragged app would land there.
+     */
+    private fun Div.dropOntoIcon(onto: DropSlot.Folder, side: Px) {
+        onHover { inside -> hoverIcon(onto, inside) }
+        if (model.drag?.over == onto) {
+            div {
+                id("onto")
+                absolute(); left((-8).px); top((-8).px); size((side.value + 16f).px)
+                rounded(((side.value + 16f) * 0.3f).px); bg(Color.White.withAlpha(0.35f))
+            }
+        }
+    }
+
+    /**
+     * A folder on a page: up to four of its apps small, in a frosted square, and its name. A tap
+     * opens it, a long press lifts it as an app would be.
+     */
+    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: DropSlot.Folder?) = div {
+        val folder = cell.folder
+        id(folder.id)
+        col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
+        active { opacity(0.6f) }
+        onMouseDown { event ->
+            event.propagate()
+            if (event.button == MouseButton.Left) pressedApp = model.asApp(folder) to source
+        }
+        onHover { inside -> if (!inside) cancelLongPress() }
+        onClick { if (!takeSwallowedClick()) model.openFolder(folder.id) }
+        val side = iconSide(true)
+        div {
+            relative(); flexNone()
+            if (onto != null) dropOntoIcon(onto, side)
+            folderGlyph(cell.apps, side)
+            val count = model.badge(folder)
+            if (count > 0) countBadge(count)
+        }
+        text(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+        if (model.editing) {
+            removeBadge("remove") { model.removeFromHome(model.asApp(folder)) }.absolute().top((-6).px).left((-2).px)
+        }
+    }
+
+    /** A folder's icon: the first four of [apps] small, two by two, in a frosted square. */
+    private fun ParentElement.folderGlyph(apps: List<LauncherApp>, side: Px) = div {
+        val inset = side.value * 0.12f
+        val gap = side.value * 0.06f
+        val mini = Px((side.value - 2f * inset - gap) / 2f)
+        size(side); flexNone(); col(); gap(gap.px); p(inset.px)
+        rounded((side.value * 0.3f).px); bg(Color.White.withAlpha(0.28f))
+        for (row in 0 until 2) div {
+            row(); gap(gap.px)
+            for (column in 0 until 2) {
+                val app = apps.getOrNull(row * 2 + column)
+                if (app != null) appGlyph(app, mini) else div { size(mini) }
+            }
+        }
+    }
+
+    /**
+     * An open folder, over the home screen: its name, which can be edited, and its apps. A tap
+     * beside it or back closes it; a long press lifts an app out of it.
+     */
+    private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
+        id("folder-open")
+        absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
+        col(); itemsCenter(); justifyCenter(); px(20.px)
+        bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
+        // A swipe here turns no page and pulls no drawer.
+        control()
+        onClick { if (!takeSwallowedClick()) model.closeFolder() }
+        val apps = model.appsOf(folder)
+        div {
+            id("folder-panel")
+            col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px)
+            rounded(28.px); bg(rgb(0x2A2A33).withAlpha(0.96f))
+            shadow(Color.Black.withAlpha(0.5f), 24.px)
+            animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
+            // A tap on the panel, between its apps, leaves it open.
+            onClick {}
+            textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
+                id("folder-name"); h(44.px); px(16.px); rounded(14.px)
+                bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
+                textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
+                textSize(18.px); fontWeight(FontWeight.Medium)
+            }) { model.renameFolder(folder.id, it) }
+            for (row in apps.chunked(FOLDER_COLUMNS)) div {
+                row()
+                for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+            }
         }
     }
 
@@ -800,7 +965,7 @@ class LauncherView(
             source = app?.second,
             widget = widget && app == null,
             inDrawer = model.drawerOpen,
-            onFreePlace = app == null && !widget && !control && !model.drawerOpen,
+            onFreePlace = app == null && !widget && !control && !model.drawerOpen && model.openFolder == null,
         )
         press = p
         if (p.app != null || (p.widget && !model.editing) || (p.onFreePlace && !model.editing)) startLongPress(p)
@@ -823,6 +988,8 @@ class LauncherView(
                 app == null -> model.startEditing()
                 // In the edit mode a long press lifts the app at once.
                 model.editing && p.source != DragSource.Drawer -> startDrag(p, app, p.last)
+                // A folder has no menu: moving the finger lifts it.
+                model.isFolder(app.id) -> p.window.holdPress()
                 else -> {
                     // Moving the finger now drags the app, even out of the drawer, which would
                     // otherwise take the move as a swipe.
@@ -881,6 +1048,7 @@ class LauncherView(
                         model.startWidgetDrag(at)
                     }
                     p.longPressed -> p.gesture = Gesture.Ignored
+                    model.openFolder != null -> p.gesture = Gesture.Ignored
                     p.inDrawer -> p.gesture = when {
                         abs(dx) > abs(dy) -> {
                             drawerSwiping = true
@@ -907,6 +1075,10 @@ class LauncherView(
         press = null
         cancelLongPress()
         stopEdgeTurn()
+        reorderJob?.cancel()
+        reorderJob = null
+        hoveredSlot = null
+        hoveredIcon = null
         val dx = p.last.x - p.start.x
         val turn = pageWidth * PAGE_TURN
         when (p.gesture) {
