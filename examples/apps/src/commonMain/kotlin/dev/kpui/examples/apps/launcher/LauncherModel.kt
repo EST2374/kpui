@@ -396,6 +396,21 @@ class LauncherModel(
     var widgetProviders by state(emptyList<WidgetProvider>())
         private set
 
+    /**
+     * The app whose widgets the picker shows, with their previews, or `null` while it lists
+     * the apps that have widgets.
+     */
+    var widgetPickerApp by state<String?>(null)
+        private set
+
+    /** What the widgets of [widgetPickerApp] look like, by provider id; read when it opens. */
+    var widgetPreviews by state(emptyMap<String, Image?>())
+        private set
+
+    /** What a minus in the edit mode would take off the home screen, while the user is asked. */
+    var pendingRemoval by state<Removal?>(null)
+        private set
+
     /** What the user chose in the settings. */
     var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
         private set
@@ -627,10 +642,9 @@ class LauncherModel(
         date = d
     }
 
-    /** Opens the drawer at its first page; it glides in. */
+    /** Opens the drawer at the page it showed last, as Android's launchers do; it glides in. */
     fun openDrawer() {
         menu = null
-        if (!drawerOpen) drawerPage = 0
         moveDrawer(true)
     }
 
@@ -670,7 +684,8 @@ class LauncherModel(
 
     /**
      * What the home button does when the launcher is already in front: back to the home screen
-     * and its first page, out of the edit mode; what is open glides away.
+     * and its first page, out of the edit mode; what is open glides away. Pressed in an app, it
+     * brings the launcher back as it was left ([leave]); a second press then comes here.
      */
     fun goHome() {
         closeDrawer()
@@ -683,24 +698,28 @@ class LauncherModel(
 
     /**
      * The launcher went out of sight: an app came in front, the screen went off, or the recent
-     * apps were shown. Coming back shows the home screen's first page, closed and out of the
-     * edit mode, at once, with nothing gliding there.
+     * apps were shown. Coming back shows it where the user left it, at once, with nothing
+     * gliding there: the page, the drawer and its page, an open folder. What only made sense
+     * in the moment ends: the edit mode, a menu, a drag, a question, a search (the drawer then
+     * starts at its first page).
      */
     fun leave() {
         drawerJob?.cancel()
         drawerJob = null
+        // An app started from the drawer leaves it open: that is where its user comes back to.
         launchJob?.cancel()
         launchJob = null
-        drawerOpen = false
         drawerMoving = false
-        query = ""
-        drawerPage = 0
+        if (query.isNotEmpty()) {
+            query = ""
+            drawerPage = 0
+        }
         menu = null
         cancelDrag()
-        openFolder = null
         settingsOpen = false
+        closeWidgetPicker()
+        pendingRemoval = null
         editing = false
-        page = 0
         visits++
     }
 
@@ -853,6 +872,26 @@ class LauncherModel(
         editing = false
         settingsOpen = false
         widgetPickerOpen = false
+        pendingRemoval = null
+    }
+
+    /** Asks before [removal] happens: a minus is easily touched by mistake. */
+    fun askRemoval(removal: Removal) {
+        menu = null
+        pendingRemoval = removal
+    }
+
+    /** Does what the user was asked about. */
+    fun confirmRemoval() {
+        when (val removal = pendingRemoval ?: return) {
+            is Removal.App -> (app(removal.id) ?: folders[removal.id]?.let { asApp(it) })?.let { removeFromHome(it) }
+            is Removal.Widget -> removeWidget(removal.id)
+        }
+        pendingRemoval = null
+    }
+
+    fun cancelRemoval() {
+        pendingRemoval = null
     }
 
     /** Opens the settings sheet, in the edit mode. */
@@ -910,6 +949,8 @@ class LauncherModel(
     /** Opens the picker of widgets, in the edit mode. */
     fun openWidgetPicker() {
         widgetProviders = widgetHost.providers().sortedWith(compareBy({ it.app.lowercase() }, { it.label.lowercase() }))
+        widgetPickerApp = null
+        widgetPreviews = emptyMap()
         settingsOpen = false
         editing = true
         widgetPickerOpen = true
@@ -917,6 +958,27 @@ class LauncherModel(
 
     fun closeWidgetPicker() {
         widgetPickerOpen = false
+        widgetPickerApp = null
+        widgetPreviews = emptyMap()
+    }
+
+    /** The apps that have widgets, in the picker's order, each with its widgets. */
+    val widgetApps: List<Pair<String, List<WidgetProvider>>>
+        get() = widgetProviders.groupBy { it.app }.toList()
+
+    /**
+     * Shows the widgets of [app] in the picker, with previews. Only one app's are drawn at a
+     * time: an app's previews are its own layouts, which take a moment each to build.
+     */
+    fun openWidgetApp(app: String) {
+        widgetPreviews = widgetProviders.filter { it.app == app }.associate { it.id to widgetHost.preview(it) }
+        widgetPickerApp = app
+    }
+
+    /** Back from one app's widgets to the list of apps. */
+    fun closeWidgetApp() {
+        widgetPickerApp = null
+        widgetPreviews = emptyMap()
     }
 
     /**
@@ -924,7 +986,7 @@ class LauncherModel(
      * user first; the widget comes once it is made, and not if the user said no.
      */
     fun pickWidget(provider: WidgetProvider) {
-        widgetPickerOpen = false
+        closeWidgetPicker()
         val from = page
         widgetHost.create(provider) { id ->
             if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from)
@@ -1489,4 +1551,13 @@ class SampleCatalog : AppCatalog {
             "Music" to listOf("Shuffle all", "Liked songs"),
         )
     }
+}
+
+/** Something a minus in the edit mode takes off the home screen. */
+sealed class Removal {
+    /** An app or a folder (by its id), from a page or the dock. */
+    data class App(val id: String, val label: String) : Removal()
+
+    /** A widget, the clock included. */
+    data class Widget(val id: String, val label: String) : Removal()
 }

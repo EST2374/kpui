@@ -254,8 +254,31 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   weather and now-playing samples. Five cases in `LauncherTest`. Checked on the Pixel 8
   emulator: the bind dialog (cancelled), Clock's "Digital" with its configuration, Chrome's
   search bar, dragging, removing (the host's widget count drops), a tap that opens Chrome, a
-  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing, widgets
-  narrower than the page, and previews in the picker (it shows the app's icon).
+  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing and widgets
+  narrower than the page.
+- **Since, from the maintainer's daily use on the S24.** The picker lists the apps that have
+  widgets; one tap shows that app's widgets with previews (Android 12's `previewLayout`
+  inflated through `RemoteViews`, else `previewImage`). It leaves out providers marked
+  `HIDE_FROM_PICKER` or not for the home screen (Samsung's weather app has a hidden copy of each).
+  A widget whose configuration is optional is placed without it, as Android's launcher does:
+  Samsung's weather editor answers "cancelled" even to "save", which lost every such widget.
+  A reconfigurable widget has a settings button in the edit mode, the only way to reach its
+  settings again (they are not exported). Open: the native views may trail the pages by about
+  a frame while they slide (seen in a screen recording, not yet measured).
+
+### Daily use on the S24 (2026-12-04 to 06)
+
+What the maintainer noticed with the launcher as their home app, and what changed:
+
+- Home from an app brings the launcher back as it was left: the page, the drawer and its page,
+  an open folder. A second press goes to the first page (`goHome`); the two are told apart as
+  Android's launcher does, by window focus and `FLAG_ACTIVITY_BROUGHT_TO_FRONT`. The drawer
+  opens at the page it showed last. A search, the edit mode, menus and drags end on leaving.
+- A minus in the edit mode asks first ("Remove … from the home screen?").
+- A sideways swipe over "All apps", the page dots or the edit bar turns the page and presses
+  nothing: those controls now drop the click a swipe leaves behind, like the icons did.
+- A phone on its side has the dock as a column at the right, smaller icons and clock, and a
+  chevron without the label, so the five rows fit (they overlapped before).
 
 ### H9 · Notification badges
 

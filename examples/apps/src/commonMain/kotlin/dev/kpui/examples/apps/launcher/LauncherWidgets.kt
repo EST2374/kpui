@@ -66,6 +66,9 @@ interface LauncherWidgets {
      * The widget applies them itself; the layout does not change.
      */
     fun configure(id: String) {}
+
+    /** What a widget of [provider] looks like, for the picker, or `null` if nothing says. */
+    fun preview(provider: WidgetProvider): Image? = null
 }
 
 /**

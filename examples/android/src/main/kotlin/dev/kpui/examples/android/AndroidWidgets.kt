@@ -7,7 +7,13 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import dev.kpui.Image
 import android.os.Bundle
 import android.util.SizeF
 import dev.kpui.android.KpuiView
@@ -159,6 +165,39 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         val reconfigurable = Build.VERSION.SDK_INT >= 28 &&
             info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
         return WidgetInfo(info.loadLabel(activity.packageManager), configurable = info.configure != null && reconfigurable)
+    }
+
+    override fun preview(provider: WidgetProvider): Image? {
+        val component = ComponentName.unflattenFromString(provider.id) ?: return null
+        val info = manager.installedProviders.firstOrNull { it.provider == component } ?: return null
+        val metrics = activity.resources.displayMetrics
+        val width = metrics.widthPixels - (88 * density).toInt()
+        val height = (provider.rows * ROW_DP * density).toInt()
+        // Android 12's preview is the widget's own layout, as its launcher shows it; older apps
+        // give a picture.
+        if (Build.VERSION.SDK_INT >= 31 && info.previewLayout != 0) {
+            try {
+                val frame = FrameLayout(activity)
+                val view = RemoteViews(component.packageName, info.previewLayout).apply(activity, frame)
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(0, 0, width, height)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                return Image(width, height, bitmap)
+            } catch (e: RuntimeException) {
+                // A layout that does not inflate outside its widget: try the picture.
+            }
+        }
+        val drawable = info.loadPreviewImage(activity, metrics.densityDpi) ?: return null
+        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
+        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, w, h)
+        drawable.draw(Canvas(bitmap))
+        return Image(w, h, bitmap)
     }
 
     override fun configure(id: String) {

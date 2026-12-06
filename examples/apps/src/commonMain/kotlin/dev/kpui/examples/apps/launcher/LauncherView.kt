@@ -61,6 +61,7 @@ private const val SETTLE_MILLIS = 280
  * of that room, beside the widget.
  */
 private const val WIDGET_INSET = 14f
+private const val WIDGET_INSET_LANDSCAPE = 4f
 
 /** How tall a row of the drawer's grid is at least. */
 private const val DRAWER_ROW = 100f
@@ -163,6 +164,16 @@ class LauncherView(
 
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
+    /**
+     * A phone on its side: too short for the pages' rows over the dock, so the dock stands at
+     * the side and the icons and the clock are smaller.
+     */
+    private val landscape: Boolean
+        get() {
+            val size = windowSize()
+            return size.width > size.height && size.height < LANDSCAPE_MAX_HEIGHT
+        }
+
     override fun render(): Element = surface(themes) {
         id("launcher")
         col(); relative()
@@ -207,6 +218,48 @@ class LauncherView(
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.settingsOpen) settingsSheet()
         if (model.widgetPickerOpen) widgetPicker()
+        model.pendingRemoval?.let { removalQuestion(it) }
+    }
+
+    /** Asks before a minus takes something off the home screen. */
+    private fun ParentElement.removalQuestion(removal: Removal) = div {
+        id("removal")
+        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        col(); itemsCenter(); justifyCenter(); p(24.px)
+        bg(Color.Black.withAlpha(0.45f))
+        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        // A tap beside the card says no, as on Android's dialogs.
+        control()
+        onClick { model.cancelRemoval() }
+        div {
+            col(); gap(18.px); p(22.px); w(Fraction(1f)); maxW(340.px)
+            rounded(28.px); bg(rgb(0x202027)); textColor(Color.White)
+            shadow(Color.Black.withAlpha(0.5f), 24.px)
+            control()
+            onClick {}
+            val what = when (removal) {
+                is Removal.App -> removal.label
+                is Removal.Widget -> removal.label
+            }
+            text("Remove $what from the home screen?") { size(18.px); weight(FontWeight.Medium) }
+            if (removal is Removal.App && !model.isFolder(removal.id)) {
+                text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+            }
+            div {
+                row(); gap(8.px); justifyEnd()
+                dialogButton("removal-cancel", "Cancel", primary = false) { model.cancelRemoval() }
+                dialogButton("removal-confirm", "Remove", primary = true) { model.confirmRemoval() }
+            }
+        }
+    }
+
+    private fun ParentElement.dialogButton(key: String, label: String, primary: Boolean, action: () -> Unit) = div {
+        id(key)
+        px(18.px); py(10.px); roundedFull(); cursorPointer()
+        bg(if (primary) rgb(0x8AB4F8) else Color.White.withAlpha(0.12f))
+        active { opacity(0.6f) }
+        onClick { action() }
+        text(label) { size(15.px); weight(FontWeight.Medium); color(if (primary) Color.Black else Color.White) }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -235,14 +288,28 @@ class LauncherView(
 
     private fun Div.homeParts() {
         val ink = ink(model.wallpaperTone == WallpaperTone.Light)
-        flex1(); col(); relative(); py(if (compact) 12.px else 24.px)
+        flex1(); relative()
         // No onScrollWheel for the mouse wheel: on Android it would turn every swipe here into
         // scroll events, and the rest of the swipe would scroll the drawer that just opened
         // (FEEDBACK.md, launcher 2).
-        pager(windowSize().width, ink)
-        pageDots("dot", model.pages.size, model.page, ink, always = model.editing) { model.showPage(it) }
-        if (model.editing) editBar(ink) else allApps(ink)
-        dock(ink)
+        if (landscape) {
+            // The pages take the room the dock leaves at the side.
+            row(); py(4.px)
+            val dockWidth = LANDSCAPE_DOCK_WIDTH + 16f
+            div {
+                flex1(); col(); minW(0.px)
+                pager(windowSize().width - dockWidth, ink)
+                pageDots("dot", model.pages.size, model.page, ink, always = model.editing) { model.showPage(it) }
+                if (model.editing) editBar(ink) else allApps(ink)
+            }
+            dock(ink)
+        } else {
+            col(); py(if (compact) 12.px else 24.px)
+            pager(windowSize().width, ink)
+            pageDots("dot", model.pages.size, model.page, ink, always = model.editing) { model.showPage(it) }
+            if (model.editing) editBar(ink) else allApps(ink)
+            dock(ink)
+        }
         model.drag?.let { dropBar(it.source == DragSource.Drawer, it.canUninstall, it.over) }
         model.widgetDrag?.let { dropBar(fromDrawer = false, canUninstall = false, over = if (it.removing) DropSlot.Remove else null) }
     }
@@ -423,15 +490,20 @@ class LauncherView(
         div {
             id("time"); cursorPointer(); active { opacity(0.6f) }
             onClick { if (!takeSwallowedClick() && !model.editing) model.openClock() }
-            text(model.time) { size(if (large) 96.px else 72.px); weight(FontWeight.Light) }
+            val timeSize = when {
+                landscape -> if (large) 64f else 52f
+                large -> 96f
+                else -> 72f
+            }
+            text(model.time) { size(timeSize.px); weight(FontWeight.Light) }
         }
         div {
             id("date"); cursorPointer(); active { opacity(0.6f) }
             onClick { if (!takeSwallowedClick() && !model.editing) model.openCalendar() }
-            text(model.date) { size(if (large) 19.px else 17.px); color(ink.withAlpha(0.82f)) }
+            text(model.date) { size((if (landscape) 14 else if (large) 19 else 17).px); color(ink.withAlpha(0.82f)) }
         }
         if (model.editing) {
-            removeBadge("remove-clock") { model.removeClock() }.absolute().top(6.px).left(6.px)
+            removeBadge("remove-clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
         }
     }
 
@@ -463,7 +535,9 @@ class LauncherView(
         id("widget-$id")
         // The badge sits in this padding, at the corner, beside the widget and not over it: a
         // native view under kpui content is hidden as a whole.
-        col(); relative(); minH(0.px); mx(10.px); p(WIDGET_INSET.px)
+        // On a phone on its side a row is short: the inset would leave a one-row widget a sliver.
+        val inset = widgetInset
+        col(); relative(); minH(0.px); mx(10.px); p(inset.px)
         onMouseDown { event ->
             event.propagate()
             if (event.button == MouseButton.Left) pressedWidget = id
@@ -483,8 +557,9 @@ class LauncherView(
             if (info?.sample != null) widgetFace(info)
         }
         if (model.editing) {
-            val offset = (WIDGET_INSET - 24f)
-            removeBadge("remove-$id") { model.removeWidget(id) }.absolute().top(offset.px).left(offset.px)
+            val offset = (inset - 24f)
+            removeBadge("remove-$id") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
+                .absolute().top(offset.px).left(offset.px)
             if (info?.configurable == true) {
                 cornerBadge("configure-$id", SlidersIcon) { model.configureWidget(id) }
                     .absolute().top(offset.px).right(offset.px)
@@ -533,7 +608,7 @@ class LauncherView(
                 id("$key-$i")
                 p(6.px); cursorPointer()
                 control()
-                onClick { show(i) }
+                onClick { if (!takeSwallowedClick()) show(i) }
                 div {
                     size(if (i == current) 8.px else 6.px); roundedFull()
                     bg(ink.withAlpha(if (i == current) 0.95f else 0.45f))
@@ -544,11 +619,12 @@ class LauncherView(
 
     private fun ParentElement.allApps(ink: Color) = div {
         id("all-apps")
-        col(); itemsCenter(); gap(2.px); py(6.px); cursorPointer(); flexNone()
+        col(); itemsCenter(); gap(2.px); py(if (landscape) 0.px else 6.px); cursorPointer(); flexNone()
         control()
-        onClick { model.openDrawer() }
+        // A sideways swipe that starts and ends on it turns the page; it is no tap.
+        onClick { if (!takeSwallowedClick()) model.openDrawer() }
         icon(ChevronUp) { size(22.px); stroke(2.4f); color(ink.withAlpha(0.85f)) }
-        text("All apps") { size(12.px); color(ink.withAlpha(0.85f)) }
+        if (!landscape) text("All apps") { size(12.px); color(ink.withAlpha(0.85f)) }
     }
 
     private fun ParentElement.editBar(ink: Color) = div {
@@ -569,7 +645,8 @@ class LauncherView(
         bg(if (ink == Color.White) Color.Black.withAlpha(0.38f) else Color.White.withAlpha(0.5f))
         active { opacity(0.6f) }
         control()
-        onClick { action() }
+        // A swipe over the bar turns the page and presses no button, "Remove page" least of all.
+        onClick { if (!takeSwallowedClick()) action() }
         icon(path) { size(20.px); stroke(2f); color(ink) }
         // Six buttons share a phone's width: a long label takes a second line rather than an ellipsis.
         text(label) { size(10.px); color(ink); textCenter(); maxW(Fraction(1f)) }
@@ -577,7 +654,11 @@ class LauncherView(
 
     private fun ParentElement.dock(ink: Color) = div {
         id("dock")
-        row(); itemsCenter(); p(12.px, 6.px); mt(8.px); mx(if (compact) 16.px else 28.px); flexNone(); minH(80.px)
+        if (landscape) {
+            col(); itemsCenter(); p(6.px, 8.px); my(8.px); mr(8.px); ml(8.px); flexNone(); w(LANDSCAPE_DOCK_WIDTH.px)
+        } else {
+            row(); itemsCenter(); p(12.px, 6.px); mt(8.px); mx(if (compact) 16.px else 28.px); flexNone(); minH(80.px)
+        }
         // Frosted on any wallpaper: a light one takes more white before it shows.
         rounded(28.px); bg(Color.White.withAlpha(if (ink == Color.White) 0.16f else 0.32f))
         val entries = model.dockEntries()
@@ -594,7 +675,7 @@ class LauncherView(
         }
         // While dragging, the dock's free room takes an app at its end.
         if (drag != null && entries.size < LauncherModel.DOCK_SIZE) {
-            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(56.px)
+            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(iconSide(false))
         }
     }
 
@@ -825,9 +906,18 @@ class LauncherView(
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
         control()
+        val shownApp = model.widgetPickerApp
         div {
-            row(); itemsCenter(); flexNone()
-            text("Widgets") { size(20.px); weight(FontWeight.Medium); flex1() }
+            row(); itemsCenter(); gap(8.px); flexNone()
+            if (shownApp != null) {
+                div {
+                    id("widgets-back"); size(36.px); roundedFull(); cursorPointer(); col(); itemsCenter(); justifyCenter()
+                    bg(Color.White.withAlpha(0.12f)); active { opacity(0.6f) }
+                    onClick { model.closeWidgetApp() }
+                    icon(BackIcon) { size(18.px); stroke(2.4f); color(Color.White) }
+                }
+            }
+            text(shownApp ?: "Widgets") { size(20.px); weight(FontWeight.Medium); flex1(); ellipsis() }
             div {
                 id("close-widgets"); px(14.px); py(8.px); roundedFull(); cursorPointer(); bg(Color.White.withAlpha(0.12f))
                 active { opacity(0.6f) }
@@ -835,27 +925,62 @@ class LauncherView(
                 text("Close") { size(14.px) }
             }
         }
-        val providers = model.widgetProviders
-        if (providers.isEmpty()) text("No widgets to add") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        val apps = model.widgetApps
+        if (apps.isEmpty()) text("No widgets to add") { size(14.px); color(Color.White.withAlpha(0.7f)) }
         div {
             id("widget-list")
             col(); gap(6.px); minH(0.px); shrink(1f); overflowYScroll()
-            for (provider in providers) div {
-                id("pick-${provider.id}")
-                row(); itemsCenter(); gap(12.px); p(10.px); rounded(16.px); cursorPointer(); flexNone()
-                bg(Color.White.withAlpha(0.06f)); active { opacity(0.6f) }
-                onClick { model.pickWidget(provider) }
-                val image = provider.icon
-                if (image != null) img(image) { size(36.px); flexNone() }
-                else cover(provider.app, 220f, 260f, 36.px, radius = 10.px)
-                div {
-                    col(); flex1(); minW(0.px)
-                    text(provider.label) { size(15.px); ellipsis() }
-                    text("${provider.app} · ${LauncherModel.COLUMNS} × ${provider.rows}") {
-                        size(12.px); color(Color.White.withAlpha(0.6f)); ellipsis()
+            if (shownApp == null) {
+                // First the apps, as Android's launchers list them; their widgets one tap further.
+                for ((app, providers) in apps) div {
+                    id("widget-app-$app")
+                    row(); itemsCenter(); gap(12.px); p(10.px); rounded(16.px); cursorPointer(); flexNone()
+                    bg(Color.White.withAlpha(0.06f)); active { opacity(0.6f) }
+                    onClick { model.openWidgetApp(app) }
+                    val image = providers.firstNotNullOfOrNull { it.icon }
+                    if (image != null) img(image) { size(36.px); flexNone() }
+                    else cover(app, 220f, 260f, 36.px, radius = 10.px)
+                    div {
+                        col(); flex1(); minW(0.px)
+                        text(app) { size(15.px); ellipsis() }
+                        text(if (providers.size == 1) "1 widget" else "${providers.size} widgets") {
+                            size(12.px); color(Color.White.withAlpha(0.6f)); ellipsis()
+                        }
+                    }
+                }
+            } else {
+                for (provider in model.widgetProviders.filter { it.app == shownApp }) div {
+                    id("pick-${provider.id}")
+                    col(); gap(8.px); p(12.px); rounded(18.px); cursorPointer(); flexNone()
+                    bg(Color.White.withAlpha(0.06f)); active { opacity(0.6f) }
+                    onClick { model.pickWidget(provider) }
+                    widgetPreview(provider, model.widgetPreviews[provider.id])
+                    div {
+                        row(); itemsCenter(); gap(8.px)
+                        text(provider.label) { size(15.px); flex1(); ellipsis() }
+                        text("${LauncherModel.COLUMNS} × ${provider.rows}") { size(12.px); color(Color.White.withAlpha(0.6f)) }
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * What a widget will look like: its preview at its width and height, or, where its app
+     * gives none, its icon in a frame of its size.
+     */
+    private fun ParentElement.widgetPreview(provider: WidgetProvider, preview: Image?) = div {
+        col(); itemsCenter(); justifyCenter(); w(Fraction(1f)); minH(64.px); p(8.px)
+        rounded(14.px); bg(Color.White.withAlpha(0.05f))
+        if (preview != null) {
+            // As wide as it fits, in the preview's own proportions.
+            val width = (pageWidth - 88f).coerceAtLeast(120f)
+            val height = (width * preview.height / preview.width.coerceAtLeast(1)).coerceAtMost(240f)
+            img(preview) { w((height * preview.width / preview.height.coerceAtLeast(1)).px); h(height.px); flexNone() }
+        } else {
+            h((provider.rows * 44).px)
+            val image = provider.icon
+            if (image != null) img(image) { size(40.px); flexNone() } else cover(provider.app, 220f, 260f, 40.px, radius = 12.px)
         }
     }
 
@@ -886,7 +1011,7 @@ class LauncherView(
 
     private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: DropSlot.Folder? = null) = div {
         id(app.id)
-        col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
+        col(); itemsCenter(); gap((if (landscape) 3 else 6).px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
         onMouseDown { event ->
             // The root sees the press too and decides what it becomes.
@@ -917,10 +1042,10 @@ class LauncherView(
         }
         if (label) {
             // In the colour of the text around it: dark on a light wallpaper, white in the drawer.
-            text(app.label) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+            text(app.label) { size((if (landscape) 10 else 12).px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         }
         if (model.editing && source != DragSource.Drawer) {
-            removeBadge("remove") { model.removeFromHome(app) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove") { model.askRemoval(Removal.App(app.id, app.label)) }.absolute().top((-6).px).left((-2).px)
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
@@ -963,7 +1088,7 @@ class LauncherView(
     private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: DropSlot.Folder?) = div {
         val folder = cell.folder
         id(folder.id)
-        col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
+        col(); itemsCenter(); gap((if (landscape) 3 else 6).px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
         onMouseDown { event ->
             event.propagate()
@@ -981,7 +1106,7 @@ class LauncherView(
         }
         text(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         if (model.editing) {
-            removeBadge("remove") { model.removeFromHome(model.asApp(folder)) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove") { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
     }
 
@@ -1067,7 +1192,13 @@ class LauncherView(
         }
     }
 
-    private fun iconSide(label: Boolean): Px = if (compact || !label) 56.px else 60.px
+    private val widgetInset: Float get() = if (landscape) WIDGET_INSET_LANDSCAPE else WIDGET_INSET
+
+    private fun iconSide(label: Boolean): Px = when {
+        landscape -> 38.px
+        compact || !label -> 56.px
+        else -> 60.px
+    }
 
     /** Marks a press on this element as one on a control: holding it starts no edit mode. */
     private fun Div.control() {
@@ -1299,6 +1430,10 @@ class LauncherView(
 
     private companion object {
         const val ChevronUp = "M5 15l7-7 7 7"
+        /** The height under which a window wider than high gets the side-by-side home screen. */
+        const val LANDSCAPE_MAX_HEIGHT = 520f
+        const val LANDSCAPE_DOCK_WIDTH = 64f
+        const val BackIcon = "M15 5l-7 7 7 7"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
         const val PlayIcon = "M8 5l11 7-11 7z"

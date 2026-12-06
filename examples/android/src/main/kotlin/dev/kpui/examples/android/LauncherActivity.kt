@@ -132,8 +132,12 @@ class LauncherActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // The home button while the launcher is already in front.
-        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) model.goHome()
+        // The home button while the launcher is already in front. Pressed in an app, the same
+        // intent brings the launcher to the front: then it shows what the user left ([leave]).
+        // Android's launcher tells the two apart this way.
+        val broughtToFront = intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0
+        val alreadyHome = hasWindowFocus() && !broughtToFront
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME) && alreadyHome) model.goHome()
     }
 }
 
