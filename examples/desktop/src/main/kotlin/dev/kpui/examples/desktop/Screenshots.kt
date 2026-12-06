@@ -340,6 +340,9 @@ private fun appShots(shot: Shot) {
     }
     phone("phone-access", ThemeMode.Light, PermissionState.Denied)
     phone("phone-access-settings-dark", ThemeMode.Dark, PermissionState.DeniedForGood)
+    // Allowed: the made-up contacts under their initials (U3).
+    phone("phone-contacts", ThemeMode.Light, PermissionState.Granted)
+    phone("phone-contacts-dark", ThemeMode.Dark, PermissionState.Granted)
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

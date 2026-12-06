@@ -112,7 +112,7 @@ class AccessTest {
         userAnswers = PermissionState.Granted
         window.clickText("Allow")
         assertEquals(Access.Granted, model.access.access)
-        assertTrue(window.shows("Contacts and calls are allowed."))
+        assertTrue(window.shows("Anna Berg"))
         assertFalse(window.shows("Your contacts and calls"))
     }
 
@@ -139,7 +139,7 @@ class AccessTest {
         states[PhonePermissions.ReadCallLog] = PermissionState.Granted
         model.resume()
         window.advance(0)
-        assertTrue(window.shows("Contacts and calls are allowed."))
+        assertTrue(window.shows("Anna Berg"))
     }
 
     @Test
@@ -171,7 +171,7 @@ class AccessTest {
         assertEquals(1, settingsOpened)
         // No dialog: the system would show none.
         assertEquals(emptyList(), window.asksShown())
-        assertTrue(window.shows("Contacts and calls are allowed."))
+        assertTrue(window.shows("Anna Berg"))
     }
 
     @Test
@@ -179,7 +179,7 @@ class AccessTest {
         states[PhonePermissions.ReadContacts] = PermissionState.Granted
         states[PhonePermissions.ReadCallLog] = PermissionState.Granted
         val (window, model) = openPhone()
-        assertTrue(window.shows("Contacts and calls are allowed."))
+        assertTrue(window.shows("Anna Berg"))
         states[PhonePermissions.ReadCallLog] = PermissionState.Denied
         model.resume()
         window.advance(0)
