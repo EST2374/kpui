@@ -14,6 +14,9 @@ private val phoneAccent = rgb(0x2F6FEB)
 /** The call button's green, the same in light and dark. */
 private val callGreen = rgb(0x1E9E50)
 
+/** The starred contacts, one row of the contact list. */
+private class Favourites(val contacts: List<Contact>)
+
 /** The dial pad's keys, row by row. */
 private val padRows = listOf("123", "456", "789", "*0#")
 
@@ -25,40 +28,49 @@ fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
 )
 
 /**
- * The phone app's screen: the dial pad, which works from the start, and the contacts, which
- * explain why the app needs them until it may read them. A bar at the bottom switches.
+ * The phone app's screen: the dial pad, which works from the start, the recent calls and the
+ * contacts, which explain why the app needs them until it may read them. A bar at the bottom
+ * switches.
  */
 class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : View() {
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
-        if (model.tab == PhoneTab.Contacts) {
+        val title = when (model.tab) {
+            PhoneTab.Keypad -> null
+            PhoneTab.Recents -> "Recents"
+            PhoneTab.Contacts -> "Contacts"
+        }
+        if (title != null) {
             div {
                 row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-                text("Contacts") { size(22.px); weight(FontWeight.SemiBold) }
+                text(title) { size(22.px); weight(FontWeight.SemiBold) }
             }
         }
         div {
             col(); flex1(); minH(0.px)
             when (model.tab) {
                 PhoneTab.Keypad -> keypad(model.dial)
-                PhoneTab.Contacts -> accessGate(
-                    model.access,
-                    title = "Your contacts and calls",
-                    why = "The phone app shows who called and suggests contacts while you dial. " +
-                        "Nothing leaves the phone.",
-                    icon = AppIcons.Contacts,
-                ) {
-                    contactList(model.contacts)
-                }
+                PhoneTab.Recents -> gate { recents(model.calls) }
+                PhoneTab.Contacts -> gate { contactList(model.contacts) }
             }
         }
         tabBar()
     }
 
+    private fun ParentElement.gate(content: Div.() -> Unit) = accessGate(
+        model.access,
+        title = "Your contacts and calls",
+        why = "The phone app shows who called and suggests contacts while you dial. " +
+            "Nothing leaves the phone.",
+        icon = AppIcons.Contacts,
+        content = content,
+    )
+
     private fun ParentElement.tabBar() = div {
         row(); h(60.px); flexNone(); borderT(1.px); borderColor(theme.palette.border)
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
+        tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
     }
 
@@ -68,7 +80,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         val color = if (model.tab == page) theme.palette.accent else theme.palette.textMuted
         icon(path) {
             size(22.px); color(color)
-            if (path == AppIcons.Contacts) stroke(2f)
+            if (path != AppIcons.Keypad) stroke(2f)
         }
         text(label) { size(11.px); color(color) }
     }
@@ -174,7 +186,9 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             return
         }
         // A header row before the first contact of each initial, as the phone's own lists do.
-        val rows = ArrayList<Any>(shown.size + 26)
+        val rows = ArrayList<Any>(shown.size + 27)
+        val favourites = if (contacts.query.isBlank()) shown.filter { it.starred && it.numbers.isNotEmpty() } else emptyList()
+        if (favourites.isNotEmpty()) rows += Favourites(favourites)
         var letter: Char? = null
         for (contact in shown) {
             val initial = contact.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#'
@@ -184,10 +198,11 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             }
             rows += contact
         }
-        list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else "letter-$row" } },
+        list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else if (row is Favourites) "favourites" else "letter-$row" } },
             estimatedHeight = 64.px, block = { id("contacts"); flex1() }) { index ->
             when (val row = rows[index]) {
                 is Contact -> contactRow(row, contacts)
+                is Favourites -> favouriteTiles(row.contacts)
                 else -> div {
                     px(20.px); pt(14.px); pb(4.px)
                     text(row.toString()) { size(13.px); weight(FontWeight.SemiBold); color(palette.accent) }
@@ -219,6 +234,137 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                 icon(AppIcons.Call) { size(22.px); color(callGreen) }
             }
         }
+    }
+
+    /** The starred contacts as tiles above the list, as the phone's own app shows them: a tap calls. */
+    private fun Div.favouriteTiles(favourites: List<Contact>) {
+        val palette = theme.palette
+        col(); gap(8.px); px(16.px); pt(4.px); pb(8.px)
+        div {
+            row(); itemsCenter(); gap(6.px); px(4.px)
+            icon(AppIcons.Star) { size(14.px); color(palette.textMuted) }
+            text("Favourites") { size(13.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
+        }
+        div {
+            row(); wrap(); gap(10.px)
+            for (contact in favourites) {
+                div {
+                    id("favourite-${contact.id}"); w(104.px); h(116.px); col(); itemsCenter(); justifyCenter(); gap(8.px)
+                    px(8.px); rounded(18.px); bg(palette.surface); cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.dial.call(contact.numbers.first().number) }
+                    portrait(contact, 52.px)
+                    text(contact.name) { size(13.px); textCenter(); ellipsis() }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Recent calls (T2)
+    // -----------------------------------------------------------------------------------------
+
+    /** The log under a header for each day, newest first; a tap opens a row. */
+    private fun ParentElement.recents(calls: CallsModel) {
+        val palette = theme.palette
+        val groups = calls.groups
+        if (calls.loaded && groups.isEmpty()) {
+            div {
+                col(); flex1(); center()
+                text("No calls yet.") { color(palette.textMuted) }
+            }
+            return
+        }
+        val rows = ArrayList<Any>(groups.size + 8)
+        var day: Long? = null
+        for (group in groups) {
+            val d = calls.dates.day(group.latest.at)
+            if (d != day) {
+                rows += d
+                day = d
+            }
+            rows += group
+        }
+        list(count = rows.size, key = { rows[it].let { row -> if (row is CallGroup) row.key else "day-$row" } },
+            estimatedHeight = 64.px, block = { id("recents"); flex1() }) { index ->
+            when (val row = rows[index]) {
+                is CallGroup -> callRow(row, calls)
+                else -> div {
+                    px(24.px); pt(16.px); pb(6.px)
+                    text(calls.dayLabel(row as Long)) { size(13.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
+                }
+            }
+        }
+    }
+
+    private fun Div.callRow(group: CallGroup, calls: CallsModel) {
+        val palette = theme.palette
+        val call = group.latest
+        val open = calls.open == group.key
+        val missedColor = palette.danger
+        px(12.px); py(3.px)
+        div {
+            id(group.key); col(); rounded(18.px); bg(palette.surface)
+            div {
+                row(); itemsCenter(); gap(14.px); h(60.px); px(16.px); cursorPointer(); rounded(18.px)
+                active { bg(palette.surfacePressed) }
+                onClick { calls.toggle(group.key) }
+                icon(directionIcon(call.type)) {
+                    size(18.px); stroke(2f); flexNone()
+                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+                }
+                val who = call.name ?: if (call.number.isEmpty()) "Unknown number" else model.contacts.format(call.number)
+                val count = if (group.calls.size > 1) " (${group.calls.size})" else ""
+                text(who + count) {
+                    flex1(); size(16.px); ellipsis()
+                    if (call.type.missed) color(missedColor)
+                }
+                text(calls.dates.time(call.at)) { size(13.px); color(palette.textMuted) }
+            }
+            if (open) {
+                div {
+                    col(); gap(6.px); px(16.px); pb(14.px)
+                    if (call.name != null && call.number.isNotEmpty()) {
+                        text(model.contacts.format(call.number)) { size(14.px); color(palette.textMuted); pl(32.px) }
+                    }
+                    for (each in group.calls) {
+                        div {
+                            row(); itemsCenter(); gap(14.px); pl(32.px)
+                            val what = describe(each.type) + if (each.seconds > 0) " · " + callDuration(each.seconds) else ""
+                            text(what) { flex1(); size(13.px); color(if (each.type.missed) missedColor else palette.textMuted) }
+                            text(calls.dates.time(each.at)) { size(13.px); color(palette.textMuted) }
+                        }
+                    }
+                    if (call.number.isNotEmpty()) {
+                        div {
+                            row(); pl(32.px); pt(6.px)
+                            div {
+                                id("call-back"); row(); itemsCenter(); gap(8.px); h(40.px); px(18.px); roundedFull(); cursorPointer()
+                                bg(callGreen); active { opacity(0.8f) }
+                                onClick { model.dial.call(call.number) }
+                                icon(AppIcons.Call) { size(18.px); color(Color.White) }
+                                text("Call") { size(14.px); weight(FontWeight.SemiBold); color(Color.White) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun describe(type: CallType): String = when (type) {
+        CallType.Incoming -> "Incoming"
+        CallType.Outgoing -> "Outgoing"
+        CallType.Missed -> "Missed"
+        CallType.Rejected -> "Declined"
+        CallType.Blocked -> "Blocked"
+        CallType.Voicemail -> "Voicemail"
+    }
+
+    private fun directionIcon(type: CallType): String = when (type) {
+        CallType.Outgoing -> AppIcons.Outgoing
+        CallType.Rejected, CallType.Blocked -> AppIcons.Declined
+        else -> AppIcons.Incoming
     }
 
     private fun ParentElement.portrait(contact: Contact, diameter: Px) {

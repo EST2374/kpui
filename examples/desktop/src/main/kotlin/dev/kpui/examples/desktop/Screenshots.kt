@@ -358,6 +358,20 @@ private fun appShots(shot: Shot) {
     }
     keypad("phone-keypad", ThemeMode.Light, "26")
     keypad("phone-keypad-dark", ThemeMode.Dark, "0151")
+    // The recent calls (T2), one row open in the dark one.
+    fun recents(name: String, mode: ThemeMode, openFirst: Boolean) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = PhoneTab.Recents }
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (openFirst) model.calls.toggle(model.calls.groups.first().key)
+        }
+    }
+    recents("phone-recents", ThemeMode.Light, openFirst = false)
+    recents("phone-recents-dark", ThemeMode.Dark, openFirst = true)
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

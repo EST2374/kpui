@@ -50,7 +50,7 @@ Messages
 Phone
 
 - [x] T1 The dial pad and placing a call · Depends on: U1, U3
-- [ ] T2 Call log and favourites · Depends on: T1
+- [x] T2 Call log and favourites · Depends on: T1
 - [ ] T3 Becoming the default phone app: the call screen · Depends on: T1, K6, K13
 - [ ] T4 Incoming calls on a locked phone · Depends on: T3, K13
 - [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3
@@ -452,6 +452,16 @@ there and leaves to later items:
 - `CallLog.Calls` (`READ_CALL_LOG`) as a V2 list grouped by day, with the contact, missed calls
   in red, and a tap that calls back. Favourites from the starred contacts.
 - Needs no role, so T1 and T2 can be used while Samsung's phone app is the default.
+- Done: `phone/Calls.kt` (`CallSource`, `CallsModel`, `groupCalls`, `Dates`) and the Recents
+  tab, `AndroidCalls` and `AndroidDates` in the Android example. Built after Samsung's app:
+  a header for each day, the calls as cards, calls in a row from one number, of one kind and
+  on one day as one row with a count, missed and declined calls in red, and the favourites as
+  tiles above the contacts. A tap opens a row and shows each call with its length and a
+  button that calls back. The call itself is only placed by that button, never by the tap.
+  Checked on the S24: the log groups exactly as Samsung's does.
+- Left for later, as Samsung has them: filtering the log (missed only), search, deleting
+  calls, a contact's page from the row (T7), a message button (S3), and favourite names on
+  two lines.
 
 ### T3 · Becoming the default phone app: the call screen
 
