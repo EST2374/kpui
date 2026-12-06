@@ -37,6 +37,7 @@
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
+        android:icon="@mipmap/ic_gallery"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <!-- kpui redraws itself on these changes, so the activity (and its state) can stay. -->
@@ -54,6 +55,7 @@
         <!-- The example apps, each with an icon of its own in the launcher. -->
         <activity
             android:name=".ChatActivity"
+            android:icon="@mipmap/ic_chat"
             android:label="@string/chat_name"
             android:taskAffinity="dev.kpui.examples.chat"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
@@ -66,6 +68,7 @@
         </activity>
         <activity
             android:name=".MusicActivity"
+            android:icon="@mipmap/ic_music"
             android:label="@string/music_name"
             android:taskAffinity="dev.kpui.examples.music"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
@@ -79,6 +82,7 @@
 
         <activity
             android:name=".PhoneActivity"
+            android:icon="@mipmap/ic_phone"
             android:label="@string/phone_name"
             android:taskAffinity="dev.kpui.examples.phone"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
@@ -92,6 +96,7 @@
 
         <activity
             android:name=".MessagesActivity"
+            android:icon="@mipmap/ic_messages"
             android:label="@string/messages_name"
             android:taskAffinity="dev.kpui.examples.messages"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
@@ -105,6 +110,7 @@
 
         <activity
             android:name=".GalleryActivity"
+            android:icon="@mipmap/ic_photos"
             android:label="@string/photos_name"
             android:taskAffinity="dev.kpui.examples.photos"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
@@ -119,6 +125,7 @@
              when the home button is pressed; its own icon opens it without making it the home app. -->
         <activity
             android:name=".LauncherActivity"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/launcher_name"
             android:theme="@android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar"
             android:taskAffinity="dev.kpui.examples.launcher"
