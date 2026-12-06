@@ -1,0 +1,19 @@
+# Working on the example apps
+
+Chat, music player, launcher, phone, messages, contacts and gallery, written the way an app
+developer would use kpui (KMP; hosted by `examples/desktop` and `examples/android`). The root
+`AGENTS.md` applies; besides it:
+
+- **Write down friction.** These apps exist to find where kpui is hard to use. When something
+  needs a workaround, a guess or a look into the framework's code, add a numbered point to
+  `FEEDBACK.md` (where it came up, the workaround, what would have helped); when a framework
+  change resolves one, mark it *Done* there instead of deleting it.
+- **Roadmaps.** The launcher has `docs/LAUNCHER-ROADMAP.md`, the messenger
+  `docs/MESSENGER-ROADMAP.md`, the rest `docs/APPS-ROADMAP.md`.
+- **Tests** are in `src/desktopTest` per app (`./gradlew :examples:apps:desktopTest`); drive
+  them through `HeadlessWindow` by what is shown (`clickText`), not by coordinates.
+- Run one on the desktop with `./gradlew :examples:desktop:runChat` / `runMusic` /
+  `runLauncher`; on a phone, `/android-device-check`.
+- **Launcher on a real device.** The launcher may be someone's home screen: install with
+  `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
+  switch the home app away without switching it back.

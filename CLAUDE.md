@@ -3,7 +3,8 @@
 ## Claude Code specifics
 
 - Project skills live in `.claude/skills/`: `/verify` (tests, screenshots, Android check),
-  `/new-component` (checklist for adding a component), `/ship` (branch, local commits, and the
+  `/new-component` (checklist for adding a component), `/native-check` (Kotlin/Native
+  tests, pictures and frame costs), `/android-device-check` (emulator or phone, without losing app data), `/ship` (branch, local commits, and the
   push/PR commands for the maintainer).
 - `.claude/agents/kpui-reviewer.md` is a review subagent that knows this project's rules; use it
   when asked to review a branch.
