@@ -46,6 +46,11 @@ object AppIcons {
     const val Star = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
     const val Lock = "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"
     const val Contacts = "M12 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM5 20a7 7 0 0 1 14 0"
+    /** Filled: a handset. */
+    const val Call = "M6.6 3.5h3l1.5 4-2.1 1.6a11.5 11.5 0 0 0 5.9 5.9l1.6-2.1 4 1.5v3a2 2 0 0 1-2 2A16.5 16.5 0 0 1 4.6 5.5a2 2 0 0 1 2-2z"
+    const val Backspace = "M8.5 5.5H20v13H8.5L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"
+    /** Filled: the dial pad's keys. */
+    const val Keypad = "M4.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM4.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM4.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 21.5a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0z"
 }
 
 /** A round picture made of initials on a colour picked by [hue], for people without a photo. */

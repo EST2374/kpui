@@ -49,7 +49,7 @@ Messages
 
 Phone
 
-- [ ] T1 The dial pad and placing a call · Depends on: U1, U3
+- [x] T1 The dial pad and placing a call · Depends on: U1, U3
 - [ ] T2 Call log and favourites · Depends on: T1
 - [ ] T3 Becoming the default phone app: the call screen · Depends on: T1, K6, K13
 - [ ] T4 Incoming calls on a locked phone · Depends on: T3, K13
@@ -428,6 +428,24 @@ Then:
 - Without the role, a call goes through `ACTION_CALL` (`CALL_PHONE`) or `ACTION_DIAL`; with it,
   through `TelecomManager.placeCall`. Emergency numbers are always placed, never filtered.
 - Tests: T9 matching of made-up contacts, number formatting while typing.
+- Done: `phone/Dial.kt` (`PhoneLine`, `DialModel`, `T9`, `dialSuggestions`), the keypad as
+  the app's first tab, `AndroidLine` in the Android example. The number is formatted by the
+  system's as-you-type formatter (`PhoneNumberFormattingTextWatcher`). Without `CALL_PHONE`
+  and for emergency numbers the system's dialer opens with the number. The haptics use
+  `View.performHapticFeedback` until K4. Checked on the S24: formatting in Austria (`0650 42`),
+  holding `0` and the backspace, the suggestions, the permission dialog, and opening Samsung's
+  dialer after a refusal. No real call was placed; the role's `placeCall` path waits for T3.
+
+Samsung's phone app on the S24 is the reference for what the tracks still lack. What T1 saw
+there and leaves to later items:
+
+- Suggestions are one compact row each: the name on the left and the number on the right,
+  with the typed digits in the accent colour. A count ("12 matches") opens all of them.
+- When nothing is typed, the bar at the bottom shows Keypad, Recents and Contacts as a
+  floating pill (T2 adds Recents). While a number is typed, the top shows "add to contacts",
+  "send message" and search.
+- `1` shows the voicemail icon, and holding it calls the mailbox (T6). A video call button
+  sits left of the call button. Kpui's app has no video calling.
 
 ### T2 · Call log and favourites
 

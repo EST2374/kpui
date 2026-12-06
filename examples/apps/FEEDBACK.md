@@ -267,3 +267,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
    code.** Searching `0650` must find `+43 650 …` on an Austrian phone. The search compares
    digits without knowing the code (a leading `0` is dropped, a leading `+` or `00` may be
    followed by one to three digits of code) instead of normalizing with the country.
+6. **No long press for an element.** Holding `0` types `+` and holding the backspace clears
+   the number. Both are built in the model: `onMouseDown` starts a coroutine with `delay`, and
+   `onMouseUp` on the pad cancels it, as the launcher does with its own timer. A finger
+   lifted outside the pad is not seen, so the hold acts anyway. *Would help:* I4's long
+   press as an element handler (`onLongPress { }`) that the window cancels when the press
+   ends anywhere or becomes a scroll.
+7. **Haptics go around kpui.** The dial pad's tick calls `View.performHapticFeedback` on the
+   activity's `KpuiView`, reached through the app's own `PhoneLine`, because K4 is not built
+   yet. *Would help:* K4 (`Window.performHaptic(kind)`).
+8. **`id()` inside `text { }` points at the wrong element.** A `Text` has no `id`, so the
+   call resolves to the enclosing `div`'s, and `@KpuiDsl` rejects it with "cannot be called in
+   this context with an implicit receiver". The message does not say that `Text` lacks `id`.
+   *Would help:* `id` on every element, or a deprecated `Text.id` that names the reason.

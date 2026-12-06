@@ -12,18 +12,33 @@ import dev.kpui.examples.apps.contacts.SampleContacts
 object PhonePermissions {
     const val ReadContacts = "android.permission.READ_CONTACTS"
     const val ReadCallLog = "android.permission.READ_CALL_LOG"
+    const val CallPhone = "android.permission.CALL_PHONE"
 }
 
+/** The pages of the phone app, chosen in the bar at the bottom. */
+enum class PhoneTab { Keypad, Contacts }
+
 /**
- * The phone app of APPS-ROADMAP.md (track T). It asks for the contacts and the call log (U1)
- * and lists the contacts (U3); the dial pad and the log follow (T1, T2).
+ * The phone app of APPS-ROADMAP.md (track T). It asks for the contacts and the call log (U1),
+ * lists the contacts (U3) and dials (T1); the log follows (T2). Dialing needs neither, so the
+ * keypad works before the app may read anything.
  */
-class PhoneModel(asker: PlatformAsker, source: ContactSource = SampleContacts()) : Entity() {
+class PhoneModel(
+    asker: PlatformAsker,
+    source: ContactSource = SampleContacts(),
+    line: PhoneLine = SampleLine(),
+) : Entity() {
     /** Contacts and calls, which the dial pad's suggestions and the call log read. */
     val access = AccessModel(Need(listOf(PhonePermissions.ReadContacts, PhonePermissions.ReadCallLog)), asker)
 
     /** The phone's contacts, loaded once [access] allows it. */
     val contacts = ContactsModel(source)
+
+    /** The dial pad, which suggests from [contacts]. */
+    val dial = DialModel(line, contacts, asker)
+
+    /** The page shown. */
+    var tab: PhoneTab by state(PhoneTab.Keypad)
 
     init {
         observe(access) { if (it.allowed) contacts.start() }
@@ -35,6 +50,7 @@ class PhoneModel(asker: PlatformAsker, source: ContactSource = SampleContacts())
     override fun release() {
         access.release()
         contacts.release()
+        dial.release()
         super.release()
     }
 }
