@@ -2,7 +2,11 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.*
 import dev.kpui.desktop.application
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.asker
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherStore
@@ -18,8 +22,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.system.exitProcess
 
 /**
- * The gallery in a window, or with `--app=chat`, `--app=music` or `--app=launcher` one of the
- * example apps;
+ * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
+ * `~/Pictures`) or `--app=launcher` one of the example apps;
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
  * comparing its start with the native program's (roadmap M6).
@@ -34,6 +38,18 @@ fun main(args: Array<String>) {
         "music" -> {
             installMusicKeys()
             application { window(title = "Music", width = 1280, height = 800) { MusicView() } }
+        }
+        "photos" -> application {
+            // The user's pictures folder, or the folder given with `--folder=...`.
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
+                ?: File(System.getProperty("user.home"), "Pictures").path
+            lateinit var asker: PlatformAsker
+            val model = GalleryModel(object : PlatformAsker {
+                override suspend fun <A> ask(request: PlatformRequest<A>): A = asker.ask(request)
+                override suspend fun openSettings() {}
+            }, FolderMedia(File(folder)), SystemDates)
+            window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also { asker = it.window.asker() }
+            model.resume()
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.

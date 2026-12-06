@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- The messages app: reading SMS and MMS (S1). -->
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- The gallery: photos and videos (G1); Android 14 lets the user allow only some of them. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
@@ -92,6 +97,18 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".GalleryActivity"
+            android:label="@string/photos_name"
+            android:taskAffinity="dev.kpui.examples.photos"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

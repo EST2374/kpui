@@ -5,5 +5,6 @@
     <string name="music_name">kpui Music</string>
     <string name="phone_name">kpui Phone</string>
     <string name="messages_name">kpui Messages</string>
+    <string name="photos_name">kpui Photos</string>
     <string name="launcher_name">kpui Launcher</string>
 </resources>
