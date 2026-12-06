@@ -4,6 +4,7 @@ import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Found
 import dev.kpui.Kpui
+import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
 import dev.kpui.Scene
@@ -97,6 +98,44 @@ class HeadlessWindow(
     override fun requestFrameAfter(delayMillis: Long) {}
     override fun setCursor(cursor: Cursor) { this.cursor = cursor }
     override fun setTextInputActive(active: Boolean) { textInputActive = active }
+
+    /**
+     * How the window answers what its views and models ask the platform ([Window.ask]): return
+     * an answer of the request's type. The default answers [PlatformRequest.fallback], as the
+     * desktop does. Set it to `null` to keep requests open until the test calls [answer], to
+     * see what the app shows while the system's dialog would be up:
+     *
+     * ```
+     * window.answerRequests = { if (it is PermissionRequest) PermissionAnswer(it.permissions.associateWith { PermissionState.Denied }) else it.fallback }
+     * ```
+     */
+    var answerRequests: ((PlatformRequest<*>) -> Any?)? = { it.fallback }
+
+    /** Every request asked so far, in order, answered or not. */
+    val requests: List<PlatformRequest<*>> get() = asked
+
+    /** The requests that wait for [answer], when [answerRequests] is `null`. */
+    val openRequests: List<PlatformRequest<*>> get() = waiting.keys.toList()
+
+    private val asked = ArrayList<PlatformRequest<*>>()
+    private val waiting = LinkedHashMap<PlatformRequest<*>, (Any?) -> Unit>()
+
+    override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) {
+        asked += request
+        val answers = answerRequests
+        if (answers != null) answer(answers(request)) else waiting[request] = answer
+    }
+
+    /**
+     * Answers the open [request] with [value], as the user would in the system's dialog, and
+     * runs the coroutines that waited for it when the window has a [clock].
+     */
+    fun <A> answer(request: PlatformRequest<A>, value: A) {
+        val answer = waiting.remove(request) ?: error("$request is not open; open are $openRequests")
+        answer(value)
+        clock?.runCurrent()
+        frameRequested = true
+    }
 
     /**
      * Gives the window a new size, as a user dragging its edge would, and asks for a frame.

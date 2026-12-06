@@ -961,6 +961,36 @@ public final class dev/kpui/Path$Verb : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Path$Verb;
 }
 
+public final class dev/kpui/PermissionAnswer {
+	public fun <init> (Ljava/util/Map;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun get (Ljava/lang/String;)Ldev/kpui/PermissionState;
+	public final fun getAllGranted ()Z
+	public final fun getAnyDeniedForGood ()Z
+	public final fun getStates ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PermissionRequest : dev/kpui/PlatformRequest {
+	public fun <init> (Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAsk ()Z
+	public fun getFallback ()Ldev/kpui/PermissionAnswer;
+	public synthetic fun getFallback ()Ljava/lang/Object;
+	public final fun getPermissions ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PermissionState : java/lang/Enum {
+	public static final field Denied Ldev/kpui/PermissionState;
+	public static final field DeniedForGood Ldev/kpui/PermissionState;
+	public static final field Granted Ldev/kpui/PermissionState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/PermissionState;
+	public static fun values ()[Ldev/kpui/PermissionState;
+}
+
 public final class dev/kpui/Placement : java/lang/Enum {
 	public static final field AboveCenter Ldev/kpui/Placement;
 	public static final field AboveEnd Ldev/kpui/Placement;
@@ -976,6 +1006,11 @@ public final class dev/kpui/Placement : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/Placement;
 	public static fun values ()[Ldev/kpui/Placement;
+}
+
+public abstract class dev/kpui/PlatformRequest {
+	public fun <init> ()V
+	public abstract fun getFallback ()Ljava/lang/Object;
 }
 
 public final class dev/kpui/PlatformView : dev/kpui/Div {
@@ -1150,6 +1185,16 @@ public final class dev/kpui/Role : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/Role;
 	public static fun values ()[Ldev/kpui/Role;
+}
+
+public final class dev/kpui/RoleRequest : dev/kpui/PlatformRequest {
+	public fun <init> (Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAsk ()Z
+	public fun getFallback ()Ljava/lang/Boolean;
+	public synthetic fun getFallback ()Ljava/lang/Object;
+	public final fun getRole ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kpui/Scene {
@@ -1775,6 +1820,7 @@ public final class dev/kpui/Window {
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;ILjava/lang/Object;)F
+	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;
 	public final fun back ()Z
@@ -1878,6 +1924,7 @@ public final class dev/kpui/Window {
 }
 
 public abstract interface class dev/kpui/WindowHost {
+	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun placePlatformViews (Ljava/util/List;)V
@@ -1892,6 +1939,7 @@ public abstract interface class dev/kpui/WindowHost {
 }
 
 public final class dev/kpui/WindowHost$DefaultImpls {
+	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
@@ -1936,6 +1984,7 @@ public abstract interface class dev/kpui/desktop/DesktopSurfaceFactory {
 }
 
 public final class dev/kpui/desktop/DesktopWindow : dev/kpui/WindowHost {
+	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public final fun close ()V
 	public fun getClipboardText ()Ljava/lang/String;
 	public final fun getFrame ()Ljavax/swing/JFrame;
@@ -1958,6 +2007,8 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public synthetic fun <init> (IIFILdev/kpui/VirtualClock;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (IIFILdev/kpui/VirtualClock;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun advance (J)V
+	public final fun answer (Ldev/kpui/PlatformRequest;Ljava/lang/Object;)V
+	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public final fun boundsOf (Ljava/lang/Object;)Ldev/kpui/Rect;
 	public final fun click (FF)V
 	public final fun click (Ldev/kpui/Found;)V
@@ -1966,12 +2017,15 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun dispose ()V
 	public final fun find (Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/desktop/HeadlessWindow;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
+	public final fun getAnswerRequests ()Lkotlin/jvm/functions/Function1;
 	public fun getClipboardText ()Ljava/lang/String;
 	public final fun getClock ()Ldev/kpui/VirtualClock;
 	public final fun getCursor ()Ldev/kpui/Cursor;
 	public final fun getFrameRequested ()Z
 	public final fun getHeight ()I
+	public final fun getOpenRequests ()Ljava/util/List;
 	public final fun getPlatformViews ()Ljava/util/List;
+	public final fun getRequests ()Ljava/util/List;
 	public final fun getScale ()F
 	public final fun getTextInputActive ()Z
 	public synthetic fun getTextSystem ()Ldev/kpui/TextSystem;
@@ -1989,6 +2043,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public fun resetInputMethod ()V
 	public final fun resize (II)V
 	public final fun screenshot (Ljava/io/File;)V
+	public final fun setAnswerRequests (Lkotlin/jvm/functions/Function1;)V
 	public fun setClipboardText (Ljava/lang/String;)V
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V

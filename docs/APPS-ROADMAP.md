@@ -21,7 +21,7 @@ workaround in the example that hides the gap.
 
 Shared groundwork
 
-- [ ] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
+- [ ] U1 Asking Android: permissions, roles and confirmations · Depends on: K10 (done)
 - [ ] U2 Settings that survive · Depends on: K7 (its plain half)
 - [ ] U3 Contacts as a source · Depends on: U1
 

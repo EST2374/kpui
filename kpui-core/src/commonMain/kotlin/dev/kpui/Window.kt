@@ -6,7 +6,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** What a [Window] needs from the platform it lives on. Implemented by the desktop and Android hosts. */
 @ExperimentalKpuiApi
@@ -52,6 +55,16 @@ interface WindowHost {
      * ([Window.holdPress]): the native view gets a cancel and no more of it.
      */
     fun takePlatformPress(key: Any) {}
+
+    /**
+     * Answers [request] by calling [answer] once, on the UI thread, with a value of the
+     * request's answer type: at once, or when the user is done with the system's dialog. A host
+     * that does not know the request answers [PlatformRequest.fallback], as this default does.
+     * [Window.ask] sends one request at a time.
+     */
+    fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) {
+        answer(request.fallback)
+    }
 
     var clipboardText: String?
 }
@@ -2016,6 +2029,32 @@ class Window(private val host: WindowHost, private val root: View) {
             return true
         }
         return false
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Asking the platform
+    // -----------------------------------------------------------------------------------------
+
+    // Android shows one permission dialog at a time and refuses a second request while one is
+    // open, so the window asks one question after the other.
+    private val asking = Mutex()
+
+    /**
+     * Asks the platform [request] and suspends until it answers: a permission, a role, an
+     * activity's result (see [PlatformRequest]). Requests of the same window wait for each
+     * other. If the calling coroutine is cancelled meanwhile, the answer is dropped; the
+     * system's dialog, once shown, stays until the user closes it.
+     */
+    suspend fun <A> ask(request: PlatformRequest<A>): A = asking.withLock {
+        suspendCancellableCoroutine { continuation ->
+            var answered = false
+            host.ask(request) { value ->
+                if (answered) return@ask
+                answered = true
+                @Suppress("UNCHECKED_CAST")
+                if (continuation.isActive) continuation.resume(value as A)
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------------

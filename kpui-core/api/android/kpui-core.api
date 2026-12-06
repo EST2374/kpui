@@ -961,6 +961,36 @@ public final class dev/kpui/Path$Verb : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Path$Verb;
 }
 
+public final class dev/kpui/PermissionAnswer {
+	public fun <init> (Ljava/util/Map;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun get (Ljava/lang/String;)Ldev/kpui/PermissionState;
+	public final fun getAllGranted ()Z
+	public final fun getAnyDeniedForGood ()Z
+	public final fun getStates ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PermissionRequest : dev/kpui/PlatformRequest {
+	public fun <init> (Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAsk ()Z
+	public fun getFallback ()Ldev/kpui/PermissionAnswer;
+	public synthetic fun getFallback ()Ljava/lang/Object;
+	public final fun getPermissions ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PermissionState : java/lang/Enum {
+	public static final field Denied Ldev/kpui/PermissionState;
+	public static final field DeniedForGood Ldev/kpui/PermissionState;
+	public static final field Granted Ldev/kpui/PermissionState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/PermissionState;
+	public static fun values ()[Ldev/kpui/PermissionState;
+}
+
 public final class dev/kpui/Placement : java/lang/Enum {
 	public static final field AboveCenter Ldev/kpui/Placement;
 	public static final field AboveEnd Ldev/kpui/Placement;
@@ -976,6 +1006,11 @@ public final class dev/kpui/Placement : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/Placement;
 	public static fun values ()[Ldev/kpui/Placement;
+}
+
+public abstract class dev/kpui/PlatformRequest {
+	public fun <init> ()V
+	public abstract fun getFallback ()Ljava/lang/Object;
 }
 
 public final class dev/kpui/PlatformView : dev/kpui/Div {
@@ -1150,6 +1185,16 @@ public final class dev/kpui/Role : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/Role;
 	public static fun values ()[Ldev/kpui/Role;
+}
+
+public final class dev/kpui/RoleRequest : dev/kpui/PlatformRequest {
+	public fun <init> (Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAsk ()Z
+	public fun getFallback ()Ljava/lang/Boolean;
+	public synthetic fun getFallback ()Ljava/lang/Object;
+	public final fun getRole ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kpui/Scene {
@@ -1775,6 +1820,7 @@ public final class dev/kpui/Window {
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;ILjava/lang/Object;)F
+	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;
 	public final fun back ()Z
@@ -1878,6 +1924,7 @@ public final class dev/kpui/Window {
 }
 
 public abstract interface class dev/kpui/WindowHost {
+	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun placePlatformViews (Ljava/util/List;)V
@@ -1892,6 +1939,7 @@ public abstract interface class dev/kpui/WindowHost {
 }
 
 public final class dev/kpui/WindowHost$DefaultImpls {
+	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
@@ -1906,6 +1954,22 @@ public final class dev/kpui/WindowInfo {
 public final class dev/kpui/WindowInfoKt {
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;
+}
+
+public final class dev/kpui/android/ActivityResult {
+	public fun <init> (ILandroid/content/Intent;)V
+	public final fun getData ()Landroid/content/Intent;
+	public final fun getOk ()Z
+	public final fun getResultCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/android/ActivityResultRequest : dev/kpui/PlatformRequest {
+	public fun <init> (Landroid/content/Intent;)V
+	public fun getFallback ()Ldev/kpui/android/ActivityResult;
+	public synthetic fun getFallback ()Ljava/lang/Object;
+	public final fun getIntent ()Landroid/content/Intent;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kpui/android/AndroidFonts : dev/kpui/FontSystem {
@@ -1963,11 +2027,28 @@ public final class dev/kpui/android/AndroidTextSystem : dev/kpui/TextSystem {
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
 }
 
+public final class dev/kpui/android/IntentSenderRequest : dev/kpui/PlatformRequest {
+	public fun <init> (Landroid/content/IntentSender;Landroid/content/Intent;)V
+	public synthetic fun <init> (Landroid/content/IntentSender;Landroid/content/Intent;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getFallback ()Ldev/kpui/android/ActivityResult;
+	public synthetic fun getFallback ()Ljava/lang/Object;
+	public final fun getFillIn ()Landroid/content/Intent;
+	public final fun getSender ()Landroid/content/IntentSender;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/android/KpuiRequestActivity : android/app/Activity {
+	public fun <init> ()V
+	public fun onRequestPermissionsResult (I[Ljava/lang/String;[I)V
+}
+
 public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/WindowHost {
 	public fun <init> (Landroid/content/Context;)V
 	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
 	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun addPlatformView (Ljava/lang/Object;Landroid/view/View;)V
+	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public fun computeScroll ()V
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;

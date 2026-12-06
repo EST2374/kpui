@@ -137,6 +137,18 @@ final enum class dev.kpui/Overflow : kotlin/Enum<dev.kpui/Overflow> { // dev.kpu
     final fun values(): kotlin/Array<dev.kpui/Overflow> // dev.kpui/Overflow.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/PermissionState : kotlin/Enum<dev.kpui/PermissionState> { // dev.kpui/PermissionState|null[0]
+    enum entry Denied // dev.kpui/PermissionState.Denied|null[0]
+    enum entry DeniedForGood // dev.kpui/PermissionState.DeniedForGood|null[0]
+    enum entry Granted // dev.kpui/PermissionState.Granted|null[0]
+
+    final val entries // dev.kpui/PermissionState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/PermissionState> // dev.kpui/PermissionState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/PermissionState // dev.kpui/PermissionState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/PermissionState> // dev.kpui/PermissionState.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/Placement : kotlin/Enum<dev.kpui/Placement> { // dev.kpui/Placement|null[0]
     enum entry AboveCenter // dev.kpui/Placement.AboveCenter|null[0]
     enum entry AboveEnd // dev.kpui/Placement.AboveEnd|null[0]
@@ -332,6 +344,7 @@ abstract interface dev.kpui/WindowHost { // dev.kpui/WindowHost|null[0]
     abstract fun requestFrameAfter(kotlin/Long) // dev.kpui/WindowHost.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
     abstract fun setCursor(dev.kpui/Cursor) // dev.kpui/WindowHost.setCursor|setCursor(dev.kpui.Cursor){}[0]
     abstract fun setTextInputActive(kotlin/Boolean) // dev.kpui/WindowHost.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+    open fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui/WindowHost.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
     open fun placePlatformViews(kotlin.collections/List<dev.kpui/PlatformViewBox>) // dev.kpui/WindowHost.placePlatformViews|placePlatformViews(kotlin.collections.List<dev.kpui.PlatformViewBox>){}[0]
     open fun resetInputMethod() // dev.kpui/WindowHost.resetInputMethod|resetInputMethod(){}[0]
     open fun setHandlesBack(kotlin/Boolean) // dev.kpui/WindowHost.setHandlesBack|setHandlesBack(kotlin.Boolean){}[0]
@@ -466,6 +479,13 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
 sealed interface dev.kpui/Fill // dev.kpui/Fill|null[0]
 
 sealed interface dev.kpui/Length // dev.kpui/Length|null[0]
+
+abstract class <#A: out kotlin/Any?> dev.kpui/PlatformRequest { // dev.kpui/PlatformRequest|null[0]
+    constructor <init>() // dev.kpui/PlatformRequest.<init>|<init>(){}[0]
+
+    abstract val fallback // dev.kpui/PlatformRequest.fallback|{}fallback[0]
+        abstract fun <get-fallback>(): #A // dev.kpui/PlatformRequest.fallback.<get-fallback>|<get-fallback>(){}[0]
+}
 
 abstract class dev.kpui/Element { // dev.kpui/Element|null[0]
     constructor <init>() // dev.kpui/Element.<init>|<init>(){}[0]
@@ -1084,6 +1104,35 @@ final class dev.kpui/Path { // dev.kpui/Path|null[0]
     }
 }
 
+final class dev.kpui/PermissionAnswer { // dev.kpui/PermissionAnswer|null[0]
+    constructor <init>(kotlin.collections/Map<kotlin/String, dev.kpui/PermissionState>) // dev.kpui/PermissionAnswer.<init>|<init>(kotlin.collections.Map<kotlin.String,dev.kpui.PermissionState>){}[0]
+
+    final val allGranted // dev.kpui/PermissionAnswer.allGranted|{}allGranted[0]
+        final fun <get-allGranted>(): kotlin/Boolean // dev.kpui/PermissionAnswer.allGranted.<get-allGranted>|<get-allGranted>(){}[0]
+    final val anyDeniedForGood // dev.kpui/PermissionAnswer.anyDeniedForGood|{}anyDeniedForGood[0]
+        final fun <get-anyDeniedForGood>(): kotlin/Boolean // dev.kpui/PermissionAnswer.anyDeniedForGood.<get-anyDeniedForGood>|<get-anyDeniedForGood>(){}[0]
+    final val states // dev.kpui/PermissionAnswer.states|{}states[0]
+        final fun <get-states>(): kotlin.collections/Map<kotlin/String, dev.kpui/PermissionState> // dev.kpui/PermissionAnswer.states.<get-states>|<get-states>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/PermissionAnswer.equals|equals(kotlin.Any?){}[0]
+    final fun get(kotlin/String): dev.kpui/PermissionState // dev.kpui/PermissionAnswer.get|get(kotlin.String){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/PermissionAnswer.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/PermissionAnswer.toString|toString(){}[0]
+}
+
+final class dev.kpui/PermissionRequest : dev.kpui/PlatformRequest<dev.kpui/PermissionAnswer> { // dev.kpui/PermissionRequest|null[0]
+    constructor <init>(kotlin.collections/List<kotlin/String>, kotlin/Boolean = ...) // dev.kpui/PermissionRequest.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.Boolean){}[0]
+
+    final val ask // dev.kpui/PermissionRequest.ask|{}ask[0]
+        final fun <get-ask>(): kotlin/Boolean // dev.kpui/PermissionRequest.ask.<get-ask>|<get-ask>(){}[0]
+    final val fallback // dev.kpui/PermissionRequest.fallback|{}fallback[0]
+        final fun <get-fallback>(): dev.kpui/PermissionAnswer // dev.kpui/PermissionRequest.fallback.<get-fallback>|<get-fallback>(){}[0]
+    final val permissions // dev.kpui/PermissionRequest.permissions|{}permissions[0]
+        final fun <get-permissions>(): kotlin.collections/List<kotlin/String> // dev.kpui/PermissionRequest.permissions.<get-permissions>|<get-permissions>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/PermissionRequest.toString|toString(){}[0]
+}
+
 final class dev.kpui/PlatformView : dev.kpui/Div { // dev.kpui/PlatformView|null[0]
     final val key // dev.kpui/PlatformView.key|{}key[0]
         final fun <get-key>(): kotlin/Any // dev.kpui/PlatformView.key.<get-key>|<get-key>(){}[0]
@@ -1216,6 +1265,19 @@ final class dev.kpui/Rect { // dev.kpui/Rect|null[0]
 
         final fun ltrb(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float): dev.kpui/Rect // dev.kpui/Rect.Companion.ltrb|ltrb(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     }
+}
+
+final class dev.kpui/RoleRequest : dev.kpui/PlatformRequest<kotlin/Boolean> { // dev.kpui/RoleRequest|null[0]
+    constructor <init>(kotlin/String, kotlin/Boolean = ...) // dev.kpui/RoleRequest.<init>|<init>(kotlin.String;kotlin.Boolean){}[0]
+
+    final val ask // dev.kpui/RoleRequest.ask|{}ask[0]
+        final fun <get-ask>(): kotlin/Boolean // dev.kpui/RoleRequest.ask.<get-ask>|<get-ask>(){}[0]
+    final val fallback // dev.kpui/RoleRequest.fallback|{}fallback[0]
+        final fun <get-fallback>(): kotlin/Boolean // dev.kpui/RoleRequest.fallback.<get-fallback>|<get-fallback>(){}[0]
+    final val role // dev.kpui/RoleRequest.role|{}role[0]
+        final fun <get-role>(): kotlin/String // dev.kpui/RoleRequest.role.<get-role>|<get-role>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/RoleRequest.toString|toString(){}[0]
 }
 
 final class dev.kpui/Scene { // dev.kpui/Scene|null[0]
@@ -1835,6 +1897,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun snap(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float): dev.kpui/Rect // dev.kpui/Window.snap|snap(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     final fun state(dev.kpui/ElementId): dev.kpui/ElementState // dev.kpui/Window.state|state(dev.kpui.ElementId){}[0]
     final fun textInput(kotlin/String): kotlin/Boolean // dev.kpui/Window.textInput|textInput(kotlin.String){}[0]
+    final suspend fun <#A1: kotlin/Any?> ask(dev.kpui/PlatformRequest<#A1>): #A1 // dev.kpui/Window.ask|ask(dev.kpui.PlatformRequest<0:0>){0§<kotlin.Any?>}[0]
 }
 
 final class dev.kpui/WindowInfo { // dev.kpui/WindowInfo|null[0]

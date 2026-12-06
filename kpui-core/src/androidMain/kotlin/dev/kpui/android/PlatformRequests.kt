@@ -1,0 +1,197 @@
+package dev.kpui.android
+
+import android.app.Activity
+import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import dev.kpui.PermissionAnswer
+import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
+import dev.kpui.PlatformRequest
+import dev.kpui.RoleRequest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/** What an activity started for its result answered: its result code and the intent it set. */
+class ActivityResult(val resultCode: Int, val data: Intent?) {
+    /** Whether the activity finished with [Activity.RESULT_OK]. */
+    val ok: Boolean get() = resultCode == Activity.RESULT_OK
+
+    override fun toString(): String = "ActivityResult($resultCode, $data)"
+}
+
+/**
+ * Starts [intent] for its result: a picker, the system's settings page for the app, anything
+ * that `startActivityForResult` starts. If no activity takes the intent, or the platform
+ * refuses to start it, the answer is [Activity.RESULT_CANCELED].
+ */
+class ActivityResultRequest(val intent: Intent) : PlatformRequest<ActivityResult>() {
+    override val fallback: ActivityResult get() = ActivityResult(Activity.RESULT_CANCELED, null)
+
+    override fun toString(): String = "ActivityResultRequest($intent)"
+}
+
+/**
+ * Starts [sender] for its result: the system's confirmation dialogs hand one out
+ * (`MediaStore.createDeleteRequest`, `createTrashRequest`, `createWriteRequest`). [fillIn] is
+ * merged into its intent, as in `startIntentSenderForResult`.
+ */
+class IntentSenderRequest(val sender: IntentSender, val fillIn: Intent? = null) : PlatformRequest<ActivityResult>() {
+    override val fallback: ActivityResult get() = ActivityResult(Activity.RESULT_CANCELED, null)
+
+    override fun toString(): String = "IntentSenderRequest($sender)"
+}
+
+/**
+ * Answers [PlatformRequest]s on Android. What is known without asking (a permission the app has,
+ * a role it holds) is answered at once; everything else is asked through
+ * [KpuiRequestActivity], an invisible activity of kpui's own that receives the system's
+ * callbacks. So an app's activity routes no `onActivityResult` or
+ * `onRequestPermissionsResult` and keeps no request codes.
+ */
+internal object PlatformRequests {
+    private class Pending(val request: PlatformRequest<*>, val answer: (Any?) -> Unit)
+
+    private val ids = AtomicInteger()
+    private val pending = ConcurrentHashMap<Int, Pending>()
+
+    // Permissions this app asked for before, so that a refusal without the system's rationale
+    // can be told apart from a permission never asked for (both have no rationale).
+    private const val PREFS = "dev.kpui.requests"
+
+    fun ask(context: Context, request: PlatformRequest<*>, answer: (Any?) -> Unit) {
+        when (request) {
+            is PermissionRequest -> {
+                val found = permissionAnswer(context, request.permissions, activity = context as? Activity)
+                if (!request.ask || found.allGranted) return answer(found)
+            }
+            is RoleRequest -> {
+                if (Build.VERSION.SDK_INT < 29) return answer(false)
+                val roles = context.getSystemService(RoleManager::class.java)
+                if (roles == null || !roles.isRoleAvailable(request.role)) return answer(false)
+                if (!request.ask || roles.isRoleHeld(request.role)) return answer(roles.isRoleHeld(request.role))
+            }
+            is ActivityResultRequest, is IntentSenderRequest -> {}
+            else -> return answer(request.fallback)
+        }
+        val id = ids.incrementAndGet()
+        pending[id] = Pending(request, answer)
+        val intent = Intent(context, KpuiRequestActivity::class.java).putExtra(KpuiRequestActivity.EXTRA_ID, id)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: RuntimeException) {
+            // ActivityNotFoundException when an app's manifest dropped kpui's activity,
+            // SecurityException from a platform that refuses: the question goes unasked.
+            pending.remove(id)
+            answer(request.fallback)
+        }
+    }
+
+    fun request(id: Int): PlatformRequest<*>? = pending[id]?.request
+
+    fun complete(id: Int, value: Any?) {
+        pending.remove(id)?.answer?.invoke(value)
+    }
+
+    fun permissionAnswer(context: Context, permissions: List<String>, activity: Activity?): PermissionAnswer {
+        val asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("asked", emptySet())!!
+        return PermissionAnswer(permissions.associateWith { name ->
+            when {
+                context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED -> PermissionState.Granted
+                activity != null && name in asked && !activity.shouldShowRequestPermissionRationale(name) ->
+                    PermissionState.DeniedForGood
+                else -> PermissionState.Denied
+            }
+        })
+    }
+
+    fun rememberAsked(context: Context, permissions: Collection<String>) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val asked = prefs.getStringSet("asked", emptySet())!! + permissions
+        prefs.edit().putStringSet("asked", asked).apply()
+    }
+}
+
+/**
+ * The invisible activity through which kpui asks Android what only an activity can ask: runtime
+ * permissions, roles, activities started for a result and intent senders. It shows nothing of
+ * its own, starts the system's dialog, hands the answer to the waiting [dev.kpui.Window.ask] and
+ * finishes. Declared in kpui-core's manifest, which apps merge; apps never start it themselves.
+ */
+class KpuiRequestActivity : Activity() {
+    private var id = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        id = intent.getIntExtra(EXTRA_ID, 0)
+        val request = PlatformRequests.request(id)
+        // Gone when the process was restarted while the system's dialog was up: nobody waits.
+        if (request == null) return close()
+        // Recreated while the dialog is up: the answer still comes to this activity.
+        if (savedInstanceState != null) return
+        try {
+            when (request) {
+                is PermissionRequest -> {
+                    val missing = request.permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                    requestPermissions(missing.toTypedArray(), CODE)
+                }
+                is RoleRequest -> {
+                    // PlatformRequests sends a role here only from Android 10 on, where roles exist.
+                    if (Build.VERSION.SDK_INT < 29) return answer(false)
+                    val roles = getSystemService(RoleManager::class.java)
+                    startActivityForResult(roles.createRequestRoleIntent(request.role), CODE)
+                }
+                is ActivityResultRequest -> startActivityForResult(request.intent, CODE)
+                is IntentSenderRequest -> startIntentSenderForResult(request.sender, CODE, request.fillIn, 0, 0, 0)
+                else -> answer(request.fallback)
+            }
+        } catch (e: ActivityNotFoundException) {
+            answer(request.fallback)
+        } catch (e: SecurityException) {
+            answer(request.fallback)
+        } catch (e: IntentSender.SendIntentException) {
+            answer(request.fallback)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        val request = PlatformRequests.request(id) as? PermissionRequest ?: return close()
+        // An empty result means the dialog was dismissed without a choice: nothing was refused.
+        if (permissions.isNotEmpty()) PlatformRequests.rememberAsked(this, permissions.toList())
+        answer(PlatformRequests.permissionAnswer(this, request.permissions, activity = this))
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        when (val request = PlatformRequests.request(id)) {
+            null -> close()
+            // The role's dialog has no reliable result code on every phone; whether the role is
+            // held now is the answer.
+            is RoleRequest -> answer(Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(request.role))
+            else -> answer(ActivityResult(resultCode, data))
+        }
+    }
+
+    private fun answer(value: Any?) {
+        PlatformRequests.complete(id, value)
+        close()
+    }
+
+    private fun close() {
+        finish()
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < 34) overridePendingTransition(0, 0)
+    }
+
+    internal companion object {
+        const val EXTRA_ID = "dev.kpui.request"
+        private const val CODE = 1
+    }
+}

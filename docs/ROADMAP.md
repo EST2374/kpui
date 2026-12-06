@@ -1315,6 +1315,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K10 Asking the platform and waiting for its answer
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
@@ -1335,6 +1336,30 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   of the layers around a box reaches the native view, and TalkBack finds the shown native
   views. Nine cases in `WindowTest`. Not done: rounded clips (a native view is clipped to a
   rectangle), and a native view that is partly covered is hidden as a whole.
+
+**K10 · Asking the platform and waiting for its answer.**
+- Runtime permissions, roles, the system's confirmation dialogs and activities started for a
+  result, as one `suspend` call a handler or a model awaits: `window.ask(request)`.
+- On Android `KpuiView` (or a small helper in `dev.kpui.android`) receives the callbacks, so
+  an activity routes no `onActivityResult` by request codes; the desktop answers at once; the
+  tests answer what the test says.
+- **Done.** `PlatformRequest<A>` in common code with `PermissionRequest` (an answer per
+  permission: granted, denied, or denied for good) and `RoleRequest`; `dev.kpui.android` adds
+  `ActivityResultRequest` and `IntentSenderRequest`. Each request has a `fallback`, which hosts
+  without it answer (the desktop, the native and web hosts: permissions granted, no roles).
+  `Window.ask` asks one question at a time, since Android refuses a second permission dialog
+  while one is open, and a cancelled caller drops its answer. On Android, what is known
+  without asking is answered at once; the rest goes through `KpuiRequestActivity`, an
+  invisible activity in kpui-core's manifest that starts the system's dialog and finishes with
+  its answer, so the app's activities need no code at all. "Denied for good" is a refusal
+  without the system's rationale for a permission the app asked for before (kpui remembers
+  which, since Android gives both cases no rationale). `HeadlessWindow.answerRequests` answers
+  in tests, or keeps the requests open (`openRequests`, `answer`) to check what the app shows
+  meanwhile; five cases in `PlatformRequestTest`. Checked on the Galaxy S24: granting, a first
+  refusal (denied), a refusal Android fixed (denied for good), a role check and the app's page
+  in the settings as an activity result, with the app visible under the system's dialog.
+  Not done: the launcher's widget binding still routes its results by hand (it moves to
+  `ActivityResultRequest` with the next launcher change).
 
 ### Actions track (A)
 
