@@ -285,3 +285,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
    `kotlinx-datetime` would be a new dependency. The app defines `Dates` with `java.util`
    on Android and a small UTC calendar for the tests. *Would help:* a `Dates`-like service of
    the host, or `kotlinx-datetime` as the framework's choice.
+10. **Loading on demand from `render`.** MMS pictures load when their bubble is drawn:
+    `render` calls `model.picture(key)`, which returns what it has and starts a coroutine
+    for the rest, whose result is state, so the bubble draws again. It works because the
+    list renders only the rows in view, but it is a side effect in `render` that each app
+    has to get right (load once, drop the old ones, load again when needed). *Would help:*
+    K8, the same as point 4.

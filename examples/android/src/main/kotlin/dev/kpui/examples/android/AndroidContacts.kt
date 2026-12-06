@@ -76,7 +76,26 @@ class AndroidContacts(context: Context) : ContactSource {
         }
     }
 
-    override fun format(number: String): String = PhoneNumberUtils.formatNumber(number, country) ?: number
+    /**
+     * [number] as the phone's own apps show it: a number of this country in national form
+     * (`0660 1072131`), any other in international form (`+49 151 23456789`).
+     */
+    override fun format(number: String): String =
+        PhoneNumberUtils.formatNumber(national(number) ?: number, country) ?: number
+
+    // Android has no public map from a country to its calling code (FEEDBACK.md, "Everyday
+    // apps" 5): a "+" number is this country's when dropping one to three digits of code and
+    // putting the trunk "0" in front gives the same number here.
+    private fun national(number: String): String? {
+        val digits = number.filter { it.isDigit() || it == '+' }
+        if (!digits.startsWith("+")) return null
+        for (code in 1..3) {
+            if (digits.length <= code + 4) break
+            val candidate = "0" + digits.substring(code + 1)
+            if (PhoneNumberUtils.formatNumberToE164(candidate, country) == digits) return candidate
+        }
+        return null
+    }
 
     override fun observe(onChange: () -> Unit): Subscription {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {

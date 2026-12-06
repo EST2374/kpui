@@ -39,7 +39,7 @@ Gallery (daily use first)
 
 Messages
 
-- [ ] S1 Reading the phone's messages · Depends on: U1, U3
+- [x] S1 Reading the phone's messages · Depends on: U1, U3
 - [ ] S2 Becoming the default SMS app · Depends on: S1, K6
 - [ ] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
 - [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
@@ -338,6 +338,25 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - Tests: made-up conversations, sorting by the last message, a thread with SMS and MMS.
 - On the phone: the conversation list matches Samsung's Messages, conversation by
   conversation.
+- Done: `messages/` (`MessageStore`, `MessagesModel`, `MessagesView`, `SampleMessages`) and
+  `AndroidMessages` with a "kpui Messages" activity in the Android example. Conversations come
+  from `content://mms-sms/conversations` and the canonical addresses. A conversation's SMS and
+  MMS (its parts from `content://mms/part`, a group's senders from its addresses) are merged by
+  time, the latest 500. MMS pictures are decoded only when their row is shown, at most 720
+  pixels a side, 40 kept. `Dates` moved to the apps' common code for this, and phone numbers
+  of the phone's own country are now shown in national form, as the system's apps show them.
+- Checked on the S24 against Google Messages, which is the default SMS app there, not Samsung's:
+  - The conversations, their order, names and numbers are the same.
+  - A conversation whose last messages were RCS chats has a later date in the threads table
+    than any message the providers hold, and no snippet. The app says "Chat message" in the
+    list and explains in the conversation that only the phone's own app can show those.
+  - The unread counts differ from Google's. Google Messages keeps what was read in its own
+    database and does not mark every message read in the provider, so the provider's `read`
+    is behind. Only the default SMS app may write it (S2).
+  - The phone holds MMS with text only. The picture path is covered by the tests and the
+    screenshot, not by the phone.
+- Left for later, as Google's app has them: search, archived and spam folders, a link preview,
+  copying a code from a message, and a thread anchored to the bottom when it is short.
 
 ### S2 · Becoming the default SMS app
 

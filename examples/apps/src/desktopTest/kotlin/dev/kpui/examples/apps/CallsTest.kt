@@ -12,7 +12,6 @@ import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PlacedCall
 import dev.kpui.examples.apps.phone.SampleCalls
-import dev.kpui.examples.apps.phone.SampleDates
 import dev.kpui.examples.apps.phone.SampleLine
 import dev.kpui.examples.apps.phone.callDuration
 import dev.kpui.examples.apps.phone.groupCalls
@@ -87,7 +86,7 @@ class CallsTest {
         assertEquals("Today", model.dayLabel(today))
         assertEquals("Yesterday", model.dayLabel(today - 1))
         assertEquals("Friday, 4 December", model.dayLabel(today - 2))
-        assertEquals("Thursday, 29 February", dates.dayName(dates.day(1_709_208_000_000L)))
+        assertEquals("Thursday, 29 February 2024", dates.dayName(dates.day(1_709_208_000_000L)))
         assertEquals("11:35", dates.time(dates.now() - 25 * 60_000L))
         assertEquals("0:05", dates.time(SampleDates.DEC_6_2026_NOON - 12 * 3_600_000L + 5 * 60_000L))
         model.release()

@@ -12,11 +12,6 @@ import dev.kpui.Subscription
 import dev.kpui.examples.apps.phone.CallEntry
 import dev.kpui.examples.apps.phone.CallSource
 import dev.kpui.examples.apps.phone.CallType
-import dev.kpui.examples.apps.phone.Dates
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -81,29 +76,5 @@ class AndroidCalls(context: Context) : CallSource {
 
     private companion object {
         const val LIMIT = 500
-    }
-}
-
-/**
- * [Dates] in the phone's time zone, with its 12- or 24-hour clock. Day names are English, as
- * the rest of the app's text is.
- */
-class AndroidDates(context: Context) : Dates {
-    private val context = context.applicationContext
-
-    override fun now(): Long = System.currentTimeMillis()
-
-    override fun day(millis: Long): Long = Math.floorDiv(millis + TimeZone.getDefault().getOffset(millis), DAY)
-
-    override fun dayName(day: Long): String {
-        val format = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH)
-        format.timeZone = TimeZone.getTimeZone("UTC")
-        return format.format(Date(day * DAY))
-    }
-
-    override fun time(millis: Long): String = android.text.format.DateFormat.getTimeFormat(context).format(Date(millis))
-
-    private companion object {
-        const val DAY = 86_400_000L
     }
 }
