@@ -2481,6 +2481,62 @@ class WindowTest {
         assertEquals(92f, row.bottom)
     }
 
+    /** A 100 px page holding a 60 px list of ten rows 150 px down, between two spacers. */
+    private fun listInPage(): Element = div {
+        div {
+            size(100.px); overflowYScroll()
+            div { h(150.px) }
+            div {
+                h(60.px); overflowYScroll()
+                for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+            }
+            div { h(150.px) }
+        }
+    }
+
+    @Test
+    fun aWheelGestureStaysWithThePageWhenAListScrollsUnderThePointer() {
+        val (window, _, _) = window { listInPage() }
+        window.testNanos = 0L
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        // The third step brings the list under the pointer; the fourth still moves the page.
+        repeat(4) { assertTrue(window.scroll(10f, 20f, 0f, 40f)) }
+        assertEquals(-10f, rowY(0))
+        // Moving the pointer ends the gesture: the next one starts on the list.
+        window.mouseMove(10f, 24f)
+        window.mouseMove(10f, 40f)
+        window.scroll(10f, 40f, 0f, 20f)
+        assertEquals(10f, rowY(1))
+        // A list at its end hands the rest of the gesture to the page around it.
+        window.scroll(10f, 40f, 0f, -1000f)
+        assertEquals(-10f, rowY(0))
+        window.scroll(10f, 40f, 0f, -40f)
+        assertEquals(30f, rowY(0))
+        // After a pause the wheel starts over with what is under the pointer: the page here.
+        window.testNanos = 600_000_000L
+        window.scroll(10f, 10f, 0f, 20f)
+        assertEquals(10f, rowY(0))
+    }
+
+    @Test
+    fun aDragAndItsFlingStayWithThePageUntilTheNextTouch() {
+        val (window, _, _) = window { listInPage() }
+        window.testNanos = 0L
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        // The host scrolls at the point where the finger went down; a slow drag has pauses.
+        window.mouseDown(10f, 20f, touch = true)
+        window.cancelPress()
+        repeat(4) {
+            window.testNanos += 2_000_000_000L
+            assertTrue(window.scroll(10f, 20f, 0f, 40f, touch = true))
+        }
+        assertEquals(-10f, rowY(0))
+        window.mouseDown(10f, 20f, touch = true)
+        window.cancelPress()
+        window.scroll(10f, 20f, 0f, 20f, touch = true)
+        assertEquals(10f, rowY(1))
+    }
+
     /** A list with a field 150 px down, between two spacers, filling the window above the safe area. */
     private fun TestView.fieldInList(): Element = div {
         col(); h(200.px); pb(SystemAppearance.safeArea.bottom.px)

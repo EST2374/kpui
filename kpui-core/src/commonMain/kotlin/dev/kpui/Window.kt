@@ -2304,6 +2304,7 @@ class Window(private val host: WindowHost, private val root: View) {
     fun mouseMove(x: Float, y: Float, modifiers: Modifiers = Modifiers.None) {
         val point = Point(x, y)
         mouse = point
+        endWheelLatch(x, y)
         updateHover()
         // The overlay follows the pointer.
         if (inspector != null) scheduleFrame()
@@ -2342,6 +2343,8 @@ class Window(private val host: WindowHost, private val root: View) {
     ) {
         val point = Point(x, y)
         mouse = point
+        // A press starts something new; a fling still running belongs to the last gesture.
+        scrollLatch = null
         updateHover()
         if (openPopovers.isNotEmpty()) closePopoversOutside(point)
         // The scrollbars are drawn over the content and take the press before it.
@@ -2441,34 +2444,76 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
-    /** Scrolls whatever is under the pointer. Returns `false` if nothing could scroll. */
-    fun scroll(x: Float, y: Float, deltaX: Float, deltaY: Float, modifiers: Modifiers = Modifiers.None): Boolean {
+    /**
+     * Scrolls whatever is under the pointer. Returns `false` if nothing could scroll.
+     *
+     * A scroll gesture stays with the container that took its first step, as on every platform:
+     * when a page scrolls a list under the pointer, the list does not take over the rest of the
+     * gesture. Once that container is at its end, what is left goes to the containers around it.
+     * A wheel gesture ends after a pause of half a second or when the pointer moves; one
+     * with [touch] (a finger's drag and the fling after it) ends with the next press.
+     */
+    fun scroll(
+        x: Float,
+        y: Float,
+        deltaX: Float,
+        deltaY: Float,
+        modifiers: Modifiers = Modifiers.None,
+        touch: Boolean = false,
+    ): Boolean {
         val point = Point(x, y)
         val event = ScrollEvent(point, deltaX, deltaY, modifiers)
+        val now = nowNanos()
+        val latched = scrollLatch?.let { id ->
+            val alive = if (scrollLatchTouch) touch else !touch && now - scrollLatchNanos < WHEEL_LATCH_MILLIS * 1_000_000L
+            if (alive) hitboxes.indexOf(id) else -1
+        } ?: -1
+        scrollLatchNanos = now
+        if (latched >= 0) {
+            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event)) return true
+            return false
+        }
+        scrollLatch = null
         for (hitbox in chainAt(point)) {
-            val element = hitbox.element
-            val handler = element.scrollHandler
-            if (handler != null) {
-                event.bounds = hitbox.bounds
-                event.window = this
-                event.propagating = false
-                handler(event)
-                if (!event.propagating) return true
-            }
-            val scrollsX = element.style.overflowX == Overflow.Scroll
-            val scrollsY = element.style.overflowY == Overflow.Scroll
-            if (!scrollsX && !scrollsY) continue
-            val state = states[hitbox.id] ?: continue
-            val newX = if (scrollsX) (state.scrollX + deltaX).coerceIn(0f, state.maxScrollX) else state.scrollX
-            val newY = if (scrollsY) (state.scrollY + deltaY).coerceIn(0f, state.maxScrollY) else state.scrollY
-            if (newX != state.scrollX || newY != state.scrollY) {
-                state.scrollX = newX
-                state.scrollY = newY
-                invalidate(hitbox.id)
+            if (scrollOne(hitbox, event)) {
+                scrollLatch = hitbox.id
+                scrollLatchTouch = touch
+                scrollLatchX = x
+                scrollLatchY = y
                 return true
             }
         }
         return false
+    }
+
+    /** Gives [event] to [hitbox]'s wheel handler or scrolls it; `true` if that took the event. */
+    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent): Boolean {
+        val element = hitbox.element
+        val handler = element.scrollHandler
+        if (handler != null) {
+            event.bounds = hitbox.bounds
+            event.window = this
+            event.propagating = false
+            handler(event)
+            if (!event.propagating) return true
+        }
+        val scrollsX = element.style.overflowX == Overflow.Scroll
+        val scrollsY = element.style.overflowY == Overflow.Scroll
+        if (!scrollsX && !scrollsY) return false
+        val state = states[hitbox.id] ?: return false
+        val newX = if (scrollsX) (state.scrollX + event.deltaX).coerceIn(0f, state.maxScrollX) else state.scrollX
+        val newY = if (scrollsY) (state.scrollY + event.deltaY).coerceIn(0f, state.maxScrollY) else state.scrollY
+        if (newX == state.scrollX && newY == state.scrollY) return false
+        state.scrollX = newX
+        state.scrollY = newY
+        invalidate(hitbox.id)
+        return true
+    }
+
+    /** Ends a wheel gesture when the pointer moves away from where it started; see [scroll]. */
+    private fun endWheelLatch(x: Float, y: Float) {
+        if (scrollLatch == null || scrollLatchTouch) return
+        if (abs(x - scrollLatchX) > LATCH_MOVE_SLOP || abs(y - scrollLatchY) > LATCH_MOVE_SLOP) scrollLatch = null
     }
 
     /**
@@ -2528,6 +2573,14 @@ class Window(private val host: WindowHost, private val root: View) {
 
     // Set by tests that need time to pass at once; -1 reads the monotonic clock.
     internal var testNanos = -1L
+
+    // The container the scroll gesture in progress belongs to, see [scroll]: whether a finger
+    // drives it, when its last step came and where the pointer was when it began.
+    private var scrollLatch: ElementId? = null
+    private var scrollLatchTouch = false
+    private var scrollLatchNanos = 0L
+    private var scrollLatchX = 0f
+    private var scrollLatchY = 0f
 
     /**
      * Where keys and actions go: the focused element and its interactive ancestors, innermost
@@ -3014,6 +3067,15 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L
+
+        /**
+         * A pause between wheel steps after which the next one starts a new gesture: about how
+         * long browsers keep a wheel gesture on one container.
+         */
+        const val WHEEL_LATCH_MILLIS = 500L
+
+        /** How far the pointer may drift during a wheel gesture before it ends it. */
+        private const val LATCH_MOVE_SLOP = 6f
 
         /** Changed entities a window keeps between two frames before it looks at every cache instead. */
         const val MAX_CHANGED_ENTITIES = 4096

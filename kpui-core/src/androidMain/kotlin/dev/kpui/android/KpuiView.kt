@@ -523,7 +523,7 @@ class KpuiView @JvmOverloads constructor(
                         }
                     }
                 }
-                if (scrolling) current.scroll(downX, downY, lastX - x, lastY - y) else current.mouseMove(x, y)
+                if (scrolling) current.scroll(downX, downY, lastX - x, lastY - y, touch = true) else current.mouseMove(x, y)
                 lastX = x; lastY = y
             }
             MotionEvent.ACTION_UP -> {
@@ -564,7 +564,7 @@ class KpuiView @JvmOverloads constructor(
         val dy = (scroller.currY - flingY) / density
         flingX = scroller.currX
         flingY = scroller.currY
-        if ((dx != 0f || dy != 0f) && !current.scroll(downX, downY, dx, dy)) scroller.forceFinished(true)
+        if ((dx != 0f || dy != 0f) && !current.scroll(downX, downY, dx, dy, touch = true)) scroller.forceFinished(true)
         if (!scroller.isFinished) postInvalidateOnAnimation()
     }
 

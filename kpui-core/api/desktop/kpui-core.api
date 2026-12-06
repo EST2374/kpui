@@ -1901,8 +1901,8 @@ public final class dev/kpui/Window {
 	public final fun requestFrame ()V
 	public final fun requestFrameAfter (J)V
 	public final fun revealFocused ()V
-	public final fun scroll (FFFFLdev/kpui/Modifiers;)Z
-	public static synthetic fun scroll$default (Ldev/kpui/Window;FFFFLdev/kpui/Modifiers;ILjava/lang/Object;)Z
+	public final fun scroll (FFFFLdev/kpui/Modifiers;Z)Z
+	public static synthetic fun scroll$default (Ldev/kpui/Window;FFFFLdev/kpui/Modifiers;ZILjava/lang/Object;)Z
 	public final fun scrollIntoView (Ldev/kpui/ElementId;Ldev/kpui/Rect;)V
 	public static synthetic fun scrollIntoView$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ldev/kpui/Rect;ILjava/lang/Object;)V
 	public final fun semantics ()Ldev/kpui/SemanticsTree;
