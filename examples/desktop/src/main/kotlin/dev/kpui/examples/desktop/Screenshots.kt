@@ -3,6 +3,10 @@ package dev.kpui.examples.desktop
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.messages.MessagesModel
+import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.messages.SampleMessages
+import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
@@ -372,6 +376,43 @@ private fun appShots(shot: Shot) {
     }
     recents("phone-recents", ThemeMode.Light, openFirst = false)
     recents("phone-recents-dark", ThemeMode.Dark, openFirst = true)
+
+    // The messages app (APPS-ROADMAP.md, S1): the conversations, a thread with an MMS picture,
+    // and a group conversation.
+    fun lake(): Image {
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
+        val canvas = surface.canvas
+        val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
+        canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
+        canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
+        val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
+        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
+        val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
+        canvas.drawCircle(160f, 360f, 150f, hills)
+        canvas.drawCircle(470f, 380f, 190f, hills)
+        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
+        return decodeImage(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+    }
+    fun messages(name: String, mode: ThemeMode, conversation: Long?) {
+        val store = SampleMessages().apply { pictures["lake"] = lake() }
+        val model = MessagesModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, store)
+        shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (conversation != null) {
+                window.click("conversation-$conversation")
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
+        }
+    }
+    messages("messages", ThemeMode.Light, null)
+    messages("messages-thread-dark", ThemeMode.Dark, 1)
+    messages("messages-group", ThemeMode.Light, 3)
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()
