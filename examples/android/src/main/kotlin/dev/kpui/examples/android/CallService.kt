@@ -207,18 +207,56 @@ object CallNotifier {
     const val ID = 1001
     private var keeping = false
 
+    /** Set by [CallKeeper] once it runs in the foreground: only then may a CallStyle be posted. */
+    internal var foreground = false
+
+    // A notification Android refuses must never take the call down with the process: Telecom
+    // would give the call to the phone's own dialer. Hence every post here is guarded.
     fun update(context: Context) {
         if (!keeping) {
             keeping = true
             val intent = Intent(context, CallKeeper::class.java)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            } catch (e: RuntimeException) {
+                keeping = false
+            }
+            // The keeper posts the first notification itself, with startForeground.
+            return
         }
-        context.getSystemService(NotificationManager::class.java).notify(ID, build(context))
+        if (!foreground) return
+        // Android drops updates of a notification that come faster than a few a second, and
+        // answering a call brings a burst of state changes: the last one, which says the call
+        // is answered, was lost and the banner kept offering answer and decline. So only a
+        // change of what the notification shows posts it, a short moment after the burst.
+        val model = PhoneCalls.model
+        val shows = "${model.phase}|${model.name}|${model.number}|${model.phase == CallPhase.Active}"
+        if (shows == posted) return
+        main.removeCallbacks(post)
+        main.postDelayed(post, SETTLE_MILLIS)
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var posted: String? = null
+    private const val SETTLE_MILLIS = 150L
+    private val post = Runnable {
+        if (!keeping || !foreground) return@Runnable
+        val context = PhoneCalls.appContext
+        val model = PhoneCalls.model
+        posted = "${model.phase}|${model.name}|${model.number}|${model.phase == CallPhase.Active}"
+        try {
+            context.getSystemService(NotificationManager::class.java).notify(ID, build(context))
+        } catch (e: RuntimeException) {
+            // Refused; the call screen still controls the call.
+        }
     }
 
     fun stop(context: Context) {
         if (!keeping) return
         keeping = false
+        foreground = false
+        posted = null
+        main.removeCallbacks(post)
         context.stopService(Intent(context, CallKeeper::class.java))
         context.getSystemService(NotificationManager::class.java).cancel(ID)
     }
@@ -309,12 +347,23 @@ class CallKeeper : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = CallNotifier.build(this)
-        if (Build.VERSION.SDK_INT >= 30) {
-            startForeground(CallNotifier.ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
-        } else {
-            startForeground(CallNotifier.ID, notification)
+        PhoneCalls.appContext = applicationContext
+        try {
+            val notification = CallNotifier.build(this)
+            if (Build.VERSION.SDK_INT >= 30) {
+                startForeground(CallNotifier.ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+            } else {
+                startForeground(CallNotifier.ID, notification)
+            }
+            CallNotifier.foreground = true
+            // The call may have changed while the keeper started.
+            CallNotifier.update(this)
+        } catch (e: RuntimeException) {
+            // Android refused the foreground (or the call is already gone): no notification,
+            // the call screen remains.
         }
+        // Started again after the process went, with no call left: nothing to keep.
+        if (PhoneCalls.calls.isEmpty()) stopSelf()
         return START_NOT_STICKY
     }
 }
