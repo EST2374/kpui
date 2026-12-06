@@ -60,14 +60,10 @@ internal object PlatformRequests {
     private val ids = AtomicInteger()
     private val pending = ConcurrentHashMap<Int, Pending>()
 
-    // Permissions this app asked for before, so that a refusal without the system's rationale
-    // can be told apart from a permission never asked for (both have no rationale).
-    private const val PREFS = "dev.kpui.requests"
-
     fun ask(context: Context, request: PlatformRequest<*>, answer: (Any?) -> Unit) {
         when (request) {
             is PermissionRequest -> {
-                val found = permissionAnswer(context, request.permissions, activity = context as? Activity)
+                val found = permissionAnswer(context, request.permissions, refused = emptySet())
                 if (!request.ask || found.allGranted) return answer(found)
             }
             is RoleRequest -> {
@@ -100,23 +96,21 @@ internal object PlatformRequests {
         pending.remove(id)?.answer?.invoke(value)
     }
 
-    fun permissionAnswer(context: Context, permissions: List<String>, activity: Activity?): PermissionAnswer {
-        val asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("asked", emptySet())!!
-        return PermissionAnswer(permissions.associateWith { name ->
+    /**
+     * Where [permissions] stand. Android tells a permission refused for good from one never asked
+     * for only right after a request: both have no rationale when looked at later (and a reset in
+     * the settings clears it too). So only [refused], the ones a request just refused without a
+     * rationale, are [PermissionState.DeniedForGood]; a later look says [PermissionState.Denied],
+     * and asking again finds out at once, without a dialog.
+     */
+    fun permissionAnswer(context: Context, permissions: List<String>, refused: Set<String>): PermissionAnswer =
+        PermissionAnswer(permissions.associateWith { name ->
             when {
                 context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED -> PermissionState.Granted
-                activity != null && name in asked && !activity.shouldShowRequestPermissionRationale(name) ->
-                    PermissionState.DeniedForGood
+                name in refused -> PermissionState.DeniedForGood
                 else -> PermissionState.Denied
             }
         })
-    }
-
-    fun rememberAsked(context: Context, permissions: Collection<String>) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val asked = prefs.getStringSet("asked", emptySet())!! + permissions
-        prefs.edit().putStringSet("asked", asked).apply()
-    }
 }
 
 /**
@@ -164,9 +158,13 @@ class KpuiRequestActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         val request = PlatformRequests.request(id) as? PermissionRequest ?: return close()
-        // An empty result means the dialog was dismissed without a choice: nothing was refused.
-        if (permissions.isNotEmpty()) PlatformRequests.rememberAsked(this, permissions.toList())
-        answer(PlatformRequests.permissionAnswer(this, request.permissions, activity = this))
+        // Refused without the system's rationale: Android showed no dialog, or the user refused
+        // a second time. An empty result (the dialog dismissed without a choice) refuses nothing.
+        val refused = permissions.indices
+            .filter { grantResults.getOrNull(it) == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(permissions[it]) }
+            .map { permissions[it] }
+            .toSet()
+        answer(PlatformRequests.permissionAnswer(this, request.permissions, refused))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

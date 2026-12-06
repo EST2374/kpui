@@ -1391,12 +1391,13 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   while one is open, and a cancelled caller drops its answer. On Android, what is known
   without asking is answered at once; the rest goes through `KpuiRequestActivity`, an
   invisible activity in kpui-core's manifest that starts the system's dialog and finishes with
-  its answer, so the app's activities need no code at all. "Denied for good" is a refusal
-  without the system's rationale for a permission the app asked for before (kpui remembers
-  which, since Android gives both cases no rationale). `HeadlessWindow.answerRequests` answers
+  its answer, so the app's activities need no code at all. "Denied for good" comes only
+  from a request that asked: a refusal without the system's rationale. A look without asking
+  cannot tell it from a permission never asked for (both have no rationale, and a reset in the
+  settings clears it), so it says denied, and the next request finds out without a dialog. `HeadlessWindow.answerRequests` answers
   in tests, or keeps the requests open (`openRequests`, `answer`) to check what the app shows
   meanwhile; five cases in `PlatformRequestTest`. Checked on the Galaxy S24: granting, a first
-  refusal (denied), a refusal Android fixed (denied for good), a role check and the app's page
+  refusal (denied), a refusal Android fixed (denied for good, and denied again after a reset in the settings), a role check and the app's page
   in the settings as an activity result, with the app visible under the system's dialog.
   Not done: the launcher's widget binding still routes its results by hand (it moves to
   `ActivityResultRequest` with the next launcher change).
