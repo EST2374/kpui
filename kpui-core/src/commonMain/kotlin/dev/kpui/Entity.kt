@@ -329,6 +329,13 @@ object Kpui {
     val keymap = Keymap()
 
     /**
+     * Loads and keeps the pictures that `img(request)` shows, for every window (see
+     * [ImageLoader]). Use it on the UI thread; set its [ImageLoader.maxBytes] to what the
+     * device can spare.
+     */
+    val images = ImageLoader()
+
+    /**
      * Where the window size classes begin, for every window ([windowSizeClass]). Assigning it
      * renders every view again.
      */

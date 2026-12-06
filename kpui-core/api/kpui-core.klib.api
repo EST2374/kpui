@@ -502,6 +502,16 @@ abstract class dev.kpui/Element { // dev.kpui/Element|null[0]
     final fun layout(dev.kpui/Window): dev.kpui/LayoutNode // dev.kpui/Element.layout|layout(dev.kpui.Window){}[0]
 }
 
+abstract class dev.kpui/ImageRequest { // dev.kpui/ImageRequest|null[0]
+    constructor <init>() // dev.kpui/ImageRequest.<init>|<init>(){}[0]
+
+    abstract val key // dev.kpui/ImageRequest.key|{}key[0]
+        abstract fun <get-key>(): kotlin/Any // dev.kpui/ImageRequest.key.<get-key>|<get-key>(){}[0]
+
+    abstract suspend fun load(kotlin/Int, kotlin/Int): dev.kpui/Image? // dev.kpui/ImageRequest.load|load(kotlin.Int;kotlin.Int){}[0]
+    open fun toString(): kotlin/String // dev.kpui/ImageRequest.toString|toString(){}[0]
+}
+
 abstract class dev.kpui/InputEvent { // dev.kpui/InputEvent|null[0]
     constructor <init>() // dev.kpui/InputEvent.<init>|<init>(){}[0]
 
@@ -714,6 +724,7 @@ final class dev.kpui/ElementState { // dev.kpui/ElementState|null[0]
         final fun <get-scrollY>(): kotlin/Float // dev.kpui/ElementState.scrollY.<get-scrollY>|<get-scrollY>(){}[0]
         final fun <set-scrollY>(kotlin/Float) // dev.kpui/ElementState.scrollY.<set-scrollY>|<set-scrollY>(kotlin.Float){}[0]
 
+    final fun onDrop(kotlin/Function0<kotlin/Unit>) // dev.kpui/ElementState.onDrop|onDrop(kotlin.Function0<kotlin.Unit>){}[0]
     final inline fun <#A1: reified kotlin/Any> slot(kotlin/Any, kotlin/Function0<#A1>): #A1 // dev.kpui/ElementState.slot|slot(kotlin.Any;kotlin.Function0<0:0>){0§<kotlin.Any>}[0]
 }
 
@@ -843,6 +854,28 @@ final class dev.kpui/Image { // dev.kpui/Image|null[0]
         final fun <get-platformImage>(): kotlin/Any // dev.kpui/Image.platformImage.<get-platformImage>|<get-platformImage>(){}[0]
     final val width // dev.kpui/Image.width|{}width[0]
         final fun <get-width>(): kotlin/Int // dev.kpui/Image.width.<get-width>|<get-width>(){}[0]
+}
+
+final class dev.kpui/ImageLoader { // dev.kpui/ImageLoader|null[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Int = ...) // dev.kpui/ImageLoader.<init>|<init>(kotlin.Long;kotlin.Int){}[0]
+
+    final val keptBytes // dev.kpui/ImageLoader.keptBytes|{}keptBytes[0]
+        final fun <get-keptBytes>(): kotlin/Long // dev.kpui/ImageLoader.keptBytes.<get-keptBytes>|<get-keptBytes>(){}[0]
+    final val keptCount // dev.kpui/ImageLoader.keptCount|{}keptCount[0]
+        final fun <get-keptCount>(): kotlin/Int // dev.kpui/ImageLoader.keptCount.<get-keptCount>|<get-keptCount>(){}[0]
+    final val pendingCount // dev.kpui/ImageLoader.pendingCount|{}pendingCount[0]
+        final fun <get-pendingCount>(): kotlin/Int // dev.kpui/ImageLoader.pendingCount.<get-pendingCount>|<get-pendingCount>(){}[0]
+
+    final var maxBytes // dev.kpui/ImageLoader.maxBytes|{}maxBytes[0]
+        final fun <get-maxBytes>(): kotlin/Long // dev.kpui/ImageLoader.maxBytes.<get-maxBytes>|<get-maxBytes>(){}[0]
+        final fun <set-maxBytes>(kotlin/Long) // dev.kpui/ImageLoader.maxBytes.<set-maxBytes>|<set-maxBytes>(kotlin.Long){}[0]
+    final var parallel // dev.kpui/ImageLoader.parallel|{}parallel[0]
+        final fun <get-parallel>(): kotlin/Int // dev.kpui/ImageLoader.parallel.<get-parallel>|<get-parallel>(){}[0]
+        final fun <set-parallel>(kotlin/Int) // dev.kpui/ImageLoader.parallel.<set-parallel>|<set-parallel>(kotlin.Int){}[0]
+
+    final fun cached(kotlin/Any): dev.kpui/Image? // dev.kpui/ImageLoader.cached|cached(kotlin.Any){}[0]
+    final fun clear() // dev.kpui/ImageLoader.clear|clear(){}[0]
+    final fun forget(kotlin/Any) // dev.kpui/ImageLoader.forget|forget(kotlin.Any){}[0]
 }
 
 final class dev.kpui/Img : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Img|null[0]
@@ -1002,6 +1035,15 @@ final class dev.kpui/ListHandle { // dev.kpui/ListHandle|null[0]
     final fun scrollToEnd() // dev.kpui/ListHandle.scrollToEnd|scrollToEnd(){}[0]
     final fun scrollToItem(kotlin/Int, kotlin/Float = ...) // dev.kpui/ListHandle.scrollToItem|scrollToItem(kotlin.Int;kotlin.Float){}[0]
     final fun scrollToTop() // dev.kpui/ListHandle.scrollToTop|scrollToTop(){}[0]
+}
+
+final class dev.kpui/LoadedImg : dev.kpui/Div { // dev.kpui/LoadedImg|null[0]
+    constructor <init>(dev.kpui/ImageRequest) // dev.kpui/LoadedImg.<init>|<init>(dev.kpui.ImageRequest){}[0]
+
+    final val request // dev.kpui/LoadedImg.request|{}request[0]
+        final fun <get-request>(): dev.kpui/ImageRequest // dev.kpui/LoadedImg.request.<get-request>|<get-request>(){}[0]
+
+    final fun fit(dev.kpui/ObjectFit): dev.kpui/LoadedImg // dev.kpui/LoadedImg.fit|fit(dev.kpui.ObjectFit){}[0]
 }
 
 final class dev.kpui/Modifiers { // dev.kpui/Modifiers|null[0]
@@ -2116,6 +2158,8 @@ final object dev.kpui/Keys { // dev.kpui/Keys|null[0]
 }
 
 final object dev.kpui/Kpui { // dev.kpui/Kpui|null[0]
+    final val images // dev.kpui/Kpui.images|{}images[0]
+        final fun <get-images>(): dev.kpui/ImageLoader // dev.kpui/Kpui.images.<get-images>|<get-images>(){}[0]
     final val keymap // dev.kpui/Kpui.keymap|{}keymap[0]
         final fun <get-keymap>(): dev.kpui/Keymap // dev.kpui/Kpui.keymap.<get-keymap>|<get-keymap>(){}[0]
 
@@ -2178,6 +2222,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/div(kotlin/Function1<dev.kpui/Div, k
 final fun (dev.kpui/ParentElement).dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list@dev.kpui.ParentElement(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/platformView(kotlin/Any, kotlin/Function1<dev.kpui/PlatformView, kotlin/Unit> = ...): dev.kpui/PlatformView // dev.kpui/platformView|platformView@dev.kpui.ParentElement(kotlin.Any;kotlin.Function1<dev.kpui.PlatformView,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/popover(kotlin/Boolean, kotlin/Function0<kotlin/Unit>, dev.kpui/Placement = ..., dev.kpui/Point? = ..., kotlin/Boolean = ..., dev.kpui/Color? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/popover|popover@dev.kpui.ParentElement(kotlin.Boolean;kotlin.Function0<kotlin.Unit>;dev.kpui.Placement;dev.kpui.Point?;kotlin.Boolean;dev.kpui.Color?;kotlin.Boolean;kotlin.Boolean;kotlin.Float;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
@@ -2311,6 +2356,7 @@ final fun dev.kpui/hsla(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float =
 final fun dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
+final fun dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, dev.kpui/Color, dev.kpui/Color): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;dev.kpui.Color;dev.kpui.Color){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, kotlin/Array<out kotlin/Pair<kotlin/Float, dev.kpui/Color>>...): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;kotlin.Array<out|kotlin.Pair<kotlin.Float,dev.kpui.Color>>...){}[0]
 final fun dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]

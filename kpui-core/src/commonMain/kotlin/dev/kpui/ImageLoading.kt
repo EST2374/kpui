@@ -1,0 +1,305 @@
+package dev.kpui
+
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * A picture that is loaded when it is shown, at the size it is shown at: a photo of the phone's
+ * gallery, a contact's portrait, the picture of a message. Show it with [img]; the element draws
+ * its background as a placeholder until the picture has come, and draws itself again then.
+ *
+ * Platforms give requests of their own (`dev.kpui.android.ContentImage` decodes a `content://`
+ * URI, `dev.kpui.desktop.FileImage` a file); an app subclasses it for any other place.
+ */
+abstract class ImageRequest {
+    /**
+     * Names the picture: requests with equal keys are the same picture, whatever size they are
+     * shown at, and share what was loaded. A URI or a path is a good key.
+     */
+    abstract val key: Any
+
+    /**
+     * Decodes the picture so that it covers [width] × [height] pixels, keeping its aspect ratio
+     * (one side may come out larger), or at its own size where it is smaller; `null` when it
+     * cannot be read. Called on the UI thread: switch to a background dispatcher for the work.
+     * It is cancelled when no element shows the picture any more.
+     */
+    abstract suspend fun load(width: Int, height: Int): Image?
+
+    override fun toString(): String = "ImageRequest($key)"
+}
+
+/**
+ * Loads the pictures of [ImageRequest]s and keeps them, for every window: [Kpui.images].
+ *
+ * It runs at most [parallel] loads at a time, the one asked for last first, so that a fling
+ * through a gallery loads where it stopped, not every row it passed. A load that no element
+ * waits for any more is cancelled, or never started. What was loaded stays until the pictures
+ * together take more than [maxBytes] (four bytes a pixel); then the ones used longest ago go,
+ * and are loaded again when shown again.
+ */
+class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
+    /** The most the kept pictures may take together, in bytes. */
+    var maxBytes: Long = maxBytes
+        set(value) {
+            field = value
+            trim()
+        }
+
+    /** How many loads run at once. */
+    var parallel: Int = parallel
+        set(value) {
+            require(value > 0)
+            field = value
+            startNext()
+        }
+
+    /** A kept picture; [whole] when it came smaller than asked for, so it is the picture's own size. */
+    private class Entry(val image: Image, var used: Long, val whole: Boolean) {
+        val bytes: Long get() = image.width.toLong() * image.height * 4
+    }
+
+    /** A load asked for, waiting to start or running, with the elements waiting for it. */
+    private inner class Load(val request: ImageRequest, var width: Int, var height: Int, var asked: Long) {
+        val waiting = ArrayList<Waiter>(2)
+        var job: Job? = null
+    }
+
+    /** An element that waits for a picture: drawn again when it comes. */
+    internal class Waiter(val window: Window, val id: ElementId) {
+        var load: Any? = null
+    }
+
+    private val kept = LinkedHashMap<Any, Entry>()
+    private val loads = LinkedHashMap<Any, Load>()
+    private var bytes = 0L
+    private var clock = 0L
+    private var running = 0
+    // The dispatcher a start waits on: a test's window can be disposed with its dispatcher
+    // before the start runs, and then another dispatcher has to take it.
+    private var startScheduledOn: CoroutineDispatcher? = null
+    private var scope: CoroutineScope? = null
+
+    /** The bytes the kept pictures take. */
+    val keptBytes: Long get() = bytes
+
+    /** How many pictures are kept. */
+    val keptCount: Int get() = kept.size
+
+    /** How many loads wait to start or run. */
+    val pendingCount: Int get() = loads.size
+
+    /** The picture of [key] if one was loaded and is still kept, at whatever size it came. */
+    fun cached(key: Any): Image? = entry(key)?.image
+
+    private fun entry(key: Any): Entry? {
+        val entry = kept[key] ?: return null
+        entry.used = ++clock
+        return entry
+    }
+
+    /**
+     * The kept picture of [key] when it covers [width] × [height] pixels or is the whole picture,
+     * else `null`; [cached] gives a smaller one to show meanwhile.
+     */
+    internal fun enough(key: Any, width: Int, height: Int): Image? {
+        val entry = entry(key) ?: return null
+        val image = entry.image
+        return if (entry.whole || (image.width >= width && image.height >= height) || covers(image, width, height)) image else null
+    }
+
+    // Kept the aspect ratio and filled the box on one side: that is what `load` promises.
+    private fun covers(image: Image, width: Int, height: Int): Boolean =
+        image.width.toLong() * height >= image.height.toLong() * width && image.height >= height ||
+            image.width.toLong() * height <= image.height.toLong() * width && image.width >= width
+
+    /** Forgets every kept picture, as on the platform's signal that memory is low. */
+    fun clear() {
+        kept.clear()
+        bytes = 0
+    }
+
+    /** Forgets the picture of [key], which changed (an edited photo): it is loaded again when shown. */
+    fun forget(key: Any) {
+        val entry = kept.remove(key) ?: return
+        bytes -= entry.bytes
+    }
+
+    /**
+     * Has [request] loaded at [width] × [height] pixels for [waiter], unless it is loading at that
+     * size already, and moves it to the front of the queue.
+     */
+    internal fun want(request: ImageRequest, width: Int, height: Int, waiter: Waiter) {
+        val key = request.key
+        // The element shows another picture now (a row of a list that was reused).
+        if (waiter.load != null && waiter.load != key) release(waiter)
+        val load = loads[key]
+        if (load != null) {
+            load.asked = ++clock
+            if (waiter !in load.waiting) load.waiting += waiter
+            waiter.load = key
+            // A larger size than the one on its way: the one that comes is too small, so the
+            // element asks again when it is drawn with it.
+            if (load.job == null) {
+                load.width = max(load.width, width)
+                load.height = max(load.height, height)
+            }
+            return
+        }
+        val created = Load(request, width, height, ++clock)
+        created.waiting += waiter
+        waiter.load = key
+        loads[key] = created
+        scheduleStart()
+    }
+
+    // Loads start after the frame that asked for them, when all its wishes are known: the ones
+    // painted last are not always the ones that matter, but those asked for in the last frame are.
+    private fun scheduleStart() {
+        val dispatcher = Kpui.uiDispatcher
+        if (startScheduledOn === dispatcher) return
+        startScheduledOn = dispatcher
+        val current = scope ?: CoroutineScope(SupervisorJob()).also { scope = it }
+        current.launch(dispatcher) {
+            if (startScheduledOn === dispatcher) startScheduledOn = null
+            startNext()
+        }
+    }
+
+    /** [waiter]'s element is gone: a load nobody waits for any more is not needed. */
+    internal fun release(waiter: Waiter) {
+        val key = waiter.load ?: return
+        waiter.load = null
+        val load = loads[key] ?: return
+        load.waiting.remove(waiter)
+        if (load.waiting.isNotEmpty()) return
+        loads.remove(key)
+        val job = load.job
+        if (job != null) {
+            job.cancel()
+            running--
+            startNext()
+        }
+    }
+
+    private fun startNext() {
+        while (running < parallel) {
+            // The one asked for last: on screen now.
+            var next: Load? = null
+            for (load in loads.values) if (load.job == null && (next == null || load.asked > next.asked)) next = load
+            if (next == null) return
+            start(next)
+        }
+    }
+
+    private fun start(load: Load) {
+        running++
+        val current = scope ?: CoroutineScope(SupervisorJob()).also { scope = it }
+        // The UI thread's dispatcher as it is now: a test sets its own.
+        load.job = current.launch(Kpui.uiDispatcher) {
+            val image = try {
+                load.request.load(load.width, load.height)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A picture that cannot be read keeps its placeholder; the others go on.
+                null
+            }
+            finish(load, image)
+        }
+    }
+
+    private fun finish(load: Load, image: Image?) {
+        val key = load.request.key
+        if (loads[key] !== load) return
+        loads.remove(key)
+        running--
+        if (image != null) {
+            val old = kept.remove(key)
+            if (old != null) bytes -= old.bytes
+            val whole = !covers(image, load.width, load.height)
+            // A smaller one than kept stays out: the larger one serves both sizes.
+            val entry = if (old != null && old.bytes > image.width.toLong() * image.height * 4) old else Entry(image, 0, whole)
+            entry.used = ++clock
+            kept[key] = entry
+            bytes += entry.bytes
+            trim()
+        }
+        for (waiter in load.waiting) {
+            waiter.load = null
+            if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
+        }
+        startNext()
+    }
+
+    private fun trim() {
+        if (bytes <= maxBytes) return
+        val byAge = kept.entries.sortedBy { it.value.used }
+        for ((key, entry) in byAge) {
+            if (bytes <= maxBytes) break
+            kept.remove(key)
+            bytes -= entry.bytes
+        }
+    }
+}
+
+/**
+ * Shows the picture of an [ImageRequest], loaded when it is shown and at the size it is shown
+ * at (see [ImageLoader]). It is a box of the size it is given (`size(...)`, `w(...)`, a grid's
+ * cell), whose background (`bg(...)`) is the placeholder until the picture has come; a smaller
+ * version loaded before shows instead while a larger one loads.
+ */
+@KpuiDsl
+class LoadedImg(val request: ImageRequest) : Div() {
+    private var fit = ObjectFit.Cover
+
+    /** How the picture fills the box: [ObjectFit.Cover] by default, as a grid's cells want. */
+    fun fit(value: ObjectFit): LoadedImg = apply { fit = value }
+
+    override val kind: String get() = "img"
+
+    override fun describe(into: MutableList<String>) {
+        super.describe(into)
+        into.add("request=${request.key}")
+        into.add("fit=$fit")
+    }
+
+    override fun paintOverlay(bounds: Rect, cx: Window) {
+        if (bounds.isEmpty) return
+        val loader = Kpui.images
+        val width = ceil(bounds.width * cx.scale).toInt()
+        val height = ceil(bounds.height * cx.scale).toInt()
+        val sharp = loader.enough(request.key, width, height)
+        val image = sharp ?: loader.cached(request.key)
+        if (sharp == null) {
+            val id = elementId
+            val state = cx.state(id)
+            var waiter = state.slots[WAITER] as ImageLoader.Waiter?
+            if (waiter == null) {
+                val created = ImageLoader.Waiter(cx, id)
+                state.slots[WAITER] = created
+                state.onDrop { loader.release(created) }
+                waiter = created
+            }
+            loader.want(request, width, height, waiter)
+        }
+        if (image != null) paintImage(image, bounds, fit, null, cx)
+    }
+
+    private companion object {
+        val WAITER = Any()
+    }
+}
+
+/** Shows [request]'s picture, loaded when shown (see [LoadedImg]). */
+fun img(request: ImageRequest, block: LoadedImg.() -> Unit = {}): LoadedImg = LoadedImg(request).apply(block)
+
+/** Adds an element that shows [request]'s picture, loaded when shown (see [LoadedImg]). */
+fun ParentElement.img(request: ImageRequest, block: LoadedImg.() -> Unit = {}): LoadedImg =
+    add(LoadedImg(request).apply(block))

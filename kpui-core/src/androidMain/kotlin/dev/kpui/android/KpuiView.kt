@@ -124,6 +124,7 @@ class KpuiView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         updateAppearance(resources.configuration)
+        ImageMemory.watch(context)
     }
 
     /** Sets the root view. Replaces whatever was shown before. */

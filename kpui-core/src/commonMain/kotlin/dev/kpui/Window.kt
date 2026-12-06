@@ -111,6 +111,23 @@ class ElementState internal constructor() {
      */
     val slots = HashMap<Any, Any?>()
 
+    private var dropped: ArrayList<() -> Unit>? = null
+
+    /**
+     * Runs [block] once, when this state is dropped: its element is no longer shown and no
+     * kept view holds it, or the window is disposed. An element that started work for itself
+     * (loading a picture) stops it here.
+     */
+    fun onDrop(block: () -> Unit) {
+        (dropped ?: ArrayList<() -> Unit>().also { dropped = it }).add(block)
+    }
+
+    internal fun drop() {
+        val blocks = dropped ?: return
+        dropped = null
+        for (block in blocks) block()
+    }
+
     inline fun <reified T : Any> slot(key: Any, create: () -> T): T {
         val existing = slots[key]
         if (existing is T) return existing
@@ -213,6 +230,9 @@ class Window(private val host: WindowHost, private val root: View) {
     private var frame = 0L
     private var animating = false
     private var disposed = false
+
+    /** Whether [dispose] was called: nothing is drawn in it any more. */
+    internal val isDisposed: Boolean get() = disposed
 
     // Tree-walk state, valid during layout and paint.
     internal var currentId: ElementId? = null
@@ -588,6 +608,8 @@ class Window(private val host: WindowHost, private val root: View) {
             cache.release()
         }
         viewCaches.clear()
+        for (state in states.values) state.drop()
+        states.clear()
         // Only there after a frame that threw before it got to release them.
         for (i in replacedCaches.indices) replacedCaches[i].release()
         replacedCaches.clear()
@@ -1558,6 +1580,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val owner = state.owner as ViewCache?
             if (owner != null && owner.registered && owner.fullFrame <= state.lastFrame) continue
             entries.remove()
+            state.drop()
         }
     }
 
