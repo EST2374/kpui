@@ -485,6 +485,10 @@ class LauncherView(
         if (model.editing) {
             val offset = (WIDGET_INSET - 24f)
             removeBadge("remove-$id") { model.removeWidget(id) }.absolute().top(offset.px).left(offset.px)
+            if (info?.configurable == true) {
+                cornerBadge("configure-$id", SlidersIcon) { model.configureWidget(id) }
+                    .absolute().top(offset.px).right(offset.px)
+            }
         }
     }
 
@@ -1041,14 +1045,17 @@ class LauncherView(
     }
 
     /** In the edit mode: the button at a corner that takes an app or the clock off the home screen. */
-    private fun ParentElement.removeBadge(key: String, remove: () -> Unit) = div {
+    private fun ParentElement.removeBadge(key: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, remove)
+
+    /** In the edit mode: a round button at a corner of an item, such as remove or settings. */
+    private fun ParentElement.cornerBadge(key: String, path: String, action: () -> Unit) = div {
         id(key)
         size(24.px); roundedFull(); cursorPointer()
         col(); itemsCenter(); justifyCenter()
         bg(rgb(0x3C3C44)); border(1.5.px, Color.White.withAlpha(0.85f))
         control()
-        onClick { remove() }
-        icon(MinusIcon) { size(14.px); stroke(2.6f); color(Color.White) }
+        onClick { action() }
+        icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
     }
 
     private fun ParentElement.appGlyph(app: LauncherApp, side: Px) {

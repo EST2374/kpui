@@ -22,6 +22,8 @@ data class WidgetInfo(
     val label: String,
     /** The widget kpui draws itself, for the [SampleWidgets]; `null` for an app's widget. */
     val sample: SampleWidget? = null,
+    /** Whether the widget has settings that [LauncherWidgets.configure] opens again. */
+    val configurable: Boolean = false,
 )
 
 /** The widgets kpui draws itself, on the desktop and in the tests. */
@@ -58,6 +60,12 @@ interface LauncherWidgets {
 
     /** Widget [id] left the home screen for good: the host frees it. */
     fun delete(id: String) {}
+
+    /**
+     * Opens the settings of widget [id] again, if [WidgetInfo.configurable] says it has some.
+     * The widget applies them itself; the layout does not change.
+     */
+    fun configure(id: String) {}
 }
 
 /**

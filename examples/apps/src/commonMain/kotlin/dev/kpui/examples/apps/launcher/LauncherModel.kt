@@ -884,6 +884,11 @@ class LauncherModel(
     /** What widget [id] is, for the place it takes; `null` for the clock and for unknown ones. */
     fun widgetInfo(id: String): WidgetInfo? = if (id == CLOCK) null else widgetHost.describe(id)
 
+    /** Opens the settings of widget [id] (an app's widget that has some), from the edit mode. */
+    fun configureWidget(id: String) {
+        if (id in widgets && id != CLOCK) widgetHost.configure(id)
+    }
+
     /** Takes the clock widget off the home screen; the settings bring it back. */
     fun removeClock() = removeWidget(CLOCK)
 

@@ -130,6 +130,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
 
     /** What the bind dialog or the configuration answered; returns whether it was one of those. */
     fun onActivityResult(requestCode: Int, resultCode: Int): Boolean {
+        if (requestCode == REQUEST_RECONFIGURE) return true
         if (requestCode != REQUEST_BIND && requestCode != REQUEST_CONFIGURE) return false
         if (pendingId < 0) return true
         when {
@@ -155,7 +156,20 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
 
     override fun describe(id: String): WidgetInfo? {
         val info = appWidgetId(id)?.let { manager.getAppWidgetInfo(it) } ?: return null
-        return WidgetInfo(info.loadLabel(activity.packageManager))
+        val reconfigurable = Build.VERSION.SDK_INT >= 28 &&
+            info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
+        return WidgetInfo(info.loadLabel(activity.packageManager), configurable = info.configure != null && reconfigurable)
+    }
+
+    override fun configure(id: String) {
+        val appWidgetId = appWidgetId(id) ?: return
+        // Only the host may start a widget's settings (they are not exported). What they answer
+        // does not matter: the widget is placed already and applies its settings itself.
+        try {
+            host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, REQUEST_RECONFIGURE, null)
+        } catch (e: RuntimeException) {
+            // Gone or not startable: nothing to open.
+        }
     }
 
     override fun show(ids: Set<String>) {
@@ -206,6 +220,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         const val PREFIX = "app-"
         const val REQUEST_BIND = 0x6B71
         const val REQUEST_CONFIGURE = 0x6B72
+        const val REQUEST_RECONFIGURE = 0x6B73
 
         /** How tall a widget's row is taken to be, for one that does not say in cells. */
         const val ROW_DP = 90f

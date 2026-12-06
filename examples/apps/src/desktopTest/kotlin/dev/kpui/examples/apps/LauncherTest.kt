@@ -1083,14 +1083,16 @@ class LauncherTest {
     // -----------------------------------------------------------------------------------------
 
     /** Sample widgets that remember what the launcher told them, as Android's host is told. */
-    private class RecordingWidgets(private val known: Boolean = true) : LauncherWidgets {
+    private class RecordingWidgets(private val known: Boolean = true, private val configurable: Boolean = false) : LauncherWidgets {
         private val samples = SampleWidgets()
         val shown = ArrayList<Set<String>>()
         val deleted = ArrayList<String>()
+        val configured = ArrayList<String>()
 
         override fun providers() = samples.providers()
         override fun create(provider: WidgetProvider, done: (String?) -> Unit) = samples.create(provider, done)
-        override fun describe(id: String) = if (known) samples.describe(id) else null
+        override fun describe(id: String) = if (known) samples.describe(id)?.copy(configurable = configurable) else null
+        override fun configure(id: String) { configured.add(id) }
         override fun show(ids: Set<String>) {
             samples.show(ids)
             shown.add(ids)
@@ -1139,6 +1141,26 @@ class LauncherTest {
         assertTrue(window.shows("Golden Hour"))
         val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store, widgetHost = RecordingWidgets())
         assertEquals(model.widgets, again.widgets, "saved, with their heights")
+    }
+
+    @Test
+    fun aWidgetWithSettingsOpensThemFromTheEditMode() {
+        val widgets = RecordingWidgets(configurable = true)
+        openWith(MemoryStore(), widgets)
+        pickWidget("Weather")
+        val id = "sample-Weather-1"
+        val spot = model.widgets[id]
+        // The edit mode is still on after the pick: the settings button is at the other corner.
+        window.click("configure-$id")
+        host.renderPng()
+        assertEquals(listOf(id), widgets.configured)
+        assertEquals(spot, model.widgets[id], "the layout stays")
+        assertTrue(host.platformViews.single().shown, "the button sits beside the widget, not over it")
+
+        // A widget without settings has no such button.
+        openWith(MemoryStore(), RecordingWidgets())
+        pickWidget("Weather")
+        assertTrue(runCatching { window.boundsOf("configure-$id") }.isFailure)
     }
 
     @Test
