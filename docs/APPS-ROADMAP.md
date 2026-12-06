@@ -1,0 +1,498 @@
+# Everyday apps roadmap
+
+The launcher ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) is the maintainer's home screen on a
+Galaxy S24. This roadmap takes the next step: replace the phone's everyday apps with kpui apps,
+one at a time, each until it is good enough to use every day. The order is a gallery for
+photos and videos, then text messages (SMS and MMS), then the phone app (dialer, call screen,
+call log).
+
+The order follows the risk. A gallery only reads and writes media, and a bad build costs
+nothing but a restart. An SMS app takes over a system role: while it is the default, messages
+that it fails to store are lost. A phone app takes over calls, including emergency calls, and a
+crash during a call is felt at once. Each app becomes the default only after the one before it
+has been used daily.
+
+As with the launcher, the apps have two purposes. They become apps worth using, and every item
+tests kpui on something a real app needs. What is missing in the framework goes into
+[FEEDBACK.md](../examples/apps/FEEDBACK.md) and into a framework item below, never into a
+workaround in the example that hides the gap.
+
+## Status
+
+Shared groundwork
+
+- [ ] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
+- [ ] U2 Settings that survive · Depends on: K7 (its plain half)
+- [ ] U3 Contacts as a source · Depends on: U1
+
+Gallery (daily use first)
+
+- [ ] G1 A media source and the photo grid · Depends on: U1, K8
+- [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
+- [ ] G3 Videos · Depends on: G2, K12
+- [ ] G4 Albums · Depends on: G1
+- [ ] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
+- [ ] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
+- [ ] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
+- [ ] G8 Search and places · Depends on: G4
+- [ ] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
+
+Messages
+
+- [ ] S1 Reading the phone's messages · Depends on: U1, U3
+- [ ] S2 Becoming the default SMS app · Depends on: S1, K6
+- [ ] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
+- [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
+- [ ] S5 Notifications with reply · Depends on: S2, K6
+- [ ] S6 Two SIMs, blocking, spam, search · Depends on: S3
+- [ ] S7 Backup and moving back · Depends on: S2
+
+Phone
+
+- [ ] T1 The dial pad and placing a call · Depends on: U1, U3
+- [ ] T2 Call log and favourites · Depends on: T1
+- [ ] T3 Becoming the default phone app: the call screen · Depends on: T1, K6, K13
+- [ ] T4 Incoming calls on a locked phone · Depends on: T3, K13
+- [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3
+- [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6
+- [ ] T7 Contacts as an app · Depends on: U3, T2
+
+Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
+Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
+only when the gallery is in daily use, and S2 only when S1 shows every existing conversation
+correctly. The phone app follows the same rule after the messages. U3 is shared by S and T, and
+T1, T2 and T7 can be built before the role, since they need none.
+
+## Where the code goes
+
+- Models and views in `examples/apps`, next to the launcher: `photos/`, `messages/`, `phone/`.
+  The photo app's code is called *photos*, not *gallery*: `examples/gallery` is the component
+  gallery, and the APK's id is `dev.kpui.examples.gallery` for historical reasons.
+- Each model talks to the platform through an interface (`MediaSource`, `MessageStore`,
+  `CallSource`, `ContactSource`), as the launcher does with `AppCatalog`. The desktop, the tests
+  and the screenshots fill it with made-up data; `examples/android` implements it on Android.
+  So everything about the model and the view is tested headless, at phone width, on a virtual
+  clock.
+- On Android each app is an activity in `examples/android`, in the same APK as the launcher.
+  One package may hold the home, SMS and dialer roles at once. That makes every install of the
+  APK an install of the home screen too: the rules of the launcher hold (a build that contains
+  current `main`, `install -r` only, never clear its data).
+
+## What kpui already has
+
+- **Lists.** `uniformList` for a grid of thumbnails (each row holds a fixed number of cells) and
+  `list` (V2) for rows of any height, with `ListHandle`, `startAtEnd()` and `stickToBottom()`:
+  a conversation, the call log, a photo timeline with day headers.
+- **Images.** `Img` with `ObjectFit` (`Cover`, `Contain`, `Fill`), and on Android
+  `Image(width, height, bitmap)` takes an `android.graphics.Bitmap` directly, which is how the
+  launcher shows icons (FEEDBACK, launcher 6). `decodeImage(bytes)` decodes whole files:
+  `BitmapFactory` on Android, Skia on the desktop, PNG only on the native desktop.
+- **Platform views (K2).** A `PlatformView` box shows an Android `View`, placed and clipped by
+  the window; the launcher's app widgets use it. A video player's `TextureView` or
+  `SurfaceView` can go there today.
+- **Input and navigation.** `onBack`, `windowSizeClass()`, `contextMenu` and menus (A2),
+  popovers and sheets (I3), scrolling from code (`ScrollHandle`, I2), `Window.holdPress()`.
+- **Motion.** `animate(target, from = ...)`, which the launcher's drawer glides with.
+- **Accessibility.** TalkBack reads kpui's tree on Android (M8 part 1) and finds shown
+  platform views.
+- **Patterns from the launcher.** A text layout format in common code saved through a store
+  interface (H1), activity results routed from the activity to a helper (`AndroidWidgets`),
+  catching `SecurityException` and `ActivityNotFoundException` around every `startActivity`,
+  child views and entities split so that a moving panel does not render a long list again
+  (FEEDBACK, launcher 15), and measuring on the phone with `dumpsys gfxinfo` and a release
+  build (the launcher's "Measurements").
+
+## Framework work this needs
+
+Items that already exist:
+
+- **I4 · Touch gestures** ([ROADMAP.md](ROADMAP.md), input track): long press on a photo or a
+  message, fling in the viewer's pager, pinch to zoom and to change the grid's columns, a swipe
+  down to close the viewer, swipe to answer a call.
+- **I1 · Multi-line text input** and **M7 part 2 · IME on Android**: the SMS composer. Today
+  composing on Android is emulated with backspaces, which suggestions and autocorrect of
+  Samsung's keyboard notice. S3 waits for both.
+- **I5 · Touch text selection:** copying a part of a message or a number (S3 starts with "Copy"
+  in the menu instead).
+- **K4 · Haptics** (launcher): the dial pad, a long press, answering a call.
+- **K5 · Picking and sharing files** (messenger): sharing photos (G5), attaching them (S4), and
+  receiving `ACTION_SEND` from other apps.
+- **K6 · System notifications** (messenger): new messages with a reply (S5), and for calls
+  `Notification.CallStyle` with a full-screen intent (T3, T4).
+- **K7 · Secrets**, whose plain half is a key-value store for settings (FEEDBACK, launcher 7): U2.
+- **L1 · Grid layout** would help the dial pad and the details pages; rows of `flex1()` cells
+  do until then.
+
+New items continue the numbering after the messenger's K7. Each gets a branch of its own and
+lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](ROADMAP.md).
+
+- **K8 · Loading images.** A gallery shows thousands of pictures that arrive late. Needed: an
+  image source that decodes off the UI thread and shows a placeholder meanwhile (the element
+  invalidates itself when its picture arrives), decoding to the size it is drawn at
+  (`BitmapFactory.Options.inSampleSize` or `ImageDecoder.setTargetSize`, and on Android 10+
+  `ContentResolver.loadThumbnail`), the EXIF orientation applied (`BitmapFactory` ignores it,
+  `ImageDecoder` applies it: today a portrait photo from the camera shows on its side), HEIF
+  and the phone's other formats, a cache with a limit in bytes that drops what scrolled far
+  away, and cancelling the work for rows that left before their picture came. Decoding stays
+  platform code (`dev.kpui.android`); the cache, the placeholder and the cancelling go into
+  common code, so the desktop and the tests have them too. JPEG on the native desktop belongs
+  here as well (the messenger's C7 notes it).
+- **K9 · Zoom and pan.** A container that scales and moves what is in it, paint and hitboxes
+  together, without laying it out again: the viewer's zoom, and the `translate(x, y)` that
+  FEEDBACK, launcher 10 asks for. Double tap and pinch from I4 drive it, it rubber-bands at the
+  edges, and it hands the drag to the pager around it once the picture's edge is reached.
+  A photo of the S24 Ultra's 200 MP camera is 16 320 × 12 240 pixels, which no single bitmap
+  holds; zoomed in, the viewer draws tiles from `BitmapRegionDecoder` at the zoom's resolution,
+  which K8's cache keeps.
+- **K10 · Asking the platform and waiting for its answer.** Runtime permissions, roles
+  (`RoleManager.createRequestRoleIntent`), the system's confirmation dialogs (`IntentSender`s
+  from `MediaStore.createDeleteRequest` and its kin) and activities started for a result, as a
+  `suspend` call that a handler can await (`val granted = window.requestPermission(...)`).
+  Today every activity routes `onActivityResult` by request codes by hand, as the launcher does
+  for widgets. On Android, `KpuiView` (or a small helper in `dev.kpui.android`) registers the
+  callbacks; the desktop answers at once; the tests answer what the test says.
+- **K11 · A pager.** The component that LAUNCHER-ROADMAP.md's H5 planned for
+  `kpui-components`: pages side by side, a drag that follows the finger, a snap by distance and
+  velocity (I4's fling), only the pages near the current one built, and a page index as
+  controlled state. The viewer swipes through tens of thousands of photos with it, so pages
+  are virtual like a list's rows.
+- **K12 · Painting over video.** K2 hides a native view as a whole when anything painted later
+  covers part of it (FEEDBACK, launcher 18), so a video's play button and seek bar, which sit
+  on the picture, would hide the video. Either the host clips the native view around what
+  covers it where the shapes allow (rectangles and rounded rectangles; on Android a
+  `SurfaceView` in its own layer below a hole in kpui's canvas), or a video is a picture in the
+  scene (frames from a `SurfaceTexture` or `ImageReader` drawn as an image). The PR decides
+  after measuring both on the phone.
+- **K13 · A window over the lock screen.** The call screen shows on a locked phone, turns the
+  screen on, and goes dark when the phone is at the ear. Activity flags (`setShowWhenLocked`,
+  `setTurnScreenOn`) are the app's, but a `KpuiView` that is shown before the keyguard is gone,
+  and that the proximity wake lock (`PROXIMITY_SCREEN_OFF_WAKE_LOCK`) turns off and on, must
+  keep drawing and keep its input right. The item is to check this, fix what breaks in
+  `KpuiView`, and say in its KDoc what an app sets.
+
+## Shared groundwork
+
+### U1 · Asking Android: permissions, roles and confirmations
+
+- With K10, one place in each activity asks for what an app needs and tells the model the
+  answer as state: a permission granted, granted in part (Android 14's selected photos), or
+  refused for good (then the app links to its page in the settings and asks nothing by
+  itself).
+- Roles through `RoleManager` (`ROLE_SMS`, `ROLE_DIALER`), which Android shows as its own
+  dialog. An app that lost its role while running (the user chose another) notices on resume.
+- Tests: a model that is refused shows its explanation and no error; one that is granted later
+  loads without a restart.
+- On the phone: refuse, then grant in the system's settings, and come back.
+
+### U2 · Settings that survive
+
+- The photo grid's columns, the messages' sort and swipe actions, the phone's default SIM:
+  each app keeps a few settings. With K7's key-value store they stay out of every app's own
+  text format; until it exists, the launcher's `LauncherStore` pattern is used and the gap is
+  noted in FEEDBACK.md.
+
+### U3 · Contacts as a source
+
+- `ContactSource`: names, photos and numbers from `ContactsContract` (`READ_CONTACTS`), looked
+  up by phone number (`PhoneLookup`, which matches numbers written in different forms) and
+  searched by name and digits. Numbers are formatted with `PhoneNumberUtils` in the phone's
+  country.
+- Contact photos go through K8 like any other picture.
+- Changes are followed with a `ContentObserver`, so a contact saved in another app shows at
+  once.
+- Tests: lookup of `+49 151 …` and `0151 …` finds the same made-up contact.
+
+## Gallery
+
+### G1 · A media source and the photo grid
+
+- `MediaSource` on Android reads `MediaStore.Images` and `MediaStore.Video` (`MediaStore.Files`
+  with both media types): id, date taken, size, orientation, mime type, duration, bucket. It
+  asks for `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` (Android 13+, `READ_EXTERNAL_STORAGE`
+  before), and handles `READ_MEDIA_VISUAL_USER_SELECTED` (Android 14+: the user picked some
+  photos only) with a banner that offers to pick more or allow all.
+- It follows changes with a `ContentObserver` and `MediaStore.getGeneration`, so a new photo
+  from the camera appears without a reload, and reading 30 000 rows happens once, not on every
+  start: the model keeps the last list and asks for what changed since.
+- The grid: newest first, four columns on a phone, more on a wide window, with day or month
+  headers (a `list` of header rows and rows of cells), thumbnails square and cut to fill (K8 with
+  `loadThumbnail`), a video's length in a corner.
+- The desktop reads a folder (`~/Pictures`) through the same interface, which makes the app
+  usable while developing; the tests use made-up media.
+- Tests: the grid's rows and headers for made-up dates across a year, a new photo arriving at
+  the top, a partial grant.
+- On the Galaxy S24, with the maintainer's library: the first thumbnails within 300 ms of a
+  cold start, a fling from the newest photo to photos a year old without a cell blank for more
+  than a few frames, and frames as cheap as the launcher's drawer (release build: p50 under
+  8 ms, p99 under 20 ms at 120 Hz).
+
+### G2 · The viewer: swipe, zoom, details
+
+- A tap opens the photo full screen, growing from its cell. The pager (K11) swipes to the next
+  and the previous one; double tap and pinch zoom (K9), and a swipe down at zoom 1 closes it
+  back into its cell.
+- The picture shows its thumbnail at once, then the screen-sized decode, then tiles when
+  zoomed in (K8, K9).
+- Bars on a tap: back, the date, share, favourite, delete, and a details sheet (date, size,
+  resolution, camera, the place if the photo has one; `ACCESS_MEDIA_LOCATION` for the
+  unredacted position).
+- Tests: swiping through made-up photos, the index after deleting the one shown, zoom limits.
+- On the phone: zoom a 200 MP photo to its pixels without the app running out of memory.
+
+### G3 · Videos
+
+- A video plays in a `PlatformView` with Android's `MediaPlayer` on a `TextureView` or
+  `SurfaceView`, which adds no dependency. Controls (play, seek bar, mute, time) painted by
+  kpui over the picture: that is K12. Until K12, the controls sit below the video, and the
+  limit goes into FEEDBACK.md.
+- Swiping away pauses and frees the player; only the page in front has one.
+- Motion photos (Samsung writes the video into the JPEG) can follow later; they are noted, not
+  planned.
+- Tests: the model's play and pause state; the platform view's box in the viewer.
+- On the phone: a 4K video from the camera plays smoothly, seeks, and keeps playing on rotation.
+
+### G4 · Albums
+
+- Albums from the bucket of each file (Camera, Screenshots, WhatsApp Images, Downloads): a grid
+  of covers with counts, and each album as G1's grid. Favourites as an album of their own
+  (`MediaStore.Images.Media.IS_FAVORITE`, Android 11+).
+- Tests: grouping made-up media into albums, the cover is the newest.
+
+### G5 · Share, delete, trash, favourites
+
+- Share: `ACTION_SEND` and `ACTION_SEND_MULTIPLE` with the media's content URIs (K5's sharing
+  half).
+- Delete and trash with the system's confirmation: `MediaStore.createTrashRequest` (Android
+  11+), `createDeleteRequest` and `createFavoriteRequest`, whose `IntentSender` K10 awaits. The
+  "Media management" special access (`MANAGE_MEDIA`, Android 12+) skips the dialog when the
+  user grants it; the settings link there.
+- A trash album lists trashed items (`MediaStore.QUERY_ARG_MATCH_TRASHED`) with restore and
+  delete for good; Android removes them itself after 30 days. Samsung's Gallery keeps a trash
+  of its own that this one does not see; the app says so once.
+- "Set as wallpaper" (`WallpaperManager.getCropAndSetWallpaperIntent`) and "Open with".
+- Tests: the model after a delete the user confirms and one the user refuses.
+- On the phone: trash a photo, find it in the trash, restore it, and see it in Samsung's
+  Gallery again.
+
+### G6 · The default viewer
+
+- Intent filters for `ACTION_VIEW` on `image/*` and `video/*`, and `MediaStore.ACTION_REVIEW`
+  (which cameras send for their last shot), so that files, messages and the camera open photos
+  here once the user chooses it. A photo opened this way shows alone or, when it is in the
+  library, among its neighbours.
+- Samsung's camera may open Samsung's Gallery from its thumbnail whatever the default is; the
+  item records what the S24 does rather than working around it.
+- On the phone: a photo from a file manager and one from a chat open in kpui's viewer.
+
+**From here the gallery is meant to be used daily.** G7 to G9 follow from what that use finds.
+
+### G7 · Selection, a fast scroller and pinch for columns
+
+- A long press selects (I4), dragging over cells extends the selection, and the bar shares,
+  deletes or adds the selection to favourites.
+- A scrollbar that can be dragged (I2's) with the month under the thumb while dragging.
+- Pinch in the grid changes between three and seven columns, anchored on the photo under the
+  fingers.
+
+### G8 · Search and places
+
+- Search by album, date ("2025", "July") and file name; places from the photos' positions
+  grouped by town, with Android's `Geocoder` where the device offers it, and nothing sent
+  anywhere else.
+
+### G9 · Simple edits
+
+- Rotate and crop, saved as a new file next to the original (`MediaStore` insert with
+  `IS_PENDING`); the original is changed only with `createWriteRequest`.
+
+## Messages
+
+### S1 · Reading the phone's messages
+
+- `MessageStore` reads `Telephony.Sms` and `Telephony.Mms` (`READ_SMS`): conversations from
+  `Telephony.Threads`, each with its contact (U3), the last message and unread count;
+  conversations as V2 lists that start at the end.
+- Reading needs no role, so S1 runs while Samsung's app is still the default. It is the test
+  that kpui shows every conversation the phone has, MMS parts included, before it is trusted
+  to write them.
+- RCS chats (Samsung's and Google's "chat" messages) are not in these providers and no app but
+  the system's can read or send them. Switching the default turns RCS off on the S24, and the
+  people writing to this phone get SMS instead. The roadmap says so plainly; nothing works
+  around it.
+- Tests: made-up conversations, sorting by the last message, a thread with SMS and MMS.
+- On the phone: the conversation list matches Samsung's Messages, conversation by
+  conversation.
+
+### S2 · Becoming the default SMS app
+
+What Android requires before `ROLE_SMS` is granted (`RoleManager.isRoleAvailable` and the
+role's checks):
+
+- A `BroadcastReceiver` for `Telephony.Sms.Intents.SMS_DELIVER_ACTION`, protected by
+  `android.permission.BROADCAST_SMS`. Only the default app gets this broadcast, and it must
+  write the message into `Telephony.Sms.Inbox` itself: if it does not, the message is lost.
+- A `BroadcastReceiver` for `WAP_PUSH_DELIVER_ACTION` with the mime type
+  `application/vnd.wap.mms-message`, protected by `BROADCAST_WAP_PUSH` (incoming MMS).
+- An activity for `ACTION_SENDTO` with the schemes `sms`, `smsto`, `mms` and `mmsto`.
+- A service for `TelephonyManager.ACTION_RESPOND_VIA_MESSAGE` with the same schemes, protected
+  by `SEND_RESPOND_VIA_MESSAGE` (the quick replies when a call is declined).
+- The permissions `SEND_SMS`, `RECEIVE_SMS`, `READ_SMS`, `RECEIVE_MMS` and
+  `RECEIVE_WAP_PUSH`.
+
+Then:
+
+- Asking for the role through U1, with a page before it that says what changes (RCS, S7's way
+  back). The receivers store first and notify second, in a `goAsync` block, never through the
+  UI: a message must be stored when the app's activity never starts.
+- Marking as read writes `Telephony.Sms.READ`, so the badge on the launcher (H9) and Samsung's
+  app agree when the user switches back.
+- Tests: the receiver's storing logic against a fake store (common code where possible), an
+  incoming message in a conversation that is open.
+- On the phone, with a second phone or SIM that sends test messages: become the default,
+  receive while the app is closed, while it is open, and while the phone is locked; switch
+  back to Samsung's app and find every message there.
+
+### S3 · Writing: the composer, sending, delivery
+
+- The composer grows to a few lines (I1) and types like every other app with Samsung's
+  keyboard, suggestions and swipe typing (M7 part 2). Long messages are split by
+  `SmsManager.divideMessage` and sent with `sendMultipartTextMessage`; the counter shows the
+  parts.
+- Each message is written to `Telephony.Sms.Outbox` first, then moves to sent or failed by the
+  `PendingIntent`s of sending and delivery, which update the bubble (sending, sent, delivered,
+  failed with "tap to retry").
+- A long press on a bubble (I4) opens copy, forward, delete and details; selecting part of the
+  text waits for I5.
+- Drafts stay per conversation (`Telephony.Sms.Draft`).
+- On the phone: send, airplane mode, a failed message, retry, delivered report.
+
+### S4 · MMS: pictures and group chats
+
+- Pictures and videos in MMS are shown with K8 and open in the viewer (G2). Attaching picks
+  from the gallery's own picker or from K5's.
+- Sending MMS takes a PDU that Android has no public API to build: `SmsManager.sendMultimediaMessage`
+  takes a file with an encoded `M-Send.req`, and reading an incoming one means parsing its
+  notification. The plan is an encoder and parser in common code, written from the OMA MMS
+  encapsulation spec (a small binary format) rather than copying AOSP's hidden classes, with
+  tests against PDUs taken from the phone's own messages; a library instead is decided in the
+  item, with its reason in the PR.
+- Group conversations are MMS with several recipients; the conversation shows the sender of
+  each message.
+- On the phone: send a photo to the second phone, receive one, a group of three.
+
+### S5 · Notifications with reply
+
+- K6 posts one notification per conversation (`MessagingStyle`), with the contact's photo, a
+  reply that sends from the notification (`RemoteInput`) and "Mark as read". A channel per
+  conversation lets Android's settings mute one.
+- The launcher's badges (H9) count them like any other app's.
+
+### S6 · Two SIMs, blocking, spam, search
+
+- On a phone with two SIMs (`SubscriptionManager`), each conversation remembers its SIM, and
+  sending uses `SmsManager` for that subscription.
+- Blocked numbers through `BlockedNumberContract`, which only the default SMS and phone apps
+  may change; blocked messages are not notified.
+- Search over all messages, with the hits as a list that jumps to the message (V2's
+  `ListHandle`).
+
+### S7 · Backup and moving back
+
+- Export all conversations to a file (a readable format and one the app can import), so that
+  trying the app risks nothing. Switching back to Samsung's app is one button that opens the
+  system's default apps page.
+
+## Phone
+
+### T1 · The dial pad and placing a call
+
+- A dial pad (rows of `flex1()` cells until L1), tones while typing (`ToneGenerator`), haptics
+  (K4), and as the number grows, matching contacts (T9 on the letters under the digits, and
+  plain digit matching) from U3.
+- Without the role, a call goes through `ACTION_CALL` (`CALL_PHONE`) or `ACTION_DIAL`; with it,
+  through `TelecomManager.placeCall`. Emergency numbers are always placed, never filtered.
+- Tests: T9 matching of made-up contacts, number formatting while typing.
+
+### T2 · Call log and favourites
+
+- `CallLog.Calls` (`READ_CALL_LOG`) as a V2 list grouped by day, with the contact, missed calls
+  in red, and a tap that calls back. Favourites from the starred contacts.
+- Needs no role, so T1 and T2 can be used while Samsung's phone app is the default.
+
+### T3 · Becoming the default phone app: the call screen
+
+What Android requires before `ROLE_DIALER` is granted:
+
+- An activity for `Intent.ACTION_DIAL`, both without data and with the `tel` scheme.
+- An `InCallService` with the permission `BIND_INCALL_SERVICE`, the meta-data
+  `TelecomManager.METADATA_IN_CALL_SERVICE_UI` set to true, and the intent filter
+  `android.telecom.InCallService`. Telecom binds it for every call and hands it `Call` objects
+  with their state, details and callbacks.
+
+A `ConnectionService` is not needed for calls over the SIM: Telecom's own telephony connection
+service carries those. It is needed only for calls the app makes itself over the network (a
+self-managed `ConnectionService` for VoIP, such as the messenger's calls one day), which this
+roadmap does not plan.
+
+Then:
+
+- The call screen: the contact or number, the state (dialling, ringing, connected with a timer,
+  on hold, ended), mute, speaker, keypad, add a call, hold, and hang up. It is a kpui activity
+  started by the `InCallService`; the call's state is an entity the service writes and the view
+  reads.
+- An ongoing call has a notification with `Notification.CallStyle` (K6) and runs the service as
+  a foreground service of type `phoneCall`, so the call stays controllable when the app is in
+  the background.
+- When the app is the default and its service fails, Telecom falls back to the phone's
+  preloaded dialer; the roadmap checks this on the S24 before relying on it.
+- On the phone, with a second phone: an outgoing call, an incoming one with the app in front,
+  mute, speaker, hang up from either side; then a crash of the call screen (a debug action) and
+  what the S24 shows.
+
+### T4 · Incoming calls on a locked phone
+
+- A full-screen intent (`USE_FULL_SCREEN_INTENT`, which Android 14+ grants to calling apps)
+  opens the incoming call screen over the lock screen (K13), with answer and decline, and
+  decline with a quick message (S2's respond-via-message service). With the screen on and
+  unlocked, a heads-up notification instead.
+- Ringtone and vibration follow the system's settings and the contact's own ringtone.
+- The proximity sensor turns the screen off at the ear and on again (K13).
+- On the phone: a call while locked, in the pocket, with the screen off, with another app in
+  front.
+
+### T5 · During a call: audio routes, keypad, hold, conference
+
+- Audio routes: earpiece, speaker, wired, Bluetooth, through `InCallService.getCurrentCallEndpoint`
+  and `requestCallEndpointChange` (Android 14+; `setAudioRoute` before).
+- The keypad sends DTMF (`Call.playDtmfTone`, `stopDtmfTone`) for menus of hotlines.
+- A second call: hold and swap, merge into a conference where the network allows it
+  (`Call.conference`, `Call.Details.CAPABILITY_MERGE_CONFERENCE`).
+
+### T6 · Voicemail, blocking and two SIMs
+
+- The phone account to call with (`TelecomManager.getCallCapablePhoneAccounts`), chosen per
+  call or per contact. Voicemail by calling the network's number
+  (`TelephonyManager.getVoiceMailNumber`); visual voicemail is not planned.
+- Blocking shares S6's `BlockedNumberContract`; a `CallScreeningService` can reject calls from
+  unknown numbers if the user wants it.
+
+### T7 · Contacts as an app
+
+- Lists, search, a contact's page with numbers, messages (S) and calls (T), and editing through
+  `ContactsContract` (`WRITE_CONTACTS`), or through the system's editor at first.
+
+## Not planned
+
+RCS (no API for apps other than the system's), visual voicemail, call recording (Android does
+not let apps record calls), a camera app (the S24's camera does what no app can, through
+Samsung's private APIs), and cloud backup of photos to any company's servers.
+
+## How each item is checked
+
+Every item has tests in `examples/apps` (headless, phone width, virtual clock) against made-up
+sources, new screenshots where the look changes, and a check on the Galaxy S24 with the
+maintainer's own photos, messages and calls. The roles are taken only when the item that needs
+them is checked, and given back to Samsung's apps afterwards until the maintainer decides to
+keep kpui's. Messages and calls are checked with a second phone or SIM, never by sending to
+people who did not ask for it. What was hard goes into FEEDBACK.md; frame times are measured
+with a release build, as for the launcher.
