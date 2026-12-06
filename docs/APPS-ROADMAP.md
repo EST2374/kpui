@@ -27,7 +27,7 @@ Shared groundwork
 
 Gallery (daily use first)
 
-- [ ] G1 A media source and the photo grid · Depends on: U1, K8
+- [x] G1 A media source and the photo grid · Depends on: U1, K8
 - [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
 - [ ] G3 Videos · Depends on: G2, K12
 - [ ] G4 Albums · Depends on: G1
@@ -241,6 +241,26 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   cold start, a fling from the newest photo to photos a year old without a cell blank for more
   than a few frames, and frames as cheap as the launcher's drawer (release build: p50 under
   8 ms, p99 under 20 ms at 120 Hz).
+- Done: `gallery/` (`MediaSource`, `MediaItem`, `GalleryModel`, `GalleryView`, `SampleMedia`)
+  and `AndroidMedia` with a "kpui Photos" activity in the Android example. The desktop reads
+  `~/Pictures` (`runPhotos`, `FolderMedia`). The grid is a `list` of day headers and rows of
+  cells, four columns on a phone and one more each 110 points of width, thumbnails through
+  K8's `img(...)`. Android reads the `Files` table once; later reads (a new photo, the app
+  opened again in the same process) ask only for rows past the last generation, the ids that
+  are new, and the ids to find deleted ones. `ContentImage` asks the system's thumbnail again
+  when it came smaller than the cell: `loadThumbnail` fits inside the size it is given.
+- Checked on the S24 against Samsung Gallery with the maintainer's 3371 photos and videos:
+  - The same items in the same order, the same days, and the same video lengths in the
+    corner. Day headers are short ("4 Dec") as Samsung's are.
+  - A fling over a year of photos shows every cell filled, also mid-fling.
+  - Frames: p50 14 ms, p99 17 ms, 0.2 % janky (release build). The p50 target of 8 ms is not
+    met; the render thread spends it issuing the draws (FEEDBACK.md, "Everyday apps" 14).
+  - The time to the first thumbnails was not measured from a cold process: killing the
+    process would also restart the launcher, which is the phone's home. A warm start shows
+    the grid with its thumbnails within the 1.5 s of the screenshot.
+- Left for later: month headers when zoomed out (G7), the photos picked by the user being
+  extended from the banner (the system's dialog does it now), and keeping the last list
+  across processes.
 
 ### G2 · The viewer: swipe, zoom, details
 

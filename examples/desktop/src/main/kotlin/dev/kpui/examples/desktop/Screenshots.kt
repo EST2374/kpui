@@ -5,6 +5,11 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.gallery.GalleryModel
+// The component gallery is GalleryView too.
+import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
+import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.chat.ChatModel
@@ -413,6 +418,41 @@ private fun appShots(shot: Shot) {
     messages("messages", ThemeMode.Light, null)
     messages("messages-thread-dark", ThemeMode.Dark, 1)
     messages("messages-group", ThemeMode.Light, 3)
+
+    // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
+    // wide window.
+    fun swatch(item: dev.kpui.examples.apps.gallery.MediaItem, width: Int, height: Int): Image {
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+        val canvas = surface.canvas
+        val hue = (item.id * 47 % 360).toFloat()
+        canvas.clear(org.jetbrains.skia.Color.makeRGB(0, 0, 0))
+        val sky = org.jetbrains.skia.Paint().apply { color = hsla(hue, 0.55f, 0.72f).argb }
+        canvas.drawRect(org.jetbrains.skia.Rect.makeWH(width.toFloat(), height.toFloat()), sky)
+        val ground = org.jetbrains.skia.Paint().apply { color = hsla((hue + 40) % 360, 0.45f, 0.38f).argb }
+        canvas.drawCircle(width * 0.3f, height * 1.05f, height * 0.55f, ground)
+        canvas.drawCircle(width * 0.85f, height * 1.1f, height * 0.5f, ground)
+        val sun = org.jetbrains.skia.Paint().apply { color = 0xFFFFF1B8.toInt() }
+        canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
+        return Image(width, height, surface.makeImageSnapshot())
+    }
+    fun photos(name: String, width: Int, mode: ThemeMode) {
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, SampleMedia(picture = ::swatch))
+        shot(name, width, 800, mode, { PhotosView(model, galleryThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            // Twice: the first frame asks for the thumbnails it shows, the second draws them.
+            repeat(2) {
+                window.renderFrame()
+                window.advance(0)
+            }
+        }
+    }
+    photos("photos", 390, ThemeMode.Light)
+    photos("photos-dark", 390, ThemeMode.Dark)
+    photos("photos-wide", 1100, ThemeMode.Light)
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

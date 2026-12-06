@@ -291,3 +291,21 @@ to press, and the `VirtualClock` let a test wait out the long press.
     list renders only the rows in view, but it is a side effect in `render` that each app
     has to get right (load once, drop the old ones, load again when needed). *Would help:*
     K8, the same as point 4.
+11. **Two `GalleryView`s.** The component gallery and the photos app both have a
+    `GalleryView`, so the desktop example imports one of them under another name. Not kpui's,
+    but a sign that "gallery" means two things in this repository.
+12. **`boundsOf` finds only elements that take input.** A grid cell without a handler has
+    an `id` but is not in the window's hitboxes, so a test cannot ask where it is ("No visible
+    element with id"). The photos tests look at the drawn pictures instead. *Would help:*
+    `boundsOf` falling back to the laid-out elements, or naming why it found none.
+13. **A shared loader and a test's dispatcher.** K8's `Kpui.images` is one for every
+    window, and a test's window that closes before its dispatcher ran the scheduled start left
+    the loader waiting for good. Fixed in the loader; a global with coroutines is easy to get
+    wrong this way.
+14. **Frames while flinging the grid.** On the S24 (release build) a fling through the photos
+    costs p50 14 ms, p99 17 ms (gfxinfo), with 0.2 % janky frames and every cell filled
+    during the fling. Most of it is on the render thread: issuing the draw commands takes
+    7.5 ms (p50) and the GPU 10.6 ms, for about 40 small bitmaps, eight headers and a few
+    badges a frame. The launcher's drawer is at 8 ms. *Would help:* finding out what the
+    Canvas renderer issues per picture (one `save`/`restore` and a paint reset each), or the
+    GPU renderer on Android.
