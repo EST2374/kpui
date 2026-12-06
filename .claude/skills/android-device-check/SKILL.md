@@ -1,0 +1,46 @@
+---
+name: android-device-check
+description: Check a kpui change on an Android emulator or a real phone - build the APK, install it without losing app data, start the right activity, take and read screenshots, and optionally measure start time, frames and memory. Use when a change touches androidMain, touch, text input, insets or the example apps, or when asked to test or measure on a phone.
+---
+
+# Check on an Android device
+
+1. **Pick the device by name.** A phone and an emulator may both be attached; never rely on
+   adb's default. `adb devices -l`, then `export ANDROID_SERIAL=<serial>` (or `adb -s` on every
+   call; in zsh use a function, `S(){ adb -s "$ANDROID_SERIAL" shell "$@"; }`, since `$S` does
+   not word-split). `unauthorized` means the owner must accept the USB prompt: ask them.
+   Without a device, start an emulator:
+   `~/Android/Sdk/emulator/emulator -list-avds`, then
+   `~/Android/Sdk/emulator/emulator -avd <name> -no-window -no-audio -no-boot-anim -no-snapshot-save &`.
+
+2. **Build from a current branch.** A real phone may run the launcher as its home screen. Merge
+   `origin/main` into the branch first, so the install does not take back fixes already on main.
+   `./gradlew :examples:android:assembleDebug` (or `assembleRelease`, signed with the debug key,
+   for measurements; a release build has no `run-as`).
+
+3. **Install without losing data:** `adb install -r <apk>`. Never `pm clear`
+   `dev.kpui.examples.gallery` and never delete its `shared_prefs`. Right after an install the
+   process is gone and Home may briefly show another launcher: wait ~3 s and check
+   `dumpsys activity activities | grep topResumedActivity` before tapping.
+
+4. **Start an activity** with `am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.<Activity>`
+   (`MainActivity`, `ChatActivity`, `MusicActivity`, `PhoneActivity`, `MessagesActivity`,
+   `GalleryActivity`, `LauncherActivity`). Not `monkey`: it injects a random event.
+
+5. **Look.** `adb exec-out screencap -p > <scratchpad>/shot.png`, then Read it. Take a screenshot
+   before every tap; stop when it shows something other than the kpui app (the owner may be
+   using the phone). Taps are in device pixels: scale coordinates from the shown image.
+   `input text` bypasses the input method; to test IME paths, type on the real keyboard.
+   Never type a PIN or password; ask the owner to unlock.
+
+6. **Measure (when asked).** Keep the screen on with `svc power stayon usb` and restore it.
+   - Start: kill the process, `am start -W`; for a cold start read `Displayed ... +NNNms`
+     from logcat.
+   - Frames: `dumpsys gfxinfo dev.kpui.examples.gallery reset`, do the gesture, then
+     `dumpsys gfxinfo dev.kpui.examples.gallery framestats`.
+   - Memory: `dumpsys meminfo dev.kpui.examples.gallery`.
+   - A scripted drag needs `input motionevent DOWN/MOVE/UP`; each call takes ~200 ms.
+   Put the numbers in the matching roadmap's measurements table.
+
+7. **Leave it as found.** Restore every setting you changed (`font_scale`, rotation, stay-on,
+   home activity), and shut down an emulator you started (`adb emu kill`).
