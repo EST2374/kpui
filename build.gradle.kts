@@ -174,10 +174,11 @@ tasks.register("verify") {
     }
     // The gallery as a native program with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64")
-    // The browser (roadmap M10): the common tests in a headless Chrome, and the gallery compiled
-    // and drawn with kpui-web's text against the screenshots.
+    // The browser (roadmap M10): the common tests in a headless Chrome, the gallery drawn with
+    // kpui-web's text on the CPU and with WebGPU against the screenshots, the canvas host, and
+    // the gallery's page compiled.
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
-    dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs")
+    dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
         dependsOn("$module:compileKotlinLinuxX64")
         if (allNativeTargets) {

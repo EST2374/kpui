@@ -224,9 +224,10 @@ kpui-components/   theme system and component set
 kpui-gpu/          the GPU renderer: batching, glyph atlas, shaders and their CPU reference
 kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
 kpui-native/       Kotlin/Native on Linux: text, SDL3 windows, the WebGPU renderer
-kpui-web/          the browser (Kotlin/Wasm): fonts, HarfBuzz shaping and glyphs drawn in Kotlin
+kpui-web/          the browser (Kotlin/Wasm): fonts, HarfBuzz shaping, glyphs drawn in Kotlin,
+                   a canvas host and the WebGPU renderer
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
-examples/          gallery (shared), example apps (chat, music, launcher), desktop, Android and native apps
+examples/          gallery (shared), example apps (chat, music, launcher), desktop, Android, native and web apps
 docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md, STABILITY.md, ...
 site/              the project site and its guides, published to GitHub Pages with docs/images
                    and the API reference that Dokka makes
