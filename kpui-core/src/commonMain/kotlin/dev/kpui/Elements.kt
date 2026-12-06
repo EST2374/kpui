@@ -142,42 +142,54 @@ class Img(val image: Image) : Element(), Styled {
     }
 
     override fun buildLayout(cx: Window): LayoutNode = keptNode ?: LayoutNode(style, measure = { knownW, knownH, availW, _ ->
-        val w = image.width.toFloat()
-        val h = image.height.toFloat()
-        when {
-            knownW != null && knownH != null -> Size(knownW, knownH)
-            knownW != null -> Size(knownW, if (w > 0f) knownW * h / w else 0f)
-            knownH != null -> Size(if (h > 0f) knownH * w / h else 0f, knownH)
-            availW.isFinite() && w > availW && availW > 0f -> Size(availW, availW * h / w)
-            else -> Size(w, h)
-        }
+        imageSize(image.width.toFloat(), image.height.toFloat(), knownW, knownH, availW)
     })
 
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        if (bounds.isEmpty || image.width == 0 || image.height == 0) return
-        val iw = image.width.toFloat()
-        val ih = image.height.toFloat()
-        var source = Rect(0f, 0f, iw, ih)
-        var target = bounds
-        when (fit) {
-            ObjectFit.Fill -> {}
-            ObjectFit.Cover -> {
-                val scale = max(bounds.width / iw, bounds.height / ih)
-                val sw = bounds.width / scale
-                val sh = bounds.height / scale
-                source = Rect((iw - sw) / 2f, (ih - sh) / 2f, sw, sh)
-            }
-            ObjectFit.Contain -> {
-                val scale = min(bounds.width / iw, bounds.height / ih)
-                val tw = iw * scale
-                val th = ih * scale
-                target = Rect(bounds.x + (bounds.width - tw) / 2f, bounds.y + (bounds.height - th) / 2f, tw, th)
-            }
-        }
-        cx.scene.picture(image, target, source, style.radii.clampTo(target.width, target.height))
+        if (bounds.isEmpty) return
+        paintImage(image, bounds, fit, null, cx)
     }
+
+}
+
+/** The size of an image of [w] × [h] pixels with what is set of its box, keeping the aspect ratio. */
+internal fun imageSize(w: Float, h: Float, knownW: Float?, knownH: Float?, availW: Float): Size = when {
+    knownW != null && knownH != null -> Size(knownW, knownH)
+    knownW != null -> Size(knownW, if (w > 0f) knownW * h / w else 0f)
+    knownH != null -> Size(if (h > 0f) knownH * w / h else 0f, knownH)
+    availW.isFinite() && w > availW && availW > 0f -> Size(availW, availW * h / w)
+    else -> Size(w, h)
+}
+
+/**
+ * Draws [image] into [bounds] as [fit] says, with rounded corners: [radii], or the style's of
+ * the drawn area when `null`.
+ */
+internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radii: Corners?, cx: Window) {
+    if (image.width == 0 || image.height == 0) return
+    val iw = image.width.toFloat()
+    val ih = image.height.toFloat()
+    var source = Rect(0f, 0f, iw, ih)
+    var target = bounds
+    when (fit) {
+        ObjectFit.Fill -> {}
+        ObjectFit.Cover -> {
+            val scale = max(bounds.width / iw, bounds.height / ih)
+            val sw = bounds.width / scale
+            val sh = bounds.height / scale
+            source = Rect((iw - sw) / 2f, (ih - sh) / 2f, sw, sh)
+        }
+        ObjectFit.Contain -> {
+            val scale = min(bounds.width / iw, bounds.height / ih)
+            val tw = iw * scale
+            val th = ih * scale
+            target = Rect(bounds.x + (bounds.width - tw) / 2f, bounds.y + (bounds.height - th) / 2f, tw, th)
+        }
+    }
+    val corners = radii ?: (this as Styled).style.radii.clampTo(target.width, target.height)
+    cx.scene.picture(image, target, source, corners)
 }
 
 // ---------------------------------------------------------------------------------------------

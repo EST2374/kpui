@@ -1355,6 +1355,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K8 Loading images
 - [x] K10 Asking the platform and waiting for its answer
 
 **K2 · Platform views.**
@@ -1376,6 +1377,34 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   of the layers around a box reaches the native view, and TalkBack finds the shown native
   views. Nine cases in `WindowTest`. Not done: rounded clips (a native view is clipped to a
   rectangle), and a native view that is partly covered is hidden as a whole.
+
+**K8 · Loading images.**
+- A gallery shows thousands of pictures that arrive late: decoded off the UI thread at the
+  size they are drawn at, a placeholder meanwhile, the element drawn again when its picture
+  arrives, a cache with a limit in bytes, and the work cancelled for rows that left before
+  their picture came. Decoding is platform code; the cache, the placeholder and the cancelling
+  are common, so the desktop and the tests have them too.
+- **Done.** `ImageRequest` names a picture (`key`) and decodes it to cover a size
+  (`load(width, height)`, a suspend function that switches to a background dispatcher itself).
+  `img(request)` makes a `LoadedImg`, a `Div` whose background is the placeholder and over which
+  the picture is drawn, cut to fill by default (`fit`). It asks `Kpui.images`, an `ImageLoader`
+  shared by all windows, for the picture at its box's size in device pixels. The loader runs
+  four loads at a time (`parallel`), the ones asked for last first, and starts them after the
+  frame that asked, so a fling loads where it stopped. It keeps the pictures up to `maxBytes`
+  and drops the ones used longest ago. A picture that came smaller than asked is the whole
+  picture and is not asked for again; a box that grew asks for a larger one and shows the small
+  one meanwhile. When a picture arrives, the waiting elements are invalidated (`Window.invalidate`),
+  so a cached view draws again without `render`. An element that goes away lets go of its load
+  through the new `ElementState.onDrop`, which the window calls when it drops the element's
+  state; a load nobody waits for any more is cancelled. `dev.kpui.android.ContentImage` decodes
+  a `content://` URI with `ImageDecoder` on Android 9 and later (EXIF orientation and HEIF
+  included, software bitmaps) and `BitmapFactory` with the EXIF orientation applied before. With
+  `thumbnail`, it uses `ContentResolver.loadThumbnail` on Android 10 and later, cancelled
+  through a `CancellationSignal`. The first `KpuiView` sets the limit to a quarter of the
+  app's memory class (64 MB at most) and clears the cache on `onTrimMemory`.
+  `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
+  `ImageLoadingTest`. Not done: JPEG and the other formats on the native desktop (only PNG),
+  the EXIF orientation on the desktop, a fade-in, and tiles of very large pictures (K9).
 
 **K10 · Asking the platform and waiting for its answer.**
 - Runtime permissions, roles, the system's confirmation dialogs and activities started for a

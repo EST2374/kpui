@@ -409,6 +409,7 @@ public final class dev/kpui/ElementState {
 	public final fun getScrollX ()F
 	public final fun getScrollY ()F
 	public final fun getSlots ()Ljava/util/HashMap;
+	public final fun onDrop (Lkotlin/jvm/functions/Function0;)V
 	public final fun setScrollX (F)V
 	public final fun setScrollY (F)V
 }
@@ -625,6 +626,36 @@ public final class dev/kpui/Image {
 	public final fun getWidth ()I
 }
 
+public final class dev/kpui/ImageLoader {
+	public fun <init> ()V
+	public fun <init> (JI)V
+	public synthetic fun <init> (JIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun cached (Ljava/lang/Object;)Ldev/kpui/Image;
+	public final fun clear ()V
+	public final fun forget (Ljava/lang/Object;)V
+	public final fun getKeptBytes ()J
+	public final fun getKeptCount ()I
+	public final fun getMaxBytes ()J
+	public final fun getParallel ()I
+	public final fun getPendingCount ()I
+	public final fun setMaxBytes (J)V
+	public final fun setParallel (I)V
+}
+
+public final class dev/kpui/ImageLoadingKt {
+	public static final fun img (Ldev/kpui/ImageRequest;Lkotlin/jvm/functions/Function1;)Ldev/kpui/LoadedImg;
+	public static final fun img (Ldev/kpui/ParentElement;Ldev/kpui/ImageRequest;Lkotlin/jvm/functions/Function1;)Ldev/kpui/LoadedImg;
+	public static synthetic fun img$default (Ldev/kpui/ImageRequest;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/LoadedImg;
+	public static synthetic fun img$default (Ldev/kpui/ParentElement;Ldev/kpui/ImageRequest;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/LoadedImg;
+}
+
+public abstract class dev/kpui/ImageRequest {
+	public fun <init> ()V
+	public abstract fun getKey ()Ljava/lang/Object;
+	public abstract fun load (IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/Image_androidKt {
 	public static final fun decodeImage ([B)Ldev/kpui/Image;
 }
@@ -755,6 +786,7 @@ public final class dev/kpui/Kpui {
 	public static final field INSTANCE Ldev/kpui/Kpui;
 	public final fun currentWindow ()Ldev/kpui/Window;
 	public final fun getBreakpoints ()Ldev/kpui/Breakpoints;
+	public final fun getImages ()Ldev/kpui/ImageLoader;
 	public final fun getKeymap ()Ldev/kpui/Keymap;
 	public final fun getStaleReadCheck ()Lkotlin/jvm/functions/Function1;
 	public final fun getUiDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
@@ -831,6 +863,12 @@ public final class dev/kpui/ListHandle {
 	public final fun scrollToItem (IF)V
 	public static synthetic fun scrollToItem$default (Ldev/kpui/ListHandle;IFILjava/lang/Object;)V
 	public final fun scrollToTop ()V
+}
+
+public final class dev/kpui/LoadedImg : dev/kpui/Div {
+	public fun <init> (Ldev/kpui/ImageRequest;)V
+	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/LoadedImg;
+	public final fun getRequest ()Ldev/kpui/ImageRequest;
 }
 
 public final class dev/kpui/LookupKt {
@@ -2025,6 +2063,16 @@ public final class dev/kpui/android/AndroidTextShaper : dev/kpui/TextShaper {
 public final class dev/kpui/android/AndroidTextSystem : dev/kpui/TextSystem {
 	public fun <init> ()V
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
+}
+
+public final class dev/kpui/android/ContentImage : dev/kpui/ImageRequest {
+	public fun <init> (Landroid/content/Context;Landroid/net/Uri;Z)V
+	public synthetic fun <init> (Landroid/content/Context;Landroid/net/Uri;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getKey ()Ljava/lang/Object;
+	public final fun getThumbnail ()Z
+	public final fun getUri ()Landroid/net/Uri;
+	public fun load (IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kpui/android/IntentSenderRequest : dev/kpui/PlatformRequest {
