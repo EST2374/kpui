@@ -1219,6 +1219,29 @@ class LauncherTest {
     }
 
     @Test
+    fun anAppsWidgetListStartsAtTheTop() {
+        openWith(MemoryStore(), RecordingWidgets())
+        host.dispose()
+        host = HeadlessWindow(390, 420, clock = VirtualClock()) { LauncherView(model) }
+        model.startEditing()
+        host.renderPng()
+        window.click("open-widgets")
+        host.renderPng()
+        window.click("widget-app-kpui")
+        host.renderPng()
+        val top = window.boundsOf("pick-sample-Weather").y
+        val at = centerOf("pick-sample-Weather")
+        window.scroll(at.x, at.y, 0f, 400f)
+        host.renderPng()
+        assertTrue(window.boundsOf("pick-sample-Weather").y < top - 20f, "the list scrolls")
+        window.click("widgets-back")
+        host.renderPng()
+        window.click("widget-app-kpui")
+        host.renderPng()
+        assertEquals(top, window.boundsOf("pick-sample-Weather").y, "back at the top")
+    }
+
+    @Test
     fun aSidewaysSwipeOverAllAppsTurnsThePageAndOpensNothing() {
         model.addPage()
         model.showPage(0)
@@ -1309,6 +1332,15 @@ class LauncherTest {
         openDrawer()
         assertFalse(host.platformViews.any { it.shown }, "the drawer covers it")
         window.back()
+        // It comes back with the home screen while the drawer still glides away, fading in with
+        // the icons: the drawer's shade lies under the home screen and covers nothing.
+        var shownWhileGliding = false
+        repeat(20) {
+            host.advance(16)
+            host.renderPng()
+            if (model.drawerMoving && host.platformViews.singleOrNull()?.shown == true) shownWhileGliding = true
+        }
+        assertTrue(shownWhileGliding, "the widget shows before the drawer has gone completely")
         settle()
         assertTrue(host.platformViews.single().shown)
         // Another page: it is clipped away with its page.
