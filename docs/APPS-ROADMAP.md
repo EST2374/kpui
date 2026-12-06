@@ -532,6 +532,15 @@ Then:
   mute, speaker, hang up from either side; then a crash of the call screen (a debug action) and
   what the S24 shows.
 
+- Built (not yet checked with a real call): `phone/Call.kt` (`CallModel`, `CallControl`,
+  `CallPhase`) and `CallView` in common code with five cases in `CallTest` and two screenshots;
+  on Android `KpuiInCallService`, `CallActivity` (over the lock screen, dark at the ear),
+  `CallNotifier` (`CallStyle` with a full-screen intent for ringing calls, so T4's lock screen
+  part is in) and the `CallKeeper` foreground service of type `phoneCall`. `PhoneActivity`
+  takes `ACTION_DIAL` and `tel:` links. The notifications are built in the example until K6;
+  a phone with two SIMs and no default calls with the first one until T6. Samsung's InCallUI
+  stays enabled as Telecom's fallback.
+
 ### T4 · Incoming calls on a locked phone
 
 - A full-screen intent (`USE_FULL_SCREEN_INTENT`, which Android 14+ grants to calling apps)

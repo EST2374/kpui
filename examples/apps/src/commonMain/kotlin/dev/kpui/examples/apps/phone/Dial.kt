@@ -184,6 +184,11 @@ class DialModel(
         holding = null
     }
 
+    /** Puts [number] into the field, as another app's "dial this" does: the user calls it. */
+    fun enter(number: String) {
+        typed = number.filter { it in '0'..'9' || it == '*' || it == '#' || it == '+' }
+    }
+
     /** Takes [suggestion]'s number into the field, to call it or change it. */
     fun pick(suggestion: DialSuggestion) {
         typed = PhoneNumbers.digits(suggestion.number.number)
