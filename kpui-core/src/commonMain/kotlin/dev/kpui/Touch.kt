@@ -1,0 +1,360 @@
+package dev.kpui
+
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+/** What moved the pointer of a [MouseEvent]: a mouse or touchpad, a finger, or a pen. */
+enum class PointerKind { Mouse, Touch, Pen }
+
+/** Where a gesture of several events stands: its first event, one of the middle, its last. */
+enum class GesturePhase { Start, Move, End }
+
+/**
+ * Two fingers moving on the screen, for [Div.onPinch]: zoom and pan in one. Each event is the
+ * step since the last one, so a handler multiplies its zoom by [scale] and moves by [panX] and
+ * [panY]. [position] is the point between the fingers, about which the content zooms.
+ */
+class PinchEvent(
+    val position: Point,
+    /** The fingers' distance now over their distance at the last event; 1 for [GesturePhase.Start] and [GesturePhase.End]. */
+    val scale: Float,
+    /** How far the point between the fingers moved since the last event, in logical pixels. */
+    val panX: Float,
+    val panY: Float,
+    val phase: GesturePhase,
+) : InputEvent()
+
+/**
+ * How a window tells touch gestures apart (see [Window.touchDown]). A host sets the platform's
+ * own values, as `KpuiView` does with Android's `ViewConfiguration`; the defaults are Android's,
+ * in logical pixels.
+ */
+class TouchSettings {
+    /** How far a finger moves before the touch is a drag or a scroll and no longer a tap. */
+    var slop: Float = 8f
+
+    /** How long a finger stays down before the touch is a long press. */
+    var longPressMillis: Long = 400
+
+    /** The most time between a tap's lift and the next touch for that one to be a double tap. */
+    var doubleTapMillis: Long = 300
+
+    /** How far apart the two taps of a double tap may be. */
+    var doubleTapSlop: Float = 100f
+
+    /** The speed, in logical pixels a second, below which a lifted finger does not fling. */
+    var minFlingVelocity: Float = 50f
+
+    /** The fastest a fling starts. */
+    var maxFlingVelocity: Float = 8000f
+
+    /**
+     * How fast a fling slows down: its speed falls by `e` every `1 / flingFriction` seconds, and
+     * it travels its starting speed over this in all. Android's lists go about as far.
+     */
+    var flingFriction: Float = 2.6f
+}
+
+/**
+ * The window's touch gestures (roadmap I4): turns the touches a host reports into taps, double
+ * taps, long presses, drags, scrolls with their fling, and pinches. One finger at a time drives
+ * the pointer events of [Window.mouseDown] and its kin, so everything made for a mouse works
+ * with a finger; a second finger starts a pinch.
+ */
+internal class TouchRecognizer(private val window: Window) {
+    private enum class Mode { None, Undecided, Drag, Scroll, LongPressed, Pinch, Ignored }
+
+    private var mode = Mode.None
+    private var first = -1
+    private var second = -1
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var secondX = 0f
+    private var secondY = 0f
+    private var pinchSpan = 0f
+    private var pinchX = 0f
+    private var pinchY = 0f
+    private var pinchChain: List<Hitbox> = emptyList()
+    private var longPressDeadline = -1L
+    private var clickCount = 1
+
+    // The last tap's lift, for a double tap.
+    private var tapTime = Long.MIN_VALUE
+    private var tapX = 0f
+    private var tapY = 0f
+
+    // The finger's last positions with their times, for the speed it lifts at.
+    private val sampleT = LongArray(SAMPLES)
+    private val sampleX = FloatArray(SAMPLES)
+    private val sampleY = FloatArray(SAMPLES)
+    private var samples = 0
+    private var sampleNext = 0
+
+    // The fling in progress: its speed in logical pixels a second, and where it scrolls.
+    private var flingVX = 0f
+    private var flingVY = 0f
+    private var flingX = 0f
+    private var flingY = 0f
+    private var flingLast = -1L
+
+    val scrolling: Boolean get() = mode == Mode.Scroll
+    val flinging: Boolean get() = flingVX != 0f || flingVY != 0f
+
+    fun down(id: Int, x: Float, y: Float, time: Long, sharedWith: Any?) {
+        if (mode != Mode.None) {
+            if (second < 0 && mode != Mode.Ignored) startPinch(id, x, y) else Unit
+            return
+        }
+        stopFling()
+        first = id
+        second = -1
+        downX = x; downY = y; lastX = x; lastY = y
+        samples = 0
+        sampleNext = 0
+        sample(time, x, y)
+        mode = Mode.Undecided
+        val settings = window.touchSettings
+        clickCount = if (tapTime != Long.MIN_VALUE && time - tapTime <= settings.doubleTapMillis && hypot(x - tapX, y - tapY) <= settings.doubleTapSlop) 2 else 1
+        // A timer the window checks before each frame: no thread of its own.
+        longPressDeadline = if (window.wantsLongPress(x, y)) window.nowNanos() + settings.longPressMillis * 1_000_000L else -1L
+        if (longPressDeadline >= 0) window.requestFrameAfter(settings.longPressMillis)
+        window.asTouch {
+            window.mouseMove(x, y)
+            // Focus moves when the finger lifts: a touch that turns into a scroll must not take
+            // it from a text field and close the keyboard.
+            window.mouseDown(x, y, clickCount = clickCount, touch = true, sharedWith = sharedWith)
+        }
+    }
+
+    fun move(id: Int, x: Float, y: Float, time: Long) {
+        when (mode) {
+            Mode.Pinch -> {
+                if (id == first) { lastX = x; lastY = y } else if (id == second) { secondX = x; secondY = y } else return
+                pinchStep(GesturePhase.Move)
+                return
+            }
+            Mode.None, Mode.Ignored -> return
+            else -> if (id != first) return
+        }
+        sample(time, x, y)
+        if (mode == Mode.Undecided) {
+            val dx = downX - x
+            val dy = downY - y
+            if (hypot(dx, dy) > window.touchSettings.slop) {
+                longPressDeadline = -1L
+                // Only the dominant direction counts, so a horizontal drag on a slider inside a
+                // vertical list stays a drag.
+                val horizontal = abs(dx) > abs(dy)
+                mode = if (window.canScroll(downX, downY, if (horizontal) dx else 0f, if (horizontal) 0f else dy)) {
+                    window.touchBecameScroll()
+                    Mode.Scroll
+                } else {
+                    Mode.Drag
+                }
+            }
+        }
+        if (mode == Mode.Scroll) {
+            window.scroll(downX, downY, lastX - x, lastY - y, touch = true)
+        } else {
+            window.asTouch { window.mouseMove(x, y) }
+        }
+        lastX = x; lastY = y
+    }
+
+    fun up(id: Int, x: Float, y: Float, time: Long) {
+        when (mode) {
+            Mode.None -> return
+            Mode.Pinch -> {
+                if (id == first || id == second) {
+                    pinchStep(GesturePhase.End)
+                    // The other finger stays down without doing anything until it lifts too.
+                    mode = Mode.Ignored
+                    second = -1
+                }
+                return
+            }
+            Mode.Ignored -> {
+                if (id == first || second < 0) reset()
+                return
+            }
+            else -> if (id != first) {
+                if (id == second) second = -1
+                return
+            }
+        }
+        sample(time, x, y)
+        when (mode) {
+            Mode.Scroll -> startFling(time)
+            Mode.LongPressed -> window.asTouch { window.mouseUpWithoutClick(x, y, clickCount) }
+            else -> {
+                val tap = mode == Mode.Undecided
+                window.asTouch { window.mouseUp(x, y, clickCount = clickCount) }
+                if (tap) {
+                    if (clickCount == 2) {
+                        window.dispatchDoubleTap(x, y)
+                        tapTime = Long.MIN_VALUE
+                    } else {
+                        tapTime = time; tapX = x; tapY = y
+                    }
+                }
+            }
+        }
+        // A finger that lifts is no longer hovering; without this hover styles would stick.
+        window.mouseExit()
+        reset()
+    }
+
+    fun cancel() {
+        if (mode != Mode.None && mode != Mode.Pinch && mode != Mode.Ignored) window.cancelPress()
+        if (mode == Mode.Pinch) pinchStep(GesturePhase.End)
+        window.mouseExit()
+        reset()
+    }
+
+    private fun reset() {
+        mode = Mode.None
+        first = -1
+        second = -1
+        longPressDeadline = -1L
+    }
+
+    /** Fires a long press whose time has come, and moves a fling; before each frame. */
+    fun beforeFrame(timeNanos: Long) {
+        if (longPressDeadline >= 0 && mode == Mode.Undecided) {
+            val left = longPressDeadline - window.nowNanos()
+            if (left <= 0) {
+                longPressDeadline = -1L
+                if (window.dispatchLongPress(downX, downY)) {
+                    mode = Mode.LongPressed
+                    // What follows is a drag of what was long pressed, never a scroll.
+                    window.holdPress()
+                }
+            } else {
+                // The host's timer came early.
+                window.requestFrameAfter(left / 1_000_000L + 1)
+            }
+        }
+        if (flinging) stepFling(timeNanos)
+    }
+
+    private fun startPinch(id: Int, x: Float, y: Float) {
+        val fx = (lastX + x) / 2
+        val fy = (lastY + y) / 2
+        val chain = window.pinchChainAt(fx, fy)
+        if (chain.isEmpty()) {
+            // Nothing zooms here: the second finger changes nothing.
+            return
+        }
+        if (mode != Mode.Scroll) window.cancelPress()
+        window.mouseExit()
+        longPressDeadline = -1L
+        second = id
+        secondX = x; secondY = y
+        pinchChain = chain
+        pinchSpan = hypot(x - lastX, y - lastY)
+        pinchX = fx; pinchY = fy
+        mode = Mode.Pinch
+        window.dispatchPinch(pinchChain, PinchEvent(Point(fx, fy), 1f, 0f, 0f, GesturePhase.Start))
+    }
+
+    private fun pinchStep(phase: GesturePhase) {
+        val fx = (lastX + secondX) / 2
+        val fy = (lastY + secondY) / 2
+        val span = hypot(secondX - lastX, secondY - lastY)
+        val scale = if (phase == GesturePhase.Move && pinchSpan > 0f && span > 0f) span / pinchSpan else 1f
+        val event = PinchEvent(Point(fx, fy), scale, if (phase == GesturePhase.Move) fx - pinchX else 0f, if (phase == GesturePhase.Move) fy - pinchY else 0f, phase)
+        if (span > 0f) pinchSpan = span
+        pinchX = fx; pinchY = fy
+        window.dispatchPinch(pinchChain, event)
+    }
+
+    private fun sample(time: Long, x: Float, y: Float) {
+        sampleT[sampleNext] = time
+        sampleX[sampleNext] = x
+        sampleY[sampleNext] = y
+        sampleNext = (sampleNext + 1) % SAMPLES
+        if (samples < SAMPLES) samples++
+    }
+
+    /**
+     * The finger's speed over its last [VELOCITY_WINDOW_MILLIS], by least squares, in logical
+     * pixels a second; a finger that stopped before lifting has none.
+     */
+    private fun velocity(now: Long, out: FloatArray) {
+        var n = 0
+        var st = 0.0; var sx = 0.0; var sy = 0.0; var stt = 0.0; var stx = 0.0; var sty = 0.0
+        for (k in 0 until samples) {
+            val i = (sampleNext - 1 - k + SAMPLES) % SAMPLES
+            val age = now - sampleT[i]
+            if (age > VELOCITY_WINDOW_MILLIS) break
+            val t = -age / 1000.0
+            st += t; sx += sampleX[i]; sy += sampleY[i]
+            stt += t * t; stx += t * sampleX[i]; sty += t * sampleY[i]
+            n++
+        }
+        val d = n * stt - st * st
+        if (n < 2 || d <= 1e-12) {
+            out[0] = 0f; out[1] = 0f
+            return
+        }
+        out[0] = ((n * stx - st * sx) / d).toFloat()
+        out[1] = ((n * sty - st * sy) / d).toFloat()
+    }
+
+    private val speed = FloatArray(2)
+
+    private fun startFling(time: Long) {
+        velocity(time, speed)
+        val settings = window.touchSettings
+        // Scrolling moves content against the finger.
+        var vx = -speed[0]
+        var vy = -speed[1]
+        val v = sqrt(vx * vx + vy * vy)
+        if (v < settings.minFlingVelocity) return
+        if (v > settings.maxFlingVelocity) {
+            vx *= settings.maxFlingVelocity / v
+            vy *= settings.maxFlingVelocity / v
+        }
+        flingVX = vx; flingVY = vy
+        flingX = downX; flingY = downY
+        flingLast = -1L
+        window.requestFrame()
+    }
+
+    // Runs before the frame, where a request for an animation frame would be forgotten: the
+    // next frame is asked of the host directly.
+    private fun stepFling(timeNanos: Long) {
+        if (flingLast < 0) {
+            // The first frame starts the clock: the time before it was the finger's.
+            flingLast = timeNanos
+            window.scheduleFrame()
+            return
+        }
+        val dt = ((timeNanos - flingLast) / 1e9f).coerceIn(0f, 0.05f)
+        flingLast = timeNanos
+        val k = window.touchSettings.flingFriction
+        val decay = exp(-k * dt)
+        val dx = flingVX / k * (1 - decay)
+        val dy = flingVY / k * (1 - decay)
+        flingVX *= decay
+        flingVY *= decay
+        val moved = (dx != 0f || dy != 0f) && window.scroll(flingX, flingY, dx, dy, touch = true)
+        if (!moved || sqrt(flingVX * flingVX + flingVY * flingVY) < FLING_STOP) stopFling() else window.scheduleFrame()
+    }
+
+    fun stopFling() {
+        flingVX = 0f
+        flingVY = 0f
+        flingLast = -1L
+    }
+
+    private companion object {
+        const val SAMPLES = 20
+        const val VELOCITY_WINDOW_MILLIS = 100L
+        const val FLING_STOP = 20f
+    }
+}

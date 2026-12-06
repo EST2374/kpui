@@ -229,14 +229,17 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onClick (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKeyUp (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onMouseDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onMouseMove (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onMouseUp (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onPinch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onScrollWheel (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTextInput (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
@@ -591,6 +594,15 @@ public final class dev/kpui/GeometryKt {
 	public static final fun getPx (I)F
 }
 
+public final class dev/kpui/GesturePhase : java/lang/Enum {
+	public static final field End Ldev/kpui/GesturePhase;
+	public static final field Move Ldev/kpui/GesturePhase;
+	public static final field Start Ldev/kpui/GesturePhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/GesturePhase;
+	public static fun values ()[Ldev/kpui/GesturePhase;
+}
+
 public final class dev/kpui/GlyphRun {
 	public synthetic fun <init> (Ljava/lang/String;IIIFI[I[F[IFLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAdvance ()F
@@ -922,12 +934,13 @@ public final class dev/kpui/MouseButton : java/lang/Enum {
 }
 
 public final class dev/kpui/MouseEvent : dev/kpui/InputEvent {
-	public fun <init> (Ldev/kpui/Point;Ldev/kpui/MouseButton;Ldev/kpui/Modifiers;IZ)V
-	public synthetic fun <init> (Ldev/kpui/Point;Ldev/kpui/MouseButton;Ldev/kpui/Modifiers;IZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kpui/Point;Ldev/kpui/MouseButton;Ldev/kpui/Modifiers;IZLdev/kpui/PointerKind;)V
+	public synthetic fun <init> (Ldev/kpui/Point;Ldev/kpui/MouseButton;Ldev/kpui/Modifiers;IZLdev/kpui/PointerKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getButton ()Ldev/kpui/MouseButton;
 	public final fun getClickCount ()I
 	public final fun getLocalPosition ()Ldev/kpui/Point;
 	public final fun getModifiers ()Ldev/kpui/Modifiers;
+	public final fun getPointer ()Ldev/kpui/PointerKind;
 	public final fun getPosition ()Ldev/kpui/Point;
 	public final fun isDragging ()Z
 }
@@ -1029,6 +1042,15 @@ public final class dev/kpui/PermissionState : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/PermissionState;
 }
 
+public final class dev/kpui/PinchEvent : dev/kpui/InputEvent {
+	public fun <init> (Ldev/kpui/Point;FFFLdev/kpui/GesturePhase;)V
+	public final fun getPanX ()F
+	public final fun getPanY ()F
+	public final fun getPhase ()Ldev/kpui/GesturePhase;
+	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getScale ()F
+}
+
 public final class dev/kpui/Placement : java/lang/Enum {
 	public static final field AboveCenter Ldev/kpui/Placement;
 	public static final field AboveEnd Ldev/kpui/Placement;
@@ -1100,6 +1122,15 @@ public final class dev/kpui/Point {
 
 public final class dev/kpui/Point$Companion {
 	public final fun getZero ()Ldev/kpui/Point;
+}
+
+public final class dev/kpui/PointerKind : java/lang/Enum {
+	public static final field Mouse Ldev/kpui/PointerKind;
+	public static final field Pen Ldev/kpui/PointerKind;
+	public static final field Touch Ldev/kpui/PointerKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/PointerKind;
+	public static fun values ()[Ldev/kpui/PointerKind;
 }
 
 public final class dev/kpui/Popover : dev/kpui/Element {
@@ -1809,6 +1840,24 @@ public final class dev/kpui/ToggleInspector : dev/kpui/Action {
 	public fun getName ()Ljava/lang/String;
 }
 
+public final class dev/kpui/TouchSettings {
+	public fun <init> ()V
+	public final fun getDoubleTapMillis ()J
+	public final fun getDoubleTapSlop ()F
+	public final fun getFlingFriction ()F
+	public final fun getLongPressMillis ()J
+	public final fun getMaxFlingVelocity ()F
+	public final fun getMinFlingVelocity ()F
+	public final fun getSlop ()F
+	public final fun setDoubleTapMillis (J)V
+	public final fun setDoubleTapSlop (F)V
+	public final fun setFlingFriction (F)V
+	public final fun setLongPressMillis (J)V
+	public final fun setMaxFlingVelocity (F)V
+	public final fun setMinFlingVelocity (F)V
+	public final fun setSlop (F)V
+}
+
 public final class dev/kpui/UniformList : dev/kpui/Div {
 	public fun <init> (IFLkotlin/jvm/functions/Function2;)V
 }
@@ -1902,15 +1951,18 @@ public final class dev/kpui/Window {
 	public final fun getScene ()Ldev/kpui/Scene;
 	public final fun getText ()Ldev/kpui/TextLayoutCache;
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
+	public final fun getTouchSettings ()Ldev/kpui/TouchSettings;
 	public final fun getWidth ()F
 	public final fun holdPress ()V
 	public final fun invalidate (Ldev/kpui/ElementId;)V
 	public final fun isActionAvailable (Ldev/kpui/Action;)Z
 	public final fun isActionAvailable (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
 	public final fun isActive (Ldev/kpui/ElementId;)Z
+	public final fun isFlinging ()Z
 	public final fun isFocusVisible (Ldev/kpui/ElementId;)Z
 	public final fun isFocused (Ldev/kpui/ElementId;)Z
 	public final fun isHovered (Ldev/kpui/ElementId;)Z
+	public final fun isTouchScrolling ()Z
 	public final fun keyBindingsFor (Ldev/kpui/Action;)Ljava/util/List;
 	public final fun keyBindingsFor (Ldev/kpui/Action;Ldev/kpui/ElementId;)Ljava/util/List;
 	public final fun keyDown (Ljava/lang/String;Ldev/kpui/Modifiers;Z)Z
@@ -1959,6 +2011,11 @@ public final class dev/kpui/Window {
 	public final fun snap (Ldev/kpui/Rect;)Ldev/kpui/Rect;
 	public final fun state (Ldev/kpui/ElementId;)Ldev/kpui/ElementState;
 	public final fun textInput (Ljava/lang/String;)Z
+	public final fun touchCancel ()V
+	public final fun touchDown (IFFJLjava/lang/Object;)V
+	public static synthetic fun touchDown$default (Ldev/kpui/Window;IFFJLjava/lang/Object;ILjava/lang/Object;)V
+	public final fun touchMove (IFFJ)V
+	public final fun touchUp (IFFJ)V
 }
 
 public abstract interface class dev/kpui/WindowHost {
@@ -2097,7 +2154,6 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public final fun addPlatformView (Ljava/lang/Object;Landroid/view/View;)V
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
-	public fun computeScroll ()V
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;
 	public fun getClipboardText ()Ljava/lang/String;

@@ -1267,7 +1267,7 @@ the layout engine GPUI uses; decide in L1's PR.
 - [ ] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
-- [ ] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
+- [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
 - [ ] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
 
 What lies between today's single-line inputs and an editor, on the desktop and on phones. Each
@@ -1337,6 +1337,16 @@ them.
 - `KpuiView` keeps only the translation of `MotionEvent`s and the system's slop and fling
   velocities. SDL's finger events can feed the same API on the native host.
 - Tests: `WindowTest` drives every gesture with synthetic times.
+- **Done** (ARCHITECTURE.md, "Input"). `Window.touchDown/touchMove/touchUp/touchCancel` with
+  `TouchSettings`; `MouseEvent.pointer` (`PointerKind`); `Div.onLongPress`, `onDoubleTap` and
+  `onPinch` (`PinchEvent` with a `GesturePhase`); `Window.isTouchScrolling` and `isFlinging`.
+  The fling is an exponential decay in common code, so `KpuiView` lost its `OverScroller` and
+  `VelocityTracker`. `HeadlessWindow` now gives the window its simulated time, so a long press
+  comes with `advance`. Tests are in `TouchTest`. Checked on the S24 (release build): home
+  pages and the drawer's pages turn as before (drawer p50 5 ms, p99 22 ms), a tap focuses a
+  text field and opens the keyboard, and a fling through the phone app's contacts runs on
+  (274 frames, p50 5 ms, p99 14 ms). Not yet: fingers from the native SDL host, and the
+  launcher's own long-press timers moving to `onLongPress` (LAUNCHER-ROADMAP.md, H4).
 
 **I5 · Touch text selection.**
 - For every text input and selectable text: a tap places the caret, a long press or a double tap

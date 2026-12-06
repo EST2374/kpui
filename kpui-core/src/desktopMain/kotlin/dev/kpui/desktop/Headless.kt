@@ -74,9 +74,19 @@ class HeadlessWindow(
     /** The platform-independent window; send input to it with `mouseDown`, `keyDown`, ... */
     val window = Window(this, root())
 
-    /** Simulated time, so animations are reproducible. Move it with [advance]. */
+    /**
+     * Simulated time, so animations are reproducible. Move it with [advance]. The window reads
+     * it as its clock too, so a long press or a key sequence's timeout comes with [advance].
+     */
     var timeNanos = 0L
-        private set
+        private set(value) {
+            field = value
+            window.testNanos = value
+        }
+
+    init {
+        window.testNanos = 0L
+    }
 
     var cursor = Cursor.Default
         private set

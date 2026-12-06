@@ -45,6 +45,11 @@ class MouseEvent(
     val clickCount: Int = 1,
     /** `true` for move events while the left button is held, i.e. during a drag. */
     val isDragging: Boolean = false,
+    /**
+     * What moved the pointer: a text field places its caret on a finger's tap and selects on a
+     * mouse's drag. A touch's events come from [Window.touchDown] and its kin.
+     */
+    val pointer: PointerKind = PointerKind.Mouse,
 ) : InputEvent() {
     /** Pointer position relative to the top-left corner of the handling element. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
