@@ -79,15 +79,42 @@ object PhoneNumbers {
         val na = normalized(a, country)
         return na.isNotEmpty() && na == normalized(b, country)
     }
+
+    /**
+     * Whether [number] contains the digits of [query], when [query] is at least two digits. A
+     * query in national form matches the international one in any country and the other way
+     * round: `"0151"` finds `+49 151 …`, on an Austrian phone `"0650"` finds `+43 650 …`, and
+     * `"+49170"` finds `0170 …`, without knowing the country's code.
+     */
+    fun contains(number: String, query: String): Boolean {
+        val written = digits(query)
+        val international = written.startsWith("+") || written.startsWith("00")
+        val typed = written.removePrefix("+").removePrefix(if (written.startsWith("00")) "00" else "")
+        if (typed.length < 2) return false
+        val stored = digits(number)
+        val storedNational = stored.startsWith("0") && !stored.startsWith("00")
+        val all = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
+        return when {
+            typed in all -> true
+            // "0151" typed, "+49 151 …" saved: "151" after the country code.
+            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in all
+            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
+            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in all.substring(1) }
+            else -> false
+        }
+    }
+
+    /**
+     * Numbers that are emergency numbers in many countries, for platforms that cannot ask the
+     * network. Android asks the SIM and the network instead (`TelephonyManager`).
+     */
+    val emergency: Set<String> = setOf("112", "911", "999", "000", "110", "118", "119", "08")
 }
 
 /**
  * Whether this contact matches what was typed in a search: words of its name that start with
- * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), or, when [query] is at least two
- * digits, numbers that contain them. A query in national form matches the international one
- * in any country and the other way round: `"0151"` finds `+49 151 …`, on an Austrian phone
- * `"0650"` finds `+43 650 …`, and `"+49170"` finds `0170 …`, without knowing the country's
- * code.
+ * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), or one of its numbers
+ * ([PhoneNumbers.contains]).
  */
 fun Contact.matches(query: String): Boolean {
     val q = query.trim()
@@ -95,23 +122,7 @@ fun Contact.matches(query: String): Boolean {
     val lower = q.lowercase()
     if (name.lowercase().split(' ', '-').any { it.startsWith(lower) }) return true
     if (q.any { it.isLetter() }) return false
-    val written = PhoneNumbers.digits(q)
-    val international = written.startsWith("+") || written.startsWith("00")
-    val typed = written.removePrefix("+").removePrefix(if (written.startsWith("00")) "00" else "")
-    if (typed.length < 2) return false
-    return numbers.any { phone ->
-        val stored = PhoneNumbers.digits(phone.number)
-        val storedNational = stored.startsWith("0") && !stored.startsWith("00")
-        val digits = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
-        when {
-            typed in digits -> true
-            // "0151" typed, "+49 151 …" saved: "151" after the country code.
-            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in digits
-            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
-            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in digits.substring(1) }
-            else -> false
-        }
-    }
+    return numbers.any { PhoneNumbers.contains(it.number, q) }
 }
 
 /** Made-up contacts for the desktop, the tests and the screenshots. */

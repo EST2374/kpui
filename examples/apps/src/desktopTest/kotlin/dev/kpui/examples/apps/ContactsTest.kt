@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.contacts.matches
 import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -75,6 +76,7 @@ class ContactsTest {
             override suspend fun openSettings() {}
         }
         val model = PhoneModel(asker, source)
+        model.tab = PhoneTab.Contacts
         // The desktop's answer: permissions are granted.
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
         host = window
@@ -106,6 +108,7 @@ class ContactsTest {
             override suspend fun openSettings() {}
         }
         val model = PhoneModel(asker, source)
+        model.tab = PhoneTab.Contacts
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
         host = window
         window.answerRequests = { r ->

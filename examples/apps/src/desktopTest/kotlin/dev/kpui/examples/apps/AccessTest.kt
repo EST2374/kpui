@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhonePermissions
 import dev.kpui.examples.apps.phone.PhoneView
 import kotlin.test.AfterTest
@@ -72,6 +73,7 @@ class AccessTest {
             }
         }
         val model = PhoneModel(asker)
+        model.tab = PhoneTab.Contacts
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
         window.answerRequests = ::answer
         host = window

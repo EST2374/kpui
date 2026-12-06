@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.gallery.GalleryView
@@ -332,7 +333,7 @@ private fun appShots(shot: Shot) {
             }
             override suspend fun openSettings() {}
         }
-        val model = PhoneModel(asker)
+        val model = PhoneModel(asker).apply { tab = PhoneTab.Contacts }
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -343,6 +344,20 @@ private fun appShots(shot: Shot) {
     // Allowed: the made-up contacts under their initials (U3).
     phone("phone-contacts", ThemeMode.Light, PermissionState.Granted)
     phone("phone-contacts-dark", ThemeMode.Dark, PermissionState.Granted)
+    // The dial pad (T1): typing "26" suggests the names it spells and the numbers holding it.
+    fun keypad(name: String, mode: ThemeMode, keys: String) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        })
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            for (key in keys) window.click("key-$key")
+        }
+    }
+    keypad("phone-keypad", ThemeMode.Light, "26")
+    keypad("phone-keypad-dark", ThemeMode.Dark, "0151")
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()
