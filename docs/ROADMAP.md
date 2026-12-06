@@ -63,6 +63,11 @@ The chat example has one too, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md): a re
 Matrix, independent of any single company. It needs I1, M7's Android part, V2 and A2, and adds
 K5 (picking files), K6 (notifications) and K7 (secrets).
 
+The phone's everyday apps follow in [APPS-ROADMAP.md](APPS-ROADMAP.md): a gallery first, then
+SMS, then the phone app, each with the Android roles it needs and acceptance on a Galaxy S24.
+Besides I1, I4 and M7's Android part, it adds K8 (loading images) to K13 (a window over the lock
+screen).
+
 Not planned on purpose: parity with Compose's component set or Material, a navigation library
 before an app needs one, and further renderer back ends while macOS has none.
 
@@ -1306,7 +1311,8 @@ them.
 ### Framework items from the example apps (K)
 
 The launcher's roadmap ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) lists framework items K1
-to K4 that its items need; each moves here when it starts.
+to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7 and
+[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13; each moves here when it starts.
 
 - [x] K2 Platform views
 
