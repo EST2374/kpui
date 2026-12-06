@@ -31,6 +31,7 @@ import dev.kpui.Cursor
 import dev.kpui.Edges
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
+import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
@@ -426,6 +427,20 @@ class KpuiView @JvmOverloads constructor(
             manager.hideSoftInputFromWindow(windowToken, 0)
         }
     }
+
+    override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) = PlatformRequests.ask(context, request, answer)
+
+    /**
+     * Asks Android [request] for the content shown here and suspends until it answers: a
+     * permission, a role, an activity's result ([Window.ask]). An activity asks for what its
+     * app needs from a coroutine and hands the answer to its model:
+     *
+     * ```
+     * scope.launch { model.contactsAllowed = view.ask(PermissionRequest(listOf(READ_CONTACTS))).allGranted }
+     * ```
+     */
+    suspend fun <A> ask(request: PlatformRequest<A>): A =
+        (window ?: error("KpuiView.ask before setContent")).ask(request)
 
     override fun setHandlesBack(handles: Boolean) {
         takesBack = handles
