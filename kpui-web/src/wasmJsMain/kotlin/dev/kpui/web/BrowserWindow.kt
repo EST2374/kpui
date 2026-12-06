@@ -1,0 +1,689 @@
+package dev.kpui.web
+
+import dev.kpui.Color
+import dev.kpui.Cursor
+import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Image
+import dev.kpui.Modifiers
+import dev.kpui.MouseButton
+import dev.kpui.SystemAppearance
+import dev.kpui.View
+import dev.kpui.WebImageDecoder
+import dev.kpui.Window
+import dev.kpui.WindowHost
+import dev.kpui.gpu.CpuRenderer
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.SceneBatcher
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * A kpui window in a web page: a `<canvas>` driving a platform-independent [Window], as
+ * `SdlWindow` does on the native desktop. Open one with [open].
+ *
+ * The canvas keeps the size the page gives it (CSS); the window lays out in CSS pixels, which
+ * are kpui's logical pixels, and draws at the device's resolution (`devicePixelRatio`). Frames
+ * come from `requestAnimationFrame` when something asked for one, and are drawn with the
+ * browser's WebGPU ([WebGpuRenderer]); in a browser without it, on the CPU with the pipelines'
+ * reference ([CpuRenderer]) into a 2D canvas, which is far slower.
+ *
+ * Input: the mouse as on the desktop; touches as on Android (a tap clicks, a drag scrolls what
+ * is under the finger, and flings); the wheel; keys under kpui's names. Text comes through a
+ * hidden `<textarea>` placed at the caret, so that input methods compose in place and phones open
+ * their keyboard. Copying writes to the system's clipboard; pasting takes what the page's
+ * `paste` event brings, since a page may not read the clipboard when it likes.
+ */
+class BrowserWindow private constructor(
+    private val canvas: JsAny,
+    fonts: WebFonts,
+    private val background: Color,
+    private val gpu: WebGpuContext?,
+    root: View,
+) : WindowHost {
+    override val textSystem = WebTextSystem(fonts)
+
+    /** The platform-independent window; it receives this window's input. */
+    val window: Window
+
+    /** Whether frames are drawn with WebGPU, not on the CPU. */
+    val drawsWithGpu: Boolean get() = gpu != null
+
+    private val atlas = GlyphAtlas(WebGlyphRasterizer(fonts), paths = WebPathRasterizer())
+    private val images = ImageStore { it.platformImage as? ByteArray }
+    private val batcher = SceneBatcher(atlas, images)
+    private val frame = GpuFrame()
+    private val format = if (gpu != null) jsPreferredFormat() else ""
+    private val renderer = gpu?.let { WebGpuRenderer(it, atlas, images, format) }
+    private val surface: JsAny = if (gpu != null) jsConfigureCanvas(canvas, gpu.device, format) else jsContext2d(canvas)
+    private val cpu by lazy { CpuRenderer(atlas, images) }
+    private var pixels = IntArray(0)
+
+    /** What the canvas is filled with before a frame: [background], premultiplied, 0 to 1. */
+    private val clear = floatArrayOf(
+        background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
+        background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
+    )
+
+    private val textarea: JsAny = jsTextarea(canvas)
+    private var frameScheduled = false
+    private var closed = false
+    private var textInput = false
+    private var cursor: Cursor? = null
+
+    /** The last clipboard text this page wrote or was pasted; a page cannot read the clipboard at will. */
+    private var clipboard: String? = null
+
+    /** Modifiers of a paste shortcut whose key went down, waiting for the `paste` event it causes. */
+    private var pendingPaste: Modifiers? = null
+
+    init {
+        window = Window(this, root)
+        SystemAppearance.isDark = jsPrefersDark()
+        jsAttach(
+            canvas, textarea,
+            onPointer = ::pointer,
+            onWheel = ::wheel,
+            onKey = ::key,
+            onText = ::text,
+            onComposition = ::composition,
+            onPaste = ::paste,
+            onResize = ::requestFrame,
+            onTheme = { dark -> SystemAppearance.isDark = dark },
+        )
+        requestFrame()
+    }
+
+    /** Stops drawing and taking input; the canvas stays as it was last drawn. */
+    fun close() {
+        if (closed) return
+        closed = true
+        jsDetach(canvas, textarea)
+        window.dispose()
+        renderer?.close()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // WindowHost
+    // -----------------------------------------------------------------------------------------
+
+    override fun requestFrame() {
+        if (frameScheduled || closed) return
+        frameScheduled = true
+        jsAnimationFrame(::draw)
+    }
+
+    override fun requestFrameAfter(delayMillis: Long) {
+        jsTimeout(delayMillis.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), ::requestFrame)
+    }
+
+    override fun setCursor(cursor: Cursor) {
+        if (cursor == this.cursor) return
+        this.cursor = cursor
+        jsSetCursor(canvas, cssCursor(cursor))
+    }
+
+    override fun setTextInputActive(active: Boolean) {
+        if (active == textInput) return
+        textInput = active
+        // The textarea takes the keys while a field has focus, the canvas otherwise: a focused
+        // textarea opens a phone's keyboard.
+        jsFocus(if (active) textarea else canvas)
+    }
+
+    override fun resetInputMethod() = jsResetTextarea(textarea)
+
+    override var clipboardText: String?
+        get() = clipboard
+        set(value) {
+            clipboard = value
+            jsWriteClipboard(value ?: "")
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Drawing
+    // -----------------------------------------------------------------------------------------
+
+    private fun draw() {
+        frameScheduled = false
+        if (closed) return
+        flingStep()
+        val scale = jsPixelRatio().toFloat().takeIf { it > 0f } ?: 1f
+        val cssWidth = jsClientWidth(canvas)
+        val cssHeight = jsClientHeight(canvas)
+        val pixelWidth = (cssWidth * scale).roundToInt().coerceAtLeast(1)
+        val pixelHeight = (cssHeight * scale).roundToInt().coerceAtLeast(1)
+        jsResize(canvas, pixelWidth, pixelHeight)
+        val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
+        placeTextarea()
+        batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
+        if (renderer != null) {
+            renderer.render(frame, jsCurrentView(surface), clear)
+            return
+        }
+        if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
+        pixels.fill(background.argb)
+        cpu.render(frame, pixels)
+        // ImageData wants the bytes R, G, B, A, straight; the frame is opaque where it counts.
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            pixels[i] = (p and 0xFF00FF00.toInt()) or ((p shr 16) and 0xFF) or ((p and 0xFF) shl 16)
+        }
+        jsPutPixels(surface, clampedBytes(pixels), pixelWidth, pixelHeight)
+    }
+
+    /** Puts the textarea at the focused field's caret, where input methods show their candidates. */
+    private fun placeTextarea() {
+        if (!textInput) return
+        val caret = window.imeCursorRect ?: return
+        jsPlaceTextarea(canvas, textarea, caret.x.toDouble(), caret.y.toDouble(), caret.height.toDouble())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Pointers
+    // -----------------------------------------------------------------------------------------
+
+    private var lastClickAt = 0.0
+    private var lastClickX = 0f
+    private var lastClickY = 0f
+    private var lastClickButton = -1
+    private var clickCount = 0
+
+    // A touch in progress, as KpuiView follows one on Android.
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var gestureDecided = false
+    private var scrolling = false
+    private var velocityX = 0f
+    private var velocityY = 0f
+    private var lastMoveAt = 0.0
+    private var flingX = 0f
+    private var flingY = 0f
+    private var flingAt = 0.0
+
+    private fun pointer(kind: Int, touch: Boolean, x: Double, y: Double, button: Int, mods: Int, time: Double) {
+        if (closed) return
+        val px = x.toFloat()
+        val py = y.toFloat()
+        if (touch) return touch(kind, px, py, time)
+        val modifiers = modifiers(mods)
+        when (kind) {
+            POINTER_MOVE -> window.mouseMove(px, py, modifiers)
+            POINTER_LEAVE -> window.mouseExit()
+            POINTER_DOWN, POINTER_UP -> {
+                // The back button goes back on its release, as in browsers.
+                if (button == 3) {
+                    if (kind == POINTER_UP) window.back()
+                    return
+                }
+                val mouseButton = when (button) {
+                    0 -> MouseButton.Left
+                    1 -> MouseButton.Middle
+                    2 -> MouseButton.Right
+                    else -> return
+                }
+                if (kind == POINTER_DOWN) {
+                    focusInput()
+                    // Pointer events carry no click count; a press soon after one nearby counts on.
+                    val near = abs(px - lastClickX) < 4f && abs(py - lastClickY) < 4f
+                    clickCount = if (near && button == lastClickButton && time - lastClickAt < 500.0) clickCount + 1 else 1
+                    lastClickAt = time
+                    lastClickX = px
+                    lastClickY = py
+                    lastClickButton = button
+                    window.mouseDown(px, py, mouseButton, modifiers, clickCount)
+                } else {
+                    window.mouseUp(px, py, mouseButton, modifiers, clickCount)
+                }
+            }
+            POINTER_CANCEL -> {
+                window.cancelPress()
+                window.mouseExit()
+            }
+        }
+    }
+
+    private fun touch(kind: Int, x: Float, y: Float, time: Double) {
+        when (kind) {
+            POINTER_DOWN -> {
+                flingX = 0f
+                flingY = 0f
+                downX = x; downY = y; lastX = x; lastY = y
+                velocityX = 0f; velocityY = 0f
+                lastMoveAt = time
+                gestureDecided = false
+                scrolling = false
+                focusInput()
+                window.mouseMove(x, y)
+                // Focus moves when the finger lifts: a touch that turns into a scroll must not
+                // take it from a text field and close the keyboard.
+                window.mouseDown(x, y, touch = true)
+            }
+            POINTER_MOVE -> {
+                if (!gestureDecided) {
+                    val dx = downX - x
+                    val dy = downY - y
+                    if (hypot(dx, dy) > TOUCH_SLOP) {
+                        gestureDecided = true
+                        // Only the dominant direction counts, so a sideways drag on a slider in a
+                        // list stays a drag.
+                        val horizontal = abs(dx) > abs(dy)
+                        if (window.canScroll(downX, downY, if (horizontal) dx else 0f, if (horizontal) 0f else dy)) {
+                            scrolling = true
+                            window.cancelPress()
+                            window.mouseExit()
+                        }
+                    }
+                }
+                if (scrolling) {
+                    window.scroll(downX, downY, lastX - x, lastY - y)
+                    val elapsed = (time - lastMoveAt).toFloat().coerceAtLeast(1f)
+                    // Pixels per millisecond, smoothed over the last moves.
+                    velocityX = 0.6f * (lastX - x) / elapsed + 0.4f * velocityX
+                    velocityY = 0.6f * (lastY - y) / elapsed + 0.4f * velocityY
+                } else {
+                    window.mouseMove(x, y)
+                }
+                lastMoveAt = time
+                lastX = x; lastY = y
+            }
+            POINTER_UP -> {
+                if (scrolling) {
+                    // A finger that rested before lifting does not fling.
+                    if (time - lastMoveAt < 60.0 && hypot(velocityX, velocityY) > MIN_FLING) {
+                        flingX = velocityX
+                        flingY = velocityY
+                        flingAt = time
+                        requestFrame()
+                    }
+                } else {
+                    window.mouseUp(x, y)
+                }
+                // A finger that lifts is no longer hovering; without this hover styles would stick.
+                window.mouseExit()
+            }
+            POINTER_CANCEL -> {
+                window.cancelPress()
+                window.mouseExit()
+            }
+        }
+    }
+
+    /** Moves a fling on by the time since the last frame, slowing as Android's scroller does. */
+    private fun flingStep() {
+        if (flingX == 0f && flingY == 0f) return
+        val now = jsNow()
+        val elapsed = (now - flingAt).toFloat().coerceIn(0f, 50f)
+        flingAt = now
+        val moved = window.scroll(downX, downY, flingX * elapsed, flingY * elapsed)
+        val decay = kotlin.math.exp(-elapsed / FLING_TIME)
+        flingX *= decay
+        flingY *= decay
+        if (!moved || hypot(flingX, flingY) < 0.02f) {
+            flingX = 0f
+            flingY = 0f
+        } else {
+            requestFrame()
+        }
+    }
+
+    private fun wheel(x: Double, y: Double, dx: Double, dy: Double, mode: Int, mods: Int): Boolean {
+        if (closed) return false
+        // Pixels, lines or pages, as the browser counts; a line is a notch, as on the desktop.
+        val unit = when (mode) {
+            0 -> 1f
+            1 -> WHEEL_STEP / 3f
+            else -> jsClientHeight(canvas).toFloat()
+        }
+        val modifiers = modifiers(mods)
+        val deltaX = dx.toFloat() * unit
+        val deltaY = dy.toFloat() * unit
+        return if (modifiers.shift && deltaX == 0f) {
+            window.scroll(x.toFloat(), y.toFloat(), deltaY, 0f, modifiers)
+        } else {
+            window.scroll(x.toFloat(), y.toFloat(), deltaX, deltaY, modifiers)
+        }
+    }
+
+    /** Keys go to the textarea while a field takes text, to the canvas otherwise. */
+    private fun focusInput() = jsFocus(if (textInput) textarea else canvas)
+
+    // -----------------------------------------------------------------------------------------
+    // Keys and text
+    // -----------------------------------------------------------------------------------------
+
+    /** Returns whether the browser should not act on the key itself. */
+    private fun key(down: Boolean, code: String, key: String, mods: Int, repeat: Boolean): Boolean {
+        if (closed) return false
+        val name = keyName(code, key) ?: return false
+        val modifiers = modifiers(mods)
+        if (!down) return window.keyUp(name, modifiers)
+        // A paste shortcut whose event never came (nothing to paste) is not waiting any more.
+        pendingPaste = null
+        // Pasting waits for the paste event, which carries what is pasted.
+        if (name == "v" && modifiers.primary && !modifiers.alt) {
+            pendingPaste = modifiers
+            return false
+        }
+        val handled = window.keyDown(name, modifiers, repeat)
+        // A character typed without a shortcut modifier must reach the textarea as text.
+        val typesText = name.length == 1 && !modifiers.control && !modifiers.meta
+        return handled && !typesText
+    }
+
+    private fun text(text: String) {
+        if (!closed && text.isNotEmpty()) window.textInput(text)
+    }
+
+    private fun composition(text: String, cursor: Int, done: Boolean) {
+        if (closed) return
+        if (done) window.commitComposition(text) else window.setComposition(text, cursor.coerceIn(0, text.length))
+    }
+
+    private fun paste(text: String) {
+        if (closed) return
+        clipboard = text
+        val modifiers = pendingPaste
+        pendingPaste = null
+        // From the keyboard the shortcut does it, as elsewhere; from the browser's menu as typing.
+        if (modifiers == null || !window.keyDown("v", modifiers)) window.textInput(text)
+    }
+
+    companion object {
+        /**
+         * Opens a window in the `<canvas>` with the id [canvasId], showing the view [root]
+         * creates, with text in [fonts]. [background] is what shows behind a transparent root.
+         * Draws with WebGPU where the browser has it, else on the CPU.
+         */
+        @OptIn(ExperimentalKpuiApi::class)
+        suspend fun open(
+            canvasId: String,
+            fonts: WebFonts,
+            background: Color = Color.White,
+            root: () -> View,
+        ): BrowserWindow {
+            val canvas = jsElement(canvasId) ?: error("No <canvas id=\"$canvasId\"> in the page")
+            if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodeImage
+            val gpu = if (jsForceCpu()) null else WebGpuContext.create()
+            return BrowserWindow(canvas, fonts, background, gpu, root())
+        }
+
+        /** Logical pixels scrolled per wheel notch, as on the JVM. */
+        private const val WHEEL_STEP = 48f
+        private const val TOUCH_SLOP = 8f
+        private const val MIN_FLING = 0.3f
+        private const val FLING_TIME = 325f
+
+        internal const val POINTER_DOWN = 0
+        internal const val POINTER_MOVE = 1
+        internal const val POINTER_UP = 2
+        internal const val POINTER_CANCEL = 3
+        internal const val POINTER_LEAVE = 4
+
+        private fun modifiers(mods: Int) = Modifiers(
+            control = mods and 1 != 0,
+            shift = mods and 2 != 0,
+            alt = mods and 4 != 0,
+            meta = mods and 8 != 0,
+        )
+
+        private fun cssCursor(cursor: Cursor): String = when (cursor) {
+            Cursor.Default -> "default"
+            Cursor.Pointer -> "pointer"
+            Cursor.Text -> "text"
+            Cursor.Grab -> "grab"
+            Cursor.Grabbing -> "grabbing"
+            Cursor.ResizeHorizontal -> "ew-resize"
+            Cursor.ResizeVertical -> "ns-resize"
+            Cursor.NotAllowed -> "not-allowed"
+        }
+    }
+}
+
+/**
+ * kpui's name for a key, the one the JVM host gives it, from the browser's [code] (where the key
+ * is) and [key] (what it types in the current layout); null for modifier keys and keys kpui has
+ * no name for. Letters are named by what the layout types, so a shortcut follows the letter on the
+ * key, as on the desktop; digits by their key, so Shift+1 is still "1".
+ */
+internal fun keyName(code: String, key: String): String? = when (key) {
+    "Enter" -> "enter"
+    "Escape" -> "escape"
+    "Backspace" -> "backspace"
+    "Delete" -> "delete"
+    "Tab" -> "tab"
+    " " -> "space"
+    "ArrowLeft" -> "left"
+    "ArrowRight" -> "right"
+    "ArrowUp" -> "up"
+    "ArrowDown" -> "down"
+    "Home" -> "home"
+    "End" -> "end"
+    "PageUp" -> "pageup"
+    "PageDown" -> "pagedown"
+    "Insert" -> "insert"
+    else -> when {
+        key.length in 2..3 && key[0] == 'F' && key.substring(1).toIntOrNull() in 1..12 -> "f${key.substring(1)}"
+        code.startsWith("Digit") && code.length == 6 -> code.substring(5)
+        code.startsWith("Numpad") && code.length == 7 && code[6].isDigit() -> code.substring(6)
+        key.length == 1 || (key.length == 2 && key[0].isHighSurrogate()) -> key.lowercase()
+        else -> null
+    }
+}
+
+/** [decodePng] as `decodeImage` wants it: RGBA bytes, premultiplied. */
+private fun decodeImage(bytes: ByteArray): Image {
+    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG is decoded in the browser so far)")
+    val out = ByteArray(pixels.argb.size * 4)
+    for (i in pixels.argb.indices) {
+        val p = pixels.argb[i]
+        out[4 * i] = (p shr 16).toByte()
+        out[4 * i + 1] = (p shr 8).toByte()
+        out[4 * i + 2] = p.toByte()
+        out[4 * i + 3] = (p ushr 24).toByte()
+    }
+    return Image(pixels.width, pixels.height, out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The page
+// ---------------------------------------------------------------------------------------------
+
+private fun jsElement(id: String): JsAny? = js("document.getElementById(id)")
+
+/** `?cpu` in the page's address draws on the CPU, to compare. */
+private fun jsForceCpu(): Boolean = js("new URLSearchParams(location.search).has('cpu')")
+
+private fun jsConfigureCanvas(canvas: JsAny, device: JsAny, format: String): JsAny = js(
+    """(() => {
+        const context = canvas.getContext('webgpu');
+        context.configure({ device, format, alphaMode: 'opaque' });
+        return context;
+    })()""",
+)
+
+private fun jsContext2d(canvas: JsAny): JsAny = js("canvas.getContext('2d')")
+
+private fun jsCurrentView(context: JsAny): JsAny = js("context.getCurrentTexture().createView()")
+
+private fun jsPutPixels(context: JsAny, bytes: JsAny, width: Int, height: Int) {
+    js("context.putImageData(new ImageData(bytes, width, height), 0, 0)")
+}
+
+private fun jsPixelRatio(): Double = js("window.devicePixelRatio || 1")
+
+private fun jsClientWidth(canvas: JsAny): Double = js("canvas.clientWidth")
+
+private fun jsClientHeight(canvas: JsAny): Double = js("canvas.clientHeight")
+
+private fun jsResize(canvas: JsAny, width: Int, height: Int) {
+    js("if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }")
+}
+
+private fun jsAnimationFrame(callback: () -> Unit) { js("requestAnimationFrame(() => callback())") }
+
+private fun jsTimeout(millis: Int, callback: () -> Unit) { js("setTimeout(() => callback(), millis)") }
+
+private fun jsNow(): Double = js("performance.now()")
+
+private fun jsSetCursor(canvas: JsAny, cursor: String) { js("canvas.style.cursor = cursor") }
+
+private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })") }
+
+private fun jsPrefersDark(): Boolean = js("window.matchMedia('(prefers-color-scheme: dark)').matches")
+
+private fun jsWriteClipboard(text: String) {
+    js("if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {})")
+}
+
+/**
+ * The hidden textarea that takes text for the canvas: next to it in the page, transparent and
+ * as small as a caret, so that input methods and phones treat it as the field being typed in.
+ */
+private fun jsTextarea(canvas: JsAny): JsAny = js(
+    """(() => {
+        const parent = canvas.parentElement;
+        if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+        const area = document.createElement('textarea');
+        area.setAttribute('autocomplete', 'off');
+        area.setAttribute('autocorrect', 'off');
+        area.setAttribute('autocapitalize', 'off');
+        area.setAttribute('spellcheck', 'false');
+        area.setAttribute('aria-hidden', 'true');
+        Object.assign(area.style, {
+            position: 'absolute', left: '0px', top: '0px', width: '1px', height: '1em',
+            padding: '0', border: '0', margin: '0', outline: 'none', resize: 'none', overflow: 'hidden',
+            opacity: '0', color: 'transparent', background: 'transparent', caretColor: 'transparent',
+            whiteSpace: 'pre', zIndex: '-1',
+        });
+        parent.appendChild(area);
+        if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
+        canvas.style.outline = 'none';
+        // The page scrolls and zooms nothing over the canvas: touches are kpui's.
+        canvas.style.touchAction = 'none';
+        return area;
+    })()""",
+)
+
+private fun jsPlaceTextarea(canvas: JsAny, area: JsAny, x: Double, y: Double, height: Double) {
+    js(
+        """{
+            // Kept inside the canvas: a browser scrolls a focused field into view as it is typed in.
+            area.style.left = (canvas.offsetLeft + Math.max(0, Math.min(x, canvas.clientWidth - 1))) + 'px';
+            area.style.top = (canvas.offsetTop + Math.max(0, Math.min(y, canvas.clientHeight - height))) + 'px';
+            area.style.height = height + 'px';
+            area.style.fontSize = height + 'px';
+        }""",
+    )
+}
+
+private fun jsResetTextarea(area: JsAny) {
+    js("{ area.value = ''; if (document.activeElement === area) { area.blur(); area.focus({ preventScroll: true }); } }")
+}
+
+private fun jsDetach(canvas: JsAny, area: JsAny) {
+    js("{ if (canvas.kpuiDetach) canvas.kpuiDetach(); area.remove(); }")
+}
+
+/**
+ * Listens to the canvas, the textarea and the page and hands what happens to Kotlin as plain
+ * numbers and strings. Modifiers are bits: 1 Control, 2 Shift, 4 Alt, 8 Meta.
+ */
+private fun jsAttach(
+    canvas: JsAny,
+    area: JsAny,
+    onPointer: (Int, Boolean, Double, Double, Int, Int, Double) -> Unit,
+    onWheel: (Double, Double, Double, Double, Int, Int) -> Boolean,
+    onKey: (Boolean, String, String, Int, Boolean) -> Boolean,
+    onText: (String) -> Unit,
+    onComposition: (String, Int, Boolean) -> Unit,
+    onPaste: (String) -> Unit,
+    onResize: () -> Unit,
+    onTheme: (Boolean) -> Unit,
+) {
+    js(
+        """{
+        const mods = e => (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+        const listeners = [];
+        const listen = (target, type, handler, options) => {
+            target.addEventListener(type, handler, options);
+            listeners.push(() => target.removeEventListener(type, handler, options));
+        };
+        const position = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+        const pointer = (kind, e) => {
+            const [x, y] = position(e);
+            onPointer(kind, e.pointerType === 'touch', x, y, e.button, mods(e), e.timeStamp);
+        };
+        listen(canvas, 'pointerdown', e => {
+            // The canvas keeps the pointer while it is down, as a window does outside its edges.
+            canvas.setPointerCapture(e.pointerId);
+            pointer(0, e);
+            e.preventDefault();
+        });
+        listen(canvas, 'pointermove', e => {
+            const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+            if (e.pointerType === 'touch' && events.length > 1) for (const c of events) pointer(1, c); else pointer(1, e);
+        });
+        listen(canvas, 'pointerup', e => pointer(2, e));
+        listen(canvas, 'pointercancel', e => pointer(3, e));
+        listen(canvas, 'pointerleave', e => { if (e.pointerType !== 'touch') pointer(4, e); });
+        listen(canvas, 'contextmenu', e => e.preventDefault());
+        listen(canvas, 'wheel', e => {
+            const [x, y] = position(e);
+            if (onWheel(x, y, e.deltaX, e.deltaY, e.deltaMode, mods(e))) e.preventDefault();
+        }, { passive: false });
+        const key = down => e => {
+            // While an input method composes, its keys are its own.
+            if (e.isComposing || e.keyCode === 229) return;
+            if (onKey(down, e.code, e.key, mods(e), e.repeat)) e.preventDefault();
+        };
+        for (const target of [canvas, area]) {
+            listen(target, 'keydown', key(true));
+            listen(target, 'keyup', key(false));
+        }
+        listen(area, 'input', e => {
+            if (e.isComposing) return;
+            const text = area.value;
+            area.value = '';
+            if (text) onText(text);
+        });
+        listen(area, 'compositionstart', () => { area.value = ''; });
+        listen(area, 'compositionupdate', e => {
+            // The textarea holds only what is composed, so its caret is the input method's.
+            const text = e.data || '';
+            onComposition(text, area.value === text ? area.selectionStart : text.length, false);
+        });
+        listen(area, 'compositionend', e => {
+            area.value = '';
+            onComposition(e.data || '', (e.data || '').length, true);
+        });
+        const paste = e => {
+            const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+            e.preventDefault();
+            if (text) onPaste(text);
+        };
+        listen(area, 'paste', paste);
+        listen(canvas, 'paste', paste);
+        const observer = new ResizeObserver(() => onResize());
+        observer.observe(canvas);
+        listeners.push(() => observer.disconnect());
+        const dark = window.matchMedia('(prefers-color-scheme: dark)');
+        listen(dark, 'change', e => onTheme(e.matches));
+        // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
+        let ratio = null;
+        const watchRatio = () => {
+            if (ratio) ratio.removeEventListener('change', watchRatio);
+            ratio = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
+            ratio.addEventListener('change', watchRatio);
+            onResize();
+        };
+        watchRatio();
+        listeners.push(() => ratio.removeEventListener('change', watchRatio));
+        canvas.kpuiDetach = () => { for (const remove of listeners) remove(); delete canvas.kpuiDetach; };
+    }""",
+    )
+}

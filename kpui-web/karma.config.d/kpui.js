@@ -84,6 +84,12 @@
         };
     }
 
+    // WebGPU for the renderer's tests: Chrome on Linux offers it only behind this flag, and
+    // headless without a GPU it runs on SwiftShader's Vulkan, which Chrome brings along.
+    for (const launcher of Object.values(config.customLaunchers || {})) {
+        launcher.flags = (launcher.flags || []).concat(['--enable-unsafe-webgpu']);
+    }
+
     config.plugins = (config.plugins || ['karma-*']).concat([{ 'middleware:kpui': ['factory', kpuiMiddleware] }]);
     config.beforeMiddleware = (config.beforeMiddleware || []).concat(['kpui']);
 

@@ -32,6 +32,8 @@ import dev.kpui.shows
  * the coroutines of views and models wait for [advance] instead of the wall clock.
  *
  * [width] and [height] are logical pixels; [scale] multiplies the resolution of the output.
+ * With a [gpu], frames are drawn with the browser's WebGPU ([WebGpuRenderer]) instead, into a
+ * texture whose pixels [readGpu] reads back; [pixels] then stays empty.
  */
 class HeadlessWindow(
     /** The fonts to draw text in; register them before the window is made. */
@@ -45,6 +47,8 @@ class HeadlessWindow(
      * before every frame and moved by [advance]. `null` leaves the dispatcher alone.
      */
     val clock: VirtualClock? = null,
+    /** Draws the frames with WebGPU instead of the CPU, into a texture that [readGpu] reads. */
+    gpu: WebGpuContext? = null,
     root: () -> View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
@@ -81,6 +85,13 @@ class HeadlessWindow(
     val pixelWidth = (width * scale).toInt()
     val pixelHeight = (height * scale).toInt()
 
+    private val gpuRenderer = gpu?.let { WebGpuRenderer(it, atlas, images) }
+    private val gpuTarget = gpu?.let { OffscreenTarget(it, pixelWidth, pixelHeight) }
+    private val clear = floatArrayOf(
+        background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
+        background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
+    )
+
     /** The last frame's pixels as ARGB, premultiplied, row after row. */
     val pixels = IntArray(pixelWidth * pixelHeight)
 
@@ -106,8 +117,12 @@ class HeadlessWindow(
         frameRequested = false
         val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
-        pixels.fill(background.argb)
-        renderer.render(frame, pixels)
+        if (gpuTarget != null) {
+            gpuRenderer!!.render(frame, gpuTarget, clear)
+        } else {
+            pixels.fill(background.argb)
+            renderer.render(frame, pixels)
+        }
         return scene
     }
 
@@ -164,5 +179,12 @@ class HeadlessWindow(
         if (frameRequested) renderFrame()
     }
 
-    fun dispose() = window.dispose()
+    /** The last frame as WebGPU drew it, as [pixels] holds the CPU's; needs a `gpu`. */
+    suspend fun readGpu(): IntArray = checkNotNull(gpuTarget) { "No gpu given" }.read()
+
+    fun dispose() {
+        window.dispose()
+        gpuRenderer?.close()
+        gpuTarget?.close()
+    }
 }

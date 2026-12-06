@@ -51,21 +51,32 @@ class GalleryTest {
         width: Int,
         height: Int,
         mode: ThemeMode,
+        gpu: WebGpuContext? = null,
         interact: (HeadlessWindow) -> Unit = {},
     ): Difference {
         ThemeManager.mode = mode
-        val host = HeadlessWindow(machineFonts(), width, height, scale = 2f) { GalleryView() }
+        val host = HeadlessWindow(machineFonts(), width, height, scale = 2f, gpu = gpu) { GalleryView() }
         try {
             // As the JVM's screenshots are made (examples/desktop, Screenshots.kt).
-            host.render()
-            interact(host)
-            val actual = host.render()
-            keepPicture(name, host.pixelWidth, host.pixelHeight, actual)
+            val drawn = if (gpu != null) {
+                gpu.checked {
+                    host.render()
+                    interact(host)
+                    host.render()
+                }
+            } else {
+                host.render()
+                interact(host)
+                host.render()
+            }
+            val actual = if (gpu != null) host.readGpu() else drawn
+            val kept = if (gpu != null) "$name-webgpu" else name
+            keepPicture(kept, host.pixelWidth, host.pixelHeight, actual)
             val expected = assertNotNull(screenshot(name), "screenshots/$name.png (run :examples:desktop:screenshots)")
             assertEquals(expected.width, host.pixelWidth)
             assertEquals(expected.height, host.pixelHeight)
             val difference = compare(expected.argb, actual, expected.width)
-            println("WEB $name: $difference")
+            println("WEB $kept: $difference")
             return difference
         } finally {
             host.dispose()
@@ -102,6 +113,30 @@ class GalleryTest {
             assertTrue(difference.mean <= MEAN, difference.toString())
             assertTrue(difference.over <= difference.total * SHARE, difference.toString())
             assertTrue(difference.worst <= WORST, difference.toString())
+        }
+    }
+
+    /**
+     * The gallery drawn with the browser's WebGPU (in a headless Chrome, SwiftShader's Vulkan),
+     * against the same screenshots and threshold: the shaders are those of the native desktop,
+     * so only the text engine differs, as above.
+     */
+    @Test
+    fun theGalleryWithWebGpu() = runTest(timeout = 10.minutes) {
+        val gpu = assertNotNull(WebGpuContext.create(), "no WebGPU adapter (Chrome needs --enable-unsafe-webgpu)")
+        try {
+            val results = listOf(
+                gallery("gallery-light", 1100, 760, ThemeMode.Light, gpu),
+                gallery("gallery-dark", 1100, 760, ThemeMode.Dark, gpu),
+                gallery("gallery-phone", 390, 800, ThemeMode.Light, gpu),
+            )
+            for (difference in results) {
+                assertTrue(difference.mean <= MEAN, difference.toString())
+                assertTrue(difference.over <= difference.total * SHARE, difference.toString())
+                assertTrue(difference.worst <= WORST, difference.toString())
+            }
+        } finally {
+            gpu.close()
         }
     }
 
