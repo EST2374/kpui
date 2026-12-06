@@ -1,0 +1,154 @@
+package dev.kpui.examples.apps.contacts
+
+import dev.kpui.Image
+import dev.kpui.Subscription
+
+/** One of a contact's numbers, with the label the phone gives it ("Mobile", "Work"). */
+data class PhoneNumber(val number: String, val label: String = "")
+
+/**
+ * A person from the phone's contacts. [id] is the platform's own; [photo] is a thumbnail where
+ * the contact has one, [hue] colours the initials where not.
+ */
+data class Contact(
+    val id: Long,
+    val name: String,
+    val numbers: List<PhoneNumber>,
+    val starred: Boolean = false,
+    val photo: Image? = null,
+) {
+    /** A colour for the initials that stays the same for the same name. */
+    val hue: Float get() = ((name.hashCode() % 360 + 360) % 360).toFloat()
+}
+
+/**
+ * Where the phone app and the messages find people (APPS-ROADMAP.md, U3). On Android it reads
+ * `ContactsContract`; the desktop, the tests and the screenshots use [SampleContacts].
+ * Reading may take a while with thousands of contacts: the functions suspend, and Android's
+ * runs off the UI thread.
+ */
+interface ContactSource {
+    /** Every contact that has a phone number, sorted by name. */
+    suspend fun contacts(): List<Contact>
+
+    /**
+     * The contact that has [number], however it is written (`+49 151 …`, `0151 …`), or `null`.
+     */
+    suspend fun lookup(number: String): Contact?
+
+    /** [number] as the phone's country writes it, for showing. */
+    fun format(number: String): String = number
+
+    /** Calls [onChange] when a contact was added, changed or removed, in this app or another. */
+    fun observe(onChange: () -> Unit): Subscription = Subscription {}
+}
+
+/**
+ * Phone numbers as the apps compare them. A number is written in many ways (`+49 151 2345678`,
+ * `0049 1512345678`, `0151/2345678`); comparing their [normalized] forms in the phone's
+ * country finds them equal. Android's `PhoneLookup` does the same with the system's rules; this
+ * is the version for common code and the made-up sources, not a full numbering plan.
+ */
+object PhoneNumbers {
+    /** The digits of [number], with a leading `+` kept. */
+    fun digits(number: String): String {
+        val out = StringBuilder()
+        for (c in number) {
+            if (c.isDigit()) out.append(c) else if (c == '+' && out.isEmpty()) out.append(c)
+        }
+        return out.toString()
+    }
+
+    /**
+     * [number] in international form for a phone in the country with calling code [country]
+     * (`"49"` for Germany): `0151 2345678` becomes `+491512345678`, `0049…` becomes `+49…`.
+     * Short numbers (`112`, `*100#`) stay as they are.
+     */
+    fun normalized(number: String, country: String = "49"): String {
+        val d = digits(number)
+        return when {
+            d.startsWith("+") -> d
+            d.startsWith("00") -> "+" + d.substring(2)
+            d.startsWith("0") && d.length > 3 -> "+" + country + d.substring(1)
+            else -> d
+        }
+    }
+
+    /** Whether [a] and [b] are the same number in the phone's [country]. */
+    fun same(a: String, b: String, country: String = "49"): Boolean {
+        val na = normalized(a, country)
+        return na.isNotEmpty() && na == normalized(b, country)
+    }
+}
+
+/**
+ * Whether this contact matches what was typed in a search: words of its name that start with
+ * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), or, when [query] is at least two
+ * digits, numbers that contain them. A query in national form matches the international one
+ * in any country and the other way round: `"0151"` finds `+49 151 …`, on an Austrian phone
+ * `"0650"` finds `+43 650 …`, and `"+49170"` finds `0170 …`, without knowing the country's
+ * code.
+ */
+fun Contact.matches(query: String): Boolean {
+    val q = query.trim()
+    if (q.isEmpty()) return true
+    val lower = q.lowercase()
+    if (name.lowercase().split(' ', '-').any { it.startsWith(lower) }) return true
+    if (q.any { it.isLetter() }) return false
+    val written = PhoneNumbers.digits(q)
+    val international = written.startsWith("+") || written.startsWith("00")
+    val typed = written.removePrefix("+").removePrefix(if (written.startsWith("00")) "00" else "")
+    if (typed.length < 2) return false
+    return numbers.any { phone ->
+        val stored = PhoneNumbers.digits(phone.number)
+        val storedNational = stored.startsWith("0") && !stored.startsWith("00")
+        val digits = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
+        when {
+            typed in digits -> true
+            // "0151" typed, "+49 151 …" saved: "151" after the country code.
+            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in digits
+            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
+            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in digits.substring(1) }
+            else -> false
+        }
+    }
+}
+
+/** Made-up contacts for the desktop, the tests and the screenshots. */
+class SampleContacts(private val people: List<Contact> = defaults) : ContactSource {
+    private var listeners = emptyList<() -> Unit>()
+    private var current = people
+
+    override suspend fun contacts(): List<Contact> = current.sortedBy { it.name.lowercase() }
+
+    override suspend fun lookup(number: String): Contact? =
+        current.firstOrNull { contact -> contact.numbers.any { PhoneNumbers.same(it.number, number) } }
+
+    override fun observe(onChange: () -> Unit): Subscription {
+        listeners = listeners + onChange
+        return Subscription { listeners = listeners - onChange }
+    }
+
+    /** Adds [contact], as another app saving one would, and tells the observers. */
+    fun add(contact: Contact) {
+        current = current + contact
+        for (listener in listeners) listener()
+    }
+
+    companion object {
+        val defaults = listOf(
+            Contact(1, "Anna Berg", listOf(PhoneNumber("+49 151 23456789", "Mobile")), starred = true),
+            Contact(2, "Jonas Anders", listOf(PhoneNumber("0170 9876543", "Mobile"), PhoneNumber("030 1234567", "Work"))),
+            Contact(3, "Mia Schneider", listOf(PhoneNumber("+49 160 5550123", "Mobile")), starred = true),
+            Contact(4, "Luca Romano", listOf(PhoneNumber("+39 347 1234567", "Mobile"))),
+            Contact(5, "Sophie Wagner", listOf(PhoneNumber("0176 44455566", "Mobile"))),
+            Contact(6, "Ben Hoffmann", listOf(PhoneNumber("089 7654321", "Home"))),
+            Contact(7, "Clara Fischer", listOf(PhoneNumber("+49 157 77788899", "Mobile"))),
+            Contact(8, "David Klein", listOf(PhoneNumber("0152 3332221", "Mobile"))),
+            Contact(9, "Emma Weber", listOf(PhoneNumber("+49 171 2223334", "Mobile"))),
+            Contact(10, "Felix Braun", listOf(PhoneNumber("040 5556667", "Work"))),
+            Contact(11, "Hanna Wolf", listOf(PhoneNumber("0162 1112223", "Mobile"))),
+            Contact(12, "Paul Neumann", listOf(PhoneNumber("+49 175 9998887", "Mobile"))),
+        )
+    }
+}

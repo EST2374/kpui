@@ -1,0 +1,146 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.PhoneNumbers
+import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.contacts.matches
+import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneView
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+/** U3 of APPS-ROADMAP.md: contacts as a source, looked up by number and searched, in the phone app. */
+class ContactsTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    @Test
+    fun aNumberWrittenInAnyFormFindsTheSameContact() = runBlocking {
+        val source = SampleContacts()
+        for (written in listOf("+49 151 23456789", "0151 23456789", "0049151/23456789", "+4915123456789")) {
+            assertEquals("Anna Berg", source.lookup(written)?.name, written)
+        }
+        assertEquals("Jonas Anders", source.lookup("+49 30 1234567")?.name)
+        assertNull(source.lookup("0151 23456780"))
+        // Short numbers stay as they are and match only themselves.
+        assertEquals("112", PhoneNumbers.normalized("112"))
+        assertFalse(PhoneNumbers.same("112", "0112"))
+    }
+
+    @Test
+    fun searchFindsWordsOfNamesAndDigitsOfNumbers() {
+        val anna = Contact(1, "Anna Berg", listOf(PhoneNumber("+49 151 23456789")))
+        val jonas = Contact(2, "Jonas Anders", listOf(PhoneNumber("0170 9876543")))
+        assertTrue(anna.matches("an"))
+        assertTrue(jonas.matches("an"))
+        assertTrue(anna.matches("berg"))
+        assertFalse(anna.matches("erg"))
+        assertTrue(anna.matches("0151"))
+        assertTrue(anna.matches("151 234"))
+        assertTrue(jonas.matches("+49170"))
+        assertFalse(jonas.matches("0151"))
+        assertFalse(anna.matches("5"))
+        // National form in another country, without knowing its code.
+        val austrian = Contact(3, "Lena Gruber", listOf(PhoneNumber("+43 650 4201076")))
+        assertTrue(austrian.matches("0650 420"))
+        assertTrue(austrian.matches("0043650"))
+        assertFalse(austrian.matches("0660"))
+    }
+
+    private fun openPhone(source: SampleContacts): Pair<HeadlessWindow, PhoneModel> {
+        lateinit var window: HeadlessWindow
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }
+        val model = PhoneModel(asker, source)
+        // The desktop's answer: permissions are granted.
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
+        host = window
+        model.resume()
+        window.advance(0)
+        return window to model
+    }
+
+    @Test
+    fun allowedThePhoneAppListsTheContactsUnderTheirInitials() {
+        val (window, model) = openPhone(SampleContacts())
+        assertTrue(model.contacts.loaded)
+        assertTrue(window.shows("Anna Berg"))
+        assertTrue(window.shows("A"))
+        assertTrue(window.shows("B"))
+        assertTrue(window.shows("Mobile · +49 151 23456789"))
+    }
+
+    @Test
+    fun nothingIsReadBeforeTheAppMay() {
+        var read = 0
+        val source = object : dev.kpui.examples.apps.contacts.ContactSource {
+            override suspend fun contacts(): List<Contact> { read++; return emptyList() }
+            override suspend fun lookup(number: String): Contact? = null
+        }
+        lateinit var window: HeadlessWindow
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }
+        val model = PhoneModel(asker, source)
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
+        host = window
+        window.answerRequests = { r ->
+            if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Denied }) else r.fallback
+        }
+        model.resume()
+        window.advance(0)
+        assertEquals(0, read)
+        assertFalse(model.contacts.loaded)
+    }
+
+    @Test
+    fun theSearchFieldNarrowsTheList() {
+        val (window, model) = openPhone(SampleContacts())
+        window.click("contact-search")
+        window.window.textInput("an")
+        window.renderFrame()
+        assertEquals("an", model.contacts.query)
+        assertTrue(window.shows("Anna Berg"))
+        assertTrue(window.shows("Jonas Anders"))
+        assertFalse(window.shows("Mia Schneider"))
+        window.window.textInput("x")
+        window.renderFrame()
+        assertTrue(window.shows("No contact matches."))
+    }
+
+    @Test
+    fun aContactSavedElsewhereShowsAtOnce() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        model.contacts.query = "zoe"
+        window.renderFrame()
+        assertTrue(window.shows("No contact matches."))
+        source.add(Contact(99, "Zoe Lange", listOf(PhoneNumber("0151 0000000", "Mobile"))))
+        window.advance(0)
+        assertTrue(window.shows("Zoe Lange"))
+    }
+}

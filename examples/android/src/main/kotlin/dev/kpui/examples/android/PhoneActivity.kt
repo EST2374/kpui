@@ -7,10 +7,10 @@ import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
 
-/** The phone app of APPS-ROADMAP.md; so far it asks for contacts and calls (U1). */
+/** The phone app of APPS-ROADMAP.md: asks for contacts and calls (U1) and lists the contacts (U3). */
 class PhoneActivity : Activity() {
     private lateinit var view: KpuiView
-    private val model = PhoneModel(AndroidAsker(this) { view })
+    private val model by lazy { PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

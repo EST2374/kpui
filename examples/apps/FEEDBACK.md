@@ -259,3 +259,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
    when the permission dialog closes, after the request's answer. A look cannot tell a refusal
    for good from a plain one, so `AccessModel` keeps what the request found. Worth a line in
    `PermissionRequest`'s KDoc for every app that does the same.
+4. **No way to load pictures lazily.** The contacts' thumbnails are decoded with the list,
+   all of them, before it shows; with a few hundred contacts that is fine, with thousands it
+   is not. *Would help:* K8 (an image source that decodes off the UI thread, shows a
+   placeholder and lets the element redraw itself when the picture arrives).
+5. **Not kpui, but worth knowing: Android has no public map from a country to its calling
+   code.** Searching `0650` must find `+43 650 …` on an Austrian phone. The search compares
+   digits without knowing the code (a leading `0` is dropped, a leading `+` or `00` may be
+   followed by one to three digits of code) instead of normalizing with the country.

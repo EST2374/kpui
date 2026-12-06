@@ -23,7 +23,7 @@ Shared groundwork
 
 - [x] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
 - [ ] U2 Settings that survive · Depends on: K7 (its plain half)
-- [ ] U3 Contacts as a source · Depends on: U1
+- [x] U3 Contacts as a source · Depends on: U1
 
 Gallery (daily use first)
 
@@ -209,6 +209,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - Changes are followed with a `ContentObserver`, so a contact saved in another app shows at
   once.
 - Tests: lookup of `+49 151 …` and `0151 …` finds the same made-up contact.
+- **Done.** `ContactSource` with `Contact`, `PhoneNumbers` (comparing numbers written in
+  different forms) and a search over names and digits in `examples/apps/contacts`;
+  `SampleContacts` for the desktop and the tests, `AndroidContacts` on `ContactsContract`,
+  `PhoneLookup`, `PhoneNumberUtils` and a `ContentObserver`. The phone app lists the contacts
+  under their initials with a search field once it may read them (`ContactsModel`); six cases
+  in `ContactsTest`, two screenshots. Checked on the Galaxy S24 with the maintainer's
+  contacts (an Austrian phone: a search for `0650` finds `+43 650 …`). Contact photos are
+  decoded with the list, not as they scroll into view: that waits for K8.
 
 ## Gallery
 
