@@ -2,6 +2,7 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
@@ -19,6 +20,9 @@ import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.musicThemes
+import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
 
@@ -317,6 +321,25 @@ private fun appShots(shot: Shot) {
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
     val phone = ChatModel().apply { select(1) }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
+
+    // The phone app before it may read contacts and calls (APPS-ROADMAP.md, U1): refused once,
+    // and refused for good, when it sends the user to the settings.
+    fun phone(name: String, mode: ThemeMode, state: PermissionState) {
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A {
+                @Suppress("UNCHECKED_CAST")
+                return if (request is PermissionRequest) PermissionAnswer(request.permissions.associateWith { state }) as A else request.fallback
+            }
+            override suspend fun openSettings() {}
+        }
+        val model = PhoneModel(asker)
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+        }
+    }
+    phone("phone-access", ThemeMode.Light, PermissionState.Denied)
+    phone("phone-access-settings-dark", ThemeMode.Dark, PermissionState.DeniedForGood)
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

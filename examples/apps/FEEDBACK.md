@@ -240,3 +240,22 @@ What made it easy: `contextMenu` (anchored at the press, and above it when there
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
 keeping the content out of the system bars, and the test tools: `boundsOf(id)` found an app
 to press, and the `VirtualClock` let a test wait out the long press.
+
+## Everyday apps (APPS-ROADMAP.md)
+
+1. **A handler cannot reach its window.** `Window.ask` (K10) needs the window, but a click
+   handler and a model have none: `Kpui.currentWindow()` is the window being drawn, not the
+   one handling input. The apps hand their models a `PlatformAsker` instead, which the
+   activity, the desktop or the test fills. *Would help:* the window that dispatches an event
+   reachable from the handler (`event.window`, or `currentWindow()` during dispatch), so that
+   asking needs no plumbing.
+2. **The model needs the window, the window needs the model's view.** `HeadlessWindow` and
+   `setKpuiContent` take the root view when they are made, so a model that asks through the
+   window is made first with an asker that finds the window later (a `lateinit`). It works,
+   but every app meets it. *Would help:* the window passed to the root view's factory, or a
+   window made before its content.
+3. **The activity resumes right after the system's dialog.** An app looks at its permissions
+   in `onResume` (the user may have changed them in the settings), and Android resumes it
+   when the permission dialog closes, after the request's answer. A look cannot tell a refusal
+   for good from a plain one, so `AccessModel` keeps what the request found. Worth a line in
+   `PermissionRequest`'s KDoc for every app that does the same.

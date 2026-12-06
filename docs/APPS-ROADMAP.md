@@ -21,7 +21,7 @@ workaround in the example that hides the gap.
 
 Shared groundwork
 
-- [ ] U1 Asking Android: permissions, roles and confirmations · Depends on: K10 (done)
+- [x] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
 - [ ] U2 Settings that survive · Depends on: K7 (its plain half)
 - [ ] U3 Contacts as a source · Depends on: U1
 
@@ -183,6 +183,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - Tests: a model that is refused shows its explanation and no error; one that is granted later
   loads without a restart.
 - On the phone: refuse, then grant in the system's settings, and come back.
+- **Done.** `AccessModel` (a `Need` of permissions, and those that allow it in part) and
+  `RoleModel` in `examples/apps`, `accessGate` that explains, asks from its button and sends
+  to the settings after a refusal for good, and a `PlatformAsker` that the activity
+  (`AndroidAsker`), the desktop (`Window.asker()`) or a test fills. The phone app starts as
+  this gate in front of contacts and calls (`PhoneActivity`, "kpui Phone"); ten cases in
+  `AccessTest`, two screenshots. Checked on the Galaxy S24: a first refusal keeps the
+  explanation, the second turns into "Open settings", and coming back after allowing there
+  shows the app.
 
 ### U2 · Settings that survive
 

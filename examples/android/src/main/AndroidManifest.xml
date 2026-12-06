@@ -9,6 +9,9 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- A swipe down on the home screen pulls down the notification shade. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- The phone app: contacts for names and suggestions, the call log. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
 
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
@@ -57,6 +60,19 @@
             android:name=".MusicActivity"
             android:label="@string/music_name"
             android:taskAffinity="dev.kpui.examples.music"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".PhoneActivity"
+            android:label="@string/phone_name"
+            android:taskAffinity="dev.kpui.examples.phone"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
