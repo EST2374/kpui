@@ -56,6 +56,11 @@ object AppIcons {
     /** A call declined or blocked: a crossed-out circle. */
     const val Declined = "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM6.5 6.5l11 11"
     const val Backspace = "M8.5 5.5H20v13H8.5L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"
+    const val Mic = "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
+    /** The microphone crossed out: muted. */
+    const val MicOff = "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"
+    /** Filled: the handset laid down, to end a call. */
+    const val HangUp = "M2.5 14.2c5.2-5.3 13.8-5.3 19 0l-2.3 2.9-4.2-1.3-.3-2.8a10 10 0 0 0-5.4 0l-.3 2.8-4.2 1.3z"
     /** Filled: the dial pad's keys. */
     const val Keypad = "M4.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM4.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM4.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 21.5a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0z"
 }

@@ -29,6 +29,11 @@ import dev.kpui.examples.apps.music.MusicModel
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.musicThemes
+import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.phone.CallModel
+import dev.kpui.examples.apps.phone.CallPhase
+import dev.kpui.examples.apps.phone.CallView
+import dev.kpui.examples.apps.phone.SampleCallControl
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
@@ -331,6 +336,18 @@ private fun appShots(shot: Shot) {
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
     val phone = ChatModel().apply { select(1) }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
+
+    // The call screen (APPS-ROADMAP.md, T3): a call ringing, and one that goes on, muted.
+    fun call(name: String, phase: CallPhase) {
+        val model = CallModel(SampleDates())
+        shot(name, 390, 800, ThemeMode.Dark, { CallView(model) }) { window ->
+            val connected = if (phase == CallPhase.Active) SampleDates.DEC_6_2026_NOON - 83_000 else 0L
+            model.show(SampleCallControl(), "0650 1234567", "Anna Berg", phase, connectedAt = connected, muted = phase == CallPhase.Active)
+            window.advance(0)
+        }
+    }
+    call("phone-call-ringing", CallPhase.Ringing)
+    call("phone-call-active", CallPhase.Active)
 
     // The phone app before it may read contacts and calls (APPS-ROADMAP.md, U1): refused once,
     // and refused for good, when it sends the user to the settings.
