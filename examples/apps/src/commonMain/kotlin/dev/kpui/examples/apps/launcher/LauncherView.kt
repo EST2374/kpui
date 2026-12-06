@@ -211,6 +211,7 @@ class LauncherView(
         onMouseMove { event -> if (event.isDragging) movePress(event.position) }
         onMouseUp { event -> if (event.button == MouseButton.Left) endPress() }
 
+        drawerShade(drawerShown)
         home()
         drawer(drawerShown)
         model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
@@ -717,16 +718,26 @@ class LauncherView(
      * the settings say) and pages of apps. It glides in and out, and follows a finger that pulls
      * it. Closed, it stays in the tree, hidden, so that its apps are ready when it opens.
      */
+    /**
+     * The shade over the wallpaper, which comes with the drawer from the start: in its colour,
+     * which costs nothing, where an opacity would draw the whole screen into a layer of its own.
+     * It lies under the home screen, which fades out over it anyway: over it, it would cover the
+     * home screen's Android widgets, which then showed only once the drawer had gone completely.
+     */
+    private fun ParentElement.drawerShade(shown: Boolean) = div {
+        id("drawer-shade")
+        absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
+        if (!shown) hidden()
+        animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
+            bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
+        }
+    }
+
     private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         textColor(Color.White)
         if (!shown) hidden()
-        // The shade over the wallpaper comes with the drawer from the start: in its colour, which
-        // costs nothing, where an opacity would draw the whole screen into a layer of its own.
-        animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
-            bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
-        }
         val safe = SystemAppearance.safeArea
         div {
             id("drawer-content")
@@ -928,7 +939,9 @@ class LauncherView(
         val apps = model.widgetApps
         if (apps.isEmpty()) text("No widgets to add") { size(14.px); color(Color.White.withAlpha(0.7f)) }
         div {
-            id("widget-list")
+            // A new list for every app opened, so it starts at its top and not where the last one
+            // was scrolled to; the list of apps keeps its place.
+            id(if (shownApp == null) "widget-list" else "widget-list-${model.widgetAppVisits}")
             col(); gap(6.px); minH(0.px); shrink(1f); overflowYScroll()
             if (shownApp == null) {
                 // First the apps, as Android's launchers list them; their widgets one tap further.

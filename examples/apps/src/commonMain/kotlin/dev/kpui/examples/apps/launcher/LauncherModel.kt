@@ -403,6 +403,10 @@ class LauncherModel(
     var widgetPickerApp by state<String?>(null)
         private set
 
+    /** How often an app's widgets were opened in the picker; each opening starts at the top. */
+    var widgetAppVisits by state(0)
+        private set
+
     /** What the widgets of [widgetPickerApp] look like, by provider id; read when it opens. */
     var widgetPreviews by state(emptyMap<String, Image?>())
         private set
@@ -973,6 +977,7 @@ class LauncherModel(
     fun openWidgetApp(app: String) {
         widgetPreviews = widgetProviders.filter { it.app == app }.associate { it.id to widgetHost.preview(it) }
         widgetPickerApp = app
+        widgetAppVisits++
     }
 
     /** Back from one app's widgets to the list of apps. */
