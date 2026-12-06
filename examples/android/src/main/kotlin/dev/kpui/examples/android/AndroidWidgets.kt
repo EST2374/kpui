@@ -7,7 +7,13 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import dev.kpui.Image
 import android.os.Bundle
 import android.util.SizeF
 import dev.kpui.android.KpuiView
@@ -55,7 +61,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
 
     override fun providers(): List<WidgetProvider> {
         val packages = activity.packageManager
-        return manager.installedProviders.map { info ->
+        return manager.installedProviders.filter { info -> shownInPicker(info) }.map { info ->
             val app = try {
                 packages.getApplicationLabel(packages.getApplicationInfo(info.provider.packageName, 0)).toString()
             } catch (e: Exception) {
@@ -69,6 +75,15 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
                 icon = info.loadIcon(activity, activity.resources.displayMetrics.densityDpi)?.toImage(iconSide),
             )
         }
+    }
+
+    /**
+     * Whether [info] belongs in the picker: a home screen widget its app does not hide there.
+     * Samsung's weather app has a hidden copy of each widget, which doubled the list.
+     */
+    private fun shownInPicker(info: AppWidgetProviderInfo): Boolean {
+        if (info.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN == 0) return false
+        return Build.VERSION.SDK_INT < 28 || info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER == 0
     }
 
     /** How many rows of a page [info]'s widget takes: what it asks for from Android 12 on, else by its height. */
@@ -98,10 +113,16 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         }
     }
 
-    /** Starts the configuration of the bound widget [id] if it has one; otherwise it is done. */
+    /**
+     * Starts the configuration of the bound widget [id] if it needs one; otherwise it is done.
+     * A widget whose configuration is optional is placed at once, as Android's own launcher does:
+     * Samsung's weather editor answers "cancelled" even to its save button, which lost the widget.
+     */
     private fun configure(id: Int) {
         val info = manager.getAppWidgetInfo(id)
-        if (info?.configure == null) {
+        val optional = Build.VERSION.SDK_INT >= 31 &&
+            info != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (info?.configure == null || optional) {
             finish(true)
             return
         }
@@ -115,6 +136,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
 
     /** What the bind dialog or the configuration answered; returns whether it was one of those. */
     fun onActivityResult(requestCode: Int, resultCode: Int): Boolean {
+        if (requestCode == REQUEST_RECONFIGURE) return true
         if (requestCode != REQUEST_BIND && requestCode != REQUEST_CONFIGURE) return false
         if (pendingId < 0) return true
         when {
@@ -140,7 +162,53 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
 
     override fun describe(id: String): WidgetInfo? {
         val info = appWidgetId(id)?.let { manager.getAppWidgetInfo(it) } ?: return null
-        return WidgetInfo(info.loadLabel(activity.packageManager))
+        val reconfigurable = Build.VERSION.SDK_INT >= 28 &&
+            info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
+        return WidgetInfo(info.loadLabel(activity.packageManager), configurable = info.configure != null && reconfigurable)
+    }
+
+    override fun preview(provider: WidgetProvider): Image? {
+        val component = ComponentName.unflattenFromString(provider.id) ?: return null
+        val info = manager.installedProviders.firstOrNull { it.provider == component } ?: return null
+        val metrics = activity.resources.displayMetrics
+        val width = metrics.widthPixels - (88 * density).toInt()
+        val height = (provider.rows * ROW_DP * density).toInt()
+        // Android 12's preview is the widget's own layout, as its launcher shows it; older apps
+        // give a picture.
+        if (Build.VERSION.SDK_INT >= 31 && info.previewLayout != 0) {
+            try {
+                val frame = FrameLayout(activity)
+                val view = RemoteViews(component.packageName, info.previewLayout).apply(activity, frame)
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(0, 0, width, height)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                return Image(width, height, bitmap)
+            } catch (e: RuntimeException) {
+                // A layout that does not inflate outside its widget: try the picture.
+            }
+        }
+        val drawable = info.loadPreviewImage(activity, metrics.densityDpi) ?: return null
+        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
+        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, w, h)
+        drawable.draw(Canvas(bitmap))
+        return Image(w, h, bitmap)
+    }
+
+    override fun configure(id: String) {
+        val appWidgetId = appWidgetId(id) ?: return
+        // Only the host may start a widget's settings (they are not exported). What they answer
+        // does not matter: the widget is placed already and applies its settings itself.
+        try {
+            host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, REQUEST_RECONFIGURE, null)
+        } catch (e: RuntimeException) {
+            // Gone or not startable: nothing to open.
+        }
     }
 
     override fun show(ids: Set<String>) {
@@ -191,6 +259,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         const val PREFIX = "app-"
         const val REQUEST_BIND = 0x6B71
         const val REQUEST_CONFIGURE = 0x6B72
+        const val REQUEST_RECONFIGURE = 0x6B73
 
         /** How tall a widget's row is taken to be, for one that does not say in cells. */
         const val ROW_DP = 90f

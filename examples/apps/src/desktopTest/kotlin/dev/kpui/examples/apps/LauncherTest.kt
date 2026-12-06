@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.launcher.WidgetProvider
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.launcher.Removal
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -248,20 +249,39 @@ class LauncherTest {
     }
 
     @Test
-    fun leavingTheLauncherBringsBackTheFirstPageClosedAndOutOfTheEditMode() {
+    fun leavingTheLauncherBringsItBackAsItWasLeftOutOfTheEditMode() {
         model.addPage()
         model.startEditing()
         model.showPage(1)
-        openDrawer()
         model.leave()
         host.renderPng()
-        assertEquals(0, model.page)
+        assertEquals(1, model.page, "the page an app was started from")
         assertFalse(model.editing)
-        assertFalse(model.drawerOpen)
-        assertFalse(window.shows("Search apps"), "at once, with nothing gliding")
-        val mail = window.boundsOf("sample.mail").x
+        val dock = window.boundsOf("dock-slot-0").x
         settle()
-        assertEquals(mail, window.boundsOf("sample.mail").x, "the first page is there at once")
+        assertEquals(dock, window.boundsOf("dock-slot-0").x, "at once, with nothing gliding")
+
+        // From the drawer: back in the drawer, at its page, at once; the home button then goes home.
+        openDrawer()
+        model.showDrawerPage(1)
+        model.leave()
+        host.renderPng()
+        settle()
+        assertTrue(model.drawerOpen, "the drawer an app was started from is still open")
+        assertEquals(1, model.drawerPage)
+        model.goHome()
+        settle()
+        assertFalse(model.drawerOpen)
+        assertEquals(0, model.page)
+        // Opened again, the drawer shows the page it showed last.
+        openDrawer()
+        assertEquals(1, model.drawerPage)
+
+        // A search ends with leaving, and so does its page.
+        model.search("ma")
+        model.leave()
+        assertEquals("", model.query)
+        assertEquals(0, model.drawerPage)
     }
 
     @Test
@@ -890,6 +910,19 @@ class LauncherTest {
         window.mouseDown(mail.x + 6f, mail.y + 2f)
         window.mouseUp(mail.x + 6f, mail.y + 2f)
         host.renderPng()
+        // After asking: a minus is easily touched by mistake.
+        assertTrue("sample.mail" in model.pages.single())
+        assertEquals("sample.mail", (model.pendingRemoval as? Removal.App)?.id)
+        assertTrue(window.boundsOf("removal-confirm").width > 0f)
+        window.click("removal-cancel")
+        host.renderPng()
+        assertNull(model.pendingRemoval)
+        assertTrue("sample.mail" in model.pages.single(), "cancelled, it stays")
+        window.mouseDown(mail.x + 6f, mail.y + 2f)
+        window.mouseUp(mail.x + 6f, mail.y + 2f)
+        host.renderPng()
+        window.click("removal-confirm")
+        host.renderPng()
         assertFalse("sample.mail" in model.pages.single())
 
         assertTrue(window.back())
@@ -1005,6 +1038,8 @@ class LauncherTest {
         // Its badge takes it off; the settings bring it back, at the first rows with room.
         window.click("remove-clock")
         host.renderPng()
+        window.click("removal-confirm")
+        host.renderPng()
         assertNull(model.clockSpot)
         window.click("open-settings")
         host.renderPng()
@@ -1083,14 +1118,16 @@ class LauncherTest {
     // -----------------------------------------------------------------------------------------
 
     /** Sample widgets that remember what the launcher told them, as Android's host is told. */
-    private class RecordingWidgets(private val known: Boolean = true) : LauncherWidgets {
+    private class RecordingWidgets(private val known: Boolean = true, private val configurable: Boolean = false) : LauncherWidgets {
         private val samples = SampleWidgets()
         val shown = ArrayList<Set<String>>()
         val deleted = ArrayList<String>()
+        val configured = ArrayList<String>()
 
         override fun providers() = samples.providers()
         override fun create(provider: WidgetProvider, done: (String?) -> Unit) = samples.create(provider, done)
-        override fun describe(id: String) = if (known) samples.describe(id) else null
+        override fun describe(id: String) = if (known) samples.describe(id)?.copy(configurable = configurable) else null
+        override fun configure(id: String) { configured.add(id) }
         override fun show(ids: Set<String>) {
             samples.show(ids)
             shown.add(ids)
@@ -1110,6 +1147,8 @@ class LauncherTest {
         model.startEditing()
         host.renderPng()
         window.click("open-widgets")
+        host.renderPng()
+        window.click("widget-app-kpui")
         host.renderPng()
         window.click("pick-sample-$kind")
         host.renderPng()
@@ -1142,6 +1181,75 @@ class LauncherTest {
     }
 
     @Test
+    fun aWidgetWithSettingsOpensThemFromTheEditMode() {
+        val widgets = RecordingWidgets(configurable = true)
+        openWith(MemoryStore(), widgets)
+        pickWidget("Weather")
+        val id = "sample-Weather-1"
+        val spot = model.widgets[id]
+        // The edit mode is still on after the pick: the settings button is at the other corner.
+        window.click("configure-$id")
+        host.renderPng()
+        assertEquals(listOf(id), widgets.configured)
+        assertEquals(spot, model.widgets[id], "the layout stays")
+        assertTrue(host.platformViews.single().shown, "the button sits beside the widget, not over it")
+
+        // A widget without settings has no such button.
+        openWith(MemoryStore(), RecordingWidgets())
+        pickWidget("Weather")
+        assertTrue(runCatching { window.boundsOf("configure-$id") }.isFailure)
+    }
+
+    @Test
+    fun thePickerListsAppsAndShowsOneAppsWidgetsWithPreviews() {
+        openWith(MemoryStore(), RecordingWidgets())
+        model.startEditing()
+        host.renderPng()
+        window.click("open-widgets")
+        host.renderPng()
+        assertTrue(window.shows("2 widgets"), "the app, with how many it has")
+        assertTrue(runCatching { window.boundsOf("pick-sample-Weather") }.isFailure, "its widgets one tap further")
+        window.click("widget-app-kpui")
+        host.renderPng()
+        assertEquals("kpui", model.widgetPickerApp)
+        assertTrue(window.boundsOf("pick-sample-Weather").height > 0f)
+        window.click("widgets-back")
+        host.renderPng()
+        assertNull(model.widgetPickerApp)
+    }
+
+    @Test
+    fun aSidewaysSwipeOverAllAppsTurnsThePageAndOpensNothing() {
+        model.addPage()
+        model.showPage(0)
+        host.renderPng()
+        val at = centerOf("all-apps")
+        window.mouseDown(at.x + 60f, at.y, touch = true)
+        window.mouseMove(at.x + 20f, at.y)
+        window.mouseMove(at.x - 80f, at.y)
+        window.mouseUp(at.x - 80f, at.y)
+        host.renderPng()
+        assertFalse(model.drawerOpen)
+        assertEquals(1, model.page)
+    }
+
+    @Test
+    fun aPhoneOnItsSideHasTheDockAtTheSideAndRowsThatFit() {
+        host.dispose()
+        host = HeadlessWindow(832, 384, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        val first = window.boundsOf("dock-slot-0")
+        val second = window.boundsOf("dock-slot-1")
+        assertEquals(first.x, second.x, "the dock is a column")
+        assertTrue(first.x > 700f, "at the right")
+        // The icons of neighbouring rows do not overlap.
+        val mail = window.boundsOf("sample.mail")
+        val weather = window.boundsOf("sample.weather")
+        assertTrue(mail.bottom <= weather.y, "rows apart: ${mail.bottom} > ${weather.y}")
+        assertTrue(window.boundsOf("clock").bottom <= mail.y + 1f, "the clock above the apps")
+    }
+
+    @Test
     fun aWidgetIsDraggedRemovedAndItsHostIsToldItIsGone() {
         val widgets = RecordingWidgets()
         openWith(MemoryStore(), widgets)
@@ -1166,6 +1274,9 @@ class LauncherTest {
         assertTrue(widgets.deleted.isEmpty())
 
         window.click("remove-$id")
+        host.renderPng()
+        assertTrue(widgets.deleted.isEmpty(), "not before the user said yes")
+        window.click("removal-confirm")
         host.renderPng()
         assertNull(model.widgets[id])
         assertEquals(listOf(id), widgets.deleted)
