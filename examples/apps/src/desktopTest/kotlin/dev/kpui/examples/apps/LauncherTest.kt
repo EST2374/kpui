@@ -581,6 +581,25 @@ class LauncherTest {
     }
 
     @Test
+    fun appsThatMakeRoomGlideToTheirNewCells() {
+        lift("sample.maps")
+        val b = window.boundsOf("cell-0-13")
+        window.mouseMove(b.x + 6f, b.y + b.height / 2)
+        host.advance(300)
+        host.renderFrame()
+        host.advance(16)
+        host.renderFrame()
+        assertEquals("sample.gallery", (model.pageCells(0)[14] as? HomeCell.App)?.app?.id)
+        val cell = window.boundsOf("cell-0-14")
+        assertTrue(window.boundsOf("sample.gallery").x < cell.x, "Gallery starts from its old cell, not at the new one")
+        host.advance(300)
+        host.renderPng()
+        val late = window.boundsOf("sample.gallery")
+        assertTrue(late.x > cell.x && late.right < cell.right, "and arrives there")
+        window.mouseUp(b.x + 6f, b.y + b.height / 2)
+    }
+
+    @Test
     fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
         lift("sample.maps")
         val b = window.boundsOf("cell-0-13")

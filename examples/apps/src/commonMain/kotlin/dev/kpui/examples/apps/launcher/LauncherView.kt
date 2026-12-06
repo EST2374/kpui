@@ -49,6 +49,9 @@ private const val EDGE_MILLIS = 600L
  */
 private const val REORDER_MILLIS = 300L
 
+/** How long an app glides from its old cell to its new one when the apps on a page make room. */
+private const val SHIFT_MILLIS = 260
+
 /** How many apps an open folder shows in a row. */
 private const val FOLDER_COLUMNS = 4
 
@@ -132,6 +135,9 @@ class LauncherView(
     private var hoveredSlot: DropSlot? = null
     private var hoveredIcon: DropSlot.Folder? = null
     private var reorderJob: Job? = null
+    // Each app's cell on its page as last shown, and the cell it came from, so that an app the
+    // others push aside glides there instead of jumping. Keyed by app id: cells are keyed by place.
+    private val shownAt = HashMap<String, IntArray>()
     private var overPager = false
     // What the last frame measured, for the gestures: the window's size and the drawer's pages.
     private var pageWidth = 0f
@@ -400,11 +406,45 @@ class LauncherView(
         val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
         onHover { inside -> hoverCell(slot, occupied, inside) }
         when (content) {
+            is HomeCell.App if slot is DropSlot.Page -> shifting(content.app.id, slot) {
+                appIcon(content.app, source, label = true, onto = onto)
+            }
             is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home, onto = onto)
             is HomeCell.Folder -> folderIcon(content, source, onto)
             HomeCell.Landing -> landingGap(source)
             HomeCell.Free, is HomeCell.Widget, is HomeCell.WidgetLanding -> {}
         }
+    }
+
+    /**
+     * Holds an app's icon in its cell; when the app moved there from another cell of the same
+     * page, the icon glides over from the old one. The offset is in parts of the cell's size,
+     * which all cells of a grid row share, so it needs no measurement.
+     */
+    private fun ParentElement.shifting(appId: String, slot: DropSlot.Page, icon: ParentElement.() -> Unit) = div {
+        val columns = LauncherModel.COLUMNS
+        val dragged = model.drag?.app?.id == appId
+        val record = shownAt[appId]
+        val from = when {
+            // The dragged app lands where the finger leaves it, not from where it started.
+            dragged || record == null || record[0] != slot.page -> slot.index
+            record[1] != slot.index -> record[1]
+            else -> record[2]
+        }
+        shownAt[appId] = intArrayOf(slot.page, slot.index, from)
+        val dx = (from % columns - slot.index % columns).toFloat()
+        val dy = (from / columns - slot.index / columns).toFloat()
+        // A new id for every move, so that the glide starts over from the old cell.
+        id("at-$from")
+        absolute(); top(0.px); bottom(0.px); left(0.px); right(0.px)
+        col(); itemsCenter(); justifyCenter()
+        if (dx != 0f || dy != 0f) {
+            animate(0f, SHIFT_MILLIS, Easing.EaseOut, from = 1f) { t ->
+                left(Fraction(dx * t)); right(Fraction(-dx * t))
+                top(Fraction(dy * t)); bottom(Fraction(-dy * t))
+            }
+        }
+        icon()
     }
 
     /**
