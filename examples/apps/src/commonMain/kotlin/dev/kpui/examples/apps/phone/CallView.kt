@@ -20,7 +20,7 @@ private val callBackground = rgb(0x111827)
  */
 class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.Dark)) : View() {
     override fun render(): Element = surface(themes) {
-        id("call-screen"); col(); itemsCenter(); bg(callBackground); pt(72.px); pb(48.px); px(24.px)
+        id("call-screen"); col(); itemsCenter(); bg(callBackground); pt(72.px); pb(112.px); px(24.px)
         val who = model.name ?: model.number.ifEmpty { "Unknown number" }
         avatar(who, hueOf(who), 96.px)
         text(who) { pt(24.px); size(30.px); color(Color.White); textCenter(); ellipsis() }

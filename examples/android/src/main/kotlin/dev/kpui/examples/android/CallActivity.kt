@@ -37,6 +37,11 @@ class CallActivity : Activity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The bars in the call screen's own dark colour, so the screen reads as one surface.
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = CALL_BACKGROUND
+        @Suppress("DEPRECATION")
+        window.statusBarColor = CALL_BACKGROUND
         val power = getSystemService(PowerManager::class.java)
         if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             proximity = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "kpui:call").apply { setReferenceCounted(false) }
@@ -70,6 +75,7 @@ class CallActivity : Activity() {
 
     companion object {
         private const val ENDED_MILLIS = 1200L
+        private const val CALL_BACKGROUND = 0xFF111827.toInt()
 
         fun intent(context: Context): Intent = Intent(context, CallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
