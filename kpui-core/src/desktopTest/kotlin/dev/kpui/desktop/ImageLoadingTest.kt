@@ -237,6 +237,16 @@ class ImageLoadingTest {
     }
 
     @Test
+    fun aWindowClosedBeforeItsLoadsStartedDoesNotStopTheNextOnes() {
+        // Painted, then closed before its dispatcher ran the start: the loader is shared.
+        open(Shown()).renderFrame()
+        host!!.dispose()
+        val window = open(Shown().apply { keys = listOf("b") })
+        window.frame()
+        assertEquals(listOf("b 100x100"), loads)
+    }
+
+    @Test
     fun aFileIsDecodedAtTheSizeItIsShownAt() = kotlinx.coroutines.runBlocking {
         val file = kotlin.io.path.createTempFile(suffix = ".png").toFile()
         try {

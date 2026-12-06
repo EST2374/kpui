@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -80,7 +81,9 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     private var bytes = 0L
     private var clock = 0L
     private var running = 0
-    private var startScheduled = false
+    // The dispatcher a start waits on: a test's window can be disposed with its dispatcher
+    // before the start runs, and then another dispatcher has to take it.
+    private var startScheduledOn: CoroutineDispatcher? = null
     private var scope: CoroutineScope? = null
 
     /** The bytes the kept pictures take. */
@@ -159,11 +162,12 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     // Loads start after the frame that asked for them, when all its wishes are known: the ones
     // painted last are not always the ones that matter, but those asked for in the last frame are.
     private fun scheduleStart() {
-        if (startScheduled) return
-        startScheduled = true
+        val dispatcher = Kpui.uiDispatcher
+        if (startScheduledOn === dispatcher) return
+        startScheduledOn = dispatcher
         val current = scope ?: CoroutineScope(SupervisorJob()).also { scope = it }
-        current.launch(Kpui.uiDispatcher) {
-            startScheduled = false
+        current.launch(dispatcher) {
+            if (startScheduledOn === dispatcher) startScheduledOn = null
             startNext()
         }
     }
