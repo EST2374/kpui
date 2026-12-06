@@ -40,7 +40,8 @@ enum class PermissionState {
     /**
      * The user refused it for good, or the platform does not let the app ask (Android after a
      * second refusal, or a policy): asking again shows nothing. The app explains why it needs
-     * it and links to its page in the system's settings instead.
+     * it and links to its page in the system's settings instead. Android tells this apart only
+     * in the answer to a request that asked; a look without asking says [Denied].
      */
     DeniedForGood,
 }
