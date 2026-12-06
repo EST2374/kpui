@@ -382,6 +382,9 @@ open class Div : Element(), Styled, ParentElement {
     internal var focusHandler: ((Boolean) -> Unit)? = null
     internal var backHandler: (() -> Unit)? = null
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
+    internal var longPressHandler: ((MouseEvent) -> Unit)? = null
+    internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
+    internal var pinchHandler: ((PinchEvent) -> Unit)? = null
     internal var showsPopoverOnHover = false
 
     /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
@@ -487,6 +490,7 @@ open class Div : Element(), Styled, ParentElement {
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "onFocus" to focusHandler, "onBack" to backHandler, "onContextMenu" to contextMenuHandler,
+            "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
     }
@@ -617,6 +621,27 @@ open class Div : Element(), Styled, ParentElement {
     fun onMouseMove(handler: (MouseEvent) -> Unit): Div = apply { mouseMoveHandler = handler }
     fun onHover(handler: (Boolean) -> Unit): Div = apply { hoverHandler = handler }
     fun onScrollWheel(handler: (ScrollEvent) -> Unit): Div = apply { scrollHandler = handler }
+
+    /**
+     * Called when a finger stays down on the element without moving (Android's long press
+     * time, [TouchSettings.longPressMillis]). The press is then held: the finger's moves come
+     * as a drag ([onMouseMove] with `isDragging`) and never scroll, and lifting it makes no
+     * click. Call [MouseEvent.propagate] to leave it to the elements around, which then
+     * behave as if there were no handler. A mouse has [onContextMenu] for the same purpose.
+     */
+    fun onLongPress(handler: (MouseEvent) -> Unit): Div = apply { longPressHandler = handler }
+
+    /**
+     * Called on the second tap of a finger's double tap, after its [onClick]: a viewer zooms.
+     * A mouse's double click comes as clicks with `clickCount` 2, as a touch's second tap does.
+     */
+    fun onDoubleTap(handler: (MouseEvent) -> Unit): Div = apply { doubleTapHandler = handler }
+
+    /**
+     * Receives two fingers' zoom and pan over the element ([PinchEvent]); a pinch that no
+     * element takes changes nothing, and the first finger goes on as it was.
+     */
+    fun onPinch(handler: (PinchEvent) -> Unit): Div = apply { pinchHandler = handler }
     fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
     fun onKeyUp(handler: (KeyEvent) -> Unit): Div = apply { keyUpHandler = handler }
 
@@ -771,6 +796,7 @@ open class Div : Element(), Styled, ParentElement {
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
+            longPressHandler != null || doubleTapHandler != null || pinchHandler != null ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||

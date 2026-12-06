@@ -14,7 +14,6 @@ import android.util.TypedValue
 import android.view.KeyEvent
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -23,7 +22,6 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.widget.OverScroller
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import dev.kpui.Color
@@ -37,8 +35,6 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
 import dev.kpui.View as KpuiRootView
@@ -78,9 +74,6 @@ class KpuiView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
     private val renderer = AndroidSceneRenderer()
-    private val scroller = OverScroller(context)
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop / density
-    private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
 
     private var window: Window? = null
     private val accessibility = KpuiAccessibility(this)
@@ -89,17 +82,6 @@ class KpuiView @JvmOverloads constructor(
 
     /** The window's own contrast setting while translucent content has it switched off. */
     private var themeContrastEnforced: Boolean? = null
-    private var velocityTracker: VelocityTracker? = null
-
-    // Gesture state, in logical pixels.
-    private var downX = 0f
-    private var downY = 0f
-    private var lastX = 0f
-    private var lastY = 0f
-    private var gestureDecided = false
-    private var scrolling = false
-    private var flingX = 0
-    private var flingY = 0
 
     // Back: whether an element takes it (setHandlesBack), and from Android 13 on the callback
     // that says so to the system, with the dispatcher it is registered with. Typed `Any` so
@@ -131,6 +113,16 @@ class KpuiView @JvmOverloads constructor(
     fun setContent(root: KpuiRootView) {
         window?.dispose()
         val created = Window(this, root)
+        // The window tells gestures apart (roadmap I4) with the system's own distances and times.
+        val config = ViewConfiguration.get(context)
+        created.touchSettings.apply {
+            slop = config.scaledTouchSlop / density
+            longPressMillis = ViewConfiguration.getLongPressTimeout().toLong()
+            doubleTapMillis = ViewConfiguration.getDoubleTapTimeout().toLong()
+            doubleTapSlop = config.scaledDoubleTapSlop / density
+            minFlingVelocity = config.scaledMinimumFlingVelocity / density
+            maxFlingVelocity = config.scaledMaximumFlingVelocity / density
+        }
         window = created
         accessibility.attach(created)
         invalidate()
@@ -164,7 +156,7 @@ class KpuiView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         accessibility.onDetachedFromWindow()
-        scroller.forceFinished(true)
+        window?.touchCancel()
         updateBackCallback()
     }
 
@@ -370,8 +362,7 @@ class KpuiView @JvmOverloads constructor(
         // The native view keeps the touch: what the window started with it ends without effect.
         if (disallowIntercept && touchTarget != null && !touchKeptByTarget) {
             touchKeptByTarget = true
-            window?.cancelPress()
-            window?.mouseExit()
+            window?.touchCancel()
         }
     }
 
@@ -487,86 +478,41 @@ class KpuiView @JvmOverloads constructor(
     // Touch
     // -----------------------------------------------------------------------------------------
 
+    // The gestures themselves are told apart in common code (Window.touchDown, roadmap I4);
+    // this only translates Android's events, every finger with its id, in logical pixels.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val current = window ?: return false
-        val x = event.x / density
-        val y = event.y / density
+        val time = event.eventTime
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                scroller.forceFinished(true)
-                velocityTracker?.recycle()
-                velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
-                downX = x; downY = y; lastX = x; lastY = y
-                gestureDecided = false
-                scrolling = false
                 requestFocus()
-                current.mouseMove(x, y)
-                // Focus moves when the finger lifts: a touch that turns into a scroll must not
-                // take it from a text field and close the keyboard.
-                current.mouseDown(x, y, touch = true, sharedWith = touchTargetKey)
+                current.touchDown(event.getPointerId(0), event.x / density, event.y / density, time, sharedWith = touchTargetKey)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = event.actionIndex
+                current.touchDown(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density, time)
             }
             MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(event)
-                if (!gestureDecided) {
-                    val dx = downX - x
-                    val dy = downY - y
-                    if (hypot(dx, dy) > touchSlop) {
-                        gestureDecided = true
-                        // Only the dominant direction counts, so a horizontal drag on a slider
-                        // inside a vertical list stays a drag.
-                        val horizontal = abs(dx) > abs(dy)
-                        if (current.canScroll(downX, downY, if (horizontal) dx else 0f, if (horizontal) 0f else dy)) {
-                            scrolling = true
-                            cancelTouchTarget()
-                            current.cancelPress()
-                            current.mouseExit()
-                            parent?.requestDisallowInterceptTouchEvent(true)
-                        }
+                // The moves batched since the last event first, so the speed of a fling is right.
+                for (h in 0 until event.historySize) {
+                    val t = event.getHistoricalEventTime(h)
+                    for (i in 0 until event.pointerCount) {
+                        current.touchMove(event.getPointerId(i), event.getHistoricalX(i, h) / density, event.getHistoricalY(i, h) / density, t)
                     }
                 }
-                if (scrolling) current.scroll(downX, downY, lastX - x, lastY - y, touch = true) else current.mouseMove(x, y)
-                lastX = x; lastY = y
-            }
-            MotionEvent.ACTION_UP -> {
-                if (scrolling) {
-                    val tracker = velocityTracker
-                    if (tracker != null) {
-                        tracker.computeCurrentVelocity(1000)
-                        val vx = -tracker.xVelocity
-                        val vy = -tracker.yVelocity
-                        if (abs(vx) > minFlingVelocity || abs(vy) > minFlingVelocity) {
-                            flingX = 0; flingY = 0
-                            scroller.fling(0, 0, vx.toInt(), vy.toInt(), Int.MIN_VALUE, Int.MAX_VALUE, Int.MIN_VALUE, Int.MAX_VALUE)
-                            postInvalidateOnAnimation()
-                        }
-                    }
-                } else {
-                    current.mouseUp(x, y)
+                for (i in 0 until event.pointerCount) {
+                    current.touchMove(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density, time)
                 }
-                // A finger that lifts is no longer hovering; without this hover styles would stick.
-                current.mouseExit()
-                velocityTracker?.recycle()
-                velocityTracker = null
+                if (current.isTouchScrolling) parent?.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_CANCEL -> {
-                current.cancelPress()
-                current.mouseExit()
-                velocityTracker?.recycle()
-                velocityTracker = null
+            MotionEvent.ACTION_POINTER_UP -> {
+                val i = event.actionIndex
+                current.touchUp(event.getPointerId(i), event.getX(i) / density, event.getY(i) / density, time)
             }
+            MotionEvent.ACTION_UP -> current.touchUp(event.getPointerId(0), event.x / density, event.y / density, time)
+            MotionEvent.ACTION_CANCEL -> current.touchCancel()
         }
         return true
-    }
-
-    override fun computeScroll() {
-        val current = window ?: return
-        if (!scroller.computeScrollOffset()) return
-        val dx = (scroller.currX - flingX) / density
-        val dy = (scroller.currY - flingY) / density
-        flingX = scroller.currX
-        flingY = scroller.currY
-        if ((dx != 0f || dy != 0f) && !current.scroll(downX, downY, dx, dy, touch = true)) scroller.forceFinished(true)
-        if (!scroller.isFinished) postInvalidateOnAnimation()
     }
 
     // -----------------------------------------------------------------------------------------

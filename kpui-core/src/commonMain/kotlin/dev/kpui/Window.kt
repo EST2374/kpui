@@ -630,6 +630,8 @@ class Window(private val host: WindowHost, private val root: View) {
     fun draw(width: Float, height: Float, scale: Float = 1f, timeNanos: Long = nowNanos()): Scene {
         // Its handlers run like those of a key, before the frame.
         finishSequenceInTime()
+        // So do a long press whose time has come and the next step of a fling.
+        touch.beforeFrame(timeNanos)
         drawingThread = currentThread()
         try {
             val scene = drawFrame(width, height, scale, timeNanos)
@@ -2337,7 +2339,7 @@ class Window(private val host: WindowHost, private val root: View) {
             return
         }
         val chain = if (pressed.isNotEmpty()) pressed.mapNotNull { hitbox(it) } else chainAt(point)
-        bubble(chain, MouseEvent(point, MouseButton.Left, modifiers, isDragging = pressed.isNotEmpty())) { it.mouseMoveHandler }
+        bubble(chain, MouseEvent(point, MouseButton.Left, modifiers, isDragging = pressed.isNotEmpty(), pointer = pointerKind)) { it.mouseMoveHandler }
     }
 
     fun mouseExit() {
@@ -2388,8 +2390,9 @@ class Window(private val host: WindowHost, private val root: View) {
                 if (!touch) setFocus(target, visible = false)
             }
         }
-        bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseDownHandler }
-        if (button == MouseButton.Right) bubble(chain, MouseEvent(point, button, modifiers, clickCount)) { it.contextMenuHandler }
+        val kind = if (touch) PointerKind.Touch else pointerKind
+        bubble(chain, MouseEvent(point, button, modifiers, clickCount, pointer = kind)) { it.mouseDownHandler }
+        if (button == MouseButton.Right) bubble(chain, MouseEvent(point, button, modifiers, clickCount, pointer = kind)) { it.contextMenuHandler }
     }
 
     fun mouseUp(
@@ -2413,13 +2416,14 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         val wasPressed = pressed
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
-        bubble(releaseChain, MouseEvent(point, button, modifiers, clickCount)) { it.mouseUpHandler }
+        bubble(releaseChain, MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)) { it.mouseUpHandler }
         if (button == MouseButton.Left) {
-            // A press that a native view had is its click, not one of the elements around it.
-            if (platformPress == null) {
+            // A press that a native view had is its click, not one of the elements around it,
+            // and a long press is not a click either.
+            if (platformPress == null && !clickSuppressed) {
                 val pressedSet = wasPressed.toSet()
                 val clickChain = chainAt(point).filter { it.id in pressedSet }
-                bubble(clickChain, MouseEvent(point, button, modifiers, clickCount)) { it.clickHandler }
+                bubble(clickChain, MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)) { it.clickHandler }
             }
             releasePress()
         }
@@ -2465,6 +2469,117 @@ class Window(private val host: WindowHost, private val root: View) {
             active = emptySet()
             requestFrame()
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Touch (roadmap I4)
+    // -----------------------------------------------------------------------------------------
+
+    /** How this window tells touch gestures apart; a host sets its platform's values. */
+    val touchSettings = TouchSettings()
+
+    private val touch = TouchRecognizer(this)
+
+    // What the pointer events in progress come from, for [MouseEvent.pointer].
+    private var pointerKind = PointerKind.Mouse
+
+    // Set while a long press ends: its lift is no click.
+    private var clickSuppressed = false
+
+    /**
+     * A finger [pointerId] touched the screen at ([x], [y]) at [timeMillis] (any clock of the
+     * host's, the same for all its touches). The window works out the gesture from here on, as
+     * [TouchRecognizer] says: a tap is a click, a drag moves what it pressed, a drag over a
+     * list scrolls it and flings when the finger lifts fast, a finger that stays is a long
+     * press ([Div.onLongPress]), two taps are a double tap ([Div.onDoubleTap]) and a second
+     * finger a pinch ([Div.onPinch]). Elements see the touch as pointer events with
+     * [PointerKind.Touch], so what works with a mouse works with a finger.
+     *
+     * [sharedWith] is the key of a [PlatformView] whose native view took the touch too, see
+     * [mouseDown].
+     */
+    fun touchDown(pointerId: Int, x: Float, y: Float, timeMillis: Long, sharedWith: Any? = null) =
+        touch.down(pointerId, x, y, timeMillis, sharedWith)
+
+    /** Finger [pointerId] moved to ([x], [y]); see [touchDown]. */
+    fun touchMove(pointerId: Int, x: Float, y: Float, timeMillis: Long) = touch.move(pointerId, x, y, timeMillis)
+
+    /** Finger [pointerId] left the screen at ([x], [y]); see [touchDown]. */
+    fun touchUp(pointerId: Int, x: Float, y: Float, timeMillis: Long) = touch.up(pointerId, x, y, timeMillis)
+
+    /** The system took the touch in progress (a gesture of its own): it ends without effect. */
+    fun touchCancel() = touch.cancel()
+
+    /**
+     * Whether the touch in progress scrolls: a host that sits in scrolling containers of its
+     * own (an Android view inside a `ScrollView`) keeps the touch from them then.
+     */
+    val isTouchScrolling: Boolean get() = touch.scrolling
+
+    /** Whether a fling is moving a list; it stops with the next touch. */
+    val isFlinging: Boolean get() = touch.flinging
+
+    internal inline fun <T> asTouch(block: () -> T): T {
+        val before = pointerKind
+        pointerKind = PointerKind.Touch
+        try {
+            return block()
+        } finally {
+            pointerKind = before
+        }
+    }
+
+    internal fun mouseUpWithoutClick(x: Float, y: Float, clickCount: Int) {
+        clickSuppressed = true
+        try {
+            mouseUp(x, y, clickCount = clickCount)
+        } finally {
+            clickSuppressed = false
+        }
+    }
+
+    /** The touch became a scroll: what it pressed lets go, and a native view that shared it loses it. */
+    internal fun touchBecameScroll() {
+        val key = platformPress
+        cancelPress()
+        mouseExit()
+        if (key != null) host.takePlatformPress(key)
+    }
+
+    internal fun wantsLongPress(x: Float, y: Float): Boolean =
+        chainAt(Point(x, y)).any { it.element.longPressHandler != null }
+
+    /** Gives the long press to the pressed elements; `true` when one took it. */
+    internal fun dispatchLongPress(x: Float, y: Float): Boolean {
+        if (pressed.isEmpty()) return false
+        val chain = pressed.mapNotNull { hitbox(it) }
+        val event = MouseEvent(Point(x, y), pointer = PointerKind.Touch)
+        for (hitbox in chain) {
+            val element = hitbox.element
+            if (!element.enabled) return false
+            val handler = element.longPressHandler ?: continue
+            event.bounds = hitbox.bounds
+            event.window = this
+            event.propagating = false
+            handler(event)
+            if (!event.propagating) return true
+        }
+        return false
+    }
+
+    internal fun dispatchDoubleTap(x: Float, y: Float) {
+        val point = Point(x, y)
+        bubble(chainAt(point), MouseEvent(point, clickCount = 2, pointer = PointerKind.Touch)) { it.doubleTapHandler }
+    }
+
+    internal fun pinchChainAt(x: Float, y: Float): List<Hitbox> {
+        val chain = chainAt(Point(x, y))
+        val first = chain.indexOfFirst { it.element.pinchHandler != null }
+        return if (first < 0) emptyList() else chain.subList(first, chain.size)
+    }
+
+    internal fun dispatchPinch(chain: List<Hitbox>, event: PinchEvent) {
+        bubble(chain, event) { it.pinchHandler }
     }
 
     /**

@@ -86,6 +86,18 @@ final enum class dev.kpui/FlexDirection : kotlin/Enum<dev.kpui/FlexDirection> { 
     final fun values(): kotlin/Array<dev.kpui/FlexDirection> // dev.kpui/FlexDirection.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/GesturePhase : kotlin/Enum<dev.kpui/GesturePhase> { // dev.kpui/GesturePhase|null[0]
+    enum entry End // dev.kpui/GesturePhase.End|null[0]
+    enum entry Move // dev.kpui/GesturePhase.Move|null[0]
+    enum entry Start // dev.kpui/GesturePhase.Start|null[0]
+
+    final val entries // dev.kpui/GesturePhase.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/GesturePhase> // dev.kpui/GesturePhase.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/GesturePhase // dev.kpui/GesturePhase.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/GesturePhase> // dev.kpui/GesturePhase.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/Justify : kotlin/Enum<dev.kpui/Justify> { // dev.kpui/Justify|null[0]
     enum entry Center // dev.kpui/Justify.Center|null[0]
     enum entry End // dev.kpui/Justify.End|null[0]
@@ -167,6 +179,18 @@ final enum class dev.kpui/Placement : kotlin/Enum<dev.kpui/Placement> { // dev.k
 
     final fun valueOf(kotlin/String): dev.kpui/Placement // dev.kpui/Placement.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<dev.kpui/Placement> // dev.kpui/Placement.values|values#static(){}[0]
+}
+
+final enum class dev.kpui/PointerKind : kotlin/Enum<dev.kpui/PointerKind> { // dev.kpui/PointerKind|null[0]
+    enum entry Mouse // dev.kpui/PointerKind.Mouse|null[0]
+    enum entry Pen // dev.kpui/PointerKind.Pen|null[0]
+    enum entry Touch // dev.kpui/PointerKind.Touch|null[0]
+
+    final val entries // dev.kpui/PointerKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/PointerKind> // dev.kpui/PointerKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/PointerKind // dev.kpui/PointerKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/PointerKind> // dev.kpui/PointerKind.values|values#static(){}[0]
 }
 
 final enum class dev.kpui/Position : kotlin/Enum<dev.kpui/Position> { // dev.kpui/Position|null[0]
@@ -1076,7 +1100,7 @@ final class dev.kpui/Modifiers { // dev.kpui/Modifiers|null[0]
 }
 
 final class dev.kpui/MouseEvent : dev.kpui/InputEvent { // dev.kpui/MouseEvent|null[0]
-    constructor <init>(dev.kpui/Point, dev.kpui/MouseButton = ..., dev.kpui/Modifiers = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/MouseEvent.<init>|<init>(dev.kpui.Point;dev.kpui.MouseButton;dev.kpui.Modifiers;kotlin.Int;kotlin.Boolean){}[0]
+    constructor <init>(dev.kpui/Point, dev.kpui/MouseButton = ..., dev.kpui/Modifiers = ..., kotlin/Int = ..., kotlin/Boolean = ..., dev.kpui/PointerKind = ...) // dev.kpui/MouseEvent.<init>|<init>(dev.kpui.Point;dev.kpui.MouseButton;dev.kpui.Modifiers;kotlin.Int;kotlin.Boolean;dev.kpui.PointerKind){}[0]
 
     final val button // dev.kpui/MouseEvent.button|{}button[0]
         final fun <get-button>(): dev.kpui/MouseButton // dev.kpui/MouseEvent.button.<get-button>|<get-button>(){}[0]
@@ -1088,6 +1112,8 @@ final class dev.kpui/MouseEvent : dev.kpui/InputEvent { // dev.kpui/MouseEvent|n
         final fun <get-localPosition>(): dev.kpui/Point // dev.kpui/MouseEvent.localPosition.<get-localPosition>|<get-localPosition>(){}[0]
     final val modifiers // dev.kpui/MouseEvent.modifiers|{}modifiers[0]
         final fun <get-modifiers>(): dev.kpui/Modifiers // dev.kpui/MouseEvent.modifiers.<get-modifiers>|<get-modifiers>(){}[0]
+    final val pointer // dev.kpui/MouseEvent.pointer|{}pointer[0]
+        final fun <get-pointer>(): dev.kpui/PointerKind // dev.kpui/MouseEvent.pointer.<get-pointer>|<get-pointer>(){}[0]
     final val position // dev.kpui/MouseEvent.position|{}position[0]
         final fun <get-position>(): dev.kpui/Point // dev.kpui/MouseEvent.position.<get-position>|<get-position>(){}[0]
 }
@@ -1173,6 +1199,21 @@ final class dev.kpui/PermissionRequest : dev.kpui/PlatformRequest<dev.kpui/Permi
         final fun <get-permissions>(): kotlin.collections/List<kotlin/String> // dev.kpui/PermissionRequest.permissions.<get-permissions>|<get-permissions>(){}[0]
 
     final fun toString(): kotlin/String // dev.kpui/PermissionRequest.toString|toString(){}[0]
+}
+
+final class dev.kpui/PinchEvent : dev.kpui/InputEvent { // dev.kpui/PinchEvent|null[0]
+    constructor <init>(dev.kpui/Point, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/GesturePhase) // dev.kpui/PinchEvent.<init>|<init>(dev.kpui.Point;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.GesturePhase){}[0]
+
+    final val panX // dev.kpui/PinchEvent.panX|{}panX[0]
+        final fun <get-panX>(): kotlin/Float // dev.kpui/PinchEvent.panX.<get-panX>|<get-panX>(){}[0]
+    final val panY // dev.kpui/PinchEvent.panY|{}panY[0]
+        final fun <get-panY>(): kotlin/Float // dev.kpui/PinchEvent.panY.<get-panY>|<get-panY>(){}[0]
+    final val phase // dev.kpui/PinchEvent.phase|{}phase[0]
+        final fun <get-phase>(): dev.kpui/GesturePhase // dev.kpui/PinchEvent.phase.<get-phase>|<get-phase>(){}[0]
+    final val position // dev.kpui/PinchEvent.position|{}position[0]
+        final fun <get-position>(): dev.kpui/Point // dev.kpui/PinchEvent.position.<get-position>|<get-position>(){}[0]
+    final val scale // dev.kpui/PinchEvent.scale|{}scale[0]
+        final fun <get-scale>(): kotlin/Float // dev.kpui/PinchEvent.scale.<get-scale>|<get-scale>(){}[0]
 }
 
 final class dev.kpui/PlatformView : dev.kpui/Div { // dev.kpui/PlatformView|null[0]
@@ -1785,6 +1826,32 @@ final class dev.kpui/TextStyle { // dev.kpui/TextStyle|null[0]
     final fun toString(): kotlin/String // dev.kpui/TextStyle.toString|toString(){}[0]
 }
 
+final class dev.kpui/TouchSettings { // dev.kpui/TouchSettings|null[0]
+    constructor <init>() // dev.kpui/TouchSettings.<init>|<init>(){}[0]
+
+    final var doubleTapMillis // dev.kpui/TouchSettings.doubleTapMillis|{}doubleTapMillis[0]
+        final fun <get-doubleTapMillis>(): kotlin/Long // dev.kpui/TouchSettings.doubleTapMillis.<get-doubleTapMillis>|<get-doubleTapMillis>(){}[0]
+        final fun <set-doubleTapMillis>(kotlin/Long) // dev.kpui/TouchSettings.doubleTapMillis.<set-doubleTapMillis>|<set-doubleTapMillis>(kotlin.Long){}[0]
+    final var doubleTapSlop // dev.kpui/TouchSettings.doubleTapSlop|{}doubleTapSlop[0]
+        final fun <get-doubleTapSlop>(): kotlin/Float // dev.kpui/TouchSettings.doubleTapSlop.<get-doubleTapSlop>|<get-doubleTapSlop>(){}[0]
+        final fun <set-doubleTapSlop>(kotlin/Float) // dev.kpui/TouchSettings.doubleTapSlop.<set-doubleTapSlop>|<set-doubleTapSlop>(kotlin.Float){}[0]
+    final var flingFriction // dev.kpui/TouchSettings.flingFriction|{}flingFriction[0]
+        final fun <get-flingFriction>(): kotlin/Float // dev.kpui/TouchSettings.flingFriction.<get-flingFriction>|<get-flingFriction>(){}[0]
+        final fun <set-flingFriction>(kotlin/Float) // dev.kpui/TouchSettings.flingFriction.<set-flingFriction>|<set-flingFriction>(kotlin.Float){}[0]
+    final var longPressMillis // dev.kpui/TouchSettings.longPressMillis|{}longPressMillis[0]
+        final fun <get-longPressMillis>(): kotlin/Long // dev.kpui/TouchSettings.longPressMillis.<get-longPressMillis>|<get-longPressMillis>(){}[0]
+        final fun <set-longPressMillis>(kotlin/Long) // dev.kpui/TouchSettings.longPressMillis.<set-longPressMillis>|<set-longPressMillis>(kotlin.Long){}[0]
+    final var maxFlingVelocity // dev.kpui/TouchSettings.maxFlingVelocity|{}maxFlingVelocity[0]
+        final fun <get-maxFlingVelocity>(): kotlin/Float // dev.kpui/TouchSettings.maxFlingVelocity.<get-maxFlingVelocity>|<get-maxFlingVelocity>(){}[0]
+        final fun <set-maxFlingVelocity>(kotlin/Float) // dev.kpui/TouchSettings.maxFlingVelocity.<set-maxFlingVelocity>|<set-maxFlingVelocity>(kotlin.Float){}[0]
+    final var minFlingVelocity // dev.kpui/TouchSettings.minFlingVelocity|{}minFlingVelocity[0]
+        final fun <get-minFlingVelocity>(): kotlin/Float // dev.kpui/TouchSettings.minFlingVelocity.<get-minFlingVelocity>|<get-minFlingVelocity>(){}[0]
+        final fun <set-minFlingVelocity>(kotlin/Float) // dev.kpui/TouchSettings.minFlingVelocity.<set-minFlingVelocity>|<set-minFlingVelocity>(kotlin.Float){}[0]
+    final var slop // dev.kpui/TouchSettings.slop|{}slop[0]
+        final fun <get-slop>(): kotlin/Float // dev.kpui/TouchSettings.slop.<get-slop>|<get-slop>(){}[0]
+        final fun <set-slop>(kotlin/Float) // dev.kpui/TouchSettings.slop.<set-slop>|<set-slop>(kotlin.Float){}[0]
+}
+
 final class dev.kpui/UniformList : dev.kpui/Div { // dev.kpui/UniformList|null[0]
     constructor <init>(kotlin/Int, kotlin/Float, kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>) // dev.kpui/UniformList.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 }
@@ -1834,6 +1901,10 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
         final fun <get-imeCursorRect>(): dev.kpui/Rect? // dev.kpui/Window.imeCursorRect.<get-imeCursorRect>|<get-imeCursorRect>(){}[0]
     final val info // dev.kpui/Window.info|{}info[0]
         final fun <get-info>(): dev.kpui/WindowInfo // dev.kpui/Window.info.<get-info>|<get-info>(){}[0]
+    final val isFlinging // dev.kpui/Window.isFlinging|{}isFlinging[0]
+        final fun <get-isFlinging>(): kotlin/Boolean // dev.kpui/Window.isFlinging.<get-isFlinging>|<get-isFlinging>(){}[0]
+    final val isTouchScrolling // dev.kpui/Window.isTouchScrolling|{}isTouchScrolling[0]
+        final fun <get-isTouchScrolling>(): kotlin/Boolean // dev.kpui/Window.isTouchScrolling.<get-isTouchScrolling>|<get-isTouchScrolling>(){}[0]
     final val keymap // dev.kpui/Window.keymap|{}keymap[0]
         final fun <get-keymap>(): dev.kpui/Keymap // dev.kpui/Window.keymap.<get-keymap>|<get-keymap>(){}[0]
     final val platformViews // dev.kpui/Window.platformViews|{}platformViews[0]
@@ -1844,6 +1915,8 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
         final fun <get-text>(): dev.kpui/TextLayoutCache // dev.kpui/Window.text.<get-text>|<get-text>(){}[0]
     final val textStyle // dev.kpui/Window.textStyle|{}textStyle[0]
         final fun <get-textStyle>(): dev.kpui/TextStyle // dev.kpui/Window.textStyle.<get-textStyle>|<get-textStyle>(){}[0]
+    final val touchSettings // dev.kpui/Window.touchSettings|{}touchSettings[0]
+        final fun <get-touchSettings>(): dev.kpui/TouchSettings // dev.kpui/Window.touchSettings.<get-touchSettings>|<get-touchSettings>(){}[0]
 
     final var clipboardText // dev.kpui/Window.clipboardText|{}clipboardText[0]
         final fun <get-clipboardText>(): kotlin/String? // dev.kpui/Window.clipboardText.<get-clipboardText>|<get-clipboardText>(){}[0]
@@ -1939,6 +2012,10 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun snap(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float): dev.kpui/Rect // dev.kpui/Window.snap|snap(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     final fun state(dev.kpui/ElementId): dev.kpui/ElementState // dev.kpui/Window.state|state(dev.kpui.ElementId){}[0]
     final fun textInput(kotlin/String): kotlin/Boolean // dev.kpui/Window.textInput|textInput(kotlin.String){}[0]
+    final fun touchCancel() // dev.kpui/Window.touchCancel|touchCancel(){}[0]
+    final fun touchDown(kotlin/Int, kotlin/Float, kotlin/Float, kotlin/Long, kotlin/Any? = ...) // dev.kpui/Window.touchDown|touchDown(kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;kotlin.Any?){}[0]
+    final fun touchMove(kotlin/Int, kotlin/Float, kotlin/Float, kotlin/Long) // dev.kpui/Window.touchMove|touchMove(kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long){}[0]
+    final fun touchUp(kotlin/Int, kotlin/Float, kotlin/Float, kotlin/Long) // dev.kpui/Window.touchUp|touchUp(kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long){}[0]
     final suspend fun <#A1: kotlin/Any?> ask(dev.kpui/PlatformRequest<#A1>): #A1 // dev.kpui/Window.ask|ask(dev.kpui.PlatformRequest<0:0>){0§<kotlin.Any?>}[0]
 }
 
@@ -2080,14 +2157,17 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onClick(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onClick|onClick(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onComposition(kotlin/Function1<dev.kpui/CompositionEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onComposition|onComposition(kotlin.Function1<dev.kpui.CompositionEvent,kotlin.Unit>){}[0]
     final fun onContextMenu(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onContextMenu|onContextMenu(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
+    final fun onDoubleTap(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDoubleTap|onDoubleTap(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onFocusChange(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFocusChange|onFocusChange(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onHover(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onHover|onHover(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onKey(kotlin/String, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onKey|onKey(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final fun onKeyDown(kotlin/Function1<dev.kpui/KeyEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onKeyDown|onKeyDown(kotlin.Function1<dev.kpui.KeyEvent,kotlin.Unit>){}[0]
     final fun onKeyUp(kotlin/Function1<dev.kpui/KeyEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onKeyUp|onKeyUp(kotlin.Function1<dev.kpui.KeyEvent,kotlin.Unit>){}[0]
+    final fun onLongPress(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onLongPress|onLongPress(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onMouseDown(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseDown|onMouseDown(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onMouseMove(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseMove|onMouseMove(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onMouseUp(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseUp|onMouseUp(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
+    final fun onPinch(kotlin/Function1<dev.kpui/PinchEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onPinch|onPinch(kotlin.Function1<dev.kpui.PinchEvent,kotlin.Unit>){}[0]
     final fun onScrollWheel(kotlin/Function1<dev.kpui/ScrollEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onScrollWheel|onScrollWheel(kotlin.Function1<dev.kpui.ScrollEvent,kotlin.Unit>){}[0]
     final fun onTextInput(kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onTextInput|onTextInput(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
     final fun rangeValue(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<kotlin/Float>): dev.kpui/Div // dev.kpui/Div.rangeValue|rangeValue(kotlin.Float;kotlin.ranges.ClosedFloatingPointRange<kotlin.Float>){}[0]

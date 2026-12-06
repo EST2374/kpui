@@ -613,10 +613,22 @@ bound in the keymaps plus a list the app passes for those without a key, filtere
 "Go to line"). `Keystroke.label()` writes keys for people (`Ctrl+Shift+P`, or `⇧⌘P` with
 `mac = true`); native menu bars are left to M5b.
 
-On Android, `KpuiView` turns touches into the same calls: a drag past the touch slop becomes
+Touch gestures are told apart in common code (roadmap I4, `Touch.kt`). A host reports each
+finger with `Window.touchDown/touchMove/touchUp/touchCancel(pointerId, x, y, timeMillis)`, and
+`TouchRecognizer` turns one finger into the pointer calls above, marked `PointerKind.Touch`: a
+drag past the slop (`TouchSettings`, which the host fills with its platform's values) becomes
 scrolling if `Window.canScroll` says something under the finger can move in the dominant
-direction, otherwise it stays a drag. Text entry goes through a `BaseInputConnection` that
-forwards committed text and emulates composing text with backspaces.
+direction, otherwise it stays a drag. A lift after a scroll flings: the speed comes from a least
+squares fit of the last 100 ms of moves, and the fling decays exponentially, one step before
+each frame in `Window.draw`, which asks the host for the next frame itself. A finger that stays
+on an element with `onLongPress` fires it when the window draws after the long press time
+(the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
+makes no click. Two taps close in time and place give the second its `clickCount` of 2 and
+`onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
+steps of zoom and pan) and ends the first finger's press. Android's `KpuiView` only translates
+`MotionEvent`s, their batched history included; the native SDL host does not send fingers yet.
+Text entry goes through a `BaseInputConnection` that forwards committed text and emulates
+composing text with backspaces.
 
 ### Semantics (roadmap M8)
 
