@@ -8,13 +8,15 @@ import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
 
 /**
- * The phone app of APPS-ROADMAP.md: asks for contacts and calls (U1), lists the contacts (U3)
- * and dials (T1).
+ * The phone app of APPS-ROADMAP.md: asks for contacts and calls (U1), lists the contacts (U3),
+ * dials (T1) and shows the recent calls (T2).
  */
 class PhoneActivity : Activity() {
     private lateinit var view: KpuiView
     private val line by lazy { AndroidLine(this) { view } }
-    private val model by lazy { PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line) }
+    private val model by lazy {
+        PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

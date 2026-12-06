@@ -280,3 +280,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
    call resolves to the enclosing `div`'s, and `@KpuiDsl` rejects it with "cannot be called in
    this context with an implicit receiver". The message does not say that `Text` lacks `id`.
    *Would help:* `id` on every element, or a deprecated `Text.id` that names the reason.
+9. **No dates in common code.** A call log needs the local day of a time, its name and the
+   time as the phone shows it. Common code has no time zone and no calendar, and adding
+   `kotlinx-datetime` would be a new dependency. The app defines `Dates` with `java.util`
+   on Android and a small UTC calendar for the tests. *Would help:* a `Dates`-like service of
+   the host, or `kotlinx-datetime` as the framework's choice.

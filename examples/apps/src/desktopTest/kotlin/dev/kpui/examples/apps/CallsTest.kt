@@ -1,0 +1,167 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.phone.CallEntry
+import dev.kpui.examples.apps.phone.CallSource
+import dev.kpui.examples.apps.phone.CallType
+import dev.kpui.examples.apps.phone.CallsModel
+import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.PhoneTab
+import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.phone.PlacedCall
+import dev.kpui.examples.apps.phone.SampleCalls
+import dev.kpui.examples.apps.phone.SampleDates
+import dev.kpui.examples.apps.phone.SampleLine
+import dev.kpui.examples.apps.phone.callDuration
+import dev.kpui.examples.apps.phone.groupCalls
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+/** T2 of APPS-ROADMAP.md: the call log grouped by day, calling back, and the favourites. */
+class CallsTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private val line = SampleLine()
+    private val dates = SampleDates()
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private fun open(source: CallSource = SampleCalls(), allowed: Boolean = true): Pair<HeadlessWindow, PhoneModel> {
+        lateinit var window: HeadlessWindow
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, SampleContacts(), line, source, dates)
+        model.tab = PhoneTab.Recents
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
+        if (!allowed) {
+            window.answerRequests = { r ->
+                if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Denied }) else r.fallback
+            }
+        }
+        host = window
+        model.resume()
+        window.advance(0)
+        return window to model
+    }
+
+    @Test
+    fun callsInARowFromOneNumberOfOneKindOnOneDayAreOneRow() = runBlocking {
+        val groups = groupCalls(SampleCalls().calls(), dates)
+        val rows = groups.map { (it.latest.name ?: it.latest.number.ifEmpty { "?" }) to it.calls.size }
+        assertEquals(
+            listOf(
+                "Anna Berg" to 2, "Jonas Anders" to 1, "0221 4455667" to 1,
+                // Mia called and was called: two kinds, two rows.
+                "Mia Schneider" to 1, "?" to 1, "Mia Schneider" to 1,
+                "Ben Hoffmann" to 1, "Luca Romano" to 1, "Luca Romano" to 1, "Sophie Wagner" to 2,
+            ),
+            rows,
+        )
+        // A row keeps its key when a newer call joins it.
+        val anna = groups.first()
+        assertEquals(anna.key, groupCalls(anna.calls.drop(1), dates).first().key)
+    }
+
+    @Test
+    fun daysAreNamedFromToday() {
+        val model = CallsModel(SampleCalls(), dates)
+        val today = dates.day(dates.now())
+        assertEquals("Today", model.dayLabel(today))
+        assertEquals("Yesterday", model.dayLabel(today - 1))
+        assertEquals("Friday, 4 December", model.dayLabel(today - 2))
+        assertEquals("Thursday, 29 February", dates.dayName(dates.day(1_709_208_000_000L)))
+        assertEquals("11:35", dates.time(dates.now() - 25 * 60_000L))
+        assertEquals("0:05", dates.time(SampleDates.DEC_6_2026_NOON - 12 * 3_600_000L + 5 * 60_000L))
+        model.release()
+    }
+
+    @Test
+    fun durationsAreShort() {
+        assertEquals("45 s", callDuration(45))
+        assertEquals("5 min 12 s", callDuration(312))
+        assertEquals("21 min", callDuration(1260))
+        assertEquals("1 h 7 min", callDuration(4020))
+    }
+
+    @Test
+    fun theLogShowsDaysNamesCountsAndTimes() {
+        val (window, _) = open()
+        assertTrue(window.shows("Recents"))
+        assertTrue(window.shows("Today"))
+        assertTrue(window.shows("Anna Berg (2)"))
+        assertTrue(window.shows("11:35"))
+        // A number without a contact is shown formatted; a hidden one says so.
+        assertTrue(window.shows("0221 4455667"))
+        assertTrue(window.shows("Yesterday"))
+        assertTrue(window.shows("Unknown number"))
+    }
+
+    @Test
+    fun aTapOpensTheRowAndItsButtonCallsBack() {
+        val (window, model) = open()
+        val anna = model.calls.groups.first()
+        window.clickText("Anna Berg (2)")
+        assertEquals(anna.key, model.calls.open)
+        assertTrue(window.shows("+49 151 23456789"))
+        assertTrue(window.shows("11:20"))
+        assertTrue(line.calls.isEmpty(), "opening a row calls nobody")
+        window.click("call-back")
+        window.advance(0)
+        assertEquals(listOf(PlacedCall("+49 151 23456789", mayCall = true)), line.calls)
+        window.clickText("Anna Berg (2)")
+        assertEquals(null, model.calls.open)
+    }
+
+    @Test
+    fun aNewCallShowsAtOnce() {
+        val source = SampleCalls()
+        val (window, _) = open(source)
+        source.add(CallEntry(99, "+49 151 23456789", CallType.Missed, dates.now() - 60_000L, name = "Anna Berg"))
+        window.advance(0)
+        assertTrue(window.shows("Anna Berg (3)"))
+    }
+
+    @Test
+    fun nothingIsReadBeforeTheAppMay() {
+        var read = 0
+        val source = object : CallSource {
+            override suspend fun calls(): List<CallEntry> { read++; return emptyList() }
+        }
+        val (window, model) = open(source, allowed = false)
+        assertEquals(0, read)
+        assertFalse(model.calls.loaded)
+        assertTrue(window.shows("Your contacts and calls"))
+    }
+
+    @Test
+    fun favouritesAreTilesAboveTheContactsAndATapCalls() {
+        val (window, model) = open()
+        window.click("tab-contacts")
+        assertTrue(window.shows("Favourites"))
+        window.click("favourite-3")
+        window.advance(0)
+        assertEquals(listOf(PlacedCall("+49 160 5550123", mayCall = true)), line.calls)
+        // A search shows matches only, without the tiles.
+        model.contacts.query = "mia"
+        window.renderFrame()
+        assertFalse(window.shows("Favourites"))
+    }
+}
