@@ -54,7 +54,17 @@ class ContentImage(
 
     private fun decode(width: Int, height: Int, signal: CancellationSignal): Bitmap? = when {
         thumbnail && Build.VERSION.SDK_INT >= 29 -> try {
-            resolver.loadThumbnail(uri, Size(width, height), signal)
+            // The system fits its thumbnail inside the size, where `load` promises to cover
+            // it: a 16:9 video in a square cell would come out blurred. Asked again, larger by
+            // what is missing, it covers the box (the system keeps thumbnails, so it is cheap).
+            val first = resolver.loadThumbnail(uri, Size(width, height), signal)
+            val missing = maxOf(width.toFloat() / first.width, height.toFloat() / first.height)
+            if (missing <= 1.05f) {
+                first
+            } else {
+                val larger = resolver.loadThumbnail(uri, Size((width * missing + 0.5f).toInt(), (height * missing + 0.5f).toInt()), signal)
+                if (larger.width > first.width) larger else first
+            }
         } catch (e: java.io.IOException) {
             // No thumbnail for this item (not in the media store): decode the picture itself.
             decodeFull(width, height)
