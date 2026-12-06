@@ -860,6 +860,19 @@ Wayland surface takes no picture before it is a window. Without an adapter, with
 offscreen driver or with `KPUI_RENDERER=cpu` it draws with the CPU reference instead, through
 an SDL texture.
 
+### In the browser
+
+`kpui-web`'s `WebGpuRenderer` is the same renderer against the browser's WebGPU, whose
+language WGSL the shaders already are. Its objects stay JavaScript objects (`JsAny`) reached
+through small `js()` functions (`WebGpu.kt`). Kotlin/Wasm keeps arrays in the GC heap, which
+JavaScript cannot see, so a frame's instances and the atlas's changed rectangles are stored
+into scoped linear memory and handed to `writeBuffer`/`writeTexture` as a view of
+`wasmMemory`'s buffer, one call per upload. `BrowserWindow` hosts a `Window` on a `<canvas>`:
+`requestAnimationFrame` paces frames, the canvas's CSS size is the logical size and
+`devicePixelRatio` the scale, and text arrives through a hidden `<textarea>` at the caret,
+which carries input methods' compositions and a phone's keyboard. Without WebGPU it draws with
+the CPU reference into a 2D canvas.
+
 ## What a frame allocates
 
 On Kotlin/Native every allocation costs more than on the JVM, and a frame that makes and drops

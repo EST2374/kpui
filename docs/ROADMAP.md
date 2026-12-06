@@ -44,8 +44,8 @@ in parallel on branches of their own.
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M8 accessibility (part 1, Android, done); P2 Maven publishing and API
-   stability (done, the first release is still to be made); M10 the web target (parts 1 and 2,
-   common code and text, done), which puts the live gallery on the project's site; M11 Linux
+   stability (done, the first release is still to be made); M10 the web target (parts 1 to 3,
+   common code, text and the host with WebGPU, done), which puts the live gallery on the project's site; M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
@@ -1074,7 +1074,7 @@ against the native desktop's.
   running in CI.
 - [x] Part 2, text: the decision above, the gallery drawn offscreen with `kpui-gpu`'s CPU
   reference and compared with the JVM's screenshots.
-- [ ] Part 3, the host and WebGPU: the gallery in a browser tab, input, IME and clipboard.
+- [x] Part 3, the host and WebGPU: the gallery in a browser tab, input, IME and clipboard.
 - [ ] Part 4, on the site: `examples/web` published by the Pages workflow, sizes and timings
   in PERFORMANCE.md.
 
@@ -1125,6 +1125,46 @@ horizontal moves of the CJK auto-hinter (under a 64th of a pixel), CFF2 and vari
 Type 1, `seac` accents and COLR emoji. The text code that a page downloads besides kpui:
 HarfBuzz 444 KB (179 KB compressed with gzip), its JavaScript 32 KB (7 KB), `bidi-js` 12 KB
 (6 KB) and `linebreak` 34 KB (12 KB); fonts come on top.
+
+**Part 3 done: the host and WebGPU.** `BrowserWindow.open("canvas-id", fonts) { View() }`
+puts a window on a `<canvas>`; `examples/web` is the gallery as a page
+(`./gradlew :examples:web:wasmJsBrowserDevelopmentRun`). Decisions and findings:
+- **The renderer is `WgpuRenderer` once more**, now against `navigator.gpu` (`WebGpuRenderer`,
+  `WebGpu.kt`), with the same shaders, batches and atlas uploads. Instances, atlas pages and
+  images reach the GPU through the module's linear memory: Kotlin/Wasm's arrays live in the GC
+  heap, which JavaScript cannot read, so they are copied into scoped memory with stores in
+  WebAssembly and handed to `writeBuffer`/`writeTexture` from `kotlin.wasm.unsafe.wasmMemory`
+  in one call each. A call per number would cost more than the frame.
+- **In a headless Chrome without a GPU, WebGPU runs on SwiftShader** behind
+  `--enable-unsafe-webgpu`, which `kpui-web`'s Karma launcher now passes. The gallery drawn
+  with WebGPU there (`GalleryTest.theGalleryWithWebGpu`, read back from an offscreen texture)
+  matches the JVM's screenshots with the numbers of the CPU reference above: light 79 /
+  0.65 % / 0.207, dark 67 / 0.68 % / 0.274, phone 79 / 0.83 % / 0.270.
+- **Without WebGPU the page draws on the CPU** with the pipelines' reference into a 2D canvas,
+  rather than only saying so: slow, but every browser shows the gallery (`?cpu` forces it).
+- **Input.** Pointer events, the mouse as on the desktop (click counts from time and distance,
+  since pointer events carry none; the back button goes back) and touches as on Android (a tap
+  clicks and moves focus on release, a drag past 8 px scrolls what is under the finger if it
+  can, a fling slows as Android's scroller does). The wheel in pixels, lines or pages. Keys get
+  the desktop's names: letters as the layout types them, so shortcuts follow the letter, and
+  digits by their key, so Shift+1 is "1".
+- **Text and input methods** go through a hidden `<textarea>` kept at the caret (inside the
+  canvas, so the browser never scrolls the page to it): `input` events type,
+  `compositionupdate`/`compositionend` compose in place and commit. The textarea has focus only
+  while a field takes text, which is what opens a phone's keyboard; the canvas has it otherwise.
+- **The clipboard.** Copying writes through `navigator.clipboard`. A page may not read the
+  clipboard when it likes, so Ctrl+V waits for the `paste` event and its text, then runs the
+  window's paste as on the desktop; a paste from the browser's menu is typed.
+- **Images** are decoded by the PNG decoder of part 2, which `BrowserWindow.open` installs as
+  `WebImageDecoder`; `createImageBitmap` would answer too late for `decodeImage`.
+- `BrowserWindowTest` drives the gallery in a canvas of the test page with the events a browser
+  sends: clicks, typing, composition, Backspace, Ctrl+V and its paste event, the wheel, a touch
+  drag and a tap.
+
+The page's code: kpui and the gallery 530 KB of WebAssembly (199 KB with gzip), HarfBuzz 444 KB
+(179 KB), JavaScript 107 KB (38 KB). The example takes this machine's fonts for now
+(`collectFonts`, 38 MB with CJK and emoji); which fonts the site ships, the time to the first
+frame and a frame's cost are part 4.
 
 ### M11 · Linux on ARM64 (phones and small boards)
 
