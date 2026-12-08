@@ -3,10 +3,12 @@ package dev.kpui.examples.android
 import android.annotation.TargetApi
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.SearchManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -24,11 +26,14 @@ import android.os.Process
 import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.MediaStore
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.format.DateFormat
 import dev.kpui.Image
 import dev.kpui.Rect
 import dev.kpui.android.setKpuiContent
+import dev.kpui.android.KpuiView
+import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.LauncherApp
@@ -36,6 +41,7 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import java.util.Date
 import java.util.Locale
@@ -69,8 +75,13 @@ class LauncherActivity : Activity() {
         super.onCreate(savedInstanceState)
         val catalog = AndroidAppCatalog(this)
         widgets = AndroidWidgets(this)
-        model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets)
-        widgets.view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        lateinit var view: KpuiView
+        model = LauncherModel(
+            catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
+            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view },
+        )
+        view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        widgets.view = view
         // With three-button navigation Android puts a scrim behind the buttons for contrast; a
         // home screen shows the wallpaper there instead. Only after the content is set: building
         // the window's decor reads the theme's value and would overwrite this one.
@@ -99,6 +110,8 @@ class LauncherActivity : Activity() {
             // The user may have allowed the badges in the system's settings meanwhile.
             model.checkNotificationAccess()
         }
+        // And the contacts, for the search.
+        model.checkContactsAccess()
         model.tick()
     }
 
@@ -307,6 +320,45 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     // The system's picker (on a Galaxy, Samsung's wallpaper settings), or a choice of the apps
     // that set wallpapers where there are several.
     override fun pickWallpaper() = start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+
+    // English labels, as the launcher's own; the keywords add the German words of the phone
+    // this is tried on, and what people type for each page.
+    override fun settingsPages(): List<SettingsPage> = listOf(
+        SettingsPage(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi", listOf("WLAN", "Network", "Netzwerk", "Internet")),
+        SettingsPage(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth"),
+        SettingsPage(Settings.ACTION_DISPLAY_SETTINGS, "Display", listOf("Bildschirm", "Anzeige", "Brightness", "Helligkeit", "Dark mode")),
+        SettingsPage(Settings.ACTION_SOUND_SETTINGS, "Sound", listOf("Ton", "Volume", "Lautstärke", "Ringtone", "Klingelton")),
+        SettingsPage(Intent.ACTION_POWER_USAGE_SUMMARY, "Battery", listOf("Akku", "Power")),
+        SettingsPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Location", listOf("Standort", "GPS")),
+        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Airplane mode", listOf("Flugmodus", "Flight")),
+        SettingsPage(Settings.ACTION_DATA_USAGE_SETTINGS, "Mobile data", listOf("Mobile Daten", "Data usage")),
+        SettingsPage(Settings.ACTION_NFC_SETTINGS, "NFC", listOf("Contactless", "Kontaktlos")),
+        SettingsPage(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "Storage", listOf("Speicher")),
+        SettingsPage(Settings.ACTION_APPLICATION_SETTINGS, "Apps", listOf("Anwendungen")),
+        SettingsPage(Settings.ACTION_SECURITY_SETTINGS, "Security", listOf("Sicherheit", "Lock screen", "Sperrbildschirm")),
+        SettingsPage(Settings.ACTION_ACCESSIBILITY_SETTINGS, "Accessibility", listOf("Bedienungshilfen", "TalkBack")),
+        SettingsPage(Settings.ACTION_LOCALE_SETTINGS, "Language", listOf("Sprache")),
+        SettingsPage(Settings.ACTION_DATE_SETTINGS, "Date and time", listOf("Datum", "Uhrzeit")),
+        SettingsPage(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "Developer options", listOf("Entwickleroptionen", "USB debugging")),
+        SettingsPage(Settings.ACTION_SETTINGS, "Settings", listOf("Einstellungen")),
+    )
+
+    override fun showContact(contact: Contact) =
+        start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
+
+    override fun openSettings(page: SettingsPage) = start(Intent(page.id))
+
+    override fun searchWeb(query: String) {
+        val search = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)
+        try {
+            context.startActivity(search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (e: ActivityNotFoundException) {
+            // No app answers web searches (some browsers do not): the browser gets the search.
+        } catch (e: SecurityException) {
+        }
+        start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+    }
 
     /** Starts [intent] in a task of its own, or does nothing when no app answers it. */
     private fun start(intent: Intent) {

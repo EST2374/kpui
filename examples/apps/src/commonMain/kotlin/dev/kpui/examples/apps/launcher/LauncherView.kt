@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -68,6 +69,9 @@ private const val WIDGET_INSET_LANDSCAPE = 4f
 
 /** How tall a row of the drawer's grid is at least. */
 private const val DRAWER_ROW = 100f
+
+/** How high a row of the search's other results is. */
+private const val RESULT_ROW = 44f
 
 /** What a press on the launcher has turned into, once the finger moved. */
 private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, Ignored }
@@ -808,8 +812,12 @@ class LauncherView(
             val safe = SystemAppearance.safeArea
             val size = windowSize()
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
+            val results = model.searchResults
             if (!bottomSearch) searchBar()
-            pages = drawerPager(size.width - safe.horizontal, size.height - safe.vertical, swipe, swiping)
+            if (!bottomSearch) searchResults(results)
+            val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
+            pages = drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight, swipe, swiping)
+            if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
         }
     }
@@ -840,6 +848,42 @@ class LauncherView(
             bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
             textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
         }) { model.search(it) }
+    }
+
+    /**
+     * What the search finds besides apps, one row each: the answer to a calculation, settings
+     * pages and the web. Beside the search field, so that the thumb finds them where it typed.
+     */
+    private fun ParentElement.searchResults(results: List<SearchResult>) {
+        if (results.isEmpty()) return
+        div {
+            id("search-results")
+            col(); flexNone(); px(12.px); pb(8.px)
+            for ((i, result) in results.withIndex()) div {
+                id("result-$i")
+                row(); itemsCenter(); gap(12.px); h(RESULT_ROW.px); px(10.px); rounded(14.px)
+                val (mark, label) = when (result) {
+                    is SearchResult.Calculation -> "=" to result.text
+                    is SearchResult.Person -> "" to result.contact.name
+                    is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
+                    is SearchResult.Settings -> "⚙" to result.page.label
+                    is SearchResult.Web -> "↗" to "Search the web for “${result.query}”"
+                }
+                if (result !is SearchResult.Calculation) {
+                    cursorPointer(); active { bg(Color.White.withAlpha(0.12f)) }
+                    onClick { model.open(result) }
+                }
+                if (result is SearchResult.Person) {
+                    avatar(result.contact.name, result.contact.hue, 24.px).ml((-2).px).mr((-2).px)
+                } else {
+                    text(mark) { w(20.px); color(Color.White.withAlpha(0.7f)); size(16.px) }
+                }
+                text(label) {
+                    flex1(); color(Color.White)
+                    size(if (result is SearchResult.Calculation) 22.px else 15.px)
+                }.ellipsis()
+            }
+        }
     }
 
     /** The drawer's pages of apps and their dots; returns how many pages there are. */

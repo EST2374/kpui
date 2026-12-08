@@ -1,6 +1,13 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Access
+import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.Need
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.matches
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -83,6 +90,18 @@ interface AppCatalog {
 
     /** Pulls down the system's notification shade, as a swipe down on a launcher does. */
     fun showNotifications() {}
+
+    /** The system's settings pages the drawer's search can find; none where the platform has no such pages. */
+    fun settingsPages(): List<SettingsPage> = emptyList()
+
+    /** Opens one of the [settingsPages]. */
+    fun openSettings(page: SettingsPage) {}
+
+    /** Searches the web for [query] in the user's browser. */
+    fun searchWeb(query: String) {}
+
+    /** Shows [contact] in the user's contacts app. */
+    fun showContact(contact: Contact) {}
 }
 
 /**
@@ -125,6 +144,8 @@ data class LauncherLayout(
     val widgets: Map<String, WidgetSpot>? = null,
     val settings: Map<String, String> = emptyMap(),
     val folders: List<LauncherFolder> = emptyList(),
+    /** How often each app was opened, by id, for the search's order. */
+    val launches: Map<String, Int> = emptyMap(),
 ) {
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
@@ -151,6 +172,11 @@ data class LauncherLayout(
             append('\n')
         }
         for ((key, value) in settings) append("set ").append(key).append(' ').append(value).append('\n')
+        if (launches.isNotEmpty()) {
+            append("launches")
+            for ((id, count) in launches) append(' ').append(id).append(':').append(count)
+            append('\n')
+        }
     }
 
     companion object {
@@ -173,6 +199,7 @@ data class LauncherLayout(
             var widgets: Map<String, WidgetSpot>? = null
             val settings = LinkedHashMap<String, String>()
             val folders = ArrayList<LauncherFolder>()
+            val launches = LinkedHashMap<String, Int>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -187,13 +214,19 @@ data class LauncherLayout(
                             rows,
                         ).let { fields[0] to it }
                     }.toMap()
+                    // Ids hold colons of their own (none of Android's do, but be safe): the count is after the last.
+                    "launches" -> for (entry in parts.drop(1)) {
+                        val colon = entry.lastIndexOf(':')
+                        val count = entry.substring(colon + 1).toIntOrNull()
+                        if (colon > 0 && count != null && count > 0) launches[entry.substring(0, colon)] = count
+                    }
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
                     "folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
                         folders.add(LauncherFolder(parts[1], unescape(parts[2].removePrefix("n:")), parts.drop(3)))
                     }
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders)
+            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches)
         }
     }
 }
@@ -350,7 +383,19 @@ class LauncherModel(
     dock: List<String> = catalog.defaultDock(),
     private val store: LauncherStore = MemoryStore(),
     private val widgetHost: LauncherWidgets = SampleWidgets(),
+    private val contactSource: ContactSource? = null,
+    asker: PlatformAsker? = null,
 ) : Entity() {
+    // Reading the contacts needs the user's leave; without a source or an asker, the search
+    // has no contacts at all (and no row that asks for them).
+    private val contactsAccess = if (contactSource != null && asker != null) AccessModel(Need(listOf(READ_CONTACTS)), asker) else null
+
+    /** The contacts, once read: on the first search the launcher may read them; `null` before. */
+    private var contacts by state<List<Contact>?>(null)
+
+    private var contactsWatch: Subscription? = null
+    private var readingContacts = false
+
     /** Every app, by label. */
     var apps by state(sorted(catalog.apps()))
         private set
@@ -519,12 +564,56 @@ class LauncherModel(
     val dock: List<LauncherApp>
         get() = dockIds.mapNotNull { app(it) }
 
-    /** The drawer's apps: all, or those whose label contains [query]. */
+    /**
+     * How often each app was opened from the launcher, by id; saved with the layout. The search
+     * puts the apps opened most often first.
+     */
+    var launches by state(LauncherLayout.parse(store.load())?.launches.orEmpty())
+        private set
+
+    /**
+     * The drawer's apps: all by label, or while searching those whose label contains [query],
+     * ranked by [rankApps].
+     */
     val visibleApps: List<LauncherApp>
+        get() = rankApps(apps, query, launches)
+
+    // The catalog's settings pages, read on the first search: most launches never search.
+    private val settingsPages by lazy { catalog.settingsPages() }
+
+    /**
+     * What the search finds besides apps, in order: the answer when [query] is arithmetic, the
+     * settings pages it names, and the web. Empty while nothing is typed.
+     */
+    val searchResults: List<SearchResult>
         get() {
             val q = query.trim()
-            return if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+            if (q.isEmpty()) return emptyList()
+            val results = ArrayList<SearchResult>()
+            Calculator.evaluate(q)?.let { results.add(SearchResult.Calculation(Calculator.format(it))) }
+            when (contactsAccess?.access) {
+                Access.Granted, Access.Partly ->
+                    contacts?.filter { it.matches(q) }?.take(MAX_CONTACT_RESULTS)?.forEach { results.add(SearchResult.Person(it)) }
+                // Only for a name: digits are a number or a sum, which the row would get in the way of.
+                Access.Denied, Access.DeniedForGood -> if (q.count { it.isLetter() } >= 2) results.add(SearchResult.AllowContacts)
+                else -> {}
+            }
+            for (page in matchSettings(settingsPages, q).take(MAX_SETTINGS_RESULTS)) results.add(SearchResult.Settings(page))
+            results.add(SearchResult.Web(q))
+            return results
         }
+
+    /** Acts on a [result] of the search: opens the settings page, or searches the web. */
+    fun open(result: SearchResult) {
+        when (result) {
+            is SearchResult.Calculation -> return
+            is SearchResult.AllowContacts -> return askForContacts()
+            is SearchResult.Person -> catalog.showContact(result.contact)
+            is SearchResult.Settings -> catalog.openSettings(result.page)
+            is SearchResult.Web -> catalog.searchWeb(result.query)
+        }
+        closeSoon()
+    }
 
     fun isInDock(app: LauncherApp): Boolean = app.id in dockIds
 
@@ -684,6 +773,52 @@ class LauncherModel(
     fun search(text: String) {
         query = text
         drawerPage = 0
+        if (text.isNotBlank()) readContacts()
+    }
+
+    /**
+     * Looks whether the launcher may read the contacts, which the user may have changed in the
+     * system's settings: on start and each time the launcher comes back.
+     */
+    fun checkContactsAccess() {
+        val access = contactsAccess ?: return
+        access.check()
+        launch {
+            // The look answers at once on every platform; wait for it, then read if allowed.
+            while (access.access == Access.Unknown || access.access == Access.Asking) delay(50)
+            if (!access.allowed) {
+                contacts = null
+                contactsWatch?.cancel()
+                contactsWatch = null
+            } else if (query.isNotBlank()) {
+                readContacts()
+            }
+        }
+    }
+
+    private fun askForContacts() {
+        val access = contactsAccess ?: return
+        access.request()
+        launch {
+            // AccessModel says how a request ended only through its state.
+            while (access.access == Access.Asking) delay(50)
+            readContacts()
+        }
+    }
+
+    /** Reads the contacts once the launcher may, and again whenever they change. */
+    private fun readContacts() {
+        val source = contactSource ?: return
+        if (contactsAccess?.allowed != true || contacts != null || readingContacts) return
+        if (contactsWatch == null) contactsWatch = source.observe { launch { contacts = source.contacts() } }
+        readingContacts = true
+        launch {
+            try {
+                contacts = source.contacts()
+            } finally {
+                readingContacts = false
+            }
+        }
     }
 
     /**
@@ -737,6 +872,8 @@ class LauncherModel(
     fun open(app: LauncherApp, from: Rect? = null) {
         menu = null
         catalog.launch(app, from)
+        launches = launches + (app.id to (launches[app.id] ?: 0) + 1)
+        save()
         closeSoon()
     }
 
@@ -750,9 +887,14 @@ class LauncherModel(
         }
     }
 
-    /** Launches the first app the search finds, for Enter in the search field. */
+    /**
+     * Enter in the search field: launches the first app the search finds, or, where none
+     * matches, does what the first other result does (the web search, as a last resort).
+     */
     fun launchFirstMatch() {
-        if (query.isNotBlank()) visibleApps.firstOrNull()?.let { open(it) }
+        if (query.isBlank()) return
+        val app = visibleApps.firstOrNull()
+        if (app != null) open(app) else searchResults.firstOrNull { it !is SearchResult.Calculation }?.let { open(it) }
     }
 
     fun openMenu(app: LauncherApp, at: Point) {
@@ -1330,7 +1472,7 @@ class LauncherModel(
     }
 
     private fun save() {
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList()).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches).write())
     }
 
     private fun app(id: String): LauncherApp? = apps.firstOrNull { it.id == id }
@@ -1421,6 +1563,14 @@ class LauncherModel(
         /** How many shortcuts an app's menu lists, as Android's own launcher does. */
         const val MAX_SHORTCUTS = 4
 
+        /** How many contacts the search lists at most. */
+        const val MAX_CONTACT_RESULTS = 3
+
+        private const val READ_CONTACTS = "android.permission.READ_CONTACTS"
+
+        /** How many settings pages the search lists at most. */
+        const val MAX_SETTINGS_RESULTS = 3
+
         /** How many rows of a page the clock widget spans. */
         const val WIDGET_ROWS = 2
 
@@ -1495,6 +1645,26 @@ class SampleCatalog : AppCatalog {
 
     override fun launch(app: LauncherApp, from: Rect?) {
         launched.add(app.id)
+    }
+
+    override fun settingsPages(): List<SettingsPage> = listOf(
+        SettingsPage("wifi", "Wi-Fi", listOf("WLAN", "Network")),
+        SettingsPage("bluetooth", "Bluetooth"),
+        SettingsPage("display", "Display", listOf("Brightness", "Dark mode")),
+        SettingsPage("sound", "Sound", listOf("Volume", "Ringtone")),
+        SettingsPage("battery", "Battery"),
+    )
+
+    override fun openSettings(page: SettingsPage) {
+        launched.add("settings:${page.id}")
+    }
+
+    override fun searchWeb(query: String) {
+        launched.add("web:$query")
+    }
+
+    override fun showContact(contact: Contact) {
+        launched.add("contact:${contact.id}")
     }
 
     /** Whether the user allowed the badges; the tests and the desktop say yes. */

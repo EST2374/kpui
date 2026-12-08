@@ -23,7 +23,7 @@ workaround in the example that hides the gap.
 - [x] H7 Folders · Depends on: H6
 - [x] H8 Widgets · Depends on: H5, K2 (H6 for moving them) · resizing still open
 - [x] H9 Notification badges
-- [ ] H10 Search beyond apps · Depends on: H1
+- [x] H10 Search beyond apps
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
@@ -311,6 +311,22 @@ What the maintainer noticed with the launcher as their home app, and what change
   last entry.
 - Each source is an interface the desktop and the tests fill with made-up data.
 - Tests: ranking, the calculator's answers, and the order of the sections.
+- **Done.** `rankApps` puts apps whose label or one of its words starts with
+  the query first, then those opened most often; the counts are a `launches` line in the
+  layout. Under the apps (beside the search field, wherever the setting puts it) come the
+  answer of a `Calculator` (`+ - * / % ^`, brackets, `×` `÷`, a decimal comma; a number alone
+  is no calculation), up to three settings pages (`AppCatalog.settingsPages`, English labels
+  with German keywords; "wifi" finds "Wi-Fi") and "Search the web for …"
+  (`ACTION_WEB_SEARCH`, else the browser). Enter opens the first app, or where none matches the
+  first result. `LauncherSearchTest`. On a Galaxy S24: `12*7+3` shows 87, `wlan` offers Wi-Fi,
+  whose tap opens Android's Wi-Fi page.
+- Contacts through U3's `ContactSource` and U1's `AccessModel`: with access, up to three
+  contacts whose name or number match, after the calculation; a tap shows the contact in the
+  contacts app. Without it, a name (two letters or more) gets a row "Find contacts too: allow
+  access", which asks only when tapped. The contacts are read on the first search and again
+  when they change; the launcher looks at the access each time it comes back. On a Galaxy S24
+  (contacts allowed): "ma" lists three contacts, a tap opens Samsung's contact page. Waiting
+  for the answer of a request is FEEDBACK, everyday apps 15.
 
 ### H11 · Settings and icon packs
 
