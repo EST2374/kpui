@@ -266,6 +266,18 @@ fun <S : Styled> S.cursorPointer(): S = apply { style.cursor = Cursor.Pointer }
 // ---------------------------------------------------------------------------------------------
 
 fun <S : Styled> S.textColor(color: Color): S = apply { style.textColor = color }
+
+/**
+ * A shadow behind the text of this element and its descendants, as CSS's `text-shadow`: the
+ * glyphs in [color], blurred by [blur] and moved by ([offsetX], [offsetY]). Light text stays
+ * readable on a light background, such as a launcher's clock on a photo.
+ * [TextShadow.None] switches an inherited one off.
+ */
+fun <S : Styled> S.textShadow(color: Color, blur: Px, offsetX: Px = Px.Zero, offsetY: Px = Px.Zero): S =
+    apply { style.textShadow = TextShadow(color, offsetX.value, offsetY.value, blur.value) }
+
+/** Sets the text shadow to [shadow]; [TextShadow.None] switches an inherited one off. */
+fun <S : Styled> S.textShadow(shadow: TextShadow): S = apply { style.textShadow = shadow }
 fun <S : Styled> S.textSize(size: Px): S = apply { style.fontSize = size.value }
 fun <S : Styled> S.fontWeight(weight: FontWeight): S = apply { style.fontWeight = weight }
 fun <S : Styled> S.fontFamily(family: String): S = apply { style.fontFamily = family }

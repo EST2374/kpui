@@ -62,6 +62,8 @@ class ShapedTextLayout internal constructor(
     private val underline: Boolean,
     private val strikethrough: Boolean,
     private val metrics: FontMetrics,
+    /** The shadow drawn behind the glyphs, or `null` for none. */
+    val shadow: TextShadow? = null,
 ) : TextLayout {
     override val width: Float
     override val height: Float
@@ -307,6 +309,17 @@ class ShapedTextLayout internal constructor(
 
     /** Writes the glyphs, and the lines under or through them, with the top-left corner at ([x], [y]). */
     internal fun paint(scene: Scene, x: Float, y: Float) {
+        // All shadows first, so that the shadow of a line does not fall over the one above it.
+        val shadow = shadow
+        if (shadow != null && shadow.color.alpha != 0) {
+            for (l in lines.indices) {
+                val line = lines[l]
+                val runs = line.runs
+                for (i in runs.indices) {
+                    if (runs[i].glyphs.isNotEmpty()) scene.glyphShadow(runs[i], x, y, line.runX[i], line.baseline, shadow)
+                }
+            }
+        }
         for (l in lines.indices) {
             val line = lines[l]
             val runs = line.runs
@@ -593,6 +606,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         // other string the caret found no runs and went to the start of the line.
         return ShapedTextLayout(
             shaped.text, shaped, lines.toTypedArray(), style.color, style.underline, style.strikethrough, metrics,
+            style.shadow,
         )
     }
 

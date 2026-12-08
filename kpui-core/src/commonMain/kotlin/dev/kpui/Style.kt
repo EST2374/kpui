@@ -31,6 +31,23 @@ data class BoxShadow(
 )
 
 /**
+ * A shadow behind the glyphs of a text, as CSS's `text-shadow`: the glyphs in [color], moved by
+ * ([offsetX], [offsetY]) and blurred by [blur] (about the radius over which it fades out).
+ * [None] switches off a shadow that a parent's style passes down.
+ */
+data class TextShadow(
+    val color: Color,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val blur: Float = 0f,
+) {
+    companion object {
+        /** No shadow; for overriding one that is inherited. */
+        val None = TextShadow(Color.Transparent)
+    }
+}
+
+/**
  * Everything that describes how an element is laid out and painted. Mutable on purpose: the
  * styling DSL in `Styled.kt` writes into it, and [copy] gives refinements such as `hover { }`
  * a private instance to modify.
@@ -81,10 +98,12 @@ data class Style(
     var textAlign: TextAlign? = null,
     var underline: Boolean? = null,
     var strikethrough: Boolean? = null,
+    var textShadow: TextShadow? = null,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||
-            italic != null || lineHeight != null || textAlign != null || underline != null || strikethrough != null
+            italic != null || lineHeight != null || textAlign != null || underline != null || strikethrough != null ||
+            textShadow != null
 }
 
 /** Fully resolved text attributes, the result of cascading [Style] text properties down the tree. */
@@ -99,6 +118,8 @@ data class TextStyle(
     val align: TextAlign = TextAlign.Start,
     val underline: Boolean = false,
     val strikethrough: Boolean = false,
+    /** The shadow behind the glyphs; `null` (or a transparent one) draws none. */
+    val shadow: TextShadow? = null,
 ) {
     fun refine(style: Style): TextStyle {
         if (!style.hasTextProperties) return this
@@ -112,6 +133,7 @@ data class TextStyle(
             align = style.textAlign ?: align,
             underline = style.underline ?: underline,
             strikethrough = style.strikethrough ?: strikethrough,
+            shadow = (style.textShadow ?: shadow)?.takeIf { it.color.alpha != 0 },
         )
     }
 }

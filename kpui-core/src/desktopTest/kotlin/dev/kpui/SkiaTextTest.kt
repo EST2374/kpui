@@ -310,6 +310,37 @@ class SkiaTextTest {
     }
 
     @Test
+    fun aTextShadowDarkensAroundWhiteTextInPixels() {
+        // White text on white: without a shadow nothing shows, with one a blurred grey
+        // spreads beyond the glyphs, darkest under them and fading out.
+        fun darkest(shadow: Boolean): Pair<Int, Int> {
+            val window = HeadlessWindow(80, 40) {
+                object : View() {
+                    override fun render() = div {
+                        bg(Color.White); size(80.px, 40.px); p(10.px); textColor(Color.White); textSize(16.px)
+                        if (shadow) textShadow(Color.Black, 4.px, offsetY = 2.px)
+                        text("Hi")
+                    }
+                }
+            }
+            val bitmap = Bitmap.makeFromImage(Image.makeFromEncoded(window.renderPng()))
+            window.dispose()
+            var min = 255
+            var inked = 0
+            for (x in 0 until bitmap.width) for (y in 0 until bitmap.height) {
+                val red = (bitmap.getColor(x, y) shr 16) and 0xFF
+                min = minOf(min, red)
+                if (red < 250) inked++
+            }
+            return min to inked
+        }
+        assertEquals(255 to 0, darkest(false))
+        val (min, inked) = darkest(true)
+        assertTrue(min < 200, "the shadow is dark enough to see, darkest $min")
+        assertTrue(inked > 150, "and blurred over more than the glyphs, $inked pixels")
+    }
+
+    @Test
     fun emptyTextHasTheHeightOfALineAndNoWidth() {
         for (style in styles) {
             val new = shaped("", style)

@@ -555,6 +555,74 @@ class ShapedTextTest {
     }
 
     @Test
+    fun aTextShadowIsInheritedPaintedBeforeAllGlyphsAndSwitchedOff() {
+        val shadow = TextShadow(Color.Black.withAlpha(0.5f), offsetX = 1f, offsetY = 2f, blur = 3f)
+        val view = object : View() {
+            override fun render(): Element = div {
+                textSize(10.px); textShadow(shadow)
+                div { w(40.px); text("hello world") }
+                text("plain") { textShadow(TextShadow.None) }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        val ops = window.scene.ops.filter { it is DrawOp.Glyphs || it is DrawOp.GlyphShadow }
+        // The shadows of both lines come before their glyphs, so the second line's shadow does
+        // not fall over the first line; the text that switched it off has none.
+        assertEquals(listOf("shadow", "shadow", "hello ", "world", "plain"), ops.map {
+            if (it is DrawOp.GlyphShadow) "shadow" else (it as DrawOp.Glyphs).text
+        })
+        val shadows = ops.filterIsInstance<DrawOp.GlyphShadow>()
+        assertEquals(listOf(shadow, shadow), shadows.map { it.shadow })
+        // At the place of the glyphs: the offset is the renderer's to add.
+        val glyphs = ops.filterIsInstance<DrawOp.Glyphs>()
+        assertEquals(glyphs.take(2).map { it.x to it.y }, shadows.map { it.x to it.y })
+    }
+
+    @Test
+    fun aRendererWithoutBlurDrawsAShadowAsFaintCopies() {
+        val drawn = ArrayList<Pair<Float, Color>>()
+        val visitor = object : SceneVisitor {
+            override fun quad(
+                x: Float, y: Float, width: Float, height: Float,
+                topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, fill: Fill?,
+                borderTop: Float, borderRight: Float, borderBottom: Float, borderLeft: Float, borderColor: Color,
+            ) {}
+            override fun shadow(
+                x: Float, y: Float, width: Float, height: Float,
+                topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, shadow: BoxShadow,
+            ) {}
+            override fun text(layout: TextLayout, x: Float, y: Float) {}
+            override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) { drawn.add(x to color) }
+            override fun picture(
+                image: Image, x: Float, y: Float, width: Float, height: Float,
+                sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+                topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            ) {}
+            override fun vector(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, fill: Color, stroke: Color, strokeWidth: Float) {}
+            override fun pushClip(x: Float, y: Float, width: Float, height: Float, topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float) {}
+            override fun popClip() {}
+            override fun pushLayer(opacity: Float) {}
+            override fun popLayer() {}
+        }
+        val view = object : View() {
+            override fun render(): Element = div { textSize(10.px); text("hi") { textShadow(Color.Black, 6.px, offsetX = 2.px) } }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        window.scene.replay(visitor)
+        // 17 faint copies around x = 2, then the glyphs themselves.
+        assertEquals(18, drawn.size)
+        assertEquals(2f, drawn[0].first)
+        assertTrue(drawn.dropLast(1).all { it.second.alpha in 1..254 }, "${drawn.map { it.second.alpha }}")
+        // The outer ring reaches two thirds of the blur, 4 px, to either side.
+        val xs = drawn.dropLast(1).map { it.first }
+        assertEquals(-2f, xs.min(), 0.01f)
+        assertEquals(6f, xs.max(), 0.01f)
+        assertEquals(0f, drawn.last().first)
+    }
+
+    @Test
     fun anIndentationPushesTheTextBesideIt() {
         // A line of code as an editor builds it: the indentation is a text of its own.
         val view = object : View() {

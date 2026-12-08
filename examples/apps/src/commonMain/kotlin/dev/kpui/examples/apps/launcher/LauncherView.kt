@@ -196,7 +196,7 @@ class LauncherView(
         // follows the wallpaper.
         val darkInk = lightWallpaper && !model.drawerOpen
         if (systemWallpaper) {
-            bg(if (model.wallpaperTone == WallpaperTone.Unknown) Shade else Color.Transparent)
+            bg(Color.Transparent)
             // The wallpaper is behind the bars too: their icons follow it, as the text does.
             reportContentBehindBars(dark = !darkInk, color = Color.Transparent)
         } else {
@@ -283,6 +283,9 @@ class LauncherView(
         // come in the rest, so that the icons of the two never show through each other.
         animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t -> fade(1f - t / CROSSFADE) }
         flex1(); col()
+        // Light text gets a soft dark shadow, as on Android's launchers, so that it reads on a
+        // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
+        if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (!swallowClick && model.editing) model.stopEditing() }
         child(homeContent)
@@ -1544,12 +1547,8 @@ class LauncherView(
         /** The badges' red, as on Android's own launchers. */
         val BadgeColor = rgb(0xE5453A)
 
-        /** Darkens the top (the status bar and the clock) and the bottom (the dock) of a wallpaper of unknown tone. */
-        val Shade = linearGradient(
-            90f,
-            0f to Color.Black.withAlpha(0.32f), 0.28f to Color.Transparent,
-            0.72f to Color.Transparent, 1f to Color.Black.withAlpha(0.32f),
-        )
+        /** The shadow under the home screen's light text: the clock, the date and the labels. */
+        val LabelShadow = TextShadow(Color.Black.withAlpha(0.55f), offsetY = 1f, blur = 4f)
 
         /** The view's own wallpapers, where there is no system one (the desktop, the tests). */
         val DarkWallpaper = linearGradient(160f, 0f to hsla(262f, 0.42f, 0.34f), 0.55f to hsla(228f, 0.48f, 0.22f), 1f to hsla(200f, 0.60f, 0.14f))

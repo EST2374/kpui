@@ -165,6 +165,19 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         canvas.drawTextBlob(blob, x, y, paint)
     }
 
+    override fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
+        if (color.isTransparent) return
+        val blob = run.rendererCache as? TextBlob ?: (textBlob(run) ?: return).also { run.rendererCache = it }
+        resetPaint()
+        paint.color = color.argb
+        if (blur > 0f) {
+            // As for a box: CSS takes a blur as twice the sigma.
+            val sigma = blur / 2f
+            paint.maskFilter = blurs.getOrPut(sigma) { MaskFilter.makeBlur(FilterBlurMode.NORMAL, sigma) }
+        }
+        canvas.drawTextBlob(blob, x + offsetX, y + offsetY, paint)
+    }
+
     override fun picture(
         image: Image,
         x: Float, y: Float, width: Float, height: Float,
