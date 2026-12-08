@@ -3033,6 +3033,24 @@ class WindowTest {
     }
 
     @Test
+    fun aListShorterThanTheWindowButTallerThanItsBoxStartsAtItsFirstRow() {
+        // The first layout guesses the viewport as the window's 200 px; eight rows of 20 fit in
+        // that, but not in the list's own 100 px, so they must not be taken for a list that ends
+        // above its bottom edge.
+        val (window, _, _) = window {
+            div {
+                list(count = 8, estimatedHeight = 40.px, block = { h(100.px) }) { index ->
+                    h(20.px)
+                    text("Row $index")
+                }
+            }
+        }
+        val rows = window.redraw().textTops()
+        assertEquals(0f, rows["Row 0"])
+        assertEquals(20f, rows["Row 1"])
+    }
+
+    @Test
     fun rowsAboveTheViewThatChangeHeightDoNotMoveIt() {
         val handle = ListHandle()
         val (window, view, _) = window {

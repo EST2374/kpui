@@ -284,8 +284,10 @@ class VirtualList internal constructor(
         var y = -mem.anchorOffset
         var i = mem.anchorIndex
         while (i < n && y < viewport) y += heightOf(i++)
-        if (i == n && y < viewport && !alignEnd) {
+        if (i == n && y < viewport && !alignEnd && !mem.viewport.isNaN()) {
             // The items run out above the bottom edge: show the end, as any scroll container does.
+            // Not while the viewport is only the window's height: the list's own box can be
+            // shorter, and pinning to the end there would hide its first rows.
             alignBottom(mem, n - 1)
             alignEnd = true
         }
