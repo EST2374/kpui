@@ -13,8 +13,8 @@ Every surface has three rounded corners and one nearly square corner, the top-ri
 rounded(r, 4.px, r, r)   // topLeft, topRight, bottomRight, bottomLeft
 ```
 
-with `r` around 18–28 px depending on the size of the surface (keys and tabs about 20 px, the
-call button 28 px, cards 18 px). Buttons, keys, cards, the chosen tab and text fields use it.
+with `r` around 14–20 px depending on the size of the surface (keys and tabs about 16 px, the
+call button 20 px, cards 14 px). Buttons, keys, cards, the chosen tab and text fields use it.
 Round things that are round for a reason (avatars, the backspace key's touch area) stay round.
 
 Why this shape: the name has a sharp part and a soft part, the "k" and "pui". The square corner
@@ -22,10 +22,25 @@ is the "k", the rounded ones are the rest. It is unusual enough to be noticed, a
 sits well next to the launcher, whose icons and folders are round. It needs no new drawing
 code: per-corner radii already work on every renderer.
 
+## Size: small, like the name
+
+kpui is written in lower case, and its controls follow: a little smaller and quieter than the
+platform's usual ones, with more air around them instead of bigger blocks. As a guide, about
+one step below what the first try on the phone used:
+
+- buttons and text fields about 40 px high on the phone (instead of 48–64), keys of a dial
+  pad about 56 px;
+- the call button about 56 px high and narrower, the tab bar about 56 px;
+- corner radii scaled with it, about 14–20 px;
+- titles about 24 px, body text 15 px.
+
+Touch targets still stay at least 44 px: where a control is drawn smaller, its touch area is
+not. On the desktop the existing `controlHeight` of 32 px already fits.
+
 ## Type
 
 Light rather than heavy. Text in `Normal` weight, titles and labels in `Medium`, no bold
-display numbers, no uppercase titles. Titles about 28 px. The platform's UI font for now.
+display numbers, no uppercase titles. Titles about 24 px (see Size). The platform's UI font for now.
 
 ## Colour
 
