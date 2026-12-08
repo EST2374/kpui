@@ -890,8 +890,9 @@ class LauncherView(
     private fun ParentElement.drawerPager(width: Float, height: Float, swipe: Float, swiping: Boolean): Int {
         val apps = model.visibleApps
         val columns = if (compact) 4 else (width / 104f).toInt().coerceAtLeast(4)
-        // The search field and the dots take the rest.
-        val rows = ((height - 100f) / DRAWER_ROW).toInt().coerceIn(3, 8)
+        // The search field and the dots take the rest. With the keyboard up and results above it
+        // only a row or two fit: never more than fit, or the rows squeeze and the icons overlap.
+        val rows = ((height - 100f) / DRAWER_ROW).toInt().coerceIn(1, 8)
         val perPage = columns * rows
         val count = ((apps.size + perPage - 1) / perPage).coerceAtLeast(1)
         val current = model.drawerPage.coerceAtMost(count - 1)
