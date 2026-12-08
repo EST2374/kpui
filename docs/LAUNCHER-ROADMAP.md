@@ -53,7 +53,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   what the app paints in its place. **Done**, see K2 in [ROADMAP.md](ROADMAP.md): the native
   view is hidden while anything painted later covers it.
 - **K3 · Text shadow** (FEEDBACK, launcher point 5): `textShadow(...)` on text, drawn by every
-  renderer, so that a clock reads on a light wallpaper.
+  renderer, so that a clock reads on a light wallpaper. **Done:** `textShadow(color, blur,
+  offsetX, offsetY)` cascades like the text colour (`TextShadow.None` switches it off) and
+  becomes a `GlyphShadow` operation before the glyphs. Skia and Android's canvas blur it; the
+  GPU renderers keep the default of `SceneVisitor.glyphShadow`, 17 faint copies. A text laid
+  out by the platform (Android below 12) has none. The launcher's home screen uses it in place
+  of the shade over a wallpaper of unknown tone.
 - **K4 · Haptics.** `Window.performHaptic(kind)`, which a host maps to
   `View.performHapticFeedback` and which does nothing on the desktop. A long press, a drop and a
   page snap should be felt.
@@ -101,8 +106,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   follows changes. A light wallpaper gets near-black text and dark bar icons, the drawer always
   light ones. Found on the Galaxy S24: Samsung's live wallpaper reports no colours for the home
   screen (`getWallpaperColors(FLAG_SYSTEM)` is `null`, and the lock screen's belong to another
-  picture). So `Unknown` exists, with light text over a soft shade at the top and the bottom,
-  as Pixel launchers do. The shade replaces the planned gradient behind the clock. A new
+  picture). So `Unknown` exists, with light text. It first got a soft shade at the top and the
+  bottom; with K3 a text shadow replaced it, as Samsung's launcher does, because the shade made
+  the wallpaper look duller than under Samsung's launcher. A new
   screenshot shows `launcher-home-light.png`. The navigation bar shows the wallpaper once
   `KpuiView` drops the contrast scrim for transparent content (PR #61).
 

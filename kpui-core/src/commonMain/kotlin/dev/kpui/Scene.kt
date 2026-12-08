@@ -3,6 +3,7 @@ package dev.kpui
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.round
 
 /**
@@ -128,6 +129,27 @@ class Scene {
         objects[objectCount++] = run
     }
 
+    /**
+     * The shadow of the glyphs of [run], drawn before them: the glyphs in [shadow]'s colour,
+     * moved by its offset and blurred by its blur. The run starts at [x] with its baseline at [y].
+     */
+    fun glyphShadow(run: GlyphRun, x: Float, y: Float, shadow: TextShadow) = glyphShadow(run, x, y, 0f, 0f, shadow)
+
+    /** [glyphShadow] with the run at ([offsetX], [offsetY]) from the text's corner, as [glyphs] has it. */
+    internal fun glyphShadow(run: GlyphRun, x: Float, y: Float, offsetX: Float, offsetY: Float, shadow: TextShadow) {
+        val at = begin(GLYPH_SHADOW)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = offsetX
+        f[at + 3] = offsetY
+        f[at + 4] = shadow.offsetX
+        f[at + 5] = shadow.offsetY
+        f[at + 6] = shadow.blur
+        ints[intCount++] = shadow.color.argb
+        objects[objectCount++] = run
+    }
+
     /** A plain box, for callers that have its numbers and would make a [Rect] only to pass them. */
     internal fun fill(x: Float, y: Float, width: Float, height: Float, fill: Fill) {
         val at = begin(QUAD)
@@ -216,6 +238,7 @@ class Scene {
             is DrawOp.Shadow -> shadow(op.bounds, op.radii, op.shadow)
             is DrawOp.Text -> text(op.layout, op.x, op.y)
             is DrawOp.Glyphs -> glyphs(op.run, op.x, op.y, op.color)
+            is DrawOp.GlyphShadow -> glyphShadow(op.run, op.x, op.y, op.shadow)
             is DrawOp.Picture -> picture(op.image, op.bounds, op.source, op.radii)
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
@@ -286,6 +309,10 @@ class Scene {
                 GLYPHS -> visitor.glyphs(
                     objects[obj] as GlyphRun, f[at] + f[at + 2], f[at + 1] + f[at + 3], Color(ints[int]),
                 )
+                GLYPH_SHADOW -> visitor.glyphShadow(
+                    objects[obj] as GlyphRun, f[at] + f[at + 2], f[at + 1] + f[at + 3],
+                    Color(ints[int]), f[at + 4], f[at + 5], f[at + 6],
+                )
                 PICTURE -> visitor.picture(
                     objects[obj] as Image,
                     f[at], f[at + 1], f[at + 2], f[at + 3],
@@ -351,6 +378,12 @@ class Scene {
 
                 override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {
                     result.add(DrawOp.Glyphs(run, x, y, color))
+                }
+
+                override fun glyphShadow(
+                    run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float,
+                ) {
+                    result.add(DrawOp.GlyphShadow(run, x, y, TextShadow(color, offsetX, offsetY, blur)))
                 }
 
                 override fun picture(
@@ -469,6 +502,14 @@ class Scene {
                     val x = f[at] + f[at + 2]
                     val y = f[at + 1] + f[at + 3]
                     left = x; top = y - run.size; right = x + run.advance; bottom = y + run.size / 4f
+                }
+                GLYPH_SHADOW -> {
+                    val run = objects[obj] as GlyphRun
+                    paints = Color(ints[int]).alpha != 0
+                    val x = f[at] + f[at + 2] + f[at + 4]
+                    val y = f[at + 1] + f[at + 3] + f[at + 5]
+                    val reach = f[at + 6]
+                    left = x - reach; top = y - run.size - reach; right = x + run.advance + reach; bottom = y + run.size / 4f + reach
                 }
                 PICTURE -> {
                     paints = true
@@ -668,7 +709,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, GLYPHS, VECTOR -> {
+                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -696,11 +737,12 @@ class Scene {
         const val POP_LAYER = 8
         const val GLYPHS = 9
         const val PLATFORM_VIEW = 10
+        const val GLYPH_SHADOW = 11
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4, 4)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4, 4, 7)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1)
 
         private const val ON_PIXEL = 0.001f
 
@@ -741,6 +783,18 @@ interface SceneVisitor {
 
     /** The glyphs of [run], which starts at [x] with its baseline at [y]. */
     fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color)
+
+    /**
+     * The shadow of the glyphs of [run] (which starts at [x] with its baseline at [y]): the
+     * glyphs in [color], moved by ([offsetX], [offsetY]) and blurred with a radius of [blur].
+     *
+     * Without a blur of its own a renderer can keep this default. It lays copies of the glyphs
+     * around the offset, each faint, so that together they fade towards the edge. Renderers
+     * that blur (Skia, Android's canvas) draw a real blur instead.
+     */
+    fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
+        drawSoftGlyphShadow(this, run, x, y, color, offsetX, offsetY, blur)
+    }
 
     /** The `source` part of [image], scaled into the box. */
     fun picture(
@@ -822,6 +876,9 @@ sealed interface DrawOp {
     ) : DrawOp
 
     /** Restricts drawing to [bounds] until the matching [PopClip]. */
+    /** The shadow of the glyphs of [run], which starts at ([x], [y]) on its baseline. */
+    class GlyphShadow(val run: GlyphRun, val x: Float, val y: Float, val shadow: TextShadow) : DrawOp
+
     class PushClip(val bounds: Rect, val radii: Corners) : DrawOp
     data object PopClip : DrawOp
 
@@ -837,4 +894,40 @@ sealed interface DrawOp {
 @ExperimentalKpuiApi
 interface SceneRenderer {
     fun render(scene: Scene)
+}
+
+/** Directions of the copies [drawSoftGlyphShadow] lays around the shadow's place, as x, y pairs. */
+private val SOFT_SHADOW_RING = floatArrayOf(
+    1f, 0f, 0.7071f, 0.7071f, 0f, 1f, -0.7071f, 0.7071f,
+    -1f, 0f, -0.7071f, -0.7071f, 0f, -1f, 0.7071f, -0.7071f,
+)
+
+/**
+ * A blurred glyph shadow from copies of the glyphs alone: one at the shadow's place and two
+ * rings of eight around it, at a third and two thirds of [blur]. Each copy gets so little of
+ * [color] that the middle, where they all overlap, comes close to it, and the edge fades out.
+ * Without a blur it is one copy.
+ */
+internal fun drawSoftGlyphShadow(
+    visitor: SceneVisitor, run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float,
+) {
+    val cx = x + offsetX
+    val cy = y + offsetY
+    if (blur <= 0.5f) {
+        visitor.glyphs(run, cx, cy, color)
+        return
+    }
+    // 17 copies; where all overlap they add up to about the colour's own alpha.
+    val alpha = color.alpha / 255f
+    val each = 1f - (1f - alpha).coerceAtLeast(0.001f).pow(1f / 9f)
+    val faint = color.withAlpha(each.coerceIn(0f, 1f))
+    visitor.glyphs(run, cx, cy, faint)
+    for (ring in 1..2) {
+        val r = blur * ring / 3f
+        var i = 0
+        while (i < SOFT_SHADOW_RING.size) {
+            visitor.glyphs(run, cx + SOFT_SHADOW_RING[i] * r, cy + SOFT_SHADOW_RING[i + 1] * r, faint)
+            i += 2
+        }
+    }
 }
