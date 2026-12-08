@@ -630,6 +630,18 @@ steps of zoom and pan) and ends the first finger's press. Android's `KpuiView` o
 Text entry goes through a `BaseInputConnection` that forwards committed text and emulates
 composing text with backspaces.
 
+A `TextInput` reads `MouseEvent.pointer` to treat a finger as Android's fields do (roadmap I5):
+a press does nothing until it lifts without having moved past the slop (a tap, which places the
+caret), and `onLongPress`/`onDoubleTap` select a word. What a finger's selection shows lives in
+the field's `ElementState` (`touch`, `toolbar`, the dragged handle) and as children of the
+field: popovers for the handles, the magnifier and the toolbar, which `prepare` adds or removes
+and keeps while they show. Their anchor is known only once the field's text has painted (the
+caret's place after scrolling), so a `Popover` can take `anchorAt`, asked when it is painted,
+after the content that painted before it. A handle's drag works from where the finger took it
+and the caret's place in the text then, not from the handle's moving box, and holds the press so
+it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
+keyboard.
+
 ### Semantics (roadmap M8)
 
 What a screen reader is told comes from the last painted frame, built only when a host asks

@@ -1747,14 +1747,29 @@ final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text
     final fun weight(dev.kpui/FontWeight): dev.kpui/Text // dev.kpui/Text.weight|weight(dev.kpui.FontWeight){}[0]
 }
 
+final class dev.kpui/TextAction { // dev.kpui/TextAction|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Function0<kotlin/Unit>) // dev.kpui/TextAction.<init>|<init>(kotlin.String;kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
+
+    final val label // dev.kpui/TextAction.label|{}label[0]
+        final fun <get-label>(): kotlin/String // dev.kpui/TextAction.label.<get-label>|<get-label>(){}[0]
+    final val name // dev.kpui/TextAction.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/TextAction.name.<get-name>|<get-name>(){}[0]
+    final val run // dev.kpui/TextAction.run|{}run[0]
+        final fun <get-run>(): kotlin/Function0<kotlin/Unit> // dev.kpui/TextAction.run.<get-run>|<get-run>(){}[0]
+}
+
 final class dev.kpui/TextInput : dev.kpui/Div { // dev.kpui/TextInput|null[0]
     constructor <init>(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>) // dev.kpui/TextInput.<init>|<init>(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 
+    final fun actionLabels(kotlin/Array<out kotlin/Pair<kotlin/String, kotlin/String>>...): dev.kpui/TextInput // dev.kpui/TextInput.actionLabels|actionLabels(kotlin.Array<out|kotlin.Pair<kotlin.String,kotlin.String>>...){}[0]
     final fun caretColor(dev.kpui/Color): dev.kpui/TextInput // dev.kpui/TextInput.caretColor|caretColor(dev.kpui.Color){}[0]
+    final fun magnifier(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.magnifier|magnifier(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun onSubmit(kotlin/Function0<kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.onSubmit|onSubmit(kotlin.Function0<kotlin.Unit>){}[0]
     final fun placeholder(kotlin/String): dev.kpui/TextInput // dev.kpui/TextInput.placeholder|placeholder(kotlin.String){}[0]
     final fun placeholderColor(dev.kpui/Color): dev.kpui/TextInput // dev.kpui/TextInput.placeholderColor|placeholderColor(dev.kpui.Color){}[0]
     final fun selectionColor(dev.kpui/Color): dev.kpui/TextInput // dev.kpui/TextInput.selectionColor|selectionColor(dev.kpui.Color){}[0]
+    final fun selectionHandle(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.selectionHandle|selectionHandle(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+    final fun selectionToolbar(kotlin/Function2<dev.kpui/Div, kotlin.collections/List<dev.kpui/TextAction>, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.selectionToolbar|selectionToolbar(kotlin.Function2<dev.kpui.Div,kotlin.collections.List<dev.kpui.TextAction>,kotlin.Unit>){}[0]
 }
 
 final class dev.kpui/TextLayoutCache : dev.kpui/TextSystem { // dev.kpui/TextLayoutCache|null[0]

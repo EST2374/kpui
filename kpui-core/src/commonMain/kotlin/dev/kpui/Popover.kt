@@ -83,6 +83,13 @@ class Popover internal constructor(
     private var wrapper: LayoutNode? = null
     private var wrapperPlacement: Placement? = null
 
+    /**
+     * Where the anchor is, in window coordinates, asked when the popover is painted: for an
+     * anchor inside its element that is known only once that has painted, such as a text
+     * field's caret. `null` from it hides the popover for that frame.
+     */
+    internal var anchorAt: (() -> Rect?)? = null
+
     /** Whether the popover shows now; for [popoverOnHover], decided while it is painted. */
     internal var showing = false
         private set
@@ -122,6 +129,12 @@ class Popover internal constructor(
         val anchor = parent ?: return
         showing = if (hoverDelayMillis >= 0) hoverOpen(anchor, cx) else open
         if (!showing) return
+        val dynamic = anchorAt
+        if (dynamic != null) {
+            val rect = dynamic()
+            if (rect == null) showing = false else cx.deferPopover(this, rect)
+            return
+        }
         val point = at
         cx.deferPopover(this, if (point != null) Rect(point.x, point.y, 0f, 0f) else anchor.anchorBounds)
     }

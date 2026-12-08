@@ -1,5 +1,6 @@
 package dev.kpui
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -30,7 +31,58 @@ private class EditState {
     var caretX = 0f
     var caretY = 0f
     var caretHeight = 0f
+
+    /**
+     * A finger placed the caret or chose the selection, so it has handles and, after a long
+     * press, a double tap or a tap on the caret, the toolbar (roadmap I5). A mouse or a key ends it.
+     */
+    var touch = false
+    var toolbar = false
+
+    /**
+     * A finger is down and may still be a tap: it has not moved past the slop or been long
+     * pressed. Not a click handler, which would make the field a button for Space and screen readers.
+     */
+    var tapping = false
+    var tapX = 0f
+    var tapY = 0f
+
+    /** The word a long press chose, which a drag after it extends by whole words. */
+    var wordStart = -1
+    var wordEnd = -1
+
+    /** Which handle a finger drags: [NO_HANDLE], [CARET_HANDLE], [START_HANDLE] or [END_HANDLE]. */
+    var dragging = NO_HANDLE
+
+    /** Where the finger took the handle, and where in the text the caret was then. */
+    var grabX = 0f
+    var grabTextX = 0f
+
+    /** The text's left edge and the line's top and bottom, in window coordinates, as last painted. */
+    var textLeft = 0f
+    var lineTop = 0f
+    var lineBottom = 0f
 }
+
+private const val NO_HANDLE = 0
+private const val CARET_HANDLE = 1
+private const val START_HANDLE = 2
+private const val END_HANDLE = 3
+
+/** How much larger the magnifier shows the text under the finger. */
+private const val MAGNIFICATION = 1.25f
+
+/**
+ * One entry of a text field's selection toolbar, which a finger opens (roadmap I5): cut, copy,
+ * paste or select all. [run] does it; see [TextInput.selectionToolbar].
+ */
+class TextAction(
+    /** A stable name for tests and style rules: `cut`, `copy`, `paste` or `selectAll`. */
+    val name: String,
+    /** What the toolbar shows. */
+    val label: String,
+    val run: () -> Unit,
+)
 
 private const val BLINK_MILLIS = 530L
 private const val CARET_WIDTH = 1.5f
@@ -60,6 +112,10 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
     private var caretColor: Color? = null
     private var submitHandler: (() -> Unit)? = null
+    private var handleStyle: (Div.() -> Unit)? = null
+    private var toolbarStyle: (Div.(List<TextAction>) -> Unit)? = null
+    private var magnifierStyle: (Div.() -> Unit)? = null
+    private var actionLabels: Map<String, String> = emptyMap()
 
     private var window: Window? = null
     private var edit = EditState()
@@ -77,14 +133,29 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         focusable()
         onTextInput { typed ->
             edit.composition = ""
+            if (edit.touch) endTouch()
             insert(singleLine(typed))
         }
         onComposition { event -> compose(event) }
         caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
-        onKeyDown { event -> handleKey(event) }
+        onKeyDown { event ->
+            // Typing is not touching: the handles and the toolbar go until the next touch.
+            if (edit.touch) endTouch()
+            handleKey(event)
+        }
         onMouseDown { event ->
             // A click ends what an input method composes where it was composed, then moves the caret.
             if (composing) window?.endComposition()
+            // A finger acts when it lifts (a touch can still turn into a scroll), a long press or
+            // a double tap; see the handlers below.
+            if (event.pointer == PointerKind.Touch) {
+                edit.wordStart = -1
+                edit.tapping = event.clickCount == 1
+                edit.tapX = event.position.x
+                edit.tapY = event.position.y
+                return@onMouseDown
+            }
+            if (edit.touch) endTouch()
             val caret = caretAt(event)
             val offset = caret.offset
             when {
@@ -95,14 +166,48 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             }
         }
         onMouseMove { event ->
-            if (event.isDragging) {
+            if (event.isDragging && event.pointer == PointerKind.Touch) {
+                val slop = window?.touchSettings?.slop ?: 8f
+                if (edit.tapping && (abs(event.position.x - edit.tapX) > slop || abs(event.position.y - edit.tapY) > slop)) edit.tapping = false
+                // After a long press the finger extends the word it chose by whole words, once it
+                // has moved: the lift's own move must not change the selection.
+                if (edit.wordStart >= 0 && edit.dragging == NO_HANDLE) {
+                    if (edit.tapping) return@onMouseMove
+                    extendByWords(caretAt(event).offset)
+                } else {
+                    event.propagate()
+                }
+            } else if (event.isDragging) {
                 val caret = caretAt(event)
                 select(edit.anchor, caret.offset, caret.upstream)
             } else {
                 event.propagate()
             }
         }
-        onFocusChange { restartBlink() }
+        onMouseUp { event ->
+            if (event.pointer == PointerKind.Touch && edit.wordStart >= 0) {
+                // The end of a long press, extended or not: the toolbar shows for what it chose.
+                edit.wordStart = -1
+                edit.tapping = false
+                edit.toolbar = true
+                restartBlink()
+                return@onMouseUp
+            }
+            if (event.pointer != PointerKind.Touch || !edit.tapping) return@onMouseUp event.propagate()
+            edit.tapping = false
+            // The second tap of a double tap is the double tap's; see onDoubleTap.
+            val caret = caretAt(event)
+            // A tap on the caret asks for the toolbar (paste), as on Android; elsewhere it hides it.
+            val again = edit.touch && !hasSelection && caret.offset == edit.cursor
+            select(caret.offset, caret.offset, caret.upstream, touched = true)
+            edit.toolbar = again && !edit.toolbar
+        }
+        onLongPress { event -> touchSelectWord(event) }
+        onDoubleTap { event -> touchSelectWord(event) }
+        onFocusChange { focused ->
+            if (!focused && edit.touch) endTouch()
+            restartBlink()
+        }
     }
 
     fun placeholder(text: String): TextInput = apply { placeholder = text }
@@ -118,6 +223,33 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     fun placeholderColor(color: Color): TextInput = apply { placeholderColor = color }
     fun selectionColor(color: Color): TextInput = apply { selectionColor = color }
     fun caretColor(color: Color): TextInput = apply { caretColor = color }
+
+    /**
+     * Styles the handles a finger drags to move the caret or either end of the selection. Each
+     * handle is a [Div] below the line, its top edge at the caret: the start handle ends there
+     * on its right, the end handle starts there on its left, the caret's handle is centred.
+     * [block] runs after the default look, a drop of 20 px in the caret's colour whose square
+     * corner points at the caret, and can change its colour or size.
+     */
+    fun selectionHandle(block: Div.() -> Unit): TextInput = apply { handleStyle = block }
+
+    /**
+     * Builds the toolbar above the selection that a long press, a double tap or a tap on the
+     * caret opens: [block] gets the box and the [TextAction]s that apply now, and adds an
+     * entry for each, calling [TextAction.run] on click. Entries should `keepFocus()`, so the
+     * field keeps the keyboard.
+     */
+    fun selectionToolbar(block: Div.(List<TextAction>) -> Unit): TextInput = apply { toolbarStyle = block }
+
+    /**
+     * Styles the magnifier that shows the text under a finger which drags a handle, larger, above
+     * it. The text is painted into the box; [block] runs after the default look (a white pill of
+     * 110 × 44 px) and can change it.
+     */
+    fun magnifier(block: Div.() -> Unit): TextInput = apply { magnifierStyle = block }
+
+    /** Replaces the toolbar's labels, by [TextAction.name]: `actionLabels("copy" to "Kopieren")`. */
+    fun actionLabels(vararg labels: Pair<String, String>): TextInput = apply { actionLabels = labels.toMap() }
 
     /** Called when Enter is pressed. */
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
@@ -150,7 +282,319 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         edit.anchor = edit.anchor.coerceIn(0, value.length)
         // This runs for every layout of the element, which a blinking caret causes twice a
         // second. The content stays the same element, so that it can keep its layout.
-        if (children.isEmpty()) add(Content())
+        val wanted = touchChildren(cx)
+        if (children.size != wanted.size || wanted.indices.any { children[it] !== wanted[it] }) {
+            clearChildren()
+            for (child in wanted) add(child)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Touch (roadmap I5)
+    // -----------------------------------------------------------------------------------------
+
+    private var content: Content? = null
+    private var caretHandle: Popover? = null
+    private var startHandle: Popover? = null
+    private var endHandle: Popover? = null
+    private var magnifierPopover: Popover? = null
+    private var toolbarPopover: Popover? = null
+
+    /** What the toolbar was built for: whether there was a selection and something to paste. */
+    private var toolbarFor = -1
+
+    /**
+     * The content and the popovers a finger's selection shows now. The popovers are kept while
+     * they show, so that their layout is kept too; only the toolbar is made again when its
+     * entries change.
+     */
+    private fun touchChildren(cx: Window): List<Element> {
+        val content = content ?: Content().also { content = it }
+        val focused = cx.isFocused(elementId)
+        if (!edit.touch || !focused || composing) return listOf(content)
+        val list = ArrayList<Element>(5)
+        list.add(content)
+        if (hasSelection) {
+            list.add(startHandle ?: handlePopover(START_HANDLE).also { startHandle = it })
+            list.add(endHandle ?: handlePopover(END_HANDLE).also { endHandle = it })
+        } else if (value.isNotEmpty() || edit.dragging == CARET_HANDLE) {
+            list.add(caretHandle ?: handlePopover(CARET_HANDLE).also { caretHandle = it })
+        }
+        if (edit.dragging != NO_HANDLE) {
+            list.add(magnifierPopover ?: magnifierPopover().also { magnifierPopover = it })
+        } else if (edit.toolbar) {
+            val canPaste = !cx.clipboardText.isNullOrEmpty()
+            val key = (if (hasSelection) 1 else 0) + (if (canPaste) 2 else 0) + (if (value.isEmpty()) 4 else 0)
+            var toolbar = toolbarPopover
+            if (toolbar == null || key != toolbarFor) {
+                toolbar = toolbarPopover(textActions(cx, canPaste))
+                toolbarPopover = toolbar
+                toolbarFor = key
+            }
+            list.add(toolbar)
+        }
+        return list
+    }
+
+    /** The entries of the toolbar that apply now, in Android's order. */
+    private fun textActions(cx: Window, canPaste: Boolean): List<TextAction> {
+        fun action(name: String, label: String, run: () -> Unit) = TextAction(name, actionLabels[name] ?: label, run)
+        val actions = ArrayList<TextAction>(4)
+        if (hasSelection) {
+            actions.add(action("cut", "Cut") {
+                cx.clipboardText = value.substring(selectionStart, selectionEnd)
+                replace(selectionStart, selectionEnd, "", upstream = false)
+                edit.toolbar = false
+            })
+            actions.add(action("copy", "Copy") {
+                cx.clipboardText = value.substring(selectionStart, selectionEnd)
+                // Copied, the selection has done its work: the caret goes to its end.
+                select(selectionEnd, selectionEnd, touched = true)
+                edit.toolbar = false
+            })
+        }
+        if (canPaste) {
+            actions.add(action("paste", "Paste") {
+                cx.clipboardText?.let { insert(singleLine(it.replace("\r\n", " ").replace('\n', ' '))) }
+                edit.toolbar = false
+            })
+        }
+        if (value.isNotEmpty() && (selectionStart > 0 || selectionEnd < value.length)) {
+            actions.add(action("selectAll", "Select all") {
+                select(0, value.length, touched = true)
+                edit.toolbar = true
+            })
+        }
+        return actions
+    }
+
+    private fun handlePopover(which: Int): Popover {
+        val placement = when (which) {
+            START_HANDLE -> Placement.BelowEnd
+            END_HANDLE -> Placement.BelowStart
+            else -> Placement.BelowCenter
+        }
+        val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L)
+        popover.id("kpui.handle$which")
+        popover.anchorAt = { handleAnchor(which) }
+        val box = popover.box
+        // Stable names, for tests and style rules.
+        box.id(when (which) { START_HANDLE -> "selectionStart"; END_HANDLE -> "selectionEnd"; else -> "caretHandle" }).keepFocus()
+        box.onMouseDown { event -> grabHandle(which, event) }
+        box.onMouseMove { event -> if (event.isDragging) dragHandle(event) else event.propagate() }
+        box.onMouseUp { releaseHandle() }
+        val custom = handleStyle
+        defaultHandle(box, which)
+        if (custom != null) box.apply(custom)
+        return popover
+    }
+
+    private fun magnifierPopover(): Popover {
+        val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L)
+        popover.id("kpui.magnifier")
+        popover.anchorAt = { if (edit.dragging == NO_HANDLE) null else caretRect(edit.cursor, edit.upstream) }
+        val box = popover.box
+        box.id("magnifier")
+        val custom = magnifierStyle
+        defaultMagnifier(box)
+        if (custom != null) box.apply(custom)
+        box.add(Magnified())
+        return popover
+    }
+
+    private fun toolbarPopover(actions: List<TextAction>): Popover {
+        val popover = Popover(true, { edit.toolbar = false; restartBlink() }, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = true, gap = 8f, hoverDelayMillis = -1L)
+        popover.id("kpui.toolbar")
+        popover.anchorAt = { if (hasSelection) selectionRect() else caretRect(edit.cursor, edit.upstream) }
+        val box = popover.box
+        box.id("toolbar").keepFocus()
+        val custom = toolbarStyle
+        if (custom != null) box.custom(actions) else defaultToolbar(box, actions)
+        return popover
+    }
+
+    /** Where a handle hangs: the caret of its end, in window coordinates; `null` when scrolled out. */
+    private fun handleAnchor(which: Int): Rect? {
+        return when (which) {
+            START_HANDLE -> caretRect(selectionStart, false)
+            END_HANDLE -> caretRect(selectionEnd, true)
+            else -> caretRect(edit.cursor, edit.upstream)
+        }
+    }
+
+    private fun caretRect(offset: Int, upstream: Boolean): Rect? {
+        val cx = window ?: return null
+        val x = edit.textLeft + cx.text.layout(value, textStyle).caretX(Caret(offset, upstream))
+        // A caret scrolled out of the field has no handle.
+        val box = paintedBounds
+        if (x < box.x - 1f || x > box.right + 1f) return null
+        return Rect(x, edit.lineTop, 0f, edit.lineBottom - edit.lineTop)
+    }
+
+    private fun selectionRect(): Rect? {
+        val cx = window ?: return null
+        val layout = cx.text.layout(value, textStyle)
+        val box = paintedBounds
+        val a = (edit.textLeft + layout.caretX(Caret(selectionStart))).coerceIn(box.x, box.right)
+        val b = (edit.textLeft + layout.caretX(Caret(selectionEnd, true))).coerceIn(box.x, box.right)
+        return Rect(min(a, b), edit.lineTop, abs(b - a), edit.lineBottom - edit.lineTop)
+    }
+
+    private fun touchSelectWord(event: MouseEvent) {
+        if (composing) window?.endComposition()
+        // The long press does not wait for the lift to focus: the selection needs the keyboard.
+        window?.focus(elementId)
+        val offset = caretAt(event).offset
+        if (value.isEmpty() || isSpaceAround(offset)) select(offset, offset, touched = true) else selectWordAt(offset)
+        edit.touch = true
+        edit.toolbar = true
+        // A long press's finger is still down and may extend the word; the slop counts from here.
+        edit.tapping = event.clickCount == 1 && hasSelection
+        edit.tapX = event.position.x
+        edit.tapY = event.position.y
+        edit.wordStart = if (edit.tapping) selectionStart else -1
+        edit.wordEnd = selectionEnd
+    }
+
+    /** From the long-pressed word to the whole word under [offset], on whichever side it is. */
+    private fun extendByWords(offset: Int) {
+        val start = edit.wordStart
+        val end = edit.wordEnd
+        when {
+            offset > end -> {
+                var to = offset
+                while (to < value.length && value[to].isLetterOrDigit()) to++
+                select(start, to, touched = true)
+            }
+            offset < start -> {
+                var from = offset
+                while (from > 0 && value[from - 1].isLetterOrDigit()) from--
+                select(end, from, touched = true)
+            }
+            else -> select(start, end, touched = true)
+        }
+        edit.toolbar = false
+    }
+
+    private fun isSpaceAround(offset: Int): Boolean =
+        (offset == 0 || !value[offset - 1].isLetterOrDigit()) && (offset == value.length || !value[offset].isLetterOrDigit())
+
+    private fun grabHandle(which: Int, event: MouseEvent) {
+        val cx = window ?: return
+        val layout = cx.text.layout(value, textStyle)
+        // The dragged end becomes the cursor, which the field keeps in view while it moves.
+        when (which) {
+            START_HANDLE -> { edit.anchor = selectionEnd.also { edit.cursor = selectionStart } }
+            END_HANDLE -> { edit.anchor = selectionStart.also { edit.cursor = selectionEnd } }
+        }
+        edit.dragging = which
+        edit.toolbar = false
+        // What follows is this handle's drag, never a scroll of what is below it.
+        if (event.pointer == PointerKind.Touch) cx.holdPress()
+        edit.grabX = event.position.x
+        edit.grabTextX = layout.caretX(Caret(edit.cursor, edit.upstream))
+        restartBlink()
+    }
+
+    private fun dragHandle(event: MouseEvent) {
+        val cx = window ?: return
+        if (edit.dragging == NO_HANDLE) return
+        // From where the finger took the handle: the handle's own box moves with the caret.
+        val x = edit.grabTextX + (event.position.x - edit.grabX)
+        val caret = cx.text.layout(value, textStyle).caretAt(x, 0f)
+        val offset = caret.offset.coerceIn(0, value.length)
+        if (edit.dragging == CARET_HANDLE) {
+            select(offset, offset, caret.upstream, touched = true)
+        } else if (offset != edit.anchor) {
+            // A selection keeps a character at least; its ends may cross.
+            select(edit.anchor, offset, caret.upstream, touched = true)
+        }
+    }
+
+    private fun releaseHandle() {
+        if (edit.dragging == NO_HANDLE) return
+        edit.dragging = NO_HANDLE
+        // Android shows the toolbar again when a selection's handle is let go.
+        edit.toolbar = hasSelection
+        restartBlink()
+    }
+
+    private fun endTouch() {
+        edit.touch = false
+        edit.toolbar = false
+        edit.dragging = NO_HANDLE
+        restartBlink()
+    }
+
+    /** The text under the dragged handle, larger, for the magnifier's box. */
+    private inner class Magnified : Element() {
+        override fun buildLayout(cx: Window): LayoutNode {
+            val kept = keptNode
+            if (kept != null) return kept
+            return LayoutNode(Style(grow = 1f, shrink = 1f))
+        }
+
+        override fun paint(origin: Point, cx: Window) {
+            val bounds = boundsAt(origin, cx)
+            val style = textStyle.copy(fontSize = textStyle.fontSize * MAGNIFICATION)
+            val layout = cx.text.layout(value, style)
+            val caret = layout.caretX(Caret(edit.cursor, edit.upstream))
+            val textX = cx.snap(bounds.x + bounds.width / 2f - caret)
+            val textY = cx.snap(bounds.y + (bounds.height - layout.height) / 2f)
+            cx.pushClip(bounds)
+            if (hasSelection) {
+                val boxes = layout.selectionBoxes(selectionStart, selectionEnd)
+                var i = 0
+                while (i + 3 < boxes.size) {
+                    cx.scene.quad(Rect(textX + boxes[i], textY + boxes[i + 1], boxes[i + 2], boxes[i + 3]), Corners.all(2f), selectionColor)
+                    i += 4
+                }
+            }
+            cx.scene.text(layout, textX, textY)
+            cx.scene.quad(Rect(cx.snap(textX + caret), textY, CARET_WIDTH, layout.height), Corners.Zero, caretColor ?: textStyle.color)
+            cx.popClip()
+        }
+    }
+
+    private fun defaultHandle(box: Div, which: Int) {
+        val style = box.style
+        style.width = Px(20f)
+        style.height = Px(20f)
+        style.background = caretColor ?: rgb(0x3B82F6)
+        // A drop whose point touches the caret.
+        style.radii = when (which) {
+            START_HANDLE -> Corners(10f, 0f, 10f, 10f)
+            END_HANDLE -> Corners(0f, 10f, 10f, 10f)
+            else -> Corners(0f, 10f, 10f, 10f)
+        }
+    }
+
+    private fun defaultToolbar(box: Div, actions: List<TextAction>) {
+        val style = box.style
+        style.display = Display.Flex
+        style.direction = FlexDirection.Row
+        style.background = rgb(0x262626)
+        style.radii = Corners.all(8f)
+        for (action in actions) {
+            val item = Div()
+            item.id(action.name).keepFocus()
+            item.style.padding = Edges(10f, 14f, 10f, 14f)
+            item.style.cursor = Cursor.Pointer
+            item.add(Text(action.label).apply { style.textColor = rgb(0xFAFAFA) })
+            item.onClick { action.run() }
+            box.add(item)
+        }
+    }
+
+    private fun defaultMagnifier(box: Div) {
+        val style = box.style
+        style.width = Px(110f)
+        style.height = Px(44f)
+        style.background = rgb(0xFFFFFF)
+        style.radii = Corners.all(22f)
+        style.overflowX = Overflow.Hidden
+        style.overflowY = Overflow.Hidden
+        style.display = Display.Flex
     }
 
     // -----------------------------------------------------------------------------------------
@@ -168,7 +612,8 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         cx.invalidate(elementId)
     }
 
-    private fun select(anchor: Int, cursor: Int, upstream: Boolean = false) {
+    private fun select(anchor: Int, cursor: Int, upstream: Boolean = false, touched: Boolean = false) {
+        if (touched) edit.touch = true
         edit.anchor = anchor.coerceIn(0, value.length)
         edit.cursor = cursor.coerceIn(0, value.length)
         edit.upstream = upstream
@@ -375,6 +820,9 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             if (caret - edit.scroll < 0f) edit.scroll = caret
             edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))
             val textX = cx.snap(bounds.x - edit.scroll)
+            edit.textLeft = textX
+            edit.lineTop = bounds.y
+            edit.lineBottom = bounds.bottom
             edit.caretX = textX + caret - paintedBounds.x
             edit.caretY = bounds.y - paintedBounds.y
             edit.caretHeight = bounds.height
@@ -416,7 +864,8 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
                 }
             }
             if (text.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
-            if (focused) {
+            // A finger's selection shows its handles instead of a caret, as on Android.
+            if (focused && !(edit.touch && hasSelection)) {
                 val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
                 if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
                     cx.scene.quad(

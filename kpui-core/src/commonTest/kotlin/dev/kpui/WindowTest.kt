@@ -2575,10 +2575,10 @@ class WindowTest {
         // A window 160 px tall cuts the field (150 to 170) off at the bottom.
         fun fieldY() = window.draw(200f, 160f).quad(rgb(0xABCDEF)).bounds.y
         assertEquals(150f, fieldY())
-        window.mouseDown(10f, 155f, touch = true)
+        window.touchDown(0, 10f, 155f, 0)
         // A touch focuses when it lifts, and the caret waits for the focus.
         assertEquals(150f, fieldY())
-        window.mouseUp(10f, 155f)
+        window.touchUp(0, 10f, 155f, 50)
         assertEquals(132f, fieldY())
     }
 

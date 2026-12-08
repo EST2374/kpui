@@ -307,6 +307,29 @@ class ComponentsTest {
     }
 
     @Test
+    fun aLongPressOnATextFieldOpensAThemedToolbar() {
+        host.click("name")
+        for (char in "kpui works") window.textInput(char.toString())
+        frame()
+        // A long press on "works": the toolbar has the menu's raised look, its entries a row.
+        val field = host.boundsOf("name")
+        window.touchDown(0, field.right - 40f, field.center.y, 0)
+        host.advance(500)
+        frame()
+        window.touchUp(0, field.right - 40f, field.center.y, 500)
+        frame()
+        val copy = host.boundsOf("copy")
+        val cut = host.boundsOf("cut")
+        assertEquals(cut.y, copy.y)
+        assertTrue(copy.x > cut.x)
+        assertEquals(theme.metrics.controlHeight.value + 8f, copy.height)
+        assertTrue(copy.bottom < field.y, "the toolbar is above the field")
+        assertTrue(host.boundsOf("selectionEnd").y >= field.center.y, "the handles hang below the text")
+        host.click("copy")
+        assertEquals("works", host.clipboardText)
+    }
+
+    @Test
     fun paletteAndStyleRulesRestyleComponents() {
         ThemeManager.mode = ThemeMode.Light
         frame()

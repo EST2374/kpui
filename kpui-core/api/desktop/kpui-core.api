@@ -1724,6 +1724,13 @@ public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public final fun weight-oi4FwgE (I)Ldev/kpui/Text;
 }
 
+public final class dev/kpui/TextAction {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRun ()Lkotlin/jvm/functions/Function0;
+}
+
 public final class dev/kpui/TextAlign : java/lang/Enum {
 	public static final field Center Ldev/kpui/TextAlign;
 	public static final field End Ldev/kpui/TextAlign;
@@ -1735,11 +1742,15 @@ public final class dev/kpui/TextAlign : java/lang/Enum {
 
 public final class dev/kpui/TextInput : dev/kpui/Div {
 	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public final fun actionLabels ([Lkotlin/Pair;)Ldev/kpui/TextInput;
 	public final fun caretColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
 	public final fun placeholderColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun selectionHandle (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public final fun selectionToolbar (Lkotlin/jvm/functions/Function2;)Ldev/kpui/TextInput;
 }
 
 public final class dev/kpui/TextInputKt {

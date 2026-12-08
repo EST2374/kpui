@@ -511,10 +511,55 @@ fun textField(
         hover { borderColor(palette.borderStrong) }
         focus { borderColor(palette.accent); focusRing(palette) }
         whenDisabled { opacity(0.5f) }
+        // What a finger's selection shows (roadmap I5). These are built when a finger first
+        // selects, after this block, so they use what the block saw of the theme.
+        selectionHandle {
+            bg(palette.accent)
+            current.styles.apply(this, "textfield.handle")
+        }
+        magnifier {
+            bg(palette.surface)
+            border(metrics.borderWidth, palette.border)
+            textColor(palette.text)
+            shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 4.px, blur = 12.px)
+            current.styles.apply(this, "textfield.magnifier")
+        }
+        selectionToolbar { actions -> textToolbar(current, actions) }
         current.styles.apply(this, "textfield")
         style()
     }
     return field
+}
+
+/** The toolbar over a finger's selection: the raised look of a menu, its entries in a row. */
+private fun Div.textToolbar(current: Theme, actions: List<TextAction>) {
+    val palette = current.palette
+    val metrics = current.metrics
+    row(); p(4.px)
+    bg(palette.surface)
+    border(metrics.borderWidth, palette.border)
+    rounded((metrics.radius.value + 2f).px)
+    textColor(palette.text)
+    shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 8.px, blur = 24.px)
+    current.styles.apply(this, "textfield.toolbar")
+    for (action in actions) {
+        val item = Div()
+        item.apply {
+            id(action.name)
+            // The field keeps focus, and with it the keyboard.
+            keepFocus()
+            row(); itemsCenter()
+            h((metrics.controlHeight.value + 8f).px); px(12.px)
+            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            cursorPointer()
+            hover { bg(palette.surfaceHover) }
+            active { bg(palette.surfacePressed) }
+            text(action.label)
+            current.styles.apply(this, "textfield.toolbar.item")
+            onClick { action.run() }
+        }
+        add(item)
+    }
 }
 
 /** Adds a [textField] to this element. */
