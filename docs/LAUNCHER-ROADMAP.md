@@ -311,6 +311,15 @@ What the maintainer noticed with the launcher as their home app, and what change
   last entry.
 - Each source is an interface the desktop and the tests fill with made-up data.
 - Tests: ranking, the calculator's answers, and the order of the sections.
+- **Done, but for contacts.** `rankApps` puts apps whose label or one of its words starts with
+  the query first, then those opened most often; the counts are a `launches` line in the
+  layout. Under the apps (beside the search field, wherever the setting puts it) come the
+  answer of a `Calculator` (`+ - * / % ^`, brackets, `×` `÷`, a decimal comma; a number alone
+  is no calculation), up to three settings pages (`AppCatalog.settingsPages`, English labels
+  with German keywords; "wifi" finds "Wi-Fi") and "Search the web for …"
+  (`ACTION_WEB_SEARCH`, else the browser). Enter opens the first app, or where none matches the
+  first result. `LauncherSearchTest`. On a Galaxy S24: `12*7+3` shows 87, `wlan` offers Wi-Fi,
+  whose tap opens Android's Wi-Fi page. Contacts come next, with U3's `ContactsModel`.
 
 ### H11 · Settings and icon packs
 
