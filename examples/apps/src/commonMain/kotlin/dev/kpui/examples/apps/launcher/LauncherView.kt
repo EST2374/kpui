@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -863,6 +864,8 @@ class LauncherView(
                 row(); itemsCenter(); gap(12.px); h(RESULT_ROW.px); px(10.px); rounded(14.px)
                 val (mark, label) = when (result) {
                     is SearchResult.Calculation -> "=" to result.text
+                    is SearchResult.Person -> "" to result.contact.name
+                    is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
                     is SearchResult.Settings -> "⚙" to result.page.label
                     is SearchResult.Web -> "↗" to "Search the web for “${result.query}”"
                 }
@@ -870,7 +873,11 @@ class LauncherView(
                     cursorPointer(); active { bg(Color.White.withAlpha(0.12f)) }
                     onClick { model.open(result) }
                 }
-                text(mark) { w(20.px); color(Color.White.withAlpha(0.7f)); size(16.px) }
+                if (result is SearchResult.Person) {
+                    avatar(result.contact.name, result.contact.hue, 24.px).ml((-2).px).mr((-2).px)
+                } else {
+                    text(mark) { w(20.px); color(Color.White.withAlpha(0.7f)); size(16.px) }
+                }
                 text(label) {
                     flex1(); color(Color.White)
                     size(if (result is SearchResult.Calculation) 22.px else 15.px)

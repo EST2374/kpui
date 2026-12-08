@@ -309,3 +309,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     badges a frame. The launcher's drawer is at 8 ms. *Would help:* finding out what the
     Canvas renderer issues per picture (one `save`/`restore` and a paint reset each), or the
     GPU renderer on Android.
+15. **A permission request has no answer to wait for.** The launcher's search asks for the
+    contacts with `AccessModel.request()` and must read them once the user answered, but the
+    model only says so through its `access` state: the launcher polls it every 50 ms in a
+    coroutine. *Would help:* `request()` and `check()` as `suspend` functions that return the
+    new `Access`, or a callback, besides the state.

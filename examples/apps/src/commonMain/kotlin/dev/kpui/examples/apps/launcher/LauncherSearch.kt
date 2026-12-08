@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
+import dev.kpui.examples.apps.contacts.Contact
+
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -15,6 +17,15 @@ data class SettingsPage(val id: String, val label: String, val keywords: List<St
 sealed interface SearchResult {
     /** The query is arithmetic: [text] is its answer as the search shows it. */
     data class Calculation(val text: String) : SearchResult
+
+    /** A contact whose name or number matches; a tap shows it in the contacts app. */
+    data class Person(val contact: Contact) : SearchResult
+
+    /**
+     * The launcher may not read the contacts: a row that explains it and asks on a tap, never
+     * by itself.
+     */
+    data object AllowContacts : SearchResult
 
     /** A settings page whose label or keywords match. */
     data class Settings(val page: SettingsPage) : SearchResult

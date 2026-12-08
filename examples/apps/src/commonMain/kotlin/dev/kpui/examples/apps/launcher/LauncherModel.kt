@@ -1,6 +1,13 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Access
+import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.Need
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.matches
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -92,6 +99,9 @@ interface AppCatalog {
 
     /** Searches the web for [query] in the user's browser. */
     fun searchWeb(query: String) {}
+
+    /** Shows [contact] in the user's contacts app. */
+    fun showContact(contact: Contact) {}
 }
 
 /**
@@ -373,7 +383,19 @@ class LauncherModel(
     dock: List<String> = catalog.defaultDock(),
     private val store: LauncherStore = MemoryStore(),
     private val widgetHost: LauncherWidgets = SampleWidgets(),
+    private val contactSource: ContactSource? = null,
+    asker: PlatformAsker? = null,
 ) : Entity() {
+    // Reading the contacts needs the user's leave; without a source or an asker, the search
+    // has no contacts at all (and no row that asks for them).
+    private val contactsAccess = if (contactSource != null && asker != null) AccessModel(Need(listOf(READ_CONTACTS)), asker) else null
+
+    /** The contacts, once read: on the first search the launcher may read them; `null` before. */
+    private var contacts by state<List<Contact>?>(null)
+
+    private var contactsWatch: Subscription? = null
+    private var readingContacts = false
+
     /** Every app, by label. */
     var apps by state(sorted(catalog.apps()))
         private set
@@ -569,6 +591,13 @@ class LauncherModel(
             if (q.isEmpty()) return emptyList()
             val results = ArrayList<SearchResult>()
             Calculator.evaluate(q)?.let { results.add(SearchResult.Calculation(Calculator.format(it))) }
+            when (contactsAccess?.access) {
+                Access.Granted, Access.Partly ->
+                    contacts?.filter { it.matches(q) }?.take(MAX_CONTACT_RESULTS)?.forEach { results.add(SearchResult.Person(it)) }
+                // Only for a name: digits are a number or a sum, which the row would get in the way of.
+                Access.Denied, Access.DeniedForGood -> if (q.count { it.isLetter() } >= 2) results.add(SearchResult.AllowContacts)
+                else -> {}
+            }
             for (page in matchSettings(settingsPages, q).take(MAX_SETTINGS_RESULTS)) results.add(SearchResult.Settings(page))
             results.add(SearchResult.Web(q))
             return results
@@ -578,6 +607,8 @@ class LauncherModel(
     fun open(result: SearchResult) {
         when (result) {
             is SearchResult.Calculation -> return
+            is SearchResult.AllowContacts -> return askForContacts()
+            is SearchResult.Person -> catalog.showContact(result.contact)
             is SearchResult.Settings -> catalog.openSettings(result.page)
             is SearchResult.Web -> catalog.searchWeb(result.query)
         }
@@ -742,6 +773,52 @@ class LauncherModel(
     fun search(text: String) {
         query = text
         drawerPage = 0
+        if (text.isNotBlank()) readContacts()
+    }
+
+    /**
+     * Looks whether the launcher may read the contacts, which the user may have changed in the
+     * system's settings: on start and each time the launcher comes back.
+     */
+    fun checkContactsAccess() {
+        val access = contactsAccess ?: return
+        access.check()
+        launch {
+            // The look answers at once on every platform; wait for it, then read if allowed.
+            while (access.access == Access.Unknown || access.access == Access.Asking) delay(50)
+            if (!access.allowed) {
+                contacts = null
+                contactsWatch?.cancel()
+                contactsWatch = null
+            } else if (query.isNotBlank()) {
+                readContacts()
+            }
+        }
+    }
+
+    private fun askForContacts() {
+        val access = contactsAccess ?: return
+        access.request()
+        launch {
+            // AccessModel says how a request ended only through its state.
+            while (access.access == Access.Asking) delay(50)
+            readContacts()
+        }
+    }
+
+    /** Reads the contacts once the launcher may, and again whenever they change. */
+    private fun readContacts() {
+        val source = contactSource ?: return
+        if (contactsAccess?.allowed != true || contacts != null || readingContacts) return
+        if (contactsWatch == null) contactsWatch = source.observe { launch { contacts = source.contacts() } }
+        readingContacts = true
+        launch {
+            try {
+                contacts = source.contacts()
+            } finally {
+                readingContacts = false
+            }
+        }
     }
 
     /**
@@ -1486,6 +1563,11 @@ class LauncherModel(
         /** How many shortcuts an app's menu lists, as Android's own launcher does. */
         const val MAX_SHORTCUTS = 4
 
+        /** How many contacts the search lists at most. */
+        const val MAX_CONTACT_RESULTS = 3
+
+        private const val READ_CONTACTS = "android.permission.READ_CONTACTS"
+
         /** How many settings pages the search lists at most. */
         const val MAX_SETTINGS_RESULTS = 3
 
@@ -1579,6 +1661,10 @@ class SampleCatalog : AppCatalog {
 
     override fun searchWeb(query: String) {
         launched.add("web:$query")
+    }
+
+    override fun showContact(contact: Contact) {
+        launched.add("contact:${contact.id}")
     }
 
     /** Whether the user allowed the badges; the tests and the desktop say yes. */

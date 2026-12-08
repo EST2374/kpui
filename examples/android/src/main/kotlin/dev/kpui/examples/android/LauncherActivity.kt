@@ -8,6 +8,7 @@ import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -25,11 +26,14 @@ import android.os.Process
 import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.MediaStore
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.format.DateFormat
 import dev.kpui.Image
 import dev.kpui.Rect
 import dev.kpui.android.setKpuiContent
+import dev.kpui.android.KpuiView
+import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.LauncherApp
@@ -71,8 +75,13 @@ class LauncherActivity : Activity() {
         super.onCreate(savedInstanceState)
         val catalog = AndroidAppCatalog(this)
         widgets = AndroidWidgets(this)
-        model = LauncherModel(catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets)
-        widgets.view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        lateinit var view: KpuiView
+        model = LauncherModel(
+            catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
+            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view },
+        )
+        view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        widgets.view = view
         // With three-button navigation Android puts a scrim behind the buttons for contrast; a
         // home screen shows the wallpaper there instead. Only after the content is set: building
         // the window's decor reads the theme's value and would overwrite this one.
@@ -101,6 +110,8 @@ class LauncherActivity : Activity() {
             // The user may have allowed the badges in the system's settings meanwhile.
             model.checkNotificationAccess()
         }
+        // And the contacts, for the search.
+        model.checkContactsAccess()
         model.tick()
     }
 
@@ -331,6 +342,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         SettingsPage(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "Developer options", listOf("Entwickleroptionen", "USB debugging")),
         SettingsPage(Settings.ACTION_SETTINGS, "Settings", listOf("Einstellungen")),
     )
+
+    override fun showContact(contact: Contact) =
+        start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
     override fun openSettings(page: SettingsPage) = start(Intent(page.id))
 

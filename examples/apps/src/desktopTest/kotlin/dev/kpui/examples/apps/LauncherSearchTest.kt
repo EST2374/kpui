@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.launcher.Calculator
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
@@ -125,5 +126,61 @@ class LauncherSearchTest {
         model.search("wea")
         model.launchFirstMatch()
         assertEquals("sample.weather", catalog.launched.last())
+    }
+
+    /** A launcher with the sample contacts, whose asker grants them once asked when [askFirst]. */
+    private fun withContacts(askFirst: Boolean): Pair<LauncherModel, ArrayList<Boolean>> {
+        val asked = ArrayList<Boolean>()
+        var granted = !askFirst
+        val asker = object : PlatformAsker {
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A {
+                val permissions = (request as PermissionRequest).permissions
+                asked.add(request.ask)
+                if (request.ask) granted = true
+                val state = if (granted) PermissionState.Granted else PermissionState.Denied
+                return PermissionAnswer(permissions.associateWith { state }) as A
+            }
+            override suspend fun openSettings() {}
+        }
+        host.dispose()
+        val m = LauncherModel(catalog, LauncherClock { "09:41" to "" }, store = store, contactSource = SampleContacts(), asker = asker)
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(m) }
+        model = m
+        m.checkContactsAccess()
+        m.openDrawer()
+        settle()
+        return m to asked
+    }
+
+    @Test
+    fun allowedContactsAreFoundByNameAndOpened() {
+        val (m, asked) = withContacts(askFirst = false)
+        m.search("anna")
+        settle()
+        assertEquals(listOf("Anna Berg"), m.searchResults.filterIsInstance<SearchResult.Person>().map { it.contact.name })
+        assertTrue(window.shows("Anna Berg"))
+        m.open(m.searchResults.first { it is SearchResult.Person })
+        assertEquals("contact:1", catalog.launched.last())
+        // Only looked, never asked.
+        assertTrue(asked.none { it })
+    }
+
+    @Test
+    fun withoutAccessARowAsksAndOnlyOnATap() {
+        val (m, asked) = withContacts(askFirst = true)
+        m.search("anna")
+        settle()
+        assertEquals(SearchResult.AllowContacts, m.searchResults.first())
+        assertTrue(asked.none { it })
+        // Digits are no name: no row for them.
+        m.search("3*4")
+        assertTrue(SearchResult.AllowContacts !in m.searchResults)
+
+        m.search("anna")
+        m.open(SearchResult.AllowContacts)
+        settle()
+        assertTrue(asked.any { it })
+        assertEquals("Anna Berg", (m.searchResults.first() as SearchResult.Person).contact.name)
     }
 }
