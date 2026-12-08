@@ -26,10 +26,12 @@ workaround in the example that hides the gap.
 - [ ] H10 Search beyond apps · Depends on: H1
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
 - [ ] H12 Motion and transitions · Depends on: I4
+- [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
-next for every kpui app. H9 and H10 can run in parallel at any time.
+next for every kpui app. H9 and H10 can run in parallel at any time. H13 is a draft and starts
+after H10, whose search it extends.
 
 ## Framework work this needs
 
@@ -55,6 +57,13 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - **K4 · Haptics.** `Window.performHaptic(kind)`, which a host maps to
   `View.performHapticFeedback` and which does nothing on the desktop. A long press, a drop and a
   page snap should be felt.
+- **K14 · Terminal grid** (for H13c, shared with track E's E0): an element that draws a grid
+  of monospace cells (character, foreground, background, bold, italic, underline, inverse)
+  from a kept buffer, with a scrollback, a cursor, selection, and keys and text input turned
+  into bytes for a program. The VT/ANSI parser (cursor moves, erase, SGR colours up to 24 bit,
+  the alternate screen, bracketed paste) is common code with unit tests, apart from the
+  element. A full screen of 80×40 cells paints without allocating, like `Text`. The editor's
+  monospace metrics and virtualised lines (E0) reuse what this builds.
 
 ## Items
 
@@ -332,6 +341,80 @@ What the maintainer noticed with the launcher as their home app, and what change
   that starts at the first page. Not yet: settling by velocity (I4).
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
+
+### H13 · Developer mode: commands, terminal and an assistant
+
+A draft. A switch in the settings (H11) turns the launcher into a home screen for someone who
+develops on the phone: the search runs commands, a page holds a terminal, and an assistant can
+start apps and suggest commands. It stays the same launcher, with the same layout and settings,
+so the daily home app is not replaced; with the switch off, nothing of it shows or runs. It is
+also a test for kpui beyond a launcher: a terminal needs a cell grid, a fast stream of text and
+a keyboard with Ctrl and arrows, all of which the editor (track E) needs as well.
+
+What Android allows, which shapes the parts below. An app may run `/system/bin/sh` (toybox) as
+itself, with its own rights only. Since Android 10 it may not run programs it wrote into its
+own data (W^X) unless it targets SDK 28, which Play no longer accepts; that is why Termux
+exists as an app of its own. So the launcher does not bring a Linux environment: it talks to
+Termux where one is installed, and to its own `sh` where not. Rights beyond the app's (`pm`,
+`am`, `settings`, `logcat` of other apps) come through Shizuku, which the user starts with
+wireless debugging; without it those commands are left out, never asked for over and over.
+
+**H13a · Commands in the search.**
+- A query that starts with `>` is a command, not a search. It runs in Termux through its
+  `RUN_COMMAND` intent (the user grants `com.termux.permission.RUN_COMMAND` and turns on
+  `allow-external-apps` in Termux; the launcher explains both and links there), with the
+  output returned through a `PendingIntent`. Without Termux, the launcher's own `sh` runs it.
+- The output shows under the search as plain monospace text with the exit code, and can be
+  copied. A command still running after 10 s keeps running in Termux's own session, with a
+  button that opens it.
+- Saved commands: a command can be pinned as a result that runs with one tap ("git pull in
+  ~/kpui", "adb over Wi-Fi on"), saved with H1 as `cmd` lines.
+- Developer tiles as search results and widgets (H8's kpui-drawn kind): wireless debugging on or
+  off and its address, the device's IP, battery temperature, free memory, and the last lines of
+  `logcat` for one app (through Shizuku).
+- A `CommandRunner` interface in `commonMain`; the desktop runs a local shell, the tests a fake
+  that answers from a table.
+- Tests: a `>` query runs and shows its output and exit code, a pinned command survives a new
+  model, an unknown runner (no Termux, no shell) shows why instead of failing.
+
+**H13b · An assistant in the search.**
+- A query that starts with `?` (or a button next to the search field) asks a language model.
+  The first one is Claude, through the Messages API with streaming, with a key the user enters
+  in the settings. The key is kept in the Android Keystore (encrypted preferences on the
+  desktop) and is never written into the H1 layout, logs or screenshots. Which model is used is
+  a setting, with the newest Claude model as its default.
+- The assistant gets tools that the launcher already has: list and start apps and shortcuts,
+  open a settings page, search contacts (H10's sources, with the permissions they already
+  have), and propose a command for H13a. A proposed command is shown, not run: a tap runs it.
+  Starting an app needs no tap; anything else that changes the phone (a command, a setting)
+  always does.
+- The answer streams in as text under the search, with the tools it used listed. A follow-up
+  question keeps the conversation until the search closes; nothing is kept after.
+- An `Assistant` interface in `commonMain`; the HTTP client lives in the platform code that
+  already exists (no new dependency without a reason in the PR), the tests answer from a script
+  with tool calls in it.
+- Tests: a scripted answer that calls "start app" starts it, one that proposes a command shows
+  it unrun, the key is missing from the saved layout, an error (no network, a wrong key) shows
+  a line, not a crash.
+
+**H13c · A terminal page.** Depends on: K14.
+- A page at the right of the home pages (or a widget of a page's size) with a real terminal:
+  K14's grid connected to a session. With Termux, the session is Termux's shell through its
+  `RUN_COMMAND` service in background mode with a pipe; if that proves too limited (no PTY, so
+  no `vim` or `htop`), the fallback is a PTY of the launcher's own through a small JNI call to
+  `forkpty` for `/system/bin/sh`, which W^X allows, as it runs a program of the system.
+- An extra row above the keyboard with Esc, Ctrl, Alt, Tab and the arrows, as Termux has; it
+  uses kpui's text input (M7) and passes keys on as bytes.
+- The session survives leaving the launcher, not the process: a closed launcher ends it, as a
+  closed Termux session would. Saved: nothing but the setting that the page exists.
+- Tests: the grid against recorded output of `ls --color`, `top -n 1` and a program on the
+  alternate screen; keys from the extra row arrive as the right bytes.
+- On the phone: `ssh` into a machine, `htop` there, and the extra row, at 120 Hz without jank
+  while output streams in.
+
+Open questions for the maintainer: whether the assistant should also see the screen of the
+launcher (the apps on it) by default; whether H13c should wait for track E's E0 or go first and
+give E0 its grid.
 
 ## Measurements
 
