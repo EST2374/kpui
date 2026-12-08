@@ -326,7 +326,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         div {
             id(group.key); col(); drop(palette.surface)
             div {
-                row(); itemsCenter(); gap(12.px); h(52.px); px(14.px); cursorPointer()
+                row(); itemsCenter(); gap(12.px); h(56.px); px(14.px); cursorPointer()
                 active { opacity(0.6f) }
                 onClick { calls.toggle(group.key) }
                 icon(directionIcon(call.type)) {
