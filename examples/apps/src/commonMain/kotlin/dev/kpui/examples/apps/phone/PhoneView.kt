@@ -8,11 +8,23 @@ import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 
-/** The accent of the phone app: a clear blue. */
-private val phoneAccent = rgb(0x2F6FEB)
+/** The accent of the phone app: the calm green people know from calling. */
+private val phoneAccent = rgb(0x2E8B57)
+
+/** Near black, the text of the light theme. */
+private val ink = rgb(0x111111)
 
 /** The call button's green, the same in light and dark. */
-private val callGreen = rgb(0x1E9E50)
+private val callGreen = phoneAccent
+
+/**
+ * kpui's "Tropfen" (drop): every corner rounded by [radius] except the top-right one, which
+ * stays nearly square. Round enough to sit beside the launcher, odd enough to be recognised.
+ */
+internal fun Div.drop(fill: Color, radius: Float = 14f) {
+    val r = radius.px
+    rounded(r, 4.px, r, r); bg(fill)
+}
 
 /** The starred contacts, one row of the contact list. */
 private class Favourites(val contacts: List<Contact>)
@@ -22,8 +34,12 @@ private val padRows = listOf("123", "456", "789", "*0#")
 
 /** The phone app's light and dark theme, starting in [mode]. */
 fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(phoneAccent),
-    dark = Theme.dark().withAccent(phoneAccent, onAccent = Color.White),
+    light = Theme.light().withAccent(phoneAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = ink))
+    },
+    dark = Theme.dark().withAccent(phoneAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+    },
     mode = mode,
 )
 
@@ -43,8 +59,8 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         }
         if (title != null) {
             div {
-                row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-                text(title) { size(22.px); weight(FontWeight.SemiBold) }
+                row(); itemsCenter(); h(60.px); px(20.px); flexNone()
+                text(title) { size(24.px); weight(FontWeight.Medium) }
             }
         }
         div {
@@ -68,7 +84,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
     )
 
     private fun ParentElement.tabBar() = div {
-        row(); h(60.px); flexNone(); borderT(1.px); borderColor(theme.palette.border)
+        row(); h(56.px); flexNone(); px(8.px); py(4.px)
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -77,12 +93,15 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
     private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) = div {
         id(key); flex1(); col(); center(); gap(4.px); cursorPointer()
         onClick { model.tab = page }
-        val color = if (model.tab == page) theme.palette.accent else theme.palette.textMuted
+        val chosen = model.tab == page
+        // The chosen tab is a block of signal colour with the cut corner, not a tinted icon.
+        if (chosen) drop(theme.palette.surface, 16f)
+        val color = if (chosen) theme.palette.text else theme.palette.textMuted
         icon(path) {
             size(22.px); color(color)
             if (path != AppIcons.Keypad) stroke(2f)
         }
-        text(label) { size(11.px); color(color) }
+        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -102,14 +121,14 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                 }
             }
         }
-        text(dial.shown) { h(72.px); px(20.px); flexNone(); size(32.px); textCenter(); ellipsis() }
+        text(dial.shown) { h(64.px); px(20.px); flexNone(); size(30.px); textCenter(); ellipsis() }
         div {
-            id("pad"); col(); gap(6.px); px(32.px); flexNone()
+            id("pad"); col(); gap(10.px); px(48.px); flexNone()
             // Wherever the finger is lifted on the pad, a hold ends.
             onMouseUp { dial.lift() }
             for (keys in padRows) {
                 div {
-                    row(); gap(10.px)
+                    row(); gap(14.px)
                     for (key in keys) padKey(key, dial)
                 }
             }
@@ -117,19 +136,20 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         // The call button in the middle, the backspace beside it once there is something to take
         // back: where the thumb is.
         div {
-            row(); itemsCenter(); px(32.px); pt(14.px); pb(18.px); flexNone()
+            row(); itemsCenter(); px(20.px); pt(12.px); pb(16.px); flexNone()
             div { flex1() }
             div {
-                id("dial-call"); w(64.px); h(64.px); roundedFull(); row(); center(); cursorPointer()
-                bg(callGreen); active { opacity(0.8f) }
+                id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
+                drop(palette.accent, 20f); active { opacity(0.8f) }
                 onClick { dial.call() }
-                icon(AppIcons.Call) { size(28.px); color(Color.White) }
+                icon(AppIcons.Call) { size(20.px); color(palette.onAccent) }
+                text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
             }
             div {
                 flex1(); row(); center()
                 if (dial.typed.isNotEmpty()) {
                     div {
-                        id("dial-backspace"); w(56.px); h(56.px); row(); center(); roundedFull(); cursorPointer()
+                        id("dial-backspace"); w(56.px); h(56.px); row(); center(); cursorPointer()
                         active { bg(palette.surfacePressed) }
                         onMouseDown { dial.backspace() }
                         onMouseUp { dial.lift() }
@@ -142,20 +162,20 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
 
     private fun ParentElement.padKey(key: Char, dial: DialModel) = div {
         val palette = theme.palette
-        id("key-$key"); flex1(); h(62.px); col(); center(); roundedFull(); cursorPointer()
-        active { bg(palette.surfacePressed) }
+        id("key-$key"); flex1(); h(56.px); col(); center(); cursorPointer()
+        drop(palette.surface, 16f); active { opacity(0.6f) }
         onMouseDown { dial.press(key) }
-        val digitSize = if (key == '*' || key == '#') 26.px else 28.px
+        val digitSize = if (key == '*' || key == '#') 22.px else 24.px
         text(key.toString()) { size(digitSize) }
         val letters = T9.letters(key)
         // Every key keeps the line of letters, so the digits sit at the same height.
-        text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
+        text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.Medium); color(palette.textMuted) }
     }
 
     private fun Div.suggestionRow(suggestion: DialSuggestion, dial: DialModel) {
         val palette = theme.palette
         val contact = suggestion.contact
-        row(); itemsCenter(); gap(14.px); h(60.px); px(20.px); cursorPointer()
+        row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
         active { bg(palette.surfacePressed) }
         onClick { dial.pick(suggestion) }
         portrait(contact, 40.px)
@@ -172,7 +192,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         div {
             row(); px(16.px); pb(8.px)
             textField(contacts.query, placeholder = "Search contacts", style = {
-                id("contact-search"); flex1(); h(40.px); roundedFull(); px(16.px)
+                id("contact-search"); flex1(); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
             }) { contacts.query = it }
         }
         val shown = contacts.shown
@@ -205,7 +225,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                 is Favourites -> favouriteTiles(row.contacts)
                 else -> div {
                     px(20.px); pt(14.px); pb(4.px)
-                    text(row.toString()) { size(13.px); weight(FontWeight.SemiBold); color(palette.accent) }
+                    text(row.toString()) { size(15.px); weight(FontWeight.Medium); color(palette.accent) }
                 }
             }
         }
@@ -213,14 +233,14 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
 
     private fun Div.contactRow(contact: Contact, contacts: ContactsModel) {
         val palette = theme.palette
-        row(); itemsCenter(); gap(14.px); h(64.px); px(20.px)
+        row(); itemsCenter(); gap(12.px); h(56.px); px(20.px)
         portrait(contact, 44.px)
         val first = contact.numbers.firstOrNull()
         div {
             col(); flex1(); minW(0.px); gap(2.px)
             div {
                 row(); itemsCenter(); gap(6.px)
-                text(contact.name) { size(16.px); ellipsis() }
+                text(contact.name) { size(15.px); ellipsis() }
                 if (contact.starred) icon(AppIcons.Star) { size(14.px); flexNone(); color(palette.accent) }
             }
             if (first != null) text(numberLine(first, contacts)) { size(13.px); color(palette.textMuted); ellipsis() }
@@ -250,8 +270,8 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             for (contact in favourites) {
                 div {
                     id("favourite-${contact.id}"); w(104.px); h(116.px); col(); itemsCenter(); justifyCenter(); gap(8.px)
-                    px(8.px); rounded(18.px); bg(palette.surface); cursorPointer()
-                    active { bg(palette.surfacePressed) }
+                    px(8.px); drop(palette.surface); cursorPointer()
+                    active { opacity(0.6f) }
                     onClick { model.dial.call(contact.numbers.first().number) }
                     portrait(contact, 52.px)
                     text(contact.name) { size(13.px); textCenter(); ellipsis() }
@@ -291,7 +311,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                 is CallGroup -> callRow(row, calls)
                 else -> div {
                     px(24.px); pt(16.px); pb(6.px)
-                    text(calls.dayLabel(row as Long)) { size(13.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
+                    text(calls.dayLabel(row as Long)) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
                 }
             }
         }
@@ -304,10 +324,10 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         val missedColor = palette.danger
         px(12.px); py(3.px)
         div {
-            id(group.key); col(); rounded(18.px); bg(palette.surface)
+            id(group.key); col(); drop(palette.surface)
             div {
-                row(); itemsCenter(); gap(14.px); h(60.px); px(16.px); cursorPointer(); rounded(18.px)
-                active { bg(palette.surfacePressed) }
+                row(); itemsCenter(); gap(12.px); h(56.px); px(14.px); cursorPointer()
+                active { opacity(0.6f) }
                 onClick { calls.toggle(group.key) }
                 icon(directionIcon(call.type)) {
                     size(18.px); stroke(2f); flexNone()
@@ -316,7 +336,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                 val who = call.name ?: if (call.number.isEmpty()) "Unknown number" else model.contacts.format(call.number)
                 val count = if (group.calls.size > 1) " (${group.calls.size})" else ""
                 text(who + count) {
-                    flex1(); size(16.px); ellipsis()
+                    flex1(); size(15.px); ellipsis()
                     if (call.type.missed) color(missedColor)
                 }
                 text(calls.dates.time(call.at)) { size(13.px); color(palette.textMuted) }
@@ -339,11 +359,11 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                         div {
                             row(); pl(32.px); pt(6.px)
                             div {
-                                id("call-back"); row(); itemsCenter(); gap(8.px); h(40.px); px(18.px); roundedFull(); cursorPointer()
-                                bg(callGreen); active { opacity(0.8f) }
+                                id("call-back"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
+                                drop(palette.accent, 14f); active { opacity(0.8f) }
                                 onClick { model.dial.call(call.number) }
-                                icon(AppIcons.Call) { size(18.px); color(Color.White) }
-                                text("Call") { size(14.px); weight(FontWeight.SemiBold); color(Color.White) }
+                                icon(AppIcons.Call) { size(18.px); color(palette.onAccent) }
+                                text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
                             }
                         }
                     }
