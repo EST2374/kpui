@@ -29,6 +29,9 @@ internal fun Div.drop(fill: Color, radius: Float = 14f) {
 /** The starred contacts, one row of the contact list. */
 private class Favourites(val contacts: List<Contact>)
 
+/** The height of each letter on the contact list's letter bar. */
+private const val LETTER_SLOT = 17f
+
 /** The dial pad's keys, row by row. */
 private val padRows = listOf("123", "456", "789", "*0#")
 
@@ -49,6 +52,12 @@ fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
  * switches.
  */
 class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : View() {
+    // The contact list, moved by the letter bar beside it.
+    private val contactScroll = ListHandle()
+
+    /** The letter under the finger on the letter bar while it is held, shown large beside it. */
+    private var heldLetter: Char? by state(null)
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
@@ -218,14 +227,65 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             }
             rows += contact
         }
-        list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else if (row is Favourites) "favourites" else "letter-$row" } },
-            estimatedHeight = 64.px, block = { id("contacts"); flex1() }) { index ->
-            when (val row = rows[index]) {
-                is Contact -> contactRow(row, contacts)
-                is Favourites -> favouriteTiles(row.contacts)
-                else -> div {
-                    px(20.px); pt(14.px); pb(4.px)
-                    text(row.toString()) { size(15.px); weight(FontWeight.Medium); color(palette.accent) }
+        val letters = ArrayList<Char>()
+        val letterRows = ArrayList<Int>()
+        for (i in rows.indices) {
+            val row = rows[i]
+            if (row is Char) { letters += row; letterRows += i }
+        }
+        div {
+            row(); flex1(); minH(0.px)
+            list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else if (row is Favourites) "favourites" else "letter-$row" } },
+                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1() }) { index ->
+                when (val row = rows[index]) {
+                    is Contact -> contactRow(row, contacts)
+                    is Favourites -> favouriteTiles(row.contacts)
+                    else -> div {
+                        px(20.px); pt(14.px); pb(4.px)
+                        text(row.toString()) { size(15.px); weight(FontWeight.Medium); color(palette.accent) }
+                    }
+                }
+            }
+            // A search narrows the list to a few rows: then there is nothing to jump between.
+            if (letters.size > 1) letterBar(letters, letterRows)
+        }
+    }
+
+    /**
+     * The letters down the right edge, as the phone's own contacts have them: a tap or a drag
+     * along them scrolls the list to that letter, and the letter under the finger shows large.
+     */
+    private fun ParentElement.letterBar(letters: List<Char>, rows: List<Int>) = div {
+        val palette = theme.palette
+        w(28.px); flexNone(); col(); justifyCenter(); itemsCenter()
+        val held = heldLetter
+        if (held != null) {
+            div {
+                id("held-letter"); absolute(); right(44.px); top(45.percent); w(64.px); h(64.px); row(); center()
+                drop(palette.accent, 22f)
+                text(held.toString()) { size(30.px); weight(FontWeight.Medium); color(palette.onAccent) }
+            }
+        }
+        div {
+            id("letter-bar"); col(); itemsCenter(); py(6.px); w(28.px); cursorPointer()
+            if (held != null) drop(palette.surface, 14f)
+            // The letter under the finger, from its height on the bar: the bar has one slot each.
+            fun pick(event: MouseEvent) {
+                val b = event.bounds
+                val slot = ((event.position.y - b.y - 6f) / (b.height - 12f) * letters.size).toInt()
+                    .coerceIn(0, letters.size - 1)
+                if (heldLetter != letters[slot]) {
+                    heldLetter = letters[slot]
+                    contactScroll.scrollToItem(rows[slot])
+                }
+            }
+            onMouseDown { pick(it) }
+            onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
+            onMouseUp { heldLetter = null }
+            for (letter in letters) {
+                text(letter.toString()) {
+                    h(LETTER_SLOT.px); size(11.px); weight(FontWeight.Medium)
+                    color(if (letter == held) palette.accent else palette.textMuted)
                 }
             }
         }

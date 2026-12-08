@@ -136,6 +136,27 @@ class ContactsTest {
     }
 
     @Test
+    fun theLetterBarJumpsToALetter() {
+        // Five contacts for each letter: far more than one screen holds.
+        val people = ('A'..'Z').flatMap { letter ->
+            (1..5).map { n -> Contact(letter.code * 10L + n, "$letter${"x".repeat(n)} Person", listOf(PhoneNumber("0151 ${letter.code}$n", "Mobile"))) }
+        }
+        val (window, model) = openPhone(SampleContacts(people))
+        assertTrue(window.shows("Ax Person"))
+        assertFalse(window.shows("Zxxxxx Person"))
+        val bar = window.boundsOf("letter-bar")
+        // The last slot of the bar is Z.
+        window.click(bar.x + bar.width / 2, bar.bottom - 10f)
+        window.renderFrame()
+        assertTrue(window.shows("Zx Person"))
+        assertFalse(window.shows("Ax Person"))
+        // A search hides the bar: there is nothing to jump between.
+        model.contacts.query = "Ax"
+        window.renderFrame()
+        assertTrue(window.find { it.key == "letter-bar" }.isEmpty())
+    }
+
+    @Test
     fun aContactSavedElsewhereShowsAtOnce() {
         val source = SampleContacts()
         val (window, model) = openPhone(source)
