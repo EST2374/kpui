@@ -1,5 +1,6 @@
 package dev.kpui.examples.desktop
 
+import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.desktop.FileImage
 import dev.kpui.examples.apps.Dates
@@ -7,6 +8,20 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
+import dev.kpui.examples.apps.gallery.Pixels
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Image as SkiaImage
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -42,6 +57,64 @@ class FolderMedia(private val folder: File) : MediaSource {
     }
 
     override fun thumbnail(item: MediaItem): ImageRequest = FileImage(files.getValue(item.id))
+
+    override val canEdit: Boolean get() = true
+
+    override suspend fun pixels(item: MediaItem, maxSide: Int): Pixels? = withContext(Dispatchers.IO) {
+        val file = files[item.id] ?: return@withContext null
+        val decoded = try {
+            SkiaImage.makeFromEncoded(file.readBytes())
+        } catch (e: Exception) {
+            return@withContext null
+        }
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height))
+        val w = maxOf(1, (decoded.width * scale + 0.5f).toInt())
+        val h = maxOf(1, (decoded.height * scale + 0.5f).toInt())
+        // Unpremultiplied BGRA is an ARGB int in little-endian order.
+        val bitmap = Bitmap()
+        bitmap.allocPixels(ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL))
+        Canvas(bitmap).drawImageRect(
+            decoded,
+            Rect.makeWH(decoded.width.toFloat(), decoded.height.toFloat()),
+            Rect.makeWH(w.toFloat(), h.toFloat()),
+            FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR),
+            null,
+            true,
+        )
+        val bytes = bitmap.readPixels() ?: return@withContext null
+        bitmap.close()
+        decoded.close()
+        val argb = IntArray(w * h)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(argb)
+        Pixels(w, h, argb)
+    }
+
+    override fun image(pixels: Pixels): Image = Image(pixels.width, pixels.height, skia(pixels))
+
+    private fun skia(pixels: Pixels): SkiaImage {
+        val bytes = ByteBuffer.allocate(pixels.argb.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.asIntBuffer().put(pixels.argb)
+        return SkiaImage.makeRaster(
+            ImageInfo(pixels.width, pixels.height, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL),
+            bytes.array(),
+            pixels.width * 4,
+        )
+    }
+
+    /** Writes the copy beside the original as `name-edited.jpg` (`-edited-2`, ... when taken). */
+    override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = withContext(Dispatchers.IO) {
+        val original = files[item.id] ?: return@withContext null
+        val data = skia(pixels).encodeToData(EncodedImageFormat.JPEG, 92) ?: return@withContext null
+        var target = File(original.parentFile, "${original.nameWithoutExtension}-edited.jpg")
+        var n = 2
+        while (target.exists()) target = File(original.parentFile, "${original.nameWithoutExtension}-edited-${n++}.jpg")
+        target.writeBytes(data.bytes)
+        // The original's date: the copy sits next to it in the grid.
+        target.setLastModified(original.lastModified())
+        // The ids are positions in the sorted paths; read again to learn the copy's.
+        media(null)
+        files.entries.firstOrNull { it.value == target }?.key
+    }
 
     private companion object {
         val EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")

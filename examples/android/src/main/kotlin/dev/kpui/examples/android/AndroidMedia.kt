@@ -1,6 +1,9 @@
 package dev.kpui.examples.android
 
 import android.content.ContentResolver
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
@@ -10,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.Subscription
 import dev.kpui.android.ContentImage
@@ -17,6 +21,7 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
+import dev.kpui.examples.apps.gallery.Pixels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -122,6 +127,102 @@ class AndroidMedia(context: Context) : MediaSource {
     override fun thumbnail(item: MediaItem): ImageRequest {
         val base = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         return ContentImage(context, ContentUris.withAppendedId(base, item.id), thumbnail = true)
+    }
+
+    private fun uri(item: MediaItem): Uri {
+        val base = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        return ContentUris.withAppendedId(base, item.id)
+    }
+
+    // The viewer decodes the photo itself at the screen's size, not the system's thumbnail.
+    override fun picture(item: MediaItem): ImageRequest =
+        if (item.video) thumbnail(item) else ContentImage(context, uri(item))
+
+    // Saving a copy needs `RELATIVE_PATH` and `IS_PENDING` (Android 10); `ImageDecoder` is 9.
+    override val canEdit: Boolean get() = Build.VERSION.SDK_INT >= 29
+
+    override suspend fun pixels(item: MediaItem, maxSide: Int): Pixels? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext null
+        val bitmap = try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri(item))) { decoder, info, _ ->
+                val w = info.size.width
+                val h = info.size.height
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
+                if (scale < 1f) decoder.setTargetSize(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()))
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (e: Exception) {
+            return@withContext null
+        }
+        val argb = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val pixels = Pixels(bitmap.width, bitmap.height, argb)
+        bitmap.recycle()
+        pixels
+    }
+
+    override fun image(pixels: Pixels): Image {
+        val bitmap = Bitmap.createBitmap(pixels.argb, pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
+        return Image(pixels.width, pixels.height, bitmap)
+    }
+
+    /**
+     * Inserts the copy into the original's folder with the original's date, hidden
+     * (`IS_PENDING`) until it is written whole, so that no app sees half a JPEG.
+     */
+    override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext null
+        var folder = "${android.os.Environment.DIRECTORY_PICTURES}/"
+        var name = "IMG_${item.id}"
+        resolver.query(uri(item), arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) {
+                it.getString(0)?.let { path -> folder = path }
+                it.getString(1)?.let { display -> name = display.substringBeforeLast('.') }
+            }
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${name}_edited_${System.currentTimeMillis() / 1000}.jpg")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            put(MediaStore.Images.Media.DATE_TAKEN, item.taken)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val target = resolver.insert(collection, values) ?: return@withContext null
+        val bitmap = Bitmap.createBitmap(pixels.argb, pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
+        val written = try {
+            resolver.openOutputStream(target)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } == true
+        } catch (e: Exception) {
+            false
+        } finally {
+            bitmap.recycle()
+        }
+        if (!written) {
+            resolver.delete(target, null, null)
+            return@withContext null
+        }
+        // Publishing scans the file and takes the date taken from its EXIF, ignoring the
+        // column: without it the copy would be dated now, not beside the original in the grid.
+        try {
+            resolver.openFileDescriptor(target, "rw")?.use { fd ->
+                val exif = android.media.ExifInterface(fd.fileDescriptor)
+                val zone = java.util.TimeZone.getDefault()
+                exif.setAttribute(
+                    android.media.ExifInterface.TAG_DATETIME_ORIGINAL,
+                    java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).apply { timeZone = zone }.format(java.util.Date(item.taken)),
+                )
+                val offset = zone.getOffset(item.taken) / 60_000
+                exif.setAttribute(
+                    android.media.ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                    "%s%02d:%02d".format(if (offset < 0) "-" else "+", kotlin.math.abs(offset) / 60, kotlin.math.abs(offset) % 60),
+                )
+                exif.saveAttributes()
+            }
+        } catch (e: Exception) {
+            // Only the date is lost; the copy itself is written.
+        }
+        resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        ContentUris.parseId(target)
     }
 
     override fun observe(onChange: () -> Unit): Subscription {

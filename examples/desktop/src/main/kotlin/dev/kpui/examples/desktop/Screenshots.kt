@@ -467,6 +467,43 @@ private fun appShots(shot: Shot) {
             }
         }
     }
+    // The viewer and the editor (G2, G9), at phone width: the first landscape photo.
+    fun photo(name: String, step: (GalleryModel, HeadlessWindow) -> Unit) {
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            model.open(model.media.first { !it.video && it.width > it.height })
+            repeat(2) {
+                window.renderFrame()
+                window.advance(0)
+            }
+            step(model, window)
+            repeat(2) {
+                window.renderFrame()
+                window.advance(0)
+            }
+        }
+    }
+    photo("photos-viewer") { _, _ -> }
+    photo("photos-edit-crop") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.aspect(dev.kpui.examples.apps.gallery.Aspect.FourThree)
+        model.editor!!.dragCorner(dev.kpui.examples.apps.gallery.Corner.TopLeft, model.editor!!.edit.crop, 0.15f, 0f, last = true)
+    }
+    photo("photos-edit-adjust") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.turn()
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Adjust)
+        editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
+        editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
+    }
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
@@ -487,4 +524,16 @@ private fun appShots(shot: Shot) {
     music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
     music("music-phone", 390, ThemeMode.Dark)
     music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
+}
+
+/** A Skia image of the editor's pixels, as the desktop's media source makes them. */
+private fun imageOf(p: dev.kpui.examples.apps.gallery.Pixels): dev.kpui.Image {
+    val bytes = java.nio.ByteBuffer.allocate(p.argb.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    bytes.asIntBuffer().put(p.argb)
+    val image = org.jetbrains.skia.Image.makeRaster(
+        org.jetbrains.skia.ImageInfo(p.width, p.height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL),
+        bytes.array(),
+        p.width * 4,
+    )
+    return dev.kpui.Image(p.width, p.height, image)
 }

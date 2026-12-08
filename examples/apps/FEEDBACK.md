@@ -298,6 +298,24 @@ to press, and the `VirtualClock` let a test wait out the long press.
     an `id` but is not in the window's hitboxes, so a test cannot ask where it is ("No visible
     element with id"). The photos tests look at the drawn pictures instead. *Would help:*
     `boundsOf` falling back to the laid-out elements, or naming why it found none.
+13. **No pixel filters or transforms for an image.** The photo editor (G9) needs a picture
+    turned, mirrored, cropped and coloured live while a slider moves. kpui's `img` can only
+    fit a whole picture into a box: no rotation, no source rectangle, no colour matrix. The
+    editor therefore edits ARGB pixels in common code (`PhotoEdit.apply`) and asks the
+    platform for an `Image` of the result each time, about 1.5 MP per slider step on the CPU.
+    It is fast enough on the S24, but a 12 MP preview would not be. *Would help:* a colour
+    matrix and a source rectangle on `img` (Skia and Android's `Canvas` both have them), and
+    rotation as a transform on any element; and a common way to make an `Image` from pixels,
+    which each `MediaSource` now does itself.
+14. **No drag gesture with a start.** Dragging a crop corner or swiping between photos needs
+    where the finger went down; `onMouseMove` with `isDragging` gives only the position now.
+    The view keeps the start in fields set by `onMouseDown`, which AGENTS.md warns about for
+    painting but which is the only way for a gesture. A swipe that the picture follows needs
+    K11's pager. *Would help:* I4's `onDrag { start, delta, ended }`.
+15. **Window size is not the room a view has.** The editor sizes the picture so that the crop
+    handles fit, from `windowSize()` minus the bars and `SystemAppearance.safeArea`, by
+    hand. *Would help:* the laid-out size of an element available to its children (a
+    `boxWithConstraints`), or overlays that are not clipped by `overflowHidden`.
 13. **A shared loader and a test's dispatcher.** K8's `Kpui.images` is one for every
     window, and a test's window that closes before its dispatcher ran the scheduled start left
     the loader waiting for good. Fixed in the loader; a global with coroutines is easy to get

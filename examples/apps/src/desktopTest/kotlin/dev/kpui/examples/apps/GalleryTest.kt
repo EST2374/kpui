@@ -2,19 +2,34 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.gallery.Adjustment
+import dev.kpui.examples.apps.gallery.Aspect
+import dev.kpui.examples.apps.gallery.Corner
+import dev.kpui.examples.apps.gallery.CropBox
+import dev.kpui.examples.apps.gallery.EditTool
 import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.PhotoEdit
+import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.GridRow
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** G1 of APPS-ROADMAP.md: the phone's photos and videos as a grid by day. */
 class GalleryTest {
@@ -42,6 +57,15 @@ class GalleryTest {
         return Image(width, height, surface.makeImageSnapshot())
     }
 
+    private fun skia(p: Pixels): Image {
+        val bytes = ByteBuffer.allocate(p.argb.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.asIntBuffer().put(p.argb)
+        val image = org.jetbrains.skia.Image.makeRaster(ImageInfo(p.width, p.height, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL), bytes.array(), p.width * 4)
+        return Image(p.width, p.height, image)
+    }
+
+    private fun editable() = SampleMedia(picture = { _, w, h -> square(w, h) }, toImage = ::skia)
+
     private fun open(
         source: SampleMedia = SampleMedia(picture = { _, w, h -> square(w, h) }),
         grant: (String) -> PermissionState = { PermissionState.Granted },
@@ -51,7 +75,7 @@ class GalleryTest {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, source, dates)
+        }, source, dates, EmptyCoroutineContext)
         window = HeadlessWindow(width, 800, clock = VirtualClock()) { GalleryView(model) }
         window.answerRequests = { r ->
             if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith(grant)) else r.fallback
@@ -191,5 +215,223 @@ class GalleryTest {
         assertEquals(0, source.reads)
         assertFalse(model.loaded)
         assertTrue(window.shows("Your photos and videos"))
+    }
+
+    // G2: the viewer.
+
+    @Test
+    fun tappingACellOpensThePhotoAndBackGoesToTheGrid() {
+        val (window, model) = open(editable())
+        val first = model.media.first { !it.video }
+        window.click("media-${first.id}")
+        window.advance(0)
+        assertEquals(first, model.viewing)
+        assertTrue(window.shows(model.dates.time(first.taken)))
+        assertTrue(window.shows("Edit"))
+        window.click("viewer-back")
+        window.advance(0)
+        assertNull(model.viewing)
+        assertTrue(window.shows("Today"))
+    }
+
+    @Test
+    fun theViewerStepsThroughThePhotosAndStopsAtTheEnds() {
+        val (_, model) = open(editable())
+        model.open(model.media.first())
+        model.previous()
+        assertEquals(model.media.first(), model.viewing, "nothing newer than the newest")
+        model.next()
+        model.next()
+        assertEquals(2, model.viewingIndex)
+        model.previous()
+        assertEquals(1, model.viewingIndex)
+        model.open(model.media.last())
+        model.next()
+        assertEquals(model.media.last(), model.viewing)
+    }
+
+    @Test
+    fun aVideoIsShownButNotEdited() {
+        val (window, model) = open(editable())
+        model.open(model.media.first { it.video })
+        window.advance(0)
+        assertFalse(model.canEdit)
+        assertFalse(window.shows("Edit"))
+        model.edit()
+        assertNull(model.editor)
+    }
+
+    // G9: the edits.
+
+    private val red = 0xFFFF0000.toInt()
+    private val green = 0xFF00FF00.toInt()
+    private val blue = 0xFF0000FF.toInt()
+    private val white = 0xFFFFFFFF.toInt()
+    private val black = 0xFF000000.toInt()
+    private val grey = 0xFF808080.toInt()
+
+    // r g b
+    // w k x
+    private val sample = Pixels(3, 2, intArrayOf(red, green, blue, white, black, grey))
+
+    private fun Pixels.rows(): List<List<Int>> = (0 until height).map { y -> (0 until width).map { x -> this[x, y] } }
+
+    @Test
+    fun turningMirroringAndCroppingMovePixelsWhereTheyBelong() {
+        val turned = PhotoEdit(quarterTurns = 1).apply(sample)
+        assertEquals(listOf(listOf(white, red), listOf(black, green), listOf(grey, blue)), turned.rows())
+        val back = PhotoEdit(quarterTurns = 3).apply(sample)
+        assertEquals(listOf(listOf(blue, grey), listOf(green, black), listOf(red, white)), back.rows())
+        assertEquals(listOf(listOf(grey, black, white), listOf(blue, green, red)), PhotoEdit(quarterTurns = 2).apply(sample).rows())
+        assertEquals(listOf(listOf(blue, green, red), listOf(grey, black, white)), PhotoEdit(mirrored = true).apply(sample).rows())
+        val cut = PhotoEdit(crop = CropBox(1f / 3f, 0f, 1f, 0.5f)).apply(sample)
+        assertEquals(listOf(listOf(green, blue)), cut.rows())
+        // Turned and cropped: the crop is in the turned picture.
+        assertEquals(listOf(listOf(white, red)), PhotoEdit(quarterTurns = 1, crop = CropBox(0f, 0f, 1f, 1f / 3f)).apply(sample).rows())
+        assertTrue(PhotoEdit().isNone)
+    }
+
+    @Test
+    fun theCropTurnsAndMirrorsWithThePicture() {
+        val box = CropBox(0.1f, 0.2f, 0.5f, 0.6f)
+        val turnedEdit = PhotoEdit(crop = box, aspect = Aspect.ThreeFour).turned()
+        assertEquals(Aspect.FourThree, turnedEdit.aspect)
+        // Four turns are the picture as it was.
+        var e = PhotoEdit(crop = box)
+        repeat(4) { e = e.turned() }
+        assertEquals(0, e.quarterTurns)
+        assertEquals(box.left, e.crop.left, 1e-6f)
+        assertEquals(box.bottom, e.crop.bottom, 1e-6f)
+        // The kept pixels are the same whether the crop was set before or after the turn.
+        val pixels = Pixels(4, 4, IntArray(16) { it or 0xFF000000.toInt() })
+        val before = PhotoEdit(crop = CropBox(0f, 0f, 0.5f, 0.5f)).turned().apply(pixels)
+        val after = PhotoEdit(crop = CropBox(0f, 0f, 0.5f, 0.5f)).apply(pixels)
+        assertEquals(after.argb.toSet(), before.argb.toSet())
+        assertEquals(CropBox(0.5f, 0.2f, 0.9f, 0.6f), box.mirrored().let { CropBox(it.left, it.top, it.right, it.bottom) })
+    }
+
+    @Test
+    fun theSlidersChangeTheColours() {
+        val brighter = PhotoEdit(brightness = 0.5f).apply(sample)
+        assertTrue((brighter[2, 1] and 0xFF) > (grey and 0xFF))
+        val flat = PhotoEdit(contrast = -1f).apply(sample)
+        assertEquals(0xFF808080.toInt(), flat[0, 1], "no contrast leaves middle grey")
+        val bw = PhotoEdit(saturation = -1f).apply(sample)
+        val r = bw[0, 0]
+        assertEquals(r shr 16 and 0xFF, r and 0xFF, "no saturation makes red grey")
+        assertEquals(sample.argb.toList(), PhotoEdit().apply(sample).argb.toList())
+    }
+
+    private fun openEditor(): Triple<HeadlessWindow, GalleryModel, SampleMedia> {
+        val source = editable()
+        val (window, model) = open(source)
+        val photo = model.media.first { !it.video && it.width > it.height }
+        window.click("media-${photo.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        return Triple(window, model, source)
+    }
+
+    @Test
+    fun theEditorTurnsCropsAndUndoes() {
+        val (window, model, _) = openEditor()
+        val editor = assertNotNull(model.editor)
+        assertEquals(64, editor.previewWidth)
+        assertEquals(48, editor.previewHeight)
+        assertTrue(window.shows("Save copy"))
+        window.click("edit-turn")
+        window.advance(0)
+        assertEquals(1, editor.edit.quarterTurns)
+        assertEquals(48, editor.previewWidth, "the preview turned")
+        window.click("aspect-Square")
+        window.advance(0)
+        assertEquals(Aspect.Square, editor.edit.aspect)
+        // 48 × 64 turned: a square of 48 in the middle.
+        assertEquals(CropBox(0f, 0.125f, 1f, 0.875f), editor.edit.crop)
+        // Dragging a corner keeps the square.
+        editor.dragCorner(Corner.BottomRight, editor.edit.crop, -0.5f, 0f, last = true)
+        val c = editor.edit.crop
+        assertEquals(c.width * 48, c.height * 64, 0.01f)
+        window.click("edit-undo")
+        window.advance(0)
+        assertEquals(CropBox(0f, 0.125f, 1f, 0.875f), editor.edit.crop, "the drag is one step")
+        editor.undo()
+        editor.undo()
+        assertEquals(PhotoEdit(), editor.edit)
+        editor.redo()
+        assertEquals(1, editor.edit.quarterTurns)
+        window.click("edit-reset")
+        window.advance(0)
+        assertEquals(PhotoEdit(), editor.edit)
+        editor.undo()
+        assertEquals(1, editor.edit.quarterTurns, "reset can be undone")
+    }
+
+    @Test
+    fun aSliderDragIsOneStepAndTheAdjustPanelShowsTheCrop() {
+        val (window, model, _) = openEditor()
+        val editor = assertNotNull(model.editor)
+        window.click("edit-tab-adjust")
+        window.advance(0)
+        assertEquals(EditTool.Adjust, editor.tool)
+        assertTrue(window.shows("Brightness  0"))
+        editor.adjust(Adjustment.Brightness, 0.1f)
+        editor.adjust(Adjustment.Brightness, 0.2f)
+        editor.adjust(Adjustment.Brightness, 0.3f)
+        window.advance(0)
+        assertTrue(window.shows("Brightness  +30"))
+        window.click("adjust-Contrast")
+        editor.adjust(Adjustment.Contrast, -0.4f)
+        editor.undo()
+        assertEquals(0f, editor.edit.contrast)
+        assertEquals(0.3f, editor.edit.brightness)
+        editor.undo()
+        assertEquals(PhotoEdit(), editor.edit)
+        editor.show(EditTool.Crop)
+        editor.aspect(Aspect.Square)
+        editor.show(EditTool.Adjust)
+        window.advance(0)
+        assertEquals(48, editor.previewWidth, "cropped outside the crop panel")
+        assertEquals(48, editor.previewHeight)
+    }
+
+    @Test
+    fun savingMakesACopyBesideTheOriginalAndShowsIt() {
+        val (window, model, source) = openEditor()
+        val original = assertNotNull(model.viewing)
+        val editor = assertNotNull(model.editor)
+        val before = model.media.size
+        editor.turn()
+        editor.adjust(Adjustment.Saturation, -1f)
+        window.advance(0)
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(before + 1, model.media.size)
+        val copy = assertNotNull(model.viewing)
+        assertTrue(copy.id != original.id)
+        assertEquals(original.taken, copy.taken, "next to the original")
+        assertEquals(original.bucket, copy.bucket)
+        val saved = assertNotNull(source.saved[copy.id])
+        assertEquals(48, saved.width)
+        assertEquals(64, saved.height)
+        val p = saved[saved.width - 1, 0]
+        assertEquals(p shr 16 and 0xFF, p and 0xFF, "grey after the saturation")
+        assertTrue(model.media.any { it.id == original.id }, "the original stays")
+        assertFalse(source.saved.containsKey(original.id))
+    }
+
+    @Test
+    fun anUneditedPhotoIsNotSavedAndBackLeavesTheEditor() {
+        val (window, model, source) = openEditor()
+        window.click("edit-save")
+        window.advance(0)
+        assertTrue(source.saved.isEmpty())
+        assertTrue(model.back())
+        assertNull(model.editor)
+        assertNotNull(model.viewing)
     }
 }
