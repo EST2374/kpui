@@ -76,6 +76,13 @@ where the feedback goes (an issue on GitHub, a mail, a service of our own), whet
 screenshot of the current window may be attached, and that nothing is sent without the user
 seeing it first.
 
+Also for later (noted 2026-12-08): languages. Today every text of the apps is English and
+written into the code. kpui needs a way to keep an app's texts per language (English, German,
+Spanish and more) with plural forms, to format dates and numbers by locale, to follow the
+system's language and switch at run time without restarting, and to mirror layouts for
+right-to-left languages (their text is already shaped and edited correctly). Open: which file
+format the translations use, and how missing texts fall back to English.
+
 Not planned on purpose: parity with Compose's component set or Material, a navigation library
 before an app needs one, and further renderer back ends while macOS has none.
 
