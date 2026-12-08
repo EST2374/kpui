@@ -289,6 +289,36 @@ private fun overlayShots(shot: Shot) {
         window.clickText("Sheet")
         window.renderPng()
     }
+    // A finger's selection in the name field (roadmap I5): a tap focuses it, then a long press
+    // on the second word selects it, with both handles and the toolbar.
+    fun longPressed(window: HeadlessWindow) {
+        val field = window.window.find { it.text == "Your name" }.single().bounds
+        val w = window.window
+        w.touchDown(0, field.x + 4f, field.center.y, 0)
+        w.touchUp(0, field.x + 4f, field.center.y, 50)
+        window.renderPng()
+        w.textInput("Ada Lovelace")
+        window.renderPng()
+        val word = w.find { it.text == "Ada Lovelace" }.single().bounds
+        val x = word.right - 20f
+        w.touchDown(0, x, word.center.y, 1000)
+        window.advance(500)
+        window.renderPng()
+        w.touchUp(0, x, word.center.y, 1500)
+        window.renderPng()
+    }
+    shot("gallery-touch-selection-phone", 390, 800, ThemeMode.Light, { GalleryView() }, ::longPressed)
+    shot("gallery-touch-selection-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, ::longPressed)
+    shot("gallery-touch-magnifier-phone", 390, 800, ThemeMode.Light, { GalleryView() }) { window ->
+        // The start handle dragged two letters to the left: the magnifier shows the text there.
+        longPressed(window)
+        val handle = window.boundsOf("selectionStart")
+        val w = window.window
+        w.touchDown(0, handle.center.x, handle.center.y, 3000)
+        w.touchMove(0, handle.center.x - 20f, handle.center.y, 3020)
+        w.touchMove(0, handle.center.x - 26f, handle.center.y, 3040)
+        window.renderPng()
+    }
     shot("gallery-sheet-phone", 390, 800, ThemeMode.Light, { GalleryView() }, sheet)
     shot("gallery-sheet-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, sheet)
 

@@ -227,7 +227,7 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 
 Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
 Android (M7, part 2); saving view state across an
-Android activity's recreation; touch gestures beyond tap and scroll, and touch text selection;
+Android activity's recreation; touch gestures beyond tap and scroll, and touch selection of text that is not an input;
 the GPU renderer's windows on macOS and Windows (M5b); iOS, and the browser beyond common code
 and text (M10, parts 3 and 4); screen readers on the desktop (M8). The larger items have
 milestones with designs and acceptance criteria in

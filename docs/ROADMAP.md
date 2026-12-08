@@ -1268,7 +1268,7 @@ the layout engine GPUI uses; decide in L1's PR.
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
 - [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
-- [ ] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
+- [ ] I5 Touch text selection · Depends on: I3, I4 · part 1 (text inputs) done ([#25](https://github.com/EST2374/kpui/issues/25))
 
 What lies between today's single-line inputs and an editor, on the desktop and on phones. Each
 item is a branch of its own; none of them depends on the editor, and every kpui app gains from
@@ -1357,6 +1357,19 @@ them.
   components.
 - Tests: `WindowTest` (dragging a handle moves that end of the selection, toolbar actions);
   screenshots at phone width.
+- **Part 1 done: text inputs** (ARCHITECTURE.md, "Touch gestures"). A tap places the caret when
+  the finger lifts and shows the caret's handle; a tap on the caret offers the toolbar (paste);
+  a long press or double tap selects the word, and a drag after the long press extends it by
+  whole words. The handles, the magnifier and the toolbar are popovers of the field, anchored
+  where it painted its caret. `TextInput.selectionHandle`, `magnifier`, `selectionToolbar` and
+  `actionLabels` restyle them; `textField` gives them the palette and the style rules
+  `textfield.handle`, `textfield.magnifier`, `textfield.toolbar` and `textfield.toolbar.item`.
+  Tests in `TouchSelectionTest` and `ComponentsTest`; screenshots
+  `gallery-touch-selection-phone(-dark)` and `gallery-touch-magnifier-phone`; checked on a
+  Galaxy S24. A mouse and the keys keep working as before; typing hides the handles.
+- Left for part 2: selectable text that is not an input (kpui has no such element yet), and
+  multi-line inputs once I1 lands. Handles in text that changes direction (bidi) hang at the
+  logical start and end, not at the visual edges.
 
 ### Framework items from the example apps (K)
 
