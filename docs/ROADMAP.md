@@ -68,6 +68,14 @@ SMS, then the phone app, each with the Android roles it needs and acceptance on 
 Besides I1, I4 and M7's Android part, it adds K8 (loading images) to K13 (a window over the lock
 screen).
 
+For later (noted 2026-12-08): a universal feedback button that every kpui app (the launcher,
+the messenger, the everyday apps, the gallery) can include in one line. Users write wishes,
+criticism or bug reports into it, and the text reaches the maintainer together with the app,
+its version and the platform, so the work can follow what people actually ask for. Still open:
+where the feedback goes (an issue on GitHub, a mail, a service of our own), whether a
+screenshot of the current window may be attached, and that nothing is sent without the user
+seeing it first.
+
 Not planned on purpose: parity with Compose's component set or Material, a navigation library
 before an app needs one, and further renderer back ends while macOS has none.
 
