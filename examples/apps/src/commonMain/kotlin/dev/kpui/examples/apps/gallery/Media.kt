@@ -47,6 +47,28 @@ interface MediaSource {
 
     /** Calls [onChange] when the media changed: a new photo from the camera, one deleted. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
+
+    /** [item]'s picture for the viewer (G2), decoded at the size it is shown at. */
+    fun picture(item: MediaItem): ImageRequest = thumbnail(item)
+
+    /**
+     * [item]'s pixels for the editor (G9), upright, no side longer than [maxSide] (smaller
+     * pictures keep their size); `null` when they cannot be read. Switches to a background
+     * thread itself.
+     */
+    suspend fun pixels(item: MediaItem, maxSide: Int): Pixels? = null
+
+    /** An image to show [pixels] with, or `null` where this source cannot make one. */
+    fun image(pixels: Pixels): Image? = null
+
+    /**
+     * Saves [pixels] as a new photo next to [item] (its folder, its date), leaving [item] as it
+     * is, and returns the new one's id, or `null` when it could not be saved.
+     */
+    suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = null
+
+    /** Whether [pixels] and [saveCopy] work: the editor is offered only then. */
+    val canEdit: Boolean get() = false
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */
@@ -64,6 +86,9 @@ class SampleMedia(
     now: Long = SampleDates.DEC_6_2026_NOON,
     count: Int = 400,
     private val picture: ((MediaItem, Int, Int) -> Image?)? = null,
+    private val toImage: ((Pixels) -> Image?)? = null,
+    /** The longest side of the made-up pixels the editor gets. */
+    private val pixelSide: Int = 64,
 ) : MediaSource {
     override val need = Need(listOf(SamplePermissions.Photos), partly = listOf(SamplePermissions.SelectedPhotos))
 
@@ -119,6 +144,45 @@ class SampleMedia(
     override fun observe(onChange: () -> Unit): Subscription {
         watchers += onChange
         return Subscription { watchers -= onChange }
+    }
+
+    /** The pixels of the copies saved with [saveCopy], by id. */
+    val saved = HashMap<Long, Pixels>()
+
+    override val canEdit: Boolean get() = true
+
+    /**
+     * Made-up pixels, the same for an item every time: the top half reds, the bottom half
+     * blues, a white column on the left, at the item's aspect and at most [maxSide] (and
+     * `pixelSide`) a side.
+     */
+    override suspend fun pixels(item: MediaItem, maxSide: Int): Pixels? {
+        saved[item.id]?.let { return it }
+        val side = minOf(maxSide, pixelSide)
+        val w0 = if (item.width > 0) item.width else 4
+        val h0 = if (item.height > 0) item.height else 3
+        val scale = side.toFloat() / maxOf(w0, h0)
+        val w = maxOf(1, (w0 * scale).toInt())
+        val h = maxOf(1, (h0 * scale).toInt())
+        val argb = IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            when {
+                x < maxOf(1, w / 8) -> 0xFFFFFFFF.toInt()
+                y < h / 2 -> (0xFFC03020.toInt() + ((x * 0x60 / w) shl 8))
+                else -> (0xFF2040C0.toInt() + ((y - h / 2) * 0x30 / h shl 16))
+            }
+        }
+        return Pixels(w, h, argb)
+    }
+
+    override fun image(pixels: Pixels): Image? = toImage?.invoke(pixels)
+
+    override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? {
+        val id = (items.maxOfOrNull { it.id } ?: 0L) + 1
+        saved[id] = pixels
+        add(item.copy(id = id, width = pixels.width, height = pixels.height, video = false, durationMillis = 0, mime = "image/jpeg"))
+        return id
     }
 
     /** A new photo, as from the camera: it tells whoever observes. */

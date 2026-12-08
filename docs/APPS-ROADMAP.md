@@ -28,14 +28,14 @@ Shared groundwork
 Gallery (daily use first)
 
 - [x] G1 A media source and the photo grid · Depends on: U1, K8
-- [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
+- [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling) · a first viewer is in
 - [ ] G3 Videos · Depends on: G2, K12
 - [ ] G4 Albums · Depends on: G1
 - [ ] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [ ] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
 - [ ] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
 - [ ] G8 Search and places · Depends on: G4
-- [ ] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
+- [x] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
 
 Messages
 
@@ -274,6 +274,12 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   unredacted position).
 - Tests: swiping through made-up photos, the index after deleting the one shown, zoom limits.
 - On the phone: zoom a 200 MP photo to its pixels without the app running out of memory.
+- Started (2026-12-08, for G9): a tap on a cell opens the photo full screen on black, with
+  back, the day and time, and an Edit button for pictures. A swipe across it (60 points)
+  or the arrow keys go to the next or previous photo; back and Escape return to the grid. The
+  picture is `MediaSource.picture`, the full decode at the screen's size on Android. Videos
+  show a play mark until G3. Not yet: growing from the cell, a pager that follows the finger
+  (K11), zoom (K9), the details sheet, share, favourite and delete.
 
 ### G3 · Videos
 
@@ -340,6 +346,28 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 
 - Rotate and crop, saved as a new file next to the original (`MediaStore` insert with
   `IS_PENDING`); the original is changed only with `createWriteRequest`.
+- Done (2026-12-08), modelled on Samsung Gallery's editor: a crop panel (turn a quarter,
+  mirror, Free, Original, 1:1, 3:4, 4:3, 9:16 and 16:9, a box with thirds and four corner
+  handles that keep a fixed shape, the box dragged to move it) and an adjust panel
+  (brightness, contrast and saturation on one slider each). Undo and redo, where a drag of a
+  slider or a corner is one step; Reset, itself undoable; Save copy. `PhotoEdit` is the edit
+  as data and applies it to ARGB `Pixels` in common code (turn, mirror, crop in the turned
+  picture, a colour matrix); `PhotoEditor` keeps the preview at 1440 pixels a side and saves
+  from the picture decoded at up to 4096 (a 200 MP photo would not fit in memory). The
+  original is never changed.
+- Saving: Android inserts a JPEG into the original's `RELATIVE_PATH` with `IS_PENDING` until
+  it is written, with the original's date in its EXIF (the scan on publishing ignores the
+  `DATE_TAKEN` column), so the copy sits beside the original in the grid and the viewer
+  shows it. The desktop writes `name-edited.jpg` beside the file with its date.
+- Tests (`GalleryTest`): opening and leaving the viewer, stepping to both ends, no editor for
+  videos, pixels after turning, mirroring, cropping and the sliders, the crop following a
+  turn, the editor's steps with undo, redo and reset, a slider drag as one step, and saving a
+  copy beside the original. Screenshots `photos-viewer`, `photos-edit-crop`,
+  `photos-edit-adjust`. Tried on the S24: open, swipe, turn, 1:1, a corner drag, saturation,
+  save; the copy appears in `DCIM/Camera` and opens.
+- Left for later: changing the original (`createWriteRequest`), straightening by small
+  angles, filters, keeping the original's other EXIF (camera, place), and a preview drawn by
+  the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
 ## Messages
 
