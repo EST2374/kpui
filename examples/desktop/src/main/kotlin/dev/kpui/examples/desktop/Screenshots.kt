@@ -250,14 +250,17 @@ private fun launcherShots(shot: Shot) {
         model.openDrawer()
         window.advance(600)
         window.renderPng()
+        // A finger, so that the window times the long press that lifts the app (I4).
         val app = window.window.boundsOf("sample.terminal")
-        window.window.mouseDown(app.x + app.width / 2, app.y + app.height / 2, touch = true)
+        val x = app.x + app.width / 2
+        val y = app.y + app.height / 2
+        window.window.touchDown(0, x, y, window.timeNanos / 1_000_000)
         window.advance(600)
         window.renderPng()
-        window.window.mouseMove(app.x + app.width / 2 + 20f, app.y + app.height / 2 + 20f)
+        window.window.touchMove(0, x + 20f, y + 20f, window.timeNanos / 1_000_000)
         window.renderPng()
         val first = window.window.boundsOf("drawer-cell-0-sample.browser")
-        window.window.mouseMove(first.x + first.width / 2 + 10f, first.y + first.height / 2 + 10f)
+        window.window.touchMove(0, first.x + first.width / 2 + 10f, first.y + first.height / 2 + 10f, window.timeNanos / 1_000_000)
         window.renderPng()
     }
     launcher("launcher-folder-onto") { window, _ ->
