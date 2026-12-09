@@ -44,8 +44,9 @@ in parallel on branches of their own.
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M8 accessibility (part 1, Android, done); P2 Maven publishing and API
-   stability (done, the first release is still to be made); M10 the web target (parts 1 to 3,
-   common code, text and the host with WebGPU, done), which puts the live gallery on the project's site; M11 Linux
+   stability (done, the first release is still to be made); M10 the web target (parts 1 to 4,
+   common code, text, the host with WebGPU and the live gallery on the project's site, done;
+   Firefox and a gallery frame's cost in the browser are still to be checked); M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
@@ -1056,7 +1057,7 @@ performance cores, or they jump between two results.
 
 ### M10 · Web target (Kotlin/Wasm)
 
-- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · parts 1 (common code) and 2 (text) done
+- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · parts 1 to 4 done; Firefox and a gallery frame's cost in the browser open
 
 **Goal.** kpui apps run in the browser, drawn with the browser's WebGPU, from the same views as
 on the desktop and Android. The first app is the gallery, live on the project's site, where
@@ -1114,7 +1115,7 @@ against the native desktop's.
 - [x] Part 2, text: the decision above, the gallery drawn offscreen with `kpui-gpu`'s CPU
   reference and compared with the JVM's screenshots.
 - [x] Part 3, the host and WebGPU: the gallery in a browser tab, input, IME and clipboard.
-- [ ] Part 4, on the site: `examples/web` published by the Pages workflow, sizes and timings
+- [x] Part 4, on the site: `examples/web` published by the Pages workflow, sizes and timings
   in PERFORMANCE.md.
 
 **Part 1 done: common code on `wasmJs`.** `kpui-core`, `kpui-components`, `kpui-gpu` and the
@@ -1204,6 +1205,18 @@ The page's code: kpui and the gallery 530 KB of WebAssembly (199 KB with gzip), 
 (179 KB), JavaScript 107 KB (38 KB). The example takes this machine's fonts for now
 (`collectFonts`, 38 MB with CJK and emoji); which fonts the site ships, the time to the first
 frame and a frame's cost are part 4.
+
+**Part 4 done: the gallery on the site.** The Pages workflow builds `examples/web` with
+`-Pkpui.webFonts=site` and publishes it at `/gallery/`; the site's front page links to it.
+The site's fonts are Noto Sans in the weights the gallery uses (regular, italic, medium,
+bold) and Noto Sans Hebrew and Arabic for its right-to-left examples, taken from Ubuntu's
+`fonts-noto-core` on the runner: 2.8 MB (1.4 MB with gzip), against 38 MB with CJK and colour
+emoji, which the site leaves out (the gallery's one line that shows them draws boxes there).
+The code is 1.1 MB (422 KB with gzip). On this machine's Intel GPU the first frame is drawn
+160 to 260 ms after the page starts loading from the cache, beside the native program's
+198 ms; numbers and the harness are in [PERFORMANCE.md](PERFORMANCE.md#the-web-gallery). Still
+open for the milestone's acceptance: Firefox with WebGPU, and a gallery frame's cost in the
+browser.
 
 ### M11 · Linux on ARM64 (phones and small boards)
 
