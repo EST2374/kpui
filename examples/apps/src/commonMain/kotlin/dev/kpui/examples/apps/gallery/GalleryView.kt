@@ -289,7 +289,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         id("viewer")
         col(); sizeFull(); bg(Black)
         focusable()
-        onBack { model.back() }
+        // Opened by another app, back belongs to the system (it returns to that app) unless
+        // there is something of the viewer's to close: an element with onBack keeps back.
+        if (!model.external || model.detailsOpen) onBack { model.back() }
         onKeyDown { event ->
             when (event.key) {
                 Keys.Left -> model.previous()
@@ -300,12 +302,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         div {
             row(); itemsCenter(); gap(12.px); h(64.px); px(12.px); flexNone()
-            roundButton("viewer-back", GalleryIcons.Back, "Back") { model.back() }
+            roundButton("viewer-back", GalleryIcons.Back, "Back") { if (!model.back()) model.onLeave() }
             div {
                 col(); flex1(); minW(0.px)
-                val day = model.dates.day(item.taken)
-                text(model.dayLabel(day)) { size(16.px); weight(FontWeight.SemiBold); color(White) }
-                text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
+                if (item.outside) {
+                    // A file from another app: its name is all that is known for sure.
+                    text(item.name.ifEmpty { "Photo" }) { size(16.px); weight(FontWeight.SemiBold); color(White); ellipsis() }
+                    if (item.bytes > 0) text(model.sizeOf(item.bytes)) { size(13.px); color(Dim) }
+                } else {
+                    val day = model.dates.day(item.taken)
+                    text(model.dayLabel(day)) { size(16.px); weight(FontWeight.SemiBold); color(White) }
+                    text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
+                }
             }
             if (model.canChange && !model.trashOpen) {
                 div {
@@ -376,7 +384,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             text(label) { w(96.px); flexNone(); size(14.px); color(palette.textMuted) }
             text(value) { flex1(); size(14.px) }
         }
-        line("Taken", "${model.dates.shortDate(model.dates.day(item.taken))}, ${model.dates.time(item.taken)}")
+        if (item.taken > 0) line("Taken", "${model.dates.shortDate(model.dates.day(item.taken))}, ${model.dates.time(item.taken)}")
         if (item.name.isNotEmpty()) line("Name", item.name)
         if (item.bucket.isNotEmpty()) line("Album", item.bucket)
         if (item.width > 0 && item.height > 0) {

@@ -32,7 +32,7 @@ Gallery (daily use first)
 - [ ] G3 Videos · Depends on: G2, K12
 - [x] G4 Albums · Depends on: G1
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
-- [ ] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
+- [x] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
 - [ ] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
 - [ ] G8 Search and places · Depends on: G4
 - [x] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
@@ -353,6 +353,22 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - Samsung's camera may open Samsung's Gallery from its thumbnail whatever the default is; the
   item records what the S24 does rather than working around it.
 - On the phone: a photo from a file manager and one from a chat open in kpui's viewer.
+- Done (2026-12-09): `PhotoViewerActivity` takes `ACTION_VIEW` (`content:` and `file:`) and
+  both review actions for `image/*`, with no task affinity, so that a sender's `NEW_TASK` does
+  not put it into the launcher's task. `GalleryModel.openExternal` shows the picture at once
+  on its own (its name and size in the bar), and among its neighbours once it is found in the
+  library: a `MediaStore` URI names its id, any other URI is looked up by name and size. On its
+  own it is not edited, shared or deleted; back, the system's or the bar's, returns to the app
+  that opened it. Video stays with Samsung's apps until G3.
+- Checked on the S24: Android lists kpui Photos for `ACTION_VIEW` and `ACTION_REVIEW` on
+  pictures; a review of the newest photo and a `file:` screenshot both open among their
+  neighbours (swiping goes on through the library); back returns. Not checked: a real file
+  manager's or chat's own provider (only Samsung's apps, the defaults, open there now), and
+  what Samsung's camera does from its thumbnail.
+- Found: a picture that cannot be read was loaded about 140 times a second while shown (a
+  file in a `.nomedia` folder, refused by scoped storage). Fixed in the framework on its own
+  branch (`fix/image-load-failure-loop`); once it is in, the viewer can say "This picture
+  cannot be opened" with `ImageLoader.hasFailed` instead of staying black.
 
 **From here the gallery is meant to be used daily.** G7 to G9 follow from what that use finds.
 

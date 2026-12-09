@@ -171,6 +171,34 @@
             </intent-filter>
         </activity>
 
+        <!-- kpui Photos as a viewer for other apps (APPS-ROADMAP.md, G6): a picture from a file
+             manager or a chat, and the camera's last shot. No task affinity: started with
+             NEW_TASK it gets a task of its own instead of joining the launcher's. Videos are
+             left out until the viewer plays them (G3). -->
+        <activity
+            android:name=".PhotoViewerActivity"
+            android:icon="@mipmap/ic_photos"
+            android:label="@string/photos_name"
+            android:taskAffinity=""
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.provider.action.REVIEW" />
+                <action android:name="com.android.camera.action.REVIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- The launcher example: a home screen over the user's wallpaper. Android offers it
              when the home button is pressed; its own icon opens it without making it the home app. -->
         <activity

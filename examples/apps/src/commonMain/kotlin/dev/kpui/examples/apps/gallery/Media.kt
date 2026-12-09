@@ -27,7 +27,15 @@ data class MediaItem(
     val bytes: Long = 0,
     /** For an item in the trash: when the system deletes it for good (milliseconds), else 0. */
     val expires: Long = 0,
-)
+    /**
+     * For a photo another app handed over that is not (yet) found in the library (G6): where to
+     * read it, a platform URI. Empty for the library's own media.
+     */
+    val uri: String = "",
+) {
+    /** Whether this came from another app and is shown on its own, outside the library. */
+    val outside: Boolean get() = uri.isNotEmpty()
+}
 
 /**
  * The media as a source last gave them, newest first, and the [generation] it was at: handed
@@ -106,6 +114,15 @@ interface MediaSource {
 
     /** Offers [item] to the other apps that show such files. */
     suspend fun openWith(item: MediaItem): Boolean = false
+
+    /**
+     * A photo another app hands over by its [uri] (G6: a file manager, a chat, the camera's
+     * last shot): what can be told about it (name, size), with [MediaItem.uri] set, and as
+     * [MediaItem.id] the library's id when it is one of the library's photos (else −1), so that
+     * the viewer can show it among its neighbours once the library is read.
+     */
+    suspend fun outside(uri: String, mime: String): MediaItem =
+        MediaItem(id = -1, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri)
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */
@@ -247,6 +264,13 @@ class SampleMedia(
     var now: Long = now
 
     override val canChange: Boolean get() = true
+
+    // "sample:<id>" is one of the library's photos; anything else is a file from elsewhere.
+    override suspend fun outside(uri: String, mime: String): MediaItem {
+        val named = if (uri.startsWith("sample:")) uri.removePrefix("sample:").toLongOrNull() else null
+        val id = named?.takeIf { n -> items.any { it.id == n } } ?: -1
+        return MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = uri.substringAfterLast('/'))
+    }
 
     override suspend fun share(items: List<MediaItem>): Boolean {
         shared += items
