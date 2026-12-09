@@ -1865,6 +1865,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Acceptance: a 100 000-line file opens in under a second and scrolls at display rate, on the
   desktop and on a mid-range phone or an emulator of one; an `editorScroll` benchmark replaces the
   synthetic `textHeavy` as the reference for M2 and M5.
+- Progress:
+  - [x] Part 1, the core and the desktop: `examples/editor/shared` with the rope, the
+    incremental Kotlin tokenizer, `ProjectFs` (and `NioProjectFs`), the virtualised code view
+    and its tests; `examples/editor/desktop` opens a file from the command line; the
+    `editorScroll` benchmark (a 100 000-line file opens in about 17 ms on the JVM and scrolls in
+    under 5 ms a frame). What was hard is in `examples/editor/FEEDBACK.md`.
+  - [ ] Part 2, the phone: `examples/editor/android`, a file opened through the system's picker
+    with `ProjectFs` on the Storage Access Framework, flings, and the acceptance numbers on a
+    phone or an emulator.
 
 **E1 · Editing core.**
 - Carets and selections (mouse, keyboard, word/line selection), multiple carets, undo/redo with

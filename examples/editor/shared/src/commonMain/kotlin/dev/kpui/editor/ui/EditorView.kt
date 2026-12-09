@@ -1,0 +1,97 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.Tokenizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * The editor of stage E0: one file, read-only, under a bar with its name and size. [open] reads
+ * a file through [fs]; [show] puts text in directly, as tests and benchmarks do. The IDE shell
+ * (E2) and the phone shell (EM2) will embed the same [code] view.
+ */
+class EditorView(private val fs: ProjectFs? = null) : View() {
+    /** The name of the file shown, or `null` before one was opened. */
+    var fileName: String? by state(null)
+        private set
+
+    /** What went wrong opening the last file, shown instead of it. */
+    var error: String? by state(null)
+        private set
+
+    /** Whether a file is being read. */
+    var loading: Boolean by state(false)
+        private set
+
+    /** The code view, with the text and how it is coloured. */
+    val code = CodeView()
+
+    /** Shows [text] as the content of a file named [name]; its extension picks the highlighting. */
+    fun show(name: String, text: String) = show(name, Rope.of(text))
+
+    private var opened = 0
+
+    private fun show(name: String, rope: Rope) {
+        code.tokenizer = Tokenizer.forFile(name)
+        code.rope = rope
+        code.documentKey = ++opened
+        fileName = name
+        error = null
+        loading = false
+    }
+
+    /** Reads the file at [path] through the [ProjectFs] this view was made with, and shows it. */
+    fun open(path: String) {
+        val files = checkNotNull(fs) { "This EditorView was made without a ProjectFs" }
+        val name = path.substringAfterLast('/').substringAfterLast('\\')
+        loading = true
+        launch {
+            try {
+                // Building the rope of a large file takes milliseconds too: off the UI thread.
+                val rope = withContext(Dispatchers.Default) { Rope.of(files.read(path)) }
+                show(name, rope)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                fileName = name
+                error = failure.message ?: failure::class.simpleName ?: "Could not read the file"
+                loading = false
+            }
+        }
+    }
+
+    override fun render(): Element {
+        val name = fileName
+        val problem = error
+        val busy = loading
+        val lines = code.rope.lineCount
+        val palette = theme.palette
+        val root = Div()
+        root.apply {
+            col(); sizeFull(); bg(palette.window); textColor(palette.text)
+            div {
+                row(); itemsCenter(); gap(12.px); px(12.px); h(32.px); shrink0()
+                bg(palette.surface); borderB(1.px); borderColor(palette.border)
+                text(name ?: "No file") { medium() }
+                spacer()
+                val status = when {
+                    busy -> "Opening…"
+                    problem != null -> ""
+                    name == null -> ""
+                    lines == 1 -> "1 line"
+                    else -> "$lines lines"
+                }
+                text(status) { color(palette.textMuted) }
+            }
+            if (problem != null) {
+                div { p(16.px); text(problem) { color(palette.danger) } }
+            } else {
+                child(code)
+            }
+        }
+        return root
+    }
+}

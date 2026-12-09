@@ -1,0 +1,26 @@
+package dev.kpui.editor.model
+
+/**
+ * The files the editor works on, behind what each platform has: `java.nio` on the desktop
+ * ([NioProjectFs]), the Storage Access Framework on Android, a connection to another machine
+ * in EM4. Paths are the implementation's own strings; the editor only hands back what [list]
+ * gave it. Every call may take long (a large file, a slow disk, the network), so they suspend
+ * and an implementation does its work off the UI thread.
+ */
+interface ProjectFs {
+    /** The entries directly inside the folder [path], folders first, each group by name. */
+    suspend fun list(path: String): List<FsEntry>
+
+    /** The whole text of the file at [path], decoded as UTF-8. */
+    suspend fun read(path: String): String
+
+    /** Replaces the file at [path] with [text], encoded as UTF-8. */
+    suspend fun write(path: String, text: String)
+}
+
+/** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */
+data class FsEntry(val name: String, val path: String, val isDirectory: Boolean)
+
+/** Sorts entries the way [ProjectFs.list] returns them: folders first, then by name, ignoring case. */
+fun List<FsEntry>.sortedForListing(): List<FsEntry> =
+    sortedWith(compareBy<FsEntry> { !it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })

@@ -171,6 +171,10 @@ tasks.register("verify") {
         // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
         ":benchmarks:linuxX64Test",
         ":examples:apps:desktopTest",
+        // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
+        ":examples:editor:shared:desktopTest",
+        ":examples:editor:shared:linuxX64Test",
+        ":examples:editor:desktop:compileKotlin",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
     )
