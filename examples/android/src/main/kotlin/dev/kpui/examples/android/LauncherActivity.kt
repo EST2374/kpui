@@ -255,6 +255,16 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         }
     }
 
+    override fun hasLockAccess(): Boolean = LockService.canLock
+
+    override fun requestLockAccess() {
+        // The page of one service is only for the system's own apps
+        // (ACTION_ACCESSIBILITY_DETAILS_SETTINGS); the list is where the user finds it.
+        start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    override fun lockScreen() = LockService.lock()
+
     override fun showDetails(app: LauncherApp) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
         launcherApps.startAppDetailsActivity(component, user, null, null)

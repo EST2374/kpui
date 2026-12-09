@@ -7,4 +7,5 @@
     <string name="messages_name">kpui Messages</string>
     <string name="photos_name">kpui Photos</string>
     <string name="launcher_name">kpui Launcher</string>
+    <string name="lock_service_description">Lets kpui Launcher lock the screen when you double tap a free place on the home screen. It reads nothing on the screen and does nothing else.</string>
 </resources>

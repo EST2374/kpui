@@ -14,9 +14,6 @@ fun launcherThemes(): Themes {
     return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
 }
 
-/** How long a finger rests on an app before its menu opens, as Android's long press. */
-private const val LONG_PRESS_MILLIS = 450L
-
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
 private const val PULL_HEIGHT = 0.4f
 
@@ -42,7 +39,7 @@ private const val CROSSFADE = 0.35f
 /** How far a finger swipes down on the home screen before the notification shade comes. */
 private const val SHADE_PULL = 48f
 
-/** How far a finger may move before a press stops counting as a tap or a long press. */
+/** How far a finger may move before a press stops counting as a tap. */
 private const val PRESS_SLOP = 10f
 
 /** The part of a page's width a sideways swipe must cover to turn the page. */
@@ -124,6 +121,7 @@ private class Press(
  * apps and the clock a button that takes them off, a press that moves drags an app or the clock
  * right away, and a bar offers the wallpaper, adding and removing pages, the settings and "Done".
  * A tap on a free place or back ends it. Pages stay, empty or not, until "Remove page" takes them.
+ * A double tap on a free place locks the screen, where the settings turn that on.
  *
  * With [systemWallpaper] the view draws no background of its own, so that an Android activity
  * with a wallpaper theme shows the user's wallpaper behind it; otherwise it paints one.
@@ -139,9 +137,13 @@ class LauncherView(
     private var pressedApp: Pair<LauncherApp, DragSource>? = null
     private var pressedWidget: String? = null
     private var pressedControl = false
-    // The click that follows a long press, a drag or a swipe is not a tap.
+    // The click that follows a drag or a swipe is not a tap (the window drops the one after a
+    // long press).
     private var swallowClick = false
-    private var longPressJob: Job? = null
+    // How many presses in a row ended as taps on a free place of the home screen outside the
+    // edit mode: a double tap locks only when both of its taps were such, and not when the
+    // first one ended the edit mode.
+    private var freeTaps = 0
     private var edgeJob: Job? = null
     private var edgeDirection = 0
     // The page's cell a dragged app is over, the icon in it if the app is over that, and the
@@ -226,10 +228,22 @@ class LauncherView(
             }
         }
         // Every press ends here, after the app or control it started on has said what it is:
-        // this decides between a tap, a long press, a swipe and a drag.
-        onMouseDown { event -> if (event.button == MouseButton.Left) beginPress(event) else forgetPressedElement() }
+        // this decides between a tap, a swipe and a drag. The window times a finger's long
+        // press; a right click is the mouse's.
+        onMouseDown { event ->
+            when (event.button) {
+                MouseButton.Left -> beginPress(event)
+                MouseButton.Right -> rightPress()
+                else -> forgetPressedElement()
+            }
+        }
         onMouseMove { event -> if (event.isDragging) movePress(event.position) }
         onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityY) }
+        onLongPress { event -> longPress(event) }
+        onDoubleTap {
+            if (freeTaps >= 2) model.doubleTapped()
+            freeTaps = 0
+        }
 
         drawerShade(drawerShown)
         home()
@@ -536,7 +550,7 @@ class LauncherView(
         if (settings.clockAlign == ClockAlign.Center) itemsCenter() else itemsStart()
         onMouseDown { event ->
             event.propagate()
-            if (event.button == MouseButton.Left) pressedWidget = LauncherModel.CLOCK
+            pressedWidget = LauncherModel.CLOCK
         }
         // Under the drop bar while an app is dragged.
         if (model.drag != null) opacity(0.2f)
@@ -598,7 +612,7 @@ class LauncherView(
         col(); relative(); minH(0.px); mx(10.px); p(inset.px)
         onMouseDown { event ->
             event.propagate()
-            if (event.button == MouseButton.Left) pressedWidget = id
+            pressedWidget = id
         }
         if (model.drag != null) opacity(0.2f)
         rounded(24.px)
@@ -1005,6 +1019,19 @@ class LauncherView(
                 text("Badges need access to notifications. Allow it…") { size(13.px); flex1() }
             }
         }
+        settingRow("Double tap to lock") {
+            choice("double-tap-lock", "On", settings.doubleTapLock) { model.changeSettings { it.copy(doubleTapLock = true) } }
+            choice("double-tap-off", "Off", !settings.doubleTapLock) { model.changeSettings { it.copy(doubleTapLock = false) } }
+        }
+        if (settings.doubleTapLock && !model.lockAccess) {
+            div {
+                id("allow-lock")
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer()
+                bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
+                onClick { model.requestLockAccess() }
+                text("Only an accessibility service may lock the screen. Turn on kpui Launcher's…") { size(13.px); flex1() }
+            }
+        }
     }
 
     /** A sheet over the edit mode that lists the widgets there are; a tap adds one to the page shown. */
@@ -1128,11 +1155,8 @@ class LauncherView(
         onMouseDown { event ->
             // The root sees the press too and decides what it becomes.
             event.propagate()
-            if (event.button == MouseButton.Left) pressedApp = app to source
+            pressedApp = app to source
         }
-        // A press that turns into a swipe ends the hover; on a touch screen that is the only
-        // sign of it.
-        onHover { inside -> if (!inside) cancelLongPress() }
         onClick { event ->
             when {
                 takeSwallowedClick() -> {}
@@ -1204,9 +1228,8 @@ class LauncherView(
         active { opacity(0.6f) }
         onMouseDown { event ->
             event.propagate()
-            if (event.button == MouseButton.Left) pressedApp = model.asApp(folder) to source
+            pressedApp = model.asApp(folder) to source
         }
-        onHover { inside -> if (!inside) cancelLongPress() }
         onClick { if (!takeSwallowedClick()) model.openFolder(folder.id) }
         val side = iconSide(true)
         div {
@@ -1338,7 +1361,6 @@ class LauncherView(
     }
 
     private fun beginPress(event: MouseEvent) {
-        cancelLongPress()
         swallowClick = false
         val app = pressedApp
         val widget = pressedWidget.takeIf { !model.drawerOpen }
@@ -1354,42 +1376,44 @@ class LauncherView(
             onFreePlace = app == null && widget == null && !control && !model.drawerOpen && model.openFolder == null,
         )
         press = p
-        if (p.app != null || (p.widget != null && !model.editing) || (p.onFreePlace && !model.editing)) startLongPress(p)
     }
 
-    private fun startLongPress(p: Press) {
-        longPressJob = launch {
-            delay(LONG_PRESS_MILLIS)
-            longPressJob = null
-            if (press !== p || p.gesture != Gesture.None) return@launch
-            p.longPressed = true
-            swallowClick = true
-            val app = p.app
-            when {
-                p.widget != null -> {
-                    // As on Android's launchers: the widget is lifted once the finger moves.
-                    // Holding the press takes it from an Android widget's own view (K2).
-                    p.window.holdPress()
-                    model.startEditing()
-                }
-                app == null -> model.startEditing()
-                // In the edit mode a long press lifts the app at once.
-                model.editing && p.source != DragSource.Drawer -> startDrag(p, app, p.last)
-                // A folder has no menu: moving the finger lifts it.
-                model.isFolder(app.id) -> p.window.holdPress()
-                else -> {
-                    // Moving the finger now drags the app, even out of the drawer, which would
-                    // otherwise take the move as a swipe.
-                    p.window.holdPress()
-                    model.openMenu(app, p.start)
-                }
-            }
+    /**
+     * A finger stayed on the press: an app's menu, a lifted app or the edit mode. The window
+     * holds the press from here on, so moving the finger drags (even out of the drawer, which
+     * would otherwise take the move as a scroll; an Android widget's own view lets go of it, K2),
+     * and lifting it is no click.
+     */
+    private fun longPress(event: MouseEvent) {
+        val p = press
+        val wanted = p != null && p.gesture == Gesture.None &&
+            (p.app != null || (!model.editing && (p.widget != null || p.onFreePlace)))
+        if (p == null || !wanted) {
+            // A long press here means nothing: the touch goes on as if it had none.
+            event.propagate()
+            return
+        }
+        p.longPressed = true
+        val app = p.app
+        when {
+            // As on Android's launchers: the widget is lifted once the finger moves.
+            app == null -> model.startEditing()
+            // In the edit mode a long press lifts the app at once.
+            model.editing && p.source != DragSource.Drawer -> startDrag(p, app, p.last)
+            // A folder has no menu: moving the finger lifts it.
+            model.isFolder(app.id) -> {}
+            else -> model.openMenu(app, p.start)
         }
     }
 
-    private fun cancelLongPress() {
-        longPressJob?.cancel()
-        longPressJob = null
+    /**
+     * A right click: on an app its own handler opens the menu; on a free place of the home
+     * screen, the clock or a widget it starts the edit mode, as a finger's long press does.
+     */
+    private fun rightPress() {
+        val onFreePlace = pressedApp == null && !pressedControl && !model.drawerOpen && model.openFolder == null
+        forgetPressedElement()
+        if (onFreePlace && !model.editing) model.startEditing()
     }
 
     private fun startDrag(p: Press, app: LauncherApp, at: Point) {
@@ -1423,7 +1447,6 @@ class LauncherView(
             Gesture.Ignored -> {}
             Gesture.None -> {
                 if (hypot(dx, dy) <= PRESS_SLOP) return
-                cancelLongPress()
                 swallowClick = true
                 val app = p.app
                 when {
@@ -1464,7 +1487,9 @@ class LauncherView(
     private fun endPress(velocityY: Float = 0f) {
         val p = press ?: return
         press = null
-        cancelLongPress()
+        // Before the tap's click, which may end the edit mode.
+        val freeTap = p.onFreePlace && p.gesture == Gesture.None && !p.longPressed && !model.editing
+        freeTaps = if (freeTap) freeTaps + 1 else 0
         stopEdgeTurn()
         reorderJob?.cancel()
         reorderJob = null

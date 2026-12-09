@@ -131,6 +131,13 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    half a second later. *Would help:* `onLongPress { event -> }` on `Div`, timed by the window
    (with the platform's slop and timeout) and cancelled by `cancelPress`, which also keeps the
    click from firing.
+   *Done (I4, LAUNCHER-ROADMAP.md H4):* the root's `onLongPress` replaced the timer, its job and
+   the `onHover(false)` link; the window cancels it when the touch scrolls and makes no click of
+   the lift. Still the launcher's own: the root decides what the long press means from fields
+   that the pressed app or widget set on the way up (`event.propagate()` where it means
+   nothing), and the click a swipe or drag leaves behind, which the window still sends when the
+   finger lifts over what it pressed. A mouse has no long press; a right click starts the edit
+   mode instead.
 2. **`onScrollWheel` captures touch swipes.** The home screen first opened the drawer on the
    mouse wheel too. On the device a swipe up then opened the drawer already scrolled to its
    end. `Window.canScroll` counts any element with a scroll handler as scrollable, so

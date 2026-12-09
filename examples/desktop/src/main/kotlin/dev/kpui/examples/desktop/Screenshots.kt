@@ -153,8 +153,10 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         // A finger resting on "Maps".
         val maps = window.window.boundsOf("sample.maps")
-        window.window.mouseDown(maps.x + maps.width / 2, maps.y + 20f, touch = true)
+        window.window.touchDown(0, maps.x + maps.width / 2, maps.y + 20f, window.timeNanos / 1_000_000)
         window.advance(600)
+        // The window's long press fires before a frame.
+        window.renderPng()
     }
     launcher("launcher-shortcuts") { window, model ->
         model.openDrawer()
@@ -162,8 +164,9 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         // A finger resting on "Messages", whose shortcuts come first in its menu.
         val messages = window.window.boundsOf("sample.messages")
-        window.window.mouseDown(messages.x + messages.width / 2, messages.y + 20f, touch = true)
+        window.window.touchDown(0, messages.x + messages.width / 2, messages.y + 20f, window.timeNanos / 1_000_000)
         window.advance(600)
+        window.renderPng()
     }
     launcher("launcher-drawer-wide", width = 1100) { window, model ->
         model.openDrawer()
@@ -187,9 +190,10 @@ private fun launcherShots(shot: Shot) {
     }
     // A finger resting on a free place of the home screen starts the edit mode.
     launcher("launcher-edit") { window, _ ->
-        window.window.mouseDown(300f, 440f, touch = true)
+        window.window.touchDown(0, 300f, 440f, window.timeNanos / 1_000_000)
         window.advance(600)
-        window.window.mouseUp(300f, 440f)
+        window.renderPng()
+        window.window.touchUp(0, 300f, 440f, window.timeNanos / 1_000_000)
     }
     // The clock lifted in the edit mode and carried down the page, where two rows are free.
     val fourApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
@@ -225,22 +229,23 @@ private fun launcherShots(shot: Shot) {
         val maps = window.window.boundsOf("sample.maps")
         val x = maps.x + maps.width / 2
         val y = maps.y + 20f
-        window.window.mouseDown(x, y, touch = true)
+        window.window.touchDown(0, x, y, window.timeNanos / 1_000_000)
         window.advance(600)
-        window.window.mouseMove(x + 20f, y + 20f)
+        window.renderPng()
+        window.window.touchMove(0, x + 20f, y + 20f, window.timeNanos / 1_000_000)
         window.renderPng()
     }
     launcher("launcher-drag") { window, _ ->
         liftMaps(window)
         val slot = window.window.boundsOf("cell-0-13")
-        window.window.mouseMove(slot.x + 6f, slot.y + slot.height / 2)
+        window.window.touchMove(0, slot.x + 6f, slot.y + slot.height / 2, window.timeNanos / 1_000_000)
         window.renderPng()
         window.advance(350)
     }
     launcher("launcher-folder-onto") { window, _ ->
         liftMaps(window)
         val slot = window.window.boundsOf("cell-0-13")
-        window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+        window.window.touchMove(0, slot.x + slot.width / 2, slot.y + slot.height / 2, window.timeNanos / 1_000_000)
     }
     // A folder on the home screen, and the same folder opened, with a badge from one of its apps.
     val withFolder = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
