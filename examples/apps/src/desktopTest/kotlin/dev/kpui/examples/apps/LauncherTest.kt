@@ -337,10 +337,15 @@ class LauncherTest {
         host.renderPng()
         assertEquals(false, window.contentIsDark)
 
-        // A wallpaper that does not say gets light text and icons, over a shade.
+        // Dark text on a light wallpaper needs no shadow.
+        assertTrue(window.scene.ops.none { it is DrawOp.GlyphShadow })
+
+        // A wallpaper that does not say gets light text and icons, with a shadow under the
+        // text instead of a shade over the wallpaper.
         model.wallpaperTone = WallpaperTone.Unknown
         host.renderPng()
         assertEquals(true, window.contentIsDark)
+        assertTrue(window.scene.ops.any { it is DrawOp.GlyphShadow })
     }
 
     private fun openMenuOn(id: String) {

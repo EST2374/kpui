@@ -352,8 +352,8 @@ data class AppDrag(
 /**
  * How light the wallpaper behind the home screen is. It picks the colour of the clock, the labels
  * and the system bars' icons: dark ones on a [Light] wallpaper, light ones on a [Dark] one. When
- * it is [Unknown] (many live wallpapers report no colours), the text is light and a soft shade at
- * the top and the bottom keeps it readable on whatever is there.
+ * it is [Unknown] (many live wallpapers report no colours), the text is light, with a soft shadow
+ * that keeps it readable on whatever is there.
  */
 enum class WallpaperTone { Dark, Light, Unknown }
 

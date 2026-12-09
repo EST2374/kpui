@@ -204,6 +204,25 @@ class AndroidSceneRenderer : SceneVisitor {
         canvas.restore()
     }
 
+    override fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
+        if (color.isTransparent) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) error("Glyph runs need Android 12; use AndroidTextSystem")
+        val font = AndroidFonts.apply(run.font, run.size, glyphPaint) ?: return
+        glyphPaint.color = color.argb
+        if (blur > 0f) {
+            // The same conversion as a box shadow's (see `shadow`).
+            val radius = max(0.1f, (blur / 2f - 0.5f) / 0.57735f)
+            glyphPaint.maskFilter = blurs.getOrPut(radius) { BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
+        }
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x + offsetX, y + offsetY)
+        canvas.drawGlyphs(run.glyphs, 0, run.positions, 0, run.glyphs.size, font, glyphPaint)
+        canvas.restore()
+        // The paint is shared with the glyphs, which must come out sharp.
+        glyphPaint.maskFilter = null
+    }
+
     override fun picture(
         image: Image,
         x: Float, y: Float, width: Float, height: Float,
