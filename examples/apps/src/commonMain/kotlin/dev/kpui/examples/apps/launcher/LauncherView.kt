@@ -23,6 +23,16 @@ private const val PULL_HEIGHT = 0.4f
 /** How much of the way a pull must cover for the drawer to open or close when the finger lifts. */
 private const val PULL_TURN = 0.2f
 
+/**
+ * How fast, in logical pixels a second, a finger must lift for its direction to decide over
+ * [PULL_TURN]: a short flick up opens the drawer, a flick back down lets it fall closed. About
+ * what Android's launcher takes for a fling (half a dp a millisecond).
+ */
+private const val PULL_FLING = 500f
+
+/** The shortest glide of the drawer after a flick, so that it is still seen to move. */
+private const val MIN_GLIDE_MILLIS = 100
+
 /** How far the drawer slides as it glides in or out. */
 private const val DRAWER_SHIFT = 72f
 
@@ -219,7 +229,7 @@ class LauncherView(
         // this decides between a tap, a long press, a swipe and a drag.
         onMouseDown { event -> if (event.button == MouseButton.Left) beginPress(event) else forgetPressedElement() }
         onMouseMove { event -> if (event.isDragging) movePress(event.position) }
-        onMouseUp { event -> if (event.button == MouseButton.Left) endPress() }
+        onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityY) }
 
         drawerShade(drawerShown)
         home()
@@ -837,9 +847,10 @@ class LauncherView(
     private fun drawerTarget(): Float = if (pull >= 0f) pull else if (model.drawerOpen) 1f else 0f
 
     /**
-     * A finger moves the drawer at once, and so does leaving the launcher; otherwise it glides.
+     * A finger moves the drawer at once, and so does leaving the launcher; otherwise it glides,
+     * as fast as the finger left it.
      */
-    private fun drawerMillis(): Int = if (pull >= 0f || !model.drawerMoving) 0 else LauncherModel.DRAWER_MILLIS
+    private fun drawerMillis(): Int = if (pull >= 0f || !model.drawerMoving) 0 else model.drawerGlideMillis
 
     private fun ParentElement.searchBar() = div {
         id("search")
@@ -1449,7 +1460,8 @@ class LauncherView(
         }
     }
 
-    private fun endPress() {
+    /** Ends the press; [velocityY] is how fast a finger lifted, upwards negative, or 0. */
+    private fun endPress(velocityY: Float = 0f) {
         val p = press ?: return
         press = null
         cancelLongPress()
@@ -1478,16 +1490,37 @@ class LauncherView(
                 drawerSwiping = false
                 drawerSwipe = 0f
             }
-            Gesture.PullUp -> {
-                if (pull > PULL_TURN) model.openDrawer() else model.settleDrawer()
-                pull = -1f
-            }
-            Gesture.PullDown -> {
-                if (pull < 1f - PULL_TURN) model.closeDrawer() else model.settleDrawer()
+            Gesture.PullUp, Gesture.PullDown -> {
+                // A flick decides by its direction, whichever way the pull started; a slow lift
+                // by how far the drawer came.
+                val open = when {
+                    velocityY <= -PULL_FLING -> true
+                    velocityY >= PULL_FLING -> false
+                    p.gesture == Gesture.PullUp -> pull > PULL_TURN
+                    else -> pull >= 1f - PULL_TURN
+                }
+                val millis = glideMillis(if (open) 1f - pull else pull, if (open) -velocityY else velocityY)
+                when {
+                    open == model.drawerOpen -> model.settleDrawer(millis)
+                    open -> model.openDrawer(millis)
+                    else -> model.closeDrawer(millis)
+                }
                 pull = -1f
             }
             else -> {}
         }
+    }
+
+    /**
+     * How long the drawer glides over [remaining] of its way (0 to 1) after a finger let go of it
+     * at [speed] towards where it goes, in pixels a second (H12): as fast as the finger, so that
+     * the drawer does not slow down when it is let go, but never longer than an unhurried glide.
+     * The glide eases out, starting at three times its mean speed.
+     */
+    private fun glideMillis(remaining: Float, speed: Float): Int {
+        if (speed <= 0f) return LauncherModel.DRAWER_MILLIS
+        val distance = remaining * windowHeight * PULL_HEIGHT
+        return (3000f * distance / speed).toInt().coerceIn(MIN_GLIDE_MILLIS, LauncherModel.DRAWER_MILLIS)
     }
 
     /** Past the first and the last page the pages follow the finger only a third of the way. */

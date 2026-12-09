@@ -163,6 +163,81 @@ class LauncherTest {
         assertFalse(window.shows("Search apps"))
     }
 
+    /** The window's simulated time in milliseconds, which a finger's touches carry. */
+    private val now: Long get() = host.timeNanos / 1_000_000L
+
+    /**
+     * A finger that goes [dy] from [x], [y] in [steps] steps of [stepMillis] each and lifts
+     * with the last, or stops there and lifts [pause] ms later.
+     */
+    private fun flick(x: Float, y: Float, dy: Float, steps: Int = 4, stepMillis: Long = 10, pause: Long = 0) {
+        val t = now
+        window.touchDown(0, x, y, t)
+        val moves = if (pause > 0) steps else steps - 1
+        for (k in 1..moves) window.touchMove(0, x, y + dy * k / steps, t + stepMillis * k)
+        window.touchUp(0, x, y + dy, t + stepMillis * steps + pause)
+    }
+
+    @Test
+    fun aShortFastFlickUpOpensTheDrawerAndASlowOneDoesNot() {
+        // 40 px, an eighth of the pull: by distance this is too short.
+        flick(195f, 500f, -40f, pause = 300)
+        settle()
+        assertFalse(model.drawerOpen, "held still before lifting, it falls back")
+
+        flick(195f, 500f, -40f)
+        assertTrue(model.drawerOpen, "a flick of 1000 px a second opens it")
+        settle()
+        assertTrue(window.shows("Search apps"))
+        assertFalse(window.shows("09:41"))
+
+        // A flick of 4000 px a second: the drawer goes on as fast, quicker than its usual glide.
+        assertTrue(window.back())
+        settle()
+        flick(195f, 500f, -60f, steps = 3, stepMillis = 5)
+        assertTrue(model.drawerOpen)
+        assertTrue(model.drawerGlideMillis < LauncherModel.DRAWER_MILLIS, "glide: ${model.drawerGlideMillis} ms")
+        host.advance(model.drawerGlideMillis.toLong())
+        host.renderPng()
+        assertFalse(model.drawerMoving, "it has arrived by then")
+    }
+
+    @Test
+    fun aShortFastFlickDownClosesTheDrawer() {
+        openDrawer()
+        val start = centerOf("sample.maps")
+        flick(start.x, start.y, 40f)
+        settle()
+        assertFalse(model.drawerOpen)
+        assertTrue(window.shows("09:41"))
+        assertNull(model.menu)
+        assertEquals(emptyList(), catalog.launched)
+    }
+
+    @Test
+    fun theDrawerSettlesTheWayTheFingerFlicks() {
+        // Up past the turn, then back down fast: it falls closed although it came far enough.
+        val t = now
+        window.touchDown(0, 195f, 500f, t)
+        window.touchMove(0, 195f, 440f, t + 40)
+        window.touchMove(0, 195f, 380f, t + 80)
+        host.renderPng()
+        window.touchMove(0, 195f, 390f, t + 200)
+        window.touchMove(0, 195f, 400f, t + 210)
+        window.touchMove(0, 195f, 410f, t + 220)
+        window.touchUp(0, 195f, 420f, t + 230)
+        assertFalse(model.drawerOpen)
+        settle()
+        assertFalse(window.shows("Search apps"))
+
+        // A slow lift glides the unhurried way.
+        flick(195f, 500f, -200f, steps = 10, pause = 300)
+        assertTrue(model.drawerOpen, "far enough, by distance")
+        assertEquals(LauncherModel.DRAWER_MILLIS, model.drawerGlideMillis)
+        settle()
+        assertFalse(model.drawerMoving)
+    }
+
     @Test
     fun aSwipeDownClosesTheDrawer() {
         openDrawer()

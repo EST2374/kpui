@@ -367,6 +367,7 @@ fun interface LauncherClock {
 private class DrawerMotion : Entity() {
     var open by state(false)
     var moving by state(false)
+    var millis by state(LauncherModel.DRAWER_MILLIS)
 }
 
 /**
@@ -536,6 +537,12 @@ class LauncherModel(
     /** The drawer's page, from 0; the view knows how many apps fit on one. */
     var drawerPage by state(0)
         private set
+
+    /**
+     * How long the drawer's glide in or out takes: [DRAWER_MILLIS], or less when a finger
+     * flicked it on its way faster than that would go (H12).
+     */
+    val drawerGlideMillis: Int get() = drawerMotion.millis
 
     private var drawerJob: Job? = null
 
@@ -735,15 +742,18 @@ class LauncherModel(
         date = d
     }
 
-    /** Opens the drawer at the page it showed last, as Android's launchers do; it glides in. */
-    fun openDrawer() {
+    /**
+     * Opens the drawer at the page it showed last, as Android's launchers do; it glides in, in
+     * [glideMillis].
+     */
+    fun openDrawer(glideMillis: Int = DRAWER_MILLIS) {
         menu = null
-        moveDrawer(true)
+        moveDrawer(true, glideMillis)
     }
 
-    /** Closes the drawer, which glides out, and forgets the search. */
-    fun closeDrawer() {
-        if (drawerOpen) moveDrawer(false)
+    /** Closes the drawer, which glides out in [glideMillis], and forgets the search. */
+    fun closeDrawer(glideMillis: Int = DRAWER_MILLIS) {
+        if (drawerOpen) moveDrawer(false, glideMillis)
         query = ""
         menu = null
     }
@@ -752,14 +762,15 @@ class LauncherModel(
      * Lets the drawer glide to where it is, open or closed: after a finger pulled it part of
      * the way and let go.
      */
-    fun settleDrawer() = moveDrawer(drawerOpen)
+    fun settleDrawer(glideMillis: Int = DRAWER_MILLIS) = moveDrawer(drawerOpen, glideMillis)
 
-    private fun moveDrawer(open: Boolean) {
+    private fun moveDrawer(open: Boolean, millis: Int) {
         drawerOpen = open
+        drawerMotion.millis = millis
         drawerMoving = true
         drawerJob?.cancel()
         drawerJob = launch {
-            delay(DRAWER_MILLIS.toLong())
+            delay(millis.toLong())
             drawerMoving = false
         }
     }

@@ -144,7 +144,10 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - After I4: the long press, the swipe up and the click that a long press swallows come from the
   framework. The launcher's own timers and fields go, and FEEDBACK points 1 to 3 are closed.
 - A fling up opens the drawer by velocity, even when it is short. The drawer follows the finger
-  while it moves (with H12).
+  while it moves (with H12). **Done:** the framework hands a touch drag's release speed to its
+  `onMouseUp` (`MouseEvent.velocityY`); a lift faster than 500 px a second decides by its
+  direction, so a short flick up opens the drawer and one down closes it, and a slower lift
+  decides by distance (`PULL_TURN`) as before.
 - A swipe down on the drawer, with its list at the top, goes back to the home screen. **Done
   ahead of I4**, with the same drag as the swipe up: on a touch screen the window passes a swipe
   on as a drag only when the list cannot scroll that way, so it arrives exactly at the top; a
@@ -360,7 +363,9 @@ What the maintainer noticed with the launcher as their home app, and what change
   from their icon with `makeClipRevealAnimation`, and the drawer stays until the app covers it
   instead of closing under the finger, which showed the home screen for a moment. The drawer
   is pages of a grid instead of one long list (the maintainer's wish), with dots and a search
-  that starts at the first page. Not yet: settling by velocity (I4).
+  that starts at the first page. **Settling by velocity:** the drawer settles the way the finger
+  flicked, even back against how far it came, and glides the rest of the way as fast as the
+  finger went (between 100 and 240 ms; the ease-out starts at three times its mean speed).
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
 
