@@ -958,7 +958,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android) and part 2a (native Linux) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux) and part 2b (text fields) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -1009,6 +1009,19 @@ own (`kpui-native/scripts/check-atspi.sh`), not yet with Orca itself. Left for t
 parts: text fields through AT-SPI's Text interface (caret, selection, echo of typed text, which
 needs AccessKit's text runs), the JVM window, the native hosts on macOS and Windows with M6's
 part 6, Android reading `rangeValue`, and Tab following the tree.
+
+**Part 2b done: text fields** (ARCHITECTURE.md, "Semantics"; steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). A text field's semantics gained its selection and the
+place of each character (`SemanticsText`), and the window takes a selection from a screen
+reader (`setTextSelectionFromAccessibility`). On Linux the field becomes AccessKit's text runs,
+so AT-SPI's Text interface reads characters, words and their boxes, follows the caret and the
+selection, and Orca hears typed text as the runs change; checked with
+`check-atspi.sh --text/--select/--type`, not yet with Orca itself. Decisions: a character is a
+code point, as the caret steps, not a grapheme cluster; runs hold at most 255 characters, as
+AccessKit stores word starts in bytes; runs are laid out left to right, since a field is one
+line measured from the left. Android got the selection, `ACTION_SET_SELECTION` and
+`rangeValue` as `RangeInfo`. Left: TalkBack's movement by character and word in a field, loose
+texts through the Text interface, the JVM window, macOS and Windows, and Tab following the tree.
 
 ### M9 · Kotlin/Native performance
 

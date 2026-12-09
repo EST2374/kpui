@@ -42,6 +42,7 @@ enum {
     KPUI_AK_ROLE_DIALOG = ACCESSKIT_ROLE_DIALOG,
     KPUI_AK_ROLE_LIST = ACCESSKIT_ROLE_LIST,
     KPUI_AK_ROLE_SCROLL_VIEW = ACCESSKIT_ROLE_SCROLL_VIEW,
+    KPUI_AK_ROLE_TEXT_RUN = ACCESSKIT_ROLE_TEXT_RUN,
 
     KPUI_AK_ACTION_CLICK = ACCESSKIT_ACTION_CLICK,
     KPUI_AK_ACTION_FOCUS = ACCESSKIT_ACTION_FOCUS,
@@ -54,6 +55,7 @@ enum {
     KPUI_AK_ACTION_SCROLL_INTO_VIEW = ACCESSKIT_ACTION_SCROLL_INTO_VIEW,
     KPUI_AK_ACTION_SET_VALUE = ACCESSKIT_ACTION_SET_VALUE,
     KPUI_AK_ACTION_COLLAPSE = ACCESSKIT_ACTION_COLLAPSE,
+    KPUI_AK_ACTION_SET_TEXT_SELECTION = ACCESSKIT_ACTION_SET_TEXT_SELECTION,
 
     KPUI_AK_TOGGLED_FALSE = ACCESSKIT_TOGGLED_FALSE,
     KPUI_AK_TOGGLED_TRUE = ACCESSKIT_TOGGLED_TRUE,
@@ -87,6 +89,12 @@ static struct {
     __typeof__(accesskit_node_set_disabled) *node_set_disabled;
     __typeof__(accesskit_node_set_read_only) *node_set_read_only;
     __typeof__(accesskit_node_set_clips_children) *node_set_clips_children;
+    __typeof__(accesskit_node_set_character_lengths) *node_set_character_lengths;
+    __typeof__(accesskit_node_set_character_positions) *node_set_character_positions;
+    __typeof__(accesskit_node_set_character_widths) *node_set_character_widths;
+    __typeof__(accesskit_node_set_word_starts) *node_set_word_starts;
+    __typeof__(accesskit_node_set_text_selection) *node_set_text_selection;
+    __typeof__(accesskit_node_set_text_direction) *node_set_text_direction;
     __typeof__(accesskit_tree_update_with_capacity_and_focus) *tree_update_with_capacity_and_focus;
     __typeof__(accesskit_tree_update_push_node) *tree_update_push_node;
     __typeof__(accesskit_tree_update_set_tree_info) *tree_update_set_tree_info;
@@ -128,6 +136,12 @@ static int kpui_ak_load(void) {
         KPUI_AK_FIND(node_set_disabled, accesskit_node_set_disabled)
         KPUI_AK_FIND(node_set_read_only, accesskit_node_set_read_only)
         KPUI_AK_FIND(node_set_clips_children, accesskit_node_set_clips_children)
+        KPUI_AK_FIND(node_set_character_lengths, accesskit_node_set_character_lengths)
+        KPUI_AK_FIND(node_set_character_positions, accesskit_node_set_character_positions)
+        KPUI_AK_FIND(node_set_character_widths, accesskit_node_set_character_widths)
+        KPUI_AK_FIND(node_set_word_starts, accesskit_node_set_word_starts)
+        KPUI_AK_FIND(node_set_text_selection, accesskit_node_set_text_selection)
+        KPUI_AK_FIND(node_set_text_direction, accesskit_node_set_text_direction)
         KPUI_AK_FIND(tree_update_with_capacity_and_focus, accesskit_tree_update_with_capacity_and_focus)
         KPUI_AK_FIND(tree_update_push_node, accesskit_tree_update_push_node)
         KPUI_AK_FIND(tree_update_set_tree_info, accesskit_tree_update_set_tree_info)
@@ -169,6 +183,28 @@ static void kpui_ak_node_set_range(void *node, double value, double min, double 
 static void kpui_ak_node_set_disabled(void *node) { kpui_ak.node_set_disabled(node); }
 static void kpui_ak_node_set_read_only(void *node) { kpui_ak.node_set_read_only(node); }
 static void kpui_ak_node_set_clips_children(void *node) { kpui_ak.node_set_clips_children(node); }
+
+/*
+ * What a text run knows about its characters, as AT-SPI's Text interface reads them: each
+ * character's length in UTF-8 bytes of the run's value, where it starts and how wide it is
+ * (in the run's coordinates, from its left edge), and which characters start words. AccessKit
+ * copies the arrays. Positions mean nothing to it without a direction; kpui lays a field out on
+ * one line and measures from the left, so it is left to right.
+ */
+static void kpui_ak_node_set_text_run(void *node, size_t count, const uint8_t *lengths, const float *positions,
+                                      const float *widths, size_t word_count, const uint8_t *word_starts) {
+    kpui_ak.node_set_character_lengths(node, count, lengths);
+    kpui_ak.node_set_character_positions(node, count, positions);
+    kpui_ak.node_set_character_widths(node, count, widths);
+    kpui_ak.node_set_word_starts(node, word_count, word_starts);
+    kpui_ak.node_set_text_direction(node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+}
+
+/* A text field's selection, from the character [anchor_index] of the run [anchor] to [focus_index] of [focus]. */
+static void kpui_ak_node_set_text_selection(void *node, uint64_t anchor, size_t anchor_index, uint64_t focus, size_t focus_index) {
+    struct accesskit_text_selection selection = { { anchor, anchor_index }, { focus, focus_index } };
+    kpui_ak.node_set_text_selection(node, selection);
+}
 
 static void kpui_ak_node_set_bounds(void *node, double x0, double y0, double x1, double y1) {
     struct accesskit_rect rect = { x0, y0, x1, y1 };
@@ -217,6 +253,12 @@ typedef struct {
     char *text;
     int has_number;
     double number;
+    /* The selection of a SET_TEXT_SELECTION action: run nodes and character indices in them. */
+    int has_selection;
+    uint64_t anchor_node;
+    uint64_t anchor_index;
+    uint64_t focus_node;
+    uint64_t focus_index;
 } KpuiAkRequest;
 
 #define KPUI_AK_QUEUE_SIZE 64
@@ -254,24 +296,31 @@ static void kpui_ak_queue(KpuiAccessKit *ak, KpuiAkRequest request) {
 
 /* A screen reader came: the tree follows from the UI thread, so none is given here. */
 static struct accesskit_tree_update *kpui_ak_on_activate(void *data) {
-    KpuiAkRequest request = { KPUI_AK_ACTIVATED, 0, 0, NULL, 0, 0.0 };
+    KpuiAkRequest request = { .kind = KPUI_AK_ACTIVATED };
     kpui_ak_queue(data, request);
     return NULL;
 }
 
 static void kpui_ak_on_deactivate(void *data) {
-    KpuiAkRequest request = { KPUI_AK_DEACTIVATED, 0, 0, NULL, 0, 0.0 };
+    KpuiAkRequest request = { .kind = KPUI_AK_DEACTIVATED };
     kpui_ak_queue(data, request);
 }
 
 static void kpui_ak_on_action(struct accesskit_action_request *action, void *data) {
-    KpuiAkRequest request = { KPUI_AK_ACTION, (int)action->action, action->target_node, NULL, 0, 0.0 };
+    KpuiAkRequest request = { .kind = KPUI_AK_ACTION, .action = (int)action->action, .target = action->target_node };
     if (action->data.has_value) {
         if (action->data.value.tag == ACCESSKIT_ACTION_DATA_VALUE && action->data.value.value != NULL) {
             request.text = strdup(action->data.value.value);
         } else if (action->data.value.tag == ACCESSKIT_ACTION_DATA_NUMERIC_VALUE) {
             request.has_number = 1;
             request.number = action->data.value.numeric_value;
+        } else if (action->data.value.tag == ACCESSKIT_ACTION_DATA_SET_TEXT_SELECTION) {
+            struct accesskit_text_selection selection = action->data.value.set_text_selection;
+            request.has_selection = 1;
+            request.anchor_node = selection.anchor.node;
+            request.anchor_index = selection.anchor.character_index;
+            request.focus_node = selection.focus.node;
+            request.focus_index = selection.focus.character_index;
         }
     }
     kpui_ak.action_request_free(action);
@@ -324,7 +373,20 @@ static void kpui_ak_text_free(char *text) { free(text); }
 /* Queues [request] as if a screen reader had sent it, for tests. */
 static void kpui_ak_simulate(KpuiAccessKit *ak, int kind, int action, uint64_t target, const char *text,
                              int has_number, double number) {
-    KpuiAkRequest request = { kind, action, target, text != NULL ? strdup(text) : NULL, has_number, number };
+    KpuiAkRequest request = {
+        .kind = kind, .action = action, .target = target, .text = text != NULL ? strdup(text) : NULL,
+        .has_number = has_number, .number = number,
+    };
+    kpui_ak_queue(ak, request);
+}
+
+/* Queues a SET_TEXT_SELECTION action as a screen reader would send it, for tests. */
+static void kpui_ak_simulate_selection(KpuiAccessKit *ak, uint64_t target, uint64_t anchor_node, uint64_t anchor_index,
+                                       uint64_t focus_node, uint64_t focus_index) {
+    KpuiAkRequest request = {
+        .kind = KPUI_AK_ACTION, .action = KPUI_AK_ACTION_SET_TEXT_SELECTION, .target = target, .has_selection = 1,
+        .anchor_node = anchor_node, .anchor_index = anchor_index, .focus_node = focus_node, .focus_index = focus_index,
+    };
     kpui_ak_queue(ak, request);
 }
 

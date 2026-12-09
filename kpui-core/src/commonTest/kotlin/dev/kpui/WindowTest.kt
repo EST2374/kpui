@@ -2124,6 +2124,37 @@ class WindowTest {
     }
 
     @Test
+    fun aTextFieldTellsAScreenReaderItsSelectionAndWhereItsCharactersAre() {
+        val (window, _, _) = window {
+            div {
+                p(10.px)
+                textInput("hello world", {}) { w(150.px); px(4.px) }
+            }
+        }
+        val updates = ArrayList<SemanticsUpdate>()
+        window.onSemanticsChanged = { updates.add(it) }
+        window.redraw()
+        val field = window.semantics().nodes.single { it.role == Role.TextField }
+        val text = field.text!!
+        assertEquals(11, text.selectionFocus, "the caret starts at the end")
+        assertEquals(14f, text.caretX(0), "inside the field's padding")
+        assertEquals(field.bounds.y, text.line.y, 2f)
+        val advance = text.caretX(1) - text.caretX(0)
+        assertTrue(advance > 0f)
+        assertEquals(text.caretX(0) + 11 * advance, text.caretX(11), 0.01f)
+        assertEquals(11 * advance, text.line.width, 0.01f)
+
+        updates.clear()
+        assertTrue(window.setTextSelectionFromAccessibility(field.id, 6, 11))
+        window.redraw()
+        val selected = window.semantics().node(field.id)!!.text!!
+        assertEquals(6, selected.selectionAnchor)
+        assertEquals(11, selected.selectionFocus)
+        assertTrue(updates.any { field.id in it.changed }, "a moved caret is news for the screen reader")
+        assertFalse(window.setTextSelectionFromAccessibility(12345, 0, 0))
+    }
+
+    @Test
     fun aScreenReaderScrollsALooseTextIntoView() {
         val (window, _, _) = window {
             div {

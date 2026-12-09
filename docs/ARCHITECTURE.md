@@ -681,7 +681,18 @@ thread. AccessKit is loaded with `dlopen` and only its handful of functions are 
 program that does not ship the library runs as before. A change of structure sends the whole
 tree, which AccessKit compares with the last one itself; other frames send the nodes that
 changed. A slider's number (`rangeValue`) becomes AT-SPI's Value interface; setting it moves the
-slider one step towards the number, since kpui's sliders know their steps. The JVM window has
+slider one step towards the number, since kpui's sliders know their steps.
+
+A text field also tells where its caret and selection are and where each character lies
+(`SemanticsNode.text`, a `SemanticsText` taken from the field's layout, relative to its hitbox so
+that a reused view that moved stays right). For AT-SPI's Text interface AccessKit wants the
+text as runs, child nodes of the field: `AccessKitTextRuns` cuts the text into characters
+(code points, as the caret steps) and those into runs of at most 255, since AccessKit keeps word
+starts in bytes; a run's id is the field's id with the run's number in the upper 32 bits, so
+it cannot meet a semantics id. Each run carries its characters' UTF-8 lengths, positions,
+widths and word starts, left to right; the field's selection points into the runs and comes back
+from a screen reader the same way (`setTextSelectionFromAccessibility`). On Android the same
+selection becomes the node's text selection and `ACTION_SET_SELECTION`. The JVM window has
 none of this yet (see [ACCESSIBILITY.md](ACCESSIBILITY.md)).
 
 ### Input methods (roadmap M7)

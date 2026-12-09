@@ -2003,6 +2003,18 @@ class Window(private val host: WindowHost, private val root: View) {
         return true
     }
 
+    /**
+     * Selects from [anchor] to [focus] in the text field [id] of [semantics] (UTF-16 offsets, a
+     * caret when they are equal), as a screen reader moves the caret; whether it is one.
+     */
+    fun setTextSelectionFromAccessibility(id: Int, anchor: Int, focus: Int): Boolean {
+        val (_, element) = semanticElement(id) ?: return false
+        val input = element as? TextInput ?: return false
+        if (!input.enabled) return false
+        input.selectFromAccessibility(anchor, focus)
+        return true
+    }
+
     // -----------------------------------------------------------------------------------------
     // Back
     // -----------------------------------------------------------------------------------------

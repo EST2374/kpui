@@ -220,6 +220,26 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     /** Replaces the text, as an assistive technology asks to: the caller's `onChange` decides. */
     internal fun replaceText(text: String) = onChange(text)
+
+    /** Selects from [anchor] to [focus], as a screen reader moves the caret or selects. */
+    internal fun selectFromAccessibility(anchor: Int, focus: Int) = select(anchor, focus)
+
+    /**
+     * Selection and character edges for a screen reader, placed in [box], the field's bounds in
+     * this frame: the text's place is kept relative to the field, which a reused view may have
+     * moved since it was painted. Null before the field was painted.
+     */
+    internal fun accessibilityText(box: Rect): SemanticsText? {
+        val cx = window ?: return null
+        if (edit.lineBottom == 0f) return null
+        val text = value
+        val layout = cx.text.layout(text, textStyle)
+        val left = box.x + edit.textLeft - paintedBounds.x
+        val top = box.y + edit.lineTop - paintedBounds.y
+        val edges = FloatArray(text.length + 1) { left + layout.caretX(it) }
+        val line = Rect(left, top, layout.width, edit.lineBottom - edit.lineTop)
+        return SemanticsText(edit.anchor.coerceIn(0, text.length), edit.cursor.coerceIn(0, text.length), edges, line)
+    }
     fun placeholderColor(color: Color): TextInput = apply { placeholderColor = color }
     fun selectionColor(color: Color): TextInput = apply { selectionColor = color }
     fun caretColor(color: Color): TextInput = apply { caretColor = color }
