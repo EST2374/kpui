@@ -21,6 +21,7 @@ new contributors.
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
+| Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |

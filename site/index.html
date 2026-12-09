@@ -35,10 +35,12 @@
           kpui brings the model of <a href="https://www.gpui.rs/">GPUI</a>, the framework behind
           the Zed editor, to Kotlin: state in entities, views that are reused when nothing
           changed, a flat display list and a GPU renderer of its own. One code base runs on the
-          desktop, as a native program and on Android, including plain Android projects.
+          desktop, as a native program, on Android, including plain Android projects, and in the
+          browser.
         </p>
         <div class="actions">
           <a class="btn primary" href="docs/getting-started.html">Get started</a>
+          <a class="btn" href="gallery/">Try the gallery</a>
           <a class="btn" href="docs/">Documentation</a>
           <a class="btn" href="https://github.com/EST2374/kpui">View on GitHub</a>
         </div>
@@ -161,9 +163,10 @@
           </article>
           <article>
             <h3>Browser</h3>
-            <p>A Kotlin/Wasm target drawing with the browser's WebGPU, so that this page can
-              show the gallery live.</p>
-            <a class="tag plan" href="https://github.com/EST2374/kpui/issues/41">Planned</a>
+            <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with the browser's WebGPU
+              (on the CPU where there is none), text by HarfBuzz.
+              <a href="gallery/">The gallery runs live here.</a></p>
+            <span class="tag ok">Browsers with WebGPU, others on the CPU</span>
           </article>
         </div>
         <figure class="shot phone">

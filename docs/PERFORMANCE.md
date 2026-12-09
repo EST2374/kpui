@@ -138,6 +138,51 @@ noise. Start-up and memory, from M6 (warm starts, median of five):
 | JVM, Skia | 1123 ms | 211 MB |
 | JVM, WebGPU (`KPUI_RENDERER=gpu`) | 1409 ms | 232 MB |
 
+## The web gallery
+
+The gallery on the project's site (`/gallery/`, roadmap M10 part 4) is `examples/web` built
+with `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site`, which the Pages
+workflow runs. What a visitor downloads, in bytes as built and compressed with `gzip -9`
+(GitHub Pages compresses what it serves; the numbers say how much that can save):
+
+| Part | Size | gzip |
+| --- | --- | --- |
+| kpui and the gallery (WebAssembly) | 545 KB | 205 KB |
+| HarfBuzz (WebAssembly) | 444 KB | 179 KB |
+| JavaScript (Kotlin's glue, `bidi-js`, `linebreak`, HarfBuzz's) | 107 KB | 38 KB |
+| **Code** | **1.10 MB** | **422 KB** |
+| Noto Sans regular, italic, medium, bold | 2.51 MB | 1.28 MB |
+| Noto Sans Hebrew and Arabic, regular | 262 KB | 112 KB |
+| **With fonts** | **3.87 MB** | **1.81 MB** |
+
+The fonts are most of it. The site's set leaves out CJK (Noto Sans CJK, 20 MB) and colour
+emoji (Noto Color Emoji, 10 MB), so the gallery's one line that shows them draws boxes for
+those characters; semi-bold is made from medium, as on a desktop without that face. Subsetting
+the fonts to the characters the gallery shows would make them much smaller, but every
+character a visitor types beyond the subset would draw as a box.
+
+Time to the first frame: from adding a frame with the page (1280 × 800 CSS pixels, scale 1) to
+the end of the first frame the window drew, served from this machine (Core Ultra 7 155H, Intel
+Arc graphics through Vulkan, Chrome 158 headless with `--enable-unsafe-webgpu
+--enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist --enable-gpu`; without
+these, or in Chrome for Testing, a headless Chrome gets SwiftShader, so check that
+`(await navigator.gpu.requestAdapter()).info` names the real GPU, here `intel` / `xe-lpg`). Cold is a new browser
+profile, three runs; warm is the median of seven to nine loads with the files in the
+browser's cache, over six runs:
+
+| Gallery | Cold | Warm | Window open (warm) |
+| --- | --- | --- | --- |
+| Web, WebGPU | 335–467 ms | 160–260 ms | 100–125 ms |
+| Web, on the CPU (`?cpu`) | — | 390–450 ms | 90 ms |
+| Native, WebGPU (from above) | — | 198 ms | — |
+
+Until the window opens, the page fetches and compiles the two WebAssembly modules and registers
+the fonts; the first frame after it shapes every text of the gallery and fills the glyph
+atlas. Over a network the download comes on top: 1.8 MB is about a second and a half at
+10 Mbit/s. The harness is a page that opens the gallery in an `<iframe>` and waits for
+`window.kpuiReady` (set when the window is open) and two animation frames after it. A browser
+tab in the background draws about once a second, so measure in a visible or headless one.
+
 ## Garbage collection
 
 Kotlin/Native 2.4 links one of four collectors (`-Pgc=`): concurrent mark and sweep (`cms`,

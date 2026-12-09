@@ -3,7 +3,8 @@ name: Pages
 # Publishes the project site in site/ to GitHub Pages. The screenshots it shows are the ones
 # the README uses, copied from docs/images, so the site and the README never disagree. The API
 # reference under /api/ is made by Dokka from the libraries' KDoc, so a change of their sources
-# publishes the site again.
+# publishes the site again. The gallery under /gallery/ is examples/web, built for the browser
+# with the fonts of the site's set (roadmap M10, part 4).
 on:
   push:
     branches: [main]
@@ -15,6 +16,9 @@ on:
       - "kpui-components/src/*Main/**"
       - "kpui-gpu/src/*Main/**"
       - "kpui-wgpu/src/main/**"
+      - "kpui-web/**"
+      - "examples/gallery/**"
+      - "examples/web/**"
       - "gradle/libs.versions.toml"
       - "build.gradle.kts"
       - ".github/workflows/pages.yml"
@@ -43,8 +47,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The gallery's fonts (Noto Sans, its Hebrew and Arabic) come from Ubuntu's packages, as
+      # the screenshots' do in CI.
+      - name: Fonts
+        run: sudo apt-get update && sudo apt-get install -y fontconfig fonts-noto-core
+
       - name: API reference
         run: ./gradlew :dokkaGenerate --stacktrace
+
+      - name: The gallery for the browser
+        run: ./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site --stacktrace
 
       - name: Assemble the site
         run: |
@@ -52,6 +64,9 @@ jobs:
           cp -r site/. _site/
           cp docs/images/*.png _site/images/
           cp -r build/dokka/html _site/api
+          # Without its source map, which only a debugger reads.
+          cp -r examples/web/build/dist/wasmJs/productionExecutable _site/gallery
+          rm -f _site/gallery/*.map
 
       - uses: actions/upload-pages-artifact@v3
         with:
