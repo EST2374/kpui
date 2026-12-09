@@ -46,7 +46,7 @@ in parallel on branches of their own.
 3. **Platforms (P2).** M8 accessibility (part 1, Android, done); P2 Maven publishing and API
    stability (done, the first release is still to be made); M10 the web target (parts 1 to 4,
    common code, text, the host with WebGPU and the live gallery on the project's site, done;
-   Firefox and a gallery frame's cost in the browser are still to be checked); M11 Linux
+   Firefox is still to be checked); M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
@@ -1044,7 +1044,7 @@ performance cores, or they jump between two results.
 
 ### M10 · Web target (Kotlin/Wasm)
 
-- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · parts 1 to 4 done; Firefox and a gallery frame's cost in the browser open
+- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · parts 1 to 4 done; Firefox open
 
 **Goal.** kpui apps run in the browser, drawn with the browser's WebGPU, from the same views as
 on the desktop and Android. The first app is the gallery, live on the project's site, where
@@ -1201,9 +1201,16 @@ bold) and Noto Sans Hebrew and Arabic for its right-to-left examples, taken from
 emoji, which the site leaves out (the gallery's one line that shows them draws boxes there).
 The code is 1.1 MB (422 KB with gzip). On this machine's Intel GPU the first frame is drawn
 160 to 260 ms after the page starts loading from the cache, beside the native program's
-198 ms; numbers and the harness are in [PERFORMANCE.md](PERFORMANCE.md#the-web-gallery). Still
-open for the milestone's acceptance: Firefox with WebGPU, and a gallery frame's cost in the
-browser.
+198 ms; numbers and the harness are in [PERFORMANCE.md](PERFORMANCE.md#the-web-gallery).
+
+**A gallery frame in the browser.** `./gradlew :kpui-web:bench` (`GalleryBenchTest`) draws the
+gallery frame after frame as the native program's `--bench` does, in a Chrome window, since a
+headless Chrome for Testing draws WebGPU on SwiftShader. On this machine's Intel GPU a frame
+costs 4.1 to 7.4 ms waiting for each, against the native 2.6 to 3.0 ms; nearly all of the
+difference is the round trip to Chrome's GPU process, and submitted back to back a frame costs
+1.3 to 2.2 ms. The CPU reference costs about 1.3 times the native one. Numbers in
+[PERFORMANCE.md](PERFORMANCE.md#the-web-gallery). Still open for the milestone's acceptance:
+Firefox with WebGPU.
 
 ### M11 · Linux on ARM64 (phones and small boards)
 

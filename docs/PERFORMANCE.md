@@ -183,6 +183,37 @@ atlas. Over a network the download comes on top: 1.8 MB is about a second and a 
 `window.kpuiReady` (set when the window is open) and two animation frames after it. A browser
 tab in the background draws about once a second, so measure in a visible or headless one.
 
+What a gallery frame costs, measured as the native program's `--bench` measures it: the
+gallery at 1100 × 760 and scale 2, drawn offscreen frame after frame, once with the CPU
+reference (what a browser without WebGPU shows) and once with WebGPU, each GPU frame waiting
+until the GPU is done. `./gradlew :kpui-web:bench` runs it in a Chrome window (Chrome for
+Testing 156, which in a window gets the Intel GPU, `intel` / `xe-lpg`) and keeps the numbers in
+`kpui-web/build/results/gallery-bench.json`; `./gradlew :examples:native:runReleaseExecutableLinuxX64
+-PrunArgs=--bench` is the native side. Medians in milliseconds per frame, the range over three
+native and five browser runs on 2026-12-09, alternating, two of each pinned to the performance
+cores, with other builds running on the machine (load around 11), which is why the ranges are
+wide:
+
+| Gallery frame, 1100 × 760 at 2× | Native | Web (Chrome) |
+| --- | ---: | ---: |
+| WebGPU, waiting for each frame | 2.6–3.0 | 4.1–7.4 |
+| of it `Window.draw` (layout and paint) | – | 0.1–0.3 |
+| of it batching, uploads and submitting | – | 0.6–1.6 |
+| of it waiting for the GPU | – | 3.4–5.6 |
+| WebGPU, ten frames per wait | – | 1.3–2.2 |
+| CPU reference | 430–790 | 540–1090 |
+
+Waiting for each frame, a browser frame costs about twice a native one, and the difference is
+the wait: `onSubmittedWorkDone` answers through Chrome's GPU process, a round trip the native
+program's `wgpuDevicePoll` does not make. A page does not wait (it submits and returns to the
+event loop), and frames submitted back to back cost 1.3 to 2.2 ms each, no more than a native
+frame with its wait, an eighth of a 60 Hz frame. The work on the page's thread is small:
+`Window.draw` reuses the unchanged views of the gallery, so a frame is mostly batching and
+handing instances and atlas pages to WebGPU. The CPU reference costs about 1.3 times the
+native one: WebAssembly runs the same Kotlin a little slower than Kotlin/Native's release
+build. A page drawn on the CPU redraws the whole window in half a second to a second, so
+hovering and typing lag there; it is a fallback that shows the gallery, not one to work in.
+
 ## Garbage collection
 
 Kotlin/Native 2.4 links one of four collectors (`-Pgc=`): concurrent mark and sweep (`cms`,
