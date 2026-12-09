@@ -1,5 +1,6 @@
 // Klib ABI Dump
-// Targets: [linuxX64, wasmJs]
+// Targets: [linuxArm64, linuxX64, wasmJs]
+// Alias: linux => [linuxArm64, linuxX64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -2550,7 +2551,7 @@ final fun dev.kpui/windowSizeClass(): dev.kpui/SizeClass // dev.kpui/windowSizeC
 final inline fun <#A: dev.kpui/ParentElement, #B: reified dev.kpui/View> (#A).dev.kpui/child(kotlin/Any, noinline kotlin/Function0<#B>, noinline kotlin/Function1<#B, kotlin/Unit> = ...): #A // dev.kpui/child|child@0:0(kotlin.Any;kotlin.Function0<0:1>;kotlin.Function1<0:1,kotlin.Unit>){0§<dev.kpui.ParentElement>;1§<dev.kpui.View>}[0]
 final inline fun <#A: reified kotlin/Any> (dev.kpui/Entity).dev.kpui/subscribe(dev.kpui/Entity, crossinline kotlin/Function1<#A, kotlin/Unit>): dev.kpui/Subscription // dev.kpui/subscribe|subscribe@dev.kpui.Entity(dev.kpui.Entity;kotlin.Function1<0:0,kotlin.Unit>){0§<kotlin.Any>}[0]
 
-// Targets: [linuxX64]
+// Targets: [linux]
 final object dev.kpui/NativeImageDecoder { // dev.kpui/NativeImageDecoder|null[0]
     final var decode // dev.kpui/NativeImageDecoder.decode|{}decode[0]
         final fun <get-decode>(): kotlin/Function1<kotlin/ByteArray, dev.kpui/Image>? // dev.kpui/NativeImageDecoder.decode.<get-decode>|<get-decode>(){}[0]

@@ -11,13 +11,15 @@ new contributors.
 
 | Goal | Command |
 | --- | --- |
-| Everything CI runs | `./gradlew verify` |
+| Everything CI runs | `./gradlew verify verifyLinuxArm64` (the second needs `qemu-aarch64`) |
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | The same common tests in a headless Chrome (Kotlin/Wasm) | `./gradlew :kpui-core:wasmJsBrowserTest :kpui-gpu:wasmJsBrowserTest` |
 | Text in the browser, the browser host, and the gallery on the CPU and with WebGPU against the screenshots (pictures in `kpui-web/build/web-gallery/`) | `./gradlew :kpui-web:wasmJsBrowserTest` |
 | Serve the web gallery (WebGPU; `?cpu` draws on the CPU) | `./gradlew :examples:web:wasmJsBrowserDevelopmentRun` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
+| The same on 64-bit ARM, cross-compiled and run under `qemu-aarch64` (M11) | `./gradlew :kpui-core:linuxArm64Test :kpui-gpu:linuxArm64Test :kpui-native:linuxArm64Test` |
+| Build the native gallery for 64-bit ARM Linux | `./gradlew :examples:native:linkReleaseExecutableLinuxArm64` |
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
 | The same in the browser (opens a Chrome window, which gets the machine's GPU; JSON in `kpui-web/build/results/`) | `./gradlew :kpui-web:bench` |
@@ -202,14 +204,22 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   and kpui-native): changing the version means comparing every struct used. Call the method
   handles with `invoke`, not `invokeExact`; a function that returns a struct takes a
   `SegmentAllocator` first.
-- Kotlin/Native targets are `linuxX64` in `kpui-core`, `kpui-components`, `kpui-gpu` and the
-  gallery (`kpui-native` is `linuxX64` only), plus `mingwX64`, `macosArm64`, `macosX64` only with
+- Kotlin/Native targets are `linuxX64` and `linuxArm64` in `kpui-core`, `kpui-components`,
+  `kpui-gpu`, the gallery and `kpui-native` (whose code is in `linuxMain`, for both), plus
+  `mingwX64`, `macosArm64`, `macosX64` only with
   `-Pkpui.allNativeTargets` (releases pass it; Windows and macOS are deferred, see M5b and M6
   part 6 in the roadmap). Their code goes in `desktopNativeMain` and must stay free of
   Linux-only APIs, since releases still compile it for Windows and macOS. The klib ABI dumps
   list the everyday targets; update them without the property. Coroutines
   that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
   not exist on the native desktop.
+- `linuxArm64` (roadmap M11) is always cross-compiled: Kotlin/Native has no compiler for ARM64
+  hosts. kpui-native's bindings and programs use a sysroot of Debian arm64 packages that the
+  root project fetches (`gradle/linux-arm64-sysroot.gradle.kts`, list in
+  `gradle/linux-arm64-sysroot.txt`, made by `kpui-native/scripts/linux-arm64-sysroot-packages.sh`),
+  never the machine's libraries. `linuxArm64Test` (`gradle/linux-arm64-test.gradle.kts`) runs the
+  test program under `qemu-aarch64` in that sysroot; `-Pkpui.qemuAarch64=` (empty) runs it
+  directly on an ARM machine.
 - The browser target is `wasmJs` (roadmap M10) in `kpui-core`, `kpui-components`, `kpui-gpu`
   and the gallery. Its tests run in a headless Chrome through Karma; where none is on the path
   (`google-chrome`, `chromium`), point `CHROME_BIN` at one, for example Playwright's

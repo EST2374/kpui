@@ -118,7 +118,7 @@ so its lines start without indentation). Where the two differ:
 
 `commonMain` holds the views (`Views.kt`), the runner with the scenarios (`Runner.kt`) and the
 report (`Report.kt`); it talks to the platform through `BenchmarkHost`. `desktopMain` implements
-that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). `linuxX64Main` does the same for
+that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). `linuxMain` does the same for
 Kotlin/Native (`NativeHost.kt`, `Main.kt`): WebGPU through `kpui-native`, text from HarfBuzz
 and FreeType, as in a native window. The tests run every scenario with small numbers, on the GPU too
 where there is an adapter, on the JVM and on Kotlin/Native (`NativeBenchmarksTest`), and are

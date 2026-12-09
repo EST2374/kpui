@@ -19,6 +19,8 @@ kotlin {
 
     // Kotlin/Native desktop (roadmap M6).
     linuxX64()
+    // Linux on 64-bit ARM (roadmap M11): phones with a mainline Linux, boards, ARM laptops.
+    linuxArm64()
     // Windows and macOS only with -Pkpui.allNativeTargets (releases pass it): nothing runs there
     // yet (M5b and M6 part 6 are deferred), and their cross-compiles slowed every build.
     if (providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)) {

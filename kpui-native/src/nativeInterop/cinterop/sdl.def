@@ -2,4 +2,5 @@
 headers = SDL3/SDL.h
 headerFilter = SDL3/**
 # As for text.def: the system's library, with what it needs of the system's glibc left for run time.
-linkerOpts = -L/usr/local/lib -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib -lSDL3 --allow-shlib-undefined
+linkerOpts = -lSDL3 --allow-shlib-undefined
+linkerOpts.linux_x64 = -L/usr/local/lib -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib
