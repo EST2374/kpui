@@ -78,7 +78,7 @@ examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md, RELEASING.md,
-                   api/ (module pages for Dokka), README images
+                   GPUI-REFERENCE.md, api/ (module pages for Dokka), README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 
@@ -86,7 +86,8 @@ Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input 
 work (view caching, GPU renderer, Kotlin/Native, IME, accessibility) is broken into milestones in
 `docs/ROADMAP.md`; work on one milestone per branch and follow its rules section. When asked to
 continue without a named milestone, take the first open item of the roadmap's "What comes next";
-`docs/ASSESSMENT.md` explains why that order was chosen.
+`docs/ASSESSMENT.md` explains why that order was chosen. Before designing an item, look up in
+`docs/GPUI-REFERENCE.md` where GPUI already solved it and which traps it names.
 
 ## How a frame works (the short version)
 
