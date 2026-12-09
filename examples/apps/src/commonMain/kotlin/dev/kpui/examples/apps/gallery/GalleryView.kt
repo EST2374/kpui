@@ -40,17 +40,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             albumScreen(open)
             return@surface
         }
-        div {
-            row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-            text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
-            // The trash is under the albums, as the phone's gallery keeps it in its menu.
-            if (model.tab == GalleryTab.Albums && model.canChange) {
-                div {
-                    id("open-trash")
-                    size(44.px); center(); flexNone(); cursorPointer()
-                    role(Role.Button); label("Trash")
-                    onClick { model.openTrash() }
-                    icon(GalleryIcons.Trash) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+        if (model.selecting) selectionBar() else {
+            div {
+                row(); itemsCenter(); h(56.px); px(20.px); flexNone()
+                text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+                // The trash is under the albums, as the phone's gallery keeps it in its menu.
+                if (model.tab == GalleryTab.Albums && model.canChange) {
+                    div {
+                        id("open-trash")
+                        size(44.px); center(); flexNone(); cursorPointer()
+                        role(Role.Button); label("Trash")
+                        onClick { model.openTrash() }
+                        icon(GalleryIcons.Trash) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                    }
                 }
             }
         }
@@ -62,7 +64,49 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         ) {
             if (model.tab == GalleryTab.Albums) albumList() else grid()
         }
-        tabBar()
+        if (model.selecting) selectionActions() else tabBar()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Selection (G7): a long press selects, a drag goes on selecting, taps add and remove.
+
+    private fun ParentElement.selectionBar() = div {
+        id("selection-bar")
+        row(); itemsCenter(); gap(8.px); h(56.px); px(8.px); flexNone()
+        onBack { model.clearSelection() }
+        div {
+            id("selection-close")
+            size(44.px); center(); flexNone(); cursorPointer()
+            role(Role.Button); label("End selecting")
+            onClick { model.clearSelection() }
+            icon(GalleryIcons.Close) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+        }
+        text("${model.selected.size} selected") { flex1(); size(20.px); weight(FontWeight.SemiBold) }
+        div {
+            id("select-all")
+            h(40.px); px(14.px); center(); flexNone(); cursorPointer()
+            role(Role.Button); label("Select all")
+            onClick { model.toggleAll() }
+            text("All") { size(14.px); weight(FontWeight.Medium); color(theme.palette.accent) }
+        }
+    }
+
+    private fun ParentElement.selectionActions() = div {
+        id("selection-actions")
+        row(); justifyCenter(); gap(8.px); h(60.px); flexNone(); py(6.px)
+        if (!model.canChange) return@div
+        val allFavourite = model.selection.all { it.favorite }
+        action("selection-share", GalleryIcons.Share, "Share") { model.shareSelected() }
+        action("selection-favourite", AppIcons.Heart, if (allFavourite) "Unfavourite" else "Favourite") { model.favoriteSelected() }
+        action("selection-trash", GalleryIcons.Trash, "Delete") { model.trashSelected() }
+    }
+
+    private fun ParentElement.action(key: String, path: String, label: String, onTap: () -> Unit) = div {
+        id(key); w(96.px); col(); center(); gap(3.px); cursorPointer()
+        role(Role.Button); label(label)
+        onClick { onTap() }
+        icon(path) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+        text(label) { size(11.px); weight(FontWeight.Medium); color(theme.palette.text) }
     }
 
     // The two pages, as the phone's gallery has them at the bottom.
@@ -188,7 +232,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         onBack { model.back() }
         focusable()
         onKeyDown { event -> if (event.key == Keys.Escape) model.back() else event.propagate() }
-        div {
+        if (model.selecting) selectionBar() else div {
             row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
             div {
                 id("album-back")
@@ -203,15 +247,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
             }
         }
-        val width = windowSize().width
-        val columns = maxOf(4, (width / MIN_CELL).toInt())
-        val side = (width - GAP * (columns - 1)) / columns
-        val rows = model.albumRows(columns)
-        list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px,
-            block = { id("album-grid"); flex1() }) { index ->
-            val row = rows[index]
-            if (row is GridRow.Cells) cells(row, side)
-        }
+        mediaGrid("album-grid", albumGridList) { model.albumRows(it) }
+        if (model.selecting) selectionActions()
     }
 
     private fun Div.grid() {
@@ -222,37 +259,236 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             return
         }
+        mediaGrid("grid", gridList) { model.rows(it) }
+    }
+
+    // The grids' lists, kept across renders: the fast scroller and a pinch move them.
+    private val gridList = ListHandle()
+    private val albumGridList = ListHandle()
+
+    /**
+     * A grid of media rows ([rowsFor] builds them for a column count): selecting by long press
+     * and drag, a fast scroller along the right edge, and a pinch that changes the columns.
+     */
+    private fun Div.mediaGrid(key: String, handle: ListHandle, rowsFor: (Int) -> List<GridRow>) {
         val width = windowSize().width
-        val columns = maxOf(4, (width / MIN_CELL).toInt())
-        val side = (width - GAP * (columns - 1)) / columns
-        val rows = model.rows(columns)
-        list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px,
-            block = { id("grid"); flex1() }) { index ->
-            when (val row = rows[index]) {
-                is GridRow.Header -> header(row)
-                is GridRow.Cells -> cells(row, side)
+        val columns = model.columnsFor(width, MIN_CELL)
+        val side = cellSide(width, columns)
+        val rows = rowsFor(columns)
+        div {
+            col(); flex1(); minH(0.px)
+            onPinch { event -> pinch(event, handle, rowsFor) }
+            list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px, handle = handle,
+                block = { id(key); flex1() }) { index ->
+                when (val row = rows[index]) {
+                    is GridRow.Header -> header(row)
+                    is GridRow.Cells -> cells(row, side, index, rows)
+                }
+            }
+            if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle)
+        }
+    }
+
+    private fun cellSide(width: Float, columns: Int): Float = (width - GAP * (columns - 1)) / columns
+
+    private fun rowHeight(row: GridRow, side: Float): Float = if (row is GridRow.Header) HEADER else side + GAP
+
+    // The item of [rows] at [y] below the list's top edge and at [x] from its left edge, from
+    // where the list is scrolled to now; a header gives the first item after it.
+    private fun itemIndexAt(rows: List<GridRow>, side: Float, handle: ListHandle, x: Float, y: Float): Int {
+        if (rows.isEmpty()) return -1
+        var r = handle.firstVisibleIndex.coerceIn(0, rows.lastIndex)
+        var top = -handle.firstVisibleOffset
+        while (r < rows.lastIndex && y >= top + rowHeight(rows[r], side)) {
+            top += rowHeight(rows[r], side)
+            r++
+        }
+        return cellIndex(rows, r, x, side)
+    }
+
+    private fun cellIndex(rows: List<GridRow>, r: Int, x: Float, side: Float): Int {
+        val row = rows[r] as? GridRow.Cells ?: rows.getOrNull(r + 1) as? GridRow.Cells ?: rows.getOrNull(r - 1) as? GridRow.Cells ?: return -1
+        val col = (x / (side + GAP)).toInt().coerceIn(0, row.items.lastIndex)
+        return row.first + col
+    }
+
+    // A drag that selects: where it started, what was selected before, and the pressed cell's
+    // row and box, from which the finger's row is counted.
+    private var dragAnchor = -1
+    private var dragBase: Set<Long> = emptySet()
+    private var dragRows: List<GridRow> = emptyList()
+    private var dragRow = 0
+    private var dragTop = 0f
+    private var dragLeft = 0f
+    private var dragSide = 0f
+
+    private fun startDrag(item: MediaItem, event: MouseEvent, rowIndex: Int, col: Int, rows: List<GridRow>, side: Float) {
+        model.select(item)
+        dragBase = model.selected
+        dragAnchor = model.shown.indexOfFirst { it.id == item.id }
+        dragRows = rows
+        dragRow = rowIndex
+        dragTop = event.bounds.top
+        dragLeft = event.bounds.left - col * (side + GAP)
+        dragSide = side
+    }
+
+    private fun dragTo(event: MouseEvent) {
+        if (dragAnchor < 0) return
+        val y = event.position.y
+        var r = dragRow
+        var top = dragTop
+        while (r > 0 && y < top) {
+            r--
+            top -= rowHeight(dragRows[r], dragSide)
+        }
+        while (r < dragRows.lastIndex && y >= top + rowHeight(dragRows[r], dragSide)) {
+            top += rowHeight(dragRows[r], dragSide)
+            r++
+        }
+        val target = cellIndex(dragRows, r, event.position.x - dragLeft, dragSide)
+        if (target >= 0) model.selectRange(dragBase, dragAnchor, target)
+    }
+
+    // The fast scroller: where along the edge the finger is (0 to 1) while it drags, and the
+    // strip's height.
+    private var scrubAt: Float? by state(null)
+    private var scrubHeight by state(0f)
+    private var scrubbed = false
+
+    private fun Div.fastScroller(rows: List<GridRow>, side: Float, handle: ListHandle) {
+        val palette = theme.palette
+        div {
+            id("fast-scroller")
+            absolute(); right(0.px); top(0.px); bottom(0.px); w(SCROLLER_W.px)
+            // A finger moving along the edge scrubs instead of scrolling the list beneath.
+            onMouseDown {
+                scrubbed = false
+                it.window.holdPress()
+            }
+            onMouseMove { event ->
+                if (!event.isDragging) return@onMouseMove event.propagate()
+                scrubbed = true
+                val at = ((event.position.y - event.bounds.top) / event.bounds.height).coerceIn(0f, 1f)
+                scrubHeight = event.bounds.height
+                scrubAt = at
+                handle.scrollToItem((at * (rows.size - 1)).toInt())
+            }
+            onMouseUp { scrubAt = null }
+            // A tap on the strip is a tap on the cell beneath it. The release that ends a scrub
+            // comes as a click too, since it is on the element pressed.
+            onClick { event ->
+                if (scrubbed) return@onClick
+                val index = itemIndexAt(rows, side, handle, event.position.x, event.position.y - event.bounds.top)
+                val item = model.shown.getOrNull(index) ?: return@onClick
+                if (model.selecting) model.toggleSelected(item) else model.open(item)
+            }
+            val at = scrubAt
+            if (at != null) {
+                val row = rows[(at * (rows.size - 1)).toInt()]
+                val first = when (row) {
+                    is GridRow.Cells -> row.items.first()
+                    is GridRow.Header -> model.shown.firstOrNull { model.dates.day(it.taken) == row.day }
+                }
+                val top = at * (scrubHeight - THUMB_H)
+                div {
+                    id("fast-scroller-thumb")
+                    absolute(); right(2.px); top(top.px); w(6.px); h(THUMB_H.px); roundedFull(); bg(palette.accent)
+                }
+                if (first != null) {
+                    div {
+                        // A width of its own: an absolute box without one shrinks its text to
+                        // the first word (FEEDBACK.md).
+                        absolute(); right(18.px); top((top + THUMB_H / 2 - 18).px)
+                        w(BUBBLE_W.px); h(36.px); px(14.px); center()
+                        drop(palette.surface, 18f)
+                        text(model.monthOf(model.dates.day(first.taken))) { size(14.px); weight(FontWeight.SemiBold); maxLines(1) }
+                    }
+                }
             }
         }
     }
 
+    // A pinch: the scale since the columns last changed, and the item under the fingers.
+    private var pinchScale = 1f
+
+    private fun pinch(event: PinchEvent, handle: ListHandle, rowsFor: (Int) -> List<GridRow>) {
+        if (event.phase != GesturePhase.Move) {
+            pinchScale = 1f
+            return
+        }
+        pinchScale *= event.scale
+        val by = when {
+            pinchScale > PINCH_STEP -> -1
+            pinchScale < 1f / PINCH_STEP -> 1
+            else -> return
+        }
+        pinchScale = 1f
+        val width = windowSize().width
+        val before = model.columnsFor(width, MIN_CELL)
+        val y = event.position.y - event.bounds.top
+        val anchor = itemIndexAt(rowsFor(before), cellSide(width, before), handle, event.position.x - event.bounds.left, y)
+        if (!model.pinchColumns(by, width, MIN_CELL) || anchor < 0) return
+        // The photo under the fingers stays about where it was.
+        val after = model.columnsFor(width, MIN_CELL)
+        val rows = rowsFor(after)
+        val row = rows.indexOfFirst { it is GridRow.Cells && anchor >= it.first && anchor < it.first + it.items.size }
+        if (row < 0) return
+        val above = (y / (cellSide(width, after) + GAP)).toInt()
+        handle.scrollToItem(maxOf(0, row - above))
+    }
+
     private fun Div.header(row: GridRow.Header) {
-        row(); itemsEnd(); h(44.px); px(16.px); pb(10.px)
-        text(row.label) { size(15.px); weight(FontWeight.SemiBold) }
+        row(); itemsEnd(); h(HEADER.px); px(16.px); pb(10.px)
+        text(row.label) { flex1(); size(15.px); weight(FontWeight.SemiBold) }
+        if (model.selecting) {
+            // As the phone's gallery: a day's check selects all of it.
+            val all = model.daySelected(row.day)
+            div {
+                id("day-${row.day}")
+                size(28.px); center(); cursorPointer(); flexNone()
+                role(Role.Checkbox); label("Select ${row.label}")
+                onClick { model.toggleDay(row.day) }
+                check(all, onPicture = false)
+            }
+        }
     }
 
-    private fun Div.cells(row: GridRow.Cells, side: Float) {
-        row(); gap(GAP.px); h((side + GAP).px); pb(GAP.px)
-        for (item in row.items) cell(item, side)
-    }
-
-    private fun Div.cell(item: MediaItem, side: Float) {
+    // A round check: white on a picture, in the text's colour on the page.
+    private fun Div.check(on: Boolean, onPicture: Boolean = true) {
         val palette = theme.palette
+        div {
+            size(22.px); roundedFull(); center()
+            if (on) bg(palette.accent) else border(2.px, if (onPicture) rgb(0xFFFFFF).withAlpha(0.9f) else palette.textMuted)
+            if (!on && onPicture) bg(rgb(0x000000).withAlpha(0.15f))
+            if (on) icon(GalleryIcons.Check) { size(14.px); stroke(2.4f); color(palette.onAccent) }
+        }
+    }
+
+    private fun Div.cells(row: GridRow.Cells, side: Float, rowIndex: Int = -1, rows: List<GridRow> = emptyList()) {
+        row(); gap(GAP.px); h((side + GAP).px); pb(GAP.px)
+        for ((col, item) in row.items.withIndex()) cell(item, side, if (rowIndex >= 0) { e -> startDrag(item, e, rowIndex, col, rows, side) } else null)
+    }
+
+    private fun Div.cell(item: MediaItem, side: Float, onSelectStart: ((MouseEvent) -> Unit)? = null) {
+        val palette = theme.palette
+        val selected = item.id in model.selected
         div {
             id("media-${item.id}")
             w(side.px); h(side.px); flexNone()
             cursorPointer()
-            onClick { model.open(item) }
+            onClick { if (model.selecting && onSelectStart != null) model.toggleSelected(item) else model.open(item) }
+            if (onSelectStart != null) {
+                onLongPress { onSelectStart(it) }
+                onContextMenu { if (model.selecting) model.toggleSelected(item) else onSelectStart(it) }
+                onMouseMove { if (it.isDragging && dragAnchor >= 0) dragTo(it) else it.propagate() }
+                onMouseUp { dragAnchor = -1; it.propagate() }
+            }
             img(model.source.thumbnail(item)) { size(side.px); bg(palette.surfacePressed) }
+            if (model.selecting && onSelectStart != null) {
+                if (selected) div { absolute(); inset(0.px); bg(palette.accent.withAlpha(0.22f)) }
+                div { absolute(); left(6.px); top(6.px); check(selected) }
+            }
             if (item.expires > 0) {
                 div {
                     absolute(); right(6.px); top(6.px)
@@ -599,6 +835,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 }
 
 private const val SWIPE = 60f
+/** A day header's height in the grid. */
+private const val HEADER = 44f
+/** The fast scroller shows from this many rows on; shorter grids are flung through. */
+private const val FAST_SCROLL_ROWS = 40
+private const val SCROLLER_W = 16f
+private const val THUMB_H = 44f
+private const val BUBBLE_W = 170f
+/** How far two fingers spread or close before the grid changes by a column. */
+private const val PINCH_STEP = 1.3f
 private const val ALBUM_PAD = 16f
 private const val ALBUM_GAP = 14f
 /** The narrowest an album's card gets before the list takes another column; a phone has two. */
@@ -615,6 +860,7 @@ private val FavouriteRed = rgb(0xFF4D5E)
 private object GalleryIcons {
     const val Back = "M15 5l-7 7 7 7"
     const val Albums = "M7 4h13v13H7zM4 7v13h13"
+    const val Check = "M5 12.5l4.5 4.5L19 7.5"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
     const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
     const val More = "M12 5.5v.01M12 12v.01M12 18.5v.01"

@@ -23,6 +23,9 @@ interface Dates {
 
     /** The local time of [millis]: "19:02", or "7:02 PM" where the phone says so. */
     fun time(millis: Long): String
+
+    /** The month [day] is in, with its year: "December 2026", as a gallery's fast scroller shows it. */
+    fun month(day: Long): String = shortDate(day).substringAfter(' ')
 }
 
 /** [Dates] in UTC with a 24-hour clock, standing still at [now]: the desktop and the tests. */
@@ -59,6 +62,11 @@ class SampleDates(private val now: Long = DEC_6_2026_NOON) : Dates {
         val d = (doy - (153 * mp + 2) / 5 + 1).toInt()
         val m = (if (mp < 10) mp + 3 else mp - 9).toInt()
         return Triple(yoe + era * 400 + if (m <= 2) 1 else 0, m, d)
+    }
+
+    override fun month(day: Long): String {
+        val (y, m, _) = civil(day)
+        return "${months[m - 1]} $y"
     }
 
     override fun time(millis: Long): String {
