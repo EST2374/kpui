@@ -147,6 +147,11 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    The swipe down that closes the drawer relies on something written nowhere: on a touch
    screen, `KpuiView` sends a drag as mouse moves only when nothing under the finger can scroll
    that way, so at a list's top a swipe down arrives as a drag, and anywhere else it scrolls.
+   *Done:* I4 made the drag and the scroll the window's, and a touch drag's `onMouseUp` now
+   carries the speed the finger lifted at (`MouseEvent.velocityX/velocityY`, from the same fit
+   as a list's fling). A flick up of 40 px opens the drawer, a flick down closes it, and the
+   drawer glides on as fast as the finger left it (H4, H12). The start point still lives in a
+   field of the view; an `onDrag` that keeps it would save that, but no app needed more yet.
 
 4. **Drawing over the wallpaper took reading `KpuiView`.** A wallpaper theme alone is not
    enough: `surface` reports the theme's colour, and `KpuiView` paints the activity window's
