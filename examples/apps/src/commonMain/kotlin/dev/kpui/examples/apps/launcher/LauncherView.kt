@@ -870,17 +870,19 @@ class LauncherView(
             pages = drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight, swipe, swiping)
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
-            model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it) }
+            model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }
         }
     }
 
     /**
-     * At the top of the drawer while an app is moved about it: a place that carries it onto the
-     * home screen, and "Uninstall" for apps that are not the system's.
+     * Over the drawer's search field while an app is moved about it: a place that carries it
+     * onto the home screen, and "Uninstall" for apps that are not the system's. [bottom] when the
+     * field is at the bottom: at the top the bar would cover the first row of apps.
      */
-    private fun ParentElement.drawerDropBar(drag: AppDrag) = div {
+    private fun ParentElement.drawerDropBar(drag: AppDrag, bottom: Boolean) = div {
         id("drawer-drop-bar")
-        absolute(); top(0.px); left(0.px); right(0.px)
+        absolute(); left(0.px); right(0.px)
+        if (bottom) bottom(0.px) else top(0.px)
         row(); gap(12.px); px(16.px); py(8.px)
         div {
             id("drop-home")

@@ -1405,6 +1405,19 @@ class LauncherTest {
     }
 
     @Test
+    fun withTheSearchAtTheBottomTheDrawersDropBarIsThereToo() {
+        openArrangedDrawer(MemoryStore())
+        model.changeSettings { it.copy(searchBar = SearchBarPlace.Bottom) }
+        host.renderPng()
+        lift("sample.terminal")
+        val bar = window.boundsOf("drop-home")
+        assertTrue(bar.y > window.boundsOf("sample.weather").bottom, "under the apps, over the search field")
+        assertTrue(bar.y < window.boundsOf("search").bottom)
+        window.mouseUp(bar.x + 10f, bar.y - 200f)
+        host.renderPng()
+    }
+
+    @Test
     fun theDrawersOrderIsReadAndWritten() {
         val layout = LauncherLayout(listOf("a"), drawer = listOf("b", "c"))
         assertEquals(layout, LauncherLayout.parse(layout.write()))
