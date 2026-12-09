@@ -72,6 +72,14 @@ fun <S : Styled> S.itemsEnd(): S = apply { style.alignItems = Align.End }
 /** Stretches children across the main axis, which a block does by default. See [itemsStart]. */
 fun <S : Styled> S.itemsStretch(): S = apply { style.alignItems = Align.Stretch }
 
+/**
+ * Lines up the first baselines of the children of a [row]: a label next to a larger heading or a
+ * text input stands on the same line as their text. A child without text is aligned with its
+ * bottom edge. A box takes the first baseline of its first child (in a row, of the first child
+ * that has one). In a column or a block this acts as [itemsStart].
+ */
+fun <S : Styled> S.itemsBaseline(): S = apply { style.alignItems = Align.Baseline }
+
 /** This child at the start of its parent's cross axis, whatever the parent's `items*` say; in a block too. */
 fun <S : Styled> S.selfStart(): S = apply { style.alignSelf = Align.Start }
 
@@ -83,6 +91,9 @@ fun <S : Styled> S.selfEnd(): S = apply { style.alignSelf = Align.End }
 
 /** This child stretched across its parent's cross axis; in a block too. See [selfStart]. */
 fun <S : Styled> S.selfStretch(): S = apply { style.alignSelf = Align.Stretch }
+
+/** This child's first baseline on the line of the other baseline-aligned children of its row. See [itemsBaseline]. */
+fun <S : Styled> S.selfBaseline(): S = apply { style.alignSelf = Align.Baseline }
 
 /**
  * Packs children at the start of the main axis, the default. A block (a `div` without [row],

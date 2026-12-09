@@ -45,6 +45,12 @@ interface TextLayout {
     /** Width of the longest unbreakable run, i.e. the narrowest the text can get. */
     val minIntrinsicWidth: Float
 
+    /**
+     * Where the glyphs of the first line stand, from the top of the layout: what
+     * [Align.Baseline] lines up. A layout that cannot tell gives its bottom edge.
+     */
+    val firstBaseline: Float get() = height
+
     /** Width of the text on a single line. */
     val maxIntrinsicWidth: Float
     val lineCount: Int

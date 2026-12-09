@@ -112,6 +112,7 @@ class AndroidTextLayout internal constructor(
 
     override val height: Float = layout.height.toFloat()
     override val lineCount: Int = layout.lineCount
+    override val firstBaseline: Float get() = layout.getLineBaseline(0).toFloat()
 
     override fun caretX(offset: Int): Float =
         if (text.isEmpty()) 0f else layout.getPrimaryHorizontal(offset.coerceIn(0, text.length))

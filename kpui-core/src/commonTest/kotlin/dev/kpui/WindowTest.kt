@@ -33,6 +33,9 @@ internal class FakeTextSystem : TextSystem {
             override val minIntrinsicWidth = (text.split(' ').maxOfOrNull { it.length } ?: 0) * advance
             override val maxIntrinsicWidth = text.length * advance
             override val lineCount = lines
+            // Like a real font: the glyphs stand four fifths of the font size below the top of a
+            // line's box (half the leading above it), and like real layouts on a whole pixel.
+            override val firstBaseline = kotlin.math.floor((lineHeight - style.fontSize) / 2f + style.fontSize * 0.8f + 0.5f)
             override fun caretX(offset: Int) = offset * advance
             override fun offsetAt(x: Float, y: Float) = ((x + advance / 2f) / advance).toInt().coerceIn(0, text.length)
         }
@@ -240,6 +243,26 @@ class WindowTest {
     private fun Window.redraw() = draw(200f, 200f)
 
     private fun Scene.quads() = ops.filterIsInstance<DrawOp.Quad>()
+
+    @Test
+    fun textsAndATextInputInARowStandOnOneBaseline() {
+        val (window, _, _) = window {
+            div {
+                row(); itemsBaseline()
+                // Boxes around the texts, which a test can find; a box stands on its first child's baseline.
+                div { id("label"); onClick {}; text("Name") { size(12.px) } }
+                div { id("big"); onClick {}; text("Big") { size(24.px) } }
+                textInput("", {}) { id("field"); textSize(16.px); p(6.px) }
+            }
+        }
+        // The fake text system puts a line's baseline at 0.9 of its font size from its top, on
+        // a whole pixel: 11 for 12 px, 22 for 24 px, 14 for 16 px.
+        val line = window.boundsOf("big").y + 22f
+        assertEquals(line, window.boundsOf("label").y + 11f)
+        assertEquals(line, window.boundsOf("field").y + 6f + 14f)
+        // The largest text sets the line: nothing is above the top of the row.
+        assertEquals(0f, window.boundsOf("big").y)
+    }
 
     @Test
     fun aTestFindsElementsByIdAndTextsByWhatTheySay() {

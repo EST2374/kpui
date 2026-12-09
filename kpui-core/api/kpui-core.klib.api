@@ -35,6 +35,7 @@ final enum class dev.kpui/AccessibilityAction : kotlin/Enum<dev.kpui/Accessibili
 }
 
 final enum class dev.kpui/Align : kotlin/Enum<dev.kpui/Align> { // dev.kpui/Align|null[0]
+    enum entry Baseline // dev.kpui/Align.Baseline|null[0]
     enum entry Center // dev.kpui/Align.Center|null[0]
     enum entry End // dev.kpui/Align.End|null[0]
     enum entry Start // dev.kpui/Align.Start|null[0]
@@ -255,6 +256,10 @@ final enum class dev.kpui/TextAlign : kotlin/Enum<dev.kpui/TextAlign> { // dev.k
     final fun values(): kotlin/Array<dev.kpui/TextAlign> // dev.kpui/TextAlign.values|values#static(){}[0]
 }
 
+abstract fun interface dev.kpui/BaselineFunction { // dev.kpui/BaselineFunction|null[0]
+    abstract fun baseline(kotlin/Float, kotlin/Float): kotlin/Float // dev.kpui/BaselineFunction.baseline|baseline(kotlin.Float;kotlin.Float){}[0]
+}
+
 abstract fun interface dev.kpui/Easing { // dev.kpui/Easing|null[0]
     abstract fun transform(kotlin/Float): kotlin/Float // dev.kpui/Easing.transform|transform(kotlin.Float){}[0]
 
@@ -340,6 +345,8 @@ abstract interface dev.kpui/TextLayout { // dev.kpui/TextLayout|null[0]
         abstract fun <get-text>(): kotlin/String // dev.kpui/TextLayout.text.<get-text>|<get-text>(){}[0]
     abstract val width // dev.kpui/TextLayout.width|{}width[0]
         abstract fun <get-width>(): kotlin/Float // dev.kpui/TextLayout.width.<get-width>|<get-width>(){}[0]
+    open val firstBaseline // dev.kpui/TextLayout.firstBaseline|{}firstBaseline[0]
+        open fun <get-firstBaseline>(): kotlin/Float // dev.kpui/TextLayout.firstBaseline.<get-firstBaseline>|<get-firstBaseline>(){}[0]
 
     abstract fun caretX(kotlin/Int): kotlin/Float // dev.kpui/TextLayout.caretX|caretX(kotlin.Int){}[0]
     abstract fun offsetAt(kotlin/Float, kotlin/Float): kotlin/Int // dev.kpui/TextLayout.offsetAt|offsetAt(kotlin.Float;kotlin.Float){}[0]
@@ -1009,6 +1016,9 @@ final class dev.kpui/LayoutNode { // dev.kpui/LayoutNode|null[0]
     final val style // dev.kpui/LayoutNode.style|{}style[0]
         final fun <get-style>(): dev.kpui/Style // dev.kpui/LayoutNode.style.<get-style>|<get-style>(){}[0]
 
+    final var baseline // dev.kpui/LayoutNode.baseline|{}baseline[0]
+        final fun <get-baseline>(): dev.kpui/BaselineFunction? // dev.kpui/LayoutNode.baseline.<get-baseline>|<get-baseline>(){}[0]
+        final fun <set-baseline>(dev.kpui/BaselineFunction?) // dev.kpui/LayoutNode.baseline.<set-baseline>|<set-baseline>(dev.kpui.BaselineFunction?){}[0]
     final var contentHeight // dev.kpui/LayoutNode.contentHeight|{}contentHeight[0]
         final fun <get-contentHeight>(): kotlin/Float // dev.kpui/LayoutNode.contentHeight.<get-contentHeight>|<get-contentHeight>(){}[0]
         final fun <set-contentHeight>(kotlin/Float) // dev.kpui/LayoutNode.contentHeight.<set-contentHeight>|<set-contentHeight>(kotlin.Float){}[0]
@@ -1520,6 +1530,8 @@ final class dev.kpui/SemanticsUpdate { // dev.kpui/SemanticsUpdate|null[0]
 final class dev.kpui/ShapedTextLayout : dev.kpui/TextLayout { // dev.kpui/ShapedTextLayout|null[0]
     final val color // dev.kpui/ShapedTextLayout.color|{}color[0]
         final fun <get-color>(): dev.kpui/Color // dev.kpui/ShapedTextLayout.color.<get-color>|<get-color>(){}[0]
+    final val firstBaseline // dev.kpui/ShapedTextLayout.firstBaseline|{}firstBaseline[0]
+        final fun <get-firstBaseline>(): kotlin/Float // dev.kpui/ShapedTextLayout.firstBaseline.<get-firstBaseline>|<get-firstBaseline>(){}[0]
     final val height // dev.kpui/ShapedTextLayout.height|{}height[0]
         final fun <get-height>(): kotlin/Float // dev.kpui/ShapedTextLayout.height.<get-height>|<get-height>(){}[0]
     final val lineCount // dev.kpui/ShapedTextLayout.lineCount|{}lineCount[0]
@@ -2448,6 +2460,7 @@ final fun <#A: dev.kpui/Styled> (#A).dev.kpui/hFull(): #A // dev.kpui/hFull|hFul
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/hidden(): #A // dev.kpui/hidden|hidden@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/inset(dev.kpui/Length): #A // dev.kpui/inset|inset@0:0(dev.kpui.Length){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/italic(kotlin/Boolean = ...): #A // dev.kpui/italic|italic@0:0(kotlin.Boolean){0§<dev.kpui.Styled>}[0]
+final fun <#A: dev.kpui/Styled> (#A).dev.kpui/itemsBaseline(): #A // dev.kpui/itemsBaseline|itemsBaseline@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/itemsCenter(): #A // dev.kpui/itemsCenter|itemsCenter@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/itemsEnd(): #A // dev.kpui/itemsEnd|itemsEnd@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/itemsStart(): #A // dev.kpui/itemsStart|itemsStart@0:0(){0§<dev.kpui.Styled>}[0]
@@ -2494,6 +2507,7 @@ final fun <#A: dev.kpui/Styled> (#A).dev.kpui/roundedB(dev.kpui/Px): #A // dev.k
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/roundedFull(): #A // dev.kpui/roundedFull|roundedFull@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/roundedT(dev.kpui/Px): #A // dev.kpui/roundedT|roundedT@0:0(dev.kpui.Px){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/row(): #A // dev.kpui/row|row@0:0(){0§<dev.kpui.Styled>}[0]
+final fun <#A: dev.kpui/Styled> (#A).dev.kpui/selfBaseline(): #A // dev.kpui/selfBaseline|selfBaseline@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/selfCenter(): #A // dev.kpui/selfCenter|selfCenter@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/selfEnd(): #A // dev.kpui/selfEnd|selfEnd@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/selfStart(): #A // dev.kpui/selfStart|selfStart@0:0(){0§<dev.kpui.Styled>}[0]

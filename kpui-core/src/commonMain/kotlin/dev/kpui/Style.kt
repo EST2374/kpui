@@ -3,7 +3,12 @@ package dev.kpui
 enum class Display { Block, Flex, None }
 enum class Position { Relative, Absolute }
 enum class FlexDirection { Row, Column }
-enum class Align { Start, Center, End, Stretch }
+/**
+ * Where items sit across a flex line. [Baseline] lines up the first baselines of the items that
+ * have one (texts, text inputs and boxes that hold them) in a row; in a column or a block it
+ * acts as [Start].
+ */
+enum class Align { Start, Center, End, Stretch, Baseline }
 enum class Justify { Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly }
 enum class Overflow { Visible, Hidden, Scroll }
 enum class TextAlign { Start, Center, End }

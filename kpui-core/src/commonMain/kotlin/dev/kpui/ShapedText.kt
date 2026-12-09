@@ -70,6 +70,7 @@ class ShapedTextLayout internal constructor(
     override val lineCount: Int get() = lines.size
     override val minIntrinsicWidth: Float get() = shaped.minIntrinsicWidth
     override val maxIntrinsicWidth: Float get() = shaped.maxIntrinsicWidth
+    override val firstBaseline: Float get() = lines[0].baseline
 
     // A colour is boxed where a `Fill` is asked for; once here instead of once per frame.
     private val fill: Fill = color

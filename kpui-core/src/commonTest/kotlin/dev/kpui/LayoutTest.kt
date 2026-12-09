@@ -300,4 +300,141 @@ class LayoutTest {
         assertEquals(159f, column.contentHeight)
         assertEquals(155f, block.contentHeight)
     }
+
+    /** A leaf [width] by [height] whose content has its first baseline at [baseline]. */
+    private fun texty(width: Float, height: Float, baseline: Float, style: Style.() -> Unit = {}): LayoutNode =
+        LayoutNode(Style().apply(style), measure = { kw, kh, _, _ -> Size(kw ?: width, kh ?: height) }).apply {
+            this.baseline = BaselineFunction { _, _ -> baseline }
+        }
+
+    @Test
+    fun aRowLinesUpTheFirstBaselinesOfItsChildren() {
+        val small = texty(40f, 20f, 16f)
+        val large = texty(30f, 40f, 30f)
+        // No baseline: it stands on its bottom edge.
+        val image = leaf(20f, 10f)
+        val row = box(small, large, image) { display = Display.Flex; gapX = 5f; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(small, 0f, 14f, 40f, 20f)
+        assertBox(large, 45f, 0f, 30f, 40f)
+        assertBox(image, 80f, 20f, 20f, 10f)
+        // 30 above the shared baseline (the large text), 10 below it (also the large text).
+        assertBox(row, 0f, 0f, 100f, 40f)
+    }
+
+    @Test
+    fun anItemThatHangsBelowTheBaselineMakesTheRowTaller() {
+        val a = texty(10f, 20f, 16f)
+        // Its baseline is high up in a tall box: 4 above, 46 below.
+        val b = texty(10f, 50f, 4f)
+        val row = box(a, b) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(a, 0f, 0f, 10f, 20f)
+        assertBox(b, 10f, 12f, 10f, 50f)
+        assertEquals(62f, row.height)
+    }
+
+    @Test
+    fun paddingBorderAndMarginsCountTowardsTheBaseline() {
+        // Content baseline 10, below 5 of padding and 2 of border: 17 from the top of its box.
+        val padded = texty(30f, 20f, 10f) { padding = Edges(5f, 0f, 0f, 0f); borderWidths = Edges.all(2f) }
+        // 20 from the top of its box, and 6 of margin above that.
+        val plain = texty(30f, 24f, 20f) { margin = Edges(6f, 0f, 0f, 0f) }
+        val row = box(padded, plain) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The measured size of the padded leaf is its content plus insets: 30 + 4 by 20 + 5 + 4.
+        assertBox(padded, 0f, 9f, 34f, 29f)
+        assertBox(plain, 34f, 6f, 30f, 24f)
+    }
+
+    @Test
+    fun aBoxTakesTheBaselineOfItsFirstChild() {
+        val label = texty(40f, 20f, 15f)
+        // A card: a title on top of a second line, inside padding. Its baseline is the title's.
+        val title = texty(60f, 30f, 24f)
+        val card = box(title, texty(60f, 20f, 15f)) { padding = Edges.all(8f) }
+        val row = box(label, card) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The card's baseline is 8 + 24 = 32 from its top; the label's 15.
+        assertBox(card, 40f, 0f, 76f, 66f)
+        assertBox(label, 0f, 17f, 40f, 20f)
+    }
+
+    @Test
+    fun aRowInsideTakesTheBaselineOfItsFirstChildThatHasOne() {
+        // An input: an icon first, then its text, in a row of their own.
+        val icon = leaf(16f, 16f)
+        val text = texty(80f, 20f, 15f)
+        val input = box(icon, text) { display = Display.Flex; alignItems = Align.Center; padding = Edges.all(6f) }
+        val label = texty(40f, 20f, 15f)
+        val row = box(label, input) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The input is 32 tall, its text at 6 from its top: baseline 21. The label moves down 6.
+        assertBox(input, 40f, 0f, 108f, 32f)
+        assertBox(label, 0f, 6f, 40f, 20f)
+    }
+
+    @Test
+    fun selfBaselineAlignsOnlyTheItemsThatAskForIt() {
+        val a = texty(10f, 20f, 16f) { alignSelf = Align.Baseline }
+        val b = texty(10f, 40f, 30f) { alignSelf = Align.Baseline }
+        val c = texty(10f, 10f, 8f)
+        val row = box(a, b, c) { display = Display.Flex; alignItems = Align.End; height = 60.px }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The baseline items line up at the start of the line; the other one keeps its own alignment.
+        assertBox(a, 0f, 14f, 10f, 20f)
+        assertBox(b, 10f, 0f, 10f, 40f)
+        assertBox(c, 20f, 50f, 10f, 10f)
+    }
+
+    @Test
+    fun inAColumnOrABlockBaselineActsAsStart() {
+        val a = texty(40f, 20f, 16f)
+        val b = texty(60f, 20f, 16f)
+        val column = box(a, b) { display = Display.Flex; direction = FlexDirection.Column; alignItems = Align.Baseline; width = 100.px }
+        val c = texty(40f, 20f, 16f)
+        val block = box(c) { alignItems = Align.Baseline; width = 100.px }
+        Layout.compute(box(column, block) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(a, 0f, 0f, 40f, 20f)
+        assertBox(b, 0f, 20f, 60f, 20f)
+        assertBox(c, 0f, 0f, 40f, 20f)
+    }
+
+    @Test
+    fun eachWrappedLineHasABaselineOfItsOwn() {
+        val a = texty(60f, 20f, 16f)
+        val b = texty(60f, 30f, 24f)
+        val c = texty(60f, 20f, 16f)
+        val d = texty(60f, 40f, 10f)
+        val row = box(a, b, c, d) { display = Display.Flex; wrap = true; width = 130.px; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // Line 1: baseline at 24, 30 tall. Line 2: c 16 above, d 30 below it: 46 tall.
+        assertBox(a, 0f, 8f, 60f, 20f)
+        assertBox(b, 60f, 0f, 60f, 30f)
+        assertBox(c, 0f, 30f, 60f, 20f)
+        assertBox(d, 60f, 36f, 60f, 40f)
+        assertEquals(76f, row.height)
+    }
+
+    @Test
+    fun aKeptRowIsLaidOutAgainWhenAChildsBaselineMovesAtTheSameSize() {
+        val label = texty(40f, 20f, 15f)
+        val old = texty(40f, 20f, 15f)
+        val children = mutableListOf(label, old)
+        val row = LayoutNode(Style().apply { display = Display.Flex; alignItems = Align.Baseline }, children)
+        val root = box(row) { display = Display.Flex; alignItems = Align.Start }
+        val engine = LayoutEngine()
+        engine.compute(root, 300f, 300f)
+        assertBox(label, 0f, 0f, 40f, 20f)
+
+        // The same size, the glyphs lower: a larger font in a box of fixed height, say.
+        val fresh = texty(40f, 20f, 19f)
+        children[1] = fresh
+        fresh.parent = row
+        val replaced = ReplacedNodes().apply { add(row, 1, old) }
+        engine.compute(root, 300f, 300f, replaced)
+        assertBox(label, 0f, 4f, 40f, 20f)
+        assertBox(fresh, 40f, 0f, 40f, 20f)
+        assertEquals(24f, row.height)
+    }
 }
