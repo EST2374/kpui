@@ -14,6 +14,7 @@ class NativeBenchmarksTest {
         feedRows = 2_000,
         editorLines = 300,
         editorVisibleLines = 20,
+        editorFileLines = 2_000,
         firstFrameWarmup = 1,
         firstFrameSamples = 2,
         warmupFrames = 2,
@@ -25,7 +26,7 @@ class NativeBenchmarksTest {
         val runner = BenchmarkRunner(host, small)
         val first = runner.run("bigList").measurements.single { it.name == "firstFrame" }
         for (sample in first.samples) assertEquals(small.listRows + 1, sample.viewsRendered)
-        for (scenario in listOf("bigList", "smallChange", "textHeavy", "feed")) {
+        for (scenario in listOf("bigList", "smallChange", "textHeavy", "editorScroll", "feed")) {
             for (measurement in runner.run(scenario).measurements) {
                 assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
                 for (sample in measurement.samples) {

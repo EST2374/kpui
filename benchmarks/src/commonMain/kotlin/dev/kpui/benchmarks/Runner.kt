@@ -6,6 +6,8 @@ import dev.kpui.FrameStats
 import dev.kpui.InternalKpuiApi
 import dev.kpui.View
 import dev.kpui.Window
+import dev.kpui.editor.ui.SampleCode
+import dev.kpui.editor.ui.EditorView as CodeEditor
 
 /**
  * What the harness needs from a platform. The desktop implementation wraps `HeadlessWindow`;
@@ -68,6 +70,8 @@ class BenchmarkConfig(
     val editorLines: Int = 5_000,
     val editorVisibleLines: Int = 200,
     val editorColumns: Int = 120,
+    /** Lines of the file the real editor opens in `editorScroll` (roadmap E0). */
+    val editorFileLines: Int = 100_000,
     /** Fresh windows opened and thrown away before first frames are measured. */
     val firstFrameWarmup: Int = 2,
     val firstFrameSamples: Int = 7,
@@ -113,13 +117,14 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
         "bigList" -> bigList()
         "smallChange" -> smallChange()
         "textHeavy" -> textHeavy()
+        "editorScroll" -> editorScroll()
         "feed" -> feed()
         "idle" -> idle()
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
@@ -129,6 +134,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
+        "editorScroll" -> "codeEditor"
         "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
@@ -140,11 +146,20 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun open(scenario: String): BenchmarkWindow = when (viewOf(scenario)) {
         "list" -> openList(BigListView(config.listRows))
         "feed" -> instrument(host.open(LIST_WIDTH, LIST_HEIGHT) { FeedView(config.feedRows) })
+        "codeEditor" -> openCodeEditor().let { (target, editor) -> editor.show(EDITOR_FILE, editorFile); target }
         else -> instrument(
             host.open(EDITOR_WIDTH, config.editorVisibleLines * LINE_HEIGHT) {
                 EditorView(config.editorLines, config.editorColumns)
             },
         )
+    }
+
+    /** The editor's file, made once: building a 100 000-line string is not what is measured. */
+    private val editorFile: String by lazy { SampleCode.lines(config.editorFileLines) }
+
+    private fun openCodeEditor(): Pair<BenchmarkWindow, CodeEditor> {
+        val editor = CodeEditor()
+        return instrument(host.open(CODE_WIDTH, CODE_HEIGHT) { editor }) to editor
     }
 
     private fun openList(view: BigListView): BenchmarkWindow =
@@ -230,6 +245,42 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
                 ),
             ),
         )
+    }
+
+    // The editor of track E (roadmap E0) on a file of editorFileLines lines: what opening it
+    // costs, then scrolling by a line per frame and jumping by a page per frame, which builds
+    // and tokenizes a screenful of lines never seen before in every frame.
+    private fun editorScroll(): ScenarioResult {
+        repeat(config.firstFrameWarmup) { openEditorFile() }
+        val open = List(config.firstFrameSamples) { openEditorFile() }
+        val (target, editor) = openCodeEditor()
+        editor.show(EDITOR_FILE, editorFile)
+        val window = target.window
+        settle(target)
+        val x = CODE_WIDTH / 2f
+        val y = CODE_HEIGHT / 2f
+        val line = editor.code.lineHeight
+        val scroll = measure(target, scrolling(window, x, y, line))
+        val jump = measure(target, scrolling(window, x, y, CODE_HEIGHT.toFloat()))
+        target.dispose()
+        return ScenarioResult(
+            "editorScroll",
+            listOf(
+                Measurement("open", "showing a file of ${config.editorFileLines} lines in a new window (input: building its rope)", open),
+                Measurement("scroll", "scrolling it by one line per frame", scroll),
+                Measurement("jump", "jumping by a page per frame, to lines not tokenized before", jump),
+            ),
+        )
+    }
+
+    private fun openEditorFile(): FrameSample {
+        host.collectGarbage()
+        val (target, editor) = openCodeEditor()
+        val started = host.nanoTime()
+        editor.show(EDITOR_FILE, editorFile)
+        val sample = measureFrame(target, host.nanoTime() - started)
+        target.dispose()
+        return sample
     }
 
     private fun feed(): ScenarioResult {
@@ -367,5 +418,8 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         const val MAX_SETTLE_FRAMES = 60
         const val FEED_STEP = 40
         const val FEED_JUMP = 20_000
+        const val CODE_WIDTH = 1000
+        const val CODE_HEIGHT = 800
+        const val EDITOR_FILE = "Large.kt"
     }
 }

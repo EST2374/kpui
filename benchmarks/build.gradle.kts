@@ -62,6 +62,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":kpui-core"))
+            // The editor of track E, for editorScroll (roadmap E0); it brings kpui-components.
+            implementation(project(":examples:editor:shared"))
         }
         getByName("desktopMain").dependencies {
             implementation(project(":kpui-wgpu"))
