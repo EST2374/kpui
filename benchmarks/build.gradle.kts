@@ -9,6 +9,8 @@ plugins {
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
+val linuxArm64Sysroot = rootProject.extra["linuxArm64Sysroot"] as File
+val wgpuNativeLinuxArm64Directory = rootProject.extra["wgpuNativeLinuxArm64Directory"] as File
 
 // The native collector and allocator to link with, for comparing them (roadmap M9):
 // -Pgc=pmcs, cms (the default), stwms or noop, and -Pallocator=std (malloc) or custom (the
@@ -40,6 +42,22 @@ kotlin {
             }
         }
     }
+    // The same on 64-bit ARM (roadmap M11), to be run on an ARM board: on x86-64 under qemu
+    // its numbers would mean nothing, so only the program is built here.
+    linuxArm64 {
+        binaries {
+            executable(listOf(NativeBuildType.RELEASE)) {
+                entryPoint = "dev.kpui.benchmarks.main"
+                baseName = "kpui-benchmarks"
+            }
+            all {
+                val lib = wgpuNativeLinuxArm64Directory.resolve("lib")
+                linkerOpts("-L$lib", "-L${linuxArm64Sysroot.resolve("usr/lib/aarch64-linux-gnu")}", "-rpath", "\$ORIGIN", "-rpath", "$lib")
+                if (nativeGc != null) binaryOption("gc", nativeGc)
+                if (nativeAllocator != null) freeCompilerArgs += "-Xallocator=$nativeAllocator"
+            }
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {
@@ -52,17 +70,20 @@ kotlin {
         getByName("desktopTest").dependencies {
             implementation(kotlin("test"))
         }
-        getByName("linuxX64Main") {
+        matching { it.name.startsWith("linux") }.configureEach {
             languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi")
-            dependencies { implementation(project(":kpui-native")) }
         }
-        getByName("linuxX64Test").dependencies {
+        linuxMain.dependencies { implementation(project(":kpui-native")) }
+        linuxTest.dependencies {
             implementation(kotlin("test"))
         }
     }
 }
 
 tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.configureEach {
+    dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
+}
 
 tasks.named<Test>("desktopTest") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")

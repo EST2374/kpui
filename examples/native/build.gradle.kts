@@ -11,6 +11,9 @@ plugins {
 // ./gradlew :examples:native:linuxTarball.
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
+// 64-bit ARM (roadmap M11), cross-compiled against the arm64 sysroot the root project fetches.
+val linuxArm64Sysroot = rootProject.extra["linuxArm64Sysroot"] as File
+val wgpuNativeLinuxArm64Directory = rootProject.extra["wgpuNativeLinuxArm64Directory"] as File
 
 kotlin {
     linuxX64 {
@@ -22,6 +25,15 @@ kotlin {
             val lib = wgpuNativeDirectory.resolve("lib")
             linkerOpts("-L$lib", "-rpath", "\$ORIGIN")
             if (buildType == NativeBuildType.DEBUG) linkerOpts("-rpath", "$lib", "-rpath", "${accessKitDirectory.resolve("lib")}")
+        }
+    }
+    linuxArm64 {
+        binaries.executable {
+            entryPoint = "dev.kpui.examples.native.main"
+            baseName = "kpui-gallery"
+            val lib = wgpuNativeLinuxArm64Directory.resolve("lib")
+            linkerOpts("-L$lib", "-L${linuxArm64Sysroot.resolve("usr/lib/aarch64-linux-gnu")}", "-rpath", "\$ORIGIN")
+            if (buildType == NativeBuildType.DEBUG) linkerOpts("-rpath", "$lib")
         }
     }
 
@@ -36,6 +48,9 @@ kotlin {
 }
 
 tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.configureEach {
+    dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
+}
 
 // The release program run from the build finds wgpu-native and AccessKit where the build fetched them.
 tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {

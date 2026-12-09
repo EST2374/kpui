@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`, `kpui-components`, `kpui-gpu` and `kpui-native`: the target `linuxArm64`, for
+  64-bit ARM Linux (phones with a mainline Linux, boards such as the Raspberry Pi, ARM laptops).
+  It is cross-compiled on x86-64; a program built for it links the arm64 builds of FreeType,
+  HarfBuzz, fontconfig, ICU, libpng, SDL3 and wgpu-native.
 - `kpui-core`: a picture whose `ImageRequest.load` gives `null` or throws is no longer loaded
   again on every frame while it is shown (on a phone, a file the app could not read was asked
   for about 140 times a second); its element keeps the placeholder. `ImageLoader.hasFailed`

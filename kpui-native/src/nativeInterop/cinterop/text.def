@@ -7,8 +7,10 @@ headerFilter = ft2build.h freetype/** hb.h hb-*.h fontconfig/** png.h pngconf.h 
 # The system's libraries (Arch and Fedora keep them in /usr/lib, Debian and Ubuntu in the
 # multiarch directory). They are newer than the glibc of Kotlin/Native's sysroot and need symbols
 # only the system's glibc has, which the program runs with: those are left for run time.
-linkerOpts = -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib -lfreetype -lharfbuzz -lfontconfig -licuuc -lpng16 \
-    --allow-shlib-undefined
+# linuxArm64 is always cross-compiled: its programs name the directory of the build's arm64
+# sysroot themselves (gradle/linux-arm64-sysroot.gradle.kts, roadmap M11).
+linkerOpts = -lfreetype -lharfbuzz -lfontconfig -licuuc -lpng16 --allow-shlib-undefined
+linkerOpts.linux_x64 = -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib
 
 ---
 

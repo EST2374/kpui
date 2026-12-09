@@ -12,3 +12,6 @@ captures/
 # Screenshots produced by ./gradlew :examples:desktop:screenshots
 /screenshots/
 .claude/settings.local.json
+
+# Core dumps qemu-aarch64 writes when an emulated test program crashes (linuxArm64Test).
+qemu_*.core

@@ -13,6 +13,9 @@ import dev.kpui.sizeFull
 import dev.kpui.text
 import dev.kpui.textInput
 import dev.kpui.w
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.CpuArchitecture
+import kotlin.native.Platform
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -70,9 +73,20 @@ class NativeAccessibilityTest {
 
     private fun idOf(label: String): Int = host.window.semantics().find(label)!!.id
 
+    /**
+     * Whether AccessKit is there to test. It must be on x86-64, where the build fetches it; it
+     * has no aarch64 build, so on linuxArm64 (roadmap M11) these tests have nothing to run.
+     */
+    @OptIn(ExperimentalNativeApi::class)
+    private fun accessKitHere(): Boolean {
+        if (Platform.cpuArchitecture == CpuArchitecture.ARM64 && !accessKitAvailable) return false
+        assertTrue(accessKitAvailable)
+        return true
+    }
+
     @Test
     fun theLibraryIsLoadedFromWhereTheBuildFetchedIt() {
-        assertTrue(accessKitAvailable)
+        if (!accessKitHere()) return
         assertNotNull(host.accessibility)
     }
 
@@ -88,6 +102,7 @@ class NativeAccessibilityTest {
 
     @Test
     fun theTreeBecomesAccessKitsNodeForNode() {
+        if (!accessKitHere()) return
         val tree = printed(changed = null)
         // The window is the root, scaling logical pixels to its own, with the semantics' roots as children.
         assertContains(tree, "(#0, Node { role: Window, children: [#1, #2, #3, #4, #5, #12], label: \"Form\", transform: Affine([2.0, 0.0, 0.0, 2.0, 0.0, 0.0]) })")
@@ -106,6 +121,7 @@ class NativeAccessibilityTest {
 
     @Test
     fun aFrameSendsWhatChangedAndTheFocus() {
+        if (!accessKitHere()) return
         host.window.focusAccessibilityNode(idOf("Name"))
         loop.step(0)
         val name = idOf("Name")
@@ -119,6 +135,7 @@ class NativeAccessibilityTest {
 
     @Test
     fun aScreenReaderPressesStepsAndTypes() {
+        if (!accessKitHere()) return
         val accessibility = host.accessibility!!
         accessibility.simulate(KPUI_AK_ACTION, KPUI_AK_ACTION_CLICK, idOf("Save 0"))
         accessibility.simulate(KPUI_AK_ACTION, KPUI_AK_ACTION_CLICK, idOf("Agree"))
@@ -138,6 +155,7 @@ class NativeAccessibilityTest {
 
     @Test
     fun aTextFieldIsReadThroughItsTextRuns() {
+        if (!accessKitHere()) return
         form.name = "Ada Lovelace"
         loop.step(0)
         val name = host.window.semantics().nodes.single { it.role == Role.TextField }.id
@@ -156,6 +174,7 @@ class NativeAccessibilityTest {
 
     @Test
     fun aScreenReaderMovesTheCaretAndSelects() {
+        if (!accessKitHere()) return
         form.name = "Ada Lovelace"
         loop.step(0)
         val name = host.window.semantics().nodes.single { it.role == Role.TextField }.id
@@ -171,6 +190,7 @@ class NativeAccessibilityTest {
 
     @Test
     fun aTextIsCutIntoCharactersAndRunsAsAccessKitCountsThem() {
+        if (!accessKitHere()) return
         val runs = AccessKitTextRuns("a\uD83D\uDE00 b")
         assertEquals(4, runs.count, "a surrogate pair is one character")
         assertEquals(listOf(1, 4, 1, 1), (0 until runs.count).map { runs.utf8Length(it) })

@@ -21,7 +21,7 @@ issue, linked next to the item.
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
@@ -1318,7 +1318,7 @@ ARM64 in every distribution named above.
 **Files.** The library modules' and examples' `build.gradle.kts`,
 `kpui-native/src/nativeInterop/cinterop/*.def`, `kpui-native/src/linuxX64Main` (moved to
 `linuxMain`), `gradle/wgpu-native.gradle.kts`, the root project's `verify`, the CI workflow,
-[SdlWindow.kt](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
+[SdlWindow.kt](../kpui-native/src/linuxMain/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
 AGENTS.md (commands and toolchain facts).
 
 **Acceptance.** `./gradlew :kpui-native:linuxArm64Test` passes in CI, gallery screenshots
@@ -1330,9 +1330,33 @@ on-screen keyboard work in the gallery's text field.
 
 **Progress.**
 
-- [ ] Part 1, the target: `linuxArm64` in every native module, the `linuxMain` move, per-target
+- [x] Part 1, the target: `linuxArm64` in every native module, the `linuxMain` move, per-target
   cinterop and pkg-config, wgpu-native for `aarch64`, and CI building and testing it (the
   choice of cross-compiling or an ARM host made and written into AGENTS.md).
+  **Done.** Cross-compiling, because the pinned Kotlin has no compiler for ARM64 hosts (no
+  `kotlin-native-prebuilt-linux-aarch64` exists), so an ARM runner could only run what x86-64
+  built. `kpui-core`, `kpui-components`, `kpui-gpu`, the gallery, `kpui-native`,
+  `examples/native` and the native benchmarks have the target; `kpui-native`'s code moved to
+  `linuxMain` and `linuxTest` unchanged, and `examples/native` and the benchmarks moved theirs
+  too. The C libraries come from a sysroot of 59 Debian arm64 packages (FreeType, HarfBuzz,
+  fontconfig, ICU, libpng, SDL3 3.4 and what they link), pinned by path and checksum on
+  snapshot.debian.org (`gradle/linux-arm64-sysroot.txt`, written by
+  `kpui-native/scripts/linux-arm64-sysroot-packages.sh`) and fetched by the build into Gradle's
+  user home, about 37 MB. That needs no root, container or multiarch package manager, and gives
+  the same sysroot on every machine. pkg-config is not used for it: the include directories
+  are known from Debian's layout, and the sysroot only exists once a task has fetched it. The
+  `.def` files keep their x86-64 library paths under `linkerOpts.linux_x64`. wgpu-native's
+  `linux-aarch64` archive is fetched next to the host's; AccessKit has no aarch64 build, so ARM64
+  programs run without a screen reader for now and its tests are left out there.
+  `linuxArm64Test` (`gradle/linux-arm64-test.gradle.kts`) runs the test program under
+  `qemu-aarch64` in the sysroot: `kpui-core` (226 tests) and `kpui-gpu` in seconds, `kpui-native`
+  from a release test binary, since its gallery takes 51 s in a debug build on x86-64 and more
+  than ten minutes emulated: all 27 tests in under four minutes, the gallery's pictures within
+  the x86-64 thresholds (0.65 to 0.91 % of pixels over 8). Under qemu wgpu finds no adapter, so
+  the WebGPU pictures are skipped there, as on a machine without a GPU; they wait for part 2's
+  hardware.
+  `./gradlew verifyLinuxArm64` gathers it, and CI runs it in a job of its own beside `verify`,
+  with the sysroot in a cache.
 - [ ] Part 2, on hardware: the gallery on a Raspberry Pi (or another ARM64 board) and on a
   phone with mainline Linux, GPU path per device, numbers in PERFORMANCE.md, an `aarch64`
   tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
