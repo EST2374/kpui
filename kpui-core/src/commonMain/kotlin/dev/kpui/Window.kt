@@ -686,6 +686,7 @@ class Window(private val host: WindowHost, private val root: View) {
         this.width = width
         this.height = height
         this.scale = scale
+        layoutEngine.pixel = 1f / scale
         frameTimeNanos = timeNanos
         frame++
         animating = false

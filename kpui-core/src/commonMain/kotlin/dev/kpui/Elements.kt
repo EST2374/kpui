@@ -79,7 +79,10 @@ class Text(val content: String) : Element(), Styled {
                 }
             }
             Size(knownWidth ?: ceil(layout.width), layout.height)
-        })
+        }).apply {
+            // At the width painting lays it out at, so the layout comes from the cache.
+            baseline = BaselineFunction { width, _ -> cx.text.layout(content, textStyle, width, maxLines, ellipsis).firstBaseline }
+        }
     }
 
     override fun keepText(cache: TextLayoutCache) {

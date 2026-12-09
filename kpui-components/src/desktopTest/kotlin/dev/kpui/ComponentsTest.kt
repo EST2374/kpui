@@ -14,6 +14,16 @@ private class EmptyTextRow : View() {
     override fun render(): Element = div { row(); text(""); text("visible") }
 }
 
+/** A label, a heading and a text field side by side, on one baseline. */
+private class BaselineRow : View() {
+    override fun render(): Element = div {
+        row(); itemsBaseline(); gap(8.px)
+        text("Name") { size(12.px) }
+        text("Heading") { size(28.px) }
+        textField("Field") {}.w(120)
+    }
+}
+
 /** Every component stacked in a 16 px padded column, each 200 px wide where that matters. */
 private class Form : View() {
     var clicks by state(0)
@@ -434,6 +444,27 @@ class ComponentsTest {
             assertEquals(listOf(0f), texts.map { it.x })
         } finally {
             row.dispose()
+        }
+    }
+
+    @Test
+    fun textsOfThreeSizesAndATextFieldStandOnOneBaselineWithRealFonts() {
+        // At 2 as at 1, where a whole layout pixel is whole device pixels; the field's text,
+        // centred in its box, sits half a pixel off its top, which rounding must not undo.
+        // At 1.5 a text's baseline, a whole layout pixel below its top, is half a device pixel
+        // off now and then, so baselines can differ by that much and no more.
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val row = HeadlessWindow(400, 100, scale = scale) { BaselineRow() }
+            try {
+                row.renderPng()
+                val glyphs = row.window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
+                val baselines = listOf("Name", "Heading", "Field").map { word -> glyphs.first { it.text == word }.y }
+                val off = baselines.maxOf { kotlin.math.abs(it - baselines[1]) } * scale
+                if (scale == 1.5f) assertTrue(off <= 0.51f, "$off device pixels apart at scale 1.5: $baselines")
+                else assertEquals(List(3) { baselines[1] }, baselines, "at scale $scale")
+            } finally {
+                row.dispose()
+            }
         }
     }
 

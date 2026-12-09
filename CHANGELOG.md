@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: baseline alignment. `itemsBaseline()` and `selfBaseline()` (`Align.Baseline`) line
+  up the first baselines of the children of a row: texts of different sizes and text inputs.
+  `TextLayout.firstBaseline` says where a text's first line stands (by default its bottom), and
+  `LayoutNode.baseline` (`BaselineFunction`) where a leaf's content has its baseline.
 - `kpui-core`, `kpui-components`, `kpui-gpu` and `kpui-native`: the target `linuxArm64`, for
   64-bit ARM Linux (phones with a mainline Linux, boards such as the Raspberry Pi, ARM laptops).
   It is cross-compiled on x86-64; a program built for it links the arm64 builds of FreeType,

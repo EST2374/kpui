@@ -29,8 +29,7 @@ Further gaps that the advantages depend on: input methods compose in place on th
 (M7, part 1) but not yet on Android, where composing is emulated with backspaces in
 [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows or macOS; and no grid layout, baseline
-alignment or `margin: auto`.
+on Windows or macOS; and no grid layout or `margin: auto`.
 
 ## What comes next
 
@@ -1369,10 +1368,23 @@ on-screen keyboard work in the gallery's text field.
 ### Layout track (independent)
 
 - [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
-- [ ] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
+- [x] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
 - [ ] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
 
 Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with `LayoutTest` cases.
+
+**L2, done.** `itemsBaseline()` and `selfBaseline()` (`Align.Baseline`) line up first baselines
+in a row, per line when it wraps; in a column or a block they act as start, as CSS does without
+vertical text. `TextLayout.firstBaseline` gives a text's (Skia-style layouts and Android's
+`StaticLayout`), and a leaf node says where its content has one through
+`LayoutNode.baseline` (`BaselineFunction`): `text` and `textInput` do. A box takes the baseline
+of its first child; a row inside takes that of its first child that has one, so a field with an
+icon in front still stands on its text. An item without a baseline stands on its bottom edge.
+Baselines are rounded to device pixels, so the text of a field centred at half a pixel ends up
+on the same pixel row as its label; at a scale of 1.5 a text's whole-pixel baseline can still be
+half a device pixel off. A kept row whose replaced child keeps its size is laid out again when
+baselines align it, since equal sizes say nothing about baselines. Ten cases in `LayoutTest`, one
+in `WindowTest` and one in `ComponentsTest` with real fonts at three scales.
 An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
 the layout engine GPUI uses; decide in L1's PR.
 

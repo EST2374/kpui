@@ -348,6 +348,19 @@ Two deliberate simplifications of the CSS rules: a flex item with an explicit si
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.
 
+`Align.Baseline` (roadmap L2) lines up first baselines in a row. A leaf says where its content
+has one through `LayoutNode.baseline` (a `BaselineFunction` of its content size; `text` asks its
+`TextLayout.firstBaseline` at that width, which the cache has from measuring); a container has
+the baseline of its first in-flow child, which `baselineOf` finds by laying the container out at
+the item's size, the same question the final pass asks it again. Unlike CSS, a row takes the
+baseline of its first child that has one rather than synthesising one from a first child
+without text, so a text input with an icon in front stands on its text. Baselines are rounded to
+device pixels (`LayoutEngine.pixel`, which the window sets from its scale), because painting puts
+every box on one: text centred half a pixel into a box would otherwise be rounded to a different
+pixel row than its neighbours. A replaced child of a kept container is checked by its sizes
+(`answersAsBefore`), which say nothing about its baseline, so wherever baselines align it the
+container is laid out again (`alignsByBaseline`).
+
 ## Text
 
 `TextSystem.layout(text, style, maxWidth, ...)` returns an immutable `TextLayout`. There are two

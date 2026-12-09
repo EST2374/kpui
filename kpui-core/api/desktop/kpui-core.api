@@ -25,6 +25,7 @@ public final class dev/kpui/ActionEvent : dev/kpui/InputEvent {
 }
 
 public final class dev/kpui/Align : java/lang/Enum {
+	public static final field Baseline Ldev/kpui/Align;
 	public static final field Center Ldev/kpui/Align;
 	public static final field End Ldev/kpui/Align;
 	public static final field Start Ldev/kpui/Align;
@@ -39,6 +40,10 @@ public final class dev/kpui/Auto : dev/kpui/Length {
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class dev/kpui/BaselineFunction {
+	public abstract fun baseline (FF)F
 }
 
 public final class dev/kpui/BoxShadow {
@@ -828,6 +833,7 @@ public final class dev/kpui/Layout {
 public final class dev/kpui/LayoutNode {
 	public fun <init> (Ldev/kpui/Style;Ljava/util/List;Ldev/kpui/MeasureFunction;)V
 	public synthetic fun <init> (Ldev/kpui/Style;Ljava/util/List;Ldev/kpui/MeasureFunction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBaseline ()Ldev/kpui/BaselineFunction;
 	public final fun getChildren ()Ljava/util/List;
 	public final fun getContentHeight ()F
 	public final fun getContentWidth ()F
@@ -837,6 +843,7 @@ public final class dev/kpui/LayoutNode {
 	public final fun getWidth ()F
 	public final fun getX ()F
 	public final fun getY ()F
+	public final fun setBaseline (Ldev/kpui/BaselineFunction;)V
 	public final fun setContentHeight (F)V
 	public final fun setContentWidth (F)V
 	public final fun setHeight (F)V
@@ -1398,6 +1405,7 @@ public final class dev/kpui/ShapedTextLayout : dev/kpui/TextLayout {
 	public fun caretX (I)F
 	public fun caretX (Ldev/kpui/Caret;)F
 	public final fun getColor-YtzwoA8 ()I
+	public fun getFirstBaseline ()F
 	public fun getHeight ()F
 	public fun getLineCount ()I
 	public final fun getLines ()[Ldev/kpui/TextLine;
@@ -1642,6 +1650,7 @@ public final class dev/kpui/StyledKt {
 	public static final fun inset (Ldev/kpui/Styled;Ldev/kpui/Length;)Ldev/kpui/Styled;
 	public static final fun italic (Ldev/kpui/Styled;Z)Ldev/kpui/Styled;
 	public static synthetic fun italic$default (Ldev/kpui/Styled;ZILjava/lang/Object;)Ldev/kpui/Styled;
+	public static final fun itemsBaseline (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun itemsCenter (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun itemsEnd (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun itemsStart (Ldev/kpui/Styled;)Ldev/kpui/Styled;
@@ -1689,6 +1698,7 @@ public final class dev/kpui/StyledKt {
 	public static final fun roundedFull (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun roundedT-oHydkiY (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun row (Ldev/kpui/Styled;)Ldev/kpui/Styled;
+	public static final fun selfBaseline (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun selfCenter (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun selfEnd (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun selfStart (Ldev/kpui/Styled;)Ldev/kpui/Styled;
@@ -1799,6 +1809,7 @@ public abstract interface class dev/kpui/TextLayout {
 	public fun caretAt (FF)Ldev/kpui/Caret;
 	public abstract fun caretX (I)F
 	public fun caretX (Ldev/kpui/Caret;)F
+	public fun getFirstBaseline ()F
 	public abstract fun getHeight ()F
 	public abstract fun getLineCount ()I
 	public abstract fun getMaxIntrinsicWidth ()F
@@ -1813,6 +1824,7 @@ public abstract interface class dev/kpui/TextLayout {
 public final class dev/kpui/TextLayout$DefaultImpls {
 	public static fun caretAt (Ldev/kpui/TextLayout;FF)Ldev/kpui/Caret;
 	public static fun caretX (Ldev/kpui/TextLayout;Ldev/kpui/Caret;)F
+	public static fun getFirstBaseline (Ldev/kpui/TextLayout;)F
 	public static fun moveCaret (Ldev/kpui/TextLayout;Ldev/kpui/Caret;Z)Ldev/kpui/Caret;
 	public static fun selectionBoxes (Ldev/kpui/TextLayout;II)[F
 }

@@ -820,10 +820,14 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             laidOutValue = text
             laidOutStyle = inherited
             textStyle = inherited
-            val lineHeight = cx.text.layout(text.ifEmpty { "Ag" }, inherited).height
+            val line = cx.text.layout(text.ifEmpty { "Ag" }, inherited)
+            val lineHeight = line.height
+            // One line whatever the width, so its baseline is that of the line: what a label in
+            // a row aligned by baselines (itemsBaseline) stands on.
+            val firstBaseline = line.firstBaseline
             return LayoutNode(contentStyle, measure = { knownW, _, availW, _ ->
                 Size(knownW ?: if (availW.isFinite()) availW else cx.text.layout(text, inherited).width, lineHeight)
-            })
+            }).apply { baseline = BaselineFunction { _, _ -> firstBaseline } }
         }
 
         override fun paint(origin: Point, cx: Window) {

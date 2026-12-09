@@ -1,6 +1,8 @@
 package dev.kpui
 
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -11,6 +13,15 @@ import kotlin.math.min
  */
 fun interface MeasureFunction {
     fun measure(knownWidth: Float?, knownHeight: Float?, availableWidth: Float, availableHeight: Float): Size
+}
+
+/**
+ * The first baseline of a leaf node's content, for [Align.Baseline]: the distance from the top of
+ * its content box (inside padding and border) to the line its first glyphs stand on, when the
+ * content box is [width] by [height]. NaN when the content has no baseline.
+ */
+fun interface BaselineFunction {
+    fun baseline(width: Float, height: Float): Float
 }
 
 /**
@@ -30,6 +41,13 @@ class LayoutNode(
     /** Extent the children would need without clipping; larger than the box when content overflows. */
     var contentWidth = 0f
     var contentHeight = 0f
+
+    /**
+     * Where the content of a leaf (a node with [measure]) has its first baseline, for
+     * [Align.Baseline]; `null` for content without one, such as an image. A container takes its
+     * baseline from its children.
+     */
+    var baseline: BaselineFunction? = null
 
     // Answers to earlier measurements, nine numbers each: the bits of the six arguments of the
     // question (unknown ones as NaN) and of the resulting width and height, and the layout pass
@@ -148,6 +166,8 @@ private class Item {
     var knownCross = Float.NaN
     var align = Align.Stretch
     var stretch = false
+    /** For [Align.Baseline] in a row: the first baseline from the top of the item's border box. */
+    var baseline = 0f
     var contentBased = false
     var grow = 0f
     var shrink = 0f
@@ -171,13 +191,21 @@ internal class LayoutEngine {
     private var itemTop = 0
     private var itemsUsed = 0
 
-    // Per line of a container: the index after its last item, and its cross size.
+    // Per line of a container: the index after its last item, its cross size, and where the
+    // baselines of its baseline-aligned items line up, from the line's start (NaN for none).
     private var lineEnds = IntArray(8)
     private var lineCross = FloatArray(8)
+    private var lineBaselines = FloatArray(8)
     private var lineTop = 0
 
     // Number of the pass that is running, see [Layout.passes].
     private var pass = 0
+
+    /**
+     * The size of a device pixel in layout units: 1 / the window's scale. Baselines are lined up
+     * on device pixels, as painting puts every box on them.
+     */
+    var pixel = 1f
 
     /**
      * Lays out [root] in a space of [width] by [height]. Nodes that were laid out before and are
@@ -203,7 +231,8 @@ internal class LayoutEngine {
                     val index = replaced.index(i)
                     val children = container.children
                     if (index >= children.size) continue
-                    if (!answersAsBefore(children[index], replaced.old(i))) {
+                    // Equal sizes say nothing about baselines, which a row aligned by them reads too.
+                    if (alignsByBaseline(container, children[index]) || !answersAsBefore(children[index], replaced.old(i))) {
                         var node: LayoutNode? = container
                         while (node != null) {
                             node.invalidateLayout()
@@ -274,6 +303,22 @@ internal class LayoutEngine {
         fresh.x = old.x
         fresh.y = old.y
         return true
+    }
+
+    /**
+     * Whether [child] of [container], or a box on the way up from it, is aligned by its
+     * baseline, so that a change of its baseline can move it: a box's baseline is that of a
+     * child of it.
+     */
+    private fun alignsByBaseline(container: LayoutNode, child: LayoutNode): Boolean {
+        var node: LayoutNode? = container
+        var inner = child
+        while (node != null) {
+            if ((inner.style.alignSelf ?: node.style.alignItems) == Align.Baseline) return true
+            inner = node
+            node = node.parent
+        }
+        return false
     }
 
     /** Whether [a] and [b] agree on everything a container reads from the style of a child. */
@@ -472,6 +517,7 @@ internal class LayoutEngine {
         if (lineTop == lineEnds.size) {
             lineEnds = lineEnds.copyOf(lineTop * 2)
             lineCross = lineCross.copyOf(lineTop * 2)
+            lineBaselines = lineBaselines.copyOf(lineTop * 2)
         }
         lineEnds[lineTop++] = end
     }
@@ -561,6 +607,8 @@ internal class LayoutEngine {
             // A block honours alignment as a column would: `center()` on a box without `row()`
             // centers its content, where CSS would quietly ignore it. Unset, it stretches.
             item.align = cs.alignSelf ?: s.alignItems
+            // Baselines run along a row; across a column they would need vertical text.
+            if (item.align == Align.Baseline && !isRow) item.align = Align.Start
             item.stretch = item.align == Align.Stretch && item.specCross.isNaN()
             item.grow = if (isBlock) 0f else cs.grow
             item.shrink = if (noShrink) 0f else cs.shrink
@@ -645,6 +693,9 @@ internal class LayoutEngine {
         for (line in 0 until lineCount) {
             val to = lineEnds[lineBase + line]
             var extent = 0f
+            // Baseline-aligned items: the most any of them has above its baseline and below it.
+            var above = Float.NaN
+            var below = 0f
             for (i in from until to) {
                 val item = item(base + i)
                 item.cross = if (!item.knownCross.isNaN()) {
@@ -656,8 +707,26 @@ internal class LayoutEngine {
                     )
                     clamp(if (isRow) heightOf(size) else widthOf(size), item.minCross, item.maxCross)
                 }
-                extent = max(extent, item.cross + item.marginCross)
+                if (item.align == Align.Baseline) {
+                    // An item without a baseline stands on its bottom edge.
+                    val b = baselineOf(item.node!!, item.main, item.cross, innerW, innerH)
+                    // Rounded as painting rounds positions. The line of baselines is on a pixel,
+                    // so the item's box is too, and whatever in it sits half a pixel off its top
+                    // (a text input's text, centred in its box) is rounded the way it was here.
+                    item.baseline = if (b.isNaN()) item.cross else floor(b / pixel + 0.5f) * pixel
+                    val top = item.marginCrossStart + item.baseline
+                    above = if (above.isNaN()) top else max(above, top)
+                    below = max(below, item.cross + item.marginCross - top)
+                } else {
+                    extent = max(extent, item.cross + item.marginCross)
+                }
             }
+            if (!above.isNaN()) {
+                // On a device pixel, with the items' baselines (see above).
+                above = ceil(above / pixel) * pixel
+                extent = max(extent, above + below)
+            }
+            lineBaselines[lineBase + line] = above
             lineCross[lineBase + line] = extent
             contentCross += extent
             from = to
@@ -723,6 +792,7 @@ internal class LayoutEngine {
                 val crossOffset = when (item.align) {
                     Align.Center -> crossFree / 2f
                     Align.End -> crossFree
+                    Align.Baseline -> lineBaselines[lineBase + line] - item.marginCrossStart - item.baseline
                     else -> 0f
                 }
                 val mainPos = mainCursor + item.marginMainStart
@@ -785,6 +855,60 @@ internal class LayoutEngine {
             }
         }
         return pack(outerW, outerH)
+    }
+
+    /**
+     * The first baseline of [node] when it is [width] by [height], from the top of its border
+     * box, or NaN when it has none: from its [LayoutNode.baseline] for a leaf, from its
+     * children for a container, which is laid out at that size to find where they are.
+     */
+    private fun baselineOf(node: LayoutNode, width: Float, height: Float, parentW: Float, parentH: Float): Float {
+        if (node.measure != null) return leafBaseline(node, width, height)
+        if (node.children.isEmpty()) return Float.NaN
+        // The geometry this writes is what the final pass asks for again, or is replaced by it.
+        val itemBase = itemTop
+        val lineBase = lineTop
+        layoutNode(node, width, height, width, height, parentW, parentH, perform = true)
+        itemTop = itemBase
+        lineTop = lineBase
+        return laidOutBaseline(node)
+    }
+
+    private fun leafBaseline(node: LayoutNode, width: Float, height: Float): Float {
+        val function = node.baseline ?: return Float.NaN
+        val s = node.style
+        val padding = s.padding
+        val border = s.borderWidths
+        val left = padding.left + border.left
+        val top = padding.top + border.top
+        val contentW = max(0f, width - left - (padding.right + border.right))
+        val contentH = max(0f, height - top - (padding.bottom + border.bottom))
+        val b = function.baseline(contentW, contentH)
+        return if (b.isNaN()) b else top + b
+    }
+
+    /**
+     * The first baseline of [node] as it is laid out now, from the top of its border box. A
+     * container takes that of its first in-flow child; a row the first child that has one, or
+     * the first baseline-aligned one, since its children stand side by side on one line.
+     */
+    private fun laidOutBaseline(node: LayoutNode): Float {
+        if (node.measure != null) return leafBaseline(node, node.width, node.height)
+        val s = node.style
+        val row = s.display == Display.Flex && s.direction == FlexDirection.Row
+        val children = node.children
+        var first = Float.NaN
+        for (c in children.indices) {
+            val child = children[c]
+            val cs = child.style
+            if (cs.display == Display.None || cs.position == Position.Absolute) continue
+            val b = laidOutBaseline(child)
+            if (!row) return if (b.isNaN()) b else child.y + b
+            if (b.isNaN()) continue
+            if ((cs.alignSelf ?: s.alignItems) == Align.Baseline) return child.y + b
+            if (first.isNaN()) first = child.y + b
+        }
+        return first
     }
 
     /** The smallest main size a shrinking item may get when its style gives no minimum. */
