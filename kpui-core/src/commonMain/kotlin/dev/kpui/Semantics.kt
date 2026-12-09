@@ -100,6 +100,8 @@ class SemanticsNode internal constructor(
     val actions: Set<AccessibilityAction>,
     /** Whether [Window.setTextFromAccessibility] can change its text. */
     val editable: Boolean,
+    /** For a text field: its selection and where its characters are; the text is [value]. */
+    val text: SemanticsText? = null,
 ) {
     /** The nodes inside this one, in reading order. */
     val children: List<Int> get() = childIds
@@ -110,7 +112,7 @@ class SemanticsNode internal constructor(
     internal fun sameContentAs(other: SemanticsNode): Boolean =
         role == other.role && label == other.label && value == other.value && checked == other.checked && range == other.range &&
             enabled == other.enabled && focused == other.focused && actions == other.actions &&
-            editable == other.editable && focusable == other.focusable
+            editable == other.editable && focusable == other.focusable && text == other.text
 
     override fun toString(): String = buildString {
         append(role.name)
@@ -120,6 +122,39 @@ class SemanticsNode internal constructor(
         if (!enabled) append(" disabled")
         if (focused) append(" focused")
     }
+}
+
+/**
+ * Where a text field's caret and selection are and where each of its characters lies, so that a
+ * screen reader can read by character and word, follow the caret and say what is selected (AT-SPI's
+ * Text interface, Android's text traversal). Offsets count UTF-16 units of the field's text, as
+ * [TextInput] does.
+ */
+class SemanticsText internal constructor(
+    /** Where the selection began; the same as [selectionFocus] when there is only a caret. */
+    val selectionAnchor: Int,
+    /** Where the caret is: the end of the selection that moves. */
+    val selectionFocus: Int,
+    private val edges: FloatArray,
+    /** The line the text is on, in window coordinates; as wide as the whole text, scrolled with it. */
+    val line: Rect,
+) {
+    /** The start of the selection. */
+    val selectionStart: Int get() = minOf(selectionAnchor, selectionFocus)
+
+    /** The end of the selection. */
+    val selectionEnd: Int get() = maxOf(selectionAnchor, selectionFocus)
+
+    /** The x of a caret before the character at [offset] (0 up to the text's length), in window coordinates. */
+    fun caretX(offset: Int): Float = edges[offset.coerceIn(0, edges.size - 1)]
+
+    override fun equals(other: Any?): Boolean =
+        other is SemanticsText && selectionAnchor == other.selectionAnchor && selectionFocus == other.selectionFocus &&
+            line == other.line && edges.contentEquals(other.edges)
+
+    override fun hashCode(): Int = (selectionAnchor * 31 + selectionFocus) * 31 + edges.contentHashCode()
+
+    override fun toString(): String = "SemanticsText($selectionAnchor..$selectionFocus)"
 }
 
 /** The semantics of a window's last painted frame, see [Window.semantics]. */
@@ -281,6 +316,7 @@ internal class SemanticsBuilder(private val window: Window) {
             visibleBounds = visible,
             actions = actions,
             editable = input != null,
+            text = input?.accessibilityText(box),
         )
         attach(node, parent)
         if (!merges) {

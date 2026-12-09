@@ -141,6 +141,7 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
                 info.text = node.value ?: ""
                 if (Build.VERSION.SDK_INT >= 26) info.hintText = node.label
                 info.isEditable = node.editable
+                node.text?.let { info.setTextSelection(it.selectionStart, it.selectionEnd) }
             }
             else -> {
                 if (node.label.isNotEmpty()) info.text = node.label
@@ -148,6 +149,12 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
                     if (Build.VERSION.SDK_INT >= 30) info.stateDescription = node.value else info.contentDescription = "${node.label}, ${node.value}"
                 }
             }
+        }
+        // A slider's number, which TalkBack reads as a percentage where it has no value text.
+        node.range?.let {
+            info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(
+                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, it.min, it.max, it.value,
+            )
         }
         if (node.checked != null) {
             info.isCheckable = true
@@ -183,7 +190,10 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
             info.isDismissable = true
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS)
         }
-        if (node.editable) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+        if (node.editable) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION)
+        }
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN)
         return info
     }
@@ -222,6 +232,13 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
             AccessibilityNodeInfo.ACTION_SET_TEXT -> {
                 val text = arguments?.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
                 current.setTextFromAccessibility(virtualViewId, text?.toString() ?: "")
+            }
+            AccessibilityNodeInfo.ACTION_SET_SELECTION -> {
+                // Without arguments the caret goes to the end, as in Android's own text fields.
+                val length = node.value?.length ?: 0
+                val start = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, length) ?: length
+                val end = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start) ?: start
+                current.setTextSelectionFromAccessibility(virtualViewId, start, end)
             }
             else -> false
         }

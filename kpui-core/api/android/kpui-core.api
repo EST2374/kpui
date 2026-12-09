@@ -1357,8 +1357,21 @@ public final class dev/kpui/SemanticsNode {
 	public final fun getParent ()I
 	public final fun getRange ()Ldev/kpui/RangeValue;
 	public final fun getRole ()Ldev/kpui/Role;
+	public final fun getText ()Ldev/kpui/SemanticsText;
 	public final fun getValue ()Ljava/lang/String;
 	public final fun getVisibleBounds ()Ldev/kpui/Rect;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/SemanticsText {
+	public final fun caretX (I)F
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLine ()Ldev/kpui/Rect;
+	public final fun getSelectionAnchor ()I
+	public final fun getSelectionEnd ()I
+	public final fun getSelectionFocus ()I
+	public final fun getSelectionStart ()I
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -2060,6 +2073,7 @@ public final class dev/kpui/Window {
 	public final fun setOnFrameStats (Lkotlin/jvm/functions/Function1;)V
 	public final fun setOnSemanticsChanged (Lkotlin/jvm/functions/Function1;)V
 	public final fun setTextFromAccessibility (ILjava/lang/String;)Z
+	public final fun setTextSelectionFromAccessibility (III)Z
 	public final fun showAccessibilityNode (I)Z
 	public final fun snap (F)F
 	public final fun snap (FFFF)Ldev/kpui/Rect;
