@@ -353,3 +353,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     model only says so through its `access` state: the launcher polls it every 50 ms in a
     coroutine. *Would help:* `request()` and `check()` as `suspend` functions that return the
     new `Access`, or a callback, besides the state.
+16. **A list forgets where it was when it leaves the tree.** The albums (G4) are a `list`;
+    opening an album replaces it with the album's grid, and back builds the albums' `list`
+    again at its top, while Samsung's Gallery returns to the card that was opened. The scroll
+    offset lives in the list's `ElementState`, which goes when the element leaves the frame.
+    Workaround: none, the list starts at the top. *Would help:* a list state the view can
+    own and hand in (`val albumsScroll = ListState()` kept in the view, as Compose's
+    `rememberLazyListState`), or element state that survives a few frames out of the tree
+    under the same id.

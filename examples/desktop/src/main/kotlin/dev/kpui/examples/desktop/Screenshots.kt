@@ -515,7 +515,7 @@ private fun appShots(shot: Shot) {
         canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
         return Image(width, height, surface.makeImageSnapshot())
     }
-    fun photos(name: String, width: Int, mode: ThemeMode) {
+    fun photos(name: String, width: Int, mode: ThemeMode, step: (GalleryModel) -> Unit = {}) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
@@ -523,6 +523,7 @@ private fun appShots(shot: Shot) {
         shot(name, width, 800, mode, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
+            step(model)
             // Twice: the first frame asks for the thumbnails it shows, the second draws them.
             repeat(2) {
                 window.renderFrame()
@@ -570,6 +571,13 @@ private fun appShots(shot: Shot) {
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
+    // The albums (G4) and one of them open.
+    photos("photos-albums", 390, ThemeMode.Light) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-albums-dark", 390, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-album", 390, ThemeMode.Light) { model ->
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        model.openAlbum(model.albums.first { it.name == "Camera" })
+    }
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

@@ -8,8 +8,8 @@ import dev.kpui.examples.apps.SampleDates
 
 /**
  * A photo or a video of the phone's media: [taken] when (milliseconds since 1970), its size in
- * pixels where the store knows it, the [bucket] (the folder: "Camera", "Screenshots") and, for
- * a [video], how long it runs.
+ * pixels where the store knows it, the [bucket] (the folder: "Camera", "Screenshots"), for a
+ * [video] how long it runs, and whether the user marked it as a [favorite] (Android 11+).
  */
 data class MediaItem(
     val id: Long,
@@ -20,6 +20,7 @@ data class MediaItem(
     val durationMillis: Long = 0,
     val bucket: String = "",
     val mime: String = "",
+    val favorite: Boolean = false,
 )
 
 /**
@@ -121,8 +122,9 @@ class SampleMedia(
                 height = if (portrait) 4000 else 3000,
                 video = video,
                 durationMillis = if (video) (3 + next(170)) * 1000L else 0,
-                bucket = if (next(6) == 0) "Screenshots" else "Camera",
+                bucket = if (next(6) == 0) "Screenshots" else otherFolder(i),
                 mime = if (video) "video/mp4" else "image/jpeg",
+                favorite = i % 29 == 5,
             )
             // Mostly minutes apart within a day, now and then days apart.
             at -= when (next(10)) {
@@ -131,6 +133,14 @@ class SampleMedia(
                 else -> (1 + next(20)) * 60_000L
             }
         }
+    }
+
+    // A few folders besides the camera's, decided by the index alone so that the generator's
+    // sequence, and with it every other value, stays as it was before albums (G4).
+    private fun otherFolder(i: Int): String = when (i % 17) {
+        4 -> "Download"
+        9, 13 -> "WhatsApp Images"
+        else -> "Camera"
     }
 
     override suspend fun media(previous: MediaSnapshot?): MediaSnapshot {

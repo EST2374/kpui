@@ -31,9 +31,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             return@surface
         }
         col(); bg(theme.palette.window)
+        val open = model.album
+        if (open != null) {
+            albumScreen(open)
+            return@surface
+        }
         div {
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-            text("Photos") { size(22.px); weight(FontWeight.SemiBold) }
+            text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { size(22.px); weight(FontWeight.SemiBold) }
         }
         accessGate(
             model.access,
@@ -41,7 +46,101 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             why = "The app shows the photos and videos on this phone. Nothing leaves the phone.",
             icon = AppIcons.Photo,
         ) {
-            grid()
+            if (model.tab == GalleryTab.Albums) albumList() else grid()
+        }
+        tabBar()
+    }
+
+    // The two pages, as the phone's gallery has them at the bottom.
+    private fun ParentElement.tabBar() = div {
+        id("gallery-tabs")
+        row(); justifyCenter(); gap(8.px); h(60.px); flexNone(); py(6.px)
+        tab("tab-photos", AppIcons.Photo, "Photos", GalleryTab.Photos)
+        tab("tab-albums", GalleryIcons.Albums, "Albums", GalleryTab.Albums)
+    }
+
+    private fun ParentElement.tab(key: String, path: String, label: String, page: GalleryTab) = div {
+        id(key); w(96.px); col(); center(); gap(3.px); cursorPointer()
+        role(Role.Tab); label(label)
+        onClick { model.show(page) }
+        val chosen = model.tab == page
+        if (chosen) drop(theme.palette.surface, 16f)
+        val color = if (chosen) theme.palette.text else theme.palette.textMuted
+        icon(path) { size(22.px); stroke(1.8f); color(color) }
+        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The albums (G4): a card for each, its newest photo as the cover, two a row on a phone.
+
+    private fun Div.albumList() {
+        val albums = model.albums
+        val width = windowSize().width
+        val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
+        val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
+        val rows = (albums.size + columns - 1) / columns
+        list(count = rows, key = { "albums$it" }, estimatedHeight = (side + 56f).px,
+            block = { id("albums"); flex1() }) { index ->
+            row(); gap(ALBUM_GAP.px); px(ALBUM_PAD.px); pb(18.px)
+            for (i in index * columns until minOf(albums.size, (index + 1) * columns)) albumCard(albums[i], side)
+        }
+    }
+
+    private fun Div.albumCard(album: Album, side: Float) {
+        val palette = theme.palette
+        div {
+            id("album-${album.key}")
+            col(); w(side.px); flexNone(); gap(2.px)
+            role(Role.Button); label("${album.name}, ${albumCount(album)}")
+            if (album.items.isNotEmpty()) {
+                cursorPointer()
+                onClick { model.openAlbum(album) }
+            }
+            div {
+                size(side.px); flexNone(); overflowHidden(); mb(6.px)
+                drop(palette.surface, 18f)
+                val cover = album.cover
+                if (cover != null) {
+                    img(model.source.thumbnail(cover)) { size(side.px); bg(palette.surfacePressed) }
+                } else {
+                    // The favourites before the first one: where they will be.
+                    div { size(side.px); center(); icon(AppIcons.Heart) { size(36.px); stroke(1.6f); color(palette.textMuted) } }
+                }
+            }
+            text(album.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            text(albumCount(album)) { size(12.px); color(palette.textMuted); ellipsis() }
+        }
+    }
+
+    // An album open: its name and counts over its media, without day headers.
+    private fun Div.albumScreen(album: Album) {
+        id("album")
+        onBack { model.back() }
+        focusable()
+        onKeyDown { event -> if (event.key == Keys.Escape) model.back() else event.propagate() }
+        div {
+            row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
+            div {
+                id("album-back")
+                size(44.px); center(); flexNone(); cursorPointer()
+                role(Role.Button); label("Back")
+                onClick { model.back() }
+                icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+            }
+            div {
+                col(); flex1(); minW(0.px)
+                text(album.name) { size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+                text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
+            }
+        }
+        val width = windowSize().width
+        val columns = maxOf(4, (width / MIN_CELL).toInt())
+        val side = (width - GAP * (columns - 1)) / columns
+        val rows = model.albumRows(columns)
+        list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px,
+            block = { id("album-grid"); flex1() }) { index ->
+            val row = rows[index]
+            if (row is GridRow.Cells) cells(row, side)
         }
     }
 
@@ -343,6 +442,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 }
 
 private const val SWIPE = 60f
+private const val ALBUM_PAD = 16f
+private const val ALBUM_GAP = 14f
+/** The narrowest an album's card gets before the list takes another column; a phone has two. */
+private const val MIN_ALBUM = 170f
 private const val PANEL = 190f
 private const val HANDLE = 36f
 private val Black = rgb(0x000000)
@@ -353,6 +456,7 @@ private val Chip = rgb(0xFFFFFF).withAlpha(0.14f)
 /** The viewer's and the editor's icons, on a 24 unit grid like [AppIcons]. */
 private object GalleryIcons {
     const val Back = "M15 5l-7 7 7 7"
+    const val Albums = "M7 4h13v13H7zM4 7v13h13"
     const val Close = "M6 6l12 12M18 6 6 18"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Undo = "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
