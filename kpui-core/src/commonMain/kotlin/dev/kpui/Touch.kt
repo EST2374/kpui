@@ -189,10 +189,19 @@ internal class TouchRecognizer(private val window: Window) {
         sample(time, x, y)
         when (mode) {
             Mode.Scroll -> startFling(time)
-            Mode.LongPressed -> window.asTouch { window.mouseUpWithoutClick(x, y, clickCount) }
+            Mode.LongPressed -> {
+                releaseSpeed(time)
+                window.withReleaseVelocity(speed[0], speed[1]) {
+                    window.asTouch { window.mouseUpWithoutClick(x, y, clickCount) }
+                }
+            }
             else -> {
                 val tap = mode == Mode.Undecided
-                window.asTouch { window.mouseUp(x, y, clickCount = clickCount) }
+                // A tap has no speed, whatever the finger did within the slop.
+                if (tap) { speed[0] = 0f; speed[1] = 0f } else releaseSpeed(time)
+                window.withReleaseVelocity(speed[0], speed[1]) {
+                    window.asTouch { window.mouseUp(x, y, clickCount = clickCount) }
+                }
                 if (tap) {
                     if (clickCount == 2) {
                         window.dispatchDoubleTap(x, y)
@@ -282,7 +291,8 @@ internal class TouchRecognizer(private val window: Window) {
 
     /**
      * The finger's speed over its last [VELOCITY_WINDOW_MILLIS], by least squares, in logical
-     * pixels a second; a finger that stopped before lifting has none.
+     * pixels a second; a finger that stopped before lifting has none. A list's fling starts
+     * with it, and a drag's lift hands it on ([MouseEvent.velocityX]).
      */
     private fun velocity(now: Long, out: FloatArray) {
         var n = 0
@@ -307,19 +317,27 @@ internal class TouchRecognizer(private val window: Window) {
 
     private val speed = FloatArray(2)
 
-    private fun startFling(time: Long) {
+    /**
+     * The speed a drag ends at, into [speed], with the fling's limits: none below the least a
+     * fling needs, at most the fastest one. What a handler gets is what a list would fling at.
+     */
+    private fun releaseSpeed(time: Long) {
         velocity(time, speed)
         val settings = window.touchSettings
-        // Scrolling moves content against the finger.
-        var vx = -speed[0]
-        var vy = -speed[1]
-        val v = sqrt(vx * vx + vy * vy)
-        if (v < settings.minFlingVelocity) return
-        if (v > settings.maxFlingVelocity) {
-            vx *= settings.maxFlingVelocity / v
-            vy *= settings.maxFlingVelocity / v
+        val v = sqrt(speed[0] * speed[0] + speed[1] * speed[1])
+        if (v < settings.minFlingVelocity) {
+            speed[0] = 0f; speed[1] = 0f
+        } else if (v > settings.maxFlingVelocity) {
+            speed[0] *= settings.maxFlingVelocity / v
+            speed[1] *= settings.maxFlingVelocity / v
         }
-        flingVX = vx; flingVY = vy
+    }
+
+    private fun startFling(time: Long) {
+        releaseSpeed(time)
+        if (speed[0] == 0f && speed[1] == 0f) return
+        // Scrolling moves content against the finger.
+        flingVX = -speed[0]; flingVY = -speed[1]
         flingX = downX; flingY = downY
         flingLast = -1L
         window.requestFrame()

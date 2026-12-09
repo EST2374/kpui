@@ -252,4 +252,58 @@ class TouchTest {
         window.touchUp(0, 10f, 10f, 700)
         assertEquals(emptyList(), log)
     }
+
+    /** A box the size of the window that keeps the speeds of its lifts. */
+    private fun liftLog(lifts: MutableList<Point>, longPress: Boolean = false): Element = div {
+        w(200.px); h(400.px)
+        onMouseUp { lifts += Point(it.velocityX, it.velocityY) }
+        if (longPress) onLongPress { log += "long" }
+    }
+
+    @Test
+    fun aDragHandsTheSpeedItLiftsAtToItsMouseUp() {
+        val lifts = ArrayList<Point>()
+        val window = window { liftLog(lifts) }
+        // A short flick up: 50 points in 50 ms.
+        window.touchDown(0, 100f, 300f, 0)
+        for (k in 1..4) window.touchMove(0, 100f, 300f - 10f * k, 10L * k)
+        window.touchUp(0, 100f, 250f, 50)
+        assertEquals(1, lifts.size)
+        assertEquals(0f, lifts[0].x, 1f)
+        assertEquals(-1000f, lifts[0].y, 1f, "up is negative")
+    }
+
+    @Test
+    fun aDragThatStopsBeforeLiftingATapAndAMouseHaveNoSpeed() {
+        val lifts = ArrayList<Point>()
+        val window = window { liftLog(lifts) }
+        window.touchDown(0, 100f, 300f, 0)
+        for (k in 1..4) window.touchMove(0, 100f, 300f - 10f * k, 10L * k)
+        // Held still for a moment: the last moves are too old to count.
+        window.touchUp(0, 100f, 260f, 300)
+        // A tap whose finger slid a little within the slop.
+        window.touchDown(0, 100f, 300f, 1000)
+        window.touchMove(0, 100f, 296f, 1010)
+        window.touchUp(0, 100f, 294f, 1020)
+        // A mouse's drag.
+        window.mouseDown(100f, 300f)
+        window.mouseMove(100f, 200f)
+        window.mouseUp(100f, 200f)
+        assertEquals(listOf(Point(0f, 0f), Point(0f, 0f), Point(0f, 0f)), lifts)
+    }
+
+    @Test
+    fun aDragAfterALongPressHasItsSpeedTooAndNoneIsAboveTheFastestFling() {
+        val lifts = ArrayList<Point>()
+        val window = window { liftLog(lifts, longPress = true) }
+        window.touchDown(0, 100f, 100f, 0)
+        window.after(500)
+        assertEquals(listOf("long"), log)
+        // 200 points sideways in 10 ms would be 20000 a second.
+        window.touchMove(0, 200f, 100f, 500)
+        window.touchMove(0, 300f, 100f, 505)
+        window.touchUp(0, 400f, 100f, 510)
+        assertEquals(window.touchSettings.maxFlingVelocity, lifts.single().x, 1f)
+        assertEquals(0f, lifts.single().y, 1f)
+    }
 }

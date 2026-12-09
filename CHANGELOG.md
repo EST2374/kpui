@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `MouseEvent.velocityX` and `velocityY` give the speed a finger lifted at on the
+  `mouseUp` that ends a touch's drag, so a short fast flick can open a drawer.
 - `kpui-core`: platform views. `platformView(key) { }` reserves a box for a native view, and
   `Window.platformViews` and `WindowHost.placePlatformViews` say where each is, what of it
   shows and whether kpui content painted later covers it. A press on one is shared

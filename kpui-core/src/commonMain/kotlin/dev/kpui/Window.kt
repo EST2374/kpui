@@ -2423,7 +2423,10 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         val wasPressed = pressed
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
-        bubble(releaseChain, MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)) { it.mouseUpHandler }
+        val release = MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)
+        release.velocityX = releaseVelocityX
+        release.velocityY = releaseVelocityY
+        bubble(releaseChain, release) { it.mouseUpHandler }
         if (button == MouseButton.Left) {
             // A press that a native view had is its click, not one of the elements around it,
             // and a long press is not a click either.
@@ -2492,6 +2495,22 @@ class Window(private val host: WindowHost, private val root: View) {
 
     // Set while a long press ends: its lift is no click.
     private var clickSuppressed = false
+
+    // The finger's speed while a touch's drag ends, for [MouseEvent.velocityX] of its mouseUp.
+    private var releaseVelocityX = 0f
+    private var releaseVelocityY = 0f
+
+    /** Runs [block] (a touch's [mouseUp]) with the speed the finger lifted at. */
+    internal inline fun withReleaseVelocity(vx: Float, vy: Float, block: () -> Unit) {
+        releaseVelocityX = vx
+        releaseVelocityY = vy
+        try {
+            block()
+        } finally {
+            releaseVelocityX = 0f
+            releaseVelocityY = 0f
+        }
+    }
 
     /**
      * A finger [pointerId] touched the screen at ([x], [y]) at [timeMillis] (any clock of the

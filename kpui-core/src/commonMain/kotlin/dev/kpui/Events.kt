@@ -53,6 +53,22 @@ class MouseEvent(
 ) : InputEvent() {
     /** Pointer position relative to the top-left corner of the handling element. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+
+    /**
+     * How fast the finger moved when it lifted, in logical pixels a second, positive to the
+     * right; set on the [Div.onMouseUp] that ends a touch's drag (a drag no list took as a
+     * scroll, and the drag after a long press). A handler decides with it whether a short
+     * flick still counts, and which way what it dragged settles: a drawer opens on a fast
+     * flick up although it moved only a little. It is 0 for a mouse, a tap and a finger that
+     * stopped before lifting, and below [TouchSettings.minFlingVelocity]; it is never above
+     * [TouchSettings.maxFlingVelocity].
+     */
+    var velocityX: Float = 0f
+        internal set
+
+    /** How fast the finger moved when it lifted, positive downwards; see [velocityX]. */
+    var velocityY: Float = 0f
+        internal set
 }
 
 typealias ClickEvent = MouseEvent
