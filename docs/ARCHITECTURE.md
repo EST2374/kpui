@@ -696,8 +696,21 @@ starts in bytes; a run's id is the field's id with the run's number in the upper
 it cannot meet a semantics id. Each run carries its characters' UTF-8 lengths, positions,
 widths and word starts, left to right; the field's selection points into the runs and comes back
 from a screen reader the same way (`setTextSelectionFromAccessibility`). On Android the same
-selection becomes the node's text selection and `ACTION_SET_SELECTION`. The JVM window has
-none of this yet (see [ACCESSIBILITY.md](ACCESSIBILITY.md)).
+selection becomes the node's text selection and `ACTION_SET_SELECTION`.
+
+The JVM window speaks AWT's accessibility API, which the platform's bridge (Java Access Bridge,
+macOS's, Linux's ATK wrapper) turns into UIA, NSAccessibility or AT-SPI. The surface component
+returns the window's context (`DesktopSurface.accessibleContext`; Skiko's layer passes the
+question on to its canvas, which has the focus), and `AwtAccessibility` makes every node a
+context below it, kept per node id so that a bridge's cached objects stay valid; each reads its
+node anew from the last frame on every call. Nothing is built until a bridge asks for the
+window's children; from then on a frame's `SemanticsUpdate` becomes property-change events:
+names, descriptions (a value in words), numbers, states, children that came or went, a text
+field's edits, caret and selection, and focus as the window's active descendant. Bridges call
+from threads of their own, so every call runs on the UI thread. Edits are told as Swing's text
+components tell them, by the offset where the texts begin to differ, the only form the ATK
+wrapper takes. On Linux surrogates go out as U+FFFD, since the ATK wrapper passes Java's
+modified UTF-8 on to D-Bus, which aborts the program on it.
 
 ### Input methods (roadmap M7)
 

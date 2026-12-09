@@ -117,13 +117,52 @@ moves one step towards the number. On 2026-12-09, the same way: a text field's t
 character boxes through AT-SPI's Text interface, text typed through EditableText, and the caret
 and selection set and read back, also with a non-ASCII letter and an emoji in the text.
 
+## The JVM window (Orca, NVDA, VoiceOver)
+
+A desktop window on the JVM (`dev.kpui.desktop.application`) gives its semantics to AWT, which
+hands them to the platform's bridge: the Java Access Bridge on Windows (NVDA, JAWS; switched on
+with `jabswitch -enable`), AWT's own on macOS (VoiceOver), and on Linux Java's ATK wrapper
+(Orca), a package of its own (Arch: `java-atk-wrapper-openjdk`, Debian and Ubuntu:
+`libatk-wrapper-java-jni`) that the JDK loads when its `accessibility.properties` names it, or
+with `-Djavax.accessibility.assistive_technologies=org.GNOME.Accessibility.AtkWrapper`.
+
+1. Install the ATK wrapper for the JDK that runs the gallery (25), and run it:
+   `./gradlew :examples:desktop:run`.
+2. Start Orca and check what the native list above checks: Tab, names, roles and states,
+   pressing, a slider's arrow keys, and echo, caret and words in "Your name".
+
+Without Orca, `kpui-core/scripts/check-atspi-jvm.sh` starts the gallery on a D-Bus session of its
+own and prints and operates what AT-SPI sees, with the same arguments as the native script (the
+window shows on the screen for a few seconds; Java's text fields are "text", not "entry"):
+
+```bash
+./gradlew :examples:desktop:installDist
+kpui-core/scripts/check-atspi-jvm.sh --press "+:button" --press "I agree to the terms:check box"
+kpui-core/scripts/check-atspi-jvm.sh --lines 0 --type "Your name:text=Ada Lovelace" \
+    --select "Your name:text=4..12" --text "Your name:text"
+```
+
+What was checked so far (2026-12-09, Arch Linux, OpenJDK 25, java-atk-wrapper 0.44, with the
+script, not yet with Orca itself): the gallery's tree with roles, names, states, values,
+descriptions ("40 %") and positions; pressing buttons and checkboxes, with the changed names and
+states sent as events; text typed through EditableText, also with a non-ASCII letter, sent as
+a text change; the field's words and character boxes, caret and selection through the Text
+interface; focus moved there, sent as the window's active descendant. Two limits are the ATK
+wrapper's: it sets no value through AT-SPI's Value interface (it hands kpui none, so Orca's
+arrow keys, which reach the slider as keys, are the way), and it cannot carry characters beyond
+the BMP, such as emoji, either way: it hands Java's strings to D-Bus as Java's modified UTF-8,
+which D-Bus rejects, and the program aborts. kpui sends U+FFFD for them on Linux instead, so a
+screen reader reads 😀 as an unknown character. The Java Access Bridge and macOS were not
+checked.
+
 ## Not done yet
 
 - Text fields on Android tell their selection and take one from TalkBack, but do not yet move by
   character or word (TalkBack's movement granularities), and send no selection-changed events.
 - Loose texts reach AT-SPI as names, not through its Text interface, so Orca reads them whole.
-- The JVM window (Java Access Bridge or AccessKit) and the native hosts on macOS and Windows
-  (which come with M6's part 6): VoiceOver and NVDA see nothing of a kpui window yet.
+- The JVM window was checked on Linux only; with NVDA (Java Access Bridge) and VoiceOver it is
+  untested, and on macOS Skiko may need `initializeCAccessible` for VoiceOver to find it. The
+  native hosts on macOS and Windows come with M6's part 6.
 - Tab follows the order of painting, not the semantics tree (the same for the components).
 
 See the roadmap, M8.

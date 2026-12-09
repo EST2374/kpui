@@ -21,6 +21,7 @@ import java.lang.foreign.MemorySegment
 import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.accessibility.AccessibleContext
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 
@@ -69,12 +70,14 @@ class WgpuDesktopSurface internal constructor(
         background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
     )
     override var inputMethodRequests: InputMethodRequests? = null
+    override var accessibleContext: AccessibleContext? = null
 
     private val canvas = object : Canvas() {
         // AWT asks a canvas to paint when it was covered or resized; the frame does all of it.
         override fun paint(g: Graphics?) = requestFrame()
         override fun update(g: Graphics?) = requestFrame()
         override fun getInputMethodRequests(): InputMethodRequests? = this@WgpuDesktopSurface.inputMethodRequests
+        override fun getAccessibleContext(): AccessibleContext = this@WgpuDesktopSurface.accessibleContext ?: super.getAccessibleContext()
     }
     override val component: Component get() = canvas
 

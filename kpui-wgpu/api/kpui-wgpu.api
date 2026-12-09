@@ -25,9 +25,11 @@ public final class dev/kpui/wgpu/WgpuContext$Companion {
 
 public final class dev/kpui/wgpu/WgpuDesktopSurface : dev/kpui/desktop/DesktopSurface {
 	public fun dispose ()V
+	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;
 	public fun getComponent ()Ljava/awt/Component;
 	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
 	public fun requestFrame ()V
+	public fun setAccessibleContext (Ljavax/accessibility/AccessibleContext;)V
 	public fun setInputMethodRequests (Ljava/awt/im/InputMethodRequests;)V
 }
 
