@@ -44,9 +44,9 @@ in parallel on branches of their own.
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
 3. **Platforms (P2).** M8 accessibility (part 1, Android, done); P2 Maven publishing and API
-   stability (done, the first release is still to be made); M10 the web target (parts 1 to 4,
-   common code, text, the host with WebGPU and the live gallery on the project's site, done;
-   Firefox is still to be checked); M11 Linux
+   stability (done, the first release is still to be made); M10 the web target (done:
+   common code, text, the host with WebGPU and the live gallery on the project's site, checked
+   in Chrome and Firefox); M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
@@ -1044,7 +1044,7 @@ performance cores, or they jump between two results.
 
 ### M10 · Web target (Kotlin/Wasm)
 
-- [ ] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · parts 1 to 4 done; Firefox open
+- [x] Done · Depends on: M4, M5, M6 part 1 ([#41](https://github.com/EST2374/kpui/issues/41)) · Edge and Safari not checked (see the last paragraph)
 
 **Goal.** kpui apps run in the browser, drawn with the browser's WebGPU, from the same views as
 on the desktop and Android. The first app is the gallery, live on the project's site, where
@@ -1203,14 +1203,25 @@ The code is 1.1 MB (422 KB with gzip). On this machine's Intel GPU the first fra
 160 to 260 ms after the page starts loading from the cache, beside the native program's
 198 ms; numbers and the harness are in [PERFORMANCE.md](PERFORMANCE.md#the-web-gallery).
 
-**A gallery frame in the browser.** `./gradlew :kpui-web:bench` (`GalleryBenchTest`) draws the
-gallery frame after frame as the native program's `--bench` does, in a Chrome window, since a
-headless Chrome for Testing draws WebGPU on SwiftShader. On this machine's Intel GPU a frame
-costs 4.1 to 7.4 ms waiting for each, against the native 2.6 to 3.0 ms; nearly all of the
-difference is the round trip to Chrome's GPU process, and submitted back to back a frame costs
-1.3 to 2.2 ms. The CPU reference costs about 1.3 times the native one. Numbers in
-[PERFORMANCE.md](PERFORMANCE.md#the-web-gallery). Still open for the milestone's acceptance:
-Firefox with WebGPU.
+**A gallery frame in the browser, and Firefox.** `./gradlew :kpui-web:bench`
+(`GalleryBenchTest`) draws the gallery frame after frame as the native program's `--bench`
+does, in a browser window, since a headless Chrome for Testing draws WebGPU on SwiftShader.
+On this machine's Intel GPU, with a hundred frames submitted per wait as a page submits them,
+a frame costs 0.83 ms in Chrome, 1 to 2 ms in Firefox and 0.85 to 0.90 ms natively; waiting
+for each frame adds Chrome's round trip to its GPU process (4.2 to 4.5 ms against the native
+2.1 to 3.0 ms), and Firefox answers such a wait only every 100 ms. The CPU reference costs
+about 1.3 times the native one. Numbers in [PERFORMANCE.md](PERFORMANCE.md#the-web-gallery).
+
+`-Pkpui.webBrowser=firefox` runs `kpui-web`'s tests in the Firefox that `FIREFOX_BIN` names.
+On Linux Firefox has WebGPU in Nightly; in Firefox Nightly 164, headless, all of them pass:
+the gallery drawn with Firefox's WebGPU matches the JVM's screenshots as Chrome's does
+(light 79 / 0.65 % / 0.210, dark 67 / 0.68 % / 0.278, phone 79 / 0.83 % / 0.270), and the
+gallery in a page takes clicks, typing, composition, pasting, the wheel and touches. Firefox
+throws where Chrome does not when a page captures a pointer that is no longer down, so the
+host now goes on without the capture then.
+
+Not checked: Edge, which is Chrome's engine, and Safari, which needs a Mac (left out with
+M5b). CI runs the tests in Chrome only; Firefox and the frame costs are measured by hand.
 
 ### M11 · Linux on ARM64 (phones and small boards)
 

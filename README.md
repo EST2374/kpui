@@ -247,8 +247,8 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - multi-line text editing, IME composition on Android, layouts mirrored for right-to-left
   languages (right-to-left text itself is shaped, selected and edited)
 - blurred shadows on Android below API 28 (they render with hard edges)
-- iOS; the browser beyond common code and text (no host yet); screen readers on the desktop
-  (Android has TalkBack)
+- iOS; Safari and browsers without WebGPU beyond a slow CPU fallback; screen readers on the
+  desktop (Android has TalkBack)
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in

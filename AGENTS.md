@@ -21,6 +21,7 @@ new contributors.
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
 | The same in the browser (opens a Chrome window, which gets the machine's GPU; JSON in `kpui-web/build/results/`) | `./gradlew :kpui-web:bench` |
+| `kpui-web`'s tests, or its bench, in Firefox (Nightly has WebGPU on Linux) | `FIREFOX_BIN=... ./gradlew :kpui-web:wasmJsBrowserTest -Pkpui.webBrowser=firefox` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
@@ -230,8 +231,8 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
 Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll, and touch selection of text that is not an input;
-the GPU renderer's windows on macOS and Windows (M5b); iOS, and the browser beyond common code
-and text (M10, parts 3 and 4); screen readers on the desktop (M8). The larger items have
+the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari and a WebGL fallback for
+browsers without WebGPU (M10 left both out); screen readers on the desktop (M8). The larger items have
 milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android
