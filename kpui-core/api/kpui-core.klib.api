@@ -914,6 +914,7 @@ final class dev.kpui/ImageLoader { // dev.kpui/ImageLoader|null[0]
     final fun cached(kotlin/Any): dev.kpui/Image? // dev.kpui/ImageLoader.cached|cached(kotlin.Any){}[0]
     final fun clear() // dev.kpui/ImageLoader.clear|clear(){}[0]
     final fun forget(kotlin/Any) // dev.kpui/ImageLoader.forget|forget(kotlin.Any){}[0]
+    final fun hasFailed(kotlin/Any): kotlin/Boolean // dev.kpui/ImageLoader.hasFailed|hasFailed(kotlin.Any){}[0]
 }
 
 final class dev.kpui/Img : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Img|null[0]

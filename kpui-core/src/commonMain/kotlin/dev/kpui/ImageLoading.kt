@@ -43,6 +43,10 @@ abstract class ImageRequest {
  * waits for any more is cancelled, or never started. What was loaded stays until the pictures
  * together take more than [maxBytes] (four bytes a pixel); then the ones used longest ago go,
  * and are loaded again when shown again.
+ *
+ * A picture that could not be read (its [ImageRequest.load] gave `null` or threw) is not tried
+ * again while it is shown: its element keeps the placeholder. [forget] or [clear] let it be
+ * tried again, for example once the app may read it.
  */
 class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     /** The most the kept pictures may take together, in bytes. */
@@ -77,6 +81,9 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     }
 
     private val kept = LinkedHashMap<Any, Entry>()
+    // Keys whose load failed, oldest first, so that an element showing one does not ask again
+    // on every frame: each failure invalidates it, and the next paint would want it again.
+    private val failed = LinkedHashSet<Any>()
     private val loads = LinkedHashMap<Any, Load>()
     private var bytes = 0L
     private var clock = 0L
@@ -122,11 +129,16 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     /** Forgets every kept picture, as on the platform's signal that memory is low. */
     fun clear() {
         kept.clear()
+        failed.clear()
         bytes = 0
     }
 
+    /** Whether the picture of [key] could not be read; it is not tried again until [forget]. */
+    fun hasFailed(key: Any): Boolean = key in failed
+
     /** Forgets the picture of [key], which changed (an edited photo): it is loaded again when shown. */
     fun forget(key: Any) {
+        failed.remove(key)
         val entry = kept.remove(key) ?: return
         bytes -= entry.bytes
     }
@@ -139,6 +151,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         val key = request.key
         // The element shows another picture now (a row of a list that was reused).
         if (waiter.load != null && waiter.load != key) release(waiter)
+        if (key in failed) return
         val load = loads[key]
         if (load != null) {
             load.asked = ++clock
@@ -220,22 +233,33 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         if (loads[key] !== load) return
         loads.remove(key)
         running--
-        if (image != null) {
-            val old = kept.remove(key)
-            if (old != null) bytes -= old.bytes
-            val whole = !covers(image, load.width, load.height)
-            // A smaller one than kept stays out: the larger one serves both sizes.
-            val entry = if (old != null && old.bytes > image.width.toLong() * image.height * 4) old else Entry(image, 0, whole)
-            entry.used = ++clock
-            kept[key] = entry
-            bytes += entry.bytes
-            trim()
+        if (image == null) {
+            failed += key
+            if (failed.size > MAX_FAILED) failed.remove(failed.first())
+            // Nothing new to draw: the elements keep their placeholder without a frame.
+            for (waiter in load.waiting) waiter.load = null
+            startNext()
+            return
         }
+        val old = kept.remove(key)
+        if (old != null) bytes -= old.bytes
+        val whole = !covers(image, load.width, load.height)
+        // A smaller one than kept stays out: the larger one serves both sizes.
+        val entry = if (old != null && old.bytes > image.width.toLong() * image.height * 4) old else Entry(image, 0, whole)
+        entry.used = ++clock
+        kept[key] = entry
+        bytes += entry.bytes
+        trim()
         for (waiter in load.waiting) {
             waiter.load = null
             if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
         }
         startNext()
+    }
+
+    private companion object {
+        // Enough for a screen of broken files; a key that fell out is tried once more.
+        const val MAX_FAILED = 512
     }
 
     private fun trim() {

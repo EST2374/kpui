@@ -102,6 +102,32 @@ class ImageLoadingTest {
     }
 
     @Test
+    fun aPictureThatCannotBeReadIsNotAskedForAgainOnEveryFrame() {
+        // Seen on a phone: a file the app may not read was loaded about 140 times a second, as
+        // each failure drew the element again and the frame asked for it again.
+        val shown = Shown()
+        val window = open(shown)
+        window.frame()
+        deliver("a", null)
+        window.advance(0)
+        repeat(5) { window.frame() }
+        assertEquals(listOf("a 100x100"), loads, "asked once")
+        assertTrue(Kpui.images.hasFailed("a"))
+        assertEquals(emptyList(), window.frame().pictures(), "the placeholder stays")
+        assertEquals(0, Kpui.images.pendingCount)
+        // Forgotten (the app may read it now): tried again when shown.
+        Kpui.images.forget("a")
+        shown.keys = emptyList()
+        window.frame()
+        shown.keys = listOf("a")
+        window.frame()
+        assertEquals(2, loads.size)
+        deliver("a", picture(100, 100))
+        window.advance(0)
+        assertEquals(1, window.frame().pictures().size)
+    }
+
+    @Test
     fun thePlaceholderShowsUntilThePictureComesAtTheSizeItIsShownAt() {
         val window = open(Shown(), scale = 2f)
         assertEquals(emptyList(), window.frame().pictures())
