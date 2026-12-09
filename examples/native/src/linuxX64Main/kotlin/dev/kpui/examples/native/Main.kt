@@ -87,6 +87,17 @@ private fun bench() {
     start = TimeSource.Monotonic.markNow()
     repeat(100) { gpuFrame() }
     println("gallery 1100x760 at 2x with WebGPU (${context.backend}, ${context.adapterName}): ${start.elapsedNow() / 100} per frame")
+    // A window does not wait for each frame either: frames submitted back to back, one wait per
+    // hundred, as the browser's GalleryBenchTest measures them (kpui-web).
+    start = TimeSource.Monotonic.markNow()
+    repeat(5) {
+        repeat(100) {
+            batcher.batch(host.window.draw(1100f, 760f, 2f), 2f, 2200, 1520, frame)
+            renderer.render(frame, target, white)
+        }
+        context.finish()
+    }
+    println("gallery 1100x760 at 2x with WebGPU, 100 frames per wait: ${start.elapsedNow() / 500} per frame")
     target.close()
     renderer.close()
     host.dispose()

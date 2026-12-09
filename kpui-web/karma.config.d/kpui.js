@@ -7,6 +7,7 @@
 //   GET  /kpui/font/<n>        the file of font n
 //   GET  /kpui/screenshot/<f>  screenshots/<f>, the JVM's pictures
 //   POST /kpui/picture/<f>     keeps a picture a test drew in kpui-web/build/web-gallery/<f>
+//   POST /kpui/result/<f>      keeps a benchmark's numbers in kpui-web/build/results/<f>
 //
 // KPUI_ROOT, set by the Gradle task, is the repository.
 // Kept in a function: Kotlin's own karma.conf.js, which this is appended to, declares names too.
@@ -69,8 +70,9 @@
                 send(font.file, 'font/ttf');
             } else if (url.startsWith('/kpui/screenshot/')) {
                 send(path.join(kpuiRoot, 'screenshots', path.basename(url)), 'image/png');
-            } else if (url.startsWith('/kpui/picture/') && request.method === 'POST') {
-                const directory = path.join(kpuiRoot, 'kpui-web', 'build', 'web-gallery');
+            } else if ((url.startsWith('/kpui/picture/') || url.startsWith('/kpui/result/')) && request.method === 'POST') {
+                const folder = url.startsWith('/kpui/picture/') ? 'web-gallery' : 'results';
+                const directory = path.join(kpuiRoot, 'kpui-web', 'build', folder);
                 const chunks = [];
                 request.on('data', chunk => chunks.push(chunk));
                 request.on('end', () => {
@@ -88,6 +90,34 @@
     // headless without a GPU it runs on SwiftShader's Vulkan, which Chrome brings along.
     for (const launcher of Object.values(config.customLaunchers || {})) {
         launcher.flags = (launcher.flags || []).concat(['--enable-unsafe-webgpu']);
+    }
+
+    // `:kpui-web:bench` (KPUI_WEB_BENCH) measures what a gallery frame costs. A headless Chrome
+    // draws WebGPU on SwiftShader even where the machine has a GPU, so the bench opens a browser
+    // window, which gets the machine's adapter; KPUI_WEB_BENCH=headless keeps it headless.
+    const bench = process.env.KPUI_WEB_BENCH;
+    const windowed = !!bench && bench !== 'headless';
+    config.client = config.client || {};
+    if (bench) config.client.args = (config.client.args || []).concat(['--kpui-bench']);
+    config.customLaunchers = config.customLaunchers || {};
+
+    // -Pkpui.webBrowser=firefox (KPUI_WEB_BROWSER) runs the tests in Firefox instead, the one
+    // that FIREFOX_BIN names, through the karma-firefox-launcher that Kotlin's tooling brings.
+    // Firefox has WebGPU on Linux in Nightly; the preference turns it on where it is built in
+    // but off by default.
+    if (process.env.KPUI_WEB_BROWSER === 'firefox') {
+        config.customLaunchers.KpuiFirefox = {
+            base: windowed ? 'Firefox' : 'FirefoxHeadless',
+            prefs: { 'dom.webgpu.enabled': true, 'gfx.webgpu.ignore-blocklist': true },
+        };
+        config.browsers = ['KpuiFirefox'];
+    } else if (windowed) {
+        config.customLaunchers.KpuiChromeWithGpu = {
+            base: 'Chrome',
+            flags: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist',
+                '--no-first-run', '--no-default-browser-check', '--window-size=1200,900'],
+        };
+        config.browsers = ['KpuiChromeWithGpu'];
     }
 
     config.plugins = (config.plugins || ['karma-*']).concat([{ 'middleware:kpui': ['factory', kpuiMiddleware] }]);

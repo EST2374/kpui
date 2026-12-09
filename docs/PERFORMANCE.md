@@ -183,6 +183,43 @@ atlas. Over a network the download comes on top: 1.8 MB is about a second and a 
 `window.kpuiReady` (set when the window is open) and two animation frames after it. A browser
 tab in the background draws about once a second, so measure in a visible or headless one.
 
+What a gallery frame costs, measured as the native program's `--bench` measures it: the
+gallery at 1100 × 760 and scale 2, drawn offscreen frame after frame, once with the CPU
+reference (what a browser without WebGPU shows) and once with WebGPU, both waiting for the GPU
+after each frame and submitting a hundred frames per wait. `./gradlew :kpui-web:bench` runs it
+in a browser window, Chrome or with `-Pkpui.webBrowser=firefox` the Firefox that `FIREFOX_BIN`
+names, and keeps the numbers in `kpui-web/build/results/gallery-bench.json`;
+`./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` is the native side.
+Chrome for Testing 156, which in a window gets the Intel GPU (`intel` / `xe-lpg`), and Firefox
+Nightly 164, whose WebGPU is wgpu, the library under the native program's wgpu-native (it does not name its
+adapter to a page). Medians in milliseconds per frame, the range over two to five runs on
+2026-12-09, alternating and pinned to the performance cores:
+
+| Gallery frame, 1100 × 760 at 2× | Native | Chrome | Firefox |
+| --- | ---: | ---: | ---: |
+| WebGPU, waiting for each frame | 2.1–3.0 | 4.2–4.5 | 100 |
+| of it `Window.draw` (layout and paint) | – | 0.1 | under 1 |
+| of it batching, uploads and submitting | – | 0.6 | 1–2 |
+| WebGPU, a hundred frames per wait | 0.85–0.90 | 0.83–0.84 | 1.0–2.2 |
+| CPU reference | 410–710 | 540–550 | 510–520 |
+
+A page does not wait for its frames: it submits and returns to the event loop, so the row
+that counts for a visitor is a hundred frames per wait, and there Chrome draws the gallery as
+fast as the native program, in under a millisecond, and Firefox in one to two. Waiting for
+each frame costs Chrome about 3.5 ms more, a round trip through its GPU process that the
+native program's `wgpuDevicePoll` does not make. Firefox answers `onSubmittedWorkDone` only
+every 100 ms, whatever the GPU did, so its waited frame shows that interval and its hundred
+frames per wait are only as exact as it (its clock for pages also counts whole
+milliseconds). The kpui host never waits for the GPU, only the tests' read-back does.
+The work on the page's thread is small: `Window.draw` reuses the unchanged views of the
+gallery, so a frame is mostly batching and handing instances and atlas pages to WebGPU.
+The CPU reference costs about 1.3 times the native one (the native run varies between two
+levels, likely the cores it lands on): WebAssembly runs the same Kotlin a little slower than
+Kotlin/Native's release build. A page drawn on the CPU redraws the whole window in half a
+second, so hovering and typing lag there; it is a fallback that shows the gallery, not one to
+work in. An earlier sitting with other builds running (load around 11) gave Chrome 4.1–7.4 ms
+waiting for each frame and 540–1090 ms on the CPU.
+
 ## Garbage collection
 
 Kotlin/Native 2.4 links one of four collectors (`-Pgc=`): concurrent mark and sweep (`cms`,

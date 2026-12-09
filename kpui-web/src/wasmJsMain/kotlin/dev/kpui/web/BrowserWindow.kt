@@ -620,7 +620,9 @@ private fun jsAttach(
         };
         listen(canvas, 'pointerdown', e => {
             // The canvas keeps the pointer while it is down, as a window does outside its edges.
-            canvas.setPointerCapture(e.pointerId);
+            // Firefox throws for a pointer that is no longer active (released before this ran,
+            // or an event a script made); the press still counts, only without the capture.
+            try { canvas.setPointerCapture(e.pointerId); } catch (error) {}
             pointer(0, e);
             e.preventDefault();
         });
