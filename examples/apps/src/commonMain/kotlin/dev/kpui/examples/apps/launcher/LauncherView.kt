@@ -97,10 +97,21 @@ private class Press(
     val inDrawer: Boolean,
     /** Whether a long press here starts the edit mode: on the home screen, off any app or control. */
     val onFreePlace: Boolean,
+    /**
+     * Whether the press is still the launcher coming back ([LauncherModel.arriving]): it started
+     * right after, or the launcher came back while it was down ([LauncherModel.arrivals]).
+     */
+    val arriving: Boolean,
+    val arrivals: Int,
 ) {
     var last = start
     var longPressed = false
     var gesture = Gesture.None
+}
+
+/** A number that views read to be built again when it changes. */
+private class Counter : Entity() {
+    var count by state(0)
 }
 
 /**
@@ -157,6 +168,12 @@ class LauncherView(
     private val shownAt = HashMap<String, IntArray>()
     private val dockShownAt = HashMap<String, IntArray>()
     private val drawerShownAt = HashMap<String, IntArray>()
+    // Counts the times the glides above ended and their old cells were forgotten: the icons are
+    // built again then, without a glide, so that building them anew later starts none. An entity
+    // of its own, read by the views that show icons: one of the launcher view's would build them
+    // with every change of the launcher's (FEEDBACK.md, launcher 15).
+    private val glidesEnded = Counter()
+    private var glideJob: Job? = null
     private var overPager = false
     private var overDrawerPages = false
     // What the last frame measured, for the gestures: the window's size and the drawer's pages.
@@ -477,13 +494,22 @@ class LauncherView(
         // The dragged app lands where the finger leaves it, not from where it started: while it
         // is lifted, where it was is forgotten.
         model.drag?.let { shown.remove(it.app.id) }
-        val record = shown[itemId]
-        val from = when {
-            record == null || record[0] != page -> index
-            record[1] != index -> record[1]
-            else -> record[2]
+        // Where the icon is (page, cell) and the cell it glides from. A move starts a glide; once
+        // that is over, the old cell is forgotten: an icon built anew later (the edit mode's
+        // outline moves the grid in the tree, coming back keys the pages anew) must not glide
+        // over again from where it was before (apps moved on a long press, for no reason;
+        // FEEDBACK.md, launcher 19).
+        var record = shown[itemId]
+        if (record == null || record[0] != page || record[1] != index) {
+            val from = if (record == null || record[0] != page) index else record[1]
+            val placed = intArrayOf(page, index, from)
+            shown[itemId] = placed
+            record = placed
+            if (from != index) forgetGlidesLater()
         }
-        shown[itemId] = intArrayOf(page, index, from)
+        // Read, so that the views that show icons are built again once the glides are over.
+        glidesEnded.count
+        val from = record[2]
         var dx = (from % columns - index % columns).toFloat()
         var dy = (from / columns - index / columns).toFloat()
         if (vertical) dx = dy.also { dy = dx }
@@ -498,6 +524,22 @@ class LauncherView(
             }
         }
         icon()
+    }
+
+    /**
+     * Forgets, once the icons that started to glide now have arrived, the cells they came from:
+     * one wait for all icons that a move pushed aside, restarted by the next move.
+     */
+    private fun forgetGlidesLater() {
+        glideJob?.cancel()
+        glideJob = launch {
+            delay(SHIFT_MILLIS.toLong())
+            glideJob = null
+            for (shown in arrayOf(shownAt, dockShownAt, drawerShownAt)) {
+                for (record in shown.values) record[2] = record[1]
+            }
+            glidesEnded.count++
+        }
     }
 
     /**
@@ -1457,6 +1499,8 @@ class LauncherView(
             widget = widget.takeIf { app == null },
             inDrawer = model.drawerOpen,
             onFreePlace = app == null && widget == null && !control && !model.drawerOpen && model.openFolder == null,
+            arriving = model.arriving,
+            arrivals = model.arrivals,
         )
         press = p
     }
@@ -1469,7 +1513,10 @@ class LauncherView(
      */
     private fun longPress(event: MouseEvent) {
         val p = press
-        val wanted = p != null && p.gesture == Gesture.None &&
+        // A finger that unlocked the phone on the sensor under the screen rests on the home
+        // screen as it appears: that is no long press (it started the edit mode by itself).
+        val stillArriving = p != null && (p.arriving || p.arrivals != model.arrivals)
+        val wanted = p != null && p.gesture == Gesture.None && !stillArriving &&
             (p.app != null || (!model.editing && (p.widget != null || p.onFreePlace)))
         if (p == null || !wanted) {
             // A long press here means nothing: the touch goes on as if it had none.

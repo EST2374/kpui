@@ -247,6 +247,15 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     the box shows meanwhile), but a video under a small tooltip would blink. *Would help:* a
     choice per platform view between hiding and clipping out what covers it, where the shapes
     allow it.
+19. **A glide-in plays again whenever the element's id changes.** Icons that make room glide
+    from their old cell with `animate(..., from = 1f)`, keyed by that cell. The edit mode adds
+    an outline before the page's grid, which shifts the grid's sibling index; coming back keys
+    the pages anew. Either way every icon got a new `ElementId`, and each one that had ever been
+    pushed aside glided over again from its old cell: apps "moved for no reason" on a long
+    press. The launcher now forgets the old cell once the glide is over, which needs a timer
+    and a state just to build the icons again. *Would help:* a note in `animate`'s KDoc that
+    `from` applies to every new `ElementId`, not only to an element added to the tree, or a
+    one-shot transition that is over once it has played.
 
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`

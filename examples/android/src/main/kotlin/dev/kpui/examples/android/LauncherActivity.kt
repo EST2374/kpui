@@ -113,6 +113,14 @@ class LauncherActivity : Activity() {
         // And the contacts, for the search.
         model.checkContactsAccess()
         model.tick()
+        model.arrive()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // After unlocking, the focus comes back from the lock screen once it has gone; a finger
+        // on the fingerprint sensor under the screen is still down then, on the home screen.
+        if (hasFocus) model.arrive()
     }
 
     override fun onStart() {
