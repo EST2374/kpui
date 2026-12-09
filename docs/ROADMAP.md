@@ -49,6 +49,16 @@ in parallel on branches of their own.
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
+5. **Last, once everything above is done (added 2026-12-09).** Three things that frameworks of
+   this kind usually have and kpui left out until then: a component set on par with Compose's
+   Material (chips, sheets, snackbars, date pickers and the like, in kpui's own look); a
+   navigation library (routes, a back stack, arguments between screens), shaped by what the
+   example apps and the editor ended up needing; and further renderer back ends beyond Skia,
+   Android's canvas and WebGPU.
+6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
+   ready for people outside the project: track X below. They can be installed from F-Droid,
+   they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
+   the messenger loses none of their contacts.
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -83,8 +93,9 @@ system's language and switch at run time without restarting, and to mirror layou
 right-to-left languages (their text is already shaped and edited correctly). Open: which file
 format the translations use, and how missing texts fall back to English.
 
-Not planned on purpose: parity with Compose's component set or Material, a navigation library
-before an app needs one, and further renderer back ends while macOS has none.
+Not before step 5: parity with Compose's component set or Material, a navigation library and
+further renderer back ends. Until then a component or a navigation helper is added only when an
+app needs it.
 
 ## Rules for working on a milestone
 
@@ -1838,6 +1849,50 @@ like M5b.
 working day without switching to another editor; on an Android phone, a folder of the repository
 can be opened, a file edited and saved without another app, and in remote mode with diagnostics
 from the desktop's language server. The editor's scenarios are part of `./gradlew :benchmarks:run`.
+
+### Everyday phones track (X)
+
+Last in the order, after step 5. The aim is a phone on which every app a person uses each day
+can be a kpui app, without Samsung's or Google's services, and on which switching costs
+nothing: whatever a person had before comes along. Each change is optional; nothing forces a
+user to give up an app they want to keep.
+
+- [ ] X1 Downloads through F-Droid
+- [ ] X2 Replacing Samsung's and Google's apps and services · Depends on: X1, the items of
+  [APPS-ROADMAP.md](APPS-ROADMAP.md)
+- [ ] X3 Moving from WhatsApp to the messenger, contacts included · Depends on: the messenger's
+  C1 to C5 ([MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md)), U3
+
+**X1 · Downloads through F-Droid.** The launcher and the apps go into F-Droid's main repository,
+built by F-Droid from the source: reproducible builds, no proprietary dependencies (no Google
+Play Services, no Firebase), the metadata and screenshots in the repository (fastlane layout)
+and a signed release per tag. Until F-Droid has accepted them, a repository of the project's own
+that F-Droid's client can add. Each app is its own package, so a person installs only the ones
+they want.
+
+**X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
+day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
+gallery, camera, clock and alarms, calendar, files, keyboard, browser shell, maps (on
+OpenStreetMap), notifications without Firebase (UnifiedPush), backup, and sync of contacts and
+calendar (CalDAV and CardDAV). Each entry says what it can do and what it cannot yet, and each
+app can become the phone's default (the roles in U1). Data stays where it is: a kpui app reads
+the phone's own stores (contacts, media, call log, SMS), so switching back is always possible.
+
+**X3 · Moving from WhatsApp to the messenger, contacts included.** Only if the user wants to;
+WhatsApp stays installed as long as they like. A switch must not cost anything the person had,
+or it puts them off. So:
+
+- All contacts come along. They are read from the phone's contacts (U3), the same ones
+  WhatsApp uses, and the messenger shows at once who can already be reached through Matrix
+  (an opt-in lookup of hashed numbers on an identity server) and offers to invite the others by
+  SMS or a link.
+- Groups: the members of a WhatsApp group (from an export) become a suggested Matrix room.
+- Chat history: WhatsApp's own export (a text file with the media, per chat) is imported into
+  the matching room, with dates, senders and pictures, and marked as imported.
+- No bridge and no automation of WhatsApp: that breaks its terms and risks the user's account
+  (MESSENGER-ROADMAP.md, "Not planned"). The import only reads what WhatsApp lets the user
+  export.
+- A guided first start: what comes along, what does not (calls, status) and how to undo it.
 
 ## Performance expectations
 

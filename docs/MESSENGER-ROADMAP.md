@@ -213,7 +213,9 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 ## Not planned
 
 Voice and video calls (MatrixRTC needs WebRTC, which kpui cannot host yet), stories, bots and
-bridges to other messengers. A web version waits on M10.
+bridges to other messengers. A web version waits on M10. Moving over from WhatsApp, with all
+contacts and the exported history but without a bridge, is item X3 in
+[ROADMAP.md](ROADMAP.md).
 
 ## How each item is checked
 
