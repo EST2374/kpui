@@ -127,10 +127,11 @@ private fun launcherShots(shot: Shot) {
         name: String,
         width: Int = 390,
         layout: String? = null,
+        height: Int = 800,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
         val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
-        shot(name, width, 800, ThemeMode.Dark, { LauncherView(model) }) { window ->
+        shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
         }
@@ -168,6 +169,12 @@ private fun launcherShots(shot: Shot) {
         window.window.touchDown(0, messages.x + messages.width / 2, messages.y + 20f, window.timeNanos / 1_000_000)
         window.advance(600)
         window.renderPng()
+    }
+    // A phone on its side: the page's rows in two halves beside each other, the dock at the side.
+    launcher("launcher-landscape", width = 844, height = 390)
+    launcher("launcher-landscape-drawer", width = 844, height = 390) { window, model ->
+        model.openDrawer()
+        window.advance(600)
     }
     launcher("launcher-drawer-wide", width = 1100) { window, model ->
         model.openDrawer()

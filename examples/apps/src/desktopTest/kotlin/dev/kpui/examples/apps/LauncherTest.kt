@@ -1598,11 +1598,13 @@ class LauncherTest {
         val second = window.boundsOf("dock-slot-1")
         assertEquals(first.x, second.x, "the dock is a column")
         assertTrue(first.x > 700f, "at the right")
-        // The icons of neighbouring rows do not overlap.
+        // The third row (Mail) under the clock, the fourth (Weather) in the other half: no row
+        // overlaps another.
         val mail = window.boundsOf("sample.mail")
         val weather = window.boundsOf("sample.weather")
-        assertTrue(mail.bottom <= weather.y, "rows apart: ${mail.bottom} > ${weather.y}")
+        assertTrue(mail.right <= weather.x, "halves apart: ${mail.right} > ${weather.x}")
         assertTrue(window.boundsOf("clock").bottom <= mail.y + 1f, "the clock above the apps")
+        assertTrue(first.x >= window.boundsOf("cell-0-15").right, "the pages beside the dock")
     }
 
     @Test
@@ -1728,5 +1730,72 @@ class LauncherTest {
         // A host that no longer knows them (an uninstalled app's widgets) loses them all.
         val gone = LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(layout.write()), widgetHost = RecordingWidgets(known = false))
         assertEquals(setOf("clock"), gone.widgets.keys)
+    }
+
+    /** The launcher with [layout] in a window as large as a phone on its side. */
+    private fun onItsSide(layout: String? = null): HeadlessWindow {
+        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
+        return HeadlessWindow(844, 390, clock = VirtualClock()) { LauncherView(model) }.also { it.renderPng() }
+    }
+
+    @Test
+    fun onItsSideAPageShowsItsRowsInTwoHalvesAsHighAsUpright() {
+        val side = onItsSide()
+        try {
+            val w = side.window
+            // The clock and the third row at the left, the fourth and fifth rows at the right.
+            val clock = w.boundsOf("clock")
+            val third = w.boundsOf("cell-0-8")
+            val lastOfThird = w.boundsOf("cell-0-11")
+            val fourth = w.boundsOf("cell-0-12")
+            assertTrue(fourth.x >= lastOfThird.x + lastOfThird.width - 1f, "$fourth beside $lastOfThird")
+            assertTrue(fourth.y < third.y, "$fourth above $third")
+            assertTrue(third.y > clock.y + clock.height - 1f, "$third under $clock")
+            // All rows as high, high enough for an icon of the upright size and its label.
+            assertEquals(third.height, fourth.height, 0.5f)
+            assertEquals(third.width, fourth.width, 0.5f)
+            assertTrue(third.height >= 96f, "${third.height}")
+            // The icon of the upright size (56), its gap (6) and a label.
+            assertTrue(w.boundsOf("sample.mail").height >= 56f + 6f + 12f, "${w.boundsOf("sample.mail")}")
+        } finally {
+            side.dispose()
+        }
+    }
+
+    @Test
+    fun onItsSideAWidgetAcrossTheMiddleStandsWholeInOneHalf() {
+        val side = onItsSide(
+            "kpui-launcher 2\ndock sample.phone\npage" + " -".repeat(LauncherModel.PAGE_SIZE) + "\nwidgets clock:0:2\n",
+        )
+        try {
+            val w = side.window
+            val clock = w.boundsOf("clock")
+            val second = w.boundsOf("cell-0-4")
+            val fifth = w.boundsOf("cell-0-16")
+            // The first two rows at the left; the clock (rows 3 and 4) and the fifth row at the right.
+            assertTrue(clock.x >= second.x + second.width - 1f, "$clock beside $second")
+            assertEquals(w.boundsOf("cell-0-0").y, clock.y, 0.5f)
+            assertTrue(fifth.y >= clock.y + clock.height - 1f, "$fifth under $clock")
+            assertEquals(clock.height, 2 * fifth.height, 1f)
+        } finally {
+            side.dispose()
+        }
+    }
+
+    @Test
+    fun onItsSideThePagesKeepOutOfTheCutoutAndTheNavigationBar() {
+        // The camera's cutout at the left and the buttons' bar at the right, as on a phone.
+        SystemAppearance.safeArea = Edges(24f, 48f, 0f, 34f)
+        val side = onItsSide()
+        try {
+            val w = side.window
+            val dock = w.boundsOf("dock-slot-0")
+            assertTrue(dock.right <= 844f - 48f, "$dock clear of the bar")
+            assertTrue(w.boundsOf("cell-0-15").right <= dock.x, "${w.boundsOf("cell-0-15")} beside $dock")
+            assertTrue(w.boundsOf("cell-0-8").x >= 34f, "${w.boundsOf("cell-0-8")} clear of the cutout")
+        } finally {
+            side.dispose()
+            SystemAppearance.safeArea = Edges.Zero
+        }
     }
 }
