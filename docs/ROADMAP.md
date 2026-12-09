@@ -49,6 +49,12 @@ in parallel on branches of their own.
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
+5. **Last, once everything above is done (added 2026-12-09).** Three things that frameworks of
+   this kind usually have and kpui left out until then: a component set on par with Compose's
+   Material (chips, sheets, snackbars, date pickers and the like, in kpui's own look); a
+   navigation library (routes, a back stack, arguments between screens), shaped by what the
+   example apps and the editor ended up needing; and further renderer back ends beyond Skia,
+   Android's canvas and WebGPU.
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -83,8 +89,9 @@ system's language and switch at run time without restarting, and to mirror layou
 right-to-left languages (their text is already shaped and edited correctly). Open: which file
 format the translations use, and how missing texts fall back to English.
 
-Not planned on purpose: parity with Compose's component set or Material, a navigation library
-before an app needs one, and further renderer back ends while macOS has none.
+Not before step 5: parity with Compose's component set or Material, a navigation library and
+further renderer back ends. Until then a component or a navigation helper is added only when an
+app needs it.
 
 ## Rules for working on a milestone
 
