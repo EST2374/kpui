@@ -45,3 +45,21 @@ tasks.named("wasmJsBrowserTest") { mustRunAfter(":examples:desktop:screenshots")
 tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
     environment("KPUI_ROOT", rootDir.absolutePath)
 }
+
+// What a gallery frame costs in the browser, against `examples/native --bench` (roadmap M10,
+// part 4): runs only GalleryBenchTest, in a Chrome window, since a headless Chrome draws WebGPU
+// on SwiftShader. `-Pkpui.webBench=headless` keeps it headless (for a machine without a screen).
+// The numbers are printed and kept in build/results/gallery-bench.json.
+val benchRequested = gradle.startParameter.taskNames.any { it == ":kpui-web:bench" || it == "bench" }
+tasks.register("bench") {
+    group = "verification"
+    description = "Measures a gallery frame in Chrome, with the CPU reference and with WebGPU."
+    dependsOn("wasmJsBrowserTest")
+}
+if (benchRequested) {
+    tasks.named<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>("wasmJsBrowserTest") {
+        environment("KPUI_WEB_BENCH", providers.gradleProperty("kpui.webBench").getOrElse("window"))
+        filter.includeTestsMatching("dev.kpui.web.GalleryBenchTest")
+        outputs.upToDateWhen { false }
+    }
+}
