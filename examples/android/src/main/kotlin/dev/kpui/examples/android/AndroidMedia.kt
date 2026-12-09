@@ -135,6 +135,7 @@ class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) :
         items.sortedWith(compareByDescending<MediaItem> { it.taken }.thenByDescending { it.id })
 
     override fun thumbnail(item: MediaItem): ImageRequest {
+        if (item.outside) return ContentImage(context, Uri.parse(item.uri), thumbnail = false)
         val base = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         return ContentImage(context, ContentUris.withAppendedId(base, item.id), thumbnail = true)
     }
@@ -145,8 +146,54 @@ class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) :
     }
 
     // The viewer decodes the photo itself at the screen's size, not the system's thumbnail.
-    override fun picture(item: MediaItem): ImageRequest =
-        if (item.video) thumbnail(item) else ContentImage(context, uri(item))
+    override fun picture(item: MediaItem): ImageRequest = when {
+        item.outside -> ContentImage(context, Uri.parse(item.uri))
+        item.video -> thumbnail(item)
+        else -> ContentImage(context, uri(item))
+    }
+
+    /**
+     * What another app handed over (G6). A `MediaStore` URI names the library's id itself;
+     * anything else (a file manager's or a chat's provider) is looked up by its name and size,
+     * which finds it when it is a file of the library and the app may read the library. The
+     * caller's grant covers reading the URI itself, the name and the size.
+     */
+    override suspend fun outside(uri: String, mime: String): MediaItem = withContext(Dispatchers.IO) {
+        val parsed = Uri.parse(uri)
+        var name = parsed.lastPathSegment ?: ""
+        var bytes = 0L
+        try {
+            resolver.query(parsed, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    if (!it.isNull(0)) name = it.getString(0)
+                    if (!it.isNull(1)) bytes = it.getLong(1)
+                }
+            }
+        } catch (e: RuntimeException) {
+            // A provider that answers no queries (or a file: URI): the name from the path.
+        }
+        if (parsed.scheme == "file") parsed.path?.let { bytes = java.io.File(it).length() }
+        val id = if (parsed.authority == MediaStore.AUTHORITY) {
+            runCatching { ContentUris.parseId(parsed) }.getOrDefault(-1L)
+        } else {
+            libraryIdOf(name, bytes)
+        }
+        MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = name, bytes = bytes)
+    }
+
+    private fun libraryIdOf(name: String, bytes: Long): Long {
+        if (name.isEmpty() || bytes <= 0) return -1
+        return try {
+            resolver.query(
+                files, arrayOf(MediaStore.MediaColumns._ID),
+                "$MEDIA AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.SIZE} = ?",
+                arrayOf(name, bytes.toString()), null,
+            )?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1
+        } catch (e: RuntimeException) {
+            // Not allowed to read the library: shown on its own.
+            -1
+        }
+    }
 
     // Saving a copy needs `RELATIVE_PATH` and `IS_PENDING` (Android 10); `ImageDecoder` is 9.
     override val canEdit: Boolean get() = Build.VERSION.SDK_INT >= 29

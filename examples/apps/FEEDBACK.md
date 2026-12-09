@@ -368,3 +368,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     share sheet and the desktop with the system's share where there is one. What was easy: the
     system's confirmations (`createTrashRequest` and its kin) were one `IntentSenderRequest`
     each, awaited in the model, with no request codes in the activity.
+18. **`onBack` cannot pass back on.** The viewer opened by another app must let the system's
+    back return to that app, but a `Div.onBack` handler always consumes back, and there is no
+    `propagate()` for it as there is for events. Workaround: the viewer registers `onBack` only
+    while it has something to close (`if (!external || detailsOpen) onBack { }`), and the bar's
+    back button calls an `onLeave` the activity fills with `finish`. *Would help:* `onBack`
+    returning whether it took back, or a way to hand it on to the host.
+19. **A picture that failed is invisible to the app.** The viewer cannot tell a picture still
+    loading from one that cannot be read, so a file it may not open stays black without a word.
+    (While finding this, the loader turned out to retry such a picture on every frame; that is
+    fixed on `fix/image-load-failure-loop`, which also adds `ImageLoader.hasFailed`.)

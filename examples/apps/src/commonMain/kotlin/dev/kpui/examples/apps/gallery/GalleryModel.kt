@@ -74,6 +74,22 @@ class GalleryModel(
     var trashed: List<MediaItem> by state(emptyList())
         private set
 
+    /**
+     * Whether another app opened the gallery to show one photo (G6): back then returns to that
+     * app instead of to the grid.
+     */
+    var external: Boolean by state(false)
+        private set
+
+    /**
+     * Called when the user leaves a photo another app opened (the viewer's back button): the
+     * Android activity finishes there, back to that app. The system's back needs no call.
+     */
+    var onLeave: () -> Unit = {}
+
+    // The library's id of the photo handed over, until a read finds it among the media.
+    private var findWhenRead: Long? = null
+
     /** Whether the viewer's details sheet shows. */
     var detailsOpen: Boolean by state(false)
 
@@ -220,6 +236,8 @@ class GalleryModel(
             editor?.saving == true -> {}
             editor != null -> closeEditor()
             detailsOpen -> detailsOpen = false
+            // Opened by another app: back goes back there.
+            external && viewing != null -> return false
             viewing != null -> viewing = null
             trashOpen -> trashOpen = false
             albumKey != null -> albumKey = null
@@ -232,7 +250,15 @@ class GalleryModel(
      * What the viewer steps through: the open album's media, or all of them. The album stays
      * open behind the viewer, so swiping does not leave it.
      */
-    val shown: List<MediaItem> get() = if (trashOpen) trashed else album?.items ?: media
+    val shown: List<MediaItem>
+        get() {
+            val v = viewing
+            return when {
+                v != null && v.outside -> listOf(v)
+                trashOpen -> trashed
+                else -> album?.items ?: media
+            }
+        }
 
     /** The position of the photo shown among [shown], or −1. */
     val viewingIndex: Int get() = viewing?.let { v -> shown.indexOfFirst { it.id == v.id } } ?: -1
@@ -251,13 +277,13 @@ class GalleryModel(
     }
 
     /** Whether the photo shown can be edited: a picture, on a source that can save copies. */
-    val canEdit: Boolean get() = source.canEdit && viewing?.video == false && !trashOpen
+    val canEdit: Boolean get() = source.canEdit && viewing?.let { !it.video && !it.outside } == true && !trashOpen
 
     // ---------------------------------------------------------------------------------------
     // G5: share, favourites, trash.
 
     /** Whether the photo shown can be shared, made a favourite and deleted. */
-    val canChange: Boolean get() = source.canChange
+    val canChange: Boolean get() = source.canChange && viewing?.outside != true
 
     /** Offers the photo shown to other apps. */
     fun share() {
@@ -280,6 +306,26 @@ class GalleryModel(
         val item = viewing ?: return
         if (trashOpen) return
         launch { if (source.trash(listOf(item))) read() }
+    }
+
+    /**
+     * Shows the photo at [uri] that another app handed over (G6). It shows at once on its own;
+     * when it is one of the library's photos and the library may be read, it then shows among
+     * its neighbours, and the arrows and swipes go to them.
+     */
+    fun openExternal(uri: String, mime: String) {
+        external = true
+        closeEditor()
+        detailsOpen = false
+        trashOpen = false
+        albumKey = null
+        launch {
+            val item = source.outside(uri, mime)
+            val known = if (item.id >= 0) media.firstOrNull { it.id == item.id } else null
+            viewing = known ?: item
+            findWhenRead = if (known == null && item.id >= 0) item.id else null
+            if (access.allowed) read()
+        }
     }
 
     /** Opens the trash. */
@@ -400,8 +446,11 @@ class GalleryModel(
                 }
                 // The photo shown may have changed (a favourite now) or be gone (deleted, here or
                 // elsewhere): show it as it is now, or the one that took its place.
+                findWhenRead?.let { id ->
+                    media.firstOrNull { it.id == id }?.let { viewing = it; findWhenRead = null }
+                }
                 val v = viewing
-                if (v != null && !trashOpen) {
+                if (v != null && !trashOpen && !v.outside) {
                     val now = media.firstOrNull { it.id == v.id }
                     viewing = when {
                         now != null -> now

@@ -419,6 +419,67 @@ class GalleryTest {
         assertEquals(item, model.viewing)
     }
 
+    // G6: the default viewer.
+
+    @Test
+    fun aPictureFromAnotherAppShowsOnItsOwnAndBackLeaves() {
+        val (window, model) = open(editable())
+        var left = 0
+        model.onLeave = { left++ }
+        model.openExternal("files://chat/holiday.jpg", "image/jpeg")
+        window.advance(0)
+        val item = model.viewing!!
+        assertTrue(item.outside)
+        assertTrue(window.shows("holiday.jpg"))
+        assertEquals(listOf(item), model.shown, "nothing to step to")
+        model.next()
+        assertEquals(item, model.viewing)
+        assertFalse(model.canEdit, "a file of another app is not edited or deleted here")
+        assertFalse(model.canChange)
+        assertFalse(model.back(), "back returns to the other app")
+        window.click("viewer-back")
+        window.advance(0)
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun aPictureOfTheLibraryShowsAmongItsNeighbours() {
+        val (window, model) = open(editable())
+        val third = model.media[2]
+        model.openExternal("sample:${third.id}", "image/jpeg")
+        window.advance(0)
+        assertEquals(third, model.viewing, "the library's photo, not the file")
+        assertFalse(model.viewing!!.outside)
+        model.next()
+        assertEquals(model.media[3], model.viewing)
+        model.previous()
+        model.previous()
+        assertEquals(model.media[1], model.viewing)
+        assertFalse(model.back())
+    }
+
+    @Test
+    fun aPictureOfTheLibraryFoundOnlyOnceTheLibraryIsRead() {
+        // Opened before the first read: shown on its own at once, then among its neighbours.
+        val source = editable()
+        lateinit var window: HeadlessWindow
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, source, dates, EmptyCoroutineContext)
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { GalleryView(model) }
+        window.answerRequests = { r -> if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Granted }) else r.fallback }
+        host = window
+        model.openExternal("sample:5", "image/jpeg")
+        window.advance(0)
+        assertTrue(model.viewing!!.outside)
+        model.resume()
+        window.advance(0)
+        assertEquals(5L, model.viewing!!.id)
+        assertFalse(model.viewing!!.outside)
+        assertTrue(model.shown.size > 1)
+    }
+
     // G2: the viewer.
 
     @Test
