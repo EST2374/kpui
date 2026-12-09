@@ -2411,7 +2411,14 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         if (button == MouseButton.Left && focusPending) {
             focusPending = false
-            setFocus(pendingFocus, visible = false)
+            val tapped = pendingFocus
+            if (tapped != null && tapped == focused) {
+                // The user closed the soft keyboard and the field kept focus: a tap asks for it again,
+                // as on a native text field.
+                if (elementOf(tapped)?.textInputHandler != null) host.setTextInputActive(true)
+            } else {
+                setFocus(tapped, visible = false)
+            }
             pendingFocus = null
         }
         val wasPressed = pressed
