@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
+import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.DropSlot
 import dev.kpui.examples.apps.launcher.HomeCell
 import dev.kpui.examples.apps.launcher.LauncherClock
@@ -1300,6 +1301,128 @@ class LauncherTest {
         val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
         assertEquals(model.settings, again.settings)
         assertEquals(LauncherSettings(), LauncherSettings.of(mapOf("search" to "sideways", "badges" to "maybe")), "unknown values keep the default")
+    }
+
+    /** A launcher on [store] whose settings put the drawer in the user's order, its drawer open. */
+    private fun openArrangedDrawer(store: MemoryStore) {
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        model.openSettings()
+        host.renderPng()
+        window.click("drawer-custom")
+        host.renderPng()
+        assertEquals(DrawerOrder.Custom, model.settings.drawerOrder)
+        model.stopEditing()
+        openDrawer()
+    }
+
+    @Test
+    fun inTheUsersOrderAnAppMovesAboutTheDrawerAndStaysThere() {
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        assertEquals("sample.browser", model.visibleApps.first().id, "it starts by name")
+        val home = model.pages
+        lift("sample.terminal")
+        assertTrue(model.drawerOpen, "the drawer stays under the lifted app")
+        assertTrue(model.dragInDrawer)
+        assertTrue(window.shows("Home screen"))
+        val at = moveTo("drawer-cell-0-sample.browser")
+        assertNull(model.drawerEntries().first(), "the apps make room at the first cell")
+        liftFinger(at)
+        assertEquals(listOf("sample.terminal", "sample.browser", "sample.calculator"), model.visibleApps.take(3).map { it.id })
+        assertTrue(model.drawerOpen)
+        assertTrue(window.boundsOf("sample.terminal").x < window.boundsOf("sample.browser").x, "and shows it there")
+        assertEquals(home, model.pages, "the home screen is as it was")
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(model.visibleApps, again.visibleApps, "the order is saved")
+        again.changeSettings { it.copy(drawerOrder = DrawerOrder.Alphabetical) }
+        assertEquals("sample.browser", again.visibleApps.first().id, "by name again, the order is kept for later")
+        again.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
+        assertEquals("sample.terminal", again.visibleApps.first().id)
+        again.search("ter")
+        assertEquals(listOf("sample.terminal"), again.visibleApps.map { it.id }, "the search finds as before")
+    }
+
+    @Test
+    fun appsThatMakeRoomInTheDrawerGlideToTheirNewCells() {
+        openArrangedDrawer(MemoryStore())
+        lift("sample.terminal")
+        val first = window.boundsOf("drawer-cell-0-sample.browser")
+        window.mouseMove(first.x + first.width / 2, first.y + first.height / 2)
+        host.renderFrame()
+        host.renderFrame()
+        host.advance(16)
+        host.renderFrame()
+        val cell = window.boundsOf("drawer-cell-1-sample.browser")
+        assertTrue(window.boundsOf("sample.browser").x < cell.x, "Browser starts from its old cell, not at the new one")
+        host.advance(300)
+        host.renderPng()
+        val late = window.boundsOf("sample.browser")
+        assertTrue(late.x > cell.x && late.right < cell.right, "and arrives there")
+        window.mouseUp(first.x + first.width / 2, first.y + first.height / 2)
+        host.renderPng()
+    }
+
+    @Test
+    fun appsThatMakeRoomInTheDockGlideToTheirNewSlots() {
+        lift("sample.phone")
+        val target = window.boundsOf("dock-slot-2")
+        window.mouseMove(target.x + target.width / 2, target.y + target.height / 2)
+        host.renderFrame()
+        host.renderFrame()
+        host.advance(16)
+        host.renderFrame()
+        assertNull(model.dockEntries()[2], "Phone would land third")
+        val slot = window.boundsOf("dock-slot-0")
+        val early = window.boundsOf("sample.messages")
+        assertTrue(early.x + early.width / 2 > slot.right, "Messages starts from its old slot, not at the new one")
+        host.advance(300)
+        host.renderPng()
+        val late = window.boundsOf("sample.messages")
+        assertTrue(late.x >= slot.x && late.right <= slot.right, "and arrives in its new one")
+        window.mouseUp(target.x + target.width / 2, target.y + target.height / 2)
+        host.renderPng()
+        assertEquals(listOf("sample.messages", "sample.browser", "sample.phone"), model.dockIds.take(3))
+    }
+
+    @Test
+    fun fromTheUsersOrderAnAppIsCarriedOntoTheHomeScreen() {
+        openArrangedDrawer(MemoryStore())
+        val before = model.visibleApps
+        lift("sample.terminal")
+        moveTo("drop-home")
+        assertFalse(model.drawerOpen, "the drawer goes")
+        assertFalse(model.dragInDrawer)
+        assertEquals(DragSource.Drawer, model.drag?.source)
+        settle()
+        val at = moveBeside("cell-0-9")
+        liftFinger(at)
+        assertEquals(listOf("sample.mail", "sample.terminal", "sample.calendar"), model.pages.single().drop(clockCells).take(3))
+        assertEquals(before, model.visibleApps, "the drawer's order is as it was")
+    }
+
+    @Test
+    fun withTheSearchAtTheBottomTheDrawersDropBarIsThereToo() {
+        openArrangedDrawer(MemoryStore())
+        model.changeSettings { it.copy(searchBar = SearchBarPlace.Bottom) }
+        host.renderPng()
+        lift("sample.terminal")
+        val bar = window.boundsOf("drop-home")
+        assertTrue(bar.y > window.boundsOf("sample.weather").bottom, "under the apps, over the search field")
+        assertTrue(bar.y < window.boundsOf("search").bottom)
+        window.mouseUp(bar.x + 10f, bar.y - 200f)
+        host.renderPng()
+    }
+
+    @Test
+    fun theDrawersOrderIsReadAndWritten() {
+        val layout = LauncherLayout(listOf("a"), drawer = listOf("b", "c"))
+        assertEquals(layout, LauncherLayout.parse(layout.write()))
+        assertEquals(emptyList(), LauncherLayout.parse(LauncherLayout(listOf("a")).write())?.drawer)
+        assertEquals(DrawerOrder.Alphabetical, LauncherSettings.of(mapOf("drawer-order" to "shuffled")).drawerOrder)
     }
 
     @Test
