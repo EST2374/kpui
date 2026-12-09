@@ -3,6 +3,7 @@ package dev.kpui.native
 import dev.kpui.AccessibilityAction
 import dev.kpui.Role
 import dev.kpui.SemanticsNode
+import dev.kpui.SemanticsText
 import dev.kpui.SemanticsTree
 import dev.kpui.SemanticsUpdate
 import dev.kpui.native.accesskit.*
@@ -37,10 +38,14 @@ internal class NativeAccessibility private constructor(
                 when (request.kind.toUInt()) {
                     KPUI_AK_ACTIVATED -> activate()
                     KPUI_AK_DEACTIVATED -> deactivate()
-                    KPUI_AK_ACTION -> perform(
-                        request.action.toUInt(), request.target.toInt(), text?.toKString(),
-                        if (request.has_number != 0) request.number else null,
-                    )
+                    KPUI_AK_ACTION -> if (request.has_selection != 0) {
+                        select(request.target, request.anchor_node, request.anchor_index.toInt(), request.focus_node, request.focus_index.toInt())
+                    } else {
+                        perform(
+                            request.action.toUInt(), request.target.toInt(), text?.toKString(),
+                            if (request.has_number != 0) request.number else null,
+                        )
+                    }
                 }
             } finally {
                 if (text != null) kpui_ak_text_free(text)
@@ -102,6 +107,22 @@ internal class NativeAccessibility private constructor(
         }
     }
 
+    /**
+     * Moves the caret or selects in a text field, as Orca does through AT-SPI's Text interface:
+     * the positions name the field's runs and characters in them, which become offsets again.
+     * The target may be the field or one of its runs; its low half is the field's id either way.
+     */
+    private fun select(target: ULong, anchorNode: ULong, anchorIndex: Int, focusNode: ULong, focusIndex: Int) {
+        val field = (target and 0xFFFF_FFFFuL).toInt()
+        val text = host.window.semantics().node(field)?.value ?: return
+        val runs = AccessKitTextRuns(text)
+        fun offset(node: ULong, index: Int): Int {
+            val run = accessKitRunOf(node)
+            return if (run < 0) 0 else runs.offset(run, index)
+        }
+        host.window.setTextSelectionFromAccessibility(field, offset(anchorNode, anchorIndex), offset(focusNode, focusIndex))
+    }
+
     /** The window moved or changed its size: AT-SPI gives positions on the screen (on X11). */
     fun windowMoved() {
         if (!active) return
@@ -122,6 +143,11 @@ internal class NativeAccessibility private constructor(
         if (active) host.window.onSemanticsChanged = null
         active = false
         kpui_ak_free(adapter)
+    }
+
+    /** Queues a selection as a screen reader would send it, for tests. */
+    internal fun simulateSelection(target: Int, anchorNode: ULong, anchorIndex: Int, focusNode: ULong, focusIndex: Int) {
+        kpui_ak_simulate_selection(adapter, target.toULong(), anchorNode, anchorIndex.toULong(), focusNode, focusIndex.toULong())
     }
 
     /** Queues a request as a screen reader would send it, for tests. */
@@ -160,8 +186,68 @@ internal fun accessKitUpdate(tree: SemanticsTree, changed: List<Int>?, title: St
         for (id in tree.roots) kpui_ak_node_push_child(root, id.toULong())
         kpui_ak_update_push(update, ACCESSKIT_ROOT_ID, root)
     }
-    for (node in nodes) kpui_ak_update_push(update, node.id.toULong(), accessKitNode(node))
+    for (node in nodes) pushNode(update, node)
     return update
+}
+
+/** Adds [node] to [update], and a text field's runs after it. */
+private fun pushNode(update: COpaquePointer, node: SemanticsNode) {
+    val made = accessKitNode(node)
+    val text = node.text
+    val value = node.value
+    if (text == null || value == null || node.role != Role.TextField) {
+        kpui_ak_update_push(update, node.id.toULong(), made)
+        return
+    }
+    val runs = AccessKitTextRuns(value)
+    for (run in 0 until runs.runCount) kpui_ak_node_push_child(made, accessKitRunId(node.id, run))
+    val anchor = runs.position(text.selectionAnchor)
+    val focus = runs.position(text.selectionFocus)
+    kpui_ak_node_set_text_selection(
+        made,
+        accessKitRunId(node.id, (anchor shr 32).toInt()), (anchor and 0xFFFF_FFFFL).convert(),
+        accessKitRunId(node.id, (focus shr 32).toInt()), (focus and 0xFFFF_FFFFL).convert(),
+    )
+    kpui_ak_node_add_action(made, KPUI_AK_ACTION_SET_TEXT_SELECTION.toInt())
+    kpui_ak_update_push(update, node.id.toULong(), made)
+    for (run in 0 until runs.runCount) kpui_ak_update_push(update, accessKitRunId(node.id, run), textRunNode(runs, run, text))
+}
+
+/**
+ * The [run]th run of a text field as AccessKit's `TextRun`: its text, and where its characters
+ * are, from the caret positions the field gave; as wide as its characters, on the field's line.
+ */
+private fun textRunNode(runs: AccessKitTextRuns, run: Int, text: SemanticsText): COpaquePointer = memScoped {
+    val made = kpui_ak_node_new(KPUI_AK_ROLE_TEXT_RUN.toInt()) ?: error("AccessKit could not make a node")
+    val first = runs.runFirsts[run]
+    val count = runs.runFirsts[run + 1] - first
+    val lengths = allocArray<UByteVar>(maxOf(count, 1))
+    val positions = allocArray<FloatVar>(maxOf(count, 1))
+    val widths = allocArray<FloatVar>(maxOf(count, 1))
+    val words = allocArray<UByteVar>(maxOf(count, 1))
+    var wordCount = 0
+    // Edges of a character can be in either order in right-to-left text: its box is between them.
+    var left = text.caretX(runs.starts[first])
+    var right = left
+    for (i in 0 until count) {
+        val a = text.caretX(runs.starts[first + i])
+        val b = text.caretX(runs.starts[first + i + 1])
+        left = minOf(left, a, b)
+        right = maxOf(right, a, b)
+    }
+    for (i in 0 until count) {
+        val a = text.caretX(runs.starts[first + i])
+        val b = text.caretX(runs.starts[first + i + 1])
+        lengths[i] = runs.utf8Length(first + i).toUByte()
+        positions[i] = minOf(a, b) - left
+        widths[i] = kotlin.math.abs(b - a)
+        if (runs.isWordStart(first + i)) words[wordCount++] = i.toUByte()
+    }
+    val line = text.line
+    kpui_ak_node_set_bounds(made, left.toDouble(), line.y.toDouble(), right.toDouble(), (line.y + line.height).toDouble())
+    kpui_ak_node_set_value(made, runs.runText(run))
+    kpui_ak_node_set_text_run(made, count.convert(), lengths, positions, widths, wordCount.convert(), words)
+    made
 }
 
 private fun accessKitNode(node: SemanticsNode): COpaquePointer {

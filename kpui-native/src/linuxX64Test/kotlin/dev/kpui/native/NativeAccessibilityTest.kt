@@ -100,7 +100,7 @@ class NativeAccessibilityTest {
         assertContains(tree, "role: ScrollView, actions: [ScrollDown, ScrollIntoView], clips_children: true, children: [#6, #7, #8, #9, #10, #11]")
         // A loose text is static text: its words are the label's value.
         assertContains(tree, "role: Label, actions: [ScrollIntoView], value: \"Inside\"")
-        assertContains(tree, "role: TextInput, actions: [Focus, ScrollIntoView, SetValue], label: \"Name\", value: \"\"")
+        assertContains(tree, "role: TextInput, actions: [Focus, ScrollIntoView, SetTextSelection, SetValue], children: [#${accessKitRunId(12, 0)}], label: \"Name\", value: \"\"")
         assertContains(tree, "focus: #0")
     }
 
@@ -110,8 +110,8 @@ class NativeAccessibilityTest {
         loop.step(0)
         val name = idOf("Name")
         val update = printed(changed = listOf(name))
-        // Only that node, no new tree, and the focus on it.
-        assertEquals(1, Regex("Node \\{").findAll(update).count(), update)
+        // Only that node with its text run, no new tree, and the focus on it.
+        assertEquals(2, Regex("Node \\{").findAll(update).count(), update)
         assertContains(update, "(#$name, Node { role: TextInput")
         assertContains(update, "tree: None")
         assertContains(update, "focus: #$name")
@@ -134,5 +134,61 @@ class NativeAccessibilityTest {
         assertEquals("Ada", form.name)
         loop.step(0)
         assertEquals("6 of 10", host.window.semantics().find("Volume")!!.value)
+    }
+
+    @Test
+    fun aTextFieldIsReadThroughItsTextRuns() {
+        form.name = "Ada Lovelace"
+        loop.step(0)
+        val name = host.window.semantics().nodes.single { it.role == Role.TextField }.id
+        val run = accessKitRunId(name, 0)
+        val tree = printed(changed = null)
+        // The field holds one run; the caret stayed where it was when the field was empty.
+        assertContains(tree, "(#$name, Node { role: TextInput, actions: [Focus, ScrollIntoView, SetTextSelection, SetValue], children: [#$run]")
+        assertContains(tree, "text_selection: TextSelection { anchor: TextPosition { node: #$run, character_index: 0 }, focus: TextPosition { node: #$run, character_index: 0 } }")
+        assertContains(tree, "(#$run, Node { role: TextRun, value: \"Ada Lovelace\"")
+        assertContains(tree, "character_lengths: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]")
+        assertContains(tree, "word_starts: [0, 4]")
+        // Positions count from the run's left edge, which is where the field's text starts.
+        assertContains(tree, "character_positions: [0.0, ")
+        assertContains(tree, "bounds: Rect { x0: 0.0, y0: 119.0, x1: 85.")
+    }
+
+    @Test
+    fun aScreenReaderMovesTheCaretAndSelects() {
+        form.name = "Ada Lovelace"
+        loop.step(0)
+        val name = host.window.semantics().nodes.single { it.role == Role.TextField }.id
+        val run = accessKitRunId(name, 0)
+        host.accessibility!!.simulateSelection(name, run, 4, run, 12)
+        loop.step(0)
+        loop.step(0)
+        val text = host.window.semantics().node(name)!!.text!!
+        assertEquals(4, text.selectionAnchor)
+        assertEquals(12, text.selectionFocus)
+        assertContains(printed(listOf(name)), "anchor: TextPosition { node: #$run, character_index: 4 }")
+    }
+
+    @Test
+    fun aTextIsCutIntoCharactersAndRunsAsAccessKitCountsThem() {
+        val runs = AccessKitTextRuns("a\uD83D\uDE00 b")
+        assertEquals(4, runs.count, "a surrogate pair is one character")
+        assertEquals(listOf(1, 4, 1, 1), (0 until runs.count).map { runs.utf8Length(it) })
+        assertEquals(2, runs.position(3).toInt(), "after the pair")
+        assertEquals(5, runs.offset(0, 4))
+
+        val empty = AccessKitTextRuns("")
+        assertEquals(1, empty.runCount)
+        assertEquals(0L, empty.position(0))
+
+        // Long texts are cut before the last word that fits; positions at the cut start the later run.
+        val long = AccessKitTextRuns("word ".repeat(60))
+        assertEquals(2, long.runCount)
+        assertEquals(255, long.runFirsts[1])
+        assertEquals((1L shl 32) or 0L, long.position(255))
+        assertEquals(255, long.offset(1, 0))
+        assertEquals(300, long.offset(1, 45))
+        assertEquals(1, accessKitRunOf(accessKitRunId(7, 1)))
+        assertEquals(-1, accessKitRunOf(7uL))
     }
 }
