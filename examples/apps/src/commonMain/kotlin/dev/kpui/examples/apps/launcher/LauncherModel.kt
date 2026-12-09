@@ -539,6 +539,21 @@ class LauncherModel(
     var visits by state(0)
         private set
 
+    /**
+     * Whether the launcher came back in front a moment ago ([arrive]). A finger that touches the
+     * screen then is still on its way in: unlocking on the fingerprint sensor under the screen,
+     * it rests where the home screen appears, and its long press must not start the edit mode.
+     * Read by the view when a press starts; nothing is drawn from it.
+     */
+    var arriving = false
+        private set
+
+    /** Counts [arrive]: a press that was already down when the launcher came back is not its. */
+    var arrivals = 0
+        private set
+
+    private var arriveJob: Job? = null
+
     // The page a drag at the screen's side added past the last one: it goes again if the app
     // lands elsewhere, since nobody asked for it.
     private var draggedOpenPage = -1
@@ -937,6 +952,21 @@ class LauncherModel(
         settingsOpen = false
         if (editing) stopEditing()
         page = 0
+    }
+
+    /**
+     * The launcher came in front again, or got the input back from the lock screen or another
+     * window: for [ARRIVE_MILLIS] a press is taken as one still on its way ([arriving]).
+     */
+    fun arrive() {
+        arrivals++
+        arriving = true
+        arriveJob?.cancel()
+        arriveJob = launch {
+            delay(ARRIVE_MILLIS)
+            arriving = false
+            arriveJob = null
+        }
     }
 
     /**
@@ -1740,6 +1770,13 @@ class LauncherModel(
 
         /** How long the drawer stays after an app was started from it, where nothing covers it. */
         const val LEAVE_MILLIS = 500L
+
+        /**
+         * How long after the launcher came back a press that starts is no long press: an
+         * unlocking finger lands well within it, a deliberate press after looking at the home
+         * screen well after.
+         */
+        const val ARRIVE_MILLIS = 600L
 
         /** The id of the launcher's own clock widget. */
         const val CLOCK = "clock"

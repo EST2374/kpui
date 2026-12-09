@@ -700,6 +700,62 @@ class LauncherTest {
     }
 
     @Test
+    fun appsThatMadeRoomOnceDoNotGlideAgainWhenThePageIsBuiltAnew() {
+        lift("sample.maps")
+        liftFinger(moveBeside("cell-0-13"))
+        settle()
+        assertEquals("sample.gallery", (model.pageCells(0)[14] as? HomeCell.App)?.app?.id)
+
+        val free = centerOf("cell-0-${LauncherModel.PAGE_SIZE - 1}")
+        // Each of these builds the page's icons anew: the edit mode's outline moves the grid in
+        // the tree, coming back keys the pages by the visit. Gallery stays in its cell.
+        fun assertStill(what: String) {
+            host.advance(16)
+            host.renderFrame()
+            val cell = window.boundsOf("cell-0-14")
+            val icon = window.boundsOf("sample.gallery")
+            assertTrue(icon.x > cell.x && icon.right < cell.right, "$what: Gallery glides from its old cell again")
+        }
+        fingerDown(free.x, free.y)
+        holdFinger()
+        fingerUp(free.x, free.y)
+        assertTrue(model.editing, "a long press on a free place")
+        assertStill("the edit mode")
+        settle()
+        model.leave()
+        host.renderFrame()
+        assertStill("coming back")
+    }
+
+    @Test
+    fun aFingerAlreadyDownWhenTheLauncherComesBackStartsNoEditMode() {
+        val free = centerOf("cell-0-${LauncherModel.PAGE_SIZE - 1}")
+        // Unlocking on the sensor under the screen: the finger rests there as the home screen
+        // appears, before or just after the launcher hears that it is back.
+        model.arrive()
+        fingerDown(free.x, free.y)
+        holdFinger()
+        fingerUp(free.x, free.y)
+        host.renderPng()
+        assertFalse(model.editing, "a press as the launcher comes back")
+
+        fingerDown(free.x, free.y)
+        model.arrive()
+        holdFinger()
+        fingerUp(free.x, free.y)
+        host.renderPng()
+        assertFalse(model.editing, "a press that was down when the launcher came back")
+
+        // A moment later a long press is one again.
+        host.advance(LauncherModel.ARRIVE_MILLIS)
+        fingerDown(free.x, free.y)
+        holdFinger()
+        fingerUp(free.x, free.y)
+        host.renderPng()
+        assertTrue(model.editing)
+    }
+
+    @Test
     fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
         lift("sample.maps")
         val b = window.boundsOf("cell-0-13")
