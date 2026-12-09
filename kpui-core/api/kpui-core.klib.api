@@ -1130,6 +1130,11 @@ final class dev.kpui/MouseEvent : dev.kpui/InputEvent { // dev.kpui/MouseEvent|n
         final fun <get-pointer>(): dev.kpui/PointerKind // dev.kpui/MouseEvent.pointer.<get-pointer>|<get-pointer>(){}[0]
     final val position // dev.kpui/MouseEvent.position|{}position[0]
         final fun <get-position>(): dev.kpui/Point // dev.kpui/MouseEvent.position.<get-position>|<get-position>(){}[0]
+
+    final var velocityX // dev.kpui/MouseEvent.velocityX|{}velocityX[0]
+        final fun <get-velocityX>(): kotlin/Float // dev.kpui/MouseEvent.velocityX.<get-velocityX>|<get-velocityX>(){}[0]
+    final var velocityY // dev.kpui/MouseEvent.velocityY|{}velocityY[0]
+        final fun <get-velocityY>(): kotlin/Float // dev.kpui/MouseEvent.velocityY.<get-velocityY>|<get-velocityY>(){}[0]
 }
 
 final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]

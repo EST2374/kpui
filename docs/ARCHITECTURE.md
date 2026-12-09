@@ -620,7 +620,11 @@ drag past the slop (`TouchSettings`, which the host fills with its platform's va
 scrolling if `Window.canScroll` says something under the finger can move in the dominant
 direction, otherwise it stays a drag. A lift after a scroll flings: the speed comes from a least
 squares fit of the last 100 ms of moves, and the fling decays exponentially, one step before
-each frame in `Window.draw`, which asks the host for the next frame itself. A finger that stays
+each frame in `Window.draw`, which asks the host for the next frame itself. A drag's lift gets
+the same speed, within the fling's limits, as `MouseEvent.velocityX/velocityY` of its
+`mouseUp`, so an element that follows the finger (a drawer, a sheet, a card swiped away)
+decides by speed as well as distance; a tap, a mouse and a finger that stopped before lifting
+give 0. A finger that stays
 on an element with `onLongPress` fires it when the window draws after the long press time
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
 makes no click. Two taps close in time and place give the second its `clickCount` of 2 and

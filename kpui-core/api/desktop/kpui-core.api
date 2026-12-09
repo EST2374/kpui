@@ -950,6 +950,8 @@ public final class dev/kpui/MouseEvent : dev/kpui/InputEvent {
 	public final fun getModifiers ()Ldev/kpui/Modifiers;
 	public final fun getPointer ()Ldev/kpui/PointerKind;
 	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getVelocityX ()F
+	public final fun getVelocityY ()F
 	public final fun isDragging ()Z
 }
 
