@@ -27,6 +27,7 @@ workaround in the example that hides the gap.
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
+- [ ] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -492,6 +493,23 @@ at opacity 0, which on Android is a full-screen `saveLayerAlpha`; and the drawer
 colour with alpha instead of an opacity. A view depends on whole entities, so the drawer's
 open and moving flags moved into an entity of their own (`DrawerMotion`), or opening it would
 have rendered the apps again (FEEDBACK.md, launcher 15).
+
+### H14 · A guide on the first start
+
+- The first time the launcher starts after it is installed, a short guide shows how it is used,
+  a step per page over the real home screen: swipe up for the app drawer and down to close it,
+  a long press for the app menu, a tap on the clock or the date for the clock or calendar app,
+  and whatever H4 to H12 add (pages, drag and drop, folders, widgets).
+- The last step offers to make the launcher the default home app (`RoleManager.ROLE_HOME`) and
+  to turn on notification badges (H9); both can be skipped.
+- "Skip" on every page. Whether the guide was finished is saved with H1, so it never comes back
+  by itself, also not after an update; the settings (H11) can start it again.
+- Written last among the items it explains, so it describes the launcher as it is, and its text
+  changes with every item that adds a gesture.
+- Tests: a fresh model shows the guide, a saved one does not; each step can be gone through and
+  skipped, and skipping saves the same as finishing.
+- On the phone: clear the launcher's data on a test device (never on the daily phone), start
+  it, and walk through the guide.
 
 ## How each item is checked
 
