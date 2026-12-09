@@ -33,7 +33,16 @@ description: Check a kpui change on an Android emulator or a real phone - build 
    `input text` bypasses the input method; to test IME paths, type on the real keyboard.
    Never type a PIN or password; ask the owner to unlock.
 
-6. **Measure (when asked).** Keep the screen on with `svc power stayon usb` and restore it.
+6. **Regression run.** `python3 examples/android/scripts/phone_check.py` does steps 2–5 on its
+   own for the known phone bugs: it refuses a checkout without `origin/main`, installs with
+   `install -r`, opens the drawer, checks the keyboard on a first and a second tap (#114), checks
+   the search results for overlap and clipping (#113, #115) through the accessibility tree, and
+   starts every example activity, failing on a crash. `--no-build` checks what is installed,
+   `--serial` picks the device. It stops when another app is in front. Its screenshots can show
+   the owner's contacts: keep them in the build folder, never attach or publish them. When a
+   phone-only bug is fixed, add a check for it there.
+
+7. **Measure (when asked).** Keep the screen on with `svc power stayon usb` and restore it.
    - Start: kill the process, `am start -W`; for a cold start read `Displayed ... +NNNms`
      from logcat.
    - Frames: `dumpsys gfxinfo dev.kpui.examples.gallery reset`, do the gesture, then
@@ -42,5 +51,5 @@ description: Check a kpui change on an Android emulator or a real phone - build 
    - A scripted drag needs `input motionevent DOWN/MOVE/UP`; each call takes ~200 ms.
    Put the numbers in the matching roadmap's measurements table.
 
-7. **Leave it as found.** Restore every setting you changed (`font_scale`, rotation, stay-on,
+8. **Leave it as found.** Restore every setting you changed (`font_scale`, rotation, stay-on,
    home activity), and shut down an emulator you started (`adb emu kill`).

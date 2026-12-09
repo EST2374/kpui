@@ -63,6 +63,17 @@ never report success for a step you skipped.
    adb emu kill
    ```
 
+   If the change touches `androidMain`, touch, text input, insets or `examples/apps` and a phone
+   or emulator is attached, run the phone regression check; it builds, installs with
+   `install -r`, drives the launcher and starts every example activity:
+
+   ```bash
+   python3 examples/android/scripts/phone_check.py
+   ```
+
+   Every line must say PASS. Read the screenshots it names (in
+   `examples/android/build/phone-check/<time>/`) before claiming the change works on a phone.
+
 4. **Public API.** If a published module's public API changed on purpose, run
    `./gradlew updateKotlinAbi`, check the diff of `*/api/*.api` and add a line under
    "Unreleased" in `CHANGELOG.md`; `verify` fails on an API dump that is out of date.
