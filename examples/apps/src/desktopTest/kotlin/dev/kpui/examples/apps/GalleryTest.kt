@@ -419,6 +419,144 @@ class GalleryTest {
         assertEquals(item, model.viewing)
     }
 
+    // G7: selection, fast scroller, pinch.
+
+    // A finger's time, from the window's simulated clock.
+    private val touchAt: Long get() = host!!.timeNanos / 1_000_000L
+
+    private fun HeadlessWindow.centre(key: String): Pair<Float, Float> {
+        val b = boundsOf(key)
+        return (b.left + b.width / 2) to (b.top + b.height / 2)
+    }
+
+    @Test
+    fun aLongPressSelectsAndDraggingSelectsWhatTheFingerPasses() {
+        val (window, model) = open(editable())
+        val first = model.media[0]
+        val third = model.media[2]
+        val (x0, y0) = window.centre("media-${first.id}")
+        val (x2, y2) = window.centre("media-${third.id}")
+        window.window.touchDown(0, x0, y0, touchAt)
+        // The window looks for a long press before a frame.
+        window.advance(600)
+        window.renderFrame()
+        assertEquals(setOf(first.id), model.selected, "the long press selects")
+        window.window.touchMove(0, (x0 + x2) / 2, (y0 + y2) / 2, touchAt)
+        window.window.touchMove(0, x2, y2, touchAt)
+        window.window.touchUp(0, x2, y2, touchAt)
+        window.advance(0)
+        assertEquals(setOf(first.id, model.media[1].id, third.id), model.selected)
+        assertTrue(window.shows("3 selected"))
+        assertFalse(model.viewing != null, "nothing opened")
+
+        // A tap now adds or removes instead of opening.
+        window.click("media-${model.media[1].id}")
+        window.advance(0)
+        assertEquals(setOf(first.id, third.id), model.selected)
+        assertNull(model.viewing)
+        assertTrue(model.back(), "back ends selecting")
+        assertTrue(model.selected.isEmpty())
+        window.advance(0)
+        assertTrue(window.shows("Photos"))
+    }
+
+    @Test
+    fun aDaysCheckSelectsTheDayAndAllSelectsEverything() {
+        val (window, model) = open(editable())
+        model.select(model.media.first())
+        window.advance(0)
+        val today = model.dates.day(model.media.first().taken)
+        window.click("day-$today")
+        window.advance(0)
+        val ofToday = model.media.filter { model.dates.day(it.taken) == today }.map { it.id }.toSet()
+        assertEquals(ofToday, model.selected)
+        assertTrue(model.daySelected(today))
+        window.click("select-all")
+        window.advance(0)
+        assertEquals(model.media.size, model.selected.size)
+        window.click("select-all")
+        window.advance(0)
+        assertFalse(model.selecting, "all again unselects all")
+    }
+
+    @Test
+    fun theSelectionIsSharedMadeFavouritesAndTrashed() {
+        val source = editable()
+        val (window, model) = open(source)
+        val picked = model.media.filter { !it.favorite }.take(3)
+        for (item in picked) model.select(item)
+        window.advance(0)
+        window.click("selection-share")
+        window.advance(0)
+        assertEquals(listOf(picked), source.shared)
+        window.click("selection-favourite")
+        window.advance(0)
+        assertFalse(model.selecting, "done, selecting ends")
+        assertTrue(model.media.filter { m -> picked.any { it.id == m.id } }.all { it.favorite })
+        for (item in picked) model.select(item)
+        window.advance(0)
+        window.click("selection-trash")
+        window.advance(0)
+        assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
+        model.openTrash()
+        window.advance(0)
+        assertEquals(picked.map { it.id }.toSet(), model.trashed.map { it.id }.toSet())
+    }
+
+    @Test
+    fun pinchingChangesTheColumnsBetweenThreeAndSeven() {
+        val (window, model) = open(editable())
+        assertEquals(4, model.columnsFor(390f, 110f))
+        val grid = window.boundsOf("grid")
+        val cx = grid.left + grid.width / 2
+        val cy = grid.top + 300f
+        fun pinch(from: Float, to: Float) {
+            window.window.touchDown(0, cx - from, cy, touchAt)
+            window.window.touchDown(1, cx + from, cy, touchAt + 5)
+            for (k in 1..6) {
+                val d = from + (to - from) * k / 6
+                window.window.touchMove(0, cx - d, cy, touchAt + 10 + k * 16L)
+                window.window.touchMove(1, cx + d, cy, touchAt + 12 + k * 16L)
+            }
+            window.window.touchUp(0, cx - to, cy, touchAt + 200)
+            window.window.touchUp(1, cx + to, cy, touchAt + 205)
+            window.advance(1000)
+            window.advance(0)
+        }
+        pinch(60f, 100f)
+        assertEquals(3, model.columnsFor(390f, 110f), "spreading the fingers: larger cells")
+        pinch(60f, 100f)
+        assertEquals(3, model.columnsFor(390f, 110f), "three at the most")
+        repeat(6) { pinch(120f, 60f) }
+        assertEquals(7, model.columnsFor(390f, 110f), "seven at the least")
+        val sevenAcross = model.rows(7).first { it is GridRow.Cells } as GridRow.Cells
+        assertEquals(7, sevenAcross.items.size.coerceAtLeast(0).let { model.rows(7).filterIsInstance<GridRow.Cells>().maxOf { it.items.size } })
+        assertTrue(runCatching { window.boundsOf("media-${sevenAcross.items.first().id}") }.isSuccess)
+    }
+
+    @Test
+    fun theFastScrollerJumpsAndShowsTheMonth() {
+        val (window, model) = open(editable())
+        val strip = window.boundsOf("fast-scroller")
+        val x = strip.left + strip.width / 2
+        window.window.touchDown(0, x, strip.top + 10, touchAt)
+        window.advance(16)
+        window.window.touchMove(0, x, strip.top + 40, touchAt)
+        window.advance(16)
+        window.window.touchMove(0, x, strip.bottom - 5, touchAt)
+        window.advance(0)
+        window.renderFrame()
+        val oldest = model.media.last()
+        val month = model.dates.month(model.dates.day(oldest.taken))
+        assertTrue(window.shows(month), "the month at the end, beside the thumb")
+        window.window.touchUp(0, x, strip.bottom - 5, touchAt)
+        window.advance(100)
+        window.renderFrame()
+        assertNull(model.viewing, "the release after a scrub opens nothing")
+        assertTrue(window.shows(model.dayLabel(model.dates.day(oldest.taken))), "scrolled to the oldest photos")
+        assertFalse(window.shows(month), "gone when the finger lifts")
+    }
+
     // G6: the default viewer.
 
     @Test

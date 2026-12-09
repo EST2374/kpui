@@ -582,6 +582,15 @@ private fun appShots(shot: Shot) {
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
+    // Selecting (G7), and the grid pinched to three and to seven columns.
+    photos("photos-selecting", 390, ThemeMode.Light) { model ->
+        val today = model.dates.day(model.media.first().taken)
+        model.toggleDay(today)
+        model.select(model.media.first { model.dates.day(it.taken) != today })
+    }
+    photos("photos-selecting-dark", 390, ThemeMode.Dark) { model -> model.media.take(3).forEach(model::select) }
+    photos("photos-three-columns", 390, ThemeMode.Light) { model -> model.pinchColumns(-1, 390f, 110f) }
+    photos("photos-seven-columns", 390, ThemeMode.Light) { model -> repeat(3) { model.pinchColumns(1, 390f, 110f) } }
     // The albums (G4) and one of them open.
     photos("photos-albums", 390, ThemeMode.Light) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
     photos("photos-albums-dark", 390, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }

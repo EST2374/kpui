@@ -378,3 +378,22 @@ to press, and the `VirtualClock` let a test wait out the long press.
     loading from one that cannot be read, so a file it may not open stays black without a word.
     (While finding this, the loader turned out to retry such a picture on every frame; that is
     fixed on `fix/image-load-failure-loop`, which also adds `ImageLoader.hasFailed`.)
+20. **A list does not say that it scrolled.** The fast scroller (G7) should show its thumb
+    while the grid is flung, as Samsung's does, but nothing tells the view that the list moved:
+    `ListHandle.firstVisibleIndex` can be read in a handler, not watched from `render`. The
+    thumb shows only while the finger is on the strip. *Would help:* an `onScroll` on a list
+    or scroll container, or the handle as state that `render` may read.
+21. **The release after a drag is also a click.** The fast scroller's strip turns a tap into
+    a tap on the cell beneath it, and the release that ended a scrub came as a click too (down
+    and up on the same element), opening a photo. Workaround: a flag set by the drag. A long
+    press does not have this (`mouseUpWithoutClick`). *Would help:* no click after a touch
+    that became a drag, or `ClickEvent` saying the pointer moved.
+22. **An absolute box without a width squeezes its text.** The scroller's month bubble
+    (`absolute(); right(..)`, a text inside) laid "June 2026" out as "June": the box took the
+    narrowest width its text allows. Workaround: a fixed width. *Would help:* absolute boxes
+    sized to their content's natural width, as CSS's shrink-to-fit does.
+23. **What made G7 easy:** `onLongPress` holds the press and turns the finger's moves into a
+    drag, `Window.holdPress()` lets the scroller's strip keep a vertical drag from the list
+    beneath, `onPinch` gives the step's scale, and `ListHandle.scrollToItem` jumps. The tests
+    drive all of it with `touchDown`/`touchMove`, the simulated clock and `renderFrame` (a long
+    press is looked for before a frame, which the first try missed).

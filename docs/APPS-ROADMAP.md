@@ -33,7 +33,7 @@ Gallery (daily use first)
 - [x] G4 Albums · Depends on: G1
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [x] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
-- [ ] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
+- [x] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
 - [ ] G8 Search and places · Depends on: G4
 - [x] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
 
@@ -379,6 +379,22 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - A scrollbar that can be dragged (I2's) with the month under the thumb while dragging.
 - Pinch in the grid changes between three and seven columns, anchored on the photo under the
   fingers.
+- Done (2026-12-10), in the photos and in an album: a long press selects, and the finger,
+  held, goes on selecting everything between the first photo and the one under it; taps then
+  add and remove, a day's check selects the day, "All" everything, and back or × ends it. The
+  bar shares, favourites (or unfavourites when all were) and trashes the selection with one
+  confirmation (G5's). A strip along the right edge scrubs: the finger's height is the
+  position in the grid, with a thumb and the month beside it ("September 2025"); a tap there
+  is a tap on the cell beneath. Two fingers spread or close by 30 % to change the grid by a
+  column, between three and seven, keeping the photo under them in view. A mouse selects
+  with a right click.
+- Checked on the S24 (`input motionevent`): a long press and drag over two rows selects five
+  photos and the day's check follows; scrubbing jumps to last summer with the month beside
+  the thumb, and the release opens nothing. The pinch was checked in the tests only (adb has
+  one finger).
+- Left for later: the grid scrolling by itself while a selecting finger rests at its edge, a
+  thumb that shows while the list is flung (the list tells nobody that it scrolled), the
+  columns kept across starts (U2), and month headers when zoomed out to seven.
 
 ### G8 · Search and places
 

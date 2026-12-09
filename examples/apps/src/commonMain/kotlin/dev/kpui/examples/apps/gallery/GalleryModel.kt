@@ -24,6 +24,12 @@ sealed class GridRow {
     }
 }
 
+/** The fewest columns a pinch gives the grid. */
+private const val MIN_COLUMNS = 3
+
+/** The most columns a pinch gives the grid on a phone; a wide window may have more on its own. */
+private const val MAX_COLUMNS = 7
+
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
 
@@ -57,7 +63,117 @@ class GalleryModel(
     fun show(page: GalleryTab) {
         tab = page
         albumKey = null
+        selected = emptySet()
     }
+
+    /**
+     * How many columns the grid has at [width] points: one per [minCell] points and at least
+     * four, as a phone's gallery starts, unless the user pinched to between three and seven
+     * (more on a wide window).
+     */
+    fun columnsFor(width: Float, minCell: Float): Int {
+        val auto = maxOf(4, (width / minCell).toInt())
+        return pinchedColumns?.coerceIn(MIN_COLUMNS, maxOf(MAX_COLUMNS, auto)) ?: auto
+    }
+
+    /** Changes the grid's columns by [by] (a pinch out is −1: fewer, larger cells); whether they changed. */
+    fun pinchColumns(by: Int, width: Float, minCell: Float): Boolean {
+        val now = columnsFor(width, minCell)
+        val auto = maxOf(4, (width / minCell).toInt())
+        val next = (now + by).coerceIn(MIN_COLUMNS, maxOf(MAX_COLUMNS, auto))
+        if (next == now) return false
+        pinchedColumns = next
+        return true
+    }
+
+    /** Selects [item], which starts selecting. */
+    fun select(item: MediaItem) {
+        selected = selected + item.id
+    }
+
+    /** Selects [item] or no longer; the last one unselected ends selecting. */
+    fun toggleSelected(item: MediaItem) {
+        selected = if (item.id in selected) selected - item.id else selected + item.id
+    }
+
+    /**
+     * The selection while a finger drags over the grid: [base] (what was selected when the drag
+     * began) and everything of [shown] from index [from] to index [to], either way round.
+     */
+    fun selectRange(base: Set<Long>, from: Int, to: Int) {
+        val list = shown
+        if (list.isEmpty()) return
+        val a = from.coerceIn(0, list.lastIndex)
+        val b = to.coerceIn(0, list.lastIndex)
+        val range = HashSet<Long>(base)
+        for (i in minOf(a, b)..maxOf(a, b)) range += list[i].id
+        if (range != selected) selected = range
+    }
+
+    /** Selects all of [day]'s media, or unselects them when all were selected already. */
+    fun toggleDay(day: Long) {
+        val ids = shown.filter { dates.day(it.taken) == day }.mapTo(HashSet()) { it.id }
+        selected = if (selected.containsAll(ids)) selected - ids else selected + ids
+    }
+
+    /** Whether all of [day]'s media are selected. */
+    fun daySelected(day: Long): Boolean {
+        var any = false
+        for (item in shown) if (dates.day(item.taken) == day) {
+            if (item.id !in selected) return false
+            any = true
+        }
+        return any
+    }
+
+    /** Selects everything shown, or nothing when everything was. */
+    fun toggleAll() {
+        val ids = shown.mapTo(HashSet()) { it.id }
+        selected = if (selected.containsAll(ids)) emptySet() else ids
+    }
+
+    /** Ends selecting. */
+    fun clearSelection() {
+        selected = emptySet()
+    }
+
+    /** The selected media, in the order shown. */
+    val selection: List<MediaItem> get() = shown.filter { it.id in selected }
+
+    /** Shares the selection. */
+    fun shareSelected() {
+        val items = selection
+        if (items.isEmpty()) return
+        launch { source.share(items) }
+    }
+
+    /** Makes the selection favourites, or no longer when all of it were; selecting ends once it is done. */
+    fun favoriteSelected() {
+        val items = selection
+        if (items.isEmpty()) return
+        val on = !items.all { it.favorite }
+        launch {
+            if (source.favorite(items, on)) {
+                selected = emptySet()
+                read()
+            }
+        }
+    }
+
+    /** Moves the selection to the trash, once the user confirms; selecting ends then. */
+    fun trashSelected() {
+        val items = selection
+        if (items.isEmpty()) return
+        launch {
+            if (source.trash(items)) {
+                selected = emptySet()
+                read()
+            }
+        }
+    }
+
+    /** The month [day] is in, for the fast scroller: "December 2026". */
+    fun monthOf(day: Long): String = dates.month(day)
 
     // The key of the album open; the album itself follows the media (see [album]).
     private var albumKey: String? by state(null)
@@ -89,6 +205,19 @@ class GalleryModel(
 
     // The library's id of the photo handed over, until a read finds it among the media.
     private var findWhenRead: Long? = null
+
+    // ---------------------------------------------------------------------------------------
+    // G7: selection and columns.
+
+    /** The ids of the media selected in the grid; while any are, taps select instead of opening. */
+    var selected: Set<Long> by state(emptySet())
+        private set
+
+    /** Whether the grid is selecting: a long press started it, back or the last unselected item ends it. */
+    val selecting: Boolean get() = selected.isNotEmpty()
+
+    // The columns the user pinched to, or null for as many as the width gives.
+    private var pinchedColumns: Int? by state(null)
 
     /** Whether the viewer's details sheet shows. */
     var detailsOpen: Boolean by state(false)
@@ -183,6 +312,7 @@ class GalleryModel(
     /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
     fun openAlbum(album: Album) {
         if (album.items.isEmpty()) return
+        selected = emptySet()
         albumKey = album.key
     }
 
@@ -239,8 +369,12 @@ class GalleryModel(
             // Opened by another app: back goes back there.
             external && viewing != null -> return false
             viewing != null -> viewing = null
+            selecting -> selected = emptySet()
             trashOpen -> trashOpen = false
-            albumKey != null -> albumKey = null
+            albumKey != null -> {
+                albumKey = null
+                selected = emptySet()
+            }
             else -> return false
         }
         return true
@@ -446,6 +580,11 @@ class GalleryModel(
                 }
                 // The photo shown may have changed (a favourite now) or be gone (deleted, here or
                 // elsewhere): show it as it is now, or the one that took its place.
+                if (selected.isNotEmpty()) {
+                    val ids = media.mapTo(HashSet()) { it.id }
+                    val kept = selected.filterTo(HashSet()) { it in ids }
+                    if (kept.size != selected.size) selected = kept
+                }
                 findWhenRead?.let { id ->
                     media.firstOrNull { it.id == id }?.let { viewing = it; findWhenRead = null }
                 }
