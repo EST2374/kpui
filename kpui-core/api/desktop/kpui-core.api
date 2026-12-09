@@ -2133,14 +2133,18 @@ public final class dev/kpui/desktop/ApplicationScope {
 
 public abstract interface class dev/kpui/desktop/DesktopSurface {
 	public abstract fun dispose ()V
+	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;
 	public abstract fun getComponent ()Ljava/awt/Component;
 	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
 	public abstract fun requestFrame ()V
+	public fun setAccessibleContext (Ljavax/accessibility/AccessibleContext;)V
 	public fun setInputMethodRequests (Ljava/awt/im/InputMethodRequests;)V
 }
 
 public final class dev/kpui/desktop/DesktopSurface$DefaultImpls {
+	public static fun getAccessibleContext (Ldev/kpui/desktop/DesktopSurface;)Ljavax/accessibility/AccessibleContext;
 	public static fun getInputMethodRequests (Ldev/kpui/desktop/DesktopSurface;)Ljava/awt/im/InputMethodRequests;
+	public static fun setAccessibleContext (Ldev/kpui/desktop/DesktopSurface;Ljavax/accessibility/AccessibleContext;)V
 	public static fun setInputMethodRequests (Ldev/kpui/desktop/DesktopSurface;Ljava/awt/im/InputMethodRequests;)V
 }
 
@@ -2229,9 +2233,11 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 public final class dev/kpui/desktop/SkiaDesktopSurface : dev/kpui/desktop/DesktopSurface {
 	public synthetic fun <init> (Ldev/kpui/Window;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun dispose ()V
+	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;
 	public fun getComponent ()Ljava/awt/Component;
 	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
 	public fun requestFrame ()V
+	public fun setAccessibleContext (Ljavax/accessibility/AccessibleContext;)V
 	public fun setInputMethodRequests (Ljava/awt/im/InputMethodRequests;)V
 }
 

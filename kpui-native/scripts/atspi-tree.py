@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Prints what AT-SPI, and so Orca, sees of a kpui program, and presses or sets elements through it.
 
-Run it through check-atspi.sh, which starts the program on a bus of its own. Arguments:
+Run it through check-atspi.sh (or kpui-core/scripts/check-atspi-jvm.sh for the JVM window), which
+starts the program on a bus of its own. Arguments:
+  --app NAME         the program's name on the bus, for one whose toolkit is not called "kpui"
+                     (the JVM's ATK wrapper names none; its programs go by their window's title)
   --lines N          print at most N lines of the tree (default 200)
   --press NAME:ROLE  run the first action of the element, as Orca's "activate" does
   --set NAME:ROLE=V  set a slider's value through AT-SPI's Value interface
@@ -21,12 +24,14 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 
-def application():
+def application(name):
     desktop = Atspi.get_desktop(0)
     for _ in range(50):
         for i in range(desktop.get_child_count()):
             app = desktop.get_child_at_index(i)
-            if app is not None and app.get_toolkit_name() == "kpui":
+            if app is None:
+                continue
+            if app.get_name() == name if name else app.get_toolkit_name() == "kpui":
                 return app
         time.sleep(0.2)
     raise SystemExit("no kpui program on the AT-SPI bus")
@@ -80,6 +85,7 @@ def target(app, spec):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--app")
     parser.add_argument("--lines", type=int, default=200)
     parser.add_argument("--press", action="append", default=[])
     parser.add_argument("--set", action="append", default=[])
@@ -87,7 +93,7 @@ def main():
     parser.add_argument("--select", action="append", default=[])
     parser.add_argument("--text", action="append", default=[])
     args = parser.parse_args()
-    app = application()
+    app = application(args.app)
     for spec in args.press:
         node = target(app, spec)
         print("press", describe(node))

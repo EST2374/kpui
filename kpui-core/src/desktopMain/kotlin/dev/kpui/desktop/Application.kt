@@ -22,6 +22,7 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.awt.im.InputMethodRequests
 import java.util.concurrent.TimeUnit
+import javax.accessibility.AccessibleContext
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
 import javax.swing.Timer
@@ -90,6 +91,16 @@ interface DesktopSurface {
         set(@Suppress("UNUSED_PARAMETER") value) {}
 
     /**
+     * What [component] returns from `getAccessibleContext`: the window's semantics, for screen
+     * readers (roadmap M8). The window sets it before it shows the component. A surface whose
+     * component cannot return it keeps this default, and screen readers then see an empty
+     * component.
+     */
+    var accessibleContext: AccessibleContext?
+        get() = null
+        set(@Suppress("UNUSED_PARAMETER") value) {}
+
+    /**
      * Draws a frame soon, on the UI thread. The surface asks [Window.draw] for the scene, at the
      * size of its component and the scale of the screen it is on.
      */
@@ -118,9 +129,10 @@ interface DesktopSurfaceFactory {
 /** The surface windows draw with unless `KPUI_RENDERER` names another: Skia through Skiko. */
 class SkiaDesktopSurface(private val window: Window, private val background: Color) : DesktopSurface {
     override var inputMethodRequests: InputMethodRequests? = null
+    override var accessibleContext: AccessibleContext? = null
 
-    // Skiko's layer passes the question on from the canvas inside it that has the focus.
-    private val layer = object : SkiaLayer() {
+    // Skiko's layer passes both questions on from the canvas inside it that has the focus.
+    private val layer = object : SkiaLayer(accessibleContextProvider = { accessibleContext ?: EmptyAccessibleContext }) {
         override fun getInputMethodRequests(): InputMethodRequests? = this@SkiaDesktopSurface.inputMethodRequests
     }
     override val component: java.awt.Component get() = layer
@@ -193,6 +205,7 @@ class DesktopWindow internal constructor(
 
     init {
         installInput()
+        surface.accessibleContext = AwtAccessibility(window, focusTarget(layer)).root
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
         frame.isResizable = resizable
@@ -381,6 +394,22 @@ class DesktopWindow internal constructor(
         const val BACK_BUTTON = 4
     }
 }
+
+/** What a surface's component tells before its window has given it the window's semantics: nothing. */
+private object EmptyAccessibleContext : AccessibleContext() {
+    override fun getAccessibleRole(): javax.accessibility.AccessibleRole = javax.accessibility.AccessibleRole.CANVAS
+    override fun getAccessibleStateSet() = javax.accessibility.AccessibleStateSet()
+    override fun getAccessibleIndexInParent(): Int = -1
+    override fun getAccessibleChildrenCount(): Int = 0
+    override fun getAccessibleChild(i: Int): javax.accessibility.Accessible? = null
+    override fun getLocale(): java.util.Locale = java.util.Locale.getDefault()
+}
+
+/**
+ * The component that has the focus and answers for the surface's [component]: Skiko's layer
+ * passes focus and the accessibility questions on to the canvas inside it.
+ */
+private fun focusTarget(component: java.awt.Component): java.awt.Component = (component as? SkiaLayer)?.canvas ?: component
 
 /**
  * Asks the desktop environment whether it prefers a dark theme. There is no portable API for

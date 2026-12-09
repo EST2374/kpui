@@ -28,7 +28,8 @@ issue, linked next to the item.
 Further gaps that the advantages depend on: input methods compose in place on the desktop
 (M7, part 1) but not yet on Android, where composing is emulated with backspaces in
 [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
-readers only on Android (M8, part 1), not yet on the desktop; and no grid layout, baseline
+readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
+on Windows or macOS; and no grid layout, baseline
 alignment or `margin: auto`.
 
 ## What comes next
@@ -43,7 +44,8 @@ in parallel on branches of their own.
 2. **Compose's comfort without its runtime (P1), done.** D1 reactive props and stale-read check;
    D2 window size as state; D3 theme per window or subtree; D4 test lookup and virtual clock;
    D5 inspector overlay; D6 one import, `center()` makes flex; A2 menus and command palette.
-3. **Platforms (P2).** M8 accessibility (part 1, Android, done); P2 Maven publishing and API
+3. **Platforms (P2).** M8 accessibility (Android, Linux native and the JVM window done; Windows
+   and macOS unchecked); P2 Maven publishing and API
    stability (done, the first release is still to be made); M10 the web target (done:
    common code, text, the host with WebGPU and the live gallery on the project's site, checked
    in Chrome and Firefox); M11 Linux
@@ -959,7 +961,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux) and part 2b (text fields) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields) and part 2c (the JVM window) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -1023,6 +1025,24 @@ AccessKit stores word starts in bytes; runs are laid out left to right, since a 
 line measured from the left. Android got the selection, `ACTION_SET_SELECTION` and
 `rangeValue` as `RangeInfo`. Left: TalkBack's movement by character and word in a field, loose
 texts through the Text interface, the JVM window, macOS and Windows, and Tab following the tree.
+
+**Part 2c done: the JVM window** (ARCHITECTURE.md, "Semantics"; steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). The design's first choice held: AWT's `AccessibleContext`
+on the surface component, with no new dependency and nothing native of kpui's, so the Java
+Access Bridge (NVDA), macOS (VoiceOver) and Java's ATK wrapper (Orca) read the same objects.
+`AwtAccessibility` makes each node a context with AWT's interfaces for components, actions,
+values and editable text, and turns a frame's changes into AWT's property-change events.
+Decisions: `DesktopSurface` gained `accessibleContext`, as it has `inputMethodRequests`, so the
+WebGPU surface takes part too; Skiko's layer takes it through its `accessibleContextProvider`;
+the tree is built only once a bridge asks for the window's children; a value in words goes into
+the description, since AWT's value is a number; edits are told by the offset where they begin,
+as Swing does, the only form the ATK wrapper reads; on Linux surrogates become U+FFFD, since
+the ATK wrapper hands Java's modified UTF-8 to D-Bus, which aborted the gallery on its emoji.
+Checked on Linux with AT-SPI through the ATK wrapper (`kpui-core/scripts/check-atspi-jvm.sh`),
+not yet with Orca itself; the wrapper sets no slider value through AT-SPI's Value interface,
+which is its own limit. Left: NVDA and VoiceOver on the JVM window (unchecked, no such machine
+here), TalkBack's movement by character and word, loose texts through the Text interface,
+macOS and Windows native, and Tab following the tree.
 
 ### M9 · Kotlin/Native performance
 
