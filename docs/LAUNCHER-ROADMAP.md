@@ -315,6 +315,13 @@ What the maintainer noticed with the launcher as their home app, and what change
   nothing: those controls now drop the click a swipe leaves behind, like the icons did.
 - A phone on its side has the dock as a column at the right, smaller icons and clock, and a
   chevron without the label, so the five rows fit (they overlapped before).
+- 2026-12-09, after Samsung's launcher on its side: the five rows squeezed into the height
+  left icons, the clock and the widgets tiny (a one-row widget a sliver), and the pages, as
+  wide as the window, reached under the dock past the cutout and the buttons' bar, hiding the
+  fourth column. Now a page shows its rows in two halves beside each other (the first three
+  at the left, the rest at the right; a widget across the middle moves the cut), so icons,
+  clock and widgets keep their upright size, and the pages take the width the safe area and
+  the dock leave. The drawer fits three rows instead of two.
 
 ### H9 · Notification badges
 
