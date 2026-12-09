@@ -143,6 +143,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 
 - After I4: the long press, the swipe up and the click that a long press swallows come from the
   framework. The launcher's own timers and fields go, and FEEDBACK points 1 to 3 are closed.
+  **Long press done:** the root's `onLongPress` decides between an app's menu, a lifted app and
+  the edit mode; the 450 ms timer, its job and the hover link that cancelled it are gone, and
+  the window holds the press and drops the click after it (FEEDBACK point 1). A mouse has no
+  long press: a right click opens an app's menu, as before, and on a free place, the clock or a
+  widget starts the edit mode. The swipe up stays the launcher's drag until the framework hands
+  over a drag's velocity (below).
 - A fling up opens the drawer by velocity, even when it is short. The drawer follows the finger
   while it moves (with H12). **Done:** the framework hands a touch drag's release speed to its
   `onMouseUp` (`MouseEvent.velocityY`); a lift faster than 500 px a second decides by its
@@ -161,7 +167,18 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   finger moves apps. Checked on a Galaxy S24: the shade comes down.
 - A double tap on an empty place locks the screen through an accessibility service that the user
   turns on (`GLOBAL_ACTION_LOCK_SCREEN`). The settings (H11) explain why it needs one.
+  **Done:** the root's `onDoubleTap` locks when the second tap is on a free place of the home
+  screen, the setting "Double tap to lock" is on (off at first, saved as `set double-tap lock`)
+  and `LockService`, an accessibility service that takes no events and reads no window, is on.
+  Without it the settings show a row that opens Android's accessibility settings, and a double
+  tap does nothing; it never asks by itself. Checked on a Galaxy S24 (release build): a long
+  press on a free place starts the edit mode, on a dock app opens its menu, and moving on drags
+  it; the setting's row opens One UI's accessibility page, which lists "kpui Launcher" under
+  installed apps; a double tap without the service leaves the screen on. Locking with the
+  service turned on is not yet checked on a device.
 - Tests: `LauncherTest` drives each gesture through I4's touch API with synthetic times.
+  **Done** for the long press, the drags after it and the double tap (`fingerDown`, `holdFinger`,
+  `tap`); the swipes still come as a touch's mouse events.
 
 ### H5 · Home pages with an icon grid
 

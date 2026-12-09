@@ -30,9 +30,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Drives the launcher on a phone-sized [HeadlessWindow] the way a finger would: presses, drags
- * and long presses go through the window's mouse input, as Android's touches do, and the long
- * press waits on the window's [VirtualClock].
+ * Drives the launcher on a phone-sized [HeadlessWindow] the way a finger would: long presses,
+ * double taps and the drags after them go through the window's touch input, as Android's
+ * touches do, and wait on the simulated clock; swipes also come as a touch's mouse events.
  */
 class LauncherTest {
     private val catalog = SampleCatalog()
@@ -70,6 +70,26 @@ class LauncherTest {
         host.renderPng()
     }
 
+    // A finger on the window's touch input, timed by the simulated clock: the window tells taps,
+    // long presses, double taps, drags and scrolls apart as on a phone.
+    private val nowMillis: Long get() = host.timeNanos / 1_000_000L
+    private fun fingerDown(x: Float, y: Float, sharedWith: Any? = null) = window.touchDown(0, x, y, nowMillis, sharedWith)
+    private fun fingerMove(x: Float, y: Float) = window.touchMove(0, x, y, nowMillis)
+    private fun fingerUp(x: Float, y: Float) = window.touchUp(0, x, y, nowMillis)
+
+    /** Keeps the finger still until the long press: the window checks for it before a frame. */
+    private fun holdFinger() {
+        host.advance(600)
+        host.renderPng()
+    }
+
+    /** A finger's tap, a moment after the last one. */
+    private fun tap(x: Float, y: Float) {
+        host.advance(50)
+        fingerDown(x, y)
+        fingerUp(x, y)
+    }
+
     private fun centerOf(id: String): Point {
         val b = window.boundsOf(id)
         return Point(b.x + b.width / 2, b.y + b.height / 2)
@@ -78,17 +98,17 @@ class LauncherTest {
     @Test
     fun aSwipeUpOpensTheDrawerAndBackClosesIt() {
         assertTrue(window.shows("09:41"))
-        window.mouseDown(195f, 500f, touch = true)
-        window.mouseMove(195f, 470f)
+        fingerDown(195f, 500f)
+        fingerMove(195f, 470f)
         host.renderPng()
         assertFalse(model.drawerOpen, "30 px is not a swipe yet")
         assertTrue(window.shows("09:41"), "the home screen fades only as the finger goes on")
-        window.mouseMove(195f, 340f)
+        fingerMove(195f, 340f)
         host.renderPng()
         assertTrue(window.shows("Search apps"), "the drawer follows the finger")
         assertFalse(window.shows("09:41"), "and the home screen is gone under it")
-        window.mouseMove(195f, 330f)
-        window.mouseUp(195f, 330f)
+        fingerMove(195f, 330f)
+        fingerUp(195f, 330f)
         settle()
         assertTrue(model.drawerOpen)
         assertTrue(window.shows("Search apps"))
@@ -110,12 +130,12 @@ class LauncherTest {
     fun pullingAndOpeningTheDrawerBuildNoAppsAgain() {
         val rendered = ArrayList<Int>()
         window.onFrameStats = { rendered.add(it.viewsRendered) }
-        window.mouseDown(195f, 500f, touch = true)
-        window.mouseMove(195f, 400f)
+        fingerDown(195f, 500f)
+        fingerMove(195f, 400f)
         host.renderPng()
-        window.mouseMove(195f, 300f)
+        fingerMove(195f, 300f)
         host.renderPng()
-        window.mouseUp(195f, 300f)
+        fingerUp(195f, 300f)
         settle()
         assertTrue(model.drawerOpen)
         assertTrue(window.shows("Search apps"))
@@ -131,12 +151,12 @@ class LauncherTest {
 
     @Test
     fun aSwipeDownOnTheHomeScreenPullsDownTheNotifications() {
-        window.mouseDown(195f, 300f, touch = true)
-        window.mouseMove(195f, 330f)
+        fingerDown(195f, 300f)
+        fingerMove(195f, 330f)
         assertEquals(emptyList<String>(), catalog.launched, "30 px is no swipe yet")
-        window.mouseMove(195f, 400f)
-        window.mouseMove(195f, 500f)
-        window.mouseUp(195f, 500f)
+        fingerMove(195f, 400f)
+        fingerMove(195f, 500f)
+        fingerUp(195f, 500f)
         host.renderPng()
         assertEquals(listOf("notifications"), catalog.launched, "once per swipe")
         assertFalse(model.drawerOpen)
@@ -144,19 +164,19 @@ class LauncherTest {
         // Not in the edit mode, where a finger moves apps around.
         model.startEditing()
         host.renderPng()
-        window.mouseDown(195f, 300f, touch = true)
-        window.mouseMove(195f, 450f)
-        window.mouseUp(195f, 450f)
+        fingerDown(195f, 300f)
+        fingerMove(195f, 450f)
+        fingerUp(195f, 450f)
         host.renderPng()
         assertEquals(listOf("notifications"), catalog.launched)
     }
 
     @Test
     fun aShortPullLetsTheDrawerGlideBack() {
-        window.mouseDown(195f, 500f, touch = true)
-        window.mouseMove(195f, 460f)
-        window.mouseMove(195f, 440f)
-        window.mouseUp(195f, 440f)
+        fingerDown(195f, 500f)
+        fingerMove(195f, 460f)
+        fingerMove(195f, 440f)
+        fingerUp(195f, 440f)
         host.renderPng()
         assertFalse(model.drawerOpen)
         settle()
@@ -243,12 +263,12 @@ class LauncherTest {
         openDrawer()
         // Starting on an app, as a finger would: the press must not become a launch or a menu.
         val start = centerOf("sample.maps")
-        window.mouseDown(start.x, start.y, touch = true)
-        window.mouseMove(start.x, start.y + 40f)
+        fingerDown(start.x, start.y)
+        fingerMove(start.x, start.y + 40f)
         host.renderPng()
         assertTrue(model.drawerOpen, "40 px is not a swipe yet")
-        window.mouseMove(start.x, start.y + 120f)
-        window.mouseUp(start.x, start.y + 120f)
+        fingerMove(start.x, start.y + 120f)
+        fingerUp(start.x, start.y + 120f)
         settle()
         assertFalse(model.drawerOpen)
         assertTrue(window.shows("09:41"))
@@ -266,10 +286,10 @@ class LauncherTest {
         assertFalse(window.shows("Terminal"), "Terminal is on the second page")
         assertTrue(window.boundsOf("drawer-dot-1").width > 0f)
 
-        window.mouseDown(300f, 250f, touch = true)
-        window.mouseMove(260f, 250f)
-        window.mouseMove(100f, 250f)
-        window.mouseUp(100f, 250f)
+        fingerDown(300f, 250f)
+        fingerMove(260f, 250f)
+        fingerMove(100f, 250f)
+        fingerUp(100f, 250f)
         settle()
         assertEquals(1, model.drawerPage)
         assertTrue(window.shows("Terminal"))
@@ -278,9 +298,9 @@ class LauncherTest {
         assertEquals(emptyList(), catalog.launched)
 
         // A swipe up does nothing; a search starts at the first page.
-        window.mouseDown(195f, 400f, touch = true)
-        window.mouseMove(195f, 150f)
-        window.mouseUp(195f, 150f)
+        fingerDown(195f, 400f)
+        fingerMove(195f, 150f)
+        fingerUp(195f, 150f)
         settle()
         assertTrue(model.drawerOpen)
         model.search("t")
@@ -303,9 +323,9 @@ class LauncherTest {
     @Test
     fun aSwipeUpThatStartsOnTheClockOpensOnlyTheDrawer() {
         val time = centerOf("time")
-        window.mouseDown(time.x, time.y, touch = true)
-        window.mouseMove(time.x, time.y - 100f)
-        window.mouseUp(time.x, time.y - 100f)
+        fingerDown(time.x, time.y)
+        fingerMove(time.x, time.y - 100f)
+        fingerUp(time.x, time.y - 100f)
         host.renderPng()
         assertTrue(model.drawerOpen)
         assertEquals(emptyList(), catalog.launched)
@@ -380,9 +400,9 @@ class LauncherTest {
         model.toggleDock(model.dock.last())
         openDrawer()
         val maps = centerOf("sample.maps")
-        window.mouseDown(maps.x, maps.y, touch = true)
-        host.advance(600)
-        window.mouseUp(maps.x, maps.y)
+        fingerDown(maps.x, maps.y)
+        holdFinger()
+        fingerUp(maps.x, maps.y)
         host.renderPng()
         assertTrue(window.shows("Add to dock"))
         assertEquals(emptyList(), catalog.launched)
@@ -537,8 +557,8 @@ class LauncherTest {
     fun aPressThatMovesIsNoLongPress() {
         openDrawer()
         val maps = centerOf("sample.maps")
-        window.mouseDown(maps.x, maps.y, touch = true)
-        window.mouseMove(maps.x + 30f, maps.y)
+        fingerDown(maps.x, maps.y)
+        fingerMove(maps.x + 30f, maps.y)
         host.advance(600)
         host.renderPng()
         assertNull(model.menu)
@@ -580,10 +600,9 @@ class LauncherTest {
     /** A finger resting on [id] until the long press, then moving a little: the app is lifted. */
     private fun lift(id: String): Point {
         val at = centerOf(id)
-        window.mouseDown(at.x, at.y, touch = true)
-        host.advance(600)
-        host.renderPng()
-        window.mouseMove(at.x + 15f, at.y + 15f)
+        fingerDown(at.x, at.y)
+        holdFinger()
+        fingerMove(at.x + 15f, at.y + 15f)
         host.renderPng()
         return at
     }
@@ -591,7 +610,7 @@ class LauncherTest {
     /** Moves the finger to the middle of [id] and draws the frame that follows. */
     private fun moveTo(id: String): Point {
         val at = centerOf(id)
-        window.mouseMove(at.x, at.y)
+        fingerMove(at.x, at.y)
         host.renderPng()
         return at
     }
@@ -603,7 +622,7 @@ class LauncherTest {
     private fun moveBeside(id: String): Point {
         val b = window.boundsOf(id)
         val at = Point(b.x + 6f, b.y + b.height / 2)
-        window.mouseMove(at.x, at.y)
+        fingerMove(at.x, at.y)
         host.renderPng()
         host.advance(350)
         host.renderPng()
@@ -611,7 +630,7 @@ class LauncherTest {
     }
 
     private fun liftFinger(at: Point) {
-        window.mouseUp(at.x, at.y)
+        fingerUp(at.x, at.y)
         host.renderPng()
     }
 
@@ -935,11 +954,11 @@ class LauncherTest {
 
         // From an app, as a finger would; it is no tap.
         val maps = centerOf("sample.maps")
-        window.mouseDown(maps.x, maps.y, touch = true)
-        window.mouseMove(maps.x - 40f, maps.y)
+        fingerDown(maps.x, maps.y)
+        fingerMove(maps.x - 40f, maps.y)
         host.renderPng()
-        window.mouseMove(maps.x - 160f, maps.y)
-        window.mouseUp(maps.x - 160f, maps.y)
+        fingerMove(maps.x - 160f, maps.y)
+        fingerUp(maps.x - 160f, maps.y)
         host.advance(400)
         host.renderPng()
         host.advance(400)
@@ -949,13 +968,13 @@ class LauncherTest {
         assertEquals(emptyList(), catalog.launched)
 
         // A short swipe stays; past the last page nothing comes.
-        window.mouseDown(300f, 500f, touch = true)
-        window.mouseMove(260f, 500f)
-        window.mouseUp(260f, 500f)
+        fingerDown(300f, 500f)
+        fingerMove(260f, 500f)
+        fingerUp(260f, 500f)
         assertEquals(1, model.page)
-        window.mouseDown(300f, 500f, touch = true)
-        window.mouseMove(50f, 500f)
-        window.mouseUp(50f, 500f)
+        fingerDown(300f, 500f)
+        fingerMove(50f, 500f)
+        fingerUp(50f, 500f)
         assertEquals(1, model.page)
 
         window.click("dot-0")
@@ -964,27 +983,119 @@ class LauncherTest {
 
     @Test
     fun aLongPressOnAFreePlaceStartsTheEditModeAndATapThereEndsIt() {
-        window.mouseDown(300f, 600f, touch = true)
-        host.advance(600)
-        window.mouseUp(300f, 600f)
+        fingerDown(300f, 600f)
+        holdFinger()
+        fingerUp(300f, 600f)
         host.renderPng()
         assertTrue(model.editing)
         assertTrue(window.shows("Done"))
         assertTrue(window.shows("Add page"))
 
-        window.mouseDown(300f, 600f, touch = true)
-        window.mouseUp(300f, 600f)
+        fingerDown(300f, 600f)
+        fingerUp(300f, 600f)
         host.renderPng()
         assertFalse(model.editing)
 
         // A long press on the clock starts it too, as on a widget, and opens no clock app.
         val time = centerOf("time")
-        window.mouseDown(time.x, time.y, touch = true)
-        host.advance(600)
-        window.mouseUp(time.x, time.y)
+        fingerDown(time.x, time.y)
+        holdFinger()
+        fingerUp(time.x, time.y)
         host.renderPng()
         assertTrue(model.editing)
         assertEquals(emptyList(), catalog.launched)
+    }
+
+    @Test
+    fun aRightClickOnAFreePlaceStartsTheEditModeAndHoldingTheMouseDoesNot() {
+        window.mouseDown(300f, 600f)
+        host.advance(600)
+        host.renderPng()
+        window.mouseUp(300f, 600f)
+        host.renderPng()
+        assertFalse(model.editing, "a long press is a finger's")
+
+        window.mouseDown(300f, 600f, MouseButton.Right)
+        window.mouseUp(300f, 600f, MouseButton.Right)
+        host.renderPng()
+        assertTrue(model.editing)
+    }
+
+    @Test
+    fun aLongPressThatBecomesAScrollOpensNoMenu() {
+        openDrawer()
+        val maps = centerOf("sample.maps")
+        fingerDown(maps.x, maps.y)
+        fingerMove(maps.x - 40f, maps.y)
+        holdFinger()
+        fingerUp(maps.x - 40f, maps.y)
+        host.renderPng()
+        assertNull(model.menu)
+        assertEquals(emptyList(), catalog.launched)
+    }
+
+    @Test
+    fun aDoubleTapOnAFreePlaceLocksTheScreenWhereTheSettingsSaySo() {
+        tap(300f, 600f)
+        tap(300f, 600f)
+        host.renderPng()
+        assertEquals(emptyList(), catalog.launched, "off by default")
+
+        model.changeSettings { it.copy(doubleTapLock = true) }
+        host.renderPng()
+        tap(300f, 600f)
+        tap(300f, 600f)
+        host.renderPng()
+        assertEquals(listOf("lock"), catalog.launched)
+        assertTrue(LauncherSettings.of(model.settings.toMap()).doubleTapLock, "kept as a set line")
+
+        // On an app it is two taps that open it, never a lock.
+        catalog.launched.clear()
+        val mail = centerOf("sample.mail")
+        tap(mail.x, mail.y)
+        tap(mail.x, mail.y)
+        host.renderPng()
+        assertFalse("lock" in catalog.launched)
+
+        // Two taps that leave the edit mode lock nothing: the first one ended it.
+        catalog.launched.clear()
+        model.startEditing()
+        host.renderPng()
+        tap(300f, 600f)
+        host.renderPng()
+        tap(300f, 600f)
+        host.renderPng()
+        assertFalse(model.editing)
+        assertEquals(emptyList(), catalog.launched)
+
+        // Two taps far apart in time are two taps.
+        catalog.launched.clear()
+        tap(300f, 600f)
+        host.advance(500)
+        tap(300f, 600f)
+        assertEquals(emptyList(), catalog.launched)
+    }
+
+    @Test
+    fun withoutLockAccessTheSettingsAskForItAndADoubleTapDoesNothing() {
+        catalog.lockAccess = false
+        model.checkNotificationAccess()
+        model.changeSettings { it.copy(doubleTapLock = true) }
+        host.renderPng()
+        tap(300f, 600f)
+        tap(300f, 600f)
+        assertEquals(emptyList(), catalog.launched)
+
+        model.startEditing()
+        model.openSettings()
+        settle()
+        window.click("allow-lock")
+        assertEquals(listOf("lock-access"), catalog.launched)
+
+        catalog.lockAccess = true
+        model.checkNotificationAccess()
+        host.renderPng()
+        assertFalse(window.shows("Only an accessibility service"), "the row goes once it is on")
     }
 
     @Test
@@ -993,8 +1104,8 @@ class LauncherTest {
         host.renderPng()
         // No long press needed.
         val notes = centerOf("sample.notes")
-        window.mouseDown(notes.x, notes.y, touch = true)
-        window.mouseMove(notes.x - 20f, notes.y)
+        fingerDown(notes.x, notes.y)
+        fingerMove(notes.x - 20f, notes.y)
         host.renderPng()
         val at = moveBeside("cell-0-8")
         liftFinger(at)
@@ -1057,12 +1168,12 @@ class LauncherTest {
     fun anAppDraggedOutOfTheDrawerLandsOnTheHomeScreen() {
         openDrawer()
         val terminal = centerOf("sample.terminal")
-        window.mouseDown(terminal.x, terminal.y, touch = true)
-        host.advance(600)
+        fingerDown(terminal.x, terminal.y)
+        holdFinger()
         host.renderPng()
         assertTrue(window.shows("Add to home"), "the long press opens the menu first")
         assertFalse(window.canScroll(terminal.x, terminal.y, 0f, 40f), "the list no longer takes the finger")
-        window.mouseMove(terminal.x, terminal.y - 15f)
+        fingerMove(terminal.x, terminal.y - 15f)
         host.renderPng()
         assertFalse(model.drawerOpen, "the drawer closes under the lifted app")
         assertEquals(DragSource.Drawer, model.drag?.source)
@@ -1121,8 +1232,8 @@ class LauncherTest {
 
         // In the edit mode a press that moves lifts the clock at once.
         val clock = centerOf("clock")
-        window.mouseDown(clock.x, clock.y, touch = true)
-        window.mouseMove(clock.x, clock.y + 20f)
+        fingerDown(clock.x, clock.y)
+        fingerMove(clock.x, clock.y + 20f)
         host.renderPng()
         assertTrue(model.widgetDrag != null)
         val at = restAtSide(1, "cell-0-11")
@@ -1153,8 +1264,8 @@ class LauncherTest {
         model.startEditing()
         host.renderPng()
         val clock = centerOf("clock")
-        window.mouseDown(clock.x, clock.y, touch = true)
-        window.mouseMove(clock.x, clock.y + 20f)
+        fingerDown(clock.x, clock.y)
+        fingerMove(clock.x, clock.y + 20f)
         host.renderPng()
         val at = moveTo("cell-0-13")
         assertNull(model.widgetDrag?.over, "Mail to Settings fill the rows there")
@@ -1346,10 +1457,10 @@ class LauncherTest {
         model.showPage(0)
         host.renderPng()
         val at = centerOf("all-apps")
-        window.mouseDown(at.x + 60f, at.y, touch = true)
-        window.mouseMove(at.x + 20f, at.y)
-        window.mouseMove(at.x - 80f, at.y)
-        window.mouseUp(at.x - 80f, at.y)
+        fingerDown(at.x + 60f, at.y)
+        fingerMove(at.x + 20f, at.y)
+        fingerMove(at.x - 80f, at.y)
+        fingerUp(at.x - 80f, at.y)
         host.renderPng()
         assertFalse(model.drawerOpen)
         assertEquals(1, model.page)
@@ -1383,8 +1494,8 @@ class LauncherTest {
 
         // In the edit mode a press that moves lifts it; it lands on the rows under the finger.
         val start = centerOf("widget-$id")
-        window.mouseDown(start.x, start.y, touch = true)
-        window.mouseMove(start.x, start.y + 20f)
+        fingerDown(start.x, start.y)
+        fingerMove(start.x, start.y + 20f)
         host.renderPng()
         assertEquals(id, model.widgetDrag?.id)
         assertTrue(host.platformViews.isEmpty(), "lifted, it is no box on the page")
@@ -1458,20 +1569,20 @@ class LauncherTest {
         val at = centerOf("widget-sample-Weather-1")
         val key = window.platformViewAt(at.x, at.y)
         assertEquals(LauncherModel.widgetKey("sample-Weather-1"), key)
-        window.mouseDown(at.x, at.y, touch = true, sharedWith = key)
-        host.advance(600)
+        fingerDown(at.x, at.y, sharedWith = key)
+        holdFinger()
         host.renderPng()
         assertTrue(model.editing, "a long press on it starts the edit mode")
-        window.mouseUp(at.x, at.y)
+        fingerUp(at.x, at.y)
         host.renderPng()
         assertTrue(model.editing)
         // A swipe that starts on it turns the page.
         model.stopEditing()
         host.renderPng()
-        window.mouseDown(at.x, at.y, touch = true, sharedWith = key)
-        window.mouseMove(at.x + 40f, at.y)
-        window.mouseMove(at.x + 160f, at.y)
-        window.mouseUp(at.x + 160f, at.y)
+        fingerDown(at.x, at.y, sharedWith = key)
+        fingerMove(at.x + 40f, at.y)
+        fingerMove(at.x + 160f, at.y)
+        fingerUp(at.x + 160f, at.y)
         settle()
         assertEquals(0, model.page)
     }

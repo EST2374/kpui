@@ -91,6 +91,19 @@ interface AppCatalog {
     /** Pulls down the system's notification shade, as a swipe down on a launcher does. */
     fun showNotifications() {}
 
+    /**
+     * Whether the launcher may lock the screen, for a double tap on the home screen. Android
+     * lets only an accessibility service do that, which the user turns on in the system's
+     * settings.
+     */
+    fun hasLockAccess(): Boolean = false
+
+    /** Opens the system's page where the user turns on what [lockScreen] needs. */
+    fun requestLockAccess() {}
+
+    /** Locks the screen and turns it off, as the power button does; nothing without [hasLockAccess]. */
+    fun lockScreen() {}
+
     /** The system's settings pages the drawer's search can find; none where the platform has no such pages. */
     fun settingsPages(): List<SettingsPage> = emptyList()
 
@@ -286,6 +299,8 @@ data class LauncherSettings(
     val clockSize: ClockSize = ClockSize.Normal,
     /** Whether app icons show how many notifications their app has. */
     val badges: Boolean = true,
+    /** Whether a double tap on a free place of the home screen locks the screen. */
+    val doubleTapLock: Boolean = false,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -293,6 +308,7 @@ data class LauncherSettings(
         "clock-align" to clockAlign.name.lowercase(),
         "clock-size" to clockSize.name.lowercase(),
         "badges" to if (badges) "on" else "off",
+        "double-tap" to if (doubleTapLock) "lock" else "off",
     )
 
     companion object {
@@ -304,6 +320,7 @@ data class LauncherSettings(
                 clockAlign = ClockAlign.entries.firstOrNull { it.name.lowercase() == map["clock-align"] } ?: default.clockAlign,
                 clockSize = ClockSize.entries.firstOrNull { it.name.lowercase() == map["clock-size"] } ?: default.clockSize,
                 badges = map["badges"]?.let { it != "off" } ?: default.badges,
+                doubleTapLock = map["double-tap"]?.let { it == "lock" } ?: default.doubleTapLock,
             )
         }
     }
@@ -481,6 +498,10 @@ class LauncherModel(
 
     /** Whether the launcher may read notifications for the [badges], as the catalog says. */
     var notificationAccess by state(catalog.hasNotificationAccess())
+        private set
+
+    /** Whether the launcher may lock the screen on a double tap, as the catalog says. */
+    var lockAccess by state(catalog.hasLockAccess())
         private set
 
     /**
@@ -707,9 +728,13 @@ class LauncherModel(
         return list
     }
 
-    /** Asks the catalog whether the launcher may read notifications, which the user may have changed. */
+    /**
+     * Asks the catalog whether the launcher may read notifications and lock the screen, which
+     * the user may have changed in the system's settings.
+     */
     fun checkNotificationAccess() {
         notificationAccess = catalog.hasNotificationAccess()
+        lockAccess = catalog.hasLockAccess()
     }
 
     /** Asks the catalog again, after apps were installed or removed. */
@@ -1072,6 +1097,20 @@ class LauncherModel(
 
     /** Pulls down the system's notification shade: a swipe down on the home screen. */
     fun showNotifications() = catalog.showNotifications()
+
+    /** Asks the platform for what locking the screen needs, from the settings. */
+    fun requestLockAccess() = catalog.requestLockAccess()
+
+    /**
+     * A double tap on a free place of the home screen: locks the screen where the settings say
+     * so and the platform allows it, and does nothing otherwise (the settings explain what is
+     * missing; asking from here would surprise someone who tapped twice by chance).
+     */
+    fun doubleTapped() {
+        if (!settings.doubleTapLock || editing || drawerOpen) return
+        lockAccess = catalog.hasLockAccess()
+        if (lockAccess) catalog.lockScreen()
+    }
 
     // -----------------------------------------------------------------------------------------
     // Widgets
@@ -1689,6 +1728,19 @@ class SampleCatalog : AppCatalog {
 
     override fun showNotifications() {
         launched.add("notifications")
+    }
+
+    /** Whether the user turned on what locking the screen needs; the tests and the desktop say yes. */
+    var lockAccess = true
+
+    override fun hasLockAccess(): Boolean = lockAccess
+
+    override fun requestLockAccess() {
+        launched.add("lock-access")
+    }
+
+    override fun lockScreen() {
+        launched.add("lock")
     }
 
     override fun defaultDock(): List<String> =
