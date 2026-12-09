@@ -90,7 +90,10 @@ screen readers see nothing of it. `./gradlew :examples:native:linuxTarball` pack
    - Orca's flat review and its mouse review read the texts between them, in order;
    - Space or Enter presses a button and Orca reads the counter's new value when it is
      reviewed; checkboxes, switches and radio buttons read their new state;
-   - the arrow keys move a focused slider, and Orca reads its new value.
+   - the arrow keys move a focused slider, and Orca reads its new value;
+   - in the text field "Your name", typed letters are echoed, the left and right arrows read
+     the character the caret passes, Ctrl with the arrows reads words, and Shift with the arrows
+     reads what is selected.
 
 Without Orca, `kpui-native/scripts/check-atspi.sh` shows what AT-SPI sees and operates it as
 Orca would, on a D-Bus session of its own (it leaves the desktop's settings alone):
@@ -99,17 +102,26 @@ Orca would, on a D-Bus session of its own (it leaves the desktop's settings alon
 ./gradlew :examples:native:linkDebugExecutableLinuxX64
 kpui-native/scripts/check-atspi.sh examples/native/build/bin/linuxX64/debugExecutable/kpui-gallery.kexe \
     --press "+:button" --press "I agree to the terms:check box" --set "Steps:slider=9"
+kpui-native/scripts/check-atspi.sh examples/native/build/bin/linuxX64/debugExecutable/kpui-gallery.kexe \
+    --lines 0 --type "Your name:entry=Ada Lovelace" --select "Your name:entry=4..12" --text "Your name:entry"
 ```
+
+The second prints what AT-SPI's Text interface reads of the field: its characters, the caret,
+the selection, the words and where the first character is. AccessKit reports caret and
+selection for the focused field only, which is the one Orca reads; `--select` focuses it first.
 
 What was checked so far (2026-12-04, Arch Linux, at-spi2-core 2.62, with the script above, not
 yet with Orca itself): the gallery's tree with roles, names, states, values and positions;
 pressing buttons, checkboxes and radio buttons; a slider set through AT-SPI's Value interface
-moves one step towards the number.
+moves one step towards the number. On 2026-12-09, the same way: a text field's text, words and
+character boxes through AT-SPI's Text interface, text typed through EditableText, and the caret
+and selection set and read back, also with a non-ASCII letter and an emoji in the text.
 
 ## Not done yet
 
-- Text fields tell their text as a value, but not through AT-SPI's Text interface (no caret,
-  selection or echo of typed text from the screen reader): that needs AccessKit's text runs.
+- Text fields on Android tell their selection and take one from TalkBack, but do not yet move by
+  character or word (TalkBack's movement granularities), and send no selection-changed events.
+- Loose texts reach AT-SPI as names, not through its Text interface, so Orca reads them whole.
 - The JVM window (Java Access Bridge or AccessKit) and the native hosts on macOS and Windows
   (which come with M6's part 6): VoiceOver and NVDA see nothing of a kpui window yet.
 - Tab follows the order of painting, not the semantics tree (the same for the components).
