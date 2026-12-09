@@ -66,6 +66,17 @@ class GalleryModel(
     var viewing: MediaItem? by state(null)
         private set
 
+    /** Whether the trash shows (G5), over the tabs and the albums. */
+    var trashOpen: Boolean by state(false)
+        private set
+
+    /** What is in the trash, read when it opens and after each change there. */
+    var trashed: List<MediaItem> by state(emptyList())
+        private set
+
+    /** Whether the viewer's details sheet shows. */
+    var detailsOpen: Boolean by state(false)
+
     /** The editor of the photo shown (G9), or `null` while it is only looked at. */
     var editor: PhotoEditor? by state(null)
         private set
@@ -208,7 +219,9 @@ class GalleryModel(
             // A copy half written is worse than waiting a moment.
             editor?.saving == true -> {}
             editor != null -> closeEditor()
+            detailsOpen -> detailsOpen = false
             viewing != null -> viewing = null
+            trashOpen -> trashOpen = false
             albumKey != null -> albumKey = null
             else -> return false
         }
@@ -219,7 +232,7 @@ class GalleryModel(
      * What the viewer steps through: the open album's media, or all of them. The album stays
      * open behind the viewer, so swiping does not leave it.
      */
-    val shown: List<MediaItem> get() = album?.items ?: media
+    val shown: List<MediaItem> get() = if (trashOpen) trashed else album?.items ?: media
 
     /** The position of the photo shown among [shown], or −1. */
     val viewingIndex: Int get() = viewing?.let { v -> shown.indexOfFirst { it.id == v.id } } ?: -1
@@ -238,7 +251,108 @@ class GalleryModel(
     }
 
     /** Whether the photo shown can be edited: a picture, on a source that can save copies. */
-    val canEdit: Boolean get() = source.canEdit && viewing?.video == false
+    val canEdit: Boolean get() = source.canEdit && viewing?.video == false && !trashOpen
+
+    // ---------------------------------------------------------------------------------------
+    // G5: share, favourites, trash.
+
+    /** Whether the photo shown can be shared, made a favourite and deleted. */
+    val canChange: Boolean get() = source.canChange
+
+    /** Offers the photo shown to other apps. */
+    fun share() {
+        val item = viewing ?: return
+        launch { source.share(listOf(item)) }
+    }
+
+    /** Makes the photo shown a favourite, or no longer one. */
+    fun toggleFavorite() {
+        val item = viewing ?: return
+        if (trashOpen) return
+        launch { if (source.favorite(listOf(item), !item.favorite)) read() }
+    }
+
+    /**
+     * Moves the photo shown to the trash, once the user confirms where the platform asks; the
+     * viewer then shows its neighbour, the next older one, as the phone's gallery does.
+     */
+    fun trashShown() {
+        val item = viewing ?: return
+        if (trashOpen) return
+        launch { if (source.trash(listOf(item))) read() }
+    }
+
+    /** Opens the trash. */
+    fun openTrash() {
+        trashOpen = true
+        readTrash()
+    }
+
+    /** Takes the trashed photo shown back out of the trash. */
+    fun restoreShown() {
+        val item = viewing ?: return
+        if (!trashOpen) return
+        launch {
+            if (source.restore(listOf(item))) {
+                afterTrashChange(item)
+                read()
+            }
+        }
+    }
+
+    /** Deletes the trashed photo shown for good. */
+    fun deleteShown() {
+        val item = viewing ?: return
+        if (!trashOpen) return
+        launch { if (source.delete(listOf(item))) afterTrashChange(item) }
+    }
+
+    /** Empties the trash, everything in it deleted for good once the user confirms. */
+    fun emptyTrash() {
+        val all = trashed
+        if (all.isEmpty()) return
+        launch { if (source.delete(all)) readTrash() }
+    }
+
+    /** Offers the photo shown as the wallpaper. */
+    fun setAsWallpaper() {
+        val item = viewing ?: return
+        launch { source.setAsWallpaper(item) }
+    }
+
+    /** Offers the photo shown to other apps that open such files. */
+    fun openWith() {
+        val item = viewing ?: return
+        launch { source.openWith(item) }
+    }
+
+    /** How many days [item] has left in the trash: "29 days", "1 day", "Today". */
+    fun daysLeft(item: MediaItem): String {
+        // Rounded up, as the phone's gallery counts: just trashed is "30 days".
+        val days = ((item.expires - dates.now() + SampleDates.DAY - 1) / SampleDates.DAY).coerceAtLeast(0)
+        return when (days) {
+            0L -> "Today"
+            1L -> "1 day"
+            else -> "$days days"
+        }
+    }
+
+    /** A size in bytes as the details show it: "2.4 MB", "830 KB". */
+    fun sizeOf(bytes: Long): String = when {
+        bytes <= 0 -> "Unknown"
+        bytes >= 1_000_000 -> "${(bytes / 100_000) / 10.0} MB"
+        else -> "${(bytes + 500) / 1000} KB"
+    }
+
+    private suspend fun afterTrashChange(item: MediaItem) {
+        val index = trashed.indexOfFirst { it.id == item.id }
+        trashed = source.trashed()
+        if (viewing?.id == item.id) viewing = trashed.getOrNull(index) ?: trashed.lastOrNull()
+    }
+
+    private fun readTrash() {
+        launch { trashed = source.trashed() }
+    }
 
     /** Opens the editor on the photo shown. */
     fun edit() {
@@ -277,13 +391,23 @@ class GalleryModel(
             try {
                 val found = source.media(snapshot)
                 snapshot = found
+                // Where the photo shown was among what the viewer steps through, for its
+                // neighbour if it is gone now.
+                val wasAt = if (trashOpen) -1 else viewingIndex
                 if (found.items != media) media = found.items
                 showWhenRead?.let { id ->
                     media.firstOrNull { it.id == id }?.let { viewing = it; showWhenRead = null }
                 }
-                // The photo shown may have been deleted meanwhile: show its neighbour.
-                viewing?.let { v ->
-                    if (media.none { it.id == v.id }) viewing = null
+                // The photo shown may have changed (a favourite now) or be gone (deleted, here or
+                // elsewhere): show it as it is now, or the one that took its place.
+                val v = viewing
+                if (v != null && !trashOpen) {
+                    val now = media.firstOrNull { it.id == v.id }
+                    viewing = when {
+                        now != null -> now
+                        wasAt >= 0 -> shown.getOrNull(wasAt) ?: shown.lastOrNull()
+                        else -> null
+                    }
                 }
                 loaded = true
             } finally {

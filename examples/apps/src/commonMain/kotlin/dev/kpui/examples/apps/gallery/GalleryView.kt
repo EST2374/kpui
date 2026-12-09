@@ -31,6 +31,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             return@surface
         }
         col(); bg(theme.palette.window)
+        if (model.trashOpen) {
+            trashScreen()
+            return@surface
+        }
         val open = model.album
         if (open != null) {
             albumScreen(open)
@@ -38,7 +42,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         div {
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-            text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { size(22.px); weight(FontWeight.SemiBold) }
+            text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+            // The trash is under the albums, as the phone's gallery keeps it in its menu.
+            if (model.tab == GalleryTab.Albums && model.canChange) {
+                div {
+                    id("open-trash")
+                    size(44.px); center(); flexNone(); cursorPointer()
+                    role(Role.Button); label("Trash")
+                    onClick { model.openTrash() }
+                    icon(GalleryIcons.Trash) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                }
+            }
         }
         accessGate(
             model.access,
@@ -109,6 +123,62 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             text(album.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
             text(albumCount(album)) { size(12.px); color(palette.textMuted); ellipsis() }
+        }
+    }
+
+    // The trash (G5): what was deleted, the days each has left, and emptying it.
+    private fun Div.trashScreen() {
+        id("trash")
+        onBack { model.back() }
+        focusable()
+        onKeyDown { event -> if (event.key == Keys.Escape) model.back() else event.propagate() }
+        val palette = theme.palette
+        val items = model.trashed
+        div {
+            row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
+            div {
+                id("trash-back")
+                size(44.px); center(); flexNone(); cursorPointer()
+                role(Role.Button); label("Back")
+                onClick { model.back() }
+                icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
+            }
+            div {
+                col(); flex1(); minW(0.px)
+                text("Trash") { size(20.px); weight(FontWeight.SemiBold) }
+                text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); color(palette.textMuted) }
+            }
+            if (items.isNotEmpty()) {
+                div {
+                    id("trash-empty")
+                    h(40.px); px(14.px); center(); cursorPointer(); flexNone()
+                    role(Role.Button); label("Empty the trash")
+                    onClick { model.emptyTrash() }
+                    text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
+                }
+            }
+        }
+        text("Items are deleted for good after 30 days. The phone's own gallery may keep a trash of its own, which is not shown here.") {
+            px(16.px); pb(10.px); size(12.px); color(palette.textMuted); flexNone()
+        }
+        if (items.isEmpty()) {
+            div {
+                col(); flex1(); center(); gap(10.px)
+                icon(GalleryIcons.Trash) { size(40.px); stroke(1.4f); color(palette.textMuted) }
+                text("Nothing in the trash.") { color(palette.textMuted) }
+            }
+            return
+        }
+        val width = windowSize().width
+        val columns = maxOf(4, (width / MIN_CELL).toInt())
+        val side = (width - GAP * (columns - 1)) / columns
+        val rows = (items.size + columns - 1) / columns
+        list(count = rows, key = { "trash$it" }, estimatedHeight = side.px, block = { id("trash-grid"); flex1() }) { index ->
+            row(); gap(GAP.px); h((side + GAP).px); pb(GAP.px)
+            for (i in index * columns until minOf(items.size, (index + 1) * columns)) {
+                val item = items[i]
+                cell(item, side)
+            }
         }
     }
 
@@ -183,6 +253,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             cursorPointer()
             onClick { model.open(item) }
             img(model.source.thumbnail(item)) { size(side.px); bg(palette.surfacePressed) }
+            if (item.expires > 0) {
+                div {
+                    absolute(); right(6.px); top(6.px)
+                    px(5.px); py(2.px); rounded(4.px)
+                    bg(rgb(0x000000).withAlpha(0.45f))
+                    text(model.daysLeft(item)) { size(11.px); weight(FontWeight.SemiBold); color(rgb(0xFFFFFF)) }
+                }
+            }
+            if (item.favorite && item.expires == 0L) {
+                icon(AppIcons.Heart) { absolute(); right(6.px); top(6.px); size(14.px); color(rgb(0xFFFFFF)) }
+            }
             if (item.video) {
                 // As the phone's gallery: a play mark and the length, bottom left, on a shade
                 // that keeps it readable on a white picture.
@@ -221,10 +302,20 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             row(); itemsCenter(); gap(12.px); h(64.px); px(12.px); flexNone()
             roundButton("viewer-back", GalleryIcons.Back, "Back") { model.back() }
             div {
-                col()
+                col(); flex1(); minW(0.px)
                 val day = model.dates.day(item.taken)
                 text(model.dayLabel(day)) { size(16.px); weight(FontWeight.SemiBold); color(White) }
-                text(model.dates.time(item.taken)) { size(13.px); color(Dim) }
+                text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
+            }
+            if (model.canChange && !model.trashOpen) {
+                div {
+                    roundButton("viewer-more", GalleryIcons.More, "More") { menuOpen = !menuOpen }
+                    menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                        item("Details") { model.detailsOpen = true }
+                        item("Set as wallpaper") { model.setAsWallpaper() }
+                        item("Open with") { model.openWith() }
+                    }
+                }
             }
         }
         div {
@@ -251,15 +342,73 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         div {
             row(); justifyCenter(); itemsCenter(); h(80.px); flexNone()
-            if (model.canEdit) {
-                div {
-                    id("viewer-edit")
-                    row(); itemsCenter(); gap(8.px); h(48.px); px(22.px); cursorPointer()
-                    drop(Chip, radius = 22f)
-                    onClick { model.edit() }
-                    icon(GalleryIcons.Edit) { size(20.px); stroke(1.8f); color(White) }
-                    text("Edit") { size(15.px); color(White) }
+            when {
+                model.trashOpen -> div {
+                    // In the trash: back into the library, or gone for good.
+                    row(); gap(10.px)
+                    pill("viewer-restore", GalleryIcons.Restore, "Restore") { model.restoreShown() }
+                    pill("viewer-delete", GalleryIcons.Trash, "Delete") { model.deleteShown() }
                 }
+                model.canChange -> div {
+                    // As the phone's gallery: favourite, edit, share and delete in one bar.
+                    row(); itemsCenter(); gap(4.px); h(56.px); px(8.px)
+                    drop(Chip, radius = 28f)
+                    barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
+                    if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
+                    barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
+                    barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") { model.trashShown() }
+                }
+                model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
+            }
+        }
+        sheet(model.detailsOpen, onClose = { model.detailsOpen = false }) { details(item) }
+    }
+
+    // Whether the viewer's menu is open.
+    private var menuOpen by state(false)
+
+    private fun Div.details(item: MediaItem) {
+        id("details")
+        val palette = theme.palette
+        text("Details") { size(18.px); weight(FontWeight.SemiBold) }
+        fun line(label: String, value: String) = div {
+            row(); gap(12.px)
+            text(label) { w(96.px); flexNone(); size(14.px); color(palette.textMuted) }
+            text(value) { flex1(); size(14.px) }
+        }
+        line("Taken", "${model.dates.shortDate(model.dates.day(item.taken))}, ${model.dates.time(item.taken)}")
+        if (item.name.isNotEmpty()) line("Name", item.name)
+        if (item.bucket.isNotEmpty()) line("Album", item.bucket)
+        if (item.width > 0 && item.height > 0) {
+            val mp = item.width.toLong() * item.height / 100_000 / 10.0
+            line("Resolution", "${item.width} × ${item.height} ($mp MP)")
+        }
+        line("Size", model.sizeOf(item.bytes))
+        if (item.video) line("Length", model.durationOf(item.durationMillis))
+    }
+
+    private fun Div.pill(key: String, path: String, label: String, onTap: () -> Unit) {
+        div {
+            id(key)
+            row(); itemsCenter(); gap(8.px); h(48.px); px(22.px); cursorPointer()
+            drop(Chip, radius = 22f)
+            role(Role.Button); label(label)
+            onClick { onTap() }
+            icon(path) { size(20.px); stroke(1.8f); color(White) }
+            text(label) { size(15.px); color(White) }
+        }
+    }
+
+    private fun Div.barButton(key: String, path: String, label: String, filled: Boolean = false, onTap: () -> Unit) {
+        div {
+            id(key)
+            size(48.px); center(); cursorPointer()
+            role(Role.Button); label(label)
+            onClick { onTap() }
+            icon(path) {
+                // An icon is filled unless it is given a stroke: a favourite's heart is.
+                size(22.px); color(if (filled) FavouriteRed else White)
+                if (!filled) stroke(1.8f)
             }
         }
     }
@@ -452,11 +601,16 @@ private val Black = rgb(0x000000)
 private val White = rgb(0xFFFFFF)
 private val Dim = rgb(0xB0B0B0)
 private val Chip = rgb(0xFFFFFF).withAlpha(0.14f)
+private val FavouriteRed = rgb(0xFF4D5E)
 
 /** The viewer's and the editor's icons, on a 24 unit grid like [AppIcons]. */
 private object GalleryIcons {
     const val Back = "M15 5l-7 7 7 7"
     const val Albums = "M7 4h13v13H7zM4 7v13h13"
+    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val More = "M12 5.5v.01M12 12v.01M12 18.5v.01"
+    const val Restore = "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"
     const val Close = "M6 6l12 12M18 6 6 18"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Undo = "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
