@@ -153,7 +153,10 @@ class LauncherView(
     private var reorderJob: Job? = null
     // Each app's cell on its page as last shown, and the cell it came from, so that an app the
     // others push aside glides there instead of jumping. Keyed by app id: cells are keyed by place.
+    // One map per place an icon can glide in: the home screen's pages, the dock, the drawer.
     private val shownAt = HashMap<String, IntArray>()
+    private val dockShownAt = HashMap<String, IntArray>()
+    private val drawerShownAt = HashMap<String, IntArray>()
     private var overPager = false
     private var overDrawerPages = false
     // What the last frame measured, for the gestures: the window's size and the drawer's pages.
@@ -438,10 +441,17 @@ class LauncherView(
         val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
         onHover { inside -> hoverCell(slot, occupied, inside) }
         when (content) {
-            is HomeCell.App if slot is DropSlot.Page -> shifting(content.app.id, slot) {
+            is HomeCell.App if slot is DropSlot.Page -> shifting(shownAt, content.app.id, slot.page, slot.index, LauncherModel.COLUMNS) {
                 appIcon(content.app, source, label = true, onto = onto)
             }
+            // The dock is one row (a column on a phone on its side): its apps glide along it.
+            is HomeCell.App if slot is DropSlot.Dock -> shifting(dockShownAt, content.app.id, 0, slot.index, DOCK_LINE, vertical = landscape) {
+                appIcon(content.app, source, label = false, onto = onto)
+            }
             is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home, onto = onto)
+            is HomeCell.Folder if slot is DropSlot.Page -> shifting(shownAt, content.folder.id, slot.page, slot.index, LauncherModel.COLUMNS) {
+                folderIcon(content, source, onto)
+            }
             is HomeCell.Folder -> folderIcon(content, source, onto)
             HomeCell.Landing -> landingGap(source)
             HomeCell.Free, is HomeCell.Widget, is HomeCell.WidgetLanding -> {}
@@ -449,23 +459,34 @@ class LauncherView(
     }
 
     /**
-     * Holds an app's icon in its cell; when the app moved there from another cell of the same
-     * page, the icon glides over from the old one. The offset is in parts of the cell's size,
-     * which all cells of a grid row share, so it needs no measurement.
+     * Holds an icon (an app's or a folder's, [itemId]) in cell [index] of page [page] of a grid
+     * [columns] wide; when it moved there from another cell of the same page, it glides over from
+     * the old one. [shown] remembers where each icon was, for one place (pages, dock, drawer).
+     * The offset is in parts of the cell's size, which all cells of a grid row share, so it needs
+     * no measurement. A [vertical] grid has its cells one under the other.
      */
-    private fun ParentElement.shifting(appId: String, slot: DropSlot.Page, icon: ParentElement.() -> Unit) = div {
-        val columns = LauncherModel.COLUMNS
-        val dragged = model.drag?.app?.id == appId
-        val record = shownAt[appId]
+    private fun ParentElement.shifting(
+        shown: HashMap<String, IntArray>,
+        itemId: String,
+        page: Int,
+        index: Int,
+        columns: Int,
+        vertical: Boolean = false,
+        icon: ParentElement.() -> Unit,
+    ) = div {
+        // The dragged app lands where the finger leaves it, not from where it started: while it
+        // is lifted, where it was is forgotten.
+        model.drag?.let { shown.remove(it.app.id) }
+        val record = shown[itemId]
         val from = when {
-            // The dragged app lands where the finger leaves it, not from where it started.
-            dragged || record == null || record[0] != slot.page -> slot.index
-            record[1] != slot.index -> record[1]
+            record == null || record[0] != page -> index
+            record[1] != index -> record[1]
             else -> record[2]
         }
-        shownAt[appId] = intArrayOf(slot.page, slot.index, from)
-        val dx = (from % columns - slot.index % columns).toFloat()
-        val dy = (from / columns - slot.index / columns).toFloat()
+        shown[itemId] = intArrayOf(page, index, from)
+        var dx = (from % columns - index % columns).toFloat()
+        var dy = (from / columns - index / columns).toFloat()
+        if (vertical) dx = dy.also { dy = dx }
         // A new id for every move, so that the glide starts over from the old cell.
         id("at-$from")
         absolute(); top(0.px); bottom(0.px); left(0.px); right(0.px)
@@ -744,7 +765,9 @@ class LauncherView(
         }
         for ((i, app) in entries.withIndex()) {
             val content = if (app == null) HomeCell.Landing else HomeCell.App(app)
-            cell(DropSlot.Dock(i), "dock-slot-$i", content, DragSource.Dock).flex1()
+            // Across the dock's full depth: the icon inside lies over the slot (it glides), so
+            // the slot itself has no height of its own.
+            cell(DropSlot.Dock(i), "dock-slot-$i", content, DragSource.Dock).flex1().selfStretch().relative()
         }
         // While dragging, the dock's free room takes an app at its end.
         if (drag != null && entries.size < LauncherModel.DOCK_SIZE) {
@@ -949,6 +972,8 @@ class LauncherView(
         // only a row or two fit: never more than fit, or the rows squeeze and the icons overlap.
         val rows = ((height - 100f) / DRAWER_ROW).toInt().coerceIn(1, 8)
         val perPage = columns * rows
+        // Out of a drag the drawer's cells are plain: where its apps were is of no use any more.
+        if (!arranging) drawerShownAt.clear()
         val count = ((apps.size + perPage - 1) / perPage).coerceAtLeast(1)
         val current = model.drawerPage.coerceAtMost(count - 1)
         div {
@@ -978,7 +1003,7 @@ class LauncherView(
                             val index = p * perPage + r * columns + c
                             val app = apps.getOrNull(index)
                             when {
-                                arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size)
+                                arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size, columns, perPage)
                                     .w(Fraction(1f / columns))
                                 // The whole cell takes the press, not only the icon and its label.
                                 app != null -> appIcon(app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
@@ -1000,12 +1025,15 @@ class LauncherView(
      * A cell of the drawer while an app is moved about it: the place [slot], showing [app], the
      * gap where the moved one would land ([filled] without an app), or nothing past the last app.
      */
-    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, app: LauncherApp?, filled: Boolean) = div {
+    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, app: LauncherApp?, filled: Boolean, columns: Int, perPage: Int) = div {
         id("drawer-cell-${slot.index}-${app?.id ?: if (filled) "gap" else "end"}")
-        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch()
+        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch(); relative()
         onHover { inside -> hoverCell(slot, occupied = false, inside = inside) }
         when {
-            app != null -> appIcon(app, DragSource.Drawer, label = true).px(4.px)
+            // The apps the moved one pushes aside glide to their new cells.
+            app != null -> shifting(drawerShownAt, app.id, slot.index / perPage, slot.index % perPage, columns) {
+                appIcon(app, DragSource.Drawer, label = true).px(4.px)
+            }
             filled -> landingGap(DragSource.Drawer, label = true)
         }
     }
@@ -1646,6 +1674,8 @@ class LauncherView(
         /** The height under which a window wider than high gets the side-by-side home screen. */
         const val LANDSCAPE_MAX_HEIGHT = 520f
         const val LANDSCAPE_DOCK_WIDTH = 64f
+        /** Wider than the dock ever gets, so that its slots count as one line of a grid. */
+        const val DOCK_LINE = LauncherModel.DOCK_SIZE + 1
         const val BackIcon = "M15 5l-7 7 7 7"
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
         const val PlusIcon = "M12 5v14M5 12h14"

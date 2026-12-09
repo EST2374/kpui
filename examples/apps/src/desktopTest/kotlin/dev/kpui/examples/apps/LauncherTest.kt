@@ -1347,6 +1347,48 @@ class LauncherTest {
     }
 
     @Test
+    fun appsThatMakeRoomInTheDrawerGlideToTheirNewCells() {
+        openArrangedDrawer(MemoryStore())
+        lift("sample.terminal")
+        val first = window.boundsOf("drawer-cell-0-sample.browser")
+        window.mouseMove(first.x + first.width / 2, first.y + first.height / 2)
+        host.renderFrame()
+        host.renderFrame()
+        host.advance(16)
+        host.renderFrame()
+        val cell = window.boundsOf("drawer-cell-1-sample.browser")
+        assertTrue(window.boundsOf("sample.browser").x < cell.x, "Browser starts from its old cell, not at the new one")
+        host.advance(300)
+        host.renderPng()
+        val late = window.boundsOf("sample.browser")
+        assertTrue(late.x > cell.x && late.right < cell.right, "and arrives there")
+        window.mouseUp(first.x + first.width / 2, first.y + first.height / 2)
+        host.renderPng()
+    }
+
+    @Test
+    fun appsThatMakeRoomInTheDockGlideToTheirNewSlots() {
+        lift("sample.phone")
+        val target = window.boundsOf("dock-slot-2")
+        window.mouseMove(target.x + target.width / 2, target.y + target.height / 2)
+        host.renderFrame()
+        host.renderFrame()
+        host.advance(16)
+        host.renderFrame()
+        assertNull(model.dockEntries()[2], "Phone would land third")
+        val slot = window.boundsOf("dock-slot-0")
+        val early = window.boundsOf("sample.messages")
+        assertTrue(early.x + early.width / 2 > slot.right, "Messages starts from its old slot, not at the new one")
+        host.advance(300)
+        host.renderPng()
+        val late = window.boundsOf("sample.messages")
+        assertTrue(late.x >= slot.x && late.right <= slot.right, "and arrives in its new one")
+        window.mouseUp(target.x + target.width / 2, target.y + target.height / 2)
+        host.renderPng()
+        assertEquals(listOf("sample.messages", "sample.browser", "sample.phone"), model.dockIds.take(3))
+    }
+
+    @Test
     fun fromTheUsersOrderAnAppIsCarriedOntoTheHomeScreen() {
         openArrangedDrawer(MemoryStore())
         val before = model.visibleApps
