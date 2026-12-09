@@ -303,6 +303,122 @@ class GalleryTest {
         assertNull(model.album)
     }
 
+    // G5: share, favourites, trash.
+
+    @Test
+    fun theHeartMakesAFavouriteThatTheAlbumShows() {
+        val (window, model) = open(editable())
+        val item = model.media.first { !it.favorite }
+        model.open(item)
+        window.advance(0)
+        window.click("viewer-favourite")
+        window.advance(0)
+        assertTrue(model.viewing!!.favorite, "the photo shown is the favourite now")
+        assertTrue(model.albums.first { it.key == Album.FAVOURITES }.items.any { it.id == item.id })
+        window.click("viewer-favourite")
+        window.advance(0)
+        assertFalse(model.viewing!!.favorite)
+    }
+
+    @Test
+    fun trashingShowsTheNextOlderPhotoAndTheTrashGivesItBack() {
+        val source = editable()
+        val (window, model) = open(source)
+        val second = model.media[1]
+        val third = model.media[2]
+        model.open(second)
+        window.advance(0)
+        window.click("viewer-trash")
+        window.advance(0)
+        assertTrue(model.media.none { it.id == second.id })
+        assertEquals(third, model.viewing, "the neighbour takes its place")
+        assertEquals(1, model.viewingIndex)
+
+        model.back()
+        model.show(GalleryTab.Albums)
+        window.advance(0)
+        window.click("open-trash")
+        window.advance(0)
+        assertEquals(listOf(second.id), model.trashed.map { it.id })
+        assertTrue(window.shows("30 days"), "the days it has left")
+        window.click("media-${second.id}")
+        window.advance(0)
+        assertFalse(model.canEdit, "a photo in the trash is not edited")
+        window.click("viewer-restore")
+        window.advance(0)
+        assertTrue(model.trashed.isEmpty())
+        assertNull(model.viewing, "nothing left in the trash to show")
+        assertTrue(model.media.any { it.id == second.id }, "back in the library")
+        assertTrue(window.shows("Nothing in the trash."))
+    }
+
+    @Test
+    fun aRefusedConfirmationChangesNothing() {
+        val source = editable()
+        val (window, model) = open(source)
+        val first = model.media.first()
+        model.open(first)
+        source.confirms = false
+        model.trashShown()
+        model.toggleFavorite()
+        window.advance(0)
+        assertEquals(first, model.viewing)
+        assertEquals(first, model.media.first())
+    }
+
+    @Test
+    fun deletingForGoodAndEmptyingTheTrash() {
+        val source = editable()
+        val (window, model) = open(source)
+        val gone = model.media.take(3)
+        for (item in gone) {
+            model.open(model.media.first { it.id == item.id })
+            model.trashShown()
+            window.advance(0)
+        }
+        model.back()
+        model.openTrash()
+        window.advance(0)
+        assertEquals(3, model.trashed.size)
+        model.open(model.trashed.first())
+        model.deleteShown()
+        window.advance(0)
+        assertEquals(2, model.trashed.size)
+        assertEquals(model.trashed.first(), model.viewing, "the next one in the trash")
+        model.back()
+        window.click("trash-empty")
+        window.advance(0)
+        assertTrue(model.trashed.isEmpty())
+        assertTrue(model.media.none { m -> gone.any { it.id == m.id } })
+    }
+
+    @Test
+    fun shareMenuAndDetails() {
+        val source = editable()
+        val (window, model) = open(source)
+        val item = model.media.first { !it.video }
+        model.open(item)
+        window.advance(0)
+        window.click("viewer-share")
+        window.advance(0)
+        assertEquals(listOf(listOf(item)), source.shared)
+        window.click("viewer-more")
+        window.advance(0)
+        window.clickText("Set as wallpaper")
+        window.advance(0)
+        assertEquals(listOf("wallpaper:${item.id}"), source.offered)
+        window.click("viewer-more")
+        window.advance(0)
+        window.clickText("Details")
+        window.advance(0)
+        assertTrue(model.detailsOpen)
+        assertTrue(window.shows(item.name))
+        assertTrue(window.shows("${item.width} × ${item.height} (12.0 MP)"))
+        assertTrue(model.back())
+        assertFalse(model.detailsOpen, "back closes the details first")
+        assertEquals(item, model.viewing)
+    }
+
     // G2: the viewer.
 
     @Test
@@ -313,7 +429,7 @@ class GalleryTest {
         window.advance(0)
         assertEquals(first, model.viewing)
         assertTrue(window.shows(model.dates.time(first.taken)))
-        assertTrue(window.shows("Edit"))
+        assertTrue(runCatching { window.boundsOf("viewer-edit") }.isSuccess, "an Edit button")
         window.click("viewer-back")
         window.advance(0)
         assertNull(model.viewing)
@@ -342,7 +458,7 @@ class GalleryTest {
         model.open(model.media.first { it.video })
         window.advance(0)
         assertFalse(model.canEdit)
-        assertFalse(window.shows("Edit"))
+        assertTrue(runCatching { window.boundsOf("viewer-edit") }.isFailure, "no Edit button")
         model.edit()
         assertNull(model.editor)
     }

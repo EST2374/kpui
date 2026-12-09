@@ -361,3 +361,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     own and hand in (`val albumsScroll = ListState()` kept in the view, as Compose's
     `rememberLazyListState`), or element state that survives a few frames out of the tree
     under the same id.
+17. **Sharing has no place in kpui yet.** G5 shares a photo by starting a chooser with K10's
+    `ActivityResultRequest` from the Android `MediaSource`, which works but is Android code in
+    every app that shares, and the desktop shares nothing. K5's sharing half is still open.
+    *Would help:* a common `ShareRequest(uris or text, mime)` that Android answers with the
+    share sheet and the desktop with the system's share where there is one. What was easy: the
+    system's confirmations (`createTrashRequest` and its kin) were one `IntentSenderRequest`
+    each, awaited in the model, with no request codes in the activity.

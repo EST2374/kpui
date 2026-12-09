@@ -568,6 +568,17 @@ private fun appShots(shot: Shot) {
         editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
         editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
     }
+    photo("photos-viewer-details") { model, _ -> model.detailsOpen = true }
+    photo("photos-trash") { model, window ->
+        repeat(5) {
+            model.open(model.media.first())
+            model.trashShown()
+            window.advance(0)
+        }
+        model.back()
+        model.openTrash()
+        window.advance(0)
+    }
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)

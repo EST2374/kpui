@@ -21,6 +21,12 @@ data class MediaItem(
     val bucket: String = "",
     val mime: String = "",
     val favorite: Boolean = false,
+    /** The file's name, for the details (G5). */
+    val name: String = "",
+    /** The file's size in bytes, 0 where unknown. */
+    val bytes: Long = 0,
+    /** For an item in the trash: when the system deletes it for good (milliseconds), else 0. */
+    val expires: Long = 0,
 )
 
 /**
@@ -70,6 +76,36 @@ interface MediaSource {
 
     /** Whether [pixels] and [saveCopy] work: the editor is offered only then. */
     val canEdit: Boolean get() = false
+
+    // G5: what the user does with the media. Each returns whether it happened: the platform
+    // may ask the user to confirm, and the user may say no.
+
+    /** Whether [share], [favorite], [trash] and the rest of G5 work on this source. */
+    val canChange: Boolean get() = false
+
+    /** Offers [items] to other apps (the system's share sheet). */
+    suspend fun share(items: List<MediaItem>): Boolean = false
+
+    /** Marks [items] as favourites, or no longer, as [on] says. */
+    suspend fun favorite(items: List<MediaItem>, on: Boolean): Boolean = false
+
+    /** Moves [items] to the trash, from where the system deletes them after 30 days. */
+    suspend fun trash(items: List<MediaItem>): Boolean = false
+
+    /** Takes [items] out of the trash again. */
+    suspend fun restore(items: List<MediaItem>): Boolean = false
+
+    /** Deletes [items] for good, from the trash or not. */
+    suspend fun delete(items: List<MediaItem>): Boolean = false
+
+    /** What is in the trash, the last deleted first, each with when it [MediaItem.expires]. */
+    suspend fun trashed(): List<MediaItem> = emptyList()
+
+    /** Offers [item] to the system as the wallpaper (its own crop and choice of screens). */
+    suspend fun setAsWallpaper(item: MediaItem): Boolean = false
+
+    /** Offers [item] to the other apps that show such files. */
+    suspend fun openWith(item: MediaItem): Boolean = false
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */
@@ -125,6 +161,8 @@ class SampleMedia(
                 bucket = if (next(6) == 0) "Screenshots" else otherFolder(i),
                 mime = if (video) "video/mp4" else "image/jpeg",
                 favorite = i % 29 == 5,
+                name = if (video) "VID_${1000 + i}.mp4" else "IMG_${1000 + i}.jpg",
+                bytes = if (video) 4_000_000L * (1 + i % 5) else 1_500_000L + 37_000L * (i % 40),
             )
             // Mostly minutes apart within a day, now and then days apart.
             at -= when (next(10)) {
@@ -193,6 +231,77 @@ class SampleMedia(
         saved[id] = pixels
         add(item.copy(id = id, width = pixels.width, height = pixels.height, video = false, durationMillis = 0, mime = "image/jpeg"))
         return id
+    }
+
+    // G5, in memory: what the tests check.
+
+    private val trash = ArrayList<MediaItem>()
+
+    /** What [share] was asked to share, last call last. */
+    val shared = ArrayList<List<MediaItem>>()
+
+    /** What the made-up user answers when asked to confirm a change: yes unless a test says no. */
+    var confirms = true
+
+    /** When [trash] runs: the trash's 30 days count from it. */
+    var now: Long = now
+
+    override val canChange: Boolean get() = true
+
+    override suspend fun share(items: List<MediaItem>): Boolean {
+        shared += items
+        return true
+    }
+
+    override suspend fun favorite(items: List<MediaItem>, on: Boolean): Boolean =
+        change { ids -> replace(ids) { it.copy(favorite = on) } }(items)
+
+    override suspend fun trash(items: List<MediaItem>): Boolean = change { ids ->
+        val moved = this.items.filter { it.id in ids }
+        this.items.removeAll { it.id in ids }
+        trash += moved.map { it.copy(expires = now + 30 * SampleDates.DAY) }
+    }(items)
+
+    override suspend fun restore(items: List<MediaItem>): Boolean = change { ids ->
+        val back = trash.filter { it.id in ids }
+        trash.removeAll { it.id in ids }
+        this.items += back.map { it.copy(expires = 0) }
+    }(items)
+
+    override suspend fun delete(items: List<MediaItem>): Boolean = change { ids ->
+        this.items.removeAll { it.id in ids }
+        trash.removeAll { it.id in ids }
+    }(items)
+
+    override suspend fun trashed(): List<MediaItem> = trash.sortedByDescending { it.expires }
+
+    /** What [setAsWallpaper] and [openWith] were asked for. */
+    val offered = ArrayList<String>()
+
+    override suspend fun setAsWallpaper(item: MediaItem): Boolean {
+        offered += "wallpaper:${item.id}"
+        return true
+    }
+
+    override suspend fun openWith(item: MediaItem): Boolean {
+        offered += "open:${item.id}"
+        return true
+    }
+
+    // Asks the made-up user, then changes the media and tells whoever observes.
+    private fun change(apply: (Set<Long>) -> Unit): (List<MediaItem>) -> Boolean = { items ->
+        if (!confirms || items.isEmpty()) {
+            false
+        } else {
+            apply(items.mapTo(HashSet()) { it.id })
+            generation++
+            for (watcher in watchers.toList()) watcher()
+            true
+        }
+    }
+
+    private fun replace(ids: Set<Long>, with: (MediaItem) -> MediaItem) {
+        for (i in items.indices) if (items[i].id in ids) items[i] = with(items[i])
     }
 
     /** A new photo, as from the camera: it tells whoever observes. */

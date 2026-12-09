@@ -31,7 +31,7 @@ Gallery (daily use first)
 - [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling) · a first viewer is in
 - [ ] G3 Videos · Depends on: G2, K12
 - [x] G4 Albums · Depends on: G1
-- [ ] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
+- [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [ ] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
 - [ ] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
 - [ ] G8 Search and places · Depends on: G4
@@ -328,6 +328,21 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - Tests: the model after a delete the user confirms and one the user refuses.
 - On the phone: trash a photo, find it in the trash, restore it, and see it in Samsung's
   Gallery again.
+- Done (2026-12-09): the viewer's bar as Samsung's (favourite, edit, share, move to the trash),
+  a menu with Details, Set as wallpaper and Open with, and a details sheet (date, name, album,
+  resolution, size, length). The trash sits behind a button on the Albums page: a grid with
+  the days each item has left, Restore and Delete in its viewer, and Empty. Trashing shows the
+  next older photo, as Samsung's viewer does. `MediaSource` has `share`, `favorite`, `trash`,
+  `restore`, `delete`, `trashed`, `setAsWallpaper` and `openWith`; `AndroidMedia` asks through
+  K10's `IntentSenderRequest` and `ActivityResultRequest`, so the gallery needs no request
+  codes. Sharing goes through the source (a chooser), not yet through K5.
+- Checked on the S24 with a test picture pushed for it (no photo of the maintainer's was
+  touched): favourite without a dialog (Android 17 asks none for it), trash with the system's
+  dialog, refused and then allowed, the trash with the picture's thumbnail, restore, the share
+  sheet with the picture, the wallpaper cropper, details, and delete for good. Samsung's own
+  trash is not in the `MediaStore`: the phone's trash showed only the test picture.
+- Left for later: "Media management" (`MANAGE_MEDIA`) to skip the dialogs, with its settings
+  link; an undo after trashing; sharing and deleting several at once (G7's selection).
 
 ### G6 · The default viewer
 
