@@ -42,8 +42,15 @@ kotlin {
 tasks.named("wasmJsBrowserTest") { mustRunAfter(":examples:desktop:screenshots") }
 
 // karma.config.d/kpui.js finds the screenshots and keeps the pictures through this.
+// `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that FIREFOX_BIN names instead of a
+// headless Chrome (roadmap M10: Firefox has WebGPU on Linux in Nightly).
+val webBrowser = providers.gradleProperty("kpui.webBrowser").orElse("chrome")
+val firefoxBin = providers.environmentVariable("FIREFOX_BIN")
 tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
     environment("KPUI_ROOT", rootDir.absolutePath)
+    environment("KPUI_WEB_BROWSER", webBrowser.get())
+    firefoxBin.orNull?.let { environment("FIREFOX_BIN", it) }
+    inputs.property("kpui.webBrowser", webBrowser)
 }
 
 // What a gallery frame costs in the browser, against `examples/native --bench` (roadmap M10,

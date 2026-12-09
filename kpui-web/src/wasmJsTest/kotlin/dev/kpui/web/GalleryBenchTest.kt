@@ -92,9 +92,10 @@ class GalleryBenchTest {
                 report(results, "webgpu-wait", "  of it waiting for the GPU", wait)
 
                 // A page does not wait for each frame: it submits and returns to the event loop.
-                // Frames submitted back to back, with one wait at the end of each run of ten,
-                // show what a frame costs once the round trip to the GPU process overlaps.
-                val pipelined = DoubleArray(GPU_FRAMES / RUN)
+                // Frames submitted back to back, with one wait at the end of each run of
+                // [RUN], show what a frame costs once the round trip to the GPU process
+                // overlaps. Long runs, since Firefox answers the wait only every 100 ms.
+                val pipelined = DoubleArray(RUNS)
                 for (run in pipelined.indices) {
                     val start = jsNow()
                     repeat(RUN) {
@@ -144,7 +145,8 @@ class GalleryBenchTest {
         const val CPU_FRAMES = 5
         const val WARM_UP = 5
         const val GPU_FRAMES = 100
-        const val RUN = 10
+        const val RUN = 100
+        const val RUNS = 5
     }
 }
 
