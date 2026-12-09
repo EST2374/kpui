@@ -28,6 +28,7 @@ workaround in the example that hides the gap.
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [ ] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
+- [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -522,6 +523,28 @@ have rendered the apps again (FEEDBACK.md, launcher 15).
   skipped, and skipping saves the same as finishing.
 - On the phone: clear the launcher's data on a test device (never on the daily phone), start
   it, and walk through the guide.
+
+### H15 · A game mode
+
+A user asked for a "game mode for high performance". This is a draft: what the mode should do
+is still open, and the first step is to ask what is wanted.
+
+- **What a launcher cannot do.** CPU and GPU clocks, thermal throttling and other apps'
+  priority belong to the system: Samsung's Game Booster, Android's Game Dashboard, and a
+  game's own requests through `GameManager` / Android's Game Mode API. No ordinary app gets
+  them, a home app included. The mode must not promise speed it cannot give.
+- **What it could do:**
+  - A switch in the drawer or the settings (H11) that turns on Do Not Disturb
+    (`NotificationManager`, with the user's one-time grant of notification policy access)
+    and hides the badges (H9) while it is on.
+  - A games folder or page: the apps whose category is `CATEGORY_GAME`, started from there
+    with the mode on, and the mode ending when the user is back on the home screen.
+  - Fewer animations in the launcher itself (H12) while the mode is on, for a calmer screen.
+- **What already holds.** The launcher draws nothing while it is out of sight, so a running
+  game does not compete with it. A check on the S24: no frames and almost no CPU time for the
+  launcher's process while a game is in front (`dumpsys gfxinfo`, `top`).
+- Tests: the switch turns Do Not Disturb on and off through a fake platform, the games folder
+  lists only games, and coming back home ends the mode.
 
 ## How each item is checked
 
