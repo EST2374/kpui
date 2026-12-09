@@ -658,6 +658,7 @@ public final class dev/kpui/ImageLoader {
 	public final fun getMaxBytes ()J
 	public final fun getParallel ()I
 	public final fun getPendingCount ()I
+	public final fun hasFailed (Ljava/lang/Object;)Z
 	public final fun setMaxBytes (J)V
 	public final fun setParallel (I)V
 }

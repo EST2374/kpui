@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a picture whose `ImageRequest.load` gives `null` or throws is no longer loaded
+  again on every frame while it is shown (on a phone, a file the app could not read was asked
+  for about 140 times a second); its element keeps the placeholder. `ImageLoader.hasFailed`
+  tells, and `forget` or `clear` let it be tried again.
 - `kpui-core`: `MouseEvent.velocityX` and `velocityY` give the speed a finger lifted at on the
   `mouseUp` that ends a touch's drag, so a short fast flick can open a drawer.
 - `kpui-core`: platform views. `platformView(key) { }` reserves a box for a native view, and
