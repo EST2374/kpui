@@ -1112,6 +1112,21 @@ class WindowTest {
     }
 
     @Test
+    fun aTapOnTheFocusedFieldAsksForTheKeyboardAgain() {
+        val (window, _, host) = window {
+            textInput(text, { text = it }) { w(100.px); h(20.px) }
+        }
+        window.mouseDown(10f, 10f, touch = true)
+        window.mouseUp(10f, 10f)
+        assertTrue(host.imeActive)
+        // The user closes the keyboard with the back key; the field keeps focus.
+        host.imeActive = false
+        window.mouseDown(10f, 10f, touch = true)
+        window.mouseUp(10f, 10f)
+        assertTrue(host.imeActive)
+    }
+
+    @Test
     fun aHeldPressNeverBecomesAScroll() {
         val moves = ArrayList<Boolean>()
         val (window, _, _) = window {
