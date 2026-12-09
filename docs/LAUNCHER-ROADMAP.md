@@ -365,6 +365,11 @@ What the maintainer noticed with the launcher as their home app, and what change
 - **Started:** a "Settings" button in the edit mode's bar opens a sheet with the clock widget
   (shown, alignment, size), where the drawer's search sits (top or bottom) and the badges. Saved
   as `set key value` lines; a value this launcher does not know keeps the default.
+  The drawer's order: by name, or the user's own ("Custom", as Samsung's launcher has it), in
+  which a long press and a drag move an app about the drawer's pages (resting at the side turns
+  them) and the other apps make room; a bar at the top carries it onto the home screen instead.
+  New apps come at the end; the search ranks as before. Saved as a `drawer` line of ids. Not yet:
+  gaps and folders in the drawer.
 
 ### H12 · Motion and transitions
 

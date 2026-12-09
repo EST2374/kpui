@@ -155,6 +155,7 @@ class LauncherView(
     // others push aside glides there instead of jumping. Keyed by app id: cells are keyed by place.
     private val shownAt = HashMap<String, IntArray>()
     private var overPager = false
+    private var overDrawerPages = false
     // What the last frame measured, for the gestures: the window's size and the drawer's pages.
     private var pageWidth = 0f
     private var windowHeight = 0f
@@ -530,13 +531,13 @@ class LauncherView(
     }
 
     /** Where the dragged app would land: an outline of its size. */
-    private fun ParentElement.landingGap(source: DragSource) = div {
+    private fun ParentElement.landingGap(source: DragSource, label: Boolean = source == DragSource.Home) = div {
         col(); itemsCenter(); gap(6.px)
         div {
-            size(iconSide(source == DragSource.Home)); rounded(18.px)
+            size(iconSide(label)); rounded(18.px)
             border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         }
-        if (source == DragSource.Home) div { h(15.px) }
+        if (label) div { h(15.px) }
     }
 
     /**
@@ -835,7 +836,7 @@ class LauncherView(
         var pages = 1
 
         override fun render(): Element = div {
-            flex1(); col(); minH(0.px)
+            flex1(); col(); minH(0.px); relative()
             val safe = SystemAppearance.safeArea
             val size = windowSize()
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
@@ -846,7 +847,28 @@ class LauncherView(
             pages = drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight, swipe, swiping)
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
+            model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it) }
         }
+    }
+
+    /**
+     * At the top of the drawer while an app is moved about it: a place that carries it onto the
+     * home screen, and "Uninstall" for apps that are not the system's.
+     */
+    private fun ParentElement.drawerDropBar(drag: AppDrag) = div {
+        id("drawer-drop-bar")
+        absolute(); top(0.px); left(0.px); right(0.px)
+        row(); gap(12.px); px(16.px); py(8.px)
+        div {
+            id("drop-home")
+            flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
+            bg(Color.Black.withAlpha(0.45f))
+            // Reaching it is enough: the drawer goes, and the app is placed on a page.
+            onHover { inside -> if (inside) model.carryHome() }
+            icon(HomeIcon) { size(20.px); stroke(2.2f); color(Color.White) }
+            text("Home screen") { size(15.px); color(Color.White); weight(FontWeight.Medium) }
+        }
+        if (drag.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, drag.over, rgb(0xFF8A80))
     }
 
     /**
@@ -869,6 +891,9 @@ class LauncherView(
     private fun ParentElement.searchBar() = div {
         id("search")
         row(); itemsCenter(); gap(8.px); p(12.px, 16.px); flexNone()
+        // Under the drop bar while an app is moved about the drawer; it keeps its room, so that
+        // the apps stay where the finger found them.
+        if (model.dragInDrawer) opacity(0f)
         control()
         onKey("enter") { model.launchFirstMatch() }
         textField(model.query, placeholder = "Search apps", style = {
@@ -916,7 +941,9 @@ class LauncherView(
 
     /** The drawer's pages of apps and their dots; returns how many pages there are. */
     private fun ParentElement.drawerPager(width: Float, height: Float, swipe: Float, swiping: Boolean): Int {
-        val apps = model.visibleApps
+        val apps = model.drawerEntries()
+        // While an app is moved about the drawer, each cell is a place for it.
+        val arranging = model.dragInDrawer
         val columns = if (compact) 4 else (width / 104f).toInt().coerceAtLeast(4)
         // The search field and the dots take the rest. With the keyboard up and results above it
         // only a row or two fit: never more than fit, or the rows squeeze and the icons overlap.
@@ -927,6 +954,8 @@ class LauncherView(
         div {
             id("apps")
             flex1(); col(); relative(); overflowHidden()
+            // Where a moved app is, for the strips at the sides that turn the drawer's page.
+            onHover { inside -> overDrawerPages = inside }
             if (apps.isEmpty()) {
                 div {
                     flex1(); col(); itemsCenter(); py(48.px)
@@ -947,11 +976,13 @@ class LauncherView(
                         flex1(); row(); itemsCenter()
                         for (c in 0 until columns) {
                             val index = p * perPage + r * columns + c
-                            if (index < apps.size) {
+                            val app = apps.getOrNull(index)
+                            when {
+                                arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size)
+                                    .w(Fraction(1f / columns))
                                 // The whole cell takes the press, not only the icon and its label.
-                                appIcon(apps[index], DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
-                            } else {
-                                div { w(Fraction(1f / columns)) }
+                                app != null -> appIcon(app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
+                                else -> div { w(Fraction(1f / columns)) }
                             }
                         }
                     }
@@ -963,6 +994,20 @@ class LauncherView(
             pageDots("drawer-dot", count, current, Color.White, always = false) { model.showDrawerPage(it) }
         }
         return count
+    }
+
+    /**
+     * A cell of the drawer while an app is moved about it: the place [slot], showing [app], the
+     * gap where the moved one would land ([filled] without an app), or nothing past the last app.
+     */
+    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, app: LauncherApp?, filled: Boolean) = div {
+        id("drawer-cell-${slot.index}-${app?.id ?: if (filled) "gap" else "end"}")
+        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch()
+        onHover { inside -> hoverCell(slot, occupied = false, inside = inside) }
+        when {
+            app != null -> appIcon(app, DragSource.Drawer, label = true).px(4.px)
+            filled -> landingGap(DragSource.Drawer, label = true)
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1005,6 +1050,14 @@ class LauncherView(
         settingRow("Search in all apps") {
             choice("search-top", "Top", settings.searchBar == SearchBarPlace.Top) { model.changeSettings { it.copy(searchBar = SearchBarPlace.Top) } }
             choice("search-bottom", "Bottom", settings.searchBar == SearchBarPlace.Bottom) { model.changeSettings { it.copy(searchBar = SearchBarPlace.Bottom) } }
+        }
+        settingRow("Order in all apps") {
+            choice("drawer-alphabetical", "A–Z", settings.drawerOrder == DrawerOrder.Alphabetical) {
+                model.changeSettings { it.copy(drawerOrder = DrawerOrder.Alphabetical) }
+            }
+            choice("drawer-custom", "Custom", settings.drawerOrder == DrawerOrder.Custom) {
+                model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
+            }
         }
         settingRow("Notification badges") {
             choice("badges-on", "On", settings.badges) { model.changeSettings { it.copy(badges = true) } }
@@ -1557,8 +1610,9 @@ class LauncherView(
 
     /** Turns the page while a dragged app or the clock rests at the screen's side, over the pages. */
     private fun followEdge(at: Point) {
+        val over = if (model.dragInDrawer) overDrawerPages else overPager
         val direction = when {
-            !overPager -> 0
+            !over -> 0
             at.x < EDGE_WIDTH -> -1
             at.x > pageWidth - EDGE_WIDTH -> 1
             else -> 0
@@ -1573,7 +1627,7 @@ class LauncherView(
         edgeJob = launch {
             while (model.drag != null || model.widgetDrag != null) {
                 delay(EDGE_MILLIS)
-                model.dragToPage(direction)
+                if (model.dragInDrawer) model.dragToDrawerPage(direction, drawerPages) else model.dragToPage(direction)
             }
         }
     }
@@ -1593,6 +1647,7 @@ class LauncherView(
         const val LANDSCAPE_MAX_HEIGHT = 520f
         const val LANDSCAPE_DOCK_WIDTH = 64f
         const val BackIcon = "M15 5l-7 7 7 7"
+        const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
         const val PlayIcon = "M8 5l11 7-11 7z"

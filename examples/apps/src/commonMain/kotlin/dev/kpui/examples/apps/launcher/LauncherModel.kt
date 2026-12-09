@@ -147,7 +147,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * free cell (free cells at the end are left out). The widgets are one line of `name:page:row`,
  * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high,
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
- * apps, and each setting a `set` line with its key and value. Unknown keys are skipped, so an
+ * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
+ * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids. Unknown keys are skipped, so an
  * older launcher reads a newer layout as far as it understands it. [pages] is `null` in a layout
  * from before pages (version 1), [widgets] in one from before widgets.
  */
@@ -159,6 +160,8 @@ data class LauncherLayout(
     val folders: List<LauncherFolder> = emptyList(),
     /** How often each app was opened, by id, for the search's order. */
     val launches: Map<String, Int> = emptyMap(),
+    /** The drawer's apps in the order the user arranged them; empty while they never did. */
+    val drawer: List<String> = emptyList(),
 ) {
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
@@ -190,6 +193,11 @@ data class LauncherLayout(
             for ((id, count) in launches) append(' ').append(id).append(':').append(count)
             append('\n')
         }
+        if (drawer.isNotEmpty()) {
+            append("drawer")
+            for (id in drawer) append(' ').append(id)
+            append('\n')
+        }
     }
 
     companion object {
@@ -213,6 +221,7 @@ data class LauncherLayout(
             val settings = LinkedHashMap<String, String>()
             val folders = ArrayList<LauncherFolder>()
             val launches = LinkedHashMap<String, Int>()
+            var drawer = emptyList<String>()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -233,13 +242,14 @@ data class LauncherLayout(
                         val count = entry.substring(colon + 1).toIntOrNull()
                         if (colon > 0 && count != null && count > 0) launches[entry.substring(0, colon)] = count
                     }
+                    "drawer" -> drawer = parts.drop(1).distinct()
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
                     "folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
                         folders.add(LauncherFolder(parts[1], unescape(parts[2].removePrefix("n:")), parts.drop(3)))
                     }
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches)
+            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer)
         }
     }
 }
@@ -283,6 +293,13 @@ data class WidgetDrag(val id: String, val at: Point, val over: WidgetSpot?, val 
 /** Where the app drawer's search field is: at the top, or at the bottom, where a thumb reaches it. */
 enum class SearchBarPlace { Top, Bottom }
 
+/**
+ * How the drawer orders its apps: by name, filling its pages one after the other, or in an order
+ * the user arranges by dragging them about its pages, as on the home screen (Samsung's launcher
+ * calls it "custom order"). New apps come at the end of that order.
+ */
+enum class DrawerOrder { Alphabetical, Custom }
+
 /** How the clock widget sets its time and date: from the left edge, or centred. */
 enum class ClockAlign { Start, Center }
 
@@ -301,6 +318,8 @@ data class LauncherSettings(
     val badges: Boolean = true,
     /** Whether a double tap on a free place of the home screen locks the screen. */
     val doubleTapLock: Boolean = false,
+    /** How the drawer orders its apps. */
+    val drawerOrder: DrawerOrder = DrawerOrder.Alphabetical,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -309,6 +328,7 @@ data class LauncherSettings(
         "clock-size" to clockSize.name.lowercase(),
         "badges" to if (badges) "on" else "off",
         "double-tap" to if (doubleTapLock) "lock" else "off",
+        "drawer-order" to drawerOrder.name.lowercase(),
     )
 
     companion object {
@@ -321,6 +341,7 @@ data class LauncherSettings(
                 clockSize = ClockSize.entries.firstOrNull { it.name.lowercase() == map["clock-size"] } ?: default.clockSize,
                 badges = map["badges"]?.let { it != "off" } ?: default.badges,
                 doubleTapLock = map["double-tap"]?.let { it == "lock" } ?: default.doubleTapLock,
+                drawerOrder = DrawerOrder.entries.firstOrNull { it.name.lowercase() == map["drawer-order"] } ?: default.drawerOrder,
             )
         }
     }
@@ -345,6 +366,12 @@ sealed interface DropSlot {
      * app joins a folder.
      */
     data class Folder(val page: Int, val index: Int) : DropSlot
+
+    /**
+     * Before the drawer's app at [index] in the order the user arranges ([DrawerOrder.Custom]),
+     * counted without the dragged app.
+     */
+    data class Drawer(val index: Int) : DropSlot
 
     /** Off the home screen and the dock; the app stays in the drawer. */
     data object Remove : DropSlot
@@ -570,6 +597,12 @@ class LauncherModel(
     /** What is typed into the drawer's search field. */
     var query by state("")
 
+    /**
+     * The ids of the drawer's apps in the order the user arranged them; apps it lacks (new ones)
+     * follow by name. Empty until the user first moves an app there.
+     */
+    private var drawerIds by state(LauncherLayout.parse(store.load())?.drawer.orEmpty())
+
     /** The app whose menu is open, and where. */
     var menu by state<Pair<String, Point>?>(null)
         private set
@@ -600,11 +633,46 @@ class LauncherModel(
         private set
 
     /**
-     * The drawer's apps: all by label, or while searching those whose label contains [query],
-     * ranked by [rankApps].
+     * The drawer's apps: all, by label or in the user's order ([LauncherSettings.drawerOrder]),
+     * or while searching those whose label contains [query], ranked by [rankApps].
      */
     val visibleApps: List<LauncherApp>
-        get() = rankApps(apps, query, launches)
+        get() = if (arranging) drawerOrder() else rankApps(apps, query, launches)
+
+    /** Whether the drawer shows its apps in the user's order, which a drag there changes. */
+    private val arranging: Boolean
+        get() = settings.drawerOrder == DrawerOrder.Custom && query.isBlank()
+
+    /** Every app in the user's order for the drawer: the arranged ones, then the rest by label. */
+    private fun drawerOrder(): List<LauncherApp> {
+        if (drawerIds.isEmpty()) return apps
+        val byId = apps.associateBy { it.id }
+        val listed = drawerIds.mapNotNull { byId[it] }
+        val seen = drawerIds.toHashSet()
+        return listed + apps.filter { it.id !in seen }
+    }
+
+    /**
+     * Whether an app is being moved about the drawer's pages: dragged in the drawer while it
+     * shows the user's order. Otherwise a drag out of the drawer carries the app home. A state of
+     * its own and not read from [drawerOpen]: the drawer's apps would be built again whenever it
+     * opens.
+     */
+    var dragInDrawer by state(false)
+        private set
+
+    /**
+     * What the drawer's cells show, in order: its apps, and while one is moved about them
+     * ([dragInDrawer]) the others without it and `null` where it would land.
+     */
+    fun drawerEntries(): List<LauncherApp?> {
+        val current = drag
+        if (current == null || !dragInDrawer) return visibleApps
+        val list = ArrayList<LauncherApp?>(apps.size)
+        for (app in drawerOrder()) if (app.id != current.app.id) list.add(app)
+        (current.over as? DropSlot.Drawer)?.let { list.add(it.index.coerceIn(0, list.size), null) }
+        return list
+    }
 
     // The catalog's settings pages, read on the first search: most launches never search.
     private val settingsPages by lazy { catalog.settingsPages() }
@@ -1289,8 +1357,10 @@ class LauncherModel(
      */
     fun startDrag(app: LauncherApp, source: DragSource, at: Point) {
         menu = null
-        // At once, without gliding: the places under the finger must take the app now.
-        if (source == DragSource.Drawer) {
+        // In the user's order the app moves about the drawer, which stays; otherwise it closes
+        // at once, without gliding: the places under the finger must take the app now.
+        val inDrawer = source == DragSource.Drawer && arranging && drawerOpen
+        if (source == DragSource.Drawer && !inDrawer) {
             drawerJob?.cancel()
             drawerOpen = false
             drawerMoving = false
@@ -1300,6 +1370,7 @@ class LauncherModel(
         openFolder = null
         val home = pages.indexOfFirst { app.id in it }
         val origin = when {
+            inDrawer -> DropSlot.Drawer(drawerOrder().indexOfFirst { it.id == app.id }.coerceAtLeast(0))
             source == DragSource.Dock && app.id in dockIds -> DropSlot.Dock(dockIds.indexOf(app.id))
             source == DragSource.Home && home >= 0 -> {
                 page = home
@@ -1308,7 +1379,33 @@ class LauncherModel(
             else -> null
         }
         draggedOpenPage = -1
+        dragInDrawer = inDrawer
         drag = AppDrag(app, source, at, origin, app.id !in folders && catalog.canUninstall(app))
+    }
+
+    /**
+     * The app moved about the drawer goes onto the home screen instead: the drawer closes under
+     * it, at once, and the drag goes on there as one out of the drawer does.
+     */
+    fun carryHome() {
+        val current = drag ?: return
+        if (!dragInDrawer) return
+        drawerJob?.cancel()
+        drawerOpen = false
+        drawerMoving = false
+        query = ""
+        dragInDrawer = false
+        drag = current.copy(over = null)
+    }
+
+    /**
+     * Shows the drawer's page in [direction] (-1 or 1) while an app is moved about the drawer and
+     * rests at the screen's side; [count] is how many pages the view made.
+     */
+    fun dragToDrawerPage(direction: Int, count: Int) {
+        if (!dragInDrawer) return
+        val target = drawerPage + direction
+        if (target in 0 until count) drawerPage = target
     }
 
     /** The finger moved to [at] while dragging. */
@@ -1344,6 +1441,8 @@ class LauncherModel(
             if (left) widgetDrag = widget.copy(over = null, removing = false)
         }
         val current = drag ?: return
+        // Between the drawer's cells the app keeps its place: it lands where it was shown last.
+        if (slot is DropSlot.Drawer) return
         if (current.over != null && current.over == fit(slot, current.app.id)) drag = current.copy(over = null)
     }
 
@@ -1387,6 +1486,7 @@ class LauncherModel(
         }
         val current = drag ?: return
         drag = null
+        dragInDrawer = false
         val id = current.app.id
         val off = pages.map { withoutApp(it, id) }
         // The app leaves the folder it came out of, wherever it lands (not when it goes back).
@@ -1421,6 +1521,13 @@ class LauncherModel(
                 }
                 page = over.page.coerceAtMost(pages.lastIndex)
             }
+            is DropSlot.Drawer -> {
+                val order = drawerOrder().mapTo(ArrayList()) { it.id }
+                order.remove(id)
+                order.add(over.index.coerceIn(0, order.size), id)
+                drawerIds = order
+                changeLayout(dockIds, withoutDraggedOpenPage(pages))
+            }
             is DropSlot.Dock -> {
                 val newDock = (dockIds - id).toMutableList().apply { add(over.index.coerceAtMost(size), id) }
                 changeLayout(newDock, withoutDraggedOpenPage(off), folders = offFolders)
@@ -1442,6 +1549,7 @@ class LauncherModel(
     fun cancelDrag() {
         if (drag == null && widgetDrag == null) return
         drag = null
+        dragInDrawer = false
         widgetDrag = null
         changeLayout(dockIds, withoutDraggedOpenPage(pages))
     }
@@ -1467,6 +1575,9 @@ class LauncherModel(
                 folders[target]?.apps?.contains(id) == true -> null
                 else -> slot
             }
+        }
+        is DropSlot.Drawer -> if (!dragInDrawer) null else {
+            DropSlot.Drawer(slot.index.coerceIn(0, drawerOrder().count { it.id != id }))
         }
         DropSlot.Remove, DropSlot.Uninstall -> slot
     }
@@ -1522,7 +1633,7 @@ class LauncherModel(
     }
 
     private fun save() {
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds).write())
     }
 
     private fun app(id: String): LauncherApp? = apps.firstOrNull { it.id == id }
