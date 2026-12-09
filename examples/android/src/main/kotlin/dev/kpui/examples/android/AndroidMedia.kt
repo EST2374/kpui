@@ -97,7 +97,7 @@ class AndroidMedia(context: Context) : MediaSource {
     private fun generation(): Long = if (Build.VERSION.SDK_INT >= 30) MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL) else 0
 
     private inline fun query(selection: String, args: Array<String>?, each: (Cursor) -> Unit) {
-        resolver.query(files, COLUMNS, selection, args, null)?.use { cursor ->
+        resolver.query(files, columns, selection, args, null)?.use { cursor ->
             while (cursor.moveToNext()) each(cursor)
         }
     }
@@ -118,6 +118,7 @@ class AndroidMedia(context: Context) : MediaSource {
             durationMillis = if (video) c.getLong(DURATION) else 0,
             bucket = c.getString(BUCKET) ?: "",
             mime = c.getString(MIME) ?: "",
+            favorite = Build.VERSION.SDK_INT >= 30 && c.getInt(FAVORITE) != 0,
         )
     }
 
@@ -246,6 +247,8 @@ class AndroidMedia(context: Context) : MediaSource {
             "_id", "media_type", "datetaken", "date_added", "width", "height", "orientation",
             "duration", "bucket_display_name", "mime_type",
         )
+        // The favourites (G4) are a column from Android 11; asking for it before fails the query.
+        val columns = if (Build.VERSION.SDK_INT >= 30) COLUMNS + "is_favorite" else COLUMNS
         const val ID = 0
         const val TYPE = 1
         const val TAKEN = 2
@@ -256,6 +259,7 @@ class AndroidMedia(context: Context) : MediaSource {
         const val DURATION = 7
         const val BUCKET = 8
         const val MIME = 9
+        const val FAVORITE = 10
 
         // The last read, for the next activity of this process.
         @Volatile var kept: MediaSnapshot? = null

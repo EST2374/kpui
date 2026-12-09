@@ -24,6 +24,9 @@ sealed class GridRow {
     }
 }
 
+/** The gallery's two pages, as the tabs at the bottom choose them. */
+enum class GalleryTab { Photos, Albums }
+
 /**
  * The gallery of APPS-ROADMAP.md (track G). G1 shows the phone's photos and videos as a grid,
  * newest first, by day, and keeps up with new ones.
@@ -45,6 +48,19 @@ class GalleryModel(
     /** Whether the first read has come back, to tell "none" from "not yet". */
     var loaded: Boolean by state(false)
         private set
+
+    /** The page the tabs show: all photos by day, or the albums (G4). */
+    var tab: GalleryTab by state(GalleryTab.Photos)
+        private set
+
+    /** Shows [page]; an album that was open closes, so the tab starts at its top. */
+    fun show(page: GalleryTab) {
+        tab = page
+        albumKey = null
+    }
+
+    // The key of the album open; the album itself follows the media (see [album]).
+    private var albumKey: String? by state(null)
 
     /** The photo shown full screen (G2), or `null` while the grid shows. */
     var viewing: MediaItem? by state(null)
@@ -68,6 +84,13 @@ class GalleryModel(
     private var rowsColumns = 0
     private var rowsToday = 0L
     private var rows: List<GridRow> = emptyList()
+
+    // The albums for the last media: grouping walks every item, and the view asks on every render.
+    private var albumsFor: List<MediaItem>? = null
+    private var albumList: List<Album> = emptyList()
+    private var albumRowsFor: Album? = null
+    private var albumRowsColumns = 0
+    private var albumRowList: List<GridRow> = emptyList()
 
     init {
         observe(access) { if (it.allowed) start() }
@@ -109,6 +132,51 @@ class GalleryModel(
         return built
     }
 
+    /** The albums (G4): all media, the favourites, then a folder each. */
+    val albums: List<Album>
+        get() {
+            val all = media
+            if (albumsFor !== all) {
+                albumList = albumsOf(all)
+                albumsFor = all
+            }
+            return albumList
+        }
+
+    /**
+     * The album open, with its media as they are now, or `null` while the albums or the photos
+     * show. An album whose last item went away closes.
+     */
+    val album: Album?
+        get() {
+            val key = albumKey ?: return null
+            return albums.firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
+        }
+
+    /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
+    fun openAlbum(album: Album) {
+        if (album.items.isEmpty()) return
+        albumKey = album.key
+    }
+
+    /** The rows of the open album's grid: its media without day headers, as the phone's gallery has them. */
+    fun albumRows(columns: Int): List<GridRow> {
+        val open = album ?: return emptyList()
+        if (albumRowsFor == open && albumRowsColumns == columns) return albumRowList
+        val built = ArrayList<GridRow>()
+        var start = 0
+        val items = open.items
+        while (start < items.size) {
+            val stop = minOf(start + columns, items.size)
+            built += GridRow.Cells(0, start, items.subList(start, stop))
+            start = stop
+        }
+        albumRowsFor = open
+        albumRowsColumns = columns
+        albumRowList = built
+        return built
+    }
+
     /**
      * What a day's header says: "Today", "Yesterday", else the day, short as the phone's
      * gallery has it ("4 Dec", "1 Nov 2025").
@@ -141,13 +209,20 @@ class GalleryModel(
             editor?.saving == true -> {}
             editor != null -> closeEditor()
             viewing != null -> viewing = null
+            albumKey != null -> albumKey = null
             else -> return false
         }
         return true
     }
 
-    /** The position of the photo shown among the media, or −1. */
-    val viewingIndex: Int get() = viewing?.let { v -> media.indexOfFirst { it.id == v.id } } ?: -1
+    /**
+     * What the viewer steps through: the open album's media, or all of them. The album stays
+     * open behind the viewer, so swiping does not leave it.
+     */
+    val shown: List<MediaItem> get() = album?.items ?: media
+
+    /** The position of the photo shown among [shown], or −1. */
+    val viewingIndex: Int get() = viewing?.let { v -> shown.indexOfFirst { it.id == v.id } } ?: -1
 
     /** Shows the next (older) photo, if there is one. */
     fun next() = step(1)
@@ -159,7 +234,7 @@ class GalleryModel(
         if (editor != null) return
         val i = viewingIndex
         if (i < 0) return
-        media.getOrNull(i + by)?.let { viewing = it }
+        shown.getOrNull(i + by)?.let { viewing = it }
     }
 
     /** Whether the photo shown can be edited: a picture, on a source that can save copies. */

@@ -3,6 +3,10 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.gallery.Adjustment
+import dev.kpui.examples.apps.gallery.Album
+import dev.kpui.examples.apps.gallery.GalleryTab
+import dev.kpui.examples.apps.gallery.albumCount
+import dev.kpui.examples.apps.gallery.albumsOf
 import dev.kpui.examples.apps.gallery.Aspect
 import dev.kpui.examples.apps.gallery.Corner
 import dev.kpui.examples.apps.gallery.CropBox
@@ -215,6 +219,88 @@ class GalleryTest {
         assertEquals(0, source.reads)
         assertFalse(model.loaded)
         assertTrue(window.shows("Your photos and videos"))
+    }
+
+    // G4: albums.
+
+    @Test
+    fun albumsAreAllFavouritesThenFoldersWithTheNewestAsCover() {
+        fun item(id: Long, bucket: String, favorite: Boolean = false, video: Boolean = false) =
+            MediaItem(id, taken = 1000L * id, bucket = bucket, favorite = favorite, video = video)
+        // Newest first, as a source gives them.
+        val media = listOf(
+            item(9, "WhatsApp Images"), item(8, "Screenshots"), item(7, "Camera", favorite = true),
+            item(6, "Download", video = true), item(5, "Camera"), item(4, "WhatsApp Images", favorite = true),
+            item(3, "Screenshots"),
+        )
+        val albums = albumsOf(media)
+        assertEquals(listOf("Recent", "Favourites", "Camera", "Screenshots", "WhatsApp Images", "Download"), albums.map { it.name })
+        assertEquals(media, albums[0].items)
+        assertEquals(listOf(7L, 4L), albums[1].items.map { it.id })
+        assertEquals(listOf(7L, 5L), albums[2].items.map { it.id })
+        assertEquals(7L, albums[2].cover?.id, "the newest is the cover")
+        assertEquals("2 photos", albumCount(albums[2]))
+        assertEquals("1 video", albumCount(albums.last()))
+        assertEquals("6 photos, 1 video", albumCount(albums[0]))
+
+        val none = albumsOf(listOf(item(1, "Camera")))
+        assertEquals("No items", albumCount(none[1]), "the favourites are listed before the first one")
+    }
+
+    @Test
+    fun anAlbumOpensFromItsCardAndTheViewerStaysInsideIt() {
+        val (window, model) = open(editable())
+        window.click("tab-albums")
+        window.advance(0)
+        assertEquals(GalleryTab.Albums, model.tab)
+        assertTrue(window.shows("Albums"))
+        assertTrue(window.shows("Screenshots"))
+        val screenshots = model.albums.first { it.name == "Screenshots" }
+        assertTrue(window.shows(albumCount(screenshots)))
+
+        window.click("album-${Album.folder("Screenshots")}")
+        window.advance(0)
+        assertEquals(screenshots, model.album)
+        assertTrue(window.shows(albumCount(screenshots)))
+        assertFalse(window.shows("Today"), "an album has no day headers")
+        val first = screenshots.items.first()
+        window.click("media-${first.id}")
+        window.advance(0)
+        assertEquals(first, model.viewing)
+        model.next()
+        assertEquals(screenshots.items[1], model.viewing, "the next photo of the album, not of all")
+
+        assertTrue(model.back())
+        assertEquals(screenshots, model.album, "back from the photo is the album")
+        window.advance(0)
+        window.click("album-back")
+        window.advance(0)
+        assertNull(model.album)
+        assertTrue(window.shows("Favourites"))
+        assertFalse(model.back(), "the albums are a top page: back leaves the app")
+
+        window.click("tab-photos")
+        window.advance(0)
+        assertTrue(window.shows("Today"))
+    }
+
+    @Test
+    fun theOpenAlbumFollowsNewPhotosAndAnEmptyOneDoesNotOpen() {
+        val source = editable()
+        val (window, model) = open(source)
+        model.show(GalleryTab.Albums)
+        val favourites = model.albums.first { it.key == Album.FAVOURITES }
+        model.openAlbum(model.albums.first { it.name == "Download" })
+        val before = model.album!!.items.size
+        source.add(MediaItem(10_000, taken = dates.now(), bucket = "Download", mime = "image/jpeg"))
+        window.advance(0)
+        assertEquals(before + 1, model.album!!.items.size)
+        assertEquals(10_000L, model.album!!.cover?.id)
+
+        model.back()
+        assertTrue(favourites.items.isNotEmpty(), "the samples have favourites")
+        model.openAlbum(Album("empty", "Empty", emptyList()))
+        assertNull(model.album)
     }
 
     // G2: the viewer.

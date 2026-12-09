@@ -30,7 +30,7 @@ Gallery (daily use first)
 - [x] G1 A media source and the photo grid · Depends on: U1, K8
 - [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling) · a first viewer is in
 - [ ] G3 Videos · Depends on: G2, K12
-- [ ] G4 Albums · Depends on: G1
+- [x] G4 Albums · Depends on: G1
 - [ ] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [ ] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
 - [ ] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
@@ -299,6 +299,19 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   of covers with counts, and each album as G1's grid. Favourites as an album of their own
   (`MediaStore.Images.Media.IS_FAVORITE`, Android 11+).
 - Tests: grouping made-up media into albums, the cover is the newest.
+- Done (2026-12-09): `gallery/Albums.kt` (`Album`, `albumsOf`, `albumCount`), tabs Photos and
+  Albums at the bottom as Samsung's Gallery has them, and an album open as a grid without day
+  headers, its name and counts above. Built after Samsung's "Alben": Recent (all media) and
+  Favourites first (also while there are none), then Camera and Screenshots, then every other
+  folder by its newest photo; two cards a row on a phone, the newest photo as the cover. The
+  viewer steps through the open album only, and back goes viewer → album → albums.
+  `AndroidMedia` reads `is_favorite` on Android 11+.
+- Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
+  for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
+  Download (50).
+- Left for later: the list keeps no scroll position when an album is closed (Samsung's does),
+  Samsung's "important albums" with "show all", albums of one's own (Samsung's "+"), hiding
+  and ordering albums, and the album cover chosen by the user.
 
 ### G5 · Share, delete, trash, favourites
 
