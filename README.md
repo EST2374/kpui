@@ -154,7 +154,8 @@ reuses unchanged views as a whole, and it draws through a display list, so a GPU
 own can replace Skia without touching elements. That renderer exists, on WebGPU and for now on
 Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on Linux the
 gallery runs as a native program in an SDL3 window drawn with WebGPU (`kpui-native`,
-`examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md).
+`examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md). Where GPUI's own repository answers
+kpui's open items is collected in [docs/GPUI-REFERENCE.md](docs/GPUI-REFERENCE.md).
 
 ## When kpui, when Compose
 
