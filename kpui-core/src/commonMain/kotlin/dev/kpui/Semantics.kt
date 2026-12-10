@@ -256,7 +256,15 @@ internal class SemanticsBuilder(private val window: Window) {
             is Div -> {
                 if (!element.isLaidOut || element.node.style.display == Display.None) return
                 if (element.isSemanticNode) {
-                    if (merging) return
+                    if (merging) {
+                        // Text that only shows is part of a label, as a text is, in a button or a list row.
+                        val shown = (element as? TextInput)?.takeIf { it.isReadOnly }?.currentText
+                        if (!shown.isNullOrBlank()) {
+                            if (label.isNotEmpty()) label.append(' ')
+                            label.append(shown.trim())
+                        }
+                        return
+                    }
                     visitNode(element, parent)
                     return
                 }
@@ -305,8 +313,9 @@ internal class SemanticsBuilder(private val window: Window) {
             id = window.semanticsId(elementId),
             parent = parent?.id ?: -1,
             role = role,
-            label = text.ifEmpty { input?.placeholderText ?: "" },
-            value = props?.valueText ?: input?.currentText,
+            // Text that only shows is read as its text, not as a field's value.
+            label = text.ifEmpty { if (input?.isReadOnly == true) input.currentText else input?.placeholderText ?: "" },
+            value = props?.valueText ?: input?.currentText?.takeIf { !input.isReadOnly },
             checked = props?.checked,
             range = props?.range,
             enabled = element.enabled,
@@ -315,7 +324,7 @@ internal class SemanticsBuilder(private val window: Window) {
             bounds = box,
             visibleBounds = visible,
             actions = actions,
-            editable = input != null,
+            editable = input != null && !input.isReadOnly,
             text = input?.accessibilityText(box),
         )
         attach(node, parent)

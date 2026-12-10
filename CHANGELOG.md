@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` and `kpui-components`: text that can be selected and copied but not edited
+  (roadmap I5, part 2). `selectableText(...)` in the components, `readOnlyText(...)` in the
+  core, is a `TextInput` with `isReadOnly`: it wraps like a text, a mouse selects by dragging
+  or a double click and copies with Ctrl+C, and a finger selects a word with a long press, with
+  the handles, the magnifier and a toolbar to copy or select all. It shows no caret, opens no
+  soft keyboard, Tab passes it by, and a screen reader reads it as text (inside a button, as
+  part of its label). Style rules `selectabletext`, `selectabletext.handle` and
+  `selectabletext.magnifier`.
+
 - `kpui-components`: `splitPane` (two panes and a divider that the mouse, a finger or the
   arrow keys move, controlled through `size`/`onResize` within `minSize` and `maxSize`),
   `tabBar` with `tab` (selected underline, a dot for unsaved changes, a close button and

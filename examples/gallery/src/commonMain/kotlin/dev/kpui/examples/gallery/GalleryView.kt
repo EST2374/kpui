@@ -361,6 +361,8 @@ class GalleryView : View() {
         textField(name, placeholder = "Your name") { name = it }
         caption(if (name.isBlank()) "Type something above." else "Hello, ${name.trim()}!")
         textArea(jottings, placeholder = "Notes, as many lines as you like", style = { maxH(140.px) }) { jottings = it }
+        // Text to copy, not to edit: a long press or a double click selects a word.
+        selectableText("Parcel 1Z 999 AA1 0123 4567 leaves the depot today.") { id("parcel"); textColor(theme.palette.textMuted) }
         div {
             row(); itemsCenter(); gap(12.px)
             text("Volume") { minW(64.px) }

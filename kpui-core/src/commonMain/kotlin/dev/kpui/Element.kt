@@ -748,7 +748,7 @@ open class Div : Element(), Styled, ParentElement {
     /** The role an element has without [role]. */
     internal val impliedRole: Role
         get() = when {
-            this is TextInput -> Role.TextField
+            this is TextInput -> if (isReadOnly) Role.Text else Role.TextField
             clickHandler != null -> Role.Button
             scrollsX || scrollsY -> Role.ScrollView
             else -> Role.None

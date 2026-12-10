@@ -553,21 +553,59 @@ private fun TextInput.fieldLook(current: Theme, placeholder: String, enabled: Bo
     hover { borderColor(palette.borderStrong) }
     focus { borderColor(palette.accent); focusRing(palette) }
     whenDisabled { opacity(0.5f) }
-    // What a finger's selection shows (roadmap I5). These are built when a finger first
-    // selects, after this block, so they use what the block saw of the theme.
+    touchSelectionLook(current, "textfield")
+}
+
+/**
+ * What a finger's selection shows (roadmap I5), with the style rules `[selector].handle`,
+ * `[selector].magnifier`, `textfield.toolbar` and `textfield.toolbar.item`. These are built when
+ * a finger first selects, after the caller's block, so they use what the block saw of the theme.
+ */
+private fun TextInput.touchSelectionLook(current: Theme, selector: String) {
+    val palette = current.palette
+    val metrics = current.metrics
     selectionHandle {
         bg(palette.accent)
-        current.styles.apply(this, "textfield.handle")
+        current.styles.apply(this, "$selector.handle")
     }
     magnifier {
         bg(palette.surface)
         border(metrics.borderWidth, palette.border)
         textColor(palette.text)
         shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 4.px, blur = 12.px)
-        current.styles.apply(this, "textfield.magnifier")
+        current.styles.apply(this, "$selector.magnifier")
     }
     selectionToolbar { actions -> textToolbar(current, actions) }
 }
+
+/**
+ * Text that can be selected and copied but not edited: an address, an order number, a message.
+ * It wraps like a text and takes the colour around it; a mouse selects by dragging or a double
+ * click, and on a phone a long press selects a word, with the theme's handles, magnifier and a
+ * toolbar to copy or select all. Style rules: `selectabletext`, `selectabletext.handle`,
+ * `selectabletext.magnifier`, and the toolbar's of [textField].
+ *
+ * ```
+ * selectableText("Order 4711 ships today") { textSm() }
+ * ```
+ */
+fun selectableText(text: String, style: TextInput.() -> Unit = {}): TextInput = themedSelectableText(text, style)
+
+private fun themedSelectableText(text: String, style: TextInput.() -> Unit): TextInput {
+    val current = theme
+    val shown = readOnlyText(text)
+    shown.apply {
+        selectionColor(current.palette.selection)
+        touchSelectionLook(current, "selectabletext")
+        current.styles.apply(this, "selectabletext")
+        style()
+    }
+    return shown
+}
+
+/** Adds [selectableText]. */
+fun ParentElement.selectableText(text: String, style: TextInput.() -> Unit = {}): TextInput =
+    add(themedSelectableText(text, style))
 
 /** The toolbar over a finger's selection: the raised look of a menu, its entries in a row. */
 private fun Div.textToolbar(current: Theme, actions: List<TextAction>) {

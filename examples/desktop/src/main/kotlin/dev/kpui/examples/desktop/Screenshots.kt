@@ -361,6 +361,18 @@ private fun overlayShots(shot: Shot) {
     }
     shot("gallery-touch-selection-phone", 390, 800, ThemeMode.Light, { GalleryView() }, ::longPressed)
     shot("gallery-touch-selection-phone-dark", 390, 800, ThemeMode.Dark, { GalleryView() }, ::longPressed)
+    shot("gallery-selectable-text-phone", 390, 800, ThemeMode.Light, { GalleryView() }) { window ->
+        // A long press on text that only shows: the word, its handles and a toolbar to copy.
+        val w = window.window
+        val line = window.boundsOf("parcel")
+        val x = line.x + 60f
+        w.touchDown(0, x, line.y + 8f, 0)
+        window.advance(500)
+        // The long press fires when the window draws after its time.
+        window.renderPng()
+        w.touchUp(0, x, line.y + 8f, 500)
+        window.renderPng()
+    }
     shot("gallery-touch-magnifier-phone", 390, 800, ThemeMode.Light, { GalleryView() }) { window ->
         // The start handle dragged two letters to the left: the magnifier shows the text there.
         longPressed(window)
