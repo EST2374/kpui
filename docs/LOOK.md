@@ -53,6 +53,27 @@ What people are used to, not a brand colour:
 - The chosen tab is a neutral raised block in the drop shape, not a coloured one.
 - Red only for what is wrong or missed (`palette.danger`).
 
+### Later: a glow in the colour of what heads a screen
+
+Issue #174.
+
+Where one strongly coloured thing heads a screen, the background behind it takes a faint wash
+of that thing's own colour: strongest right behind it, fading into the window colour within
+about twice its size. The thing itself stays flat. Samsung's contact editor shows a coloured
+avatar without it (the "M" sits on plain black); a profile header with the avatar's blue
+fading into the dark window is the look wanted.
+
+- Where it fits, not only behind circles: a contact's or profile's avatar, the call screen,
+  the cover art in the music player, a photo opened in the gallery, an app's icon in a detail
+  page. Wherever a screen has one picture or colour that says what it is about.
+- The colour comes from that thing: the hue of an initial, the dominant colour of a picture
+  (computed once when the image is decoded, not per frame).
+- Low opacity (roughly 15–25 % in dark, less in light), so it reads as light, not as a
+  gradient fill; this stays clear of the purple-blue gradients avoided below.
+- Only once per screen, for the one large thing at its head; never for items in lists.
+- Needs a radial (or soft-edged) gradient the renderers can draw (Skia, Android, the GPU path);
+  check whether `Scene` has one before adding it.
+
 ## Tried and dropped
 
 The four directions were drawn as phone screens first (design canvas, not in the repository):
