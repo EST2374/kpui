@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.DropSlot
 import dev.kpui.examples.apps.launcher.HomeCell
+import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -23,6 +24,8 @@ import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.launcher.Removal
 import dev.kpui.examples.apps.launcher.PostedNotification
+import dev.kpui.examples.apps.launcher.PinRequest
+import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.countBadges
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -96,6 +99,120 @@ class LauncherTest {
     private fun centerOf(id: String): Point {
         val b = window.boundsOf(id)
         return Point(b.x + b.width / 2, b.y + b.height / 2)
+    }
+
+    @Test
+    fun aPinnedShortcutGoesOnTheFirstFreeCellAndStarts() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        val firstFree = model.pages[0].withIndex().first { (i, id) -> id == null && i >= LauncherModel.WIDGET_ROWS * LauncherModel.COLUMNS }.index
+
+        // Chrome's "Add to home screen", said yes to: the launcher hears of it when it comes back.
+        val pin = catalog.pin("Plant quiz")
+        model.refreshPins()
+        host.renderPng()
+        assertEquals(pin.id, model.pages[0][firstFree])
+        assertTrue(model.isOnHome(pin))
+        assertTrue(window.boundsOf(pin.id).width > 0f)
+        assertTrue(model.visibleApps.none { model.isPin(it.id) }, "a shortcut is no app of the drawer")
+
+        window.click(pin.id)
+        assertEquals(listOf(pin.id), catalog.launched)
+
+        // Asking again places nothing twice, and a new launcher finds it where it was.
+        model.refreshPins()
+        assertEquals(1, model.pages.sumOf { page -> page.count { it == pin.id } })
+        val again = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        assertEquals(pin.id, again.pages[0][firstFree])
+    }
+
+    @Test
+    fun aPinMovesLikeAnAppAndTakingItOffUnpinsIt() {
+        val pin = catalog.pin("Plant quiz")
+        model.refreshPins()
+        // Into the dock, where room was made: still pinned.
+        model.toggleDock(model.dock.last())
+        model.toggleDock(pin)
+        assertTrue(model.isInDock(pin))
+        assertFalse(model.isOnHome(pin))
+        assertEquals(emptyList(), catalog.unpinned)
+        // And back onto a page.
+        model.addToHome(pin)
+        assertFalse(model.isInDock(pin))
+        assertTrue(model.isOnHome(pin))
+        assertEquals(emptyList(), catalog.unpinned)
+
+        // The edit mode's minus asks first, and says that only the shortcut goes.
+        model.startEditing()
+        model.askRemoval(Removal.App(pin.id, pin.label))
+        host.renderPng()
+        assertTrue(window.boundsOf("removal-confirm").width > 0f)
+        window.click("removal-confirm")
+        host.renderPng()
+        assertFalse(model.isOnHome(pin))
+        assertEquals(listOf(pin.id), catalog.unpinned)
+        // It does not come back.
+        model.refreshPins()
+        assertFalse(model.isOnHome(pin))
+    }
+
+    @Test
+    fun aPinItsAppRemovedLeavesTheHomeScreen() {
+        val pin = catalog.pin("Plant quiz")
+        model.refreshPins()
+        model.toggleDock(pin)
+        catalog.pinned.clear()
+        model.refresh()
+        assertFalse(model.isInDock(pin))
+        assertFalse(model.isOnHome(pin))
+        // The platform dropped it itself: nothing to tell it.
+        assertEquals(emptyList(), catalog.unpinned)
+    }
+
+    @Test
+    fun pinsStayWhileThePlatformDoesNotSayWhichThereAre() {
+        val store = MemoryStore()
+        val clock = LauncherClock { "09:41" to "Wednesday, 2 December" }
+        val first = LauncherModel(catalog, clock, store = store)
+        val pin = catalog.pin("Plant quiz")
+        first.refreshPins()
+        val cell = first.pages[0].indexOf(pin.id)
+        assertTrue(cell >= 0)
+
+        // Opened while another app is the home app: Android tells it nothing about pins.
+        catalog.pinsKnown = false
+        val second = LauncherModel(catalog, clock, store = store)
+        second.refreshPins()
+        assertEquals(pin.id, second.pages[0][cell])
+        second.addToHome(catalog.apps().first { !second.isOnHome(it) && !second.isInDock(it) })
+        assertEquals(pin.id, LauncherModel(catalog, clock, store = store).pages[0][cell], "saved with the rest")
+        assertEquals(emptyList(), catalog.unpinned)
+    }
+
+    @Test
+    fun thePinRequestAnswersOnce() {
+        val request = PinRequest(LauncherApp("pin:new", "Plant quiz", 120f), "Chrome")
+        val presses: List<Pair<(Window) -> Unit, Boolean>> = listOf(
+            { w: Window -> w.clickText("Add"); Unit } to true,
+            { w: Window -> w.clickText("Cancel"); Unit } to false,
+            // Beside the card, as on Android's dialogs.
+            { w: Window -> w.mouseDown(10f, 10f); w.mouseUp(10f, 10f); Unit } to false,
+            { w: Window -> w.back(); Unit } to false,
+        )
+        for ((press, expected) in presses) {
+            val answers = ArrayList<Boolean>()
+            val dialog = HeadlessWindow(390, 800, clock = VirtualClock()) { PinRequestView(request) { answers.add(it) } }
+            dialog.renderPng()
+            assertTrue(dialog.window.shows("From Chrome"))
+            press(dialog.window)
+            dialog.renderPng()
+            dialog.window.clickText("Add")
+            assertEquals(listOf(expected), answers)
+            dialog.dispose()
+        }
     }
 
     @Test

@@ -135,8 +135,23 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   On a Galaxy S24 as the default home app: Chrome's menu shows "Neuer Tab" and "Neuer
   Inkognitotab", which open Chrome; "Uninstall" on a user's app opens the system's dialog.
   Shortcuts have no icons yet, because menu items take none (FEEDBACK, launcher point 8).
-  Requests to pin a shortcut wait for H5: the launcher declares no activity for them, so Android
-  does not offer it as a place.
+  Requests to pin a shortcut waited for H5: the launcher declared no activity for them, so
+  Android did not offer it as a place, and Chrome hid "Add to home screen" ([#104](https://github.com/EST2374/kpui/issues/104)).
+- **Pinned shortcuts, done after H5.** `PinShortcutActivity` answers `ACTION_CONFIRM_PIN_SHORTCUT`
+  with a card over the app that asks (`PinRequestView`: icon, name, the app, Cancel and Add) and
+  accepts the `PinItemRequest`. The pins are Android's: `AppCatalog.pinnedShortcuts` reads them
+  (`FLAG_MATCH_PINNED`) when the launcher comes back, a new one goes on the first free cell and
+  its page is shown, and one its app took back leaves. On the home screen a pin is placed like an
+  app (a page, a folder, the dock, saved under an id that starts with `pin:`) but is not in the
+  drawer; whatever takes it off the home screen unpins it (`LauncherApps.pinShortcuts`). While
+  the launcher is not the home app, Android tells it nothing, and the pins stay where they are.
+  Tests in `LauncherTest` (placing, starting, saving, the dock, removing, a pin its app removed,
+  the unknown case, the card's answers); screenshots `launcher-pinned` and
+  `launcher-pin-request`. On a Galaxy S24 as the home app: Chrome's menu shows "Installieren und
+  Verknüpfung erstellen" again, "Verknüpfung erstellen" brings up the card, the shortcut lands on
+  the first page and opens the page in Chrome, and "Remove from home" unpins it. Left: widgets
+  that apps ask to pin (`ACTION_CONFIRM_PIN_APPWIDGET`), shortcuts of a work profile, and a
+  disabled pin shown greyed out instead of leaving.
 - Also done, outside the plan: a tap on the time opens the clock app at its alarms
   (`AlarmClock.ACTION_SHOW_ALARMS`, which Samsung's clock opens only for apps with `SET_ALARM`),
   a tap on the date the calendar app (`CATEGORY_APP_CALENDAR`; viewing today's URI would need

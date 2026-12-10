@@ -259,6 +259,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Asks the user before a shortcut that an app wants to pin (Chrome's "Add to home
+             screen") goes on the launcher's home screen. Android lets apps offer that only while
+             the default home app has an activity for CONFIRM_PIN_SHORTCUT. -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:label="@string/launcher_name"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
         <!-- Tells the launcher which apps have notifications, for the badges on their icons. The
              user allows it in the system's settings; until then Android does not bind it. -->
         <service

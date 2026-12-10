@@ -115,6 +115,18 @@ interface AppCatalog {
 
     /** Shows [contact] in the user's contacts app. */
     fun showContact(contact: Contact) {}
+
+    /**
+     * The shortcuts that apps pinned to the home screen through this launcher (Chrome's "Add to
+     * home screen", a contact or a chat put there from its app), as entries whose ids start
+     * with [LauncherModel.PIN]. [launch] starts one; [showDetails] shows its app. `null` when
+     * the platform does not say (Android tells only the default home app): the pins on the home
+     * screen then stay where they are.
+     */
+    fun pinnedShortcuts(): List<LauncherApp>? = emptyList()
+
+    /** Tells the platform that [pin], one of the [pinnedShortcuts], is no longer on the home screen. */
+    fun unpin(pin: LauncherApp) {}
 }
 
 /**
@@ -453,9 +465,24 @@ class LauncherModel(
     private var contactsWatch: Subscription? = null
     private var readingContacts = false
 
+    // Asked once while the model is made; [refreshPins] asks again.
+    private val firstPins = catalog.pinnedShortcuts()
+
     /** Every app, by label. */
     var apps by state(sorted(catalog.apps()))
         private set
+
+    /**
+     * The shortcuts pinned to the home screen ([AppCatalog.pinnedShortcuts]). They are placed as
+     * apps are, on a page, in a folder or in the dock, but not in the drawer, and a pin that
+     * leaves the home screen is unpinned: it has no other place.
+     */
+    var pins by state(firstPins.orEmpty())
+        private set
+
+    // Whether the catalog said which shortcuts are pinned. While it did not, a pin's id stands
+    // for a shortcut that may well be there: the layout keeps it, under a stand-in.
+    private var pinsKnown = firstPins != null
 
     /**
      * The ids of the apps in the dock, left to right, at most [DOCK_SIZE]. Apps that were
@@ -846,7 +873,30 @@ class LauncherModel(
             changeLayout(installed, installedPages, folders = installedFolders)
         }
         kids.keepOnly(apps.mapTo(HashSet()) { it.id })
+        refreshPins()
     }
+
+    /**
+     * Asks the catalog for the pinned shortcuts again: one that was just pinned goes on the first
+     * free cell, and its page is shown; one that its app removed leaves the home screen.
+     */
+    fun refreshPins() {
+        pins = catalog.pinnedShortcuts() ?: return
+        pinsKnown = true
+        val known = pins.mapTo(HashSet()) { it.id }
+        val placed = placedPins(dockIds, pages, folders)
+        if (placed.any { it !in known }) {
+            changeLayout(
+                dockIds.filter { !isPin(it) || it in known },
+                pages.map { page -> page.map { id -> id?.takeIf { !isPin(it) || it in known } } },
+                folders = folders.mapValues { (_, folder) -> folder.copy(apps = folder.apps.filter { !isPin(it) || it in known }) },
+            )
+        }
+        for (pin in pins) if (pin.id !in placed) addToHome(pin)
+    }
+
+    /** Whether [id] is a pinned shortcut's and not an app's or a folder's. */
+    fun isPin(id: String): Boolean = id.startsWith(PIN)
 
     /** The kids mode's apps that are installed, in its order. */
     val kidsApps: List<LauncherApp>
@@ -1668,12 +1718,24 @@ class LauncherModel(
         folders: Map<String, LauncherFolder> = this.folders,
     ) {
         val (tidyPages, tidyFolders) = tidy(pages, folders)
+        val before = placedPins(dockIds, this.pages, this.folders)
+        val after = placedPins(dock, tidyPages, tidyFolders)
         dockIds = dock
         this.folders = tidyFolders
         this.pages = tidyPages
         if (openFolder !in tidyFolders) openFolder = null
         page = page.coerceIn(0, tidyPages.lastIndex)
         if (save) save()
+        for (id in before) if (id !in after) app(id)?.let { catalog.unpin(it) }
+    }
+
+    /** The ids of the pins in [dock], on [pages] and in [folders]. */
+    private fun placedPins(dock: List<String>, pages: List<List<String?>>, folders: Map<String, LauncherFolder>): Set<String> {
+        val placed = HashSet<String>()
+        for (id in dock) if (isPin(id)) placed.add(id)
+        for (page in pages) for (id in page) if (id != null && isPin(id)) placed.add(id)
+        for (folder in folders.values) for (id in folder.apps) if (isPin(id)) placed.add(id)
+        return placed
     }
 
     /**
@@ -1707,12 +1769,15 @@ class LauncherModel(
         store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved).write())
     }
 
-    private fun app(id: String): LauncherApp? = apps.firstOrNull { it.id == id }
+    private fun app(id: String): LauncherApp? = when {
+        !isPin(id) -> apps.firstOrNull { it.id == id }
+        else -> pins.firstOrNull { it.id == id } ?: if (pinsKnown) null else LauncherApp(id, label = "Shortcut", hue = 0f)
+    }
 
     /** The saved dock if there is one, else [fallback], else the first apps; without uninstalled apps. */
     private fun initialDock(fallback: List<String>): List<String> {
         val ids = LauncherLayout.parse(store.load())?.dock ?: fallback.ifEmpty { apps.take(DOCK_SIZE).map { it.id } }
-        return ids.filter { id -> apps.any { it.id == id } }.distinct().take(DOCK_SIZE)
+        return ids.filter { id -> app(id) != null }.distinct().take(DOCK_SIZE)
     }
 
     /** The saved folders, with their installed apps that are not in the dock or another folder. */
@@ -1826,6 +1891,9 @@ class LauncherModel(
         fun widgetKey(id: String): String = "widget:$id"
 
         private const val FOLDER = "folder:"
+
+        /** How the ids of pinned shortcuts start ([AppCatalog.pinnedShortcuts]); no app's or folder's does. */
+        const val PIN = "pin:"
 
         /** What a new folder is called until the user names it. */
         const val DEFAULT_FOLDER_NAME = "Folder"
@@ -1963,6 +2031,36 @@ class SampleCatalog : AppCatalog {
 
     override fun defaultHome(): List<String> =
         listOf("Mail", "Calendar", "Maps", "Notes", "Weather", "Gallery", "Clock", "Settings").map { idOf(it) }
+
+    /** The shortcuts pinned so far, as [pin] adds them; a test removes one as its app would. */
+    val pinned = ArrayList<LauncherApp>()
+
+    /** The ids of the pinned shortcuts the launcher let go of, oldest first. */
+    val unpinned = ArrayList<String>()
+
+    /**
+     * Pins a shortcut called [label], as an app would after the user said yes to a [PinRequest]:
+     * the launcher places it when it asks again ([LauncherModel.refreshPins]).
+     */
+    fun pin(label: String): LauncherApp {
+        val shortcut = LauncherApp(
+            id = LauncherModel.PIN + "sample.browser/" + label.lowercase().replace(' ', '-'),
+            label = label,
+            hue = (label.hashCode() and 0xFFFF) % 360f,
+        )
+        pinned.add(shortcut)
+        return shortcut
+    }
+
+    /** Whether the platform tells the launcher its pins; a test says no, as Android does to a launcher that is not the home app. */
+    var pinsKnown = true
+
+    override fun pinnedShortcuts(): List<LauncherApp>? = if (pinsKnown) pinned.toList() else null
+
+    override fun unpin(pin: LauncherApp) {
+        pinned.removeAll { it.id == pin.id }
+        unpinned.add(pin.id)
+    }
 
     private companion object {
         val sampleLabels = listOf(

@@ -23,6 +23,9 @@ import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MemoryStore
+import dev.kpui.examples.apps.launcher.LauncherApp
+import dev.kpui.examples.apps.launcher.PinRequest
+import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WallpaperTone
@@ -142,9 +145,10 @@ private fun launcherShots(shot: Shot) {
         width: Int = 390,
         layout: String? = null,
         height: Int = 800,
+        catalog: SampleCatalog = SampleCatalog(),
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
-        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
+        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
         shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -304,6 +308,12 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-folder-open", layout = withFolder) { _, model ->
         model.openFolder("folder:1")
     }
+    // A web app that Chrome pinned, on the first free cell, and the question before it.
+    launcher("launcher-pinned", catalog = SampleCatalog().apply { pin("Plant quiz") }) { _, model ->
+        model.refreshPins()
+    }
+    val request = PinRequest(LauncherApp(LauncherModel.PIN + "new", "Plant quiz", 140f), "Chrome")
+    shot("launcher-pin-request", 390, 800, ThemeMode.Dark, { PinRequestView(request) {} }) { window -> window.renderPng() }
 }
 
 /**
