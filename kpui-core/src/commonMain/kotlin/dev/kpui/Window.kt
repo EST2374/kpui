@@ -412,6 +412,13 @@ class Window(private val host: WindowHost, private val root: View) {
     fun nowNanos(): Long = if (testNanos >= 0L) testNanos else clock.elapsedNow().inWholeNanoseconds
 
     /**
+     * The monotonic clock [FrameStats] are taken with. Unlike [nowNanos] it is never simulated:
+     * a headless window that sets the time for animations and timeouts still measures how long
+     * its frames take.
+     */
+    internal fun statsNanos(): Long = clock.elapsedNow().inWholeNanoseconds
+
+    /**
      * Asks the host for a frame. Unchanged views are reused in it; to have a view rendered
      * again, call [Entity.notify] on it or [refresh]. An element that calls this while it is
      * laid out or painted is laid out and painted again in that frame, like after [invalidate].
@@ -691,7 +698,7 @@ class Window(private val host: WindowHost, private val root: View) {
         animating = false
         markChanges()
         val stats = frameStats
-        val started = if (stats != null) nowNanos() else 0L
+        val started = if (stats != null) statsNanos() else 0L
         stats?.reset()
 
         scene.clear()
@@ -711,7 +718,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val node = rootElement.layout(this)
         layoutEngine.compute(node, width, height, replacedNodes)
         replacedNodes.clear()
-        val laidOut = if (stats != null) nowNanos() else 0L
+        val laidOut = if (stats != null) statsNanos() else 0L
 
         hitboxes.clear()
         deferred.clear()
@@ -719,7 +726,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val open = paintPopovers()
         // Before the inspector's overlay, which is not part of the UI.
         placedViews = scene.findPlatformViews(bounds)
-        val painted = if (stats != null) nowNanos() else 0L
+        val painted = if (stats != null) statsNanos() else 0L
         dropUnusedViews()
         val inspecting = inspector
         if (inspecting != null) {
@@ -741,7 +748,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // Views render while the layout tree is built, so their time is taken out of layout.
             stats.layoutNanos = laidOut - started - stats.renderNanos
             stats.paintNanos = painted - laidOut
-            stats.totalNanos = nowNanos() - started
+            stats.totalNanos = statsNanos() - started
             stats.drawOps = scene.size
             @OptIn(InternalKpuiApi::class)
             onFrameStats?.invoke(stats)
