@@ -1,0 +1,259 @@
+package dev.kpui.examples.apps.calculator
+
+import dev.kpui.Entity
+
+/** One line of the history: what was typed and what came out. */
+data class Calculation(val expression: String, val result: String)
+
+/**
+ * The calculator app of APPS-ROADMAP.md (W2): what is typed, a preview of its value while it is
+ * typed, the history, and degrees or radians for the angle functions.
+ *
+ * The expression is kept as the user sees it, with the calculator's signs (`× ÷ −`) and without
+ * grouping; [Arithmetic] reads it. Every key goes through [press], which keeps it well formed:
+ * an operator after an operator replaces it, a second point in a number is ignored, a number
+ * after `)` or `π` gets a `×` in between.
+ */
+class CalculatorModel : Entity() {
+    /** What is typed. */
+    var expression: String by state("")
+        private set
+
+    /** Why the last `=` gave no answer, until the next key. */
+    var error: String? by state(null)
+        private set
+
+    /** The calculations done with `=`, newest first. */
+    var history: List<Calculation> by state(emptyList())
+        private set
+
+    /** Whether the history shows instead of the keys. */
+    var historyOpen: Boolean by state(false)
+
+    /** Whether `sin`, `cos` and `tan` read degrees instead of radians. */
+    var degrees: Boolean by state(false)
+
+    // Whether the expression is the answer of the last "=": a digit then starts anew, an
+    // operator goes on with it.
+    private var evaluated = false
+
+    /**
+     * The value of [expression] while it is typed, formatted, or `null` when there is nothing to
+     * preview: no calculation yet, or one that has no value so far.
+     */
+    val preview: String? get() {
+        val text = expression
+        if (evaluated || !isCalculation(text)) return null
+        return Arithmetic.evaluate(text, degrees)?.let { Arithmetic.format(it) }
+    }
+
+    /** Presses the key with [label] (`"7"`, `"+"`, `"sin"`, `"x²"`, `"1/x"`, `"()"`, `"="`, `"C"`, `"⌫"` …). */
+    fun press(label: String) {
+        error = null
+        when (label) {
+            "C" -> clear()
+            "⌫" -> backspace()
+            "=" -> equals()
+            "." -> point()
+            "+", "−", "×", "÷", "^" -> operator(label[0])
+            "-" -> operator('−')
+            "*" -> operator('×')
+            "/" -> operator('÷')
+            "%", "!" -> postfix(label)
+            "x²" -> postfix("^2")
+            "1/x" -> postfix("^(−1)")
+            "()" -> brackets()
+            "(" -> open()
+            ")" -> close()
+            "±" -> toggleSign()
+            "π", "e" -> constant(label)
+            "sin", "cos", "tan", "ln", "log", "√" -> function(label)
+            else -> if (label.length == 1 && label[0].isDigit()) digit(label[0])
+        }
+    }
+
+    /** Puts [calculation]'s result where the next number goes. */
+    fun reuse(calculation: Calculation) {
+        historyOpen = false
+        val value = calculation.result.replace(",", "")
+        if (evaluated || expression.isEmpty()) {
+            expression = value
+        } else {
+            if (endsWithValue()) append('×')
+            expression += value
+        }
+        evaluated = false
+    }
+
+    /** Forgets every calculation of the history. */
+    fun clearHistory() {
+        history = emptyList()
+    }
+
+    private fun clear() {
+        expression = ""
+        evaluated = false
+    }
+
+    private fun backspace() {
+        evaluated = false
+        val text = expression
+        if (text.isEmpty()) return
+        // A function goes as a whole, with its bracket: "sin(".
+        val function = FUNCTIONS.firstOrNull { text.endsWith("$it(") }
+        expression = text.dropLast(if (function != null) function.length + 1 else 1)
+    }
+
+    private fun equals() {
+        val text = expression
+        if (text.isEmpty() || evaluated) return
+        // Something unfinished ("3 +") waits for the rest, as the phone's own calculator does.
+        if (text.last() in OPERATORS || text.last() == '(') return
+        val value = Arithmetic.evaluate(text, degrees)
+        if (value == null) {
+            error = if (Regex("÷0(?![.\\d])").containsMatchIn(text)) "Can't divide by zero" else "Can't calculate this"
+            return
+        }
+        val open = text.count { it == '(' } - text.count { it == ')' }
+        val shown = Arithmetic.format(value)
+        history = (listOf(Calculation(text + ")".repeat(open.coerceAtLeast(0)), shown)) + history).take(HISTORY_SIZE)
+        expression = Arithmetic.format(value, group = "").let { if (it.startsWith("-")) "−" + it.drop(1) else it }
+        evaluated = true
+    }
+
+    private fun digit(d: Char) {
+        startAnew()
+        val number = currentNumber()
+        if (number.count { it.isDigit() } >= MAX_DIGITS) return
+        if (number.isEmpty() && endsWithValue()) append('×')
+        // "0" then "5" is "5", not "05".
+        if (number == "0") expression = expression.dropLast(1)
+        append(d)
+    }
+
+    private fun point() {
+        startAnew()
+        val number = currentNumber()
+        if ('.' in number || 'E' in number) return
+        if (number.isEmpty()) {
+            if (endsWithValue()) append('×')
+            expression += "0."
+        } else {
+            append('.')
+        }
+    }
+
+    private fun operator(op: Char) {
+        evaluated = false
+        val text = expression
+        val last = text.lastOrNull()
+        when {
+            last == null || last == '(' -> if (op == '−') append(op)
+            last in OPERATORS -> {
+                val before = text.getOrNull(text.length - 2)
+                when {
+                    // "×−" for a negative factor; a third sign replaces both.
+                    op == '−' && last != '−' && last != '+' -> append(op)
+                    before != null && before in OPERATORS -> expression = text.dropLast(2) + op
+                    text.length == 1 -> if (op == '−') expression = "−"
+                    else -> expression = text.dropLast(1) + op
+                }
+            }
+            else -> append(op)
+        }
+    }
+
+    private fun postfix(sign: String) {
+        evaluated = false
+        if (endsWithValue()) expression += sign
+    }
+
+    private fun brackets() {
+        evaluated = false
+        if (openBrackets() > 0 && endsWithValue()) close() else open()
+    }
+
+    private fun open() {
+        evaluated = false
+        if (endsWithValue()) append('×')
+        append('(')
+    }
+
+    private fun close() {
+        evaluated = false
+        if (openBrackets() > 0 && endsWithValue()) append(')')
+    }
+
+    private fun constant(name: String) {
+        startAnew()
+        if (endsWithValue()) append('×')
+        expression += name
+    }
+
+    private fun function(name: String) {
+        if (evaluated) {
+            // √ after an answer takes the root of the answer.
+            expression = "$name($expression)"
+            evaluated = false
+            return
+        }
+        if (endsWithValue()) append('×')
+        expression += "$name("
+    }
+
+    // The minus of the last number goes on and off as "(−": "5×3" becomes "5×(−3".
+    private fun toggleSign() {
+        evaluated = false
+        val text = expression
+        val start = text.length - currentNumber().length
+        expression = when {
+            start >= 2 && text.startsWith("(−", start - 2) -> text.removeRange(start - 2, start)
+            start == 1 && text[0] == '−' -> text.substring(1)
+            start == text.length && endsWithValue() -> text
+            else -> text.substring(0, start) + "(−" + text.substring(start)
+        }
+    }
+
+    private fun startAnew() {
+        if (evaluated) {
+            expression = ""
+            evaluated = false
+        }
+    }
+
+    private fun append(c: Char) {
+        expression += c
+    }
+
+    /** The digits and point at the end of the expression: the number being typed. */
+    private fun currentNumber(): String {
+        val text = expression
+        var i = text.length
+        while (i > 0 && (text[i - 1].isDigit() || text[i - 1] == '.' || text[i - 1] == 'E' ||
+                (text[i - 1] == '-' && i > 1 && text[i - 2] == 'E'))) i--
+        return text.substring(i)
+    }
+
+    // Whether the expression ends with something that has a value, after which a number
+    // multiplies and a closing bracket fits.
+    private fun endsWithValue(): Boolean {
+        val last = expression.lastOrNull() ?: return false
+        return last.isDigit() || last == '.' || last == ')' || last == '%' || last == '!' || last == 'π' || last == 'e'
+    }
+
+    private fun openBrackets() = expression.count { it == '(' } - expression.count { it == ')' }
+
+    private fun isCalculation(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val body = text.removePrefix("−")
+        return body.any { it in OPERATORS || it == '%' || it == '!' || it == 'π' || it == '(' } ||
+            body.contains('e') && body.length > 1
+    }
+
+    private companion object {
+        const val OPERATORS = "+−×÷^"
+        val FUNCTIONS = listOf("sin", "cos", "tan", "ln", "log", "√")
+        const val MAX_DIGITS = 15
+        const val HISTORY_SIZE = 100
+    }
+}

@@ -2,9 +2,8 @@ package dev.kpui.examples.apps.launcher
 
 import dev.kpui.examples.apps.contacts.Contact
 
-import kotlin.math.abs
-import kotlin.math.pow
-import kotlin.math.roundToLong
+import dev.kpui.examples.apps.calculator.Arithmetic
+import java.math.BigDecimal
 
 /**
  * A page of the system's settings that the drawer's search can open, such as "Wi-Fi". [id] is
@@ -35,92 +34,24 @@ sealed interface SearchResult {
 }
 
 /**
- * Simple arithmetic as a search field gets it: `+ - * / % ^`, brackets, `×` and `÷`, and a
- * decimal point or comma. A query is only a calculation if it holds an operator between
- * numbers: a lone number is something else (a PIN, a year).
+ * Arithmetic as a search field gets it, through the calculator app's [Arithmetic]: `+ - * / ^ %`,
+ * brackets, `×` and `÷`, and a decimal point or comma. A query is only a calculation if it holds
+ * an operator between numbers: a lone number is something else (a PIN, a year).
  */
 object Calculator {
-    /** The value of [text], or `null` when it is no calculation or has no finite value. */
-    fun evaluate(text: String): Double? {
-        val source = text.replace('×', '*').replace('÷', '/').replace(',', '.').filterNot { it.isWhitespace() }
+    /** The value of [text], or `null` when it is no calculation or has no value. */
+    fun evaluate(text: String): BigDecimal? {
+        val source = Arithmetic.normalize(text).replace(',', '.')
         if (source.isEmpty() || source.none { it in "+-*/%^" } || source.none { it.isDigit() }) return null
         // A minus only at the front is a negative number, not a calculation.
         if (source.drop(1).none { it in "+-*/%^" }) return null
-        val parser = Parser(source)
-        val value = parser.expression() ?: return null
-        return value.takeIf { parser.done() && it.isFinite() }
+        // A search is no place for brackets left open.
+        if (source.count { it == '(' } != source.count { it == ')' }) return null
+        return Arithmetic.evaluate(source)
     }
 
-    /** [value] as the search shows it: whole numbers without a point, others to ten places at most. */
-    fun format(value: Double): String {
-        if (abs(value) < 1e15 && value == value.roundToLong().toDouble()) return value.roundToLong().toString()
-        val rounded = (value * 1e10).roundToLong() / 1e10
-        return rounded.toString().trimEnd('0').trimEnd('.')
-    }
-
-    // Recursive descent: expression = term (+|- term)*, term = power (*|/|% power)*,
-    // power = unary (^ power)?, unary = -unary | number | (expression).
-    private class Parser(private val s: String) {
-        private var i = 0
-
-        fun done() = i == s.length
-
-        fun expression(): Double? {
-            var value = term() ?: return null
-            while (i < s.length && (s[i] == '+' || s[i] == '-')) {
-                val op = s[i++]
-                val right = term() ?: return null
-                value = if (op == '+') value + right else value - right
-            }
-            return value
-        }
-
-        private fun term(): Double? {
-            var value = power() ?: return null
-            while (i < s.length && (s[i] == '*' || s[i] == '/' || s[i] == '%')) {
-                val op = s[i++]
-                // "50%" at the end, or before + or -, is a percentage, as calculators read it.
-                if (op == '%' && (i == s.length || s[i] == '+' || s[i] == '-' || s[i] == ')')) {
-                    value /= 100.0
-                    continue
-                }
-                val right = power() ?: return null
-                value = when (op) {
-                    '*' -> value * right
-                    '/' -> value / right
-                    else -> value % right
-                }
-            }
-            return value
-        }
-
-        private fun power(): Double? {
-            val base = unary() ?: return null
-            if (i < s.length && s[i] == '^') {
-                i++
-                return base.pow(power() ?: return null)
-            }
-            return base
-        }
-
-        private fun unary(): Double? {
-            if (i >= s.length) return null
-            if (s[i] == '-') {
-                i++
-                return unary()?.let { -it }
-            }
-            if (s[i] == '(') {
-                i++
-                val value = expression() ?: return null
-                if (i >= s.length || s[i] != ')') return null
-                i++
-                return value
-            }
-            val start = i
-            while (i < s.length && (s[i].isDigit() || s[i] == '.')) i++
-            return s.substring(start, i).toDoubleOrNull()
-        }
-    }
+    /** [value] as the search shows it, without grouping, so it can be typed again. */
+    fun format(value: BigDecimal): String = Arithmetic.format(value, group = "")
 }
 
 /**

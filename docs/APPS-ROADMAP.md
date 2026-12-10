@@ -62,7 +62,7 @@ Phone
 More apps (added 2026-12-10, after the phone app)
 
 - [ ] W1 Clock: alarms, timer, stopwatch, world clock · Depends on: U2, U4, K6
-- [ ] W2 Calculator · Depends on: U4
+- [x] W2 Calculator · Depends on: U4
 - [ ] W3 Notes · Depends on: U2, U4, I1
 - [ ] W4 Files · Depends on: U1, U4, K5
 - [ ] W5 Weather · Depends on: U2, U4
@@ -794,6 +794,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   It shares the expression parser with the launcher's search (H10's `Calculator`), which moves
   to shared code. Decimal numbers are exact (no `0.1 + 0.2 = 0.30000000000000004`).
 - Answers `Intent.CATEGORY_APP_CALCULATOR`.
+- **Done.** `calculator/` in `examples/apps`: `Arithmetic` on `BigDecimal` (exact decimals,
+  precedence, brackets closed at the end, `%` of what comes before after `+` and `−`, `^`, `!`,
+  `π`, `e`, `sin cos tan ln log √` in radians or degrees, a value before a bracket multiplies),
+  which the launcher's search now uses too; `CalculatorModel` keeps the expression well formed
+  key by key, previews its value, and keeps a history of the last hundred calculations (in
+  memory until U2); `CalculatorView` with the four columns upright and three more of
+  scientific keys on its side, the history in place of the keys, and typing on a keyboard.
+  `CalculatorActivity` answers `CATEGORY_APP_CALCULATOR`; `runCalculator` on the desktop.
+  Ten cases in `CalculatorTest`, three screenshots.
 
 ### W3 · Notes
 

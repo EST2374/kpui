@@ -531,3 +531,18 @@ to press, and the `VirtualClock` let a test wait out the long press.
     whether some view over it wants the system to have back. *Would help:* the same as 18, an
     `onBack` that returns whether it took back: then the stack's `back = model::back` would
     have said `false` and Android would have finished the activity, with no flag in between.
+44. **No weight for a flex child.** The calculator's keys share the width 3 : 4 on its side and
+    its display and keys share the height. `flex1()` exists, but a weight other than one
+    needs `grow(w); shrink(1f); basis(0.px)`, three calls whose combination is Compose's
+    `weight(w)`. The first guess, `flex(w)`, compiled to nothing useful: `flex()` sets the
+    display. *Would help:* `flex(weight: Float)`, or `weight(w)`, next to `flex1()`.
+45. **No decimal numbers in common code.** W2 wants `0.1 + 0.2` to be `0.3`. Kotlin's common
+    library has no decimal type; since the example apps run only on JVMs (the desktop and
+    Android), their common code compiles against `java.math.BigDecimal`, which a Kotlin/Native
+    or browser build of the apps would lose. Not kpui's to solve, but an app on all of kpui's
+    targets would need a library for it.
+46. **8 again.** `id("expression")` inside the display's `text { }` hit the same message as
+    in T1; the ids moved to the tests' search by text.
+47. **What made W2 easy:** `windowSize()` read in `render` is all the landscape layout needs,
+    and a turned phone renders again by itself. `onTextInput` and `onKeyDown` on the root give
+    the desktop typing in four lines, and `HeadlessWindow`'s `textInput` tests it.

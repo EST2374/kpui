@@ -161,6 +161,24 @@
         </activity>
 
         <activity
+            android:name=".CalculatorActivity"
+            android:icon="@mipmap/ic_calculator"
+            android:label="@string/calculator_name"
+            android:taskAffinity="dev.kpui.examples.calculator"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.APP_CALCULATOR" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".GalleryActivity"
             android:icon="@mipmap/ic_photos"
             android:label="@string/photos_name"
