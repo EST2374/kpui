@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Text field · kpui</title>
+  <meta name="description" content="Text field in kpui: One line of text: names, search, numbers.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html" aria-current="page">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>textField</code></p>
+<h1>Text field</h1>
+<p class="lead">A single-line text input with a caret, selection, copy and paste, undo, input methods (composition in place, also on phones) and, on touch screens, handles and a toolbar. It is controlled: it shows <code>value</code> and reports each edit.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/text-field-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/text-field-light.png" width="640" height="320" alt="Text field: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="text-field" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>For short free text. Multi-line editing is on the roadmap.</li>
+  <li>Give it a placeholder that says what goes in, not a label's replacement for long forms.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class TextFieldSample : View() {
+    private var query by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4); w(280.px)
+        textField(query, placeholder = &quot;Search&quot;) { query = it }
+        caption(if (query.isEmpty()) &quot;Type to search&quot; else &quot;Searching for $query&quot;)
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>Focus draws the accent ring; <code>enabled = false</code> shows the value without taking input. Ctrl+A, Ctrl+Z, double-click for a word and triple-click for the line work as elsewhere.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>value</code></td><td>The text shown.</td></tr>
+    <tr><td><code>placeholder</code></td><td>Shown while it is empty.</td></tr>
+    <tr><td><code>enabled</code></td><td>False makes it read-only and grey.</td></tr>
+    <tr><td><code>style</code></td><td>Styling of the <code>TextInput</code>, <code>flex1()</code> for example.</td></tr>
+    <tr><td><code>onChange</code></td><td>Called with the whole new text.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>textfield</code></td><td>the field</td></tr>
+    <tr><td><code>textfield.handle, textfield.magnifier</code></td><td>touch selection</td></tr>
+    <tr><td><code>textfield.toolbar, textfield.toolbar.item</code></td><td>the cut/copy/paste toolbar on touch</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="containers.html">Surface, card and type</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Menus and tooltips · kpui</title>
+  <meta name="description" content="Menus and tooltips in kpui: Lists of actions at a button, the pointer or a bar; hints on hover.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html" aria-current="page">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>, <code>tooltip</code></p>
+<h1>Menus and tooltips</h1>
+<p class="lead">A menu lists actions below its anchor, a context menu at the pointer (right-click or long-press), and a menu bar holds menus as desktop applications do. Items can show shortcuts, be disabled or marked dangerous. A tooltip names what a control does after the pointer rests on it.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/menus-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/menus-light.png" width="640" height="320" alt="Menus and tooltips: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="menus" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>A menu for more than three actions or for rare ones; frequent actions deserve buttons.</li>
+  <li>A context menu only for actions that are also reachable elsewhere: nobody sees it until they look.</li>
+  <li>Menu items can be actions (<code>action(Save)</code>): they then show the key bound to them and grey out where nothing handles them.</li>
+  <li>Tooltips for icon buttons; never for something the user must read to go on.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class MenuSample : View() {
+    private var open by state(false)
+    private var last by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        button(&quot;Edit&quot;) {
+            onClick { open = !open }
+            menu(open, onClose = { open = false }) {
+                item(&quot;Copy&quot;, shortcut = &quot;Ctrl+C&quot;) { last = &quot;Copy&quot; }
+                item(&quot;Paste&quot;, shortcut = &quot;Ctrl+V&quot;) { last = &quot;Paste&quot; }
+                separator()
+                item(&quot;Delete&quot;, danger = true) { last = &quot;Delete&quot; }
+            }
+        }
+        button(&quot;?&quot;, ButtonVariant.Ghost) { tooltip(&quot;Help&quot;) }
+        caption(last)
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>Arrow keys move between items and Enter picks; in a menu bar, left and right move between menus. A tooltip appears after half a second and also on keyboard focus.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>open / at</code></td><td>A menu shows while open; a context menu at a point, null when closed.</td></tr>
+    <tr><td><code>placement</code></td><td>Where against the anchor, <code>BelowStart</code> unless given.</td></tr>
+    <tr><td><code>items</code></td><td><code>item(…)</code>, <code>action(…)</code>, <code>separator()</code>.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>menu</code></td><td>the menu's box</td></tr>
+    <tr><td><code>menu.item, menu.item.danger</code></td><td>its items</td></tr>
+    <tr><td><code>menu.separator</code></td><td>the line between groups</td></tr>
+    <tr><td><code>menubar, menubar.item, menubar.item.open</code></td><td>the bar and its titles</td></tr>
+    <tr><td><code>tooltip</code></td><td>the tooltip</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="command-palette.html">Command palette</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

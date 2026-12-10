@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buttons · kpui</title>
+  <meta name="description" content="Buttons in kpui: Start an action: save, send, open a dialog.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html" aria-current="page">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>button</code></p>
+<h1>Buttons</h1>
+<p class="lead">A button starts an action. Four variants rank the actions of a place: one <code>Primary</code> for the main action, <code>Default</code> for the others, <code>Ghost</code> where a frame would be noise (toolbars, lists), <code>Danger</code> for what cannot be undone.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/buttons-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/buttons-light.png" width="640" height="320" alt="Buttons: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="buttons" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>Use a button for an action; for a choice that stays, use a <a href="selection.html">checkbox, radio or switch</a>.</li>
+  <li>Give a place one primary button at most, so the eye finds the main action.</li>
+  <li>Prefer disabling a button to hiding it, so the layout does not jump; a tooltip can say why.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class ButtonsSample : View() {
+    private var saved by state(0)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        button(&quot;Save&quot;, ButtonVariant.Primary) { onClick { saved++ } }
+        button(&quot;Cancel&quot;) { onClick { } }
+        button(&quot;More&quot;, ButtonVariant.Ghost) { tooltip(&quot;More actions&quot;) }
+        button(&quot;Delete&quot;, ButtonVariant.Danger, enabled = saved &gt; 0) { onClick { saved = 0 } }
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>Hover, pressed and focus come from the theme; Tab moves focus and Space or Enter clicks. <code>enabled = false</code> greys a button out and takes it out of the tab order. Anything a <code>div</code> accepts can go in the block, an icon or a tooltip too.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>label</code></td><td>The text; leave it out for an icon button and put the icon in the block.</td></tr>
+    <tr><td><code>variant</code></td><td><code>Default</code>, <code>Primary</code>, <code>Ghost</code> or <code>Danger</code>.</td></tr>
+    <tr><td><code>enabled</code></td><td>False greys it out and ignores clicks.</td></tr>
+    <tr><td><code>block</code></td><td>The rest: <code>onClick</code>, styling, children.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>button</code></td><td>every button</td></tr>
+    <tr><td><code>button.primary</code></td><td>one variant: <code>.default</code>, <code>.primary</code>, <code>.ghost</code>, <code>.danger</code></td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="selection.html">Checkbox, radio and switch</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>
