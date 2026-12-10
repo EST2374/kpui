@@ -39,3 +39,73 @@ and what would have helped. When a framework change resolves a point, mark it *D
    `HeadlessWindow` with a safe area (`safeArea = Edges(top = 24f)`) for phone
    pictures, or a stale-read-like check that warns when a window's root ignores a non-zero safe
    area.
+
+## Stage E1 (editing)
+
+8. **A `Canvas` could not measure text.** Carets and selections have to sit where the
+   characters are, and `PaintScope` could draw a text but not say how wide it is.
+   *Done:* `PaintScope.layout(content)` gives the layout without drawing it; the editor draws
+   each line's carets, selections and matches on a `Canvas` behind the line's texts with it.
+   A view's `render` still cannot measure (point 2).
+9. **A `ScrollHandle` on a `uniformList` showed the old rows.** Keeping the caret in view with
+   `scrollTo` moved the list, but the rows it showed were those of the old place, until the
+   next input asked for a frame: the offset is applied while the list is painted, after it
+   chose its rows. *Done:* the list asks for the frame that builds the right rows itself.
+10. **Rows as wide as their text.** With `itemsStart()` (point 3) each row is as wide as its
+    text, so the colour of the caret's line stopped where the line did. `minW(full)` on the
+    row makes it at least as wide as the list; found by trying.
+11. **The window reads a row's texts as one.** The tests find a token by its text, and
+    `find { }` gives the whole line: neighbouring texts are one "line of text" to it. Right
+    for "what does the user read", but a test that wants a piece's place has to work out the
+    column itself (`EditingTest.pointIn`).
+12. **The soft keyboard does not know about code.** `Window.acceptsMultiLineText` asks whether
+    the focused element is a `TextInput` with several lines; the code area is a `Div` with
+    `onTextInput`, so a phone's keyboard would offer "done" instead of a line break, and it
+    would autocorrect. That is why the phone keeps the code read-only until EM1; *would help:*
+    a way for any element to say what kind of text it takes (several lines, no correction),
+    which EM1's input connection needs anyway.
+13. **No blinking caret.** A text input blinks its caret with the window's clock; a canvas
+    that draws its own caret has no such help, so the editor's caret stands still. *Would
+    help:* a blink phase from the window (or `animate` that repeats) that an element can read
+    while painting.
+14. **The find bar wants focus back.** A popover that `takesFocus` gives focus back when it
+    closes, which is what made the find bar a popover; a `Div` cannot ask for focus from code
+    (`Window.focus` takes an `ElementId`, which a view does not know), so a bar laid out in the
+    page could not have done it.
+
+## Stage E2 (IDE shell, part 1)
+
+15. **`launch` in a view's `init` takes the dispatcher of that moment.** `IdeView` listed its
+    folder from `init`; the view was made before the window that installs the UI dispatcher,
+    so the coroutine went to whatever `Kpui.uiDispatcher` was then (in tests, the clock of the
+    test before) and the tree stayed empty. Workaround: start the work on the first `render`.
+    *Would help:* `launch` taking the dispatcher when the coroutine starts, or an `onAttach`
+    for views.
+16. **Ids are matched across the whole frame.** The tree's rows and the tabs both used the
+    file's path as `id`, and `click(path)` found two elements. Not wrong, but the tabs now use
+    `"tab:" + path`; a lookup inside a subtree (`find(in = "tabs") { }`) would have been tidier.
+17. **A builder on `ParentElement` that calls the plain one recurses.** Inside
+    `fun ParentElement.tree(...) = add(tree(...))` the call resolves to the extension itself,
+    with `this` as the receiver, and overflows the stack. The
+    components call a private `buildTree` from both. Easy to miss; a lint or a note in
+    "Blocks and chains" would help.
+18. **Keeping a row of a `uniformList` in view needs arithmetic.** The tree moves its
+    selection with the keys and has to scroll it into view: a `ScrollHandle` and
+    `index * rowHeight` against the viewport, from `event.bounds`. A `revealItem(index)` on
+    `uniformList`, as `ListHandle` has for `list`, would do it (point 5).
+
+## Stage E2 (IDE shell, part 2)
+
+19. **No way to hear about a press or focus inside a subtree.** An editor group becomes the
+    active one when the user clicks into it, but the code view consumes its presses, and
+    `onFocusChange` fires only on the element that takes the focus. Workaround: the code view
+    calls an `onFocus` of its own, which the IDE sets per editor. *Would help:* a focus-within
+    handler (`onFocusWithin`), or press handlers that see the event before the inner elements
+    do (a capture phase).
+20. **`Placement` has no "to the right, centred".** The tool stripe's tooltips sit to the
+    right of a 28 px button; `RightStart` puts their top at its top, a little high.
+21. **The command palette is for actions only.** Go-to-file is the same box with a field and a
+    list of entries, but its entries are files, not `Action`s, so it is built again in the
+    editor (`IdeView.goToFile`), Up/Down and all. *Would help:* a `quickPick` in the components
+    that the palette is one use of: entries of any kind, a fuzzy filter or the caller's own,
+    marks on the matched letters.

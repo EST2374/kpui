@@ -3,9 +3,17 @@
 package dev.kpui.benchmarks
 
 import dev.kpui.FrameStats
+import dev.kpui.Keys
 import dev.kpui.InternalKpuiApi
 import dev.kpui.View
 import dev.kpui.Window
+import dev.kpui.Kpui
+import dev.kpui.VirtualClock
+import dev.kpui.editor.model.FsEntry
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.sortedForListing
+import dev.kpui.editor.ui.IdeView
+import dev.kpui.editor.ui.NextTab
 import dev.kpui.editor.ui.SampleCode
 import dev.kpui.editor.ui.EditorView as CodeEditor
 
@@ -72,6 +80,10 @@ class BenchmarkConfig(
     val editorColumns: Int = 120,
     /** Lines of the file the real editor opens in `editorScroll` (roadmap E0). */
     val editorFileLines: Int = 100_000,
+    /** The project of the `ideSwitch` scenario: folders, files in each, lines of an open file. */
+    val ideFolders: Int = 40,
+    val ideFilesPerFolder: Int = 50,
+    val ideFileLines: Int = 2_000,
     /** Fresh windows opened and thrown away before first frames are measured. */
     val firstFrameWarmup: Int = 2,
     val firstFrameSamples: Int = 7,
@@ -117,7 +129,7 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "ideSwitch", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
@@ -125,6 +137,8 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "smallChange" -> smallChange()
         "textHeavy" -> textHeavy()
         "editorScroll" -> editorScroll()
+        "editorType" -> editorType()
+        "ideSwitch" -> ideSwitch()
         "feed" -> feed()
         "idle" -> idle()
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
@@ -134,7 +148,8 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
-        "editorScroll" -> "codeEditor"
+        "editorScroll", "editorType" -> "codeEditor"
+        "ideSwitch" -> "ide"
         "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
@@ -147,6 +162,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "list" -> openList(BigListView(config.listRows))
         "feed" -> instrument(host.open(LIST_WIDTH, LIST_HEIGHT) { FeedView(config.feedRows) })
         "codeEditor" -> openCodeEditor().let { (target, editor) -> editor.show(EDITOR_FILE, editorFile); target }
+        "ide" -> openIde().target
         else -> instrument(
             host.open(EDITOR_WIDTH, config.editorVisibleLines * LINE_HEIGHT) {
                 EditorView(config.editorLines, config.editorColumns)
@@ -271,6 +287,102 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
                 Measurement("jump", "jumping by a page per frame, to lines not tokenized before", jump),
             ),
         )
+    }
+
+    // The editor of track E (roadmap E1) editing the middle of the same file: typing a character
+    // per frame, a line break now and then, and moving the caret a line per frame. Each is a
+    // command of the document, an edit of the rope and the highlighter forgetting what follows,
+    // and the code view rendering the lines in view again.
+    private fun editorType(): ScenarioResult {
+        val (target, editor) = openCodeEditor()
+        editor.show(EDITOR_FILE, editorFile)
+        val window = target.window
+        settle(target)
+        // A click gives the code focus; then the caret goes to the middle of the file.
+        window.mouseDown(CODE_WIDTH / 2f, CODE_HEIGHT / 2f)
+        window.mouseUp(CODE_WIDTH / 2f, CODE_HEIGHT / 2f)
+        settle(target)
+        val document = editor.code.document
+        document.setCaret(document.rope.lineStart(document.rope.lineCount / 2))
+        window.keyDown(Keys.End)
+        settle(target)
+        var typed = 0
+        val type = measure(target) {
+            if (++typed % TYPE_LINE == 0) window.keyDown(Keys.Enter) else window.textInput("a")
+        }
+        var down = 0
+        val move = measure(target) { window.keyDown(if (down++ % 40 < 20) Keys.Down else Keys.Up) }
+        target.dispose()
+        return ScenarioResult(
+            "editorType",
+            listOf(
+                Measurement("type", "typing a character per frame in the middle of a file of ${config.editorFileLines} lines, a line break every $TYPE_LINE", type),
+                Measurement("caret", "moving the caret a line per frame there", move),
+            ),
+        )
+    }
+
+    // The IDE shell of track E (roadmap E2) on a project of ideFolders × ideFilesPerFolder files,
+    // eight of them open: going to the next tab per frame, which puts another editor in front,
+    // and typing into go-to-file, which matches every path of the project per keystroke.
+    private fun ideSwitch(): ScenarioResult {
+        val (target, ide, clock) = openIde()
+        val window = target.window
+        var tabs = 0
+        val switch = measure(target) {
+            window.dispatch(NextTab)
+            tabs++
+        }
+        ide.openGoToFile()
+        clock.runCurrent()
+        settle(target)
+        val queries = listOf("f", "fi", "fil", "file", "file1", "file12", "f/f", "Fo1F")
+        var typed = 0
+        val search = measure(target) { ide.searchFile(queries[typed++ % queries.size]) }
+        target.dispose()
+        check(tabs > 0 && ide.index.files.size == config.ideFolders * config.ideFilesPerFolder) { "The project was not listed" }
+        return ScenarioResult(
+            "ideSwitch",
+            listOf(
+                Measurement("tabs", "bringing the next of 8 open files to the front per frame", switch),
+                Measurement("goToFile", "a new query for go-to-file per frame, over ${config.ideFolders * config.ideFilesPerFolder} paths", search),
+            ),
+        )
+    }
+
+    private data class IdeTarget(val target: BenchmarkWindow, val ide: IdeView, val clock: VirtualClock)
+
+    /**
+     * The IDE over a project in memory. Its coroutines (listing folders) run on a clock of the
+     * scenario's own: the native hosts have no UI dispatcher, and the JVM's would run them
+     * on another thread than the frames.
+     */
+    private fun openIde(): IdeTarget {
+        val clock = VirtualClock()
+        Kpui.uiDispatcher = clock
+        val ide = IdeView(GeneratedProject(config.ideFolders, config.ideFilesPerFolder), PROJECT_ROOT)
+        val target = instrument(host.open(CODE_WIDTH, CODE_HEIGHT) { ide })
+        target.renderFrame()
+        clock.runCurrent()
+        for (i in 0 until 8) ide.show("$PROJECT_ROOT/Folder$i/File$i.kt", ideFile)
+        settle(target)
+        return IdeTarget(target, ide, clock)
+    }
+
+    /** The files the IDE shows, of a few thousand lines each. */
+    private val ideFile: String by lazy { SampleCode.lines(config.ideFileLines) }
+
+    /** A project of [folders] folders of [files] files each, listed from memory. */
+    private class GeneratedProject(private val folders: Int, private val files: Int) : ProjectFs {
+        override suspend fun list(path: String): List<FsEntry> =
+            if (path == PROJECT_ROOT) {
+                List(folders) { FsEntry("Folder$it", "$PROJECT_ROOT/Folder$it", true) }.sortedForListing()
+            } else {
+                List(files) { FsEntry("File$it.kt", "$path/File$it.kt", false) }.sortedForListing()
+            }
+
+        override suspend fun read(path: String): String = ""
+        override suspend fun write(path: String, text: String) {}
     }
 
     private fun openEditorFile(): FrameSample {
@@ -421,5 +533,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         const val CODE_WIDTH = 1000
         const val CODE_HEIGHT = 800
         const val EDITOR_FILE = "Large.kt"
+        const val TYPE_LINE = 30
+        const val PROJECT_ROOT = "/project"
     }
 }

@@ -1,0 +1,97 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+
+/** Writes the file in front to disk. */
+object SaveFile : Action
+
+/** Closes the tab in front, saving it first when it has changes. */
+object CloseTab : Action
+
+/** Brings the next tab of the group to the front. */
+object NextTab : Action
+
+/** Brings the tab before to the front. */
+object PreviousTab : Action
+
+/** Opens the search for a file of the project by name. */
+object GoToFile : Action {
+    override val label: String get() = "Go to file"
+}
+
+/** Shows or hides the project tree. */
+object ToggleProjectTool : Action {
+    override val label: String get() = "Project tool window"
+}
+
+/** Opens the settings. */
+object OpenSettings : Action {
+    override val label: String get() = "Settings"
+}
+
+/** Makes the code larger by one step, in every file. */
+object ZoomIn : Action {
+    override val label: String get() = "Increase font size"
+}
+
+/** Makes the code smaller by one step, in every file. */
+object ZoomOut : Action {
+    override val label: String get() = "Decrease font size"
+}
+
+/** Opens the find bar of the file in front. */
+object FindInFile : Action {
+    override val label: String get() = "Find in file"
+}
+
+/** Opens the find bar with replace. */
+object ReplaceInFile : Action {
+    override val label: String get() = "Replace in file"
+}
+
+/** Moves the tab in front into a second editor group on the right. */
+object SplitRight : Action {
+    override val label: String get() = "Split right"
+}
+
+/** Puts the tabs of both editor groups back into one. */
+object Unsplit : Action
+
+/** Lists the project's folders again, for changes the file system did not report. */
+object ReloadProject : Action {
+    override val label: String get() = "Reload from disk"
+}
+
+/**
+ * The IDE's keys, in the key context `"ide"` that [IdeView] sets, so they apply only inside it.
+ * Bound once into [Kpui.keymap]; the command palette lists these actions with their keys.
+ */
+object IdeKeys {
+    /** The context [IdeView]'s root has. */
+    const val CONTEXT = "ide"
+
+    private var installed = false
+
+    /** Adds the bindings to [Kpui.keymap], once. */
+    fun install() {
+        if (installed) return
+        installed = true
+        Kpui.keymap.context(CONTEXT) {
+            // The editor handles Ctrl+S, Ctrl+F and Ctrl+R itself when it has focus; these are
+            // for the tree and the palette, and give the palette its keys to show.
+            bind("primary-s", SaveFile)
+            bind("primary-f", FindInFile)
+            bind("primary-r", ReplaceInFile)
+            bind("primary-w", CloseTab)
+            bind("ctrl-tab", NextTab)
+            bind("ctrl-shift-tab", PreviousTab)
+            bind("primary-shift-n", GoToFile)
+            bind("primary-shift-a", ToggleCommandPalette)
+            bind("alt-1", ToggleProjectTool)
+            bind("primary-alt-s", OpenSettings)
+            bind("primary-=", ZoomIn)
+            bind("primary--", ZoomOut)
+            bind("primary-\\", SplitRight)
+        }
+    }
+}

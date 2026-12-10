@@ -1600,6 +1600,27 @@ class WindowTest {
     }
 
     @Test
+    fun uniformListShowsTheRowsWhereAScrollHandleMovedIt() {
+        val handle = ScrollHandle()
+        val (window, _, host) = window {
+            div {
+                uniformList(count = 10_000, itemHeight = 20.px, block = { h(100.px); trackScroll(handle) }) { index ->
+                    text("Row $index")
+                }
+            }
+        }
+        window.redraw()
+        // The offset is applied as the list is painted, after it chose its rows: the next frame
+        // builds the rows for where it went, without anything else asking for one.
+        handle.scrollTo(0f, 20_000f)
+        val before = host.frames
+        window.redraw()
+        assertTrue(host.frames > before, "the list asks for another frame")
+        val scene = window.redraw()
+        assertTrue(scene.ops.filterIsInstance<DrawOp.Text>().any { it.layout.text == "Row 1000" })
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {

@@ -26,4 +26,18 @@ class NioProjectFsTest {
         root.toFile().deleteRecursively()
         Unit
     }
+
+    @Test
+    fun aWatchedFolderReportsANewFile() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-watch")
+        val seen = java.util.concurrent.LinkedBlockingQueue<String>()
+        val watch = NioProjectFs.watch(root.toString()) { seen.add(it) }!!
+        root.resolve("New.kt").writeText("val x = 1")
+        // The service polls on some systems: up to ten seconds.
+        val path = seen.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(root.resolve("New.kt").toString(), path)
+        watch.close()
+        root.toFile().deleteRecursively()
+        Unit
+    }
 }

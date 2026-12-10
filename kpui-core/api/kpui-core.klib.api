@@ -1229,6 +1229,7 @@ final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]
     final val width // dev.kpui/PaintScope.width|{}width[0]
         final fun <get-width>(): kotlin/Float // dev.kpui/PaintScope.width.<get-width>|<get-width>(){}[0]
 
+    final fun layout(kotlin/String, dev.kpui/TextStyle = ...): dev.kpui/TextLayout // dev.kpui/PaintScope.layout|layout(kotlin.String;dev.kpui.TextStyle){}[0]
     final fun line(dev.kpui/Point, dev.kpui/Point, dev.kpui/Color, kotlin/Float = ...) // dev.kpui/PaintScope.line|line(dev.kpui.Point;dev.kpui.Point;dev.kpui.Color;kotlin.Float){}[0]
     final fun path(dev.kpui/Path, dev.kpui/Color? = ..., dev.kpui/Color? = ..., kotlin/Float = ...) // dev.kpui/PaintScope.path|path(dev.kpui.Path;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
     final fun quad(dev.kpui/Rect, dev.kpui/Fill?, kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ...) // dev.kpui/PaintScope.quad|quad(dev.kpui.Rect;dev.kpui.Fill?;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]

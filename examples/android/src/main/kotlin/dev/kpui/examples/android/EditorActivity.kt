@@ -8,14 +8,19 @@ import dev.kpui.editor.model.SafProjectFs
 import dev.kpui.editor.ui.EditorView
 
 /**
- * The editor of roadmap track E on a phone, at stage E0: it opens a file through the system's
- * file picker and shows it read-only, scrolled by touch and flings. The picker gives the
+ * The editor of roadmap track E on a phone: it opens a file through the system's file picker
+ * and shows it read-only, scrolled by touch and flings. The editing of stage E1 stays off here
+ * until EM1 brings touch editing and a real input connection, tested with the soft keyboard;
+ * a tap still places the caret, for copying. The picker gives the
  * activity the right to read the file for as long as it lives, which is all a viewer needs;
  * the IDE of E2 and the phone shell of EM2 will keep folders across starts.
  */
 class EditorActivity : Activity() {
     private val editor by lazy {
-        EditorView(SafProjectFs(contentResolver)).also { it.onOpenFile = ::pickFile }
+        EditorView(SafProjectFs(contentResolver)).also {
+            it.onOpenFile = ::pickFile
+            it.code.readOnly = true
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

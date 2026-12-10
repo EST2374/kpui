@@ -1863,11 +1863,11 @@ and a GPG key as repository secrets, which only the maintainer can set up.
 Shared stages:
 
 - [x] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4 ([#30](https://github.com/EST2374/kpui/issues/30))
-- [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part) ([#31](https://github.com/EST2374/kpui/issues/31))
+- [x] E1 Editing core · Depends on: E0, I1, M7 (JVM part) ([#31](https://github.com/EST2374/kpui/issues/31))
 
 Desktop:
 
-- [ ] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
+- [x] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
 - [ ] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
 - [ ] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
 
@@ -1954,11 +1954,43 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - IME composition from M7 inside the code text area.
 - Tests: buffer and editing operations as common unit tests; caret and selection through
   `HeadlessWindow`.
+- Progress:
+  - [x] Done: `Document` in `editor.model` holds the rope, sorted selections with a primary
+    one, and a history of ropes (the rope is immutable, so undo keeps snapshots that share all
+    but the changed paths); typing and deleting group while they go on in one place. Every
+    command is an operation there, with common tests on the JVM and natively: moving by
+    character, word, line and page with a goal column, smart Home, carets above and below and
+    at the next occurrence (Alt+J), word and line selection, IDE-style line copy and paste,
+    auto-indent and blocks opened by Enter, Tab and Shift+Tab on lines, pairs of brackets and
+    quotes, `Brackets` (skipping strings and comments by the highlighter's tokens), `Search`
+    (literal, whole word, case, regular expressions with groups in the replacement), and an
+    input method's composition shown in the text and committed as one step. `CodeView` maps
+    keys, the mouse (click, Shift, Alt, double and triple click, drag by unit) and the input
+    method to it and draws carets, selections, the composition, the bracket pair and the
+    find bar's matches on a `Canvas` per line, measured with the new `PaintScope.layout`;
+    `EditorView` adds the find and replace bar (Ctrl+F, Ctrl+R), saving with Ctrl+S, and the
+    caret's line and column. The `editorType` benchmark types in the middle of the
+    100 000-line file in about 4.4 ms a frame on the JVM (median; moving the caret 3.7 ms).
+    Touch editing on the phone is EM1.
 
 **E2 · IDE shell.**
 - Project tree (virtualised, file watching), editor tabs, resizable splits, tool-window stripes,
   status bar, command palette and go-to-file with fuzzy matching, settings.
 - Light and dark theme through `Theme`/`StyleSheet`; screenshots of the shell in both.
+- **Part 1 done:** the project tree, editor tabs, the resizable split between them and the
+  status bar (`IdeView`; `ProjectTree` and `OpenFiles` in `editor.model`), built from the new
+  `splitPane`, `tabBar`/`tab` and `tree` of kpui-components. The desktop program opens a folder.
+  Tests in `WorkspaceTest`, `IdeTest` and `PanesTest`; pictures `ide-light` and `ide-dark` in
+  `examples/editor/shared/build/editor/`.
+- **Part 2 done:** a tool-window stripe (project tree, settings), go-to-file with a fuzzy match
+  of paths that marks the matched letters (`FileIndex`, `FileSearch`), the command palette of
+  A2 over the IDE's actions with their keys (`IdeActions.kt`, key context `ide`), settings for
+  the look, font size and tab size (`EditorSettings`), folders watched through
+  `ProjectFs.watch` (`java.nio`'s `WatchService` on the desktop), and the editor split into two
+  groups. Benchmark scenario `ideSwitch`. Pictures `ide-split` and `ide-go-to-file`.
+  Not done, for later stages: settings kept between runs, a file changed on disk reloaded in its
+  open editor, the same file in both groups at once (one `EditorView` per file), and more tool
+  windows, which come with E3 (problems, find usages).
 
 **E3 · Language support.**
 - LSP client in `commonMain` (JSON-RPC over an `LspTransport`; on the desktop a process the host

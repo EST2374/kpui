@@ -60,16 +60,22 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        val person = if (model.tab == PhoneTab.Contacts && model.access.allowed) model.openContact else null
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
-        val title = when (model.tab) {
-            PhoneTab.Keypad -> null
-            PhoneTab.Recents -> "Recents"
-            PhoneTab.Contacts -> "Contacts"
+        // A contact's page has its own top bar.
+        val title = when {
+            person != null -> null
+            model.tab == PhoneTab.Keypad -> null
+            model.tab == PhoneTab.Recents -> "Recents"
+            else -> "Contacts"
         }
         if (title != null) {
             div {
-                row(); itemsCenter(); h(60.px); px(20.px); flexNone()
-                text(title) { size(24.px); weight(FontWeight.Medium) }
+                row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
+                text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
+                if (model.tab == PhoneTab.Contacts && model.access.allowed) {
+                    roundIcon("contact-new", AppIcons.Plus) { model.edit(null) }
+                }
             }
         }
         div {
@@ -77,7 +83,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             when (model.tab) {
                 PhoneTab.Keypad -> keypad(model.dial)
                 PhoneTab.Recents -> gate { recents(model.calls) }
-                PhoneTab.Contacts -> gate { contactList(model.contacts) }
+                PhoneTab.Contacts -> gate { if (person != null) contactPage(person) else contactList(model.contacts) }
             }
         }
         tabBar()
@@ -101,7 +107,11 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
 
     private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) = div {
         id(key); flex1(); col(); center(); gap(4.px); cursorPointer()
-        onClick { model.tab = page }
+        onClick {
+            // The chosen tab tapped again goes back to its start, as on the phone's own app.
+            if (model.tab == page) model.closeContact()
+            model.tab = page
+        }
         val chosen = model.tab == page
         // The chosen tab is a block of signal colour with the cut corner, not a tinted icon.
         if (chosen) drop(theme.palette.surface, 16f)
@@ -293,7 +303,9 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
 
     private fun Div.contactRow(contact: Contact, contacts: ContactsModel) {
         val palette = theme.palette
-        row(); itemsCenter(); gap(12.px); h(56.px); px(20.px)
+        id("contact-${contact.id}"); row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
+        active { bg(palette.surfacePressed) }
+        onClick { model.open(contact) }
         portrait(contact, 44.px)
         val first = contact.numbers.firstOrNull()
         div {
@@ -306,7 +318,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             if (first != null) text(numberLine(first, contacts)) { size(13.px); color(palette.textMuted); ellipsis() }
         }
         if (first != null) {
-            // Only the button calls: a tap on the row will open the contact (T7).
+            // Only the button calls: a tap on the row opens the contact (T7).
             div {
                 id("call-${contact.id}"); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 active { bg(palette.surfacePressed) }
@@ -338,6 +350,122 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                 }
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A contact's page (T7)
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * One contact: the photo and name, buttons to call, write and edit, each number with its
+     * own call and message buttons, and the calls with them, as the phone's own contacts show.
+     */
+    private fun ParentElement.contactPage(contact: Contact) {
+        val palette = theme.palette
+        val first = contact.numbers.firstOrNull()
+        div {
+            col(); flex1(); minH(0.px)
+            onBack { model.closeContact() }
+            div {
+                row(); itemsCenter(); h(60.px); px(8.px); flexNone()
+                roundIcon("contact-back", AppIcons.Back) { model.closeContact() }
+                div { flex1() }
+                roundIcon("contact-edit", AppIcons.Edit) { model.edit(contact) }
+            }
+            val calls = model.callsWith(contact)
+            // Rows of one list: the head, each number, a header and the calls.
+            val rows = ArrayList<Any>(3 + contact.numbers.size + calls.size)
+            rows += contact
+            rows.addAll(contact.numbers)
+            if (calls.isNotEmpty()) rows += "calls"
+            rows.addAll(calls)
+            list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else r.toString() } },
+                estimatedHeight = 64.px, block = { id("contact-page"); flex1() }) { index ->
+                when (val row = rows[index]) {
+                    is Contact -> div {
+                        col(); itemsCenter(); gap(10.px); pt(8.px); pb(20.px)
+                        portrait(row, 112.px)
+                        div {
+                            row(); itemsCenter(); gap(6.px); px(20.px)
+                            text(row.name) { size(26.px); textCenter() }
+                            if (row.starred) icon(AppIcons.Star) { size(18.px); flexNone(); color(palette.accent) }
+                        }
+                        if (first != null) {
+                            div {
+                                row(); gap(12.px); pt(10.px)
+                                pageAction("contact-call", AppIcons.Call, "Call", accent = true) { model.dial.call(first.number) }
+                                pageAction("contact-message", AppIcons.Chat, "Message") { model.message(first.number) }
+                            }
+                        }
+                    }
+                    is PhoneNumber -> numberRow(row)
+                    is CallEntry -> pageCallRow(row)
+                    else -> div {
+                        px(24.px); pt(20.px); pb(6.px)
+                        text("Calls") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** One of the contact's numbers: a tap calls it, the bubble beside it writes to it. */
+    private fun Div.numberRow(number: PhoneNumber) {
+        val palette = theme.palette
+        px(12.px); py(3.px)
+        div {
+            id("number-${number.number}"); row(); itemsCenter(); gap(12.px); h(64.px); pl(16.px); pr(8.px); cursorPointer()
+            drop(palette.surface); active { opacity(0.6f) }
+            onClick { model.dial.call(number.number) }
+            div {
+                col(); flex1(); minW(0.px); gap(2.px)
+                text(model.contacts.format(number.number)) { size(16.px); ellipsis() }
+                if (number.label.isNotEmpty()) text(number.label) { size(13.px); color(palette.textMuted) }
+            }
+            roundIcon("message-${number.number}", AppIcons.Chat) { model.message(number.number) }
+            div {
+                w(44.px); h(44.px); flexNone(); row(); center()
+                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+            }
+        }
+    }
+
+    /** A call with the contact, on the contact's page: kind, length, day and time. */
+    private fun Div.pageCallRow(call: CallEntry) {
+        val palette = theme.palette
+        val calls = model.calls
+        row(); itemsCenter(); gap(14.px); h(48.px); px(28.px)
+        icon(directionIcon(call.type)) {
+            size(18.px); stroke(2f); flexNone()
+            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+        }
+        div {
+            col(); flex1(); minW(0.px)
+            val what = describe(call.type) + if (call.seconds > 0) " · " + callDuration(call.seconds) else ""
+            text(what) { size(14.px); ellipsis(); if (call.type.missed) color(palette.danger) }
+            text(model.contacts.format(call.number)) { size(12.px); color(palette.textMuted); ellipsis() }
+        }
+        text(calls.dayLabel(calls.dates.day(call.at)) + ", " + calls.dates.time(call.at)) { size(12.px); color(palette.textMuted) }
+    }
+
+    /** A large button under the contact's name. */
+    private fun ParentElement.pageAction(key: String, path: String, label: String, accent: Boolean = false, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); row(); itemsCenter(); gap(8.px); h(48.px); px(20.px); cursorPointer()
+        drop(if (accent) palette.accent else palette.surface, 16f); active { opacity(0.8f) }
+        onClick { onTap() }
+        val color = if (accent) palette.onAccent else palette.text
+        icon(path) { size(20.px); color(color); if (path != AppIcons.Call) stroke(2f) }
+        text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
+    }
+
+    /** A round icon button of a top bar. */
+    private fun ParentElement.roundIcon(key: String, path: String, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        icon(path) { size(22.px); stroke(2f); color(palette.text) }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -416,14 +544,23 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                         }
                     }
                     if (call.number.isNotEmpty()) {
+                        val person = model.contactFor(call)
                         div {
-                            row(); pl(32.px); pt(6.px)
+                            row(); gap(8.px); pl(32.px); pt(6.px)
                             div {
                                 id("call-back"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
                                 drop(palette.accent, 14f); active { opacity(0.8f) }
                                 onClick { model.dial.call(call.number) }
                                 icon(AppIcons.Call) { size(18.px); color(palette.onAccent) }
                                 text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
+                            }
+                            // The caller's page when they are a contact, else saving them as one.
+                            div {
+                                id("call-contact"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
+                                drop(palette.window, 14f); active { opacity(0.8f) }
+                                onClick { if (person != null) model.open(person) else model.edit(null, call.number) }
+                                icon(if (person != null) AppIcons.Contacts else AppIcons.Plus) { size(18.px); stroke(2f); color(palette.text) }
+                                text(if (person != null) "Contact" else "Save") { size(14.px); weight(FontWeight.Medium) }
                             }
                         }
                     }

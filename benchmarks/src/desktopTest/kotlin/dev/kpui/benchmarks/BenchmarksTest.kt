@@ -112,6 +112,33 @@ class BenchmarksTest {
     }
 
     @Test
+    fun editorTypeEditsTheMiddleOfAFile() {
+        val result = runner.run("editorType")
+        assertEquals(listOf("type", "caret"), result.measurements.map { it.name })
+        for (measurement in result.measurements) {
+            assertEquals(small.measuredFrames, measurement.samples.size)
+            for (sample in measurement.samples) {
+                assertPlausible(sample)
+                // The code view renders again, the editor's bar with the caret's place too.
+                assertTrue(sample.viewsRendered in 1..2, "rendered ${sample.viewsRendered} views")
+            }
+        }
+    }
+
+    @Test
+    fun ideSwitchGoesThroughTabsAndSearchesFiles() {
+        val result = runner.run("ideSwitch")
+        assertEquals(listOf("tabs", "goToFile"), result.measurements.map { it.name })
+        for (measurement in result.measurements) {
+            assertEquals(small.measuredFrames, measurement.samples.size)
+            for (sample in measurement.samples) {
+                assertPlausible(sample)
+                assertTrue(sample.viewsRendered >= 1, "a new tab or new matches render something")
+            }
+        }
+    }
+
+    @Test
     fun feedScrollsAndJumpsThroughRowsOfMixedHeights() {
         val result = runner.run("feed")
         assertEquals(listOf("scroll", "jump"), result.measurements.map { it.name })
@@ -186,7 +213,7 @@ class BenchmarksTest {
         val host = GpuBenchmarkHost.open() ?: return println("WGPU no adapter: skipped")
         try {
             val gpu = BenchmarkRunner(host, small)
-            for (scenario in listOf("bigList", "smallChange", "textHeavy", "editorScroll", "feed")) {
+            for (scenario in listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "feed")) {
                 for (measurement in gpu.run(scenario).measurements) {
                     assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
                     for (sample in measurement.samples) {

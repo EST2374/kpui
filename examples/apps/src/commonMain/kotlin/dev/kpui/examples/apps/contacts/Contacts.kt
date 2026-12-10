@@ -41,6 +41,13 @@ interface ContactSource {
 
     /** Calls [onChange] when a contact was added, changed or removed, in this app or another. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
+
+    /**
+     * Opens the platform's contact editor for the contact [id], or for a new contact holding
+     * [number] when [id] is `null` (APPS-ROADMAP.md, T7: the system's editor at first). What is
+     * saved there comes back through [observe].
+     */
+    fun edit(id: Long?, number: String = "") {}
 }
 
 /**
@@ -72,6 +79,27 @@ object PhoneNumbers {
             d.startsWith("0") && d.length > 3 -> "+" + country + d.substring(1)
             else -> d
         }
+    }
+
+    /**
+     * Whether [a] and [b] are the same number without knowing the phone's country: equal, or
+     * one written nationally (`0650 4201076`) and the other internationally with one to three
+     * digits of country code (`+43 650 4201076`). For matching the call log to a contact, where
+     * a wrong country code would hide every call.
+     */
+    fun sameAnywhere(a: String, b: String): Boolean {
+        val da = digits(a)
+        val db = digits(b)
+        if (da.isEmpty() || db.isEmpty()) return false
+        if (da == db || normalized(da) == normalized(db)) return true
+        fun national(d: String) = if (d.startsWith("0") && !d.startsWith("00")) d.substring(1) else null
+        fun international(d: String) = when {
+            d.startsWith("+") -> d.substring(1)
+            d.startsWith("00") -> d.substring(2)
+            else -> null
+        }
+        fun match(n: String?, i: String?) = n != null && i != null && n.length >= 6 && i.endsWith(n) && i.length - n.length in 1..3
+        return match(national(da), international(db)) || match(national(db), international(da))
     }
 
     /** Whether [a] and [b] are the same number in the phone's [country]. */
@@ -129,6 +157,13 @@ fun Contact.matches(query: String): Boolean {
 class SampleContacts(private val people: List<Contact> = defaults) : ContactSource {
     private var listeners = emptyList<() -> Unit>()
     private var current = people
+
+    /** What [edit] was asked to open, oldest first: a contact's id, or `null` for a new one. */
+    val edits = ArrayList<Pair<Long?, String>>()
+
+    override fun edit(id: Long?, number: String) {
+        edits += id to number
+    }
 
     override suspend fun contacts(): List<Contact> = current.sortedBy { it.name.lowercase() }
 

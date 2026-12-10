@@ -1042,6 +1042,8 @@ public final class dev/kpui/PaintScope {
 	public final fun getHeight ()F
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
+	public final fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;)Ldev/kpui/TextLayout;
+	public static synthetic fun layout$default (Ldev/kpui/PaintScope;Ljava/lang/String;Ldev/kpui/TextStyle;ILjava/lang/Object;)Ldev/kpui/TextLayout;
 	public final fun line-CBkLLDk (Ldev/kpui/Point;Ldev/kpui/Point;IF)V
 	public static synthetic fun line-CBkLLDk$default (Ldev/kpui/PaintScope;Ldev/kpui/Point;Ldev/kpui/Point;IFILjava/lang/Object;)V
 	public final fun path-ImQgFxo (Ldev/kpui/Path;Ldev/kpui/Color;Ldev/kpui/Color;F)V
