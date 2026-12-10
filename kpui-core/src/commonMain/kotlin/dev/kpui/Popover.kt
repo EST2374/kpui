@@ -289,8 +289,8 @@ class Popover internal constructor(
  *
  * Like an input, a popover is controlled: [onClose] asks to close it, and the caller sets
  * [open] to false. The window calls it for Escape and for a press outside the popover and its
- * anchor, when [dismissible]. The popover is always added, open or not, so the elements after
- * it keep their place among their siblings.
+ * anchor (for a finger, when it lifts), when [dismissible]. The popover is always added, open
+ * or not, so the elements after it keep their place among their siblings.
  *
  * - [at] anchors it to a point in window coordinates instead, such as where a context menu was
  *   asked for.
