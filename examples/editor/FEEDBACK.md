@@ -32,3 +32,10 @@ and what would have helped. When a framework change resolves a point, mark it *D
 6. **`HeadlessWindow.shows` matches substrings.** Asking whether line "1" is shown matches
    every number with a 1 in it; the tests use `find { it.text == "1" }` instead. Not wrong, but
    a `showsExactly` (or a note in the KDoc) would have saved a failed run.
+7. **The safe area showed only on the phone.** `EditorView` started with a plain `Div` as its
+   root, which the desktop tests and pictures accept, and on Android its bar lay under the
+   status bar. `surface()` keeps out of the system bars; nothing told the view it was missing.
+   A test can set `SystemAppearance.safeArea` by hand, but nothing hints at it. *Would help:* a
+   `HeadlessWindow` with a safe area (`safeArea = Edges(top = 24f)`) for phone
+   pictures, or a stale-read-like check that warns when a window's root ignores a non-zero safe
+   area.

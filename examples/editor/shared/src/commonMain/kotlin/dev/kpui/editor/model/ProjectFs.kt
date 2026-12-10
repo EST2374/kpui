@@ -16,6 +16,12 @@ interface ProjectFs {
 
     /** Replaces the file at [path] with [text], encoded as UTF-8. */
     suspend fun write(path: String, text: String)
+
+    /**
+     * The name to show for the file at [path]. A path's last part by default; where paths are
+     * opaque (Android's `content://` URIs) the implementation asks its provider.
+     */
+    suspend fun displayName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
 }
 
 /** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */

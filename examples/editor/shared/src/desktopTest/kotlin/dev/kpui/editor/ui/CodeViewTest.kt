@@ -131,6 +131,34 @@ class CodeViewTest {
     }
 
     @Test
+    fun theOpenButtonAsksForAFileAndShowsItUnderItsDisplayName() {
+        // As on Android: the path is an opaque URI, the name comes from the file system.
+        val fs = object : dev.kpui.editor.model.ProjectFs {
+            override suspend fun list(path: String) = emptyList<dev.kpui.editor.model.FsEntry>()
+            override suspend fun read(path: String): String = "fun main() {}"
+            override suspend fun write(path: String, text: String) {}
+            override suspend fun displayName(path: String) = "Main.kt"
+        }
+        val editor = EditorView(fs)
+        var asked = 0
+        editor.onOpenFile = { asked++; editor.open("content://docs/document/primary%3AMain.kt") }
+        val clock = VirtualClock()
+        val window = HeadlessWindow(390, 600, clock = clock) { Themed(Theme.light(), editor) }.also { host = it }
+        window.renderFrame()
+        assertTrue(window.shows("No file open"))
+        window.clickText("Open a file")
+        repeat(5) { clock.advance(10); window.renderFrame() }
+        assertEquals(1, asked)
+        assertTrue(window.shows("Main.kt"))
+        assertTrue(window.shows("1 line"))
+        assertFalse(window.shows("No file open"))
+        // The bar keeps an Open button for the next file.
+        window.clickText("Open")
+        assertEquals(2, asked)
+        window.screenshot(File(File("build/editor").apply { mkdirs() }, "editor-open-phone.png"))
+    }
+
+    @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme, size) in listOf(

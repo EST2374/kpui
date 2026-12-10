@@ -26,6 +26,13 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
     var loading: Boolean by state(false)
         private set
 
+    /**
+     * Asks the user for a file, through what the platform has (the system's file picker on
+     * Android), and calls [open] with it. With a handler the bar shows an Open button, and an
+     * editor without a file offers it in the middle.
+     */
+    var onOpenFile: (() -> Unit)? by state(null)
+
     /** The code view, with the text and how it is coloured. */
     val code = CodeView()
 
@@ -46,10 +53,11 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
     /** Reads the file at [path] through the [ProjectFs] this view was made with, and shows it. */
     fun open(path: String) {
         val files = checkNotNull(fs) { "This EditorView was made without a ProjectFs" }
-        val name = path.substringAfterLast('/').substringAfterLast('\\')
         loading = true
         launch {
+            var name = path.substringAfterLast('/').substringAfterLast('\\')
             try {
+                name = files.displayName(path)
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
                 val rope = withContext(Dispatchers.Default) { Rope.of(files.read(path)) }
                 show(name, rope)
@@ -68,10 +76,12 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
         val problem = error
         val busy = loading
         val lines = code.rope.lineCount
+        val pick = onOpenFile
         val palette = theme.palette
-        val root = Div()
+        // A surface keeps the bar and the code clear of a phone's status and navigation bars.
+        val root = surface()
         root.apply {
-            col(); sizeFull(); bg(palette.window); textColor(palette.text)
+            col()
             div {
                 row(); itemsCenter(); gap(12.px); px(12.px); h(32.px); shrink0()
                 bg(palette.surface); borderB(1.px); borderColor(palette.border)
@@ -85,9 +95,16 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
                     else -> "$lines lines"
                 }
                 text(status) { color(palette.textMuted) }
+                if (pick != null) button("Open", ButtonVariant.Ghost) { h(28.px); onClick { pick() } }
             }
             if (problem != null) {
                 div { p(16.px); text(problem) { color(palette.danger) } }
+            } else if (name == null && !busy && pick != null) {
+                div {
+                    col(); flex1(); center(); gap(12.px)
+                    text("No file open") { color(palette.textMuted) }
+                    button("Open a file", ButtonVariant.Primary) { onClick { pick() } }
+                }
             } else {
                 child(code)
             }
