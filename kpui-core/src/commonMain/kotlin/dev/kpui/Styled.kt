@@ -299,6 +299,40 @@ fun <S : Styled> S.mr(value: Px): S = apply { style.margin = style.margin.copy(r
 fun <S : Styled> S.mb(value: Px): S = apply { style.margin = style.margin.copy(bottom = value.value) }
 fun <S : Styled> S.ml(value: Px): S = apply { style.margin = style.margin.copy(left = value.value) }
 
+/**
+ * `auto` margins on all four sides, as CSS's `margin: auto`: the element keeps its own size and
+ * sits in the middle of the space around it, in a flex line, a block, a grid cell, or between
+ * the insets of an [absolute] element of a fixed size. See [mxAuto].
+ */
+fun <S : Styled> S.mAuto(): S = apply { style.margin = Edges.all(Float.NaN) }
+
+/**
+ * `auto` margins left and right, as Tailwind's `mx-auto`: in a block, a child with [maxW]
+ * fills the width up to it and is centred, the usual way to centre a page's column; in a [row]
+ * a child with both takes the free space on either side of it. An `auto` margin takes free
+ * space before `justify*` sees any, and across a line it replaces `items*`/`self*`. Without
+ * free space it is 0. A later [mx], [ml] or [mr] replaces it.
+ */
+fun <S : Styled> S.mxAuto(): S = apply { style.margin = style.margin.copy(left = Float.NaN, right = Float.NaN) }
+
+/** `auto` margins at the top and bottom, which centre the element vertically. See [mxAuto]. */
+fun <S : Styled> S.myAuto(): S = apply { style.margin = style.margin.copy(top = Float.NaN, bottom = Float.NaN) }
+
+/** An `auto` top margin, which pushes the element to the bottom: a footer under a column's content. See [mxAuto]. */
+fun <S : Styled> S.mtAuto(): S = apply { style.margin = style.margin.copy(top = Float.NaN) }
+
+/** An `auto` right margin, which pushes what follows to the right end of a [row]. See [mxAuto]. */
+fun <S : Styled> S.mrAuto(): S = apply { style.margin = style.margin.copy(right = Float.NaN) }
+
+/** An `auto` bottom margin, which pushes what follows to the bottom of a [col]. See [mxAuto]. */
+fun <S : Styled> S.mbAuto(): S = apply { style.margin = style.margin.copy(bottom = Float.NaN) }
+
+/**
+ * An `auto` left margin, which pushes the element, and what follows it, to the right end of a
+ * [row]: the actions at the end of a toolbar, without a `spacer()`. See [mxAuto].
+ */
+fun <S : Styled> S.mlAuto(): S = apply { style.margin = style.margin.copy(left = Float.NaN) }
+
 // ---------------------------------------------------------------------------------------------
 // Position
 // ---------------------------------------------------------------------------------------------

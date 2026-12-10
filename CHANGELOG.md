@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `margin: auto` (roadmap L3). `mAuto()`, `mxAuto()`, `myAuto()`, `mtAuto()`,
+  `mrAuto()`, `mbAuto()` and `mlAuto()` take free space in flex lines before `justify`, place
+  an item across its line instead of stretching it, centre a child of a block up to its
+  `maxW`, in its grid cell, or between the insets of an absolute box. `Style.margin` keeps an
+  `auto` side as NaN.
+
 - `kpui-core`: grid layout (roadmap L1). `grid()`, `gridCols(…)`, `gridRows(…)` and
   `gridAutoRows(…)` take tracks (`GridTrack`): lengths, `auto`, `Fr` (`1.fr`) and `MinMax`
   (`minmax(0.px, 1.fr)`); `gridCols(3)` makes three equal columns. Children are placed row by

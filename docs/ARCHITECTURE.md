@@ -348,6 +348,13 @@ Two deliberate simplifications of the CSS rules: a flex item with an explicit si
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.
 
+Margins can be `auto` (roadmap L3), stored as NaN in `Style.margin`. Collecting an item
+(`setMargins`) turns them into 0 and a flag per side, so that nothing downstream adds a NaN; the
+flags then give the free space of a flex line to the `auto` margins before `justify`, place an
+item across its line in place of its alignment (in a flex line it no longer stretches; in a
+block it does, up to its maximum, as CSS's `mx-auto` needs), centre a child in its grid cell,
+and centre an absolute box of a fixed size between its insets.
+
 `Display.Grid` (roadmap L1) is CSS grid's track sizing and its sparse, row-by-row placement,
 written into the same engine rather than taken from Taffy: a binding would need a native
 library on every target (the JVM, Android, Kotlin/Native and the browser), and a port would
