@@ -38,9 +38,16 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
 import dev.kpui.View as KpuiRootView
+
+/**
+ * The view whose edges [SystemAppearance.safeArea] holds: the one in front. Activities of one
+ * process share the safe area (the launcher and the apps it starts, say), and each has a view.
+ */
+private var safeAreaOwner: WeakReference<KpuiView>? = null
 
 /**
  * Shows a kpui [dev.kpui.View] inside the Android view system. Use it like any other view, in a
@@ -161,6 +168,7 @@ class KpuiView @JvmOverloads constructor(
         accessibility.onDetachedFromWindow()
         window?.touchCancel()
         updateBackCallback()
+        if (safeAreaOwner?.get() === this) safeAreaOwner = null
     }
 
     // -----------------------------------------------------------------------------------------
@@ -169,7 +177,28 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         // The view draws edge to edge; the UI learns through the safe area where system bars,
-        // cutouts and the keyboard are, and pads its root accordingly.
+        // cutouts and the keyboard are, and pads its root accordingly. A keyboard that opens
+        // grows the safe area, and the window scrolls the focused field back into view by itself.
+        // The safe area is one for the whole process, so only the view in front writes it: a
+        // view behind another activity would otherwise leave its keyboard's room there.
+        val area = safeAreaOf(insets)
+        if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area)
+        return insets
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        // Back in front, after another activity of this process (or this one's own keyboard,
+        // closed while it was hidden) left its own edges in the shared safe area.
+        if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it)) }
+    }
+
+    private fun claimSafeArea(area: Edges) {
+        safeAreaOwner = WeakReference(this)
+        if (SystemAppearance.safeArea != area) SystemAppearance.safeArea = area
+    }
+
+    private fun safeAreaOf(insets: WindowInsets): Edges {
         val left: Int
         val top: Int
         val right: Int
@@ -186,10 +215,7 @@ class KpuiView @JvmOverloads constructor(
                 right = insets.systemWindowInsetRight; bottom = insets.systemWindowInsetBottom
             }
         }
-        // A keyboard that opens grows the safe area, and the window scrolls the focused field
-        // back into view by itself.
-        SystemAppearance.safeArea = Edges(top / density, right / density, bottom / density, left / density)
-        return insets
+        return Edges(top / density, right / density, bottom / density, left / density)
     }
 
     override fun onDraw(canvas: Canvas) {
