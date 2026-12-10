@@ -27,6 +27,19 @@ internal class MemoryFs(vararg files: Pair<String, String>) : ProjectFs {
 
     override suspend fun write(path: String, text: String) {
         contents[path] = text
+        changed(path)
+    }
+
+    val watchers = HashMap<String, MutableList<(String) -> Unit>>()
+
+    override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
+        watchers.getOrPut(folder) { ArrayList() }.add(changed)
+        return AutoCloseable { watchers[folder]?.remove(changed) }
+    }
+
+    /** Tells the watchers of [path]'s folder, as a disk does when it is written. */
+    fun changed(path: String) {
+        watchers[path.substringBeforeLast('/')]?.toList()?.forEach { it(path) }
     }
 }
 
@@ -74,6 +87,32 @@ class WorkspaceTest {
         fs.contents["/p/LICENSE"] = ""
         tree.reload()
         assertEquals("src build.gradle.kts LICENSE README.md", tree.shown())
+    }
+
+    @Test
+    fun listedFoldersAreWatchedUntilTheTreeCloses() = runTest {
+        val tree = ProjectTree(fs, "/p")
+        val changed = ArrayList<String>()
+        tree.onFolderChange = { changed.add(it) }
+        tree.load()
+        tree.toggle("/p/src")
+        fs.contents["/p/src/Main.kt"] = ""
+        fs.changed("/p/src/Main.kt")
+        fs.changed("/p/src/test/AppTest.kt")
+        assertEquals(listOf("/p/src"), changed, "test was never listed, so nobody watches it")
+        tree.reload("/p/src")
+        assertEquals(listOf("main", "test", "Main.kt"), tree.rows.filter { it.depth == 1 }.map { it.entry.name })
+        tree.close()
+        fs.changed("/p/src/Main.kt")
+        assertEquals(1, changed.size)
+    }
+
+    @Test
+    fun settingsZoomWithinLimits() {
+        val settings = EditorSettings()
+        assertEquals(14f, settings.zoom(1).fontSize)
+        assertEquals(EditorSettings.MAX_FONT, settings.zoom(100).fontSize)
+        assertEquals(EditorSettings.MIN_FONT, settings.zoom(-100).fontSize)
     }
 
     @Test

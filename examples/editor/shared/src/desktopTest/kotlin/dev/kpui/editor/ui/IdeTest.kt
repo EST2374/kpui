@@ -144,7 +144,8 @@ class IdeTest {
         val ide = IdeView(project(), "/work/kpui")
         val window = open(ide)
         val divider = window.boundsOf("divider")
-        assertEquals(260f, divider.x, 1f)
+        // Right of the tool stripe, which is 36 wide.
+        assertEquals(36f + 260f, divider.x, 1f)
         window.window.mouseDown(divider.center.x, 300f)
         window.window.mouseMove(divider.center.x + 60f, 300f)
         window.renderFrame()
@@ -152,7 +153,7 @@ class IdeTest {
         window.window.mouseUp(divider.center.x + 100f, 300f)
         window.renderFrame()
         assertEquals(360f, ide.sidebarWidth, 1f)
-        assertEquals(360f, window.boundsOf("divider").x, 1f)
+        assertEquals(36f + 360f, window.boundsOf("divider").x, 1f)
         window.window.mouseDown(window.boundsOf("divider").center.x, 300f)
         window.window.mouseMove(10f, 300f)
         window.window.mouseUp(10f, 300f)
@@ -161,9 +162,120 @@ class IdeTest {
     }
 
     @Test
+    fun goToFileFindsAFileByAFuzzyNameAndOpensIt() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        window.key("n", Modifiers(control = true, shift = true))
+        assertTrue(ide.goToFileOpen)
+        for (c in "AT") window.window.textInput(c.toString())
+        settle(window)
+        assertEquals("src/test/AppTest.kt", ide.fileMatches().first().file.relative)
+        assertTrue(window.shows("src/test"), "the folder beside the name")
+        window.key(Keys.Enter)
+        assertFalse(ide.goToFileOpen)
+        assertEquals("/work/kpui/src/test/AppTest.kt", ide.files.activePath)
+        assertTrue(window.shows("class AppTest"))
+    }
+
+    @Test
+    fun theCommandPaletteListsTheIdesCommandsWithTheirKeys() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        window.key("a", Modifiers(control = true, shift = true))
+        assertTrue(ide.paletteOpen)
+        assertTrue(window.shows("Go to file"))
+        assertTrue(window.shows("Ctrl+Shift+N"))
+        for (c in "split") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(window.shows("Split right"))
+        window.key(Keys.Escape)
+        assertFalse(ide.paletteOpen)
+    }
+
+    @Test
+    fun theProjectToolHidesAndTheFontGrowsInEveryFile() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/README.md")
+        settle(window)
+        window.key("1", Modifiers(alt = true))
+        assertFalse(ide.projectToolOpen)
+        assertFalse(window.shows("build.gradle.kts"), "the tree is gone")
+        window.click("Project (Alt+1)")
+        settle(window)
+        assertTrue(ide.projectToolOpen)
+        window.key("=", ctrl)
+        window.key("=", ctrl)
+        assertEquals(15f, ide.editorOf("/work/kpui/README.md")!!.code.fontSize)
+        ide.open("/work/kpui/build.gradle.kts")
+        settle(window)
+        assertEquals(15f, ide.editorOf("/work/kpui/build.gradle.kts")!!.code.fontSize, "a file opened later too")
+    }
+
+    @Test
+    fun theSettingsChangeTheLookAndTheTabSize() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/README.md")
+        settle(window)
+        window.click("Settings (Ctrl+Alt+S)")
+        settle(window)
+        assertTrue(ide.settingsOpen)
+        window.clickText("Dark")
+        settle(window)
+        assertEquals(dev.kpui.editor.model.Appearance.Dark, ide.settings.appearance)
+        window.click("Tab size more")
+        settle(window)
+        assertEquals(5, ide.editorOf("/work/kpui/README.md")!!.code.tabSize)
+        assertTrue(window.shows("5 spaces"))
+        window.clickText("Done")
+        settle(window)
+        assertFalse(ide.settingsOpen)
+    }
+
+    @Test
+    fun theEditorSplitsIntoTwoGroupsAndBack() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/README.md")
+        ide.open("/work/kpui/build.gradle.kts")
+        settle(window)
+        window.key("\\", ctrl)
+        assertEquals(2, ide.groups.size)
+        assertEquals(listOf("/work/kpui/README.md"), ide.groups[0].paths)
+        assertEquals(listOf("/work/kpui/build.gradle.kts"), ide.groups[1].paths)
+        assertTrue(window.shows("# kpui") && window.shows("kotlin(\"jvm\")"), "both files show")
+        // A file opens in the group that was pressed last.
+        window.window.mouseDown(window.boundsOf("group0").center.x, window.boundsOf("group0").center.y)
+        window.window.mouseUp(window.boundsOf("group0").center.x, window.boundsOf("group0").center.y)
+        settle(window)
+        assertEquals(0, ide.activeGroup)
+        ide.open("/work/kpui/src/main/Util.kt")
+        assertEquals(listOf("/work/kpui/README.md", "/work/kpui/src/main/Util.kt"), ide.groups[0].paths)
+        // Opening a file of the other group goes there.
+        ide.open("/work/kpui/build.gradle.kts")
+        assertEquals(1, ide.activeGroup)
+        ide.unsplit()
+        settle(window)
+        assertEquals(1, ide.groups.size)
+        assertEquals("/work/kpui/build.gradle.kts", ide.files.activePath)
+    }
+
+    @Test
+    fun aFileAddedOnDiskShowsInTheTree() {
+        val fs = project()
+        val ide = IdeView(fs, "/work/kpui")
+        val window = open(ide)
+        fs.contents["/work/kpui/LICENSE"] = ""
+        fs.changed("/work/kpui/LICENSE")
+        settle(window)
+        assertTrue(window.shows("LICENSE"))
+    }
+
+    @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
-        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark())) {
+        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark())) {
             val ide = IdeView(project(), "/work/kpui")
             val window = open(ide, 1100, 700, theme, scale = 2f)
             ide.toggle("/work/kpui/src")
@@ -174,6 +286,16 @@ class IdeTest {
             ide.open("/work/kpui/src/main/App.kt")
             ide.select("/work/kpui/src/main/App.kt")
             settle(window)
+            if (name == "ide-split") {
+                ide.splitRight()
+                settle(window)
+            }
+            if (name == "ide-go-to-file") {
+                ide.openGoToFile()
+                settle(window)
+                ide.searchFile("apt")
+                settle(window)
+            }
             window.screenshot(File(out, "$name.png"))
             window.dispose()
             host = null

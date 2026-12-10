@@ -126,6 +126,19 @@ class BenchmarksTest {
     }
 
     @Test
+    fun ideSwitchGoesThroughTabsAndSearchesFiles() {
+        val result = runner.run("ideSwitch")
+        assertEquals(listOf("tabs", "goToFile"), result.measurements.map { it.name })
+        for (measurement in result.measurements) {
+            assertEquals(small.measuredFrames, measurement.samples.size)
+            for (sample in measurement.samples) {
+                assertPlausible(sample)
+                assertTrue(sample.viewsRendered >= 1, "a new tab or new matches render something")
+            }
+        }
+    }
+
+    @Test
     fun feedScrollsAndJumpsThroughRowsOfMixedHeights() {
         val result = runner.run("feed")
         assertEquals(listOf("scroll", "jump"), result.measurements.map { it.name })

@@ -93,3 +93,19 @@ and what would have helped. When a framework change resolves a point, mark it *D
     selection with the keys and has to scroll it into view: a `ScrollHandle` and
     `index * rowHeight` against the viewport, from `event.bounds`. A `revealItem(index)` on
     `uniformList`, as `ListHandle` has for `list`, would do it (point 5).
+
+## Stage E2 (IDE shell, part 2)
+
+19. **No way to hear about a press or focus inside a subtree.** An editor group becomes the
+    active one when the user clicks into it, but the code view consumes its presses, and
+    `onFocusChange` fires only on the element that takes the focus. Workaround: the code view
+    calls an `onFocus` of its own, which the IDE sets per editor. *Would help:* a focus-within
+    handler (`onFocusWithin`), or press handlers that see the event before the inner elements
+    do (a capture phase).
+20. **`Placement` has no "to the right, centred".** The tool stripe's tooltips sit to the
+    right of a 28 px button; `RightStart` puts their top at its top, a little high.
+21. **The command palette is for actions only.** Go-to-file is the same box with a field and a
+    list of entries, but its entries are files, not `Action`s, so it is built again in the
+    editor (`IdeView.goToFile`), Up/Down and all. *Would help:* a `quickPick` in the components
+    that the palette is one use of: entries of any kind, a fuzzy filter or the caller's own,
+    marks on the matched letters.

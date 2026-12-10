@@ -1861,7 +1861,7 @@ Shared stages:
 
 Desktop:
 
-- [ ] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
+- [x] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
 - [ ] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
 - [ ] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
 
@@ -1975,9 +1975,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
   status bar (`IdeView`; `ProjectTree` and `OpenFiles` in `editor.model`), built from the new
   `splitPane`, `tabBar`/`tab` and `tree` of kpui-components. The desktop program opens a folder.
   Tests in `WorkspaceTest`, `IdeTest` and `PanesTest`; pictures `ide-light` and `ide-dark` in
-  `examples/editor/shared/build/editor/`. Left for part 2: tool-window stripes, go-to-file and
-  the command palette with fuzzy matching, settings, file watching, splits of the editor, and
-  an `ideOpen` benchmark scenario.
+  `examples/editor/shared/build/editor/`.
+- **Part 2 done:** a tool-window stripe (project tree, settings), go-to-file with a fuzzy match
+  of paths that marks the matched letters (`FileIndex`, `FileSearch`), the command palette of
+  A2 over the IDE's actions with their keys (`IdeActions.kt`, key context `ide`), settings for
+  the look, font size and tab size (`EditorSettings`), folders watched through
+  `ProjectFs.watch` (`java.nio`'s `WatchService` on the desktop), and the editor split into two
+  groups. Benchmark scenario `ideSwitch`. Pictures `ide-split` and `ide-go-to-file`.
+  Not done, for later stages: settings kept between runs, a file changed on disk reloaded in its
+  open editor, the same file in both groups at once (one `EditorView` per file), and more tool
+  windows, which come with E3 (problems, find usages).
 
 **E3 · Language support.**
 - LSP client in `commonMain` (JSON-RPC over an `LspTransport`; on the desktop a process the host
