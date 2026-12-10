@@ -596,6 +596,16 @@ private fun appShots(shot: Shot) {
         window.window.mouseDown(195f, 300f)
         for (k in 1..6) window.window.mouseMove(195f + 4f * k, 300f + 30f * k)
     }
+    // G3: a video, paused at 0:12, with its controls between the picture and the bottom bar.
+    // The desktop has no player, so its thumbnail stands where the picture plays on a phone.
+    photo("photos-viewer-video") { model, window ->
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        val video = model.video!!
+        video.pause()
+        video.seek(12_000, dragging = false)
+    }
     photo("photos-trash") { model, window ->
         repeat(5) {
             model.open(model.media.first())

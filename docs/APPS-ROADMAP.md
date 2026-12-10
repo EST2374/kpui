@@ -31,7 +31,7 @@ Gallery (daily use first)
 
 - [x] G1 A media source and the photo grid · Depends on: U1, K8
 - [x] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
-- [ ] G3 Videos · Depends on: G2, K12
+- [x] G3 Videos · Depends on: G2, K12 (the controls sit below the video until K12)
 - [x] G4 Albums · Depends on: G1
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [x] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
@@ -380,6 +380,24 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Tests: the model's play and pause state; the platform view's box in the viewer.
 - On the phone: a 4K video from the camera plays smoothly, seeks, and keeps playing on rotation.
 
+- Built: `gallery/Video.kt` (`VideoModel`, and `VideoPlayer` and `VideoListener` for the
+  platform) in common code; `MediaSource.player` hands out a player for the video in front,
+  `SampleMedia` a made-up one that plays by a clock. The viewer fits a video between its bars
+  and the controls (play, position, seek bar, length, sound) below it; a tap hides them and
+  the video has the screen, a double tap skips ten seconds back or on, and at its end the
+  thumbnail shows with a play mark that starts it again. The app in the background frees the
+  player (`onStop`; back only stops a task's first activity on Android 12+) and comes back
+  paused where it was. On Android `AndroidVideo` is a `MediaPlayer` on a `TextureView`, which
+  moves with the pages as kpui places it; it asks for the audio focus and pauses when another
+  app takes it. kpui Photos also opens videos from other apps (G6's viewer). Eight cases in
+  `GalleryVideoTest`, one screenshot (`photos-viewer-video`). Checked on the S24 with made-up
+  videos: a 4K one plays on the hardware decoder, a portrait one with rotation metadata shows
+  upright, seeking, pausing, the end and rotation work. Each step of the position costs a
+  frame of about 8 ms (FEEDBACK.md, gallery 38).
+- Left for later: motion photos; the controls over the picture (K12); headphones unplugged
+  (`ACTION_AUDIO_BECOMING_NOISY`) do not pause it yet; HDR videos show as the platform's
+  `TextureView` maps them.
+
 ### G4 · Albums
 
 - Albums from the bucket of each file (Camera, Screenshots, WhatsApp Images, Downloads): a grid
@@ -446,7 +464,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   on its own (its name and size in the bar), and among its neighbours once it is found in the
   library: a `MediaStore` URI names its id, any other URI is looked up by name and size. On its
   own it is not edited, shared or deleted; back, the system's or the bar's, returns to the app
-  that opened it. Video stays with Samsung's apps until G3.
+  that opened it. Since G3 it takes `video/*` as well; it is not the phone's default for
+  videos unless the user picks it.
 - Checked on the S24: Android lists kpui Photos for `ACTION_VIEW` and `ACTION_REVIEW` on
   pictures; a review of the newest photo and a `file:` screenshot both open among their
   neighbours (swiping goes on through the library); back returns. Not checked: a real file
