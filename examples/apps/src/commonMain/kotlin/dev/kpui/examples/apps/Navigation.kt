@@ -191,16 +191,22 @@ private const val GESTURE_SHIFT = 0.3f
  *
  * Each screen is drawn in a box that fills the host, keyed by its depth in the stack; [screen]
  * styles it further (`col()` is set).
+ *
+ * [takesBack] false leaves back to the system although there is a screen below: an `onBack`
+ * always consumes back (FEEDBACK.md, gallery 18), so a host whose back would do nothing, such
+ * as a viewer another app opened over an album, must not register one, or the system's back
+ * never reaches that app.
  */
 fun <S : Any> ParentElement.navHost(
     nav: Nav<S>,
     key: String = "nav",
     back: () -> Boolean = nav::pop,
+    takesBack: Boolean = true,
     screen: Div.(S) -> Unit,
 ): Div = div {
     id(key)
     flex1(); minH(0.px); relative(); overflowHidden(); col()
-    if (nav.canPop) {
+    if (nav.canPop && takesBack) {
         onBack {
             back()
             // A back that closed something of the model's own instead of popping leaves the

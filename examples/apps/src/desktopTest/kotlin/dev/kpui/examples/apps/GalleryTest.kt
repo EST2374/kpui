@@ -614,6 +614,32 @@ class GalleryTest {
     }
 
     @Test
+    fun theSystemBackLeavesALibraryPictureAnotherAppOpened() {
+        // The album the photo lies over is a screen of the stack, which takes back while there
+        // is one below; here it must not, or the system's back never returns to the other app.
+        val (window, model) = open(editable())
+        val photo = model.media.first { !it.video }
+        model.openExternal("sample:${photo.id}", "image/jpeg")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(photo, model.viewing)
+        assertTrue(model.nav.canPop, "over its album")
+        assertFalse(window.window.handlesBack, "back belongs to the system")
+        assertFalse(window.window.back())
+        assertEquals(photo, model.viewing)
+        // The details are the viewer's own: back closes them first, then is the system's again.
+        model.openDetails()
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(window.window.handlesBack)
+        assertTrue(window.window.back())
+        window.advance(0)
+        window.renderFrame()
+        assertFalse(model.detailsOpen)
+        assertFalse(window.window.handlesBack)
+    }
+
+    @Test
     fun aPictureOfTheLibraryFoundOnlyOnceTheLibraryIsRead() {
         // Opened before the first read: shown on its own at once, then among its neighbours.
         val source = editable()

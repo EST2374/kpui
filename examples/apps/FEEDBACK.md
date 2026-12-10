@@ -488,3 +488,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     value with a duration of 0, and the slide that follows gives the same box a new target. On
     the phone, `uiautomator dump` lists kpui's elements through the accessibility tree (M8),
     which found the test album's button without a screenshot of the maintainer's photos.
+38. **18 again, one level down.** When another app opens one of the library's photos, the
+    viewer lies over its album (G6), so the `navHost` below has a screen to pop and registered
+    `onBack`. The gallery's back returned `false` there, but the `onBack` had taken back
+    already, and the system's back did nothing in the viewer: only its own back button left.
+    The viewer's workaround from 18 did not cover it, because the handler that swallowed back
+    belonged to the stack, not to the viewer. Workaround: `navHost(takesBack = ...)`, which the
+    gallery sets to false while an external viewer shows. Every host of an `onBack` has to know
+    whether some view over it wants the system to have back. *Would help:* the same as 18, an
+    `onBack` that returns whether it took back: then the stack's `back = model::back` would
+    have said `false` and Android would have finished the activity, with no flag in between.
