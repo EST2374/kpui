@@ -51,7 +51,7 @@ jobs:
       # The gallery's fonts (Noto Sans, its Hebrew and Arabic) come from Ubuntu's packages, as
       # the screenshots' do in CI.
       - name: Fonts
-        run: sudo apt-get update && sudo apt-get install -y fontconfig fonts-noto-core
+        run: .github/scripts/apt-update.sh && sudo apt-get install -y fontconfig fonts-noto-core
 
       - name: API reference
         run: ./gradlew :dokkaGenerate --stacktrace

@@ -42,7 +42,7 @@ jobs:
       # The same machine as CI: kpui-native's bindings are made from these headers.
       - name: Install rendering dependencies
         run: >-
-          sudo apt-get update && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
+          .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
           pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev
 
       - name: Cache SDL3
