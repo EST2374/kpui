@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` and `kpui-components`: a sheet (`sheet`, or a modal `popover` at
+  `Placement.Bottom` that is `dismissible`) follows a finger or the mouse that drags it down.
+  Let go past a quarter of its height, or flicked down, it asks to close (`onClose`); let go
+  before, it glides back. Its scrim fades as it goes. A button the drag started on is not
+  pressed, and a list inside scrolls as before.
 - `kpui-core`: baseline alignment. `itemsBaseline()` and `selfBaseline()` (`Align.Baseline`) line
   up the first baselines of the children of a row: texts of different sizes and text inputs.
   `TextLayout.firstBaseline` says where a text's first line stands (by default its bottom), and

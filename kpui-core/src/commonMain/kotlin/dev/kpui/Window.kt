@@ -263,6 +263,8 @@ class Window(private val host: WindowHost, private val root: View) {
     private var pressed: List<ElementId> = emptyList()
     // Set by holdPress: the press stays a drag and never becomes a scroll.
     private var pressHeld = false
+    // Whether an element claimed the press (claimPress): it then makes no click.
+    private var pressClaimed = false
     // The platform view that shares the press, which then makes no click, and whether an
     // element took it from that view (holdPress).
     private var platformPress: Any? = null
@@ -1714,6 +1716,9 @@ class Window(private val host: WindowHost, private val root: View) {
             pushTextStyle(popover.inheritedText)
             inherited = popover.inheritedValues
             try {
+                // A sheet pulled down by a finger moves with it, and its scrim fades.
+                val pulled = popover.sheetOffset(this)
+                popover.fadeScrim(this, pulled)
                 // The scrim belongs to nothing below it: hovering it hovers nothing there.
                 currentHitbox = -1
                 popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
@@ -1726,7 +1731,7 @@ class Window(private val host: WindowHost, private val root: View) {
                     placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
                 val boxFirst = hitboxes.size
-                popover.box.paint(Point(placed.x - node.x, placed.y - node.y), this)
+                popover.box.paint(Point(placed.x - node.x, placed.y - node.y + pulled), this)
                 val boxId = popover.box.idOrNull ?: continue
                 val anchorId = popover.parent?.idOrNull?.takeIf { hitboxes.indexOf(it) in 0 until boxFirst }
                 open.add(OpenPopover(id, popover, boxId, anchorId, boxFirst, hitboxes.size, restoreFocus = null))
@@ -2443,7 +2448,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left) {
             // A press that a native view had is its click, not one of the elements around it,
             // and a long press is not a click either.
-            if (platformPress == null && !clickSuppressed) {
+            if (platformPress == null && !clickSuppressed && !pressClaimed) {
                 val pressedSet = wasPressed.toSet()
                 val clickChain = chainAt(point).filter { it.id in pressedSet }
                 bubble(clickChain, MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)) { it.clickHandler }
@@ -2482,7 +2487,18 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
+    /**
+     * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
+     * dragged down) has it, and what is under the finger when it lifts was not tapped.
+     */
+    internal fun claimPress() {
+        if (pressed.isEmpty()) return
+        holdPress()
+        pressClaimed = true
+    }
+
     private fun releasePress() {
+        pressClaimed = false
         pressHeld = false
         platformPress = null
         platformPressTaken = false
