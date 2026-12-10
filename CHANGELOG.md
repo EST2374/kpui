@@ -11,6 +11,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-gpu`: on Kotlin/Native a window no longer crashes when the glyph atlas empties a page
   of several path masks (`ConcurrentModificationException` in `GlyphAtlas`), as the native
   gallery did after some scrolling.
+- `kpui-core`: Escape is back. A plain Escape that no element used closes the popover on top
+  or runs the `onBack` painted last, as the mouse's back button does; a field that handles
+  Escape keeps it.
+- `kpui-core`: predictive back. `onBackProgress { }` (`BackGestureEvent` with
+  `BackGesturePhase` and `BackEdge`) follows the system's back gesture while it runs, so that a
+  screen can move with the finger; it reaches the element that `onBack` would go to, and
+  nothing while a popover that back closes is open. On Android 14 and later `KpuiView`
+  registers an `OnBackAnimationCallback` and sends it through `Window.backStarted`,
+  `backProgressed` and `backCancelled`; the desktop sends nothing.
 - `kpui-native`: touch. A native window takes SDL's finger events as the window's touch
   gestures (taps, drags, scrolling with fling, long presses, pinches), as on Android, without
   counting the mouse events SDL makes of a finger a second time.

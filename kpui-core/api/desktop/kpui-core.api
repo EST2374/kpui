@@ -42,6 +42,31 @@ public final class dev/kpui/Auto : dev/kpui/Length {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/BackEdge : java/lang/Enum {
+	public static final field Left Ldev/kpui/BackEdge;
+	public static final field None Ldev/kpui/BackEdge;
+	public static final field Right Ldev/kpui/BackEdge;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/BackEdge;
+	public static fun values ()[Ldev/kpui/BackEdge;
+}
+
+public final class dev/kpui/BackGestureEvent {
+	public fun <init> (Ldev/kpui/BackGesturePhase;FLdev/kpui/BackEdge;)V
+	public final fun getEdge ()Ldev/kpui/BackEdge;
+	public final fun getPhase ()Ldev/kpui/BackGesturePhase;
+	public final fun getProgress ()F
+}
+
+public final class dev/kpui/BackGesturePhase : java/lang/Enum {
+	public static final field Cancelled Ldev/kpui/BackGesturePhase;
+	public static final field Moved Ldev/kpui/BackGesturePhase;
+	public static final field Started Ldev/kpui/BackGesturePhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/BackGesturePhase;
+	public static fun values ()[Ldev/kpui/BackGesturePhase;
+}
+
 public abstract interface class dev/kpui/BaselineFunction {
 	public abstract fun baseline (FF)F
 }
@@ -231,6 +256,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAction (Lkotlin/reflect/KClass;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun onBack (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public final fun onBackProgress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onClick (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -1994,6 +2020,9 @@ public final class dev/kpui/Window {
 	public final fun availableActions ()Ljava/util/List;
 	public final fun availableActions (Ldev/kpui/ElementId;)Ljava/util/List;
 	public final fun back ()Z
+	public final fun backCancelled ()V
+	public final fun backProgressed (FLdev/kpui/BackEdge;)V
+	public final fun backStarted (FLdev/kpui/BackEdge;)V
 	public final fun blur ()V
 	public final fun canScroll (FFFF)Z
 	public final fun cancelComposition ()Z

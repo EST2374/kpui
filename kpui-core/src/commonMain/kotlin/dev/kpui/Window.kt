@@ -2027,10 +2027,6 @@ class Window(private val host: WindowHost, private val root: View) {
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
-     * that back closes, so that [back] goes somewhere.
-     */
-    /**
      * The [PlatformView]s of the frame painted last, in paint order: where each is, how much
      * of it shows and whether something covers it. The host hears of a change through
      * [WindowHost.placePlatformViews].
@@ -2052,27 +2048,73 @@ class Window(private val host: WindowHost, private val root: View) {
         return null
     }
 
+    /**
+     * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
+     * that back closes, so that [back] goes somewhere.
+     */
     val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
+
+    // The element that follows the back gesture in progress (Div.onBackProgress), by id: the
+    // gesture usually renders its view again, which makes a new element under the same id.
+    private var backGestureTarget: ElementId? = null
 
     /**
      * The system's back action, sent by the host: runs the [Div.onBack] handler that was painted
      * last and returns `true`, or returns `false` when no element takes it and the host should do
-     * what back does on its platform.
+     * what back does on its platform. Plain Escape that no element used comes here too.
+     * It ends a back gesture that [backStarted] began.
      */
     fun back(): Boolean {
-        // Back closes what is open on top first, as Escape does: a sheet, a dialog, a menu.
+        backGestureTarget = null
+        // Back closes what is open on top first: a sheet, a dialog, a menu.
         val top = openPopovers.lastOrNull { it.popover.dismissible }
         if (top != null) {
             top.popover.onClose()
             return true
         }
-        if (hitboxes.backHandlers == 0) return false
-        for (i in hitboxes.size - 1 downTo 0) {
-            val handler = hitboxes.elements[i]?.backHandler ?: continue
-            handler()
-            return true
-        }
-        return false
+        val index = lastBackHandler()
+        if (index < 0) return false
+        hitboxes.elements[index]!!.backHandler!!()
+        return true
+    }
+
+    /**
+     * The system's back gesture began, sent by a host that shows back before it happens
+     * (Android 14's predictive back): the element that [back] would go to now hears it through
+     * [Div.onBackProgress], up to [back] or [backCancelled]. Nothing hears it while a popover
+     * is open that back closes.
+     */
+    fun backStarted(progress: Float, edge: BackEdge) {
+        backGestureTarget = null
+        if (openPopovers.any { it.popover.dismissible }) return
+        val index = lastBackHandler()
+        if (index < 0) return
+        backGestureTarget = hitboxes.ids[index]
+        sendBackGesture(BackGesturePhase.Started, progress, edge)
+    }
+
+    /** The back gesture that [backStarted] began went on, to [progress] from 0 to 1. */
+    fun backProgressed(progress: Float, edge: BackEdge) {
+        sendBackGesture(BackGesturePhase.Moved, progress, edge)
+    }
+
+    /** The user took back the gesture that [backStarted] began: back does not happen. */
+    fun backCancelled() {
+        sendBackGesture(BackGesturePhase.Cancelled, 0f, BackEdge.None)
+        backGestureTarget = null
+    }
+
+    private fun sendBackGesture(phase: BackGesturePhase, progress: Float, edge: BackEdge) {
+        val element = elementOf(backGestureTarget ?: return) ?: return
+        val handler = element.backProgressHandler ?: return
+        handler(BackGestureEvent(phase, progress.coerceIn(0f, 1f), edge))
+    }
+
+    /** Index of the hitbox of the [Div.onBack] painted last, or -1. */
+    private fun lastBackHandler(): Int {
+        if (hitboxes.backHandlers == 0) return -1
+        for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
+        return -1
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2863,13 +2905,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val key = event.key
         val modifiers = event.modifiers
         val plain = !modifiers.primary && !modifiers.alt && !modifiers.shift
-        if (key == Keys.Escape && plain) {
-            val top = openPopovers.lastOrNull { it.popover.dismissible }
-            if (top != null) {
-                top.popover.onClose()
-                return true
-            }
-        }
+        // Escape that no element used is back, as on the desktop the mouse's back button is: it
+        // closes the popover on top, else goes to the [Div.onBack] painted last. A text field
+        // or a list that has a meaning for Escape handles it first and keeps it.
+        if (key == Keys.Escape && plain && back()) return true
         if (key == "f10" && modifiers.shift && !modifiers.primary && !modifiers.alt) {
             val chain = chainOf(focused)
             val center = chain.firstOrNull()?.bounds?.center

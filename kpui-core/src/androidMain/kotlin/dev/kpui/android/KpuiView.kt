@@ -22,8 +22,11 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import dev.kpui.BackEdge
 import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Edges
@@ -451,7 +454,11 @@ class KpuiView @JvmOverloads constructor(
         val registered = backCallback as OnBackInvokedCallback?
         if (wanted && registered == null) {
             val dispatcher = findOnBackInvokedDispatcher() ?: return
-            val callback = OnBackInvokedCallback { window?.back() }
+            val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                backAnimationCallback()
+            } else {
+                OnBackInvokedCallback { window?.back() }
+            }
             dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
             backCallback = callback
             backDispatcher = dispatcher
@@ -460,6 +467,36 @@ class KpuiView @JvmOverloads constructor(
             backCallback = null
             backDispatcher = null
         }
+    }
+
+    /**
+     * From Android 14 on, the callback also hears the gesture while it runs (predictive back),
+     * which the window passes to the element that back goes to ([dev.kpui.Div.onBackProgress]).
+     * Called only from 14 on: the anonymous class is loaded when it is made.
+     */
+    private fun backAnimationCallback(): OnBackInvokedCallback = object : OnBackAnimationCallback {
+        override fun onBackStarted(backEvent: BackEvent) {
+            window?.backStarted(backEvent.progress, edgeOf(backEvent))
+        }
+
+        override fun onBackProgressed(backEvent: BackEvent) {
+            window?.backProgressed(backEvent.progress, edgeOf(backEvent))
+        }
+
+        override fun onBackCancelled() {
+            window?.backCancelled()
+        }
+
+        override fun onBackInvoked() {
+            window?.back()
+        }
+    }
+
+    private fun edgeOf(event: BackEvent): BackEdge = when (event.swipeEdge) {
+        BackEvent.EDGE_LEFT -> BackEdge.Left
+        BackEvent.EDGE_RIGHT -> BackEdge.Right
+        // EDGE_NONE (Android 16): back from a key or a button that still animates.
+        else -> BackEdge.None
     }
 
     override var clipboardText: String?

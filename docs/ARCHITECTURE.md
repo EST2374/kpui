@@ -483,7 +483,18 @@ exactly while something does: from Android 13 on the system asks before the gest
 app takes it, and animates going home otherwise. Below 13 it takes `KEYCODE_BACK`, also only
 then. A view adds the handler only while there is somewhere to go back to
 (`if (selected != null) onBack { ... }`). On the desktop the AWT and SDL hosts send the mouse's
-back button; the side buttons are no longer reported as left clicks.
+back button; the side buttons are no longer reported as left clicks. A plain Escape that no
+element used (no handler consumed it, no binding took it) is back as well, everywhere: it closes
+the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
+Escape catches it first.
+
+Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
+an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
+`backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
+back would go to when the gesture starts and remembers its `ElementId`, since a screen that
+follows the finger renders again on every step and so is a new element under the same id; that
+element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
+the gesture is the popover's and no element hears it. The desktop sends no steps.
 
 ### Popovers (roadmap I3)
 
