@@ -49,9 +49,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # The gallery's fonts (Noto Sans, its Hebrew and Arabic) come from Ubuntu's packages, as
-      # the screenshots' do in CI.
+      # the screenshots' do in CI; CJK and emoji too, which the build cuts down with fonttools'
+      # pyftsubset to the few characters the gallery shows.
       - name: Fonts
-        run: .github/scripts/apt-update.sh && sudo apt-get install -y fontconfig fonts-noto-core
+        run: .github/scripts/apt-update.sh && sudo apt-get install -y fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonttools
 
       - name: API reference
         run: ./gradlew :dokkaGenerate --stacktrace
