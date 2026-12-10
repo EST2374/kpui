@@ -258,6 +258,19 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   missing in the framework.
 - Tests: back from a deep link walks the stack down and then leaves; back during an open sheet
   or menu closes that first; the same in every app.
+- Part 1 done (2026-12-10): `Nav` and `navHost` in `examples/apps/Navigation.kt`. A stack of
+  screens as plain data (`push`, `pop`, `popTo`, `replace`, `reset` for deep links); the host
+  slides a pushed screen in over the one below and a popped one out, and takes the system's
+  back and the mouse's back button while there is a screen below, Escape while focus is inside
+  it. What lies over a screen (a sheet, the gallery's viewer, a selection) takes back first
+  through the window's own order, without the stack knowing about it. The messages app
+  (`MessagesScreen`: the list, a conversation; `openConversation(id)` lands with the list
+  below) and the gallery (`GalleryScreen`: the tabs, an album, the trash; a photo from
+  another app lands over its folder's album) use it. Six cases in `NavTest`, deep links in
+  `MessagesTest` and `GalleryTest`. Left: the predictive back animation, which needs the
+  gesture's progress from the framework (FEEDBACK, apps 33), Escape as back without the
+  focus workaround (apps 31), keeping the stack across an activity's recreation (the known
+  gap), and the phone app, which has no screen below another until T7's contact page.
 
 ## Gallery
 

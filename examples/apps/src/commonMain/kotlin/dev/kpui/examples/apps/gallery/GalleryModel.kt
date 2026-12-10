@@ -4,6 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import kotlin.coroutines.CoroutineContext
@@ -32,6 +33,18 @@ private const val MAX_COLUMNS = 7
 
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
+
+/** The screens of the gallery (U4); the viewer and the editor lie over them. */
+sealed interface GalleryScreen {
+    /** The tabs: the photos by day, or the albums. */
+    data object Library : GalleryScreen
+
+    /** The album [key] (see [Album.key]), over the tabs. */
+    data class OpenAlbum(val key: String) : GalleryScreen
+
+    /** The trash, over the albums. */
+    data object Trash : GalleryScreen
+}
 
 /**
  * The gallery of APPS-ROADMAP.md (track G). G1 shows the phone's photos and videos as a grid,
@@ -62,7 +75,7 @@ class GalleryModel(
     /** Shows [page]; an album that was open closes, so the tab starts at its top. */
     fun show(page: GalleryTab) {
         tab = page
-        albumKey = null
+        nav.reset(listOf(GalleryScreen.Library))
         selected = emptySet()
     }
 
@@ -175,16 +188,22 @@ class GalleryModel(
     /** The month [day] is in, for the fast scroller: "December 2026". */
     fun monthOf(day: Long): String = dates.month(day)
 
+    /**
+     * The screens (U4): the tabs, and an album or the trash over them. The viewer and the
+     * editor lie over whichever shows and are not screens of their own: the photo grows out of
+     * its cell and goes back into it, and back closes them first.
+     */
+    val nav = Nav<GalleryScreen>(GalleryScreen.Library)
+
     // The key of the album open; the album itself follows the media (see [album]).
-    private var albumKey: String? by state(null)
+    private val albumKey: String? get() = (nav.top as? GalleryScreen.OpenAlbum)?.key
 
     /** The photo shown full screen (G2), or `null` while the grid shows. */
     var viewing: MediaItem? by state(null)
         private set
 
     /** Whether the trash shows (G5), over the tabs and the albums. */
-    var trashOpen: Boolean by state(false)
-        private set
+    val trashOpen: Boolean get() = nav.top == GalleryScreen.Trash
 
     /** What is in the trash, read when it opens and after each change there. */
     var trashed: List<MediaItem> by state(emptyList())
@@ -339,16 +358,16 @@ class GalleryModel(
      * show. An album whose last item went away closes.
      */
     val album: Album?
-        get() {
-            val key = albumKey ?: return null
-            return albums.firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
-        }
+        get() = albumKey?.let(::albumOf)
+
+    /** The album [key] as the media are now, or `null` when it is gone or empty. */
+    fun albumOf(key: String): Album? = albums.firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
 
     /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
     fun openAlbum(album: Album) {
         if (album.items.isEmpty()) return
         selected = emptySet()
-        albumKey = album.key
+        nav.push(GalleryScreen.OpenAlbum(album.key))
     }
 
     /** The rows of the open album's grid: its media without day headers, as the phone's gallery has them. */
@@ -406,11 +425,7 @@ class GalleryModel(
             external && viewing != null -> return false
             viewing != null -> viewing = null
             selecting -> selected = emptySet()
-            trashOpen -> trashOpen = false
-            albumKey != null -> {
-                albumKey = null
-                selected = emptySet()
-            }
+            nav.pop() -> selected = emptySet()
             else -> return false
         }
         return true
@@ -488,11 +503,11 @@ class GalleryModel(
         opened++
         closeEditor()
         detailsOpen = false
-        trashOpen = false
-        albumKey = null
+        nav.reset(listOf(GalleryScreen.Library))
         launch {
             val item = source.outside(uri, mime)
             val known = if (item.id >= 0) media.firstOrNull { it.id == item.id } else null
+            known?.let(::overItsAlbum)
             viewing = known ?: item
             findWhenRead = if (known == null && item.id >= 0) item.id else null
             if (access.allowed) read()
@@ -501,8 +516,14 @@ class GalleryModel(
 
     /** Opens the trash. */
     fun openTrash() {
-        trashOpen = true
+        nav.push(GalleryScreen.Trash)
         readTrash()
+    }
+
+    // A photo another app handed over lies over its folder's album, as if opened from there:
+    // the viewer swipes through the photos beside it in that folder.
+    private fun overItsAlbum(item: MediaItem) {
+        nav.reset(listOf(GalleryScreen.Library, GalleryScreen.OpenAlbum(Album.folder(item.bucket))))
     }
 
     /** Takes the trashed photo shown back out of the trash. */
@@ -623,7 +644,11 @@ class GalleryModel(
                     if (kept.size != selected.size) selected = kept
                 }
                 findWhenRead?.let { id ->
-                    media.firstOrNull { it.id == id }?.let { viewing = it; findWhenRead = null }
+                    media.firstOrNull { it.id == id }?.let {
+                        overItsAlbum(it)
+                        viewing = it
+                        findWhenRead = null
+                    }
                 }
                 val v = viewing
                 if (v != null && !trashOpen && !v.outside) {

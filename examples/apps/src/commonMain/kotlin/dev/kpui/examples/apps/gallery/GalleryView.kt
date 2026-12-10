@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.gallery
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
+import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -40,17 +41,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (shown != null) child(viewerView)
     }
 
-    /** The tabs, the grid and the albums, or the trash or an album open. */
+    /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
     private fun Div.library() {
-        if (model.trashOpen) {
-            trashScreen()
-            return
+        navHost(model.nav, back = model::back) { screen ->
+            when (screen) {
+                GalleryScreen.Library -> tabsScreen()
+                is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }
+                GalleryScreen.Trash -> trashScreen()
+            }
         }
-        val open = model.album
-        if (open != null) {
-            albumScreen(open)
-            return
-        }
+    }
+
+    /** The tabs: the photos by day, or the albums. */
+    private fun Div.tabsScreen() {
         if (model.selecting) selectionBar() else {
             div {
                 row(); itemsCenter(); h(56.px); px(20.px); flexNone()
@@ -184,9 +187,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The trash (G5): what was deleted, the days each has left, and emptying it.
     private fun Div.trashScreen() {
         id("trash")
-        onBack { model.back() }
-        focusable()
-        onKeyDown { event -> if (event.key == Keys.Escape) model.back() else event.propagate() }
         val palette = theme.palette
         val items = model.trashed
         div {
@@ -240,9 +240,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // An album open: its name and counts over its media, without day headers.
     private fun Div.albumScreen(album: Album) {
         id("album")
-        onBack { model.back() }
-        focusable()
-        onKeyDown { event -> if (event.key == Keys.Escape) model.back() else event.propagate() }
         if (model.selecting) selectionBar() else div {
             row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
             div {
