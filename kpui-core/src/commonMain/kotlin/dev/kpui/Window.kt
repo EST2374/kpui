@@ -341,7 +341,7 @@ class Window(private val host: WindowHost, private val root: View) {
     // A list under a lock of its own: a set would run the entities' hashCode, the caller's
     // code, inside the lock. Past a limit (a window that is not drawn for a long time) the
     // frame looks at every cache instead.
-    private val changedLock = Mutex()
+    private val changedLock = ThreadLock()
     private var changedEntities = ArrayList<Entity>()
     private var takenEntities = ArrayList<Entity>()
     private var changedOverflow = false
@@ -541,7 +541,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Marks the caches that a change of the entities since the last frame affects. */
     private fun markChanges() {
-        while (!changedLock.tryLock()) { /* held for a moment only */ }
+        changedLock.lock()
         val changed: ArrayList<Entity>
         val overflow: Boolean
         try {
@@ -600,7 +600,7 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun notified(entity: Entity) {
         // Recorded in any case: the next frame marks the way to the views that show the entity
         // or read it (markChanges), and nothing else would find them.
-        while (!changedLock.tryLock()) { /* held for a moment only */ }
+        changedLock.lock()
         try {
             val changed = changedEntities
             if (changedOverflow) {

@@ -10,3 +10,9 @@ internal actual fun currentThread(): Any = PageThread
 
 // The browser has an event loop of its own, and kotlinx.coroutines runs Dispatchers.Main on it.
 internal actual fun platformUiDispatcher(): CoroutineDispatcher? = Dispatchers.Main
+
+// One thread: nobody to wait for.
+internal actual class ThreadLock actual constructor() {
+    actual fun lock() {}
+    actual fun unlock() {}
+}

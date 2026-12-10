@@ -8,6 +8,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- `kpui-core`: `Entity.observe` and `subscribe`, and cancelling what they return, are safe from
+  any thread; two threads at once could lose one's observer. Where threads wait for each other
+  inside kpui (entities shown by windows on several threads, changes reported from background
+  threads), a waiting thread sleeps instead of spinning, which on Android could keep a
+  background thread from finishing for as long as the UI thread waited for it.
 - `kpui-core`: `icon(svgPath)` in a frame gives every icon made from the same data the same
   `Path`, which the window parsed once, instead of a new one in every render. The renderers
   build their own path, and the GPU atlas its mask, once per icon instead of after each render.
