@@ -40,6 +40,10 @@ tasks.processResources {
         include(wgpuLibraryName)
         into("dev/kpui/wgpu/native")
     }
+    // Its licenses travel with it, since its release archive carries none (META-INF/licenses).
+    val wgpuVersion = rootProject.extra["wgpuVersion"] as String
+    inputs.property("wgpuVersion", wgpuVersion)
+    filesMatching("META-INF/licenses/wgpu-native/README") { expand("wgpuVersion" to wgpuVersion) }
 }
 
 tasks.test {

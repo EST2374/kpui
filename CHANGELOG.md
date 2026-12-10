@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
+  `META-INF/licenses/wgpu-native/`.
+
 ## 0.1.0
 
 The first release. kpui is a UI framework in the style of GPUI with the ergonomics of Jetpack
