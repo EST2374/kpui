@@ -397,7 +397,38 @@ to press, and the `VirtualClock` let a test wait out the long press.
     beneath, `onPinch` gives the step's scale, and `ListHandle.scrollToItem` jumps. The tests
     drive all of it with `touchDown`/`touchMove`, the simulated clock and `renderFrame` (a long
     press is looked for before a frame, which the first try missed).
-24. **A sheet cannot be pulled down.** The launcher's settings moved onto `sheet()`, which gave
+24. **No zoom container and no pager (K9, K11).** The viewer (G2) places its pages and the
+    zoomed photo itself: a strip moved with an animated `left`, three pages in it at absolute
+    offsets, and the photo's box from its zoom and pan in `Fraction`s of a frame, because the
+    frame's own size glides back after a short pull and a box in pixels would not follow it.
+    Two values gliding at once (the pull and the growth from the cell) need two nested boxes,
+    one `animate` each. Hitboxes stay where layout put them, which is right here only because
+    the stage alone takes input. *Would help:* K9's container that scales and moves its
+    content, paint and hitboxes together, and K11's pager.
+25. **A double tap is also a tap.** `onDoubleTap` comes after the second tap's `onClick`, and
+    the first tap's click has already come, so a viewer that shows or hides its bars on a tap
+    flickers them on a double tap. Workaround: the tap waits 300 ms in a coroutine, which the
+    second tap cancels. *Would help:* an `onTap` that comes only once no second tap followed,
+    as Android's `onSingleTapConfirmed`.
+26. **`animate` does not say when it is done.** Closing the viewer glides the photo back into
+    its cell and must leave the viewer after it; the app waits the animation's length with
+    `delay`. *Would help:* a callback when an animation reaches its target.
+27. **A test's finger lands on the last frame drawn.** `HeadlessWindow.advance` asks for a frame
+    but does not draw one, so a `touchDown` after `model.open(...)` and `advance` hit the grid
+    the last frame showed, and an animation started by input glides only from the next frame.
+    Workaround: `renderFrame()` before each gesture and around each wait. *Would help:* the
+    touch calls drawing a pending frame first, as the lookups (`click`, `shows`) do.
+28. **A picture's failure, again (19).** `ImageLoader.hasFailed` exists now, but it is no
+    state: reading it in `render` is a stale read, and the loader does not draw again when a
+    picture fails. Workaround: the viewer wraps its request (`CappedPicture`) and hears the
+    failure from its own `load`. *Would help:* a failed picture redrawing its element, with
+    `img { onFailed { } }` or the failure as state.
+29. **What made G2 easy:** a child view (`child(viewerView)`) keeps the gestures' redraws to the
+    viewer while the grid under it stays as it was, scrolled where it was. `onPinch` with the
+    step's scale and pan, `velocityX`/`velocityY` on the release for the flick, and `animate`
+    with `from` for the growth from the cell made the gestures short. The loader keeps the
+    smaller picture while a larger one loads, so zooming never shows black.
+30. **A sheet cannot be pulled down.** The launcher's settings moved onto `sheet()`, which gave
     the scrim, Back, Escape and a tap beside it for free and removed the hand-made overlay. But
     its handle only looks draggable: a finger that pulls it down does nothing, which every
     phone's bottom sheet answers by following and closing. The rows also need their own

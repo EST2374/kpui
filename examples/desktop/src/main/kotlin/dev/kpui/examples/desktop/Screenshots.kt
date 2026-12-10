@@ -573,7 +573,29 @@ private fun appShots(shot: Shot) {
         editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
         editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
     }
-    photo("photos-viewer-details") { model, _ -> model.detailsOpen = true }
+    photo("photos-viewer-details") { model, window ->
+        model.openDetails()
+        window.advance(0)
+    }
+    // G2: a double click zooms, a drag sideways shows the next photo coming, a pull down shrinks
+    // the photo over the grid it goes back to.
+    photo("photos-viewer-zoomed") { _, window ->
+        window.renderFrame()
+        window.window.mouseDown(240f, 380f, clickCount = 2)
+        window.window.mouseUp(240f, 380f, clickCount = 2)
+        window.renderFrame()
+        window.advance(1000)
+    }
+    photo("photos-viewer-swiping") { _, window ->
+        window.renderFrame()
+        window.window.mouseDown(330f, 400f)
+        for (k in 1..6) window.window.mouseMove(330f - 30f * k, 400f)
+    }
+    photo("photos-viewer-pulled") { _, window ->
+        window.renderFrame()
+        window.window.mouseDown(195f, 300f)
+        for (k in 1..6) window.window.mouseMove(195f + 4f * k, 300f + 30f * k)
+    }
     photo("photos-trash") { model, window ->
         repeat(5) {
             model.open(model.media.first())

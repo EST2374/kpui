@@ -4,6 +4,9 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.phone.drop
+import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /** The gallery's light and dark theme, starting in [mode]: the phone's own gallery is plain. */
 fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
@@ -25,20 +28,28 @@ private const val MIN_CELL = 110f
 class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes()) : View() {
     override fun render(): Element = surface(themes) {
         val shown = model.viewing
-        if (shown != null) {
-            val editor = model.editor
-            if (editor != null) editorScreen(editor) else viewer(shown)
+        val editor = model.editor
+        if (shown != null && editor != null) {
+            editorScreen(editor)
             return@surface
         }
-        col(); bg(theme.palette.window)
+        col(); relative(); bg(theme.palette.window)
+        library()
+        // The viewer lies over the grid, which stays as it was: the photo grows from its cell
+        // and goes back into it, and the grid keeps where it was scrolled to.
+        if (shown != null) child(viewerView)
+    }
+
+    /** The tabs, the grid and the albums, or the trash or an album open. */
+    private fun Div.library() {
         if (model.trashOpen) {
             trashScreen()
-            return@surface
+            return
         }
         val open = model.album
         if (open != null) {
             albumScreen(open)
-            return@surface
+            return
         }
         if (model.selecting) selectionBar() else {
             div {
@@ -477,7 +488,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id("media-${item.id}")
             w(side.px); h(side.px); flexNone()
             cursorPointer()
-            onClick { if (model.selecting && onSelectStart != null) model.toggleSelected(item) else model.open(item) }
+            onClick { if (model.selecting && onSelectStart != null) model.toggleSelected(item) else openFromCell(item, it) }
             if (onSelectStart != null) {
                 onLongPress { onSelectStart(it) }
                 onContextMenu { if (model.selecting) model.toggleSelected(item) else onSelectStart(it) }
@@ -518,61 +529,342 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The viewer (G2) and the editor (G9). Both are dark whatever the theme, as a phone's
     // gallery has them: a photo looks right on black.
 
-    // Where a swipe across the photo started.
-    private var swipeFrom = 0f
+    // The viewer lies over the grid as a view of its own: the gestures redraw only it, and the
+    // grid under it keeps where it was scrolled to.
+    private val viewerView = Viewer()
 
-    private fun Div.viewer(item: MediaItem) {
-        id("viewer")
-        col(); sizeFull(); bg(Black)
-        focusable()
-        // Opened by another app, back belongs to the system (it returns to that app) unless
-        // there is something of the viewer's to close: an element with onBack keeps back.
-        if (!model.external || model.detailsOpen) onBack { model.back() }
-        onKeyDown { event ->
-            when (event.key) {
-                Keys.Left -> model.previous()
-                Keys.Right -> model.next()
-                Keys.Escape -> model.back()
-                else -> event.propagate()
+    /**
+     * The viewer's gestures (G2): the pages follow a sideways finger and glide to the next photo
+     * after it, a pinch or a double tap zooms, a zoomed photo pans and hands the drag to the
+     * pages at its edge, a pull down closes the photo back into its cell and a pull up opens the
+     * details. kpui has no zoom container (K9) or pager (K11) yet, so this places the pages and
+     * the photo itself, with `left`, `top` and sizes (FEEDBACK.md, gallery 24).
+     */
+    private inner class Viewer : View() {
+        var zoom by state(PhotoZoom())
+        // Which opening and photo [zoom] belongs to: any other shows at its fitted size.
+        var zoomOf: Pair<Int, Long>? = null
+        var swipe by state(0f)
+        var swiping by state(false)
+        var pull by state(0f)
+        var pulling by state(false)
+        var closing by state(false)
+        // The opening in which a tap hid the bars; they show again in the next.
+        var barsHidden by state(-1)
+        // The pictures that could not be read, for the message instead of a black screen.
+        var unreadable by state(emptySet<Any>())
+        var drag = StageDrag.None
+        var downX = 0f
+        var downY = 0f
+        var lastX = 0f
+        var lastY = 0f
+        // Whether the press moved: its release is then no tap.
+        var moved = false
+        var tapJob: Job? = null
+        // The page the strip started at in this opening: pages are placed from it, so that the
+        // numbers stay small however far into the library a photo is.
+        var baseIndex = 0
+        var baseOpened = -1
+
+        override fun render(): Element = div {
+            val item = model.viewing ?: return@div
+            viewerParts(item)
+        }
+
+        fun zoomFor(item: MediaItem): PhotoZoom = if (zoomOf == (model.opened to item.id)) zoom else PhotoZoom()
+
+        fun setZoom(item: MediaItem, value: PhotoZoom) {
+            zoomOf = model.opened to item.id
+            zoom = value
+        }
+
+        val barsShown: Boolean get() = barsHidden != model.opened
+
+        fun down(event: MouseEvent) {
+            if (closing) return
+            downX = event.position.x
+            downY = event.position.y
+            lastX = downX
+            lastY = downY
+            moved = false
+            drag = StageDrag.Undecided
+        }
+
+        fun move(event: MouseEvent, item: MediaItem, stage: Size) {
+            if (drag == StageDrag.None) return
+            val x = event.position.x
+            val y = event.position.y
+            var dx = x - lastX
+            var dy = y - lastY
+            lastX = x
+            lastY = y
+            if (drag == StageDrag.Undecided) {
+                val tx = x - downX
+                val ty = y - downY
+                if (abs(tx) < DRAG_SLOP && abs(ty) < DRAG_SLOP) return
+                moved = true
+                drag = when {
+                    zoomFor(item).zoomed -> StageDrag.Pan
+                    abs(tx) >= abs(ty) -> StageDrag.Pages
+                    else -> StageDrag.Pull
+                }
+                // The way the finger went before it was clear what it does counts too.
+                dx = tx
+                dy = ty
+            }
+            when (drag) {
+                StageDrag.Pages -> follow(dx)
+                StageDrag.Pan -> pan(dx, dy, item, stage)
+                StageDrag.Pull -> {
+                    pulling = true
+                    pull += dy
+                }
+                else -> {}
             }
         }
-        div {
-            row(); itemsCenter(); gap(12.px); h(64.px); px(12.px); flexNone()
-            roundButton("viewer-back", GalleryIcons.Back, "Back") { if (!model.back()) model.onLeave() }
-            div {
-                col(); flex1(); minW(0.px)
-                if (item.outside) {
-                    // A file from another app: its name is all that is known for sure.
-                    text(item.name.ifEmpty { "Photo" }) { size(16.px); weight(FontWeight.SemiBold); color(White); ellipsis() }
-                    if (item.bytes > 0) text(model.sizeOf(item.bytes)) { size(13.px); color(Dim) }
-                } else {
-                    val day = model.dates.day(item.taken)
-                    text(model.dayLabel(day)) { size(16.px); weight(FontWeight.SemiBold); color(White) }
-                    text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
+
+        // The pages follow the finger; past the first or the last photo only a third as far.
+        fun follow(dx: Float) {
+            val next = swipe + dx
+            val end = (next < 0f && model.neighbour(1) == null) || (next > 0f && model.neighbour(-1) == null)
+            swiping = true
+            swipe = if (end) swipe + dx / 3f else next
+        }
+
+        // A zoomed photo moves as far as its edges allow; the rest of a sideways drag moves the
+        // pages, and moving back takes the pages back before the photo moves again.
+        fun pan(dx: Float, dy: Float, item: MediaItem, stage: Size) {
+            var restX = dx
+            if (swipe != 0f) {
+                val s = swipe + dx
+                if (s != 0f && (s > 0f) == (swipe > 0f)) {
+                    swipe = s
+                    return
+                }
+                swipe = 0f
+                restX = s
+            }
+            val fit = fitted(item.width, item.height, stage)
+            val (panned, rest) = zoomFor(item).panned(restX, dy, fit, stage)
+            setZoom(item, panned)
+            if (rest != 0f) follow(rest)
+        }
+
+        fun up(event: MouseEvent, item: MediaItem, stage: Size) {
+            when (drag) {
+                StageDrag.Pages, StageDrag.Pan -> if (swiping) settle(event.velocityX, stage.width)
+                StageDrag.Pull -> endPull(event.velocityY, stage.height)
+                else -> {}
+            }
+            drag = StageDrag.None
+        }
+
+        // Past a part of the width, or flicked that way, the next photo; else back.
+        fun settle(velocity: Float, width: Float) {
+            val turn = width * PAGE_TURN
+            val by = when {
+                swipe < -turn || (velocity < -FLING && swipe < 0f) -> 1
+                swipe > turn || (velocity > FLING && swipe > 0f) -> -1
+                else -> 0
+            }
+            if (by == 1 && model.neighbour(1) != null) model.next()
+            if (by == -1 && model.neighbour(-1) != null) model.previous()
+            swipe = 0f
+            swiping = false
+        }
+
+        fun endPull(velocity: Float, height: Float) {
+            pulling = false
+            when {
+                pull > height * CLOSE_PULL || (velocity > FLING && pull > 0f) -> close()
+                pull < -height * DETAILS_PULL || (velocity < -FLING && pull < 0f) -> {
+                    pull = 0f
+                    model.openDetails()
+                }
+                else -> pull = 0f
+            }
+        }
+
+        // The photo glides back into its cell (or shrinks away), then the grid is left alone.
+        fun close() {
+            closing = true
+            launch {
+                delay(GROW_MILLIS.toLong())
+                closing = false
+                pull = 0f
+                if (!model.back()) model.onLeave()
+            }
+        }
+
+        // A tap shows or hides the bars, once it is clear it is not the first of a double tap;
+        // the second tap zooms in, or back out. A mouse's double click does the same.
+        fun click(event: MouseEvent, item: MediaItem, stage: Size) {
+            if (moved) return
+            tapJob?.cancel()
+            if (event.clickCount == 2) {
+                val z = zoomFor(item)
+                val fit = fitted(item.width, item.height, stage)
+                val px = event.position.x - event.bounds.left - stage.width / 2
+                val py = event.position.y - event.bounds.top - stage.height / 2
+                setZoom(item, if (z.zoomed) PhotoZoom() else z.about(px, py, DOUBLE_TAP_ZOOM, fit, stage))
+                return
+            }
+            tapJob = launch {
+                delay(DOUBLE_TAP_WAIT)
+                barsHidden = if (barsShown) model.opened else -1
+            }
+        }
+
+        fun pinch(event: PinchEvent, item: MediaItem, stage: Size) {
+            if (event.phase != GesturePhase.Move || closing) return
+            // Two fingers end whatever one finger was doing.
+            drag = StageDrag.None
+            moved = true
+            if (swiping) settle(0f, stage.width)
+            val z = zoomFor(item)
+            val fit = fitted(item.width, item.height, stage)
+            val px = event.position.x - event.bounds.left - stage.width / 2
+            val py = event.position.y - event.bounds.top - stage.height / 2
+            setZoom(item, z.about(px, py, z.scale * event.scale, fit, stage).panned(event.panX, event.panY, fit, stage).first)
+        }
+
+        fun Div.viewerParts(item: MediaItem) {
+            id("viewer")
+            absolute(); inset(0.px)
+            focusable()
+            // Opened by another app, back belongs to the system (it returns to that app) unless
+            // there is something of the viewer's to close: an element with onBack keeps back.
+            if (!model.external || model.detailsOpen) onBack { model.back() }
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Left -> model.previous()
+                    Keys.Right -> model.next()
+                    Keys.Escape -> model.back()
+                    else -> event.propagate()
                 }
             }
-            if (model.canChange && !model.trashOpen) {
+            if (model.opened != baseOpened) {
+                baseOpened = model.opened
+                baseIndex = model.viewingIndex.coerceAtLeast(0)
+            }
+            val stage = windowSize()
+            val width = stage.width
+            val height = stage.height
+            // The photo grows from its cell only when it first shows: swiped back to, its page is
+            // built anew, and it must not grow out of the grid again (it still closes into it).
+            if (item.id != growOf && growOpened == model.opened) grewIn = model.opened
+            val grows = growOpened == model.opened && growOf == item.id && growFrom != null && grewIn != model.opened
+            div {
+                // Black, fading in as the photo grows and out as it is pulled away.
+                id("backdrop-${model.opened}")
+                absolute(); inset(0.px)
+                val target = if (closing) 0f else 1f - (pull / height).coerceIn(0f, 1f)
+                animate(target, if (pulling) 0 else GROW_MILLIS, Easing.EaseOut, from = if (grows) 0f else 1f) { a ->
+                    bg(Black.withAlpha(a))
+                }
+            }
+            div {
+                id("viewer-stage")
+                absolute(); inset(0.px); overflowHidden()
+                role(Role.Image); label(item.name.ifEmpty { "Photo" })
+                onMouseDown { down(it) }
+                onMouseMove { if (it.isDragging) move(it, item, stage) else it.propagate() }
+                onMouseUp { up(it, item, stage) }
+                onClick { click(it, item, stage) }
+                onPinch { pinch(it, item, stage) }
+                val index = model.viewingIndex
+                val step = width + PAGE_GAP
                 div {
-                    roundButton("viewer-more", GalleryIcons.More, "More") { menuOpen = !menuOpen }
-                    menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                        item("Details") { model.detailsOpen = true }
-                        item("Set as wallpaper") { model.setAsWallpaper() }
-                        item("Open with") { model.openWith() }
+                    id("strip-${model.opened}")
+                    absolute(); top(0.px); w(width.px); h(height.px)
+                    animate(-(index - baseIndex) * step + swipe, if (swiping) 0 else SETTLE_MILLIS) { left(it.px) }
+                    for (k in -1..1) {
+                        val page = if (k == 0) item else model.neighbour(k) ?: continue
+                        div {
+                            id("page-${page.id}")
+                            absolute(); top(0.px); left(((index + k - baseIndex) * step).px); w(width.px); h(height.px)
+                            if (k == 0) shownPage(page, stage, grows) else picture(page, stage, PhotoZoom())
+                        }
                     }
                 }
             }
+            if (barsShown && !closing && pull == 0f) bars(item)
+            sheet(model.detailsOpen, onClose = { model.detailsOpen = false }) { details(item) }
         }
-        div {
-            id("viewer-stage")
-            flex1(); center(); overflowHidden()
-            // A swipe: the picture does not follow the finger yet (K11's pager will), it
-            // changes once the finger lifts far enough to the side.
-            onMouseDown { swipeFrom = it.position.x }
-            onMouseUp {
-                val dx = it.position.x - swipeFrom
-                if (dx < -SWIPE) model.next() else if (dx > SWIPE) model.previous()
+
+        // The photo shown: pulled and shrunk by a pull down, grown from its cell when it opens
+        // and back into it when it closes.
+        fun Div.shownPage(item: MediaItem, stage: Size, grows: Boolean) {
+            val width = stage.width
+            val height = stage.height
+            // Held while the photo closes, so that it glides from where the finger left it.
+            val held = if (pulling || closing) pull else 0f
+            div {
+                id("frame")
+                absolute()
+                animate(held, if (pulling || closing) 0 else SETTLE_MILLIS) { p ->
+                    val s = shrink(p, height)
+                    left((width * (1 - s) / 2).px); top((lift(p) + height * (1 - s) / 2).px)
+                    w((width * s).px); h((height * s).px)
+                }
+                val z = zoomFor(item)
+                val fit = fitted(item.width, item.height, stage)
+                val live = Rect((width - fit.width * z.scale) / 2 + z.x, (height - fit.height * z.scale) / 2 + z.y, fit.width * z.scale, fit.height * z.scale)
+                // Where the photo comes from and goes back to, in the frame's own measure: its
+                // cell, if it opened from one and is still the photo shown; else a smaller
+                // version of itself, which fades.
+                val s = shrink(held, height)
+                val fx = width * (1 - s) / 2
+                val fy = lift(held) + height * (1 - s) / 2
+                val cell = growFrom.takeIf { growOpened == model.opened && growOf == item.id }
+                val home = if (cell != null) {
+                    Rect((cell.x - fx) / s, (cell.y - fy) / s, cell.width / s, cell.height / s)
+                } else {
+                    Rect(live.x + live.width * 0.2f, live.y + live.height * 0.2f, live.width * 0.6f, live.height * 0.6f)
+                }
+                div {
+                    id("photo")
+                    absolute()
+                    animate(if (closing) 0f else 1f, GROW_MILLIS, Easing.EaseOut, from = if (grows) 0f else 1f) { v ->
+                        fun mix(a: Float, b: Float) = a + (b - a) * v
+                        left(Fraction(mix(home.x, live.x) / width)); top(Fraction(mix(home.y, live.y) / height))
+                        w(Fraction(mix(home.width, live.width) / width)); h(Fraction(mix(home.height, live.height) / height))
+                        if (cell == null) opacity(v)
+                    }
+                    pictureLayers(item, z.zoomed)
+                }
             }
-            img(model.source.picture(item)) { sizeFull(); fit(ObjectFit.Contain) }
+        }
+
+        // A neighbour beside the photo shown: fitted, ready for the swipe.
+        fun Div.picture(item: MediaItem, stage: Size, z: PhotoZoom) {
+            val fit = fitted(item.width, item.height, stage)
+            div {
+                absolute()
+                left(((stage.width - fit.width * z.scale) / 2).px); top(((stage.height - fit.height * z.scale) / 2).px)
+                w((fit.width * z.scale).px); h((fit.height * z.scale).px)
+                pictureLayers(item, false)
+            }
+        }
+
+        // The thumbnail the grid already loaded, at once, and the picture over it once it has
+        // come; a picture that cannot be read says so.
+        fun Div.pictureLayers(item: MediaItem, zoomed: Boolean) {
+            val picture = model.source.picture(item)
+            img(model.source.thumbnail(item)) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+            if (picture.key in unreadable) {
+                div {
+                    absolute(); inset(0.px); center(); col(); gap(6.px); p(24.px)
+                    bg(Black.withAlpha(0.6f))
+                    text("This picture cannot be opened") { size(15.px); color(White) }
+                    if (item.name.isNotEmpty()) text(item.name) { size(13.px); color(Dim); ellipsis() }
+                }
+                return
+            }
+            // Zoomed in, the picture is decoded larger, to the screen's pixels a few times over
+            // at the most; tiles of a 200 MP photo at the zoom's resolution are K9's.
+            val request = CappedPicture(picture, if (zoomed) ZOOMED_PIXELS else Long.MAX_VALUE) { key -> unreadable = unreadable + key }
+            img(request) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
             if (item.video) {
                 // Videos play in G3; until then the mark says what it is.
                 div {
@@ -584,28 +876,77 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
-        div {
-            row(); justifyCenter(); itemsCenter(); h(80.px); flexNone()
-            when {
-                model.trashOpen -> div {
-                    // In the trash: back into the library, or gone for good.
-                    row(); gap(10.px)
-                    pill("viewer-restore", GalleryIcons.Restore, "Restore") { model.restoreShown() }
-                    pill("viewer-delete", GalleryIcons.Trash, "Delete") { model.deleteShown() }
+
+        fun Div.bars(item: MediaItem) {
+            // The photo reaches under the system bars, the viewer's bars keep out of them.
+            val safe = SystemAppearance.safeArea
+            div {
+                absolute(); top(0.px); left(0.px); right(0.px)
+                row(); itemsCenter(); gap(12.px); h((64f + safe.top).px); pt(safe.top.px)
+                pl((12f + safe.left).px); pr((12f + safe.right).px)
+                bg(Black.withAlpha(0.35f))
+                roundButton("viewer-back", GalleryIcons.Back, "Back") { if (!model.back()) model.onLeave() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    if (item.outside) {
+                        // A file from another app: its name is all that is known for sure.
+                        text(item.name.ifEmpty { "Photo" }) { size(16.px); weight(FontWeight.SemiBold); color(White); ellipsis() }
+                        if (item.bytes > 0) text(model.sizeOf(item.bytes)) { size(13.px); color(Dim) }
+                    } else {
+                        val day = model.dates.day(item.taken)
+                        text(model.dayLabel(day)) { size(16.px); weight(FontWeight.SemiBold); color(White) }
+                        text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
+                    }
                 }
-                model.canChange -> div {
-                    // As the phone's gallery: favourite, edit, share and delete in one bar.
-                    row(); itemsCenter(); gap(4.px); h(56.px); px(8.px)
-                    drop(Chip, radius = 28f)
-                    barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
-                    if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
-                    barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
-                    barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") { model.trashShown() }
+                if (model.canChange && !model.trashOpen) {
+                    div {
+                        roundButton("viewer-more", GalleryIcons.More, "More") { menuOpen = !menuOpen }
+                        menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                            item("Details") { model.openDetails() }
+                            item("Set as wallpaper") { model.setAsWallpaper() }
+                            item("Open with") { model.openWith() }
+                        }
+                    }
                 }
-                model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
+            }
+            div {
+                absolute(); bottom(0.px); left(0.px); right(0.px)
+                row(); justifyCenter(); itemsCenter(); h((80f + safe.bottom).px); pb(safe.bottom.px)
+                when {
+                    model.trashOpen -> div {
+                        // In the trash: back into the library, or gone for good.
+                        row(); gap(10.px)
+                        pill("viewer-restore", GalleryIcons.Restore, "Restore") { model.restoreShown() }
+                        pill("viewer-delete", GalleryIcons.Trash, "Delete") { model.deleteShown() }
+                    }
+                    model.canChange -> div {
+                        // As the phone's gallery: favourite, edit, share and delete in one bar.
+                        row(); itemsCenter(); gap(4.px); h(56.px); px(8.px)
+                        drop(Chip, radius = 28f)
+                        barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
+                        if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
+                        barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
+                        barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") { model.trashShown() }
+                    }
+                    model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
+                }
             }
         }
-        sheet(model.detailsOpen, onClose = { model.detailsOpen = false }) { details(item) }
+    }
+
+    // The cell the photo opened from, in the window, and which photo and opening that was: the
+    // photo grows from there and a pull down puts it back.
+    private var growFrom: Rect? = null
+    private var growOf = Long.MIN_VALUE
+    private var growOpened = -1
+    // The opening in which the photo opened from a cell has been swiped away from.
+    private var grewIn = -1
+
+    private fun openFromCell(item: MediaItem, event: MouseEvent) {
+        growFrom = event.bounds
+        growOf = item.id
+        growOpened = model.opened + 1
+        model.open(item)
     }
 
     // Whether the viewer's menu is open.
@@ -629,6 +970,22 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         line("Size", model.sizeOf(item.bytes))
         if (item.video) line("Length", model.durationOf(item.durationMillis))
+        // What the photo's own data says, once it is read.
+        val info = model.infoOf(item)
+        if (info != null) {
+            if (info.camera.isNotEmpty()) line("Camera", info.camera)
+            if (info.exposure.isNotEmpty()) line("Exposure", info.exposure)
+            if (info.latitude != null && info.longitude != null) line("Place", placeOf(info.latitude, info.longitude))
+        }
+    }
+
+    // A place as degrees, rounded to about 10 m: "48.2082° N, 16.3738° E".
+    private fun placeOf(latitude: Double, longitude: Double): String {
+        fun deg(v: Double, plus: String, minus: String): String {
+            val r = kotlin.math.round(kotlin.math.abs(v) * 10_000) / 10_000
+            return "$r° ${if (v >= 0) plus else minus}"
+        }
+        return "${deg(latitude, "N", "S")}, ${deg(longitude, "E", "W")}"
     }
 
     private fun Div.pill(key: String, path: String, label: String, onTap: () -> Unit) {
@@ -834,7 +1191,51 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     }
 }
 
-private const val SWIPE = 60f
+/** The space between the viewer's pages, seen while they follow the finger. */
+private const val PAGE_GAP = 24f
+
+/** How far a finger moves on the viewer before it is a swipe, a pan or a pull. */
+private const val DRAG_SLOP = 8f
+
+/** The part of the width a swipe must cover for the next photo, unless it is flicked. */
+private const val PAGE_TURN = 0.15f
+
+/** How fast a finger lifts, in logical pixels a second, for a short flick to count. */
+private const val FLING = 500f
+
+/** How long the pages take to settle, and a photo pulled less far to come back. */
+private const val SETTLE_MILLIS = 260
+
+/** How long a photo takes to grow from its cell, and to go back into it. */
+private const val GROW_MILLIS = 240
+
+/** The part of the height a pull down must cover to close the photo, unless it is flicked. */
+private const val CLOSE_PULL = 0.12f
+
+/** The part of the height a pull up must cover to open the details. */
+private const val DETAILS_PULL = 0.08f
+
+/** How much a photo pulled down the whole height shrinks. */
+private const val PULL_SHRINK = 0.4f
+
+/** How long a tap waits for a second one before it shows or hides the bars. */
+private const val DOUBLE_TAP_WAIT = 300L
+
+/**
+ * The most pixels a zoomed photo is decoded at: 32 MB. The S24's screen has 4.5 million, so
+ * this is a fitted photo's pixels about four times over.
+ */
+private const val ZOOMED_PIXELS = 8_000_000L
+
+/** What a finger on the viewer does once it has moved: turn the pages, pan the zoomed photo, pull it. */
+private enum class StageDrag { None, Undecided, Pages, Pan, Pull }
+
+// How much a photo pulled down by [pull] shrinks; pulled up it stays as it is.
+private fun shrink(pull: Float, height: Float): Float = 1f - PULL_SHRINK * (pull / height).coerceIn(0f, 1f)
+
+// How far a photo pulled by [pull] moves: with the finger down, half as far up, where the
+// details come.
+private fun lift(pull: Float): Float = if (pull < 0f) pull / 2f else pull
 /** A day header's height in the grid. */
 private const val HEADER = 44f
 /** The fast scroller shows from this many rows on; shorter grids are flung through. */

@@ -219,8 +219,43 @@ class GalleryModel(
     // The columns the user pinched to, or null for as many as the width gives.
     private var pinchedColumns: Int? by state(null)
 
-    /** Whether the viewer's details sheet shows. */
+    /** Whether the viewer's details sheet shows; [openDetails] opens it with the photo's own data. */
     var detailsOpen: Boolean by state(false)
+
+    /** What the shown photo's own data says (camera, place), once [openDetails] read it; else `null`. */
+    var info: PhotoInfo? by state(null)
+        private set
+
+    // The photo [info] is of.
+    private var infoOf = Long.MIN_VALUE
+
+    /** What [info] says about [item], or `null` while it is read or when it is of another photo. */
+    fun infoOf(item: MediaItem): PhotoInfo? = info?.takeIf { infoOf == item.id }
+
+    /** Opens the details of the photo shown and reads what its own data says. */
+    fun openDetails() {
+        val item = viewing ?: return
+        detailsOpen = true
+        if (infoOf == item.id && info != null) return
+        launch {
+            val read = source.info(item)
+            infoOf = item.id
+            info = read
+        }
+    }
+
+    /**
+     * How many times the viewer was opened from the grid or by another app: the viewer starts
+     * afresh each time (the photo grows from its cell, the pages do not glide from the last one).
+     */
+    var opened: Int by state(0)
+        private set
+
+    /** The photo [by] places after the one shown among [shown] (−1 the newer one), or `null` at an end. */
+    fun neighbour(by: Int): MediaItem? {
+        val i = viewingIndex
+        return if (i < 0) null else shown.getOrNull(i + by)
+    }
 
     /** The editor of the photo shown (G9), or `null` while it is only looked at. */
     var editor: PhotoEditor? by state(null)
@@ -356,6 +391,7 @@ class GalleryModel(
 
     /** Opens [item] full screen. */
     fun open(item: MediaItem) {
+        opened++
         viewing = item
     }
 
@@ -449,6 +485,7 @@ class GalleryModel(
      */
     fun openExternal(uri: String, mime: String) {
         external = true
+        opened++
         closeEditor()
         detailsOpen = false
         trashOpen = false

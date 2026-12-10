@@ -4,7 +4,8 @@ The launcher ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) is the maintainer's ho
 Galaxy S24. This roadmap takes the next step: replace the phone's everyday apps with kpui apps,
 one at a time, each until it is good enough to use every day. The order is a gallery for
 photos and videos, then text messages (SMS and MMS), then the phone app (dialer, call screen,
-call log).
+call log), then the rest of a phone's everyday apps (clock, calculator, notes, files, weather,
+camera and others, "More apps" below).
 
 The order follows the risk. A gallery only reads and writes media, and a bad build costs
 nothing but a restart. An SMS app takes over a system role: while it is the default, messages
@@ -24,11 +25,12 @@ Shared groundwork
 - [x] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
 - [ ] U2 Settings that survive · Depends on: K7 (its plain half)
 - [x] U3 Contacts as a source · Depends on: U1
+- [ ] U4 Navigation inside an app: screens, back stack, back gesture · Depends on: —
 
 Gallery (daily use first)
 
 - [x] G1 A media source and the photo grid · Depends on: U1, K8
-- [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling) · a first viewer is in
+- [x] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
 - [ ] G3 Videos · Depends on: G2, K12
 - [x] G4 Albums · Depends on: G1
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
@@ -57,11 +59,26 @@ Phone
 - [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6
 - [ ] T7 Contacts as an app · Depends on: U3, T2
 
+More apps (added 2026-12-10, after the phone app)
+
+- [ ] W1 Clock: alarms, timer, stopwatch, world clock · Depends on: U2, U4, K6
+- [ ] W2 Calculator · Depends on: U4
+- [ ] W3 Notes · Depends on: U2, U4, I1
+- [ ] W4 Files · Depends on: U1, U4, K5
+- [ ] W5 Weather · Depends on: U2, U4
+- [ ] W6 Camera · Depends on: U1, U4, K12, G6
+- [ ] W7 PDF reader (maybe) · Depends on: W4, K9, K11
+- [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
+- [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
+
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
 only when the gallery is in daily use, and S2 only when S1 shows every existing conversation
 correctly. The phone app follows the same rule after the messages. U3 is shared by S and T, and
-T1, T2 and T7 can be built before the role, since they need none.
+T1, T2 and T7 can be built before the role, since they need none. The W apps come after the
+phone app, from the simplest (clock, calculator, notes) to the ones that need the most from
+the framework (camera, PDF reader, maps); U4 comes before the first of them, since every one
+has more than one screen.
 
 ## Where the code goes
 
@@ -218,6 +235,30 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   contacts (an Austrian phone: a search for `0650` finds `+43 650 …`). Contact photos are
   decoded with the list, not as they scroll into view: that waits for K8.
 
+### U4 · Navigation inside an app
+
+Every app here has more than one screen: the grid and the viewer, a conversation list and a
+conversation, a contact list and a contact's page. Today each model keeps its own "which
+screen" state and each view wires `onBack` by hand, and they differ in what back does.
+
+- One pattern for all apps: a stack of screens per app (the screen and its arguments as plain
+  data), push, pop and replace, and back that pops the top screen and leaves the app only at
+  the first one. On Android it follows the system's back gesture, including the predictive
+  back animation (`OnBackPressedCallback`, Android 14's `onBackProgressed`); on the desktop
+  Escape and the mouse's back button do the same.
+- Deep links land on the right screen with a stack below it: a notification opens the
+  conversation with the conversation list beneath it, a photo from another app opens the viewer
+  over its album (G6).
+- The stack survives what the app's models survive; across an activity's recreation it is the
+  known gap in AGENTS.md and is saved once that gap is closed.
+- Transitions: a pushed screen slides in, a popped one slides out, with `animate`.
+- It starts as shared code in `examples/apps`, used by every app here. What proves itself
+  becomes the navigation library of step 5 in [ROADMAP.md](ROADMAP.md) ("What comes next"),
+  which waits for what the apps and the editor ended up needing; FEEDBACK.md notes what was
+  missing in the framework.
+- Tests: back from a deep link walks the stack down and then leaves; back during an open sheet
+  or menu closes that first; the same in every app.
+
 ## Gallery
 
 ### G1 · A media source and the photo grid
@@ -280,6 +321,28 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   picture is `MediaSource.picture`, the full decode at the screen's size on Android. Videos
   show a play mark until G3. Not yet: growing from the cell, a pager that follows the finger
   (K11), zoom (K9), the details sheet, share, favourite and delete.
+- Done (2026-12-10), without K9 and K11, which the app stands in for (FEEDBACK, gallery 24):
+  the viewer lies over the grid, so a photo grows from its cell when tapped and the grid keeps
+  where it was scrolled to. The pages follow a sideways finger and glide to the next photo
+  past 15 % of the width or on a flick, a third as far past the ends. A double tap zooms to
+  2.5 × about the finger and back; a pinch zooms between 1 and 8 × about the point between
+  the fingers; a zoomed photo pans and hands the rest of a sideways drag to the pages at its
+  edge. A pull down shrinks the photo over the darkening grid and, past 12 % of the height or
+  flicked, closes it back into its cell (a photo reached by swiping shrinks away instead); a
+  pull up opens the details. A tap shows or hides the bars, once it is clear it was no double
+  tap. The photo reaches under the system bars, the viewer's bars keep out of them. The
+  thumbnail shows at once under the picture; zoomed, the picture is decoded again larger, at
+  8 MP at the most. A picture that cannot be read says so. The details add the camera, the
+  exposure and the place from the photo's EXIF (`ACCESS_MEDIA_LOCATION`, which Android grants
+  without a dialog, and the original through `setRequireOriginal`).
+- Checked on the S24 with three made-up test pictures (one of 48 MP with EXIF), removed
+  afterwards: a half swipe shows the next photo coming with a gap between, the release
+  glides there; a double tap zooms the 48 MP picture sharply and a drag pans it; the pull up
+  shows camera, exposure and the place; a pull down shrinks the photo over the album and
+  closes it. The pinch was checked in the tests only (adb has one finger).
+- Left for later: tiles at the zoom's resolution, so that a 200 MP photo zooms to its pixels
+  (K9; the decode stops at 8 MP), a fling that carries a zoomed photo on, rubber bands at its
+  edges, a map for the place, and the grid under the viewer hidden from screen readers.
 
 ### G3 · Videos
 
@@ -661,11 +724,94 @@ Then:
 - Lists, search, a contact's page with numbers, messages (S) and calls (T), and editing through
   `ContactsContract` (`WRITE_CONTACTS`), or through the system's editor at first.
 
+## More apps
+
+Added on 2026-12-10 at the maintainer's wish: the rest of what a phone uses every day, after
+the phone app. Each is an activity in the same APK with its model and views in
+`examples/apps/<app>/`, a platform interface filled with made-up data on the desktop and in the
+tests, and U4's navigation. They are the apps that ROADMAP.md's X2 lists, built here first.
+Items marked "maybe" are wanted but are the first to drop if they cost more than they teach.
+
+### W1 · Clock: alarms, timer, stopwatch, world clock
+
+- Alarms with repeat days, a label and a sound, set with `AlarmManager.setAlarmClock` so they
+  ring in Doze and show in the status bar (`SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM`), and
+  set again after a reboot (`BOOT_COMPLETED`). The ringing screen is a window over the lock
+  screen (K13) with a full-screen notification (K6); snooze and dismiss.
+- Timer and stopwatch keep running when the app is gone (a foreground service with a
+  notification); world clock with cities from the time zone database.
+- Answers `AlarmClock.ACTION_SET_ALARM`, `ACTION_SHOW_ALARMS` and `ACTION_SET_TIMER`, so the
+  launcher's tap on the time and other apps reach it.
+- Tests on a virtual clock: an alarm on weekdays rings Monday, not Saturday; daylight saving
+  time does not move it.
+
+### W2 · Calculator
+
+- Basic arithmetic with brackets and percent, a history, and a scientific layout in landscape.
+  It shares the expression parser with the launcher's search (H10's `Calculator`), which moves
+  to shared code. Decimal numbers are exact (no `0.1 + 0.2 = 0.30000000000000004`).
+- Answers `Intent.CATEGORY_APP_CALCULATOR`.
+
+### W3 · Notes
+
+- A list of notes, search, and a note as multi-line text (I1) with lists and checkboxes; pinned
+  notes and a trash. Stored as plain files (Markdown) in the app's storage, exportable as such,
+  so nothing is locked in.
+- Shares text to and from other apps (`ACTION_SEND`, K5).
+
+### W4 · Files
+
+- Browse the phone's storage (folders, sort, search), open a file with the app that handles it
+  (`ACTION_VIEW` with a `content://` URI), copy, move, rename, delete to a trash, and share.
+- Access: the Storage Access Framework for single trees first; full access
+  (`MANAGE_EXTERNAL_STORAGE`) only if the user turns it on, explained by U1.
+- Recent files, downloads, and categories (pictures, videos, documents, APKs) from `MediaStore`.
+
+### W5 · Weather
+
+- Current weather, hours and days for the current place and saved places, from an open source
+  without an account (Open-Meteo, or the national weather services it draws on; the PR names
+  the source). Place by coarse location (`ACCESS_COARSE_LOCATION`) or by search.
+- A launcher widget (H8) replaces Samsung's, whose editor fails to save (LAUNCHER-ROADMAP.md).
+- Data is cached, so the app opens at once offline and says how old the data is.
+
+### W6 · Camera
+
+- Photo and video with CameraX (preview, tap to focus, zoom, flash, front and back camera,
+  the lenses CameraX exposes), saved into `MediaStore` so that kpui Photos (G6) shows them at
+  once. The preview is a platform view; the controls painted over it need K12.
+- Answers `MediaStore.ACTION_IMAGE_CAPTURE` and `ACTION_VIDEO_CAPTURE` for other apps.
+- It does not try to match Samsung's camera: the S24's processing and some lenses are behind
+  Samsung's private APIs. Samsung's camera stays the default for photos that matter; kpui's
+  camera is for quick pictures and as a test of a live preview with controls.
+
+### W7 · PDF reader (maybe)
+
+- Opens PDFs from W4 and from other apps (`ACTION_VIEW`, `application/pdf`): pages rendered
+  with Android's `PdfRenderer` at the zoom's resolution (K9, tiles as for large photos), pages
+  in a list or a pager (K11), a page jump, and text search where `PdfRenderer` (Android 15)
+  gives the text. On the desktop and in the tests a fake renderer.
+
+### W8 · Maps (maybe)
+
+- A map on OpenStreetMap: vector or raster tiles from an open tile server (the PR names it
+  and keeps to its usage policy), pan and pinch (K9, I4), the current place, search
+  (Nominatim), and opening `geo:` links from other apps. Offline areas and routing come later,
+  if at all.
+
+### W9 · Settings (maybe)
+
+- Not a replacement for Android's settings, which an app cannot be: a page with the settings
+  people change most (Wi-Fi, Bluetooth, brightness, sound, dark mode, apps' defaults), each
+  shown with its state where Android lets an app read it and opening the system's page
+  (`Settings.ACTION_*`, `Settings.Panel`) to change it. Also the place for the kpui apps' own
+  settings (U2) and roles (U1), in one list.
+
 ## Not planned
 
 RCS (no API for apps other than the system's), visual voicemail, call recording (Android does
-not let apps record calls), a camera app (the S24's camera does what no app can, through
-Samsung's private APIs), and cloud backup of photos to any company's servers.
+not let apps record calls), a camera that matches Samsung's (W6 says why), and cloud backup of
+photos to any company's servers.
 
 ## How each item is checked
 

@@ -9,6 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.app.WallpaperManager
 import android.os.Bundle
+import android.content.pm.PackageManager
+import android.media.ExifInterface
+import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
+import dev.kpui.examples.apps.gallery.PhotoInfo
 import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.IntentSenderRequest
 import dev.kpui.examples.apps.PlatformAsker
@@ -282,6 +287,62 @@ class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) :
         ContentUris.parseId(target)
     }
 
+    // G2: the details. The place in a photo's EXIF is zeroed for apps without
+    // ACCESS_MEDIA_LOCATION, and even with it only the original (`setRequireOriginal`) has it.
+    // Android grants it without a dialog to an app that may read the photos; it is asked for
+    // once, when the details first open.
+    private var locationAsked = false
+
+    override suspend fun info(item: MediaItem): PhotoInfo {
+        if (item.video) return PhotoInfo()
+        val mayLocate = Build.VERSION.SDK_INT >= 29 && !item.outside && mayReadLocation()
+        return withContext(Dispatchers.IO) {
+            val plain = if (item.outside) Uri.parse(item.uri) else uri(item)
+            val source = if (mayLocate) MediaStore.setRequireOriginal(plain) else plain
+            try {
+                resolver.openInputStream(source)?.use { infoOf(ExifInterface(it)) } ?: PhotoInfo()
+            } catch (e: Exception) {
+                // No EXIF, a format it does not read, or the original refused after all.
+                PhotoInfo()
+            }
+        }
+    }
+
+    private suspend fun mayReadLocation(): Boolean {
+        if (context.checkSelfPermission(ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) return true
+        val asker = asker ?: return false
+        if (locationAsked) return false
+        locationAsked = true
+        return asker.ask(PermissionRequest(listOf(ACCESS_MEDIA_LOCATION)))[ACCESS_MEDIA_LOCATION] == PermissionState.Granted
+    }
+
+    private fun infoOf(exif: ExifInterface): PhotoInfo {
+        val make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim().orEmpty()
+        val model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
+        // Most models repeat the maker ("Pixel 8" by "Google" does not, "samsung SM-S928B" does not either).
+        val camera = if (model.startsWith(make, ignoreCase = true)) model else listOf(make, model).filter { it.isNotEmpty() }.joinToString(" ")
+        val parts = ArrayList<String>()
+        exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0.0).takeIf { it > 0 }?.let { parts += "f/${round1(it)}" }
+        exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 }?.let {
+            parts += if (it >= 1) "${round1(it)} s" else "1/${Math.round(1 / it)} s"
+        }
+        exif.getAttributeInt(ExifInterface.TAG_ISO_SPEED_RATINGS, 0).takeIf { it > 0 }?.let { parts += "ISO $it" }
+        exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0).takeIf { it > 0 }?.let { parts += "${round1(it)} mm" }
+        val place = FloatArray(2)
+        val located = exif.getLatLong(place) && (place[0] != 0f || place[1] != 0f)
+        return PhotoInfo(
+            camera = camera,
+            exposure = parts.joinToString(" · "),
+            latitude = if (located) place[0].toDouble() else null,
+            longitude = if (located) place[1].toDouble() else null,
+        )
+    }
+
+    private fun round1(v: Double): String {
+        val r = Math.round(v * 10) / 10.0
+        return if (r == Math.floor(r)) r.toLong().toString() else r.toString()
+    }
+
     // G5. The trash and the confirmations came with Android 11 (`createTrashRequest` and its
     // kin); before, the app would need write access to each file, which it has not asked for.
     override val canChange: Boolean get() = Build.VERSION.SDK_INT >= 30 && asker != null
@@ -378,6 +439,7 @@ class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) :
     private companion object {
         const val READ_IMAGES = "android.permission.READ_MEDIA_IMAGES"
         const val READ_VIDEO = "android.permission.READ_MEDIA_VIDEO"
+        const val ACCESS_MEDIA_LOCATION = "android.permission.ACCESS_MEDIA_LOCATION"
 
         val MEDIA = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN " +
             "(${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
