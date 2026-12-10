@@ -162,6 +162,8 @@ data class LauncherLayout(
     val launches: Map<String, Int> = emptyMap(),
     /** The drawer's apps in the order the user arranged them; empty while they never did. */
     val drawer: List<String> = emptyList(),
+    /** The kids mode: whether it is on, its PIN and its apps. */
+    val kids: KidsState = KidsState(),
 ) {
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
@@ -198,6 +200,11 @@ data class LauncherLayout(
             for (id in drawer) append(' ').append(id)
             append('\n')
         }
+        if (kids != KidsState()) {
+            append("kids ").append(if (kids.active) "on" else "off").append(' ').append(kids.pin ?: FREE)
+            for (id in kids.apps) append(' ').append(id)
+            append('\n')
+        }
     }
 
     companion object {
@@ -222,6 +229,7 @@ data class LauncherLayout(
             val folders = ArrayList<LauncherFolder>()
             val launches = LinkedHashMap<String, Int>()
             var drawer = emptyList<String>()
+            var kids = KidsState()
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -243,13 +251,17 @@ data class LauncherLayout(
                         if (colon > 0 && count != null && count > 0) launches[entry.substring(0, colon)] = count
                     }
                     "drawer" -> drawer = parts.drop(1).distinct()
+                    "kids" -> if (parts.size >= 3) {
+                        val pin = parts[2].takeIf { it != FREE && it.length == KidsMode.PIN_LENGTH && it.all(Char::isDigit) }
+                        kids = KidsState(parts[1] == "on", pin, parts.drop(3).distinct())
+                    }
                     "set" -> if (parts.size == 3) settings[parts[1]] = parts[2]
                     "folder" -> if (parts.size >= 3 && parts[2].startsWith("n:")) {
                         folders.add(LauncherFolder(parts[1], unescape(parts[2].removePrefix("n:")), parts.drop(3)))
                     }
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer)
+            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, kids)
         }
     }
 }
@@ -618,6 +630,9 @@ class LauncherModel(
      */
     private var drawerIds by state(LauncherLayout.parse(store.load())?.drawer.orEmpty())
 
+    /** The kids mode: large tiles of the apps a parent chose, until the parents' PIN ends it. */
+    val kids = KidsMode(LauncherLayout.parse(store.load())?.kids ?: KidsState()) { save() }
+
     /** The app whose menu is open, and where. */
     var menu by state<Pair<String, Point>?>(null)
         private set
@@ -830,6 +845,18 @@ class LauncherModel(
         if (installed != dockIds || installedPages != pages || installedFolders != folders) {
             changeLayout(installed, installedPages, folders = installedFolders)
         }
+        kids.keepOnly(apps.mapTo(HashSet()) { it.id })
+    }
+
+    /** The kids mode's apps that are installed, in its order. */
+    val kidsApps: List<LauncherApp>
+        get() = kids.apps.mapNotNull { app(it) }
+
+    /** Opens the kids mode's setup from the settings sheet, which closes. */
+    fun openKidsSetup() {
+        settingsOpen = false
+        editing = false
+        kids.openSetup()
     }
 
     /** Keeps [time] and [date] current, checking every few seconds. Call it once the window exists. */
@@ -855,6 +882,8 @@ class LauncherModel(
      * [glideMillis].
      */
     fun openDrawer(glideMillis: Int = DRAWER_MILLIS) {
+        // The kids mode shows only its tiles: nothing else of the launcher opens under it.
+        if (kids.active) return
         menu = null
         moveDrawer(true, glideMillis)
     }
@@ -993,6 +1022,7 @@ class LauncherModel(
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
+        kids.leave()
         visits++
     }
 
@@ -1004,6 +1034,7 @@ class LauncherModel(
      * desktop): closing it at once would show the home screen before the app.
      */
     fun open(app: LauncherApp, from: Rect? = null) {
+        if (kids.active && !kids.allows(app.id)) return
         menu = null
         catalog.launch(app, from)
         launches = launches + (app.id to (launches[app.id] ?: 0) + 1)
@@ -1032,6 +1063,8 @@ class LauncherModel(
     }
 
     fun openMenu(app: LauncherApp, at: Point) {
+        // The kids mode shows only its tiles: nothing else of the launcher opens under it.
+        if (kids.active) return
         menuShortcuts = catalog.shortcuts(app).take(MAX_SHORTCUTS)
         menuCanUninstall = catalog.canUninstall(app)
         menu = app.id to at
@@ -1143,6 +1176,8 @@ class LauncherModel(
 
     /** Enters the edit mode, from a long press on an empty place. */
     fun startEditing() {
+        // The kids mode shows only its tiles: nothing else of the launcher opens under it.
+        if (kids.active) return
         menu = null
         editing = true
     }
@@ -1176,6 +1211,8 @@ class LauncherModel(
 
     /** Opens the settings sheet, in the edit mode. */
     fun openSettings() {
+        // The kids mode shows only its tiles: nothing else of the launcher opens under it.
+        if (kids.active) return
         editing = true
         settingsOpen = true
     }
@@ -1205,7 +1242,7 @@ class LauncherModel(
      * missing; asking from here would surprise someone who tapped twice by chance).
      */
     fun doubleTapped() {
-        if (!settings.doubleTapLock || editing || drawerOpen) return
+        if (!settings.doubleTapLock || editing || drawerOpen || kids.active) return
         lockAccess = catalog.hasLockAccess()
         if (lockAccess) catalog.lockScreen()
     }
@@ -1332,6 +1369,8 @@ class LauncherModel(
 
     /** Lifts widget [id] (the clock unless said otherwise), the finger at [at]. It would land where it was. */
     fun startWidgetDrag(at: Point, id: String = CLOCK) {
+        // The kids mode shows only its tiles: nothing else of the launcher opens under it.
+        if (kids.active) return
         val spot = widgets[id] ?: return
         menu = null
         editing = true
@@ -1386,6 +1425,8 @@ class LauncherModel(
      * app is carried onto the home screen.
      */
     fun startDrag(app: LauncherApp, source: DragSource, at: Point) {
+        // The kids mode shows only its tiles: nothing else of the launcher opens under it.
+        if (kids.active) return
         menu = null
         // In the user's order the app moves about the drawer, which stays; otherwise it closes
         // at once, without gliding: the places under the finger must take the app now.
@@ -1663,7 +1704,7 @@ class LauncherModel(
     }
 
     private fun save() {
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved).write())
     }
 
     private fun app(id: String): LauncherApp? = apps.firstOrNull { it.id == id }
