@@ -6,7 +6,9 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.SampleContacts
 
@@ -27,8 +29,8 @@ enum class PhoneTab { Keypad, Recents, Contacts }
  */
 class PhoneModel(
     asker: PlatformAsker,
-    source: ContactSource = SampleContacts(),
-    line: PhoneLine = SampleLine(),
+    private val source: ContactSource = SampleContacts(),
+    private val line: PhoneLine = SampleLine(),
     callLog: CallSource = SampleCalls(),
     dates: Dates = SampleDates(),
 ) : Entity() {
@@ -46,6 +48,43 @@ class PhoneModel(
 
     /** The page shown. */
     var tab: PhoneTab by state(PhoneTab.Keypad)
+
+    /** The id of the contact whose page is open over the contacts (T7), or `null`. */
+    var contactId: Long? by state(null)
+        private set
+
+    /** The contact whose page is open, while it still exists. */
+    val openContact: Contact? get() {
+        val id = contactId ?: return null
+        return contacts.contacts.firstOrNull { it.id == id }
+    }
+
+    /** Opens [contact]'s page, from the contacts or from a call. */
+    fun open(contact: Contact) {
+        contactId = contact.id
+        tab = PhoneTab.Contacts
+    }
+
+    /** Back from a contact's page to the list. */
+    fun closeContact() {
+        contactId = null
+    }
+
+    /** The calls with any of [contact]'s numbers, newest first. */
+    fun callsWith(contact: Contact): List<CallEntry> =
+        calls.calls.filter { call -> call.number.isNotEmpty() && contact.numbers.any { PhoneNumbers.sameAnywhere(it.number, call.number) } }
+
+    /** The contact a call was with, when it is one of the contacts. */
+    fun contactFor(call: CallEntry): Contact? {
+        if (call.number.isEmpty()) return null
+        return contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, call.number) } }
+    }
+
+    /** Starts a text message to [number]. */
+    fun message(number: String) = line.message(number)
+
+    /** Opens the editor for [contact], or for a new contact holding [number]. */
+    fun edit(contact: Contact?, number: String = "") = source.edit(contact?.id, number)
 
     init {
         observe(access) {

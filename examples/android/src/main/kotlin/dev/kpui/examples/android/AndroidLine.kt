@@ -72,6 +72,15 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
         }
     }
 
+    // The default SMS app writes the message until kpui's messages can (S3).
+    override fun message(number: String) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
+        } catch (e: ActivityNotFoundException) {
+            // No messages app (a tablet without telephony): nothing can write.
+        }
+    }
+
     override fun isEmergency(number: String): Boolean {
         if (Build.VERSION.SDK_INT >= 29) {
             try {

@@ -31,6 +31,9 @@ interface PhoneLine {
 
     /** The tone and the tick of a key of the dial pad, as the phone's settings want them. */
     fun keyFeedback(key: Char) {}
+
+    /** Opens a text message to [number] in the phone's messages app, until kpui's writes (S3). */
+    fun message(number: String) {}
 }
 
 /** A call a [SampleLine] was asked to place. */
@@ -40,6 +43,13 @@ data class PlacedCall(val number: String, val mayCall: Boolean)
 class SampleLine : PhoneLine {
     /** The calls placed, oldest first. */
     val calls = ArrayList<PlacedCall>()
+
+    /** The numbers a message was started to, oldest first. */
+    val messages = ArrayList<String>()
+
+    override fun message(number: String) {
+        messages += number
+    }
 
     override fun call(number: String, mayCall: Boolean) {
         calls += PlacedCall(number, mayCall)
