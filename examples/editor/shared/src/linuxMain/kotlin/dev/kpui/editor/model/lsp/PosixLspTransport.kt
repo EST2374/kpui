@@ -55,11 +55,16 @@ import platform.posix.waitpid
  * A language server as a process on this machine, for the native editor (roadmap E4), as
  * `ProcessLspTransport` is on the JVM: it speaks over the process's standard input and output
  * with [ContentLengthFraming], and its error output goes to [log] line by line. The process runs
- * in [directory]. Closing stops it; when the editor ends without closing, the server sees its
+ * in [directory], with [environment] added to the editor's own. Closing stops it; when the editor ends without closing, the server sees its
  * input end and stops by itself.
  */
 @OptIn(ExperimentalForeignApi::class)
-class PosixLspTransport(command: List<String>, directory: String, private val log: (String) -> Unit = {}) : LspTransport {
+class PosixLspTransport(
+    command: List<String>,
+    directory: String,
+    environment: Map<String, String> = emptyMap(),
+    private val log: (String) -> Unit = {},
+) : LspTransport {
     private val pid: Int
     private val input: Int
     private val messages = Channel<String>(Channel.UNLIMITED)
@@ -85,7 +90,13 @@ class PosixLspTransport(command: List<String>, directory: String, private val lo
             // posix_spawn has no working directory before glibc 2.29's addchdir_np, which
             // Kotlin/Native's sysroot lacks: the shell changes to it and replaces itself with
             // the server. The folder and the command are arguments, never parsed as shell code.
-            val arguments = listOf("/bin/sh", "-c", "cd -- \"\$0\" && exec \"\$@\"", directory) + command
+            // Variables of its own go through env(1), which sets them and runs the command.
+            val arguments = if (environment.isEmpty()) {
+                listOf("/bin/sh", "-c", "cd -- \"\$0\" && exec \"\$@\"", directory) + command
+            } else {
+                listOf("/bin/sh", "-c", "cd -- \"\$0\" && exec env \"\$@\"", directory) +
+                    environment.map { (name, value) -> "$name=$value" } + command
+            }
             val argv = allocArrayOf(arguments.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
             val child = alloc<IntVar>()
             val result = posix_spawn(child.ptr, "/bin/sh", actions.ptr, null, argv, __environ)
@@ -165,11 +176,18 @@ class PosixLspTransport(command: List<String>, directory: String, private val lo
     }
 
     companion object {
-        /** The full path of [program] on the `PATH` (or [program] itself when it is a path), or `null` when it is not installed. */
+        /**
+         * The full path of [program] on the `PATH`, or in `~/.dotnet/tools` or `~/.local/bin`
+         * (or [program] itself when it is a path); `null` when it is not installed.
+         */
         fun find(program: String): String? {
             if ('/' in program) return program.takeIf { isProgram(it) }
             val path = getenv("PATH")?.toKString().orEmpty()
-            for (folder in path.split(':')) {
+            // Where tools are often installed without being on the PATH: .NET's global tools,
+            // and the user's own programs.
+            val home = getenv("HOME")?.toKString()
+            val usual = if (home.isNullOrEmpty()) emptyList() else listOf("$home/.dotnet/tools", "$home/.local/bin")
+            for (folder in path.split(':') + usual) {
                 if (folder.isEmpty()) continue
                 val candidate = "$folder/$program"
                 if (isProgram(candidate)) return candidate
@@ -183,7 +201,7 @@ class PosixLspTransport(command: List<String>, directory: String, private val lo
          */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
             LanguageServerSpec(server.name, server.languages) { root ->
-                find(server.command.first())?.let { PosixLspTransport(listOf(it) + server.command.drop(1), root, log) }
+                find(server.command.first())?.let { PosixLspTransport(listOf(it) + server.command.drop(1), root, server.environment, log) }
             }
 
         /** The servers the editor looks for ([ServerCommand.defaults]), each used only when installed. */

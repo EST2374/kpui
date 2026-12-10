@@ -9,9 +9,12 @@ interface Tokenizer {
     fun tokenize(line: CharSequence, state: Int, out: Tokens): Int
 
     companion object {
-        /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, else plain text. */
-        fun forFile(name: String): Tokenizer =
-            if (name.endsWith(".kt") || name.endsWith(".kts")) KotlinTokenizer else PlainTokenizer
+        /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, C# for `.cs` and `.csx`, else plain text. */
+        fun forFile(name: String): Tokenizer = when {
+            name.endsWith(".kt") || name.endsWith(".kts") -> KotlinTokenizer
+            name.endsWith(".cs") || name.endsWith(".csx") -> CSharpTokenizer
+            else -> PlainTokenizer
+        }
     }
 }
 

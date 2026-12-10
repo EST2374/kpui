@@ -8,11 +8,17 @@ import java.io.IOException
 
 /**
  * A language server as a process on this machine, speaking over its standard input and output
- * with [ContentLengthFraming]. Its error output goes to [log] line by line (servers write their
- * logs there). Closing stops the process; so does the JVM ending.
+ * with [ContentLengthFraming], started in [directory] with [environment] added to this
+ * program's. Its error output goes to [log] line by line (servers write their logs there).
+ * Closing stops the process; so does the JVM ending.
  */
-class ProcessLspTransport(command: List<String>, directory: File, private val log: (String) -> Unit = {}) : LspTransport {
-    private val process: Process = ProcessBuilder(command).directory(directory).start()
+class ProcessLspTransport(
+    command: List<String>,
+    directory: File,
+    environment: Map<String, String> = emptyMap(),
+    private val log: (String) -> Unit = {},
+) : LspTransport {
+    private val process: Process = ProcessBuilder(command).directory(directory).also { it.environment().putAll(environment) }.start()
     private val input = process.inputStream
     private val output = process.outputStream
     private val messages = Channel<String>(Channel.UNLIMITED)
@@ -67,10 +73,17 @@ class ProcessLspTransport(command: List<String>, directory: File, private val lo
     }
 
     companion object {
-        /** The full path of [program] on the `PATH`, or `null` when it is not installed. */
+        // Where tools are often installed without being on the PATH: .NET's global tools, and
+        // the user's own programs.
+        private val USUAL_FOLDERS = listOf(".dotnet/tools", ".local/bin").map { File(System.getProperty("user.home"), it).path }
+
+        /**
+         * The full path of [program] on the `PATH`, or in `~/.dotnet/tools` or `~/.local/bin`;
+         * `null` when it is not installed.
+         */
         fun find(program: String): File? {
             val names = if (File.separatorChar == '\\') listOf("$program.exe", "$program.cmd", "$program.bat", program) else listOf(program)
-            for (folder in System.getenv("PATH").orEmpty().split(File.pathSeparatorChar)) {
+            for (folder in System.getenv("PATH").orEmpty().split(File.pathSeparatorChar) + USUAL_FOLDERS) {
                 if (folder.isEmpty()) continue
                 for (name in names) {
                     val file = File(folder, name)
@@ -84,15 +97,21 @@ class ProcessLspTransport(command: List<String>, directory: File, private val lo
          * A server started from [command] (its first word looked up on the `PATH`) in the
          * project's folder; the spec's connect gives `null` when the program is not installed.
          */
-        fun spec(name: String, languages: Map<String, String>, command: List<String>, log: (String) -> Unit = {}): LanguageServerSpec =
+        fun spec(
+            name: String,
+            languages: Map<String, String>,
+            command: List<String>,
+            log: (String) -> Unit = {},
+            environment: Map<String, String> = emptyMap(),
+        ): LanguageServerSpec =
             LanguageServerSpec(name, languages) { root ->
                 val program = find(command.first()) ?: File(command.first()).takeIf { it.isFile && it.canExecute() }
-                program?.let { ProcessLspTransport(listOf(it.path) + command.drop(1), File(root), log) }
+                program?.let { ProcessLspTransport(listOf(it.path) + command.drop(1), File(root), environment, log) }
             }
 
         /** [server] as a [LanguageServerSpec] that starts it as a process, when it is installed. */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            spec(server.name, server.languages, server.command, log)
+            spec(server.name, server.languages, server.command, log, server.environment)
 
         /** The servers the editor looks for ([ServerCommand.defaults]), each used only when installed. */
         fun defaults(log: (String) -> Unit = {}): List<LanguageServerSpec> = ServerCommand.defaults.map { spec(it, log) }
