@@ -1904,6 +1904,7 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun actionLabels ([Lkotlin/Pair;)Ldev/kpui/TextInput;
 	public final fun caretColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun isMultiLine ()Z
+	public final fun isReadOnly ()Z
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
@@ -1916,6 +1917,10 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 }
 
 public final class dev/kpui/TextInputKt {
+	public static final fun readOnlyText (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static final fun readOnlyText (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static synthetic fun readOnlyText$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
+	public static synthetic fun readOnlyText$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 	public static final fun textArea (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static final fun textArea (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static synthetic fun textArea$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;

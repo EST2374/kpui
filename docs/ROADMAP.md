@@ -1431,7 +1431,7 @@ grid. Eighteen cases in `LayoutTest`, and the layout guide's address form in
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
 - [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
-- [ ] I5 Touch text selection · Depends on: I3, I4 · part 1 (text inputs) done ([#25](https://github.com/EST2374/kpui/issues/25))
+- [x] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
 
 What lies between today's single-line inputs and an editor, on the desktop and on phones. Each
 item is a branch of its own; none of them depends on the editor, and every kpui app gains from
@@ -1542,9 +1542,15 @@ them.
   Tests in `TouchSelectionTest` and `ComponentsTest`; screenshots
   `gallery-touch-selection-phone(-dark)` and `gallery-touch-magnifier-phone`; checked on a
   Galaxy S24. A mouse and the keys keep working as before; typing hides the handles.
-- Left for part 2: selectable text that is not an input (kpui has no such element yet), and
-  multi-line inputs once I1 lands. Handles in text that changes direction (bidi) hang at the
-  logical start and end, not at the visual edges.
+- **Part 2 done: text that only shows, and text areas.** `selectableText` (components) and
+  `readOnlyText` (core) are a `TextInput` with `isReadOnly`: selected and copied by mouse,
+  keys and finger as a field is, with the handles, magnifier and a toolbar of copy and select
+  all, but no caret, no soft keyboard, no stop for Tab, and read as text by screen readers.
+  Text areas (I1) had the finger's selection from the start, line by line. Tests in
+  `ReadOnlyTextTest` and `ComponentsTest`; screenshot `gallery-selectable-text-phone`.
+- Still open, without an item: handles in text that changes direction (bidi) hang at the
+  logical start and end, not at the visual edges; and a selection across several texts, as
+  Compose's `SelectionContainer` makes, which kpui leaves to one `selectableText` per block.
 
 ### Framework items from the example apps (K)
 

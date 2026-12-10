@@ -1705,7 +1705,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val end = trap?.boxEnd ?: hitboxes.size
         for (i in first until end) {
             val element = hitboxes.elements[i] ?: continue
-            if (element.focusable && element.enabled) hitboxes.ids[i]?.let { candidates.add(it) }
+            // Text that only shows takes focus by a click, to select, but Tab passes it by.
+            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) hitboxes.ids[i]?.let { candidates.add(it) }
         }
         // The popover's box holds focus only when nothing in it can.
         if (trap != null && candidates.size > 1) candidates.remove(trap.boxId)
@@ -2058,7 +2059,7 @@ class Window(private val host: WindowHost, private val root: View) {
     fun setTextFromAccessibility(id: Int, text: String): Boolean {
         val (_, element) = semanticElement(id) ?: return false
         val input = element as? TextInput ?: return false
-        if (!input.enabled) return false
+        if (!input.enabled || input.isReadOnly) return false
         input.replaceText(text)
         return true
     }
@@ -3253,7 +3254,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * the line, so a soft keyboard should offer a line break, not "done" or "send".
      */
     val acceptsMultiLineText: Boolean
-        get() = chainOf(focused).any { (it.element as? TextInput)?.isMultiLine == true }
+        get() = chainOf(focused).any { (it.element as? TextInput)?.let { input -> input.isMultiLine && !input.isReadOnly } == true }
 
     // -----------------------------------------------------------------------------------------
     // Input methods, called by the host (and by elements, to end a composition)

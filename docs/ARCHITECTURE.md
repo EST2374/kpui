@@ -696,6 +696,13 @@ and the caret's place in the text then, not from the handle's moving box, and ho
 it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
 keyboard.
 
+Text that is selected but not edited (`readOnlyText`, `selectableText`) is the same element with
+`isReadOnly`, not an element of its own, so mouse, keys, handles and toolbar stay one piece of
+code. It sets no `onTextInput`/`onComposition`, which is what hosts look at to open a soft
+keyboard; it is focusable, since keys and the selection belong to the focused element, but
+`moveFocus` passes it by. A tap on it ends its selection and propagates, so a row or a button
+around it still gets its click.
+
 ### Semantics (roadmap M8)
 
 What a screen reader is told comes from the last painted frame, built only when a host asks

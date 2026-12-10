@@ -48,6 +48,10 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun radio (ZLjava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public static synthetic fun radio$default (Ldev/kpui/ParentElement;ZLjava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun radio$default (ZLjava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun selectableText (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static final fun selectableText (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static synthetic fun selectableText$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
+	public static synthetic fun selectableText$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 	public static final fun slider (FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun slider (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun slider$default (FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;

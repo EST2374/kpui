@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` and `kpui-components`: text that can be selected and copied but not edited
+  (roadmap I5, part 2). `selectableText(...)` in the components, `readOnlyText(...)` in the
+  core, is a `TextInput` with `isReadOnly`: it wraps like a text, a mouse selects by dragging
+  or a double click and copies with Ctrl+C, and a finger selects a word with a long press, with
+  the handles, the magnifier and a toolbar to copy or select all. It shows no caret, opens no
+  soft keyboard, Tab passes it by, and a screen reader reads it as text (inside a button, as
+  part of its label). Style rules `selectabletext`, `selectabletext.handle` and
+  `selectabletext.magnifier`.
+
 - `kpui-core`: `margin: auto` (roadmap L3). `mAuto()`, `mxAuto()`, `myAuto()`, `mtAuto()`,
   `mrAuto()`, `mbAuto()` and `mlAuto()` take free space in flex lines before `justify`, place
   an item across its line instead of stretching it, centre a child of a block up to its

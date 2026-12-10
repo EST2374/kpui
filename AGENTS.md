@@ -247,7 +247,7 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 
 IME composition on
 Android (M7, part 2); saving view state across an
-Android activity's recreation; touch gestures beyond tap and scroll, and touch selection of text that is not an input;
+Android activity's recreation; touch gestures beyond tap and scroll;
 the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari and a WebGL fallback for
 browsers without WebGPU (M10 left both out); screen readers on the desktop (M8). The larger items have
 milestones with designs and acceptance criteria in

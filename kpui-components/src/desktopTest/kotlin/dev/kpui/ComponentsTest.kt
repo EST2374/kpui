@@ -340,6 +340,35 @@ class ComponentsTest {
     }
 
     @Test
+    fun selectableTextIsSelectedByALongPressAndCopiedButNotEdited() {
+        val shown = HeadlessWindow(320, 200) {
+            object : View() {
+                override fun render(): Element = div {
+                    p(16.px)
+                    selectableText("Parcel 1Z999 leaves today") { id("parcel") }
+                }
+            }
+        }
+        try {
+            shown.renderPng()
+            val w = shown.window
+            val line = shown.boundsOf("parcel")
+            w.touchDown(0, line.x + 4f, line.center.y, 0)
+            shown.advance(500)
+            shown.renderPng()
+            w.touchUp(0, line.x + 4f, line.center.y, 500)
+            shown.renderPng()
+            assertTrue(w.find { it.key == "cut" }.isEmpty(), "nothing to cut")
+            assertTrue(w.find { it.key == "selectionEnd" }.isNotEmpty())
+            shown.click("copy")
+            assertEquals("Parcel", shown.clipboardText)
+            assertFalse(w.acceptsTextInput, "no keyboard for text that only shows")
+        } finally {
+            shown.dispose()
+        }
+    }
+
+    @Test
     fun paletteAndStyleRulesRestyleComponents() {
         ThemeManager.mode = ThemeMode.Light
         frame()

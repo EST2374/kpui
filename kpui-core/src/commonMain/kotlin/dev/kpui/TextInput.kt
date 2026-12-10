@@ -114,9 +114,17 @@ class TextInput internal constructor(
      * between lines, and a box of fixed or limited height scrolls the text.
      */
     val isMultiLine: Boolean,
+    /**
+     * Whether it only shows its text, from [readOnlyText]: a mouse or a finger selects and
+     * copies, but nothing edits it, it shows no caret, Tab passes it by and a soft keyboard does
+     * not open for it. Screen readers read it as text.
+     */
+    val isReadOnly: Boolean,
 ) : Div() {
     /** A single-line editor showing [boundValue]. */
-    constructor(boundValue: String, onChange: (String) -> Unit) : this(boundValue, onChange, false)
+    constructor(boundValue: String, onChange: (String) -> Unit) : this(boundValue, onChange, false, false)
+
+    internal constructor(boundValue: String, onChange: (String) -> Unit, isMultiLine: Boolean) : this(boundValue, onChange, isMultiLine, false)
 
     /**
      * Several key events can arrive between two frames. Each must build on the previous edit,
@@ -161,7 +169,13 @@ class TextInput internal constructor(
         style.display = Display.Flex
         style.cursor = Cursor.Text
         style.overflowX = Overflow.Hidden
-        if (isMultiLine) {
+        if (isReadOnly) {
+            // As tall as its lines, like a text; nothing to scroll.
+            style.direction = FlexDirection.Column
+            style.alignItems = Align.Stretch
+            style.overflowY = Overflow.Visible
+            style.overflowX = Overflow.Visible
+        } else if (isMultiLine) {
             // The text is as tall as its lines; a box of fixed or limited height scrolls it as
             // any container does, by wheel, finger and scrollbar, and keeps the caret in view.
             style.direction = FlexDirection.Column
@@ -172,13 +186,16 @@ class TextInput internal constructor(
             style.overflowY = Overflow.Hidden
         }
         focusable()
-        onTextInput { typed ->
-            edit.composition = ""
-            if (edit.touch) endTouch()
-            insert(typedText(typed))
+        // Text it shows only takes no text: without these handlers no soft keyboard opens for it.
+        if (!isReadOnly) {
+            onTextInput { typed ->
+                edit.composition = ""
+                if (edit.touch) endTouch()
+                insert(typedText(typed))
+            }
+            onComposition { event -> compose(event) }
+            caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
         }
-        onComposition { event -> compose(event) }
-        caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
         onKeyDown { event ->
             // Typing is not touching: the handles and the toolbar go until the next touch.
             if (edit.touch) endTouch()
@@ -238,6 +255,14 @@ class TextInput internal constructor(
             edit.tapping = false
             // The second tap of a double tap is the double tap's; see onDoubleTap.
             val caret = caretAt(event)
+            if (isReadOnly) {
+                // A tap on text that only shows ends its selection and is left to what is around it.
+                if (edit.touch || hasSelection) {
+                    select(caret.offset, caret.offset)
+                    endTouch()
+                }
+                return@onMouseUp event.propagate()
+            }
             // A tap on the caret asks for the toolbar (paste), as on Android; elsewhere it hides it.
             val again = edit.touch && !hasSelection && caret.offset == edit.cursor
             select(caret.offset, caret.offset, caret.upstream, touched = true)
@@ -247,6 +272,8 @@ class TextInput internal constructor(
         onDoubleTap { event -> touchSelectWord(event) }
         onFocusChange { focused ->
             if (!focused && edit.touch) endTouch()
+            // Text that only shows keeps no selection once something else has the focus.
+            if (!focused && isReadOnly && hasSelection) edit.anchor = edit.cursor
             restartBlink()
         }
     }
@@ -331,13 +358,18 @@ class TextInput internal constructor(
         if (isMultiLine) style.overflowX = if (enabled) Overflow.Hidden else Overflow.Scroll
     }
 
-    override val kind: String get() = if (isMultiLine) "textArea" else "textInput"
+    override val kind: String get() = when {
+        isReadOnly -> "readOnlyText"
+        isMultiLine -> "textArea"
+        else -> "textInput"
+    }
 
     // Its one child is its own, added while it is laid out.
     override val renderedChildren: List<Element> get() = emptyList()
 
     override fun describe(into: MutableList<String>) {
         into.add("value=\"$boundValue\"")
+        if (isReadOnly) into.add("readOnly")
         if (placeholder.isNotEmpty()) into.add("placeholder=\"$placeholder\"")
         if (placeholderColor != null) into.add("placeholderColor=$placeholderColor")
         if (isMultiLine) {
@@ -398,13 +430,13 @@ class TextInput internal constructor(
         if (hasSelection) {
             list.add(startHandle ?: handlePopover(START_HANDLE).also { startHandle = it })
             list.add(endHandle ?: handlePopover(END_HANDLE).also { endHandle = it })
-        } else if (value.isNotEmpty() || edit.dragging == CARET_HANDLE) {
+        } else if (!isReadOnly && (value.isNotEmpty() || edit.dragging == CARET_HANDLE)) {
             list.add(caretHandle ?: handlePopover(CARET_HANDLE).also { caretHandle = it })
         }
         if (edit.dragging != NO_HANDLE) {
             list.add(magnifierPopover ?: magnifierPopover().also { magnifierPopover = it })
         } else if (edit.toolbar) {
-            val canPaste = !cx.clipboardText.isNullOrEmpty()
+            val canPaste = !isReadOnly && !cx.clipboardText.isNullOrEmpty()
             val key = (if (hasSelection) 1 else 0) + (if (canPaste) 2 else 0) + (if (value.isEmpty()) 4 else 0)
             var toolbar = toolbarPopover
             if (toolbar == null || key != toolbarFor) {
@@ -421,17 +453,20 @@ class TextInput internal constructor(
     private fun textActions(cx: Window, canPaste: Boolean): List<TextAction> {
         fun action(name: String, label: String, run: () -> Unit) = TextAction(name, actionLabels[name] ?: label, run)
         val actions = ArrayList<TextAction>(4)
-        if (hasSelection) {
+        if (hasSelection && !isReadOnly) {
             actions.add(action("cut", "Cut") {
                 cx.clipboardText = value.substring(selectionStart, selectionEnd)
                 replace(selectionStart, selectionEnd, "", upstream = false)
                 edit.toolbar = false
             })
+        }
+        if (hasSelection) {
             actions.add(action("copy", "Copy") {
                 cx.clipboardText = value.substring(selectionStart, selectionEnd)
-                // Copied, the selection has done its work: the caret goes to its end.
-                select(selectionEnd, selectionEnd, touched = true)
-                edit.toolbar = false
+                // Copied, the selection has done its work: the caret goes to its end, and text
+                // that only shows has no caret to keep.
+                select(selectionEnd, selectionEnd, touched = !isReadOnly)
+                if (isReadOnly) endTouch() else edit.toolbar = false
             })
         }
         if (canPaste) {
@@ -556,7 +591,17 @@ class TextInput internal constructor(
         // The long press does not wait for the lift to focus: the selection needs the keyboard.
         window?.focus(elementId)
         val offset = caretAt(event).offset
-        if (value.isEmpty() || isSpaceAround(offset)) select(offset, offset, touched = true) else selectWordAt(offset)
+        if (value.isEmpty() || isSpaceAround(offset)) {
+            // Text that only shows has no caret to place: nothing to select there.
+            if (isReadOnly) {
+                select(offset, offset)
+                endTouch()
+                return
+            }
+            select(offset, offset, touched = true)
+        } else {
+            selectWordAt(offset)
+        }
         edit.touch = true
         edit.toolbar = true
         // A long press's finger is still down and may extend the word; the slop counts from here.
@@ -929,6 +974,7 @@ class TextInput internal constructor(
         // edit the text around a composition that is not part of it yet.
         if (composing) return event.propagate()
         val mods = event.modifiers
+        if (isReadOnly) return readOnlyKey(event)
         when (event.key) {
             // Deleting backwards leaves the caret with the text before it, forwards where it was.
             Keys.Backspace -> when {
@@ -985,6 +1031,25 @@ class TextInput internal constructor(
         }
     }
 
+    /** What keys do in text that only shows: select and copy; the rest goes to what is around it. */
+    private fun readOnlyKey(event: KeyEvent) {
+        val mods = event.modifiers
+        when {
+            mods.primary && event.key == "a" -> select(0, value.length)
+            mods.primary && event.key == "c" -> if (hasSelection) cx().clipboardText = value.substring(selectionStart, selectionEnd)
+            // Shift and the arrows extend the selection; without Shift they are the page's.
+            mods.shift && event.key == Keys.Left -> step(cx(), rightward = false, extend = true)
+            mods.shift && event.key == Keys.Right -> step(cx(), rightward = true, extend = true)
+            mods.shift && event.key == Keys.Home -> move(0, true, upstream = true)
+            mods.shift && event.key == Keys.End -> move(value.length, true)
+            mods.shift && event.key == Keys.Up -> moveVertically(cx(), -caretLineHeight(cx()), true)
+            mods.shift && event.key == Keys.Down -> moveVertically(cx(), caretLineHeight(cx()), true)
+            else -> event.propagate()
+        }
+    }
+
+    private fun cx(): Window = window!!
+
     // -----------------------------------------------------------------------------------------
     // Content
     // -----------------------------------------------------------------------------------------
@@ -995,6 +1060,7 @@ class TextInput internal constructor(
         // lines, which the area scrolls through when it is not as tall.
         // Lines that do not wrap make it as wide as the longest, which the area scrolls sideways.
         private val contentStyle = when {
+            isReadOnly -> Style(grow = 1f, shrink = 1f)
             !isMultiLine -> Style(grow = 1f, shrink = 1f, basis = Px.Zero)
             wraps -> Style(grow = 1f, shrink = 0f)
             else -> Style(grow = 1f, shrink = 0f, alignSelf = Align.Start)
@@ -1036,9 +1102,13 @@ class TextInput internal constructor(
             val least = sample.height * minLineCount
             val firstBaseline = sample.firstBaseline
             val wrapping = wraps
+            val readOnly = isReadOnly
             return LayoutNode(contentStyle, measure = { knownW, knownH, availW, _ ->
                 val natural = cx.text.layout(text, inherited)
                 val width = when {
+                    // Text that only shows is as wide as its longest line, like a text, up to
+                    // the width it has; one pixel more keeps that line from breaking by rounding.
+                    readOnly && knownW == null -> if (availW.isFinite()) min(availW, natural.width + 1f) else natural.width + 1f
                     !wrapping -> max(knownW ?: if (availW.isFinite()) availW else 0f, natural.width + CARET_WIDTH)
                     else -> knownW ?: if (availW.isFinite()) availW else natural.width
                 }
@@ -1148,7 +1218,7 @@ class TextInput internal constructor(
             edit.caretX = textX + caretX - paintedBounds.x
             edit.caretY = textY + caretTop - paintedBounds.y
             edit.caretHeight = caretHeight
-            if (edit.reveal && focused) {
+            if (edit.reveal && focused && !isReadOnly) {
                 // The caret's line, in the area, which scrolls itself, and in the containers around it.
                 edit.reveal = false
                 cx.scrollContentIntoView(elementId, Rect(edit.caretX, edit.caretY, CARET_WIDTH, caretHeight))
@@ -1180,7 +1250,7 @@ class TextInput internal constructor(
                 }
             }
             if (text.isNotEmpty()) cx.scene.text(layout, textX, textY)
-            if (focused && !(edit.touch && hasSelection)) {
+            if (focused && !isReadOnly && !(edit.touch && hasSelection)) {
                 val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
                 if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
                     cx.scene.quad(Rect(cx.snap(textX + caretX), textY + caretTop, CARET_WIDTH, caretHeight), Corners.Zero, caretColor ?: textStyle.color)
@@ -1210,6 +1280,23 @@ fun ParentElement.textInput(value: String, onChange: (String) -> Unit, block: Te
 /** Creates a standalone multi-line text editor, see [ParentElement.textArea]. */
 fun textArea(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
     TextInput(value, onChange, isMultiLine = true).apply(block)
+
+/** Creates text that can be selected and copied but not edited, see [ParentElement.readOnlyText]. */
+fun readOnlyText(text: String, block: TextInput.() -> Unit = {}): TextInput =
+    TextInput(text, {}, isMultiLine = true, isReadOnly = true).apply(block)
+
+/**
+ * Adds [text] that a mouse or a finger can select and copy, but nothing edits: it wraps at its
+ * width like a text, shows no caret, and on a phone a long press selects a word, with handles,
+ * the magnifier and a toolbar to copy or select all, as in a text field (roadmap I5). The
+ * themed version is `selectableText` in kpui-components.
+ *
+ * ```
+ * readOnlyText("Order 4711, shipped today") { textColor(rgb(0x404040)) }
+ * ```
+ */
+fun ParentElement.readOnlyText(text: String, block: TextInput.() -> Unit = {}): TextInput =
+    add(TextInput(text, {}, isMultiLine = true, isReadOnly = true).apply(block))
 
 /**
  * Adds a multi-line text editor showing [value]: Enter breaks the line, Up and Down move between
