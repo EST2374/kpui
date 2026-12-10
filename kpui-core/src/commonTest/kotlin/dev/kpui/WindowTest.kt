@@ -1014,6 +1014,57 @@ class WindowTest {
     }
 
     @Test
+    fun aSheetFollowsADragDownClosesPastAQuarterAndElseGlidesBack() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                popover(open = count == 0, onClose = { count = 1 }, placement = Placement.Bottom, modal = true) {
+                    h(80.px)
+                    div { id("action"); h(40.px); onClick { log.add("action") } }
+                }
+            }
+        }
+        var now = 1_000_000_000L
+        fun frame() = window.draw(200f, 200f, timeNanos = now)
+        frame()
+        val top = window.boundsOf("box").y
+        assertEquals(120f, top)
+        // A drag that starts on a button: the sheet follows the finger, past the slop.
+        val start = window.boundsOf("action").center
+        window.mouseDown(start.x, start.y)
+        window.mouseMove(start.x, start.y + 4f)
+        frame()
+        assertEquals(top, window.boundsOf("box").y, "within the slop it stays")
+        window.mouseMove(start.x, start.y + 18f)
+        frame()
+        assertEquals(top + 10f, window.boundsOf("box").y)
+        // Let go short of a quarter of its height: no click, and it glides back.
+        window.mouseUp(start.x, start.y + 18f)
+        assertEquals(emptyList<String>(), view.log, "the button under the finger was not tapped")
+        assertEquals(0, view.count)
+        frame()
+        now += 100_000_000L
+        frame()
+        val halfWay = window.boundsOf("box").y
+        assertTrue(halfWay > top && halfWay < top + 10f, "on its way back: $halfWay")
+        now += 200_000_000L
+        frame()
+        assertEquals(top, window.boundsOf("box").y)
+        // Pulled down past a quarter, it closes.
+        window.mouseDown(100f, 130f)
+        window.mouseMove(100f, 150f)
+        window.mouseMove(100f, 160f)
+        frame()
+        window.mouseUp(100f, 160f)
+        assertEquals(1, view.count)
+        // A tap on the button still is one.
+        view.count = 0
+        frame()
+        window.click("action")
+        assertEquals(listOf("action"), view.log)
+    }
+
+    @Test
     fun placementFlipsShiftsAndShrinksAtTheWindowsEdges() {
         val window = Rect(0f, 0f, 200f, 200f)
         val area = Rect(8f, 8f, 184f, 184f)

@@ -276,7 +276,10 @@ fun ParentElement.dialog(
 /**
  * A sheet along the bottom edge of the window, full width, over a scrim: the phone's way to
  * offer choices or a short form. It behaves like a [dialog] and keeps clear of the system's
- * navigation bar ([SystemAppearance.safeArea]).
+ * navigation bar ([SystemAppearance.safeArea]). When [dismissible], a finger (or the mouse)
+ * drags it down: past a quarter of its height, or flicked, it asks to close, and let go before
+ * it glides back. A list inside scrolls instead, and a button the drag started on is not
+ * pressed.
  *
  * Style rules: `sheet` for the box, `sheet.handle` for the bar at its top.
  */
