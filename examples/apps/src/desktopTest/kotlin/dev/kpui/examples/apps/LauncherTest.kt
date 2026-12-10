@@ -22,6 +22,8 @@ import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.launcher.Removal
+import dev.kpui.examples.apps.launcher.PostedNotification
+import dev.kpui.examples.apps.launcher.countBadges
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -1525,6 +1527,27 @@ class LauncherTest {
         model.changeSettings { it.copy(badges = false) }
         host.renderPng()
         assertFalse(window.shows("3"))
+    }
+
+    @Test
+    fun badgesCountWhatIsNewNotWhatIsShown() {
+        val counts = countBadges(
+            listOf(
+                // A paused player keeps its controls without being ongoing.
+                PostedNotification("music", media = true),
+                PostedNotification("music", ongoing = true, category = "transport"),
+                PostedNotification("download", category = "progress"),
+                PostedNotification("quiet", canShowBadge = false),
+                // A chat: the summary repeats the conversations, which count their messages.
+                PostedNotification("chat", groupSummary = true, number = 9),
+                PostedNotification("chat", messages = 3),
+                PostedNotification("chat", messages = 2),
+                PostedNotification("chat", messages = 0),
+                PostedNotification("mail", number = 4),
+                PostedNotification("mail"),
+            ),
+        )
+        assertEquals(mapOf("chat" to 5, "mail" to 5), counts)
     }
 
     @Test
