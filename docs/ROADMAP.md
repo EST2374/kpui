@@ -1364,6 +1364,18 @@ on-screen keyboard work in the gallery's text field.
 - [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
   I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
   decided with the maintainer.
+  - Touch, landed (2026-12-10): `SdlWindow` turns `SDL_EVENT_FINGER_*` into
+    `Window.touchDown/Move/Up/Cancel`, so taps, drags, scrolling with fling, long presses and
+    pinches are I4's common gestures; the mouse events SDL makes of a finger
+    (`SDL_TOUCH_MOUSEID`) are left out, and a finger whose event names no window goes to the
+    only one. `SdlTouchTest` drives it with SDL events under the offscreen driver.
+  - Left for a phone: whether Phosh's squeekboard and Plasma's Maliit answer the
+    `SDL_StartTextInput` a focused field already sends (`text-input-v3`); the keyboard's
+    height, which SDL does not report on Wayland, but which a layer-shell keyboard with an
+    exclusive zone gives as a smaller window (a resize, which redraws); rotation and fractional
+    scale, which arrive as `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` and
+    `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED` and redraw today. Each is checked on hardware with
+    part 2, and the platform's touch slop and long-press time measured there.
 
 ### Layout track (independent)
 

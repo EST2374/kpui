@@ -122,6 +122,9 @@ internal class EventLoop private constructor() {
             accessibilityType -> windows[event.user.windowID]?.handleAccessibility()
             SDL_EVENT_QUIT -> for (window in windows.values.toList()) window.close()
             SDL_EVENT_SYSTEM_THEME_CHANGED -> SystemAppearance.isDark = isDarkTheme()
+            // A finger's window id sits elsewhere in the event; a touch screen that names no
+            // window (0) goes to the only one there is.
+            in FINGER_EVENTS -> (windows[event.tfinger.windowID] ?: windows.values.singleOrNull())?.handle(event)
             else -> if (type in WINDOW_EVENTS || type in INPUT_EVENTS) {
                 // These events all carry the window's id at the same place.
                 windows[event.window.windowID]?.handle(event)
@@ -159,6 +162,9 @@ internal class EventLoop private constructor() {
 
         private fun isDarkTheme() = SDL_GetSystemTheme() == SDL_SystemTheme.SDL_SYSTEM_THEME_DARK
 
+        private val FINGER_EVENTS = setOf(
+            SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP, SDL_EVENT_FINGER_CANCELED,
+        )
         private val WINDOW_EVENTS = SDL_EVENT_WINDOW_FIRST..SDL_EVENT_WINDOW_LAST
         private val INPUT_EVENTS = setOf(
             SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_TEXT_EDITING,

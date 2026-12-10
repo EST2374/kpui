@@ -359,9 +359,11 @@ class SdlWindow internal constructor(
             SDL_EVENT_WINDOW_FOCUS_LOST -> accessibility?.windowFocused(false)
             SDL_EVENT_WINDOW_EXPOSED -> present()
             SDL_EVENT_WINDOW_MOUSE_LEAVE -> window.mouseExit()
-            SDL_EVENT_MOUSE_MOTION -> window.mouseMove(event.motion.x * toLogical, event.motion.y * toLogical, modifiers())
+            // SDL makes mouse events of the first finger too; the window has the touch itself.
+            SDL_EVENT_MOUSE_MOTION -> if (event.motion.which != TOUCH_MOUSE_ID) window.mouseMove(event.motion.x * toLogical, event.motion.y * toLogical, modifiers())
             SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP -> {
                 val b = event.button
+                if (b.which == TOUCH_MOUSE_ID) return
                 val button = when (b.button.toInt()) {
                     SDL_BUTTON_LEFT -> MouseButton.Left
                     SDL_BUTTON_RIGHT -> MouseButton.Right
@@ -390,6 +392,11 @@ class SdlWindow internal constructor(
                 val y = wheel.mouse_y * toLogical
                 if (modifiers.shift && dx == 0f) window.scroll(x, y, dy, 0f, modifiers) else window.scroll(x, y, dx, dy, modifiers)
             }
+            SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP -> touch(event.tfinger)
+            SDL_EVENT_FINGER_CANCELED -> {
+                fingers.clear()
+                window.touchCancel()
+            }
             SDL_EVENT_KEY_DOWN -> {
                 val key = keyName(event.key.key) ?: return
                 window.keyDown(key, modifiers(event.key.mod.toUInt()), event.key.repeat)
@@ -412,6 +419,37 @@ class SdlWindow internal constructor(
         }
     }
 
+    /** kpui's pointer ids of the fingers on the screen, by SDL's finger id: small, reused numbers. */
+    private val fingers = HashMap<ULong, Int>()
+
+    // The gestures are told apart in common code (Window.touchDown, roadmap I4); this only turns
+    // SDL's fingers into logical pixels, as KpuiView does with Android's.
+    private fun touch(finger: SDL_TouchFingerEvent) {
+        // Touches SDL made of the mouse (SDL_HINT_MOUSE_TOUCH_EVENTS) are the mouse's already.
+        if (finger.touchID == MOUSE_TOUCH_ID) return
+        val (width, height) = memScoped {
+            val w = alloc<IntVar>()
+            val h = alloc<IntVar>()
+            SDL_GetWindowSize(sdl, w.ptr, h.ptr)
+            w.value to h.value
+        }
+        // SDL gives a finger's place as a share of the window, in window coordinates.
+        val toLogical = density() / scale()
+        val x = finger.x * width * toLogical
+        val y = finger.y * height * toLogical
+        val time = (finger.timestamp / 1_000_000uL).toLong()
+        when (finger.type) {
+            SDL_EVENT_FINGER_DOWN -> {
+                var id = 0
+                while (fingers.containsValue(id)) id++
+                fingers[finger.fingerID] = id
+                window.touchDown(id, x, y, time)
+            }
+            SDL_EVENT_FINGER_MOTION -> fingers[finger.fingerID]?.let { window.touchMove(it, x, y, time) }
+            SDL_EVENT_FINGER_UP -> fingers.remove(finger.fingerID)?.let { window.touchUp(it, x, y, time) }
+        }
+    }
+
     private fun modifiers(mod: UInt = SDL_GetModState().toUInt()): Modifiers = Modifiers(
         control = mod and SDL_KMOD_CTRL != 0u,
         shift = mod and SDL_KMOD_SHIFT != 0u,
@@ -422,6 +460,12 @@ class SdlWindow internal constructor(
     private companion object {
         /** Logical pixels scrolled per wheel notch, as on the JVM. */
         const val WHEEL_STEP = 48f
+
+        /** `SDL_TOUCH_MOUSEID`: the mouse events SDL makes of a finger. A cast macro, which cinterop leaves out. */
+        val TOUCH_MOUSE_ID = UInt.MAX_VALUE
+
+        /** `SDL_MOUSE_TOUCHID`: the touches SDL makes of the mouse. */
+        val MOUSE_TOUCH_ID = ULong.MAX_VALUE
 
         val cursors = HashMap<Cursor, CPointer<cnames.structs.SDL_Cursor>?>()
 
