@@ -428,3 +428,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     step's scale and pan, `velocityX`/`velocityY` on the release for the flick, and `animate`
     with `from` for the growth from the cell made the gestures short. The loader keeps the
     smaller picture while a larger one loads, so zooming never shows black.
+30. **A sheet cannot be pulled down.** The launcher's settings moved onto `sheet()`, which gave
+    the scrim, Back, Escape and a tap beside it for free and removed the hand-made overlay. But
+    its handle only looks draggable: a finger that pulls it down does nothing, which every
+    phone's bottom sheet answers by following and closing. The rows also need their own
+    scrolling column (`minH(0); shrink(1f); overflowYScroll()`) to fit a phone on its side;
+    which part of the box should scroll was a guess. *Would help:* a sheet that follows a pull
+    on its handle and closes past a threshold, and a sentence in `sheet`'s KDoc on tall content.

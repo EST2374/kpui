@@ -14,6 +14,9 @@ fun launcherThemes(): Themes {
     return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
 }
 
+/** The width of a settings row's choices, the same in every row. */
+private const val CHOICES_WIDTH = 176f
+
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
 private const val PULL_HEIGHT = 0.4f
 
@@ -275,7 +278,7 @@ class LauncherView(
         model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
-        if (model.settingsOpen) settingsSheet()
+        settingsSheet()
         if (model.widgetPickerOpen) widgetPicker()
         model.pendingRemoval?.let { removalQuestion(it) }
     }
@@ -1154,19 +1157,21 @@ class LauncherView(
     // Settings
     // -----------------------------------------------------------------------------------------
 
-    /** A sheet over the edit mode with what the user can change: the clock, the drawer, the badges. */
-    private fun ParentElement.settingsSheet() = div {
-        id("settings")
-        absolute(); left(0.px); right(0.px); bottom(0.px)
-        col(); gap(14.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
-        shadow(Color.Black.withAlpha(0.5f), 24.px)
-        animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
-        // A press here is no press on a free place, and a swipe here turns no page.
-        control()
-        val settings = model.settings
+    /**
+     * A bottom sheet over the edit mode with what the user can change: the clock, the drawer, the
+     * badges. As kpui's [sheet] it dims the home screen, and a tap there, Back or Escape closes it.
+     */
+    private fun ParentElement.settingsSheet() = sheet(
+        model.settingsOpen,
+        onClose = { model.closeSettings() },
+        style = {
+            id("settings")
+            gap(14.px); px(20.px)
+            roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+        },
+    ) {
         div {
-            row(); itemsCenter()
+            row(); itemsCenter(); flexNone()
             text("Settings") { size(20.px); weight(FontWeight.Medium); flex1() }
             div {
                 id("close-settings"); px(14.px); py(8.px); roundedFull(); cursorPointer(); bg(Color.White.withAlpha(0.12f))
@@ -1175,6 +1180,17 @@ class LauncherView(
                 text("Close") { size(14.px) }
             }
         }
+        // On its side the phone has less height than the rows need: they scroll under the title.
+        div {
+            id("settings-rows")
+            col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
+            settingRows()
+        }
+    }
+
+    /** The rows of the [settingsSheet], each a label and its choices. */
+    private fun ParentElement.settingRows() {
+        val settings = model.settings
         settingRow("Clock widget") {
             choice("clock-shown", "Shown", model.clockSpot != null) { model.addClock() }
             choice("clock-hidden", "Hidden", model.clockSpot == null) { model.removeClock() }
@@ -1206,7 +1222,7 @@ class LauncherView(
         if (settings.badges && !model.notificationAccess) {
             div {
                 id("allow-notifications")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer()
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
                 bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestNotificationAccess() }
                 text("Badges need access to notifications. Allow it…") { size(13.px); flex1() }
@@ -1219,7 +1235,7 @@ class LauncherView(
         if (settings.doubleTapLock && !model.lockAccess) {
             div {
                 id("allow-lock")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer()
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
                 bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestLockAccess() }
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's…") { size(13.px); flex1() }
@@ -1317,10 +1333,12 @@ class LauncherView(
     }
 
     private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
-        row(); itemsCenter(); gap(8.px)
-        text(label) { size(15.px); flex1(); color(Color.White.withAlpha(0.9f)) }
+        row(); itemsCenter(); gap(8.px); flexNone()
+        text(label) { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
+        // Every row's choices are as wide as the others and split it evenly, so they line up
+        // in one column down the sheet, wide enough for "Centred" and "Custom".
         div {
-            row(); gap(4.px); p(3.px); roundedFull(); bg(Color.White.withAlpha(0.08f))
+            row(); gap(2.px); p(3.px); w(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
             choices()
         }
     }
@@ -1329,10 +1347,13 @@ class LauncherView(
         val chip = Div()
         chip.apply {
             id(key)
-            px(12.px); py(6.px); roundedFull(); cursorPointer()
+            flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
             if (selected) bg(rgb(0x8AB4F8)) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
-            text(label) { size(13.px); color(if (selected) Color.Black else Color.White) }
+            text(label) {
+                size(13.px); color(if (selected) Color.Black else Color.White)
+                if (selected) weight(FontWeight.Medium)
+            }
         }
         add(chip)
     }
