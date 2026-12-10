@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: on Android, `SystemAppearance.safeArea` follows the `KpuiView` in front. Every
+  activity of a process wrote its insets there, so one left behind with its keyboard open could
+  leave the keyboard's room in the safe area of the one in front: a launcher showed its dock in
+  the middle of the screen. A view now writes them only while it is in front, and again when
+  its window gets the focus back.
+
 - `kpui-core`: an animated style (`animate`, `Window.animate`) whose target changes again within
   50 ms of its last change takes the new target at once, so a value driven continuously keeps
   up: `progressBar` no longer trails behind a dragged slider. A single change still glides, and
