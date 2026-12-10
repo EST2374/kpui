@@ -29,6 +29,7 @@ workaround in the example that hides the gap.
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [ ] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
+- [x] H16 A kids mode (a comfort lock, not a device policy)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -546,6 +547,26 @@ is still open, and the first step is to ask what is wanted.
 - Tests: the switch turns Do Not Disturb on and off through a fake platform, the games folder
   lists only games, and coming back home ends the mode.
 
+
+### H16 · A kids mode
+
+Asked as a benchmark of kpui more than as a product: a home screen a child can use, built
+with the framework's ordinary pieces.
+
+- The settings sheet's "Kids mode · Set up…" opens a list of every app; a parent picks the
+  ones a child may open, then chooses a four-digit PIN and enters it again.
+- The kids mode then replaces the whole launcher: the time and large drop-shaped tiles of the
+  chosen apps, two to a row. No drawer, dock, edit mode, menus, search, drag or double tap;
+  the model refuses them too, whatever calls it. Back only closes the PIN pad.
+- "Parents" asks for the PIN; after five wrong ones the pad waits 30 seconds.
+- Saved with H1 as a `kids` line, so it stays on after a restart; an older launcher skips the
+  line. Uninstalling every chosen app ends it, or the screen would be empty.
+- It is a comfort lock: an allowed app can lead elsewhere, and the notification shade, recent
+  apps and the system's settings stay. A real lock needs Android's lock task mode as a device
+  owner, which a home app on someone's daily phone does not get; Family Link and Samsung Kids
+  do that properly.
+- Tests: `LauncherKidsTest` (setup, a mistyped second PIN, wrong PINs and the wait, restart,
+  older layouts, uninstalled apps).
 ## How each item is checked
 
 Every item has tests in `LauncherTest` (headless, phone width and with a virtual clock), new

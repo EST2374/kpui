@@ -256,6 +256,16 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     and a state just to build the icons again. *Would help:* a note in `animate`'s KDoc that
     `from` applies to every new `ElementId`, not only to an element added to the tree, or a
     one-shot transition that is over once it has played.
+20. **A test cannot click a row that is scrolled away.** The kids mode's setup lists every
+    app in a scrolling column; `click("kids-app-sample.music")` fails with "No visible element"
+    because the row is below the fold. The test picks apps near the top instead. *Would help:*
+    `HeadlessWindow.click` scrolling the element into view first (I2's `scrollIntoView` is
+    there), or a `scrollTo(id)` for tests.
+21. **What made the kids mode easy:** it took one entity, one file of views and no framework
+    change. Returning early from `render` swaps the whole launcher, and none of the home
+    screen's gesture handlers reach the tiles. `VirtualClock` let a test wait out the 30
+    seconds after wrong PINs. One snag that is Kotlin's, not kpui's: a `private fun wait()` in
+    an `Entity` clashes with `Object.wait()` on the JVM ("accidental override").
 
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
