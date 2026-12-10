@@ -245,7 +245,7 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
 Each gap below has an issue; the smaller ones carry the labels `good first issue` and
 `help wanted`.
 
-Grid layout and `margin: auto`; multi-line text input; IME composition on
+`margin: auto`; multi-line text input; IME composition on
 Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll, and touch selection of text that is not an input;
 the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari and a WebGL fallback for

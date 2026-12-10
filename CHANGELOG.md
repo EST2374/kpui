@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: grid layout (roadmap L1). `grid()`, `gridCols(…)`, `gridRows(…)` and
+  `gridAutoRows(…)` take tracks (`GridTrack`): lengths, `auto`, `Fr` (`1.fr`) and `MinMax`
+  (`minmax(0.px, 1.fr)`); `gridCols(3)` makes three equal columns. Children are placed row by
+  row, or with `colStart`, `rowStart`, `colSpan`, `rowSpan` and `colSpanFull`, and aligned in
+  their cells with `items*`/`self*` and the new `justifyItems*`/`justifySelf*`. `Display` has
+  `Grid`, `Style` the matching properties, and `Length` is now a `GridTrack`.
+
 - `kpui-core`: an animated style (`animate`, `Window.animate`) whose target changes again within
   50 ms of its last change takes the new target at once, so a value driven continuously keeps
   up: `progressBar` no longer trails behind a dragged slider. A single change still glides, and

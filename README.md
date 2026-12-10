@@ -244,7 +244,7 @@ Version 0.1, an early but working foundation. Verified so far: the test suites, 
 rendering on Linux, and the gallery on an Android emulator and a phone (rendering, taps, text entry with
 the soft keyboard, drag scrolling, theme switching). Not there yet:
 
-- grid layout, `margin: auto`
+- `margin: auto`
 - multi-line text editing, IME composition on Android, layouts mirrored for right-to-left
   languages (right-to-left text itself is shaped, selected and edited)
 - blurred shadows on Android below API 28 (they render with hard edges)
