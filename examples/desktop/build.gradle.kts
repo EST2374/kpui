@@ -58,3 +58,14 @@ tasks.register<JavaExec>("screenshots") {
     args(rootProject.layout.projectDirectory.dir("screenshots").asFile.absolutePath)
     systemProperty("java.awt.headless", "true")
 }
+
+// Renders the site's demos (SiteDemos) into the pictures of its components' overview, which a
+// page also shows until its live demo draws and where a browser has no WebGPU.
+tasks.register<JavaExec>("siteImages") {
+    group = "documentation"
+    description = "Renders the project site's component demos into site/components/images."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.SiteImagesKt")
+    args(rootProject.layout.projectDirectory.dir("site/components/images").asFile.absolutePath)
+    systemProperty("java.awt.headless", "true")
+}

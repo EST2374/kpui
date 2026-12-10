@@ -284,6 +284,11 @@ class Window(private val host: WindowHost, private val root: View) {
     private var focusPending = false
     private var pendingFocus: ElementId? = null
 
+    // A touch outside open popovers closes them when the finger lifts, not when it lands: a touch
+    // the platform takes back (Android's back gesture starts as one at the window's edge) must
+    // close nothing, or that gesture's back goes one step too far. Where the finger landed.
+    private var outsidePress: Point? = null
+
     // What to scroll into view once the frame is painted, see scrollIntoView. One request at a
     // time: a later one is the more specific (a caret after the focus that moved to its field).
     private var revealId: ElementId? = null
@@ -2432,7 +2437,10 @@ class Window(private val host: WindowHost, private val root: View) {
         // A press starts something new; a fling still running belongs to the last gesture.
         scrollLatch = null
         updateHover()
-        if (openPopovers.isNotEmpty()) closePopoversOutside(point)
+        outsidePress = null
+        if (openPopovers.isNotEmpty()) {
+            if (touch) outsidePress = point else closePopoversOutside(point)
+        }
         // The scrollbars are drawn over the content and take the press before it.
         if (button == MouseButton.Left && pressScrollbar(point)) return
         val chain = chainAt(point)
@@ -2465,6 +2473,7 @@ class Window(private val host: WindowHost, private val root: View) {
     ) {
         val point = Point(x, y)
         mouse = point
+        if (button == MouseButton.Left) touchLifted()
         if (button == MouseButton.Left && scrollbarPress != null) {
             endScrollbarDrag()
             updateHover()
@@ -2634,6 +2643,18 @@ class Window(private val host: WindowHost, private val root: View) {
         } finally {
             clickSuppressed = false
         }
+    }
+
+    /** The finger lifted: the popovers it landed outside of close (see [outsidePress]). */
+    internal fun touchLifted() {
+        val point = outsidePress ?: return
+        outsidePress = null
+        if (openPopovers.isNotEmpty()) closePopoversOutside(point)
+    }
+
+    /** The platform took the touch back: it closes nothing. */
+    internal fun touchTakenBack() {
+        outsidePress = null
     }
 
     /** The touch became a scroll: what it pressed lets go, and a native view that shared it loses it. */

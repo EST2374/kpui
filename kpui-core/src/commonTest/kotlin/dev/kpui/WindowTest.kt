@@ -1014,6 +1014,37 @@ class WindowTest {
     }
 
     @Test
+    fun aFingerOnTheScrimClosesTheSheetWhenItLiftsAndNotWhenThePlatformTakesItBack() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                onBack { log.add("page back") }
+                popover(open = count == 0, onClose = { count++ }, placement = Placement.Bottom, modal = true) {
+                    h(40.px)
+                }
+            }
+        }
+        window.redraw()
+        // Android's back gesture: the window gets the finger landing at its edge, then the system
+        // takes it back and sends back. Only the sheet closes, not the page behind it as well.
+        window.touchDown(0, 1f, 10f, 0L)
+        window.touchMove(0, 30f, 10f, 50L)
+        window.touchCancel()
+        assertEquals(0, view.count)
+        assertTrue(window.back())
+        assertEquals(1, view.count)
+        assertEquals(emptyList(), view.log)
+
+        // A tap on the scrim closes the sheet as the finger lifts.
+        view.count = 0
+        window.redraw()
+        window.touchDown(0, 10f, 10f, 1000L)
+        assertEquals(0, view.count)
+        window.touchUp(0, 10f, 10f, 1050L)
+        assertEquals(1, view.count)
+    }
+
+    @Test
     fun aSheetFollowsADragDownClosesPastAQuarterAndElseGlidesBack() {
         val (window, view, _) = window {
             div {

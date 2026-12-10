@@ -526,7 +526,9 @@ pointer is on it.
 
 Popovers are controlled like inputs: `popover(open, onClose)` shows while `open` is true, and the
 window calls `onClose` for Escape, a press outside the box (a press on the anchor is the
-anchor's, so a toggle button works) and the system's back action, for `dismissible` ones. After
+anchor's, so a toggle button works) and the system's back action, for `dismissible` ones. A
+mouse closes them as it presses; a finger when it lifts, so a touch the platform takes back
+(`touchCancel`, as Android's back gesture does at the window's edge) closes nothing. After
 each frame the window compares the open popovers with those of the frame before: one that
 opened with `takesFocus` gets focus on its first focusable element (shown only if focus was
 shown), one that closed gives focus back to where it was when it opened, unless a press outside

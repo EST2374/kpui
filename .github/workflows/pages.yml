@@ -4,7 +4,8 @@ name: Pages
 # the README uses, copied from docs/images, so the site and the README never disagree. The API
 # reference under /api/ is made by Dokka from the libraries' KDoc, so a change of their sources
 # publishes the site again. The gallery under /gallery/ is examples/web, built for the browser
-# with the fonts of the site's set (roadmap M10, part 4).
+# with the fonts of the site's set (roadmap M10, part 4). The same program draws the live demos
+# of the site's pages (SiteDemos, in every <canvas data-kpui-demo>), loaded from /gallery/.
 on:
   push:
     branches: [main]
@@ -50,7 +51,7 @@ jobs:
       # The gallery's fonts (Noto Sans, its Hebrew and Arabic) come from Ubuntu's packages, as
       # the screenshots' do in CI.
       - name: Fonts
-        run: sudo apt-get update && sudo apt-get install -y fontconfig fonts-noto-core
+        run: .github/scripts/apt-update.sh && sudo apt-get install -y fontconfig fonts-noto-core
 
       - name: API reference
         run: ./gradlew :dokkaGenerate --stacktrace

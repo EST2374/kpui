@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Command palette · kpui</title>
+  <meta name="description" content="Command palette in kpui: Find and run any command by typing.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html" aria-current="page">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>commandPalette</code></p>
+<h1>Command palette</h1>
+<p class="lead">The command palette lists the actions that can run where the focus is, filtered as you type, with their shortcuts, as in code editors. It finds them in the keymap and the action handlers of the focused element and its parents; actions without a key are passed as <code>commands</code>.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/command-palette-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/command-palette-light.png" width="640" height="320" alt="Command palette: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="command-palette" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>In applications with many commands; bind <code>ToggleCommandPalette</code> to a key (Ctrl+Shift+P is usual).</li>
+  <li>Name actions so that they read well in a list: an action's label is its name in words unless given.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">object Refresh : Action
+
+class PaletteSample : View() {
+    private var open by state(false)
+    private var query by state(&quot;&quot;)
+    private var refreshed by state(0)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        onAction&lt;Refresh&gt; { refreshed++ }
+        button(&quot;Commands…&quot;) { onClick { open = true } }
+        caption(&quot;Refreshed $refreshed times&quot;)
+        commandPalette(open, onClose = { open = false }, query, { query = it }, commands = listOf(Refresh))
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>Up and Down move the selection, Enter runs, Escape closes. What cannot run where the focus is does not appear.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>open, onClose</code></td><td>As for other popovers.</td></tr>
+    <tr><td><code>query, onQueryChange</code></td><td>The search text, controlled.</td></tr>
+    <tr><td><code>commands</code></td><td>Actions to offer beyond those bound to keys.</td></tr>
+    <tr><td><code>placeholder</code></td><td>The search field's hint.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>palette</code></td><td>the palette's box</td></tr>
+    <tr><td><code>palette.item</code></td><td>a command in its list</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="../docs/testing.html">Testing</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

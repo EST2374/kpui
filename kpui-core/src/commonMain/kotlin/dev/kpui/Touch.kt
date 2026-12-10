@@ -187,6 +187,9 @@ internal class TouchRecognizer(private val window: Window) {
             }
         }
         sample(time, x, y)
+        // Whatever the touch became, a lift closes the popovers it landed outside of; a scroll
+        // has no mouseUp to do it.
+        window.touchLifted()
         when (mode) {
             Mode.Scroll -> startFling(time)
             Mode.LongPressed -> {
@@ -218,6 +221,7 @@ internal class TouchRecognizer(private val window: Window) {
     }
 
     fun cancel() {
+        window.touchTakenBack()
         if (mode != Mode.None && mode != Mode.Pinch && mode != Mode.Ignored) window.cancelPress()
         if (mode == Mode.Pinch) pinchStep(GesturePhase.End)
         window.mouseExit()

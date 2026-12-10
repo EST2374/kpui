@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Surface, card and type · kpui</title>
+  <meta name="description" content="Surface, card and type in kpui: The page, groups on it, titles and hints.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html" aria-current="page">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>surface</code>, <code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code></p>
+<h1>Surface, card and type</h1>
+<p class="lead"><code>surface</code> is the root of a view: the window's colour and text style. A <code>card</code> groups what belongs together, a <code>divider</code> separates, <code>heading</code> in three levels titles and <code>caption</code> adds small, muted text.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/containers-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/containers-light.png" width="640" height="320" alt="Surface, card and type: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="containers" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>Start a view's <code>render</code> with <code>surface { }</code>, so it takes the theme's background and text colour.</li>
+  <li>Use cards for groups the eye should take in at once; nested cards are rarely needed, a divider is lighter.</li>
+  <li>Headings are also what a screen reader lists as the page's outline.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class ContainersSample : View() {
+    override fun render() = surface {
+        p(4)
+        card {
+            col(); gap(2)
+            heading(&quot;Storage&quot;, level = 2)
+            caption(&quot;38 of 64 GB used&quot;)
+            divider()
+            text(&quot;Photos take most of the space.&quot;)
+        }
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>These have no states of their own; they follow light and dark. A card's corners are the theme's radius, square at the top right in the Tropfen look.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>heading(content, level)</code></td><td>Level 1 is the largest, 3 the smallest.</td></tr>
+    <tr><td><code>divider(vertical)</code></td><td>Vertical for use inside a row.</td></tr>
+    <tr><td><code>block</code></td><td>Every one takes the whole styling API.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>surface</code></td><td>the root</td></tr>
+    <tr><td><code>card</code></td><td>every card</td></tr>
+    <tr><td><code>divider</code></td><td>the line</td></tr>
+    <tr><td><code>heading, caption</code></td><td>the text styles (also in <code>theme.typography</code>)</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="dialogs.html">Dialog and sheet</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>
