@@ -39,3 +39,36 @@ and what would have helped. When a framework change resolves a point, mark it *D
    `HeadlessWindow` with a safe area (`safeArea = Edges(top = 24f)`) for phone
    pictures, or a stale-read-like check that warns when a window's root ignores a non-zero safe
    area.
+
+## Stage E1 (editing)
+
+8. **A `Canvas` could not measure text.** Carets and selections have to sit where the
+   characters are, and `PaintScope` could draw a text but not say how wide it is.
+   *Done:* `PaintScope.layout(content)` gives the layout without drawing it; the editor draws
+   each line's carets, selections and matches on a `Canvas` behind the line's texts with it.
+   A view's `render` still cannot measure (point 2).
+9. **A `ScrollHandle` on a `uniformList` showed the old rows.** Keeping the caret in view with
+   `scrollTo` moved the list, but the rows it showed were those of the old place, until the
+   next input asked for a frame: the offset is applied while the list is painted, after it
+   chose its rows. *Done:* the list asks for the frame that builds the right rows itself.
+10. **Rows as wide as their text.** With `itemsStart()` (point 3) each row is as wide as its
+    text, so the colour of the caret's line stopped where the line did. `minW(full)` on the
+    row makes it at least as wide as the list; found by trying.
+11. **The window reads a row's texts as one.** The tests find a token by its text, and
+    `find { }` gives the whole line: neighbouring texts are one "line of text" to it. Right
+    for "what does the user read", but a test that wants a piece's place has to work out the
+    column itself (`EditingTest.pointIn`).
+12. **The soft keyboard does not know about code.** `Window.acceptsMultiLineText` asks whether
+    the focused element is a `TextInput` with several lines; the code area is a `Div` with
+    `onTextInput`, so a phone's keyboard would offer "done" instead of a line break, and it
+    would autocorrect. That is why the phone keeps the code read-only until EM1; *would help:*
+    a way for any element to say what kind of text it takes (several lines, no correction),
+    which EM1's input connection needs anyway.
+13. **No blinking caret.** A text input blinks its caret with the window's clock; a canvas
+    that draws its own caret has no such help, so the editor's caret stands still. *Would
+    help:* a blink phase from the window (or `animate` that repeats) that an element can read
+    while painting.
+14. **The find bar wants focus back.** A popover that `takesFocus` gives focus back when it
+    closes, which is what made the find bar a popover; a `Div` cannot ask for focus from code
+    (`Window.focus` takes an `ElementId`, which a view does not know), so a bar laid out in the
+    page could not have done it.

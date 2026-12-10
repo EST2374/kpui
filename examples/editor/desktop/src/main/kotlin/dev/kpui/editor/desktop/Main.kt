@@ -8,8 +8,9 @@ import dev.kpui.editor.ui.SampleCode
 import java.io.File
 
 /**
- * The editor of roadmap track E in a window: `kpui-editor path/to/File.kt` shows that file,
- * read-only (stage E0). Without an argument it shows a sample of Kotlin. Ctrl+Shift+I shows kpui's inspector.
+ * The editor of roadmap track E in a window: `kpui-editor path/to/File.kt` edits that file
+ * (stage E1) and Ctrl+S saves it. Without an argument it shows a sample of Kotlin, which has
+ * nowhere to be saved. Ctrl+Shift+I shows kpui's inspector.
  */
 fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)

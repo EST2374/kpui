@@ -1,15 +1,22 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.Brackets
+import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.PlainTokenizer
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.Search
+import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
 
-/** The colours of code, per [TokenKind]; [forTheme] picks the light or the dark set. */
+/** The colours of code, per [TokenKind], and of what the editor draws around it; [forTheme] picks the light or the dark set. */
 class CodeColors(
     val text: Color,
     val gutter: Color,
@@ -22,6 +29,16 @@ class CodeColors(
     val comment: Color,
     val annotation: Color,
     val punctuation: Color,
+    /** Behind selected text. */
+    val selection: Color = Color(0x4022764A),
+    /** The caret. */
+    val caret: Color = text,
+    /** Behind the line a caret is on. */
+    val currentLine: Color = Color(0x0A000000),
+    /** Behind a bracket and its partner when the caret is next to one. */
+    val bracket: Color = Color(0x3322764A),
+    /** Behind a match of the find bar. */
+    val match: Color = Color(0x40E0A030),
 ) {
     /** The colour of a token of [kind]. */
     fun of(kind: TokenKind): Color = when (kind) {
@@ -44,11 +61,15 @@ class CodeColors(
             text = rgb(0x1F2328), gutter = rgb(0x9AA0A6), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
             function = rgb(0x1D6382), number = rgb(0x0B6FA8), string = rgb(0x8A5A12), template = rgb(0xB0473A),
             comment = rgb(0x7E848C), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
+            selection = Color(0x3822764A), currentLine = Color(0x08000000), bracket = Color(0x3022764A),
+            match = Color(0x45E0A030),
         )
         val Dark = CodeColors(
             text = rgb(0xD8DCE0), gutter = rgb(0x5F656D), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
             function = rgb(0x86C3E3), number = rgb(0x7CB9E8), string = rgb(0xD9A866), template = rgb(0xE88A7A),
             comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
+            selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
+            match = Color(0x50D9A866),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -57,11 +78,17 @@ class CodeColors(
 }
 
 /**
- * Shows the text of a [Rope] read-only, with line numbers and highlighting: the code viewer of
- * the editor's stage E0. Only the lines in view become elements (a [uniformList] with one
- * monospace line per row), so a file of a hundred thousand lines opens and scrolls as fast as
- * one of a hundred. Each line is tokenized when it comes into view, by a [Highlighter] that
- * knows the states of the lines before it.
+ * The code text area of the editor: the text of a [Document] with line numbers and
+ * highlighting, edited with the keyboard and the mouse (stage E1; touch follows in EM1). Only
+ * the lines in view become elements (a [uniformList] with one monospace line per row), so a
+ * file of a hundred thousand lines opens, scrolls and takes keystrokes as fast as one of a
+ * hundred. Each line is tokenized when it comes into view, by a [Highlighter] that knows the
+ * states of the lines before it and forgets only those after an edit.
+ *
+ * Every command is an operation of [document]; this view maps keys and clicks to them, draws
+ * the carets, selections, an input method's composition, the bracket at the caret and its
+ * partner, and the matches of [search], and keeps the primary caret in view. Keys it does not
+ * know (Ctrl+F, Ctrl+S) go on to the elements around it.
  *
  * ```
  * val code = CodeView()
@@ -70,8 +97,22 @@ class CodeColors(
  * ```
  */
 class CodeView : View() {
-    /** The text shown. */
-    var rope: Rope by state(Rope.Empty)
+    /** The text being edited, its selections and its history. */
+    val document = Document()
+
+    // Follows document.version after each command, which is what renders the view again.
+    private var shownVersion by state(0)
+
+    /** The text shown; setting it starts a new history with the caret at the start. */
+    var rope: Rope
+        get() {
+            track()
+            return document.rope
+        }
+        set(value) {
+            document.setText(value)
+            refresh()
+        }
 
     /** How lines are split into tokens; [PlainTokenizer] colours nothing. */
     var tokenizer: Tokenizer by state(PlainTokenizer)
@@ -82,38 +123,103 @@ class CodeView : View() {
     /** Spaces per tab stop. */
     var tabSize: Int by state(4)
 
+    /** Whether keys and the clipboard leave the text alone; carets still move and text can be copied. */
+    var readOnly: Boolean by state(false)
+
+    /** What the find bar looks for; its matches are marked. */
+    var search: SearchQuery? by state(null)
+
     /**
      * Which document is shown. A new key starts at the top, as a newly opened file should; an
-     * edit of the same document (E1) keeps the key, and with it where the view is scrolled to.
+     * edit of the same document keeps the key, and with it where the view is scrolled to.
      */
     var documentKey: Any by state(0)
 
+    private var focused by state(false)
+
+    // Reads the version, so that what reads the text renders again when it changes.
+    private fun track(): Int = shownVersion
+
     private var highlighter = Highlighter(Rope.Empty, PlainTokenizer)
     private var highlighterFor: Tokenizer = PlainTokenizer
+    private val scroll = ScrollHandle()
+
+    // What the last paint and event saw, for keeping the caret in view and placing the input
+    // method's window: the list's size, the gutter's width, the primary caret's x.
+    private var viewportWidth = 0f
+    private var viewportHeight = 0f
+    private var gutterWidth = 0f
+    private var primaryCaretX = 0f
+
+    // How a drag selects: by characters, words or lines, from the range it started on.
+    private var dragUnit = 0
+    private var dragStart = 0
+    private var dragEnd = 0
+    private var dragging = false
+
+    // The matches of [search] in the text they were found in.
+    private var matchesFor: Pair<Rope, SearchQuery>? = null
+    private var matches: List<IntRange> = emptyList()
+
+    init {
+        document.onTextChange = { rope, fromLine -> highlighter.edited(rope, fromLine) }
+    }
 
     /** The height of a line, from the font size; rows are this tall. */
     val lineHeight: Float get() = ceil(fontSize * LINE_SPACING)
 
+    /** The matches of [search] in the current text, found once per text and query. */
+    fun searchMatches(): List<IntRange> {
+        val query = search ?: return emptyList()
+        val text = document.rope
+        val cached = matchesFor
+        if (cached == null || cached.first !== text || cached.second != query) {
+            matches = Search.findAll(text, query)
+            matchesFor = text to query
+        }
+        return matches
+    }
+
+    /**
+     * Shows what [document] became after a command run from outside the view (the find bar,
+     * a test), and keeps the primary caret in sight.
+     */
+    fun refresh(reveal: Boolean = false) {
+        if (reveal) revealPrimary(null)
+        shownVersion = document.version
+    }
+
     override fun render(): Element {
-        val text = rope
+        val doc = document
+        track()
+        val text = doc.rope
         if (highlighterFor !== tokenizer) {
             highlighter = Highlighter(text, tokenizer)
             highlighterFor = tokenizer
         } else if (highlighter.rope !== text) {
             highlighter.rope = text
         }
+        doc.tabSize = tabSize
         val lines = highlighter
         val colors = CodeColors.forTheme(theme)
         val size = fontSize
         val rowHeight = lineHeight
         val tab = tabSize
+        val hasFocus = focused
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
         val digits = text.lineCount.toString().length
         val gutter = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING * 2
+        gutterWidth = gutter
         val tokens = Tokens()
         val pieces = StringBuilder()
         val key = documentKey
+        val selections = doc.selections
+        val primary = doc.primary
+        val composition = doc.compositionRanges
+        val bracket = if (hasFocus && primary.isEmpty) Brackets.match(text, primary.head, lines, limit = BRACKET_SCAN) else null
+        val found = searchMatches()
+        val primaryLine = text.lineOf(primary.head)
 
         val box = Div()
         box.apply {
@@ -125,16 +231,234 @@ class CodeView : View() {
             val document = div { id(key); col(); flex1(); minW(0.px) }
             // Long lines scroll sideways; `itemsStart` makes each row as wide as its text, which
             // is what gives the list something to scroll (FEEDBACK.md 3 and 4).
-            document.uniformList(count = text.lineCount, itemHeight = rowHeight.px, block = { flex1(); overflowXScroll(); itemsStart(); id("code") }) { line ->
-                row(); itemsCenter(); h(rowHeight.px)
-                text("${line + 1}") {
-                    w(gutter.px); shrink0(); pr(GUTTER_PADDING.px); textEnd(); color(colors.gutter)
-                }
+            document.uniformList(count = text.lineCount, itemHeight = rowHeight.px, block = { codeArea(this) }) { line ->
+                // At least as wide as the list, so that the current line's colour spans it.
+                row(); itemsCenter(); h(rowHeight.px); minW(full)
                 val content = lines.tokens(line, tokens)
-                addPieces(this, content, tokens, colors, tab, pieces)
+                val lineStart = text.lineStart(line)
+                val lineEnd = lineStart + content.length
+                val marks = LineMarks.collect(lineStart, lineEnd, content, tab, selections, primary, composition, bracket, found)
+                if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                text("${line + 1}") {
+                    w(gutter.px); shrink0(); pr(GUTTER_PADDING.px); textEnd()
+                    color(if (line == primaryLine && hasFocus) colors.text else colors.gutter)
+                }
+                val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
+                if (!marks.isEmpty) code.add(marksCanvas(marks, expandLine(content, tab), colors, hasFocus, line == primaryLine))
+                addPieces(code, content, tokens, colors, tab, pieces)
             }
         }
         return box
+    }
+
+    // The list's own handlers: it takes focus, keys, typed text, the input method and the mouse.
+    private fun codeArea(list: Div) {
+        list.apply {
+            flex1(); overflowXScroll(); itemsStart(); id("code")
+            trackScroll(scroll)
+            focusable()
+            onFocusChange { focused = it }
+            onKeyDown { event -> onKey(event) }
+            // Read-only, it takes no text, so that a phone opens no keyboard for it.
+            if (!readOnly) {
+                onTextInput { text ->
+                    document.type(text)
+                    refresh(reveal = true)
+                }
+                onComposition { event ->
+                    if (event.isCommit) document.commitComposition(event.text) else document.setComposition(event.text, event.cursor)
+                    refresh(reveal = true)
+                }
+            }
+            caretBounds {
+                val line = document.rope.lineOf(document.primary.head)
+                Rect(gutterWidth + primaryCaretX - scroll.scrollX, line * lineHeight - scroll.scrollY, 2f, lineHeight)
+            }
+            onMouseDown { event -> onPress(event) }
+            onMouseMove { event -> if (event.isDragging) onDrag(event) else event.propagate() }
+            onMouseUp { event ->
+                dragging = false
+                event.propagate()
+            }
+            onClick { event ->
+                // A finger places the caret where it lifts; dragging it scrolls instead (EM1 adds selecting).
+                if (event.pointer == PointerKind.Touch) {
+                    document.setCaret(offsetAt(event))
+                    refresh()
+                } else {
+                    event.propagate()
+                }
+            }
+        }
+    }
+
+    private fun onPress(event: MouseEvent) {
+        if (event.pointer == PointerKind.Touch || event.button != MouseButton.Left) {
+            event.propagate()
+            return
+        }
+        remember(event)
+        val offset = offsetAt(event)
+        when {
+            event.clickCount >= 3 -> {
+                document.selectLine(document.rope.lineOf(offset))
+                dragUnit = LINE
+            }
+            event.clickCount == 2 -> {
+                document.selectWord(offset)
+                dragUnit = WORD
+            }
+            event.modifiers.alt -> {
+                document.addSelection(offset)
+                dragUnit = CHARACTER
+            }
+            event.modifiers.shift -> {
+                document.setCaret(offset, extend = true)
+                dragUnit = CHARACTER
+            }
+            else -> {
+                document.setCaret(offset)
+                dragUnit = CHARACTER
+            }
+        }
+        dragStart = document.primary.start
+        dragEnd = document.primary.end
+        if (dragUnit == CHARACTER) {
+            dragStart = document.primary.anchor
+            dragEnd = dragStart
+        }
+        dragging = true
+        refresh()
+    }
+
+    private fun onDrag(event: MouseEvent) {
+        if (!dragging) {
+            event.propagate()
+            return
+        }
+        remember(event)
+        val offset = offsetAt(event)
+        val (from, to) = when (dragUnit) {
+            WORD -> document.wordAt(offset)
+            LINE -> {
+                val line = document.rope.lineOf(offset)
+                document.rope.lineStart(line) to if (line + 1 < document.rope.lineCount) document.rope.lineStart(line + 1) else document.rope.length
+            }
+            else -> offset to offset
+        }
+        // The range the drag started on stays selected; the selection grows towards the pointer.
+        if (from < dragStart) document.extendPrimary(dragEnd, from) else document.extendPrimary(dragStart, max(to, dragEnd))
+        refresh(reveal = true)
+    }
+
+    private fun onKey(event: KeyEvent) {
+        remember(event)
+        val m = event.modifiers
+        val shift = m.shift
+        val word = m.primary
+        val doc = document
+        val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
+        val editable = !readOnly
+        when {
+            event.key == Keys.Left -> doc.move(if (word) Motion.WordLeft else Motion.Left, shift)
+            event.key == Keys.Right -> doc.move(if (word) Motion.WordRight else Motion.Right, shift)
+            event.key == Keys.Up && m.alt && shift -> doc.addCaretAbove()
+            event.key == Keys.Down && m.alt && shift -> doc.addCaretBelow()
+            event.key == Keys.Up && !word -> doc.move(Motion.Up, shift)
+            event.key == Keys.Down && !word -> doc.move(Motion.Down, shift)
+            event.key == Keys.Home -> doc.move(if (word) Motion.DocumentStart else Motion.LineStart, shift)
+            event.key == Keys.End -> doc.move(if (word) Motion.DocumentEnd else Motion.LineEnd, shift)
+            event.key == Keys.PageUp -> doc.move(Motion.PageUp, shift, page)
+            event.key == Keys.PageDown -> doc.move(Motion.PageDown, shift, page)
+            event.key == Keys.Escape && doc.selections.size > 1 -> doc.singleSelection()
+            event.key == Keys.Backspace && editable -> if (word) doc.deleteWordLeft() else doc.backspace()
+            event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
+            event.key == Keys.Enter && editable && !word -> doc.newline()
+            event.key == Keys.Tab && editable && !word -> if (shift) doc.outdent() else doc.indent()
+            m.primary && event.key == "a" && !shift -> doc.selectAll()
+            m.primary && event.key == "c" && !shift -> event.window.clipboardText = doc.copy()
+            m.primary && event.key == "x" && !shift && editable -> event.window.clipboardText = doc.cut()
+            m.primary && event.key == "v" && !shift && editable -> event.window.clipboardText?.let { doc.paste(it) }
+            m.primary && event.key == "z" && !shift && editable -> doc.undo()
+            m.primary && (event.key == "y" || event.key == "z" && shift) && editable -> doc.redo()
+            m.alt && event.key == "j" && !shift -> doc.selectNextOccurrence()
+            else -> {
+                event.propagate()
+                return
+            }
+        }
+        refresh(reveal = true)
+    }
+
+    // Keeps the sizes an event saw, for scrolling the caret into view and for PageDown.
+    private fun remember(event: InputEvent) {
+        viewportWidth = event.bounds.width
+        viewportHeight = event.bounds.height
+        lastWindow = event.window
+    }
+
+    private var lastWindow: Window? = null
+
+    /** Scrolls so that the primary caret is in view, with the window of the last event if [using] is null. */
+    private fun revealPrimary(using: Window?) {
+        val cx = using ?: lastWindow ?: return
+        if (viewportHeight <= 0f) return
+        val rope = document.rope
+        val head = document.primary.head
+        val line = rope.lineOf(head)
+        val top = line * lineHeight
+        var y = scroll.scrollY
+        if (top < y) y = top else if (top + lineHeight > y + viewportHeight) y = top + lineHeight - viewportHeight
+        val content = rope.line(line)
+        val expanded = expandLine(content, tabSize)
+        val layout = cx.text.layout(expanded, codeStyle())
+        val caret = gutterWidth + layout.caretX(columnIn(content, head - rope.lineStart(line), tabSize).coerceAtMost(expanded.length))
+        var x = scroll.scrollX
+        val margin = fontSize * 2
+        if (caret - gutterWidth < x) x = max(0f, caret - gutterWidth - margin)
+        else if (caret + 2f > x + viewportWidth) x = caret + 2f + margin - viewportWidth
+        if (x != scroll.scrollX || y != scroll.scrollY) scroll.scrollTo(x, y)
+    }
+
+    // The offset under the pointer: the row from the height, the column from the line's layout.
+    private fun offsetAt(event: MouseEvent): Int {
+        val rope = document.rope
+        val y = event.position.y - event.bounds.y + scroll.scrollY
+        val line = (y / lineHeight).toInt().coerceIn(0, rope.lineCount - 1)
+        val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
+        val content = rope.line(line)
+        val expanded = expandLine(content, tabSize)
+        val column = event.window.text.layout(expanded, codeStyle()).offsetAt(max(0f, x), 0f)
+        return document.offsetAtColumn(line, column)
+    }
+
+    private fun codeStyle() = TextStyle(fontSize = fontSize, fontFamily = MONOSPACE)
+
+    // Draws what lies under and over the text of one line: matches, selections, the bracket
+    // pair, the composition's underline and the carets.
+    private fun marksCanvas(marks: LineMarks, expanded: String, colors: CodeColors, hasFocus: Boolean, isPrimaryLine: Boolean): Canvas {
+        val canvas = Canvas {
+            val layout = layout(expanded)
+            val space = layout(" ").width
+            fun x(column: Int): Float =
+                if (column <= expanded.length) layout.caretX(column) else layout.width + (column - expanded.length) * space
+            fun span(columns: IntArray, color: Color, top: Float, bottom: Float) {
+                var i = 0
+                while (i < columns.size) {
+                    val left = x(columns[i])
+                    quad(Rect(left, top, max(1f, x(columns[i + 1]) - left), bottom - top), color, radius = 2f)
+                    i += 2
+                }
+            }
+            span(marks.matches, colors.match, 1f, height - 1f)
+            span(marks.selections, colors.selection, 0f, height)
+            for (column in marks.brackets) span(intArrayOf(column, column + 1), colors.bracket, 2f, height - 2f)
+            span(marks.composition, colors.text, height - 4f, height - 3f)
+            if (marks.caretPrimary >= 0 && isPrimaryLine) primaryCaretX = x(marks.caretPrimary)
+            if (hasFocus) for (column in marks.carets) quad(Rect(x(column) - 0.75f, 2f, 1.5f, height - 4f), colors.caret)
+        }
+        canvas.absolute(); canvas.inset(0.px)
+        return canvas
     }
 
     /**
@@ -162,27 +486,131 @@ class CodeView : View() {
         }
     }
 
-    /** Appends [line] from [start] to [end] to [out] with tabs as spaces; returns the column after it. */
-    private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, out: StringBuilder): Int {
-        var col = column
-        for (i in start until end) {
-            val c = line[i]
-            if (c == '\t') {
-                val spaces = tab - col % tab
-                repeat(spaces) { out.append(' ') }
-                col += spaces
-            } else {
-                out.append(c)
-                col++
-            }
-        }
-        return col
-    }
-
     private companion object {
         const val MONOSPACE = "monospace"
         const val LINE_SPACING = 1.5f
         const val DIGIT_WIDTH = 0.62f
         const val GUTTER_PADDING = 12f
+        const val BRACKET_SCAN = 20_000
+        const val CHARACTER = 0
+        const val WORD = 1
+        const val LINE = 2
     }
+}
+
+/**
+ * What one line shows besides its text, in columns of the line with tabs expanded: start and
+ * end pairs for [matches], [selections] and [composition], single columns for [carets] and
+ * [brackets]. A selection that goes on past the end of the line takes one column more, so that
+ * a selected line break shows.
+ */
+internal class LineMarks(
+    val selections: IntArray,
+    val carets: IntArray,
+    val caretPrimary: Int,
+    val composition: IntArray,
+    val brackets: IntArray,
+    val matches: IntArray,
+) {
+    val isEmpty: Boolean
+        get() = selections.isEmpty() && carets.isEmpty() && composition.isEmpty() && brackets.isEmpty() && matches.isEmpty()
+
+    companion object {
+        private val None = IntArray(0)
+
+        fun collect(
+            lineStart: Int,
+            lineEnd: Int,
+            content: String,
+            tab: Int,
+            selections: List<dev.kpui.editor.model.Selection>,
+            primary: dev.kpui.editor.model.Selection,
+            composition: IntArray?,
+            bracket: Pair<Int, Int>?,
+            matches: List<IntRange>,
+        ): LineMarks {
+            fun column(offset: Int) = columnIn(content, offset - lineStart, tab)
+            val endColumn = column(lineEnd)
+            var selected = None
+            var carets = None
+            var caretPrimary = -1
+            for (sel in selections) {
+                if (sel.end < lineStart) continue
+                if (sel.start > lineEnd) break
+                if (!sel.isEmpty && sel.start <= lineEnd && sel.end > lineStart) {
+                    val from = column(max(sel.start, lineStart))
+                    val to = if (sel.end > lineEnd) endColumn + 1 else column(sel.end)
+                    selected += intArrayOf(from, to)
+                }
+                if (sel.head in lineStart..lineEnd) {
+                    carets += column(sel.head)
+                    if (sel == primary) caretPrimary = column(sel.head)
+                }
+            }
+            var composed = None
+            if (composition != null) {
+                var i = 0
+                while (i < composition.size) {
+                    val start = composition[i]
+                    val end = composition[i + 1]
+                    if (end > start && start <= lineEnd && end >= lineStart) composed += intArrayOf(column(max(start, lineStart)), column(min(end, lineEnd)))
+                    i += 2
+                }
+            }
+            var brackets = None
+            if (bracket != null) {
+                if (bracket.first in lineStart until lineEnd) brackets += column(bracket.first)
+                if (bracket.second in lineStart until lineEnd) brackets += column(bracket.second)
+            }
+            var found = None
+            if (matches.isNotEmpty()) {
+                // The first match that ends after the line starts, by binary search: there can be thousands.
+                var lo = 0
+                var hi = matches.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (matches[mid].last < lineStart) lo = mid + 1 else hi = mid
+                }
+                var i = lo
+                while (i < matches.size && matches[i].first <= lineEnd) {
+                    val m = matches[i]
+                    found += intArrayOf(column(max(m.first, lineStart)), column(min(m.last + 1, lineEnd)))
+                    i++
+                }
+            }
+            return LineMarks(selected, carets, caretPrimary, composed, brackets, found)
+        }
+    }
+}
+
+/** The column of the character at [index] of [line], with tabs taken to the next stop. */
+internal fun columnIn(line: String, index: Int, tab: Int): Int {
+    var column = 0
+    for (i in 0 until min(index, line.length)) column = if (line[i] == '\t') (column / tab + 1) * tab else column + 1
+    return column
+}
+
+/** [line] with its tabs as spaces up to the next stop, as the view shows it. */
+internal fun expandLine(line: String, tab: Int): String {
+    if (line.indexOf('\t') < 0) return line
+    val out = StringBuilder(line.length + 8)
+    expand(line, 0, line.length, 0, tab, out)
+    return out.toString()
+}
+
+/** Appends [line] from [start] to [end] to [out] with tabs as spaces; returns the column after it. */
+private fun expand(line: String, start: Int, end: Int, column: Int, tab: Int, out: StringBuilder): Int {
+    var col = column
+    for (i in start until end) {
+        val c = line[i]
+        if (c == '\t') {
+            val spaces = tab - col % tab
+            repeat(spaces) { out.append(' ') }
+            col += spaces
+        } else {
+            out.append(c)
+            col++
+        }
+    }
+    return col
 }

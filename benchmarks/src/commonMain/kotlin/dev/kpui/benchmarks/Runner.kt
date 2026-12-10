@@ -3,6 +3,7 @@
 package dev.kpui.benchmarks
 
 import dev.kpui.FrameStats
+import dev.kpui.Keys
 import dev.kpui.InternalKpuiApi
 import dev.kpui.View
 import dev.kpui.Window
@@ -117,7 +118,7 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
@@ -125,6 +126,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "smallChange" -> smallChange()
         "textHeavy" -> textHeavy()
         "editorScroll" -> editorScroll()
+        "editorType" -> editorType()
         "feed" -> feed()
         "idle" -> idle()
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
@@ -134,7 +136,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
-        "editorScroll" -> "codeEditor"
+        "editorScroll", "editorType" -> "codeEditor"
         "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
@@ -269,6 +271,39 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
                 Measurement("open", "showing a file of ${config.editorFileLines} lines in a new window (input: building its rope)", open),
                 Measurement("scroll", "scrolling it by one line per frame", scroll),
                 Measurement("jump", "jumping by a page per frame, to lines not tokenized before", jump),
+            ),
+        )
+    }
+
+    // The editor of track E (roadmap E1) editing the middle of the same file: typing a character
+    // per frame, a line break now and then, and moving the caret a line per frame. Each is a
+    // command of the document, an edit of the rope and the highlighter forgetting what follows,
+    // and the code view rendering the lines in view again.
+    private fun editorType(): ScenarioResult {
+        val (target, editor) = openCodeEditor()
+        editor.show(EDITOR_FILE, editorFile)
+        val window = target.window
+        settle(target)
+        // A click gives the code focus; then the caret goes to the middle of the file.
+        window.mouseDown(CODE_WIDTH / 2f, CODE_HEIGHT / 2f)
+        window.mouseUp(CODE_WIDTH / 2f, CODE_HEIGHT / 2f)
+        settle(target)
+        val document = editor.code.document
+        document.setCaret(document.rope.lineStart(document.rope.lineCount / 2))
+        window.keyDown(Keys.End)
+        settle(target)
+        var typed = 0
+        val type = measure(target) {
+            if (++typed % TYPE_LINE == 0) window.keyDown(Keys.Enter) else window.textInput("a")
+        }
+        var down = 0
+        val move = measure(target) { window.keyDown(if (down++ % 40 < 20) Keys.Down else Keys.Up) }
+        target.dispose()
+        return ScenarioResult(
+            "editorType",
+            listOf(
+                Measurement("type", "typing a character per frame in the middle of a file of ${config.editorFileLines} lines, a line break every $TYPE_LINE", type),
+                Measurement("caret", "moving the caret a line per frame there", move),
             ),
         )
     }
@@ -421,5 +456,6 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         const val CODE_WIDTH = 1000
         const val CODE_HEIGHT = 800
         const val EDITOR_FILE = "Large.kt"
+        const val TYPE_LINE = 30
     }
 }
