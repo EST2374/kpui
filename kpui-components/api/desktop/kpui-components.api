@@ -60,6 +60,10 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun switch (ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun switch$default (Ldev/kpui/ParentElement;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun switch$default (ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun textArea (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;IZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static final fun textArea (Ljava/lang/String;Ljava/lang/String;IZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static synthetic fun textArea$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;IZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
+	public static synthetic fun textArea$default (Ljava/lang/String;Ljava/lang/String;IZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 	public static final fun textField (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static final fun textField (Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static synthetic fun textField$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
@@ -235,6 +239,7 @@ public final class dev/kpui/StyleSheetBuilder {
 	public final fun sheet (Lkotlin/jvm/functions/Function1;)V
 	public final fun slider (Lkotlin/jvm/functions/Function1;)V
 	public final fun switch (Lkotlin/jvm/functions/Function1;)V
+	public final fun textArea (Lkotlin/jvm/functions/Function1;)V
 	public final fun textField (Lkotlin/jvm/functions/Function1;)V
 	public final fun tooltip (Lkotlin/jvm/functions/Function1;)V
 }

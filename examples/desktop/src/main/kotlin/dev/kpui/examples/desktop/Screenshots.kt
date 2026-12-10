@@ -88,6 +88,20 @@ fun main(args: Array<String>) {
         window.window.keyDown(Keys.Home)
         repeat(6) { window.window.keyDown(Keys.Right, Modifiers(shift = true)) }
     }
+    shot("gallery-textarea", 1100, 760, ThemeMode.Light) { window ->
+        // Three paragraphs in the notes, the middle one long enough to wrap, then a selection
+        // from the middle of the first line down two lines on screen: across a line break and
+        // into the wrapped paragraph's second line.
+        window.clickText("Notes, as many lines as you like")
+        window.window.textInput("Shopping list")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("Milk, bread, apples, coffee beans and something for the weekend")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("Call the plumber")
+        window.window.keyDown(Keys.Home, Modifiers(control = true))
+        repeat(4) { window.window.keyDown(Keys.Right) }
+        repeat(2) { window.window.keyDown(Keys.Down, Modifiers(shift = true)) }
+    }
     shot("gallery-composition", 1100, 760, ThemeMode.Light) { window ->
         // An input method composing in the name field, after text that was committed: the
         // composition underlined, with the input method's caret after its second character.

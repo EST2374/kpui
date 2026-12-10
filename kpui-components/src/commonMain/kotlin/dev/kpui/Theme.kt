@@ -178,6 +178,9 @@ class StyleSheetBuilder internal constructor() {
         rule(if (variant == null) "button" else "button.${variant.name.lowercase()}", style)
 
     fun textField(style: Div.() -> Unit) = rule("textfield", style)
+
+    /** Text areas, after the [textField] rules, which apply to them as well. */
+    fun textArea(style: Div.() -> Unit) = rule("textarea", style)
     fun checkbox(style: Div.() -> Unit) = rule("checkbox", style)
     fun radio(style: Div.() -> Unit) = rule("radio", style)
     fun switch(style: Div.() -> Unit) = rule("switch", style)

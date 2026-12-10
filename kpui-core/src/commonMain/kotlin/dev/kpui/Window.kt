@@ -3224,6 +3224,13 @@ class Window(private val host: WindowHost, private val root: View) {
     val acceptsTextInput: Boolean
         get() = chainOf(focused).any { it.element.textInputHandler != null || it.element.compositionHandler != null }
 
+    /**
+     * Whether the focused element takes several lines of text, a [textArea]: there Enter breaks
+     * the line, so a soft keyboard should offer a line break, not "done" or "send".
+     */
+    val acceptsMultiLineText: Boolean
+        get() = chainOf(focused).any { (it.element as? TextInput)?.isMultiLine == true }
+
     // -----------------------------------------------------------------------------------------
     // Input methods, called by the host (and by elements, to end a composition)
     // -----------------------------------------------------------------------------------------

@@ -133,8 +133,12 @@ line as content arrives.</p>
 <h2 id="text">Text entry</h2>
 <p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard
 and input methods on the desktop; on Android the soft keyboard opens and the field stays in
-view above it. Multi-line editing and composing text on Android are open items of the
-roadmap.</p>
+view above it. <code>textArea</code> edits several lines, with the look of a text field: Enter breaks the line and Ctrl+Enter calls
+<code>onSubmit</code>, Up and Down keep the caret's column, Home and End go to the ends of the
+line on screen, Page Up and Page Down move by what shows. It is <code>minLines</code> tall,
+grows with its text and scrolls once it reaches a height or maximum height you give it; lines
+wrap at its width unless you call <code>wrap(false)</code>. Composing text on Android is an
+open item of the roadmap.</p>
 <p class="next">Next: <a href="testing.html">Testing</a></p>
     </main>
   </div>

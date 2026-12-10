@@ -96,6 +96,7 @@ class GalleryView : View() {
     private val counter = CounterView()
 
     private var name by state("")
+    private var jottings by state("")
     private var newTodo by state("")
     private var volume by state(0.4f)
     private var steps by state(3f)
@@ -359,6 +360,7 @@ class GalleryView : View() {
         heading("Inputs", level = 2)
         textField(name, placeholder = "Your name") { name = it }
         caption(if (name.isBlank()) "Type something above." else "Hello, ${name.trim()}!")
+        textArea(jottings, placeholder = "Notes, as many lines as you like", style = { maxH(140.px) }) { jottings = it }
         div {
             row(); itemsCenter(); gap(12.px)
             text("Volume") { minW(64.px) }
