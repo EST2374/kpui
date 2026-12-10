@@ -29,7 +29,7 @@ Further gaps that the advantages depend on: input methods compose in place on th
 (M7, part 1) but not yet on Android, where composing is emulated with backspaces in
 [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows or macOS; and no grid layout or `margin: auto`.
+on Windows or macOS; and no `margin: auto`.
 
 ## What comes next
 
@@ -1381,7 +1381,7 @@ on-screen keyboard work in the gallery's text field.
 
 ### Layout track (independent)
 
-- [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
+- [x] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
 - [x] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
 - [ ] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
 
@@ -1399,8 +1399,20 @@ on the same pixel row as its label; at a scale of 1.5 a text's whole-pixel basel
 half a device pixel off. A kept row whose replaced child keeps its size is laid out again when
 baselines align it, since equal sizes say nothing about baselines. Ten cases in `LayoutTest`, one
 in `WindowTest` and one in `ComponentsTest` with real fonts at three scales.
-An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
-the layout engine GPUI uses; decide in L1's PR.
+**L1, done.** `grid()`, `gridCols(…)` and `gridRows(…)` lay children out in columns and rows
+as CSS grid does: tracks of fixed lengths, percentages, `auto`, shares of the rest (`1.fr`) and
+`minmax(…)`; `gridCols(3)` gives equal columns (`minmax(0.px, 1.fr)`, as Tailwind's
+`grid-cols-3`). Children fill the cells row by row, `colSpan`/`rowSpan`/`colSpanFull` cover
+several, `colStart`/`rowStart` put one in a cell of its own, and rows beyond `gridRows` take
+`gridAutoRows`. `items*`/`self*` place children vertically in their cells, the new
+`justifyItems*`/`justifySelf*` horizontally, and `justify*` places columns that do not fill
+the grid. Taffy, the engine GPUI uses, was weighed and left out: binding it needs a native
+library on every target, the browser and Android included, and porting it would replace the
+engine the layout caches are built around; the grid is written into `LayoutEngine` instead,
+on kept arrays, so a frame allocates nothing for it. Where it differs from CSS, and why, is in
+ARCHITECTURE.md ("Layout"): most visibly, `auto` rows keep their content's height in a tall
+grid. Eighteen cases in `LayoutTest`, and the layout guide's address form in
+`GuideSamplesTest` with real fonts.
 
 ### Input track (independent)
 

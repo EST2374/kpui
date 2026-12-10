@@ -1,6 +1,10 @@
 package dev.kpui
 
-enum class Display { Block, Flex, None }
+/**
+ * How an element lays out its children: stacked ([Block]), in flex lines ([Flex]), in the
+ * columns and rows of a grid ([Grid]), or not at all, itself included ([None]).
+ */
+enum class Display { Block, Flex, Grid, None }
 enum class Position { Relative, Absolute }
 enum class FlexDirection { Row, Column }
 /**
@@ -78,6 +82,24 @@ data class Style(
     var alignItems: Align = Align.Stretch,
     var alignSelf: Align? = null,
     var justify: Justify = Justify.Start,
+    /** Where a grid's children sit across their cell, horizontally; `alignItems` places them vertically. */
+    var justifyItems: Align = Align.Stretch,
+    /** This child's horizontal place in its grid cell, in place of its grid's [justifyItems]. */
+    var justifySelf: Align? = null,
+    /** A grid's columns; none makes one column as wide as the grid. */
+    var gridColumns: List<GridTrack> = emptyList(),
+    /** A grid's rows; rows beyond these, which its children make as they fill it, are [gridAutoRows]. */
+    var gridRows: List<GridTrack> = emptyList(),
+    /** The size of a grid's rows beyond [gridRows]. */
+    var gridAutoRows: GridTrack = Auto,
+    /** The first column of this child in its grid, from 1; 0 lets the grid place it. */
+    var gridColumnStart: Int = 0,
+    /** How many columns this child covers in its grid; -1 for all of its grid's [gridColumns]. */
+    var gridColumnSpan: Int = 1,
+    /** The first row of this child in its grid, from 1; 0 lets the grid place it. */
+    var gridRowStart: Int = 0,
+    /** How many rows this child covers in its grid. */
+    var gridRowSpan: Int = 1,
     /** Gap between columns, i.e. along the horizontal axis. */
     var gapX: Float = 0f,
     /** Gap between rows, i.e. along the vertical axis. */

@@ -348,6 +348,23 @@ Two deliberate simplifications of the CSS rules: a flex item with an explicit si
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.
 
+`Display.Grid` (roadmap L1) is CSS grid's track sizing and its sparse, row-by-row placement,
+written into the same engine rather than taken from Taffy: a binding would need a native
+library on every target (the JVM, Android, Kotlin/Native and the browser), and a port would
+replace the flexbox code that the caches and the replaced-node check are built around. A grid
+places its children first (`placeGridItems`, with a kept array of taken cells), then sizes its
+columns from the children's smallest and largest widths (`sizeTracks`: fixed tracks, content
+minimums and limits, spans shared equally, `fr` from what is left or, without a width, from
+what the content needs), then its rows from the children's heights at those widths, and
+positions everything. Columns and rows live on a stack of float arrays like the flex items, so
+a grid inside a grid takes its tracks above its parent's and a frame allocates nothing.
+Deviations from CSS: an item spanning several tracks shares what it needs equally instead of
+first filling the tracks up to their limits; `auto` rows keep their content's height in a
+grid taller than its rows (CSS stretches them), since a grid stacks at the top as a block does
+and `fr` rows fill; `justify` places the columns where CSS has `justify-content`, and there is
+no `align-content`; baseline alignment acts as start; placement is always sparse, never
+`dense`, and lines are not named.
+
 `Align.Baseline` (roadmap L2) lines up first baselines in a row. A leaf says where its content
 has one through `LayoutNode.baseline` (a `BaselineFunction` of its content size; `text` asks its
 `TextLayout.firstBaseline` at that width, which the cache has from measuring); a container has

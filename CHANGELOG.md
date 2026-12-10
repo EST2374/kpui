@@ -12,6 +12,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the middle of the screen. A view now writes them only while it is in front, and again when
   its window gets the focus back.
 
+- `kpui-core`: grid layout (roadmap L1). `grid()`, `gridCols(…)`, `gridRows(…)` and
+  `gridAutoRows(…)` take tracks (`GridTrack`): lengths, `auto`, `Fr` (`1.fr`) and `MinMax`
+  (`minmax(0.px, 1.fr)`); `gridCols(3)` makes three equal columns. Children are placed row by
+  row, or with `colStart`, `rowStart`, `colSpan`, `rowSpan` and `colSpanFull`, and aligned in
+  their cells with `items*`/`self*` and the new `justifyItems*`/`justifySelf*`. `Display` has
+  `Grid`, `Style` the matching properties, and `Length` is now a `GridTrack`.
+
 - `kpui-core`: `textArea(value, onChange)`, a `TextInput` of several lines (roadmap I1). Enter
   breaks the line, Ctrl+Enter (Cmd+Enter) calls `onSubmit`; Up and Down keep the caret's
   column across shorter lines; Home and End act on the line on screen, Ctrl+Home and Ctrl+End
