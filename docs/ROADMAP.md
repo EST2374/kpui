@@ -1821,7 +1821,7 @@ and a GPG key as repository secrets, which only the maintainer can set up.
 
 Shared stages:
 
-- [ ] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4 ([#30](https://github.com/EST2374/kpui/issues/30))
+- [x] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4 ([#30](https://github.com/EST2374/kpui/issues/30))
 - [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part) ([#31](https://github.com/EST2374/kpui/issues/31))
 
 Desktop:
@@ -1891,6 +1891,19 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Acceptance: a 100 000-line file opens in under a second and scrolls at display rate, on the
   desktop and on a mid-range phone or an emulator of one; an `editorScroll` benchmark replaces the
   synthetic `textHeavy` as the reference for M2 and M5.
+- Progress:
+  - [x] Part 1, the core and the desktop: `examples/editor/shared` with the rope, the
+    incremental Kotlin tokenizer, `ProjectFs` (and `NioProjectFs`), the virtualised code view
+    and its tests; `examples/editor/desktop` opens a file from the command line; the
+    `editorScroll` benchmark (a 100 000-line file opens in about 17 ms on the JVM and scrolls in
+    under 5 ms a frame). What was hard is in `examples/editor/FEEDBACK.md`.
+  - [x] Part 2, the phone: `EditorActivity` ("kpui Editor") in the Android example app, beside
+    the other apps, opens a file through the system's picker with `SafProjectFs` (`ProjectFs`
+    on the Storage Access Framework) and scrolls it with flings. On a Galaxy S24 (release
+    build, 120 Hz) a 100 000-line file is on screen within half a second of picking it, and
+    flinging through it takes 6 ms a frame at the median and 10 ms at the 99th percentile, with
+    0.3 % of frames late. The Pixel 8 emulator draws with SwiftShader, so its frame times say
+    nothing; it opens the file in under a second even in the debug build.
 
 **E1 · Editing core.**
 - Carets and selections (mouse, keyboard, word/line selection), multiple carets, undo/redo with

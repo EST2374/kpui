@@ -173,6 +173,21 @@
             </intent-filter>
         </activity>
 
+        <!-- The editor of roadmap track E (stage E0: a read-only viewer with a file picker). -->
+        <activity
+            android:name=".EditorActivity"
+            android:icon="@mipmap/ic_editor"
+            android:label="@string/editor_name"
+            android:taskAffinity="dev.kpui.examples.editor"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- kpui Photos as a viewer for other apps (APPS-ROADMAP.md, G6): a picture from a file
              manager or a chat, and the camera's last shot. No task affinity: started with
              NEW_TASK it gets a task of its own instead of joining the launcher's. Videos are

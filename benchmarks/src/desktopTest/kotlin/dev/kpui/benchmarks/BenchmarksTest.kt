@@ -14,6 +14,7 @@ class BenchmarksTest {
         feedRows = 2_000,
         editorLines = 300,
         editorVisibleLines = 20,
+        editorFileLines = 2_000,
         firstFrameWarmup = 1,
         firstFrameSamples = 2,
         warmupFrames = 2,
@@ -94,6 +95,23 @@ class BenchmarksTest {
     }
 
     @Test
+    fun editorScrollOpensScrollsAndJumpsThroughAFile() {
+        val result = runner.run("editorScroll")
+        assertEquals(listOf("open", "scroll", "jump"), result.measurements.map { it.name })
+        val (open, scroll, jump) = result.measurements
+        assertEquals(small.firstFrameSamples, open.samples.size)
+        for (sample in open.samples) {
+            assertPlausible(sample)
+            assertTrue(sample.inputNanos > 0, "building the rope is the input of the first frame")
+        }
+        for (sample in scroll.samples + jump.samples) {
+            assertPlausible(sample)
+            // Scrolling builds rows from the rope; the editor's views do not render again.
+            assertEquals(0, sample.viewsRendered)
+        }
+    }
+
+    @Test
     fun feedScrollsAndJumpsThroughRowsOfMixedHeights() {
         val result = runner.run("feed")
         assertEquals(listOf("scroll", "jump"), result.measurements.map { it.name })
@@ -168,7 +186,7 @@ class BenchmarksTest {
         val host = GpuBenchmarkHost.open() ?: return println("WGPU no adapter: skipped")
         try {
             val gpu = BenchmarkRunner(host, small)
-            for (scenario in listOf("bigList", "smallChange", "textHeavy", "feed")) {
+            for (scenario in listOf("bigList", "smallChange", "textHeavy", "editorScroll", "feed")) {
                 for (measurement in gpu.run(scenario).measurements) {
                     assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
                     for (sample in measurement.samples) {

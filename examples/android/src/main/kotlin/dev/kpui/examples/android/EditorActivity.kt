@@ -1,0 +1,52 @@
+package dev.kpui.examples.android
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import dev.kpui.android.setKpuiContent
+import dev.kpui.editor.model.SafProjectFs
+import dev.kpui.editor.ui.EditorView
+
+/**
+ * The editor of roadmap track E on a phone, at stage E0: it opens a file through the system's
+ * file picker and shows it read-only, scrolled by touch and flings. The picker gives the
+ * activity the right to read the file for as long as it lives, which is all a viewer needs;
+ * the IDE of E2 and the phone shell of EM2 will keep folders across starts.
+ */
+class EditorActivity : Activity() {
+    private val editor by lazy {
+        EditorView(SafProjectFs(contentResolver)).also { it.onOpenFile = ::pickFile }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setKpuiContent { editor }
+        // A file handed over with a read grant, by an app that starts this activity with one.
+        intent.data?.let { editor.open(it.toString()) }
+    }
+
+    private fun pickFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            // Source files have no MIME type Android knows (a .kt file is often
+            // application/octet-stream), so the picker shows everything.
+            .setType("*/*")
+        startActivityForResult(intent, REQUEST_OPEN)
+    }
+
+    // The Activity Result API that replaces this needs androidx; the examples use the platform only.
+    @Deprecated("Activity results")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val uri = data?.data
+        if (requestCode == REQUEST_OPEN && resultCode == RESULT_OK && uri != null) {
+            editor.open(uri.toString())
+        } else {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    private companion object {
+        const val REQUEST_OPEN = 1
+    }
+}
