@@ -450,6 +450,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     focusable and caught Escape in `onKeyDown`, which works only while focus is inside them.
     Workaround: `navHost` does the same once for every app. *Would help:* an Escape that no
     element took running `Window.back()` on the desktop, as the back button does.
+    *Done (#151):* plain Escape that no element used runs `Window.back()`; `navHost` lost its
+    `focusable()` and its key handler.
 32. **A screen below the top forgets its element state.** With a stack (U4), only the top
     screen is drawn once a slide is over, so the screen below loses where it was scrolled to,
     as in 16. Drawing every screen of the stack would keep it, at the cost of laying them all
@@ -462,8 +464,27 @@ to press, and the `VirtualClock` let a test wait out the long press.
     only after the gesture. *Would help:* `onBack` with a progress handler
     (`onBackProgress { progress, fromLeft -> }`, cancelled or done), filled on Android 14 and
     by nothing elsewhere.
+    *Done (#151):* `Div.onBackProgress { }` with `BackGestureEvent` (phase, progress, edge);
+    `navHost` moves the top screen with it and shows the one below.
 34. **What made U4 easy:** the `onBack` painted last wins and back closes popovers before any
     handler, so a stack in the host and a viewer, a selection or a sheet inside a screen take
     back in the right order without any code that knows about the others. `animate` with
     `from` gave the slides, and a model reading another entity's state (`Nav`) redraws its
     views without wiring.
+35. **A gesture step renders the whole app.** `onBackProgress` hands its handler no context,
+    so the progress cannot go into the host's element state with `cx.invalidate`; it goes into
+    `Nav` as `state`, and every step of the finger renders the view that holds the `navHost`,
+    with both screens. On the S24 (debug build) that stayed under 9 ms per frame for the
+    gallery's albums, but a heavier screen would feel it. *Would help:* a handler that can
+    write element state, or an `animate` whose target can be set from a handler without a
+    render.
+36. **The gesture goes to the frame painted last, in tests too.** `Window.backStarted` picks
+    the `onBack` of the last frame drawn, so a test that changes the stack and then starts a
+    gesture needs `renderFrame()` between them, as in 27. A gesture after `advance` alone went
+    to the screen before, which had no `onBack`, and nothing heard it.
+37. **What made predictive back easy:** `animate` keeps its value under the element's id, and
+    the stack keys each screen by its depth. So a pop or a cancel that follows a gesture glides
+    on from where the finger left the screen without any code for it: the gesture sets the
+    value with a duration of 0, and the slide that follows gives the same box a new target. On
+    the phone, `uiautomator dump` lists kpui's elements through the accessibility tree (M8),
+    which found the test album's button without a screenshot of the maintainer's photos.

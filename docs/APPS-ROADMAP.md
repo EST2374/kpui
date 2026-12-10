@@ -25,7 +25,7 @@ Shared groundwork
 - [x] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
 - [ ] U2 Settings that survive · Depends on: K7 (its plain half)
 - [x] U3 Contacts as a source · Depends on: U1
-- [ ] U4 Navigation inside an app: screens, back stack, back gesture · Depends on: —
+- [x] U4 Navigation inside an app: screens, back stack, back gesture · Depends on: —
 
 Gallery (daily use first)
 
@@ -271,6 +271,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   gesture's progress from the framework (FEEDBACK, apps 33), Escape as back without the
   focus workaround (apps 31), keeping the stack across an activity's recreation (the known
   gap), and the phone app, which has no screen below another until T7's contact page.
+- Part 2 done (2026-12-10): with `Div.onBackProgress` (#151) the top screen follows Android 14's
+  back gesture and the screen below shows beside it, a shadow on the edge between them; letting
+  go pops from where the finger left the screen, taking the gesture back lets the screen glide
+  into place, and a gesture from the right edge sends the screen out to the left. A back that
+  the model spends on something of its own, through the `back` passed to `navHost`, lets the screen glide
+  back too. Escape is back without the focus workaround. Five more cases in `NavTest`; checked
+  on the Pixel 8 emulator and on the Galaxy S24 (gesture navigation switched on for the check
+  and back to three buttons afterwards): about 8 ms per frame during the gesture in a debug
+  build. What is left belongs elsewhere: keeping the stack across an activity's recreation is
+  issue #28, and the phone app gets a stack with T7. A gesture step renders the whole app
+  view (FEEDBACK, apps 35).
 
 ## Gallery
 
