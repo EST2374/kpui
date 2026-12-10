@@ -1751,6 +1751,48 @@ class WindowTest {
     }
 
     @Test
+    fun aChangeTwoViewsDeepRepaintsAroundItInBothViewsAroundIt() {
+        // Each view paints something before and after the one inside it, of other kinds, so
+        // that a picture copied from the wrong place shows. A video's controls inside the
+        // viewer inside the gallery crashed this way (APPS-ROADMAP.md, G3).
+        val red = rgb(0xFF0000)
+        val green = rgb(0x00FF00)
+        val blue = rgb(0x0000FF)
+        // Its size stays, so nothing around it is laid out again: they only repaint around it.
+        val inner = CountingView { div { size(20.px); for (i in 0..value) div { absolute(); size(4.px); bg(rgb(0x101 + i)) } } }
+        val middle = CountingView {
+            div {
+                div { size(10.px); bg(green) }
+                child(inner)
+                text("middle")
+                div { size(10.px); bg(Color.Black); onClick { } }
+            }
+        }
+        val root = CountingView {
+            div {
+                text("before")
+                div { size(10.px); bg(red); onClick { } }
+                child(middle)
+                div { size(10.px); bg(blue) }
+                text("after")
+            }
+        }
+        val (window, _) = open(root)
+        window.redraw()
+        for (n in 1..3) {
+            inner.value = n
+            val scene = window.redraw()
+            assertEquals(listOf(1, 1, n + 1), listOf(root.renders, middle.renders, inner.renders))
+            assertEquals(listOf("before", "middle", "after"), scene.texts())
+            assertEquals(
+                listOf(red, green) + (0..n).map { rgb(0x101 + it) } + listOf(Color.Black, blue),
+                scene.quads().map { it.fill },
+            )
+        }
+        window.dispose()
+    }
+
+    @Test
     fun hoverRestylesAnElementInsideACachedView() {
         val red = rgb(0xFF0000)
         val green = rgb(0x00FF00)

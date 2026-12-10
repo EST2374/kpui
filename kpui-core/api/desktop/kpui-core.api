@@ -1472,8 +1472,12 @@ public final class dev/kpui/ShapedTextLayout : dev/kpui/TextLayout {
 	public fun getText ()Ljava/lang/String;
 	public fun getWidth ()F
 	public final fun lineAt (I)I
-	public final fun lineAt (Ldev/kpui/Caret;)I
+	public fun lineAt (Ldev/kpui/Caret;)I
 	public final fun lineAtY (F)I
+	public fun lineEnd (I)I
+	public fun lineHeight (I)F
+	public fun lineStart (I)I
+	public fun lineTop (I)F
 	public fun moveCaret (Ldev/kpui/Caret;Z)Ldev/kpui/Caret;
 	public fun offsetAt (FF)I
 	public fun selectionBoxes (II)[F
@@ -1892,16 +1896,23 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun actionLabels ([Lkotlin/Pair;)Ldev/kpui/TextInput;
 	public final fun caretColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun isMultiLine ()Z
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
 	public final fun placeholderColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionHandle (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun selectionToolbar (Lkotlin/jvm/functions/Function2;)Ldev/kpui/TextInput;
+	public final fun wrap (Z)Ldev/kpui/TextInput;
 }
 
 public final class dev/kpui/TextInputKt {
+	public static final fun textArea (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static final fun textArea (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public static synthetic fun textArea$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
+	public static synthetic fun textArea$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 	public static final fun textInput (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static final fun textInput (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static synthetic fun textInput$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
@@ -1919,6 +1930,11 @@ public abstract interface class dev/kpui/TextLayout {
 	public abstract fun getMinIntrinsicWidth ()F
 	public abstract fun getText ()Ljava/lang/String;
 	public abstract fun getWidth ()F
+	public fun lineAt (Ldev/kpui/Caret;)I
+	public fun lineEnd (I)I
+	public fun lineHeight (I)F
+	public fun lineStart (I)I
+	public fun lineTop (I)F
 	public fun moveCaret (Ldev/kpui/Caret;Z)Ldev/kpui/Caret;
 	public abstract fun offsetAt (FF)I
 	public fun selectionBoxes (II)[F
@@ -1928,6 +1944,11 @@ public final class dev/kpui/TextLayout$DefaultImpls {
 	public static fun caretAt (Ldev/kpui/TextLayout;FF)Ldev/kpui/Caret;
 	public static fun caretX (Ldev/kpui/TextLayout;Ldev/kpui/Caret;)F
 	public static fun getFirstBaseline (Ldev/kpui/TextLayout;)F
+	public static fun lineAt (Ldev/kpui/TextLayout;Ldev/kpui/Caret;)I
+	public static fun lineEnd (Ldev/kpui/TextLayout;I)I
+	public static fun lineHeight (Ldev/kpui/TextLayout;I)F
+	public static fun lineStart (Ldev/kpui/TextLayout;I)I
+	public static fun lineTop (Ldev/kpui/TextLayout;I)F
 	public static fun moveCaret (Ldev/kpui/TextLayout;Ldev/kpui/Caret;Z)Ldev/kpui/Caret;
 	public static fun selectionBoxes (Ldev/kpui/TextLayout;II)[F
 }
@@ -2117,6 +2138,7 @@ public final class dev/kpui/Window {
 	public final fun focusNext ()V
 	public final fun focusPrevious ()V
 	public final fun get (Ldev/kpui/Inherited;)Ljava/lang/Object;
+	public final fun getAcceptsMultiLineText ()Z
 	public final fun getAcceptsTextInput ()Z
 	public final fun getClipboardText ()Ljava/lang/String;
 	public final fun getComposition ()Ljava/lang/String;

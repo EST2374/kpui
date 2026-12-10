@@ -33,6 +33,9 @@ import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.Pixels
+import dev.kpui.examples.apps.gallery.VideoListener
+import dev.kpui.examples.apps.gallery.VideoPlayer
+import dev.kpui.android.KpuiView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -45,7 +48,12 @@ import kotlinx.coroutines.withContext
  * ids alone finds the deleted ones. The last list stays for the life of the process, so that
  * opening the gallery again reads only what changed.
  */
-class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) : MediaSource {
+class AndroidMedia(
+    context: Context,
+    private val asker: PlatformAsker? = null,
+    /** The view the videos show in (G3); without one, videos show their thumbnail only. */
+    private val host: (() -> KpuiView?)? = null,
+) : MediaSource {
     private val context = context.applicationContext
     private val resolver: ContentResolver = context.contentResolver
     private val files: Uri = MediaStore.Files.getContentUri("external")
@@ -157,6 +165,12 @@ class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) :
         else -> ContentImage(context, uri(item))
     }
 
+    override fun player(item: MediaItem, listener: VideoListener): VideoPlayer? {
+        val view = host?.invoke() ?: return null
+        val source = if (item.outside) Uri.parse(item.uri) else uri(item)
+        return AndroidVideo(view.context, view, source, listener)
+    }
+
     /**
      * What another app handed over (G6). A `MediaStore` URI names the library's id itself;
      * anything else (a file manager's or a chat's provider) is looked up by its name and size,
@@ -183,7 +197,31 @@ class AndroidMedia(context: Context, private val asker: PlatformAsker? = null) :
         } else {
             libraryIdOf(name, bytes)
         }
-        MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = name, bytes = bytes)
+        val item = MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = name, bytes = bytes)
+        if (item.video) withVideoSize(item, parsed) else item
+    }
+
+    // A video's upright size and length from the file itself, for one another app handed over:
+    // the viewer fits it by them, and the library's own videos have them from the MediaStore.
+    private fun withVideoSize(item: MediaItem, uri: Uri): MediaItem {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            fun number(key: Int) = retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
+            val w = number(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
+            val h = number(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+            val turned = number(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).let { it == 90L || it == 270L }
+            item.copy(
+                width = if (turned) h else w,
+                height = if (turned) w else h,
+                durationMillis = number(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION),
+            )
+        } catch (e: RuntimeException) {
+            // Not a video it can read: the player will say so.
+            item
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun libraryIdOf(name: String, bytes: Long): Long {
