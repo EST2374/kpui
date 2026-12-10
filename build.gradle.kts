@@ -184,6 +184,9 @@ tasks.register("verify") {
     // Text with HarfBuzz, FreeType, fontconfig and ICU, the gallery against the screenshots, and
     // the SDL3 host with SDL's offscreen driver.
     dependsOn(":kpui-native:linuxX64Test")
+    // The metadata of its linuxMain, which only a publish compiles otherwise: the first release
+    // attempt found it broken there (C bindings not commonized) while every test passed.
+    dependsOn(":kpui-native:compileLinuxMainKotlinMetadata")
     // The public API of the published libraries is what their api/ dumps say (roadmap P2).
     // Their klib dumps list the targets of an everyday build, so with -Pkpui.allNativeTargets the
     // check of the three libraries with Windows and macOS targets would fail on that header alone;
