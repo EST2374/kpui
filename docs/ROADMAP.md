@@ -1972,11 +1972,14 @@ they want.
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
-gallery, camera, clock and alarms, calendar, files, keyboard, browser shell, maps (on
-OpenStreetMap), notifications without Firebase (UnifiedPush), backup, and sync of contacts and
-calendar (CalDAV and CardDAV). Each entry says what it can do and what it cannot yet, and each
-app can become the phone's default (the roles in U1). Data stays where it is: a kpui app reads
-the phone's own stores (contacts, media, call log, SMS), so switching back is always possible.
+gallery, camera, clock and alarms, calculator, notes, weather, a PDF reader, calendar, files,
+keyboard, browser shell, maps (on OpenStreetMap), a settings page, notifications without
+Firebase (UnifiedPush), backup, and sync of contacts and calendar (CalDAV and CardDAV). The apps
+themselves are built in APPS-ROADMAP.md (W1 to W9, with U4's navigation inside an app); this
+item makes the list and the switch. Each entry says what it can do and what it cannot yet, and
+each app can become the phone's default (the roles in U1). Data stays where it is: a kpui app
+reads the phone's own stores (contacts, media, call log, SMS), so switching back is always
+possible.
 
 **X3 · Moving from WhatsApp to the messenger, contacts included.** Only if the user wants to;
 WhatsApp stays installed as long as they like. A switch must not cost anything the person had,
