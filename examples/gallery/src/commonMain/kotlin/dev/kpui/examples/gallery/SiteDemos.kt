@@ -110,6 +110,7 @@ private class SlidersDemo : View() {
 private class TextFieldDemo : View() {
     private var name by state("")
     private var city by state("Vienna")
+    private var notes by state("")
 
     override fun render() = demoPage {
         div {
@@ -117,6 +118,7 @@ private class TextFieldDemo : View() {
             textField(name, placeholder = "Your name") { name = it }
             textField(city, placeholder = "City") { city = it }
             textField("Read only", enabled = false) {}
+            textArea(notes, placeholder = "Notes: Enter starts a new line", minLines = 2, style = { maxH(120.px) }) { notes = it }
             caption(if (name.isBlank()) "Type, select, copy and paste as anywhere else" else "Hello, $name from $city")
         }
     }
