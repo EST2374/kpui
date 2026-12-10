@@ -36,6 +36,41 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
      */
     var onOpenFile: (() -> Unit)? by state(null)
 
+    /**
+     * Whether the bar over the code shows, with the file's name and where the caret is. The IDE
+     * shell (E2) hides it: its tab names the file, and its status bar shows [status].
+     */
+    var showsBar: Boolean by state(true)
+
+    /** Whether the file has changes that were not saved; reading it renders again when that changes. */
+    val isModified: Boolean
+        get() {
+            code.rope
+            return code.document.isModified
+        }
+
+    /** What the bar shows on its right: the caret's line and column, the number of lines, or what is going on. */
+    fun status(): String {
+        val name = fileName
+        val problem = error
+        val rope = code.rope
+        val document = code.document
+        val head = document.primary.head
+        val lines = rope.lineCount
+        val carets = document.selections.size
+        return when {
+            loading -> "Opening…"
+            saving -> "Saving…"
+            problem != null && !problem.startsWith("Not saved") -> ""
+            name == null -> ""
+            else -> {
+                val position = "Ln ${rope.lineOf(head) + 1}, Col ${document.columnOf(head) + 1}"
+                val count = if (lines == 1) "1 line" else "$lines lines"
+                if (carets > 1) "$carets carets · $position · $count" else "$position · $count"
+            }
+        }
+    }
+
     /** The code view, with the text and how it is coloured. */
     val code = CodeView()
 
@@ -174,16 +209,10 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
         val name = fileName
         val problem = error
         val busy = loading
-        val rope = code.rope
-        val lines = rope.lineCount
-        val document = code.document
         val pick = onOpenFile
         val palette = theme.palette
-        val modified = document.isModified
-        val head = document.primary.head
-        val line = rope.lineOf(head)
-        val carets = document.selections.size
-        val writing = saving
+        val modified = isModified
+        val withBar = showsBar
         // A surface keeps the bar and the code clear of a phone's status and navigation bars.
         val root = surface()
         root.apply {
@@ -198,7 +227,8 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
                     else -> event.propagate()
                 }
             }
-            val bar = div {
+            // Without its bar the view keeps an empty one, where the find bar hangs.
+            val bar = if (!withBar) div { h(0.px); shrink0() } else div {
                 row(); itemsCenter(); gap(12.px); px(12.px); h(32.px); shrink0()
                 bg(palette.surface); borderB(1.px); borderColor(palette.border)
                 text((name ?: "No file") + if (modified) " •" else "") { medium() }
@@ -206,18 +236,7 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
                     text(problem) { color(palette.danger) }
                 }
                 spacer()
-                val status = when {
-                    busy -> "Opening…"
-                    writing -> "Saving…"
-                    problem != null && !problem.startsWith("Not saved") -> ""
-                    name == null -> ""
-                    else -> {
-                        val position = "Ln ${line + 1}, Col ${document.columnOf(head) + 1}"
-                        val count = if (lines == 1) "1 line" else "$lines lines"
-                        if (carets > 1) "$carets carets · $position · $count" else "$position · $count"
-                    }
-                }
-                text(status) { color(palette.textMuted) }
+                text(status()) { color(palette.textMuted) }
                 if (pick != null) button("Open", ButtonVariant.Ghost) { h(28.px); onClick { pick() } }
             }
             bar.popover(findOpen, onClose = { closeFind() }, placement = Placement.BelowEnd, takesFocus = true, dismissible = false, gap = 4f) {

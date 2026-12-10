@@ -72,3 +72,24 @@ and what would have helped. When a framework change resolves a point, mark it *D
     closes, which is what made the find bar a popover; a `Div` cannot ask for focus from code
     (`Window.focus` takes an `ElementId`, which a view does not know), so a bar laid out in the
     page could not have done it.
+
+## Stage E2 (IDE shell, part 1)
+
+15. **`launch` in a view's `init` takes the dispatcher of that moment.** `IdeView` listed its
+    folder from `init`; the view was made before the window that installs the UI dispatcher,
+    so the coroutine went to whatever `Kpui.uiDispatcher` was then (in tests, the clock of the
+    test before) and the tree stayed empty. Workaround: start the work on the first `render`.
+    *Would help:* `launch` taking the dispatcher when the coroutine starts, or an `onAttach`
+    for views.
+16. **Ids are matched across the whole frame.** The tree's rows and the tabs both used the
+    file's path as `id`, and `click(path)` found two elements. Not wrong, but the tabs now use
+    `"tab:" + path`; a lookup inside a subtree (`find(in = "tabs") { }`) would have been tidier.
+17. **A builder on `ParentElement` that calls the plain one recurses.** Inside
+    `fun ParentElement.tree(...) = add(tree(...))` the call resolves to the extension itself,
+    with `this` as the receiver, and overflows the stack. The
+    components call a private `buildTree` from both. Easy to miss; a lint or a note in
+    "Blocks and chains" would help.
+18. **Keeping a row of a `uniformList` in view needs arithmetic.** The tree moves its
+    selection with the keys and has to scroll it into view: a `ScrollHandle` and
+    `index * rowHeight` against the viewport, from `event.bounds`. A `revealItem(index)` on
+    `uniformList`, as `ListHandle` has for `list`, would do it (point 5).

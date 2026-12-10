@@ -1,0 +1,117 @@
+package dev.kpui.editor.model
+
+/**
+ * A project's folders as the IDE's tree shows them (stage E2): which folders are unfolded, what
+ * each one holds once it was listed, and the rows that show, in order. A folder is listed
+ * through [fs] the first time it is unfolded and kept; [reload] lists it again.
+ */
+class ProjectTree(private val fs: ProjectFs, val root: String) {
+    /** A row of the tree: an [entry], how deep it is under the root, and whether it is unfolded. */
+    data class Row(val entry: FsEntry, val depth: Int, val expanded: Boolean)
+
+    private val listed = HashMap<String, List<FsEntry>>()
+    private val expanded = HashSet<String>()
+
+    /** The rows that show: the root's entries, and below each unfolded folder its own. */
+    var rows: List<Row> = emptyList()
+        private set
+
+    /** Whether the folder at [path] is unfolded. */
+    fun isExpanded(path: String): Boolean = path in expanded
+
+    /** Lists the root, the first time; the tree shows nothing before. */
+    suspend fun load() {
+        if (root !in listed) listed[root] = fs.list(root)
+        flatten()
+    }
+
+    /** Unfolds the folder at [path], listing it the first time, or folds it. */
+    suspend fun toggle(path: String) {
+        if (path in expanded) {
+            expanded.remove(path)
+        } else {
+            if (path !in listed) listed[path] = fs.list(path)
+            expanded.add(path)
+        }
+        flatten()
+    }
+
+    /** Lists the folder at [path] again, the root by default, for what changed on disk. */
+    suspend fun reload(path: String = root) {
+        listed[path] = fs.list(path)
+        flatten()
+    }
+
+    /** Where [path] is among [rows], or -1. */
+    fun indexOf(path: String): Int = rows.indexOfFirst { it.entry.path == path }
+
+    private fun flatten() {
+        val out = ArrayList<Row>()
+        fun add(folder: String, depth: Int) {
+            for (entry in listed[folder].orEmpty()) {
+                val open = entry.isDirectory && entry.path in expanded
+                out.add(Row(entry, depth, open))
+                if (open) add(entry.path, depth + 1)
+            }
+        }
+        add(root, 0)
+        rows = out
+    }
+}
+
+/**
+ * The files open in the editor's tabs, in their order, and which one is in front. A file opens
+ * once: opening it again brings its tab to the front. New tabs go right of the one in front,
+ * as in IntelliJ; closing the one in front brings its right neighbour forward, or the left one
+ * at the end.
+ */
+class OpenFiles {
+    private val list = ArrayList<String>()
+
+    /** The open files' paths, in tab order. */
+    val paths: List<String> get() = list
+
+    /** Where the tab in front is in [paths], or -1 when none is open. */
+    var active: Int = -1
+        private set
+
+    /** The path of the file in front, or `null`. */
+    val activePath: String? get() = list.getOrNull(active)
+
+    /** Opens [path], or brings it to the front when it is open; returns its place. */
+    fun open(path: String): Int {
+        val existing = list.indexOf(path)
+        if (existing >= 0) {
+            active = existing
+            return existing
+        }
+        val at = if (active < 0) list.size else active + 1
+        list.add(at, path)
+        active = at
+        return at
+    }
+
+    /** Brings the tab at [index] to the front. */
+    fun activate(index: Int) {
+        if (index in list.indices) active = index
+    }
+
+    /** Brings the next tab to the front, or the one before with [forward] `false`, round the ends. */
+    fun cycle(forward: Boolean = true) {
+        if (list.isEmpty()) return
+        active = (active + if (forward) 1 else -1).mod(list.size)
+    }
+
+    /** Closes the tab at [index]; returns the path it showed, or `null` when there is no such tab. */
+    fun close(index: Int): String? {
+        if (index !in list.indices) return null
+        val path = list.removeAt(index)
+        active = when {
+            list.isEmpty() -> -1
+            index < active -> active - 1
+            index == active -> index.coerceAtMost(list.lastIndex)
+            else -> active
+        }
+        return path
+    }
+}
