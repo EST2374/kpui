@@ -67,6 +67,12 @@ interface MediaSource {
     fun picture(item: MediaItem): ImageRequest = thumbnail(item)
 
     /**
+     * A player for the video [item] (G3) that tells [listener] how it goes, or `null` where this
+     * source plays no videos. It must not call [listener] before this returns.
+     */
+    fun player(item: MediaItem, listener: VideoListener): VideoPlayer? = null
+
+    /**
      * [item]'s pixels for the editor (G9), upright, no side longer than [maxSide] (smaller
      * pictures keep their size); `null` when they cannot be read. Switches to a background
      * thread itself.
@@ -192,6 +198,11 @@ class SampleMedia(
     private val toImage: ((Pixels) -> Image?)? = null,
     /** The longest side of the made-up pixels the editor gets. */
     private val pixelSide: Int = 64,
+    /**
+     * The time in milliseconds by which the made-up videos play: real time unless a test gives
+     * its [dev.kpui.VirtualClock]'s.
+     */
+    private val clock: () -> Long = realTime(),
 ) : MediaSource {
     override val need = Need(listOf(SamplePermissions.Photos), partly = listOf(SamplePermissions.SelectedPhotos))
 
@@ -396,8 +407,95 @@ class SampleMedia(
         for (watcher in watchers.toList()) watcher()
     }
 
+    /** The made-up players handed out, the last one last. */
+    val players = ArrayList<SamplePlayer>()
+
+    /** The ids of the videos whose made-up player fails, as a broken file's would. */
+    var brokenVideos: Set<Long> = emptySet()
+
+    override fun player(item: MediaItem, listener: VideoListener): VideoPlayer? =
+        SamplePlayer(item, listener, clock, broken = item.id in brokenVideos).also { players += it }
+
+    /**
+     * A made-up player: prepared once it is first asked to play, playing by [clock] and ended at
+     * the item's length, which it notices whenever its position is read. [broken] makes it fail.
+     */
+    class SamplePlayer(
+        val item: MediaItem,
+        private val listener: VideoListener,
+        private val clock: () -> Long,
+        private val broken: Boolean = false,
+    ) : VideoPlayer {
+        override val key: Any = "sample-video:${item.id}"
+        var prepared = false
+            private set
+        var playing = false
+            private set
+        var muted = false
+            private set
+        var released = false
+            private set
+        /** The seeks asked for, with whether each was exact. */
+        val seeks = ArrayList<Pair<Long, Boolean>>()
+        private var from = 0L
+        private var since = 0L
+
+        override val position: Long
+            get() {
+                if (!playing) return from
+                val at = from + (clock() - since)
+                if (item.durationMillis in 1..at) {
+                    from = item.durationMillis
+                    playing = false
+                    listener.ended()
+                    return from
+                }
+                return at
+            }
+
+        override fun play() {
+            if (broken) {
+                listener.failed()
+                return
+            }
+            if (!prepared) {
+                prepared = true
+                listener.prepared(item.durationMillis)
+            }
+            if (playing) return
+            since = clock()
+            playing = true
+        }
+
+        override fun pause() {
+            from = position
+            playing = false
+        }
+
+        override fun seekTo(millis: Long, exact: Boolean) {
+            seeks += millis to exact
+            from = millis
+            since = clock()
+        }
+
+        override fun mute(on: Boolean) {
+            muted = on
+        }
+
+        override fun release() {
+            playing = false
+            released = true
+        }
+    }
+
     private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?, prefix: String = "sample:") : ImageRequest() {
         override val key: Any = "$prefix${item.id}"
         override suspend fun load(width: Int, height: Int): Image? = picture?.invoke(item, width, height)
     }
+}
+
+// Milliseconds since the first call, from the platform's monotonic clock.
+private fun realTime(): () -> Long {
+    val start = kotlin.time.TimeSource.Monotonic.markNow()
+    return { start.elapsedNow().inWholeMilliseconds }
 }
