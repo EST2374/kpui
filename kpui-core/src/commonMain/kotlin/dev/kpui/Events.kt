@@ -107,6 +107,37 @@ class CompositionEvent(
     val isCommit: Boolean,
 ) : InputEvent()
 
+/** Where a back gesture is in its course, see [BackGestureEvent]. */
+enum class BackGesturePhase {
+    /** The finger left the screen's edge: the gesture began, at [BackGestureEvent.progress]. */
+    Started,
+
+    /** The finger moved; [BackGestureEvent.progress] says how far. */
+    Moved,
+
+    /** The user went back on it: the screen should return to where it was. Back does not happen. */
+    Cancelled,
+}
+
+/** The edge of the screen a back gesture started from. */
+enum class BackEdge { Left, Right, None }
+
+/**
+ * A step of the system's back gesture while the user performs it, before back happens or not:
+ * Android 14's predictive back. See [Div.onBackProgress]; that it completes is [Div.onBack].
+ */
+class BackGestureEvent(
+    /** Whether the gesture started, moved or was cancelled. */
+    val phase: BackGesturePhase,
+    /**
+     * How far the gesture went, from 0 (just started) to 1 (as far as it goes). The platform
+     * eases it already, so a screen can move by it directly, e.g. by `progress * width / 8`.
+     */
+    val progress: Float,
+    /** The edge the finger came from, so that the screen moves away from it; [BackEdge.None] for a key or a button. */
+    val edge: BackEdge,
+)
+
 object Keys {
     const val Enter = "enter"
     const val Escape = "escape"

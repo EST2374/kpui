@@ -381,6 +381,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var caretBoundsProvider: (() -> Rect?)? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
     internal var backHandler: (() -> Unit)? = null
+    internal var backProgressHandler: ((BackGestureEvent) -> Unit)? = null
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
     internal var longPressHandler: ((MouseEvent) -> Unit)? = null
     internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
@@ -489,7 +490,8 @@ open class Div : Element(), Styled, ParentElement {
             "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
-            "onFocus" to focusHandler, "onBack" to backHandler, "onContextMenu" to contextMenuHandler,
+            "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
+            "onContextMenu" to contextMenuHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
@@ -673,6 +675,20 @@ open class Div : Element(), Styled, ParentElement {
      * platform's again, and on Android it closes the activity.
      */
     fun onBack(handler: () -> Unit): Div = apply { backHandler = handler }
+
+    /**
+     * Follows the system's back gesture while the user performs it (Android 14's predictive
+     * back), so that the screen can move with the finger and show what is below before back
+     * happens: [BackGesturePhase.Started], then [BackGesturePhase.Moved] as the finger goes,
+     * and either [onBack] when the user lets go, or [BackGesturePhase.Cancelled] when they
+     * take it back, after which the screen returns to where it was.
+     *
+     * Only an element with [onBack] hears it, and only the one that back would go to: the
+     * one painted last, the same element for the whole gesture. While a popover is open that
+     * back closes, the gesture is the popover's and no element hears it. The desktop and
+     * Android before 14 send nothing; there back simply happens.
+     */
+    fun onBackProgress(handler: (BackGestureEvent) -> Unit): Div = apply { backProgressHandler = handler }
 
     /**
      * Asks for a context menu: a press of the right mouse button on the element, or Shift+F10

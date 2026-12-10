@@ -2971,6 +2971,108 @@ class WindowTest {
         window.dispose()
     }
 
+    @Test
+    fun escapeThatNoElementUsedIsBack() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                if (text != "no page") onBack { log.add("page") }
+                // A field that has a meaning for Escape while count is 0.
+                div {
+                    size(20.px); focusable()
+                    onKeyDown { if (it.key == Keys.Escape && count == 0) log.add("field") else it.propagate() }
+                }
+                popover(open = count == 2, onClose = { count = 1 }) { h(20.px) }
+            }
+        }
+        window.keyDown(Keys.Tab)
+        assertTrue(window.keyDown(Keys.Escape))
+        assertEquals(listOf("field"), view.log)
+
+        // The field lets it pass: Escape goes back, unless a modifier is held.
+        view.count = 1
+        window.redraw()
+        assertTrue(window.keyDown(Keys.Escape))
+        assertFalse(window.keyDown(Keys.Escape, Modifiers(shift = true)))
+        assertEquals(listOf("field", "page"), view.log)
+
+        // A popover that back closes comes first.
+        view.count = 2
+        window.redraw()
+        assertTrue(window.keyDown(Keys.Escape))
+        assertEquals(1, view.count)
+        assertEquals(listOf("field", "page"), view.log)
+
+        // Without anywhere to go back to, Escape is not used.
+        view.text = "no page"
+        window.redraw()
+        assertFalse(window.keyDown(Keys.Escape))
+    }
+
+    @Test
+    fun theBackGestureGoesToTheElementThatBackWouldGoTo() {
+        val (window, view) = window {
+            div {
+                onBack { log.add("page back") }
+                onBackProgress { log.add("page ${it.phase} ${(it.progress * 10).toInt()} ${it.edge}") }
+                div {
+                    size(20.px)
+                    if (count == 1) {
+                        onBack { log.add("details back") }
+                        // The gesture renders the view again, as a screen that follows it does.
+                        onBackProgress { log.add("details ${it.phase}"); text = "${it.progress}" }
+                    }
+                }
+            }
+        }
+        window.backStarted(0f, BackEdge.Left)
+        window.backProgressed(0.5f, BackEdge.Left)
+        window.backProgressed(2f, BackEdge.Left)
+        window.backCancelled()
+        assertEquals(
+            listOf("page Started 0 Left", "page Moved 5 Left", "page Moved 10 Left", "page Cancelled 0 None"),
+            view.log,
+        )
+        view.log.clear()
+
+        // The details are painted last: the whole gesture is theirs, also after they rendered again.
+        view.count = 1
+        window.redraw()
+        window.backStarted(0f, BackEdge.Right)
+        window.redraw()
+        window.backProgressed(0.3f, BackEdge.Right)
+        window.redraw()
+        assertTrue(window.back())
+        // Over: what comes after it reaches nobody.
+        window.backProgressed(0.4f, BackEdge.Right)
+        window.backCancelled()
+        assertEquals(listOf("details Started", "details Moved", "details back"), view.log)
+    }
+
+    @Test
+    fun aBackGestureWhileAPopoverIsOpenIsThePopovers() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                onBack { log.add("page back") }
+                onBackProgress { log.add("page ${it.phase}") }
+                popover(open = count == 0, onClose = { count = 1 }) { h(20.px) }
+            }
+        }
+        window.backStarted(0f, BackEdge.Left)
+        window.backProgressed(0.5f, BackEdge.Left)
+        assertTrue(window.back())
+        assertEquals(1, view.count)
+        assertEquals(emptyList(), view.log)
+
+        // An onBack without onBackProgress hears nothing of the gesture, and back still goes there.
+        val (other, otherView) = window { div { size(20.px); onBack { log.add("back") } } }
+        other.backStarted(0f, BackEdge.None)
+        other.backProgressed(1f, BackEdge.None)
+        assertTrue(other.back())
+        assertEquals(listOf("back"), otherView.log)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Keyed child views and the stale-read check (roadmap D1)
     // -----------------------------------------------------------------------------------------
