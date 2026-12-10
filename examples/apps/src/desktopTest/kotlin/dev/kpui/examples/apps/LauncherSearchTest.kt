@@ -48,13 +48,18 @@ class LauncherSearchTest {
 
     @Test
     fun calculatorAnswersArithmeticOnly() {
-        assertEquals(7.0, Calculator.evaluate("1 + 2 * 3"))
-        assertEquals(9.0, Calculator.evaluate("(1+2)*3"))
-        assertEquals(2.5, Calculator.evaluate("5 ÷ 2"))
-        assertEquals(1.5, Calculator.evaluate("1,2 + 0,3"))
-        assertEquals(1024.0, Calculator.evaluate("2^10"))
-        assertEquals(12.0, Calculator.evaluate("80 * 15%"))
-        assertEquals(-4.0, Calculator.evaluate("-2*2"))
+        fun calc(text: String) = Calculator.evaluate(text)?.let(Calculator::format)
+        assertEquals("7", calc("1 + 2 * 3"))
+        assertEquals("9", calc("(1+2)*3"))
+        assertEquals("2.5", calc("5 ÷ 2"))
+        assertEquals("1.5", calc("1,2 + 0,3"))
+        assertEquals("1024", calc("2^10"))
+        assertEquals("12", calc("80 * 15%"))
+        assertEquals("-4", calc("-2*2"))
+        // Exact decimals, and no grouping: the answer can be typed again.
+        assertEquals("0.3", calc("0.1 + 0.2"))
+        assertEquals("0.333333333333", calc("1/3"))
+        assertEquals("1000000", calc("1000*1000"))
         // Not calculations: a number alone, words, something unfinished, a division by zero.
         assertNull(Calculator.evaluate("2024"))
         assertNull(Calculator.evaluate("-5"))
@@ -62,9 +67,6 @@ class LauncherSearchTest {
         assertNull(Calculator.evaluate("3 +"))
         assertNull(Calculator.evaluate("(1+2"))
         assertNull(Calculator.evaluate("1/0"))
-        assertEquals("7", Calculator.format(7.0))
-        assertEquals("0.3333333333", Calculator.format(1.0 / 3))
-        assertEquals("0.3", Calculator.format(0.1 + 0.2))
     }
 
     @Test

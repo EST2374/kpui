@@ -37,8 +37,8 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic` or `runLauncher`.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runLauncher" to "launcher")) {
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator` or `runLauncher`.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runLauncher" to "launcher")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."

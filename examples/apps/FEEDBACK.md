@@ -531,3 +531,33 @@ to press, and the `VirtualClock` let a test wait out the long press.
     whether some view over it wants the system to have back. *Would help:* the same as 18, an
     `onBack` that returns whether it took back: then the stack's `back = model::back` would
     have said `false` and Android would have finished the activity, with no flag in between.
+44. **No weight for a flex child.** The calculator's keys share the width 3 : 4 on its side and
+    its display and keys share the height. `flex1()` exists, but a weight other than one
+    needs `grow(w); shrink(1f); basis(0.px)`, three calls whose combination is Compose's
+    `weight(w)`. The first guess, `flex(w)`, compiled to nothing useful: `flex()` sets the
+    display. *Would help:* `flex(weight: Float)`, or `weight(w)`, next to `flex1()`.
+45. **No decimal numbers in common code.** W2 wants `0.1 + 0.2` to be `0.3`. Kotlin's common
+    library has no decimal type; since the example apps run only on JVMs (the desktop and
+    Android), their common code compiles against `java.math.BigDecimal`, which a Kotlin/Native
+    or browser build of the apps would lose. Not kpui's to solve, but an app on all of kpui's
+    targets would need a library for it.
+46. **8 again.** `id("expression")` inside the display's `text { }` hit the same message as
+    in T1; the tests find the display's text by what it shows instead.
+47. **What made W2 easy:** `windowSize()` read in `render` is all the landscape layout needs,
+    and a turned phone renders again by itself. `onTextInput` and `onKeyDown` on the root give
+    the desktop digits in a few lines.
+48. **No typed characters without the soft keyboard.** The calculator wanted a keyboard's
+    `*` and `+`. `onTextInput` gives typed characters, but it makes the element a text field,
+    and on the S24 Samsung's keyboard came up over the calculator's own keys, which took the
+    taps. `onKeyDown` names only digits, letters and named keys: no signs, no number pad
+    (`KEYCODE_NUMPAD_*`, AWT's `VK_ADD` …), and `*` is Shift+8 on one layout and Shift++ on
+    another. Workaround: digits, Enter, Backspace and Escape only. *Would help:* the typed
+    character on `KeyEvent` (`event.text`), and the number pad's keys named.
+49. **No character under the finger in a `Text`.** Tapping into the calculator's expression
+    should put a caret there, as in the phone's own calculator. `TextLayout.offsetAt` exists,
+    but app code cannot reach the layout of a `text { }`, and a `textInput` would bring up the
+    soft keyboard (48). Workaround: the expression is one element per character, and a tap's
+    position in its `event.bounds` says before or after; the caret is a bar between them.
+    Fine for thirty characters, not for a paragraph. *Would help:* the offset under the
+    pointer on a `Text`'s events (`onClick { e -> e.textOffset }`), or a `textInput` that
+    shows a caret and takes taps without asking for the soft keyboard.

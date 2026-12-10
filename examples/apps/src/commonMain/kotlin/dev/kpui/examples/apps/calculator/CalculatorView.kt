@@ -1,0 +1,292 @@
+package dev.kpui.examples.apps.calculator
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+
+/** The calculator's accent: kpui's calm green. */
+private val calculatorAccent = rgb(0x2E8B57)
+
+/** The calculator's light and dark theme, starting in [mode]. */
+fun calculatorThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+    light = Theme.light().withAccent(calculatorAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
+    },
+    dark = Theme.dark().withAccent(calculatorAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+    },
+    mode = mode,
+)
+
+/**
+ * How numbers are written where the phone is: the decimal sign (`,` in Austria) and the sign
+ * between groups of three digits. The calculator computes with a point; only what it shows
+ * changes.
+ */
+data class NumberSymbols(val decimal: Char, val group: Char) {
+    companion object {
+        /** The symbols of the system's language and country. */
+        fun system(): NumberSymbols = java.text.DecimalFormatSymbols.getInstance().let { NumberSymbols(it.decimalSeparator, it.groupingSeparator) }
+
+        /** A point and commas, as in English. */
+        val English = NumberSymbols('.', ',')
+    }
+}
+
+/** How a key looks: a digit, an operator, the clear key, or `=`. */
+private enum class KeyKind { Digit, Operator, Clear, Equals, Function }
+
+/** A key: what it shows, what it presses, how it looks, and its id for tests. */
+private class Key(val label: String, val kind: KeyKind, val press: String = label, val id: String = label)
+
+private fun digit(d: String) = Key(d, KeyKind.Digit)
+
+/** The names of the digit keys in [KeyEvent]. */
+private val DIGIT_KEYS = (0..9).map { it.toString() }.toSet()
+
+/** The basic keys, row by row, as phone calculators lay them out. */
+private val basicRows = listOf(
+    listOf(Key("C", KeyKind.Clear, id = "clear"), Key("( )", KeyKind.Operator, "()", "brackets"), Key("%", KeyKind.Operator, id = "percent"), Key("÷", KeyKind.Operator, id = "divide")),
+    listOf(digit("7"), digit("8"), digit("9"), Key("×", KeyKind.Operator, id = "times")),
+    listOf(digit("4"), digit("5"), digit("6"), Key("−", KeyKind.Operator, id = "minus")),
+    listOf(digit("1"), digit("2"), digit("3"), Key("+", KeyKind.Operator, id = "plus")),
+    listOf(Key("+/−", KeyKind.Digit, "±", "sign"), digit("0"), Key(".", KeyKind.Digit, id = "point"), Key("=", KeyKind.Equals, id = "equals")),
+)
+
+/** The scientific keys beside them when the phone lies on its side. */
+private val scientificRows = listOf(
+    listOf(Key("sin", KeyKind.Function), Key("cos", KeyKind.Function), Key("tan", KeyKind.Function)),
+    listOf(Key("ln", KeyKind.Function), Key("log", KeyKind.Function), Key("√", KeyKind.Function, id = "root")),
+    listOf(Key("x²", KeyKind.Function, id = "square"), Key("xʸ", KeyKind.Function, "^", "power"), Key("x!", KeyKind.Function, "!", "factorial")),
+    listOf(Key("(", KeyKind.Function, id = "open"), Key(")", KeyKind.Function, id = "close"), Key("1/x", KeyKind.Function, id = "inverse")),
+)
+
+/**
+ * The calculator's screen: what is typed and its value above, the keys below, and the history
+ * in their place when it is open. Lying on its side, the phone shows the scientific keys too.
+ * A keyboard types the digits.
+ */
+class CalculatorView(
+    val model: CalculatorModel,
+    val themes: Themes = calculatorThemes(),
+    val symbols: NumberSymbols = NumberSymbols.system(),
+) : View() {
+    override fun render(): Element = surface(themes) {
+        col(); bg(theme.palette.window)
+        val size = windowSize()
+        val landscape = size.width > size.height
+        // A keyboard types digits, Enter, Backspace and Escape. Not through onTextInput: on
+        // Android that makes the screen a text field and brings up the keyboard over the keys
+        // (FEEDBACK.md 48), and key events name no signs, so + - × ÷ stay on the screen.
+        focusable(); autoFocus()
+        onKeyDown { event ->
+            when (event.key) {
+                in DIGIT_KEYS -> model.press(event.key)
+                Keys.Enter -> model.press("=")
+                Keys.Backspace -> model.press("⌫")
+                Keys.Escape -> if (model.historyOpen) model.historyOpen = false else model.press("C")
+                else -> event.propagate()
+            }
+        }
+        display(landscape)
+        toolRow(landscape)
+        div {
+            id("keys"); row(); gap(10.px); grow(if (landscape) 3f else 1.6f); shrink(1f); basis(0.px); minH(0.px); px(14.px); pb(14.px)
+            if (model.historyOpen) {
+                historyList()
+            } else {
+                if (landscape) keyGrid(scientificRows.take(3) + listOf(listOf(Key("π", KeyKind.Function, id = "pi"), Key("e", KeyKind.Function), degreesKey())) + scientificRows.drop(3), 0.8f)
+                keyGrid(basicRows.map { row -> row.map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it } }, 1f)
+            }
+        }
+    }
+
+    /** What is typed, large and to the right, and its value under it. */
+    private fun Div.display(landscape: Boolean) = div {
+        val palette = theme.palette
+        id("display"); col(); justifyEnd(); itemsEnd(); flex1(); minH(0.px); px(24.px); pb(8.px); gap(6.px)
+        val glyphs = shownGlyphs(model.expression, symbols)
+        val length = glyphs.size
+        val big = if (landscape) 34f else 52f
+        // Long expressions shrink before they wrap, as on the phone's own calculator.
+        val fontSize = when {
+            length <= 10 -> big
+            length <= 16 -> big * 0.75f
+            else -> big * 0.6f
+        }
+        // A tap beside the expression puts the caret back at its end.
+        onClick { model.placeCaret(Int.MAX_VALUE) }
+        if (glyphs.isEmpty()) {
+            text("0") { size(fontSize.px); weight(FontWeight.Light); color(palette.textMuted) }
+        } else {
+            expressionGlyphs(glyphs, fontSize)
+        }
+        val error = model.error
+        val preview = model.preview
+        when {
+            error != null -> text(error) { size(20.px); color(palette.danger) }
+            preview != null -> text(grouped(preview, symbols)) { size(if (landscape) 20.px else 28.px); color(palette.textMuted) }
+            else -> div { h(if (landscape) 24.px else 34.px) }
+        }
+    }
+
+    /**
+     * The expression one character per element, so a tap finds the character under the finger
+     * (FEEDBACK.md 49): its left half puts the caret before it, its right half after it. The
+     * caret is a bar between two characters while it is not at the end.
+     */
+    private fun ParentElement.expressionGlyphs(glyphs: List<Glyph>, fontSize: Float) = div {
+        val palette = theme.palette
+        id("expression"); row(); wrap(); justifyEnd(); itemsCenter()
+        val caret = model.caret
+        val lineHeight = (fontSize * 1.25f).px
+        for ((k, glyph) in glyphs.withIndex()) {
+            // The bar before the first glyph that belongs at the caret's index.
+            if (caret != null && glyph.index == caret && (k == 0 || glyphs[k - 1].index != caret)) {
+                div { id("caret"); w(2.px); h(lineHeight); bg(palette.accent); flexNone() }
+            }
+            div {
+                id("glyph-$k"); h(lineHeight); row(); itemsCenter(); flexNone(); cursor(Cursor.Text)
+                onClick { event ->
+                    val b = event.bounds
+                    val right = event.position.x > b.x + b.width / 2
+                    // A group sign stands before the digit it groups: both halves go before it.
+                    model.placeCaret(if (right && !glyph.separator) glyph.index + 1 else glyph.index)
+                }
+                text(glyph.char.toString()) { size(fontSize.px); weight(FontWeight.Light) }
+            }
+        }
+    }
+
+    /** The history button on the left, backspace on the right, above the keys. */
+    private fun Div.toolRow(landscape: Boolean) = div {
+        val palette = theme.palette
+        row(); itemsCenter(); h(52.px); px(14.px); flexNone()
+        iconButton("history", AppIcons.Clock, active = model.historyOpen) { model.historyOpen = !model.historyOpen }
+        if (landscape && model.degrees) {
+            text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
+        }
+        div { flex1() }
+        iconButton("backspace", AppIcons.Backspace, active = false) { model.press("⌫") }
+    }
+
+    private fun ParentElement.iconButton(key: String, path: String, active: Boolean, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        icon(path) { size(24.px); stroke(1.8f); color(if (active) palette.accent else palette.textMuted) }
+    }
+
+    /** Rows of keys that share the height; [weight] is the grid's share of the width. */
+    private fun Div.keyGrid(rows: List<List<Key>>, weight: Float) = div {
+        col(); gap(10.px); grow(weight); shrink(1f); basis(0.px); minW(0.px)
+        // Every row takes as many columns as the widest, so a short last row keeps the size.
+        val columns = rows.maxOf { it.size }
+        for (keys in rows) {
+            div {
+                row(); gap(10.px); flex1(); minH(0.px)
+                for (key in keys) keyButton(key)
+                repeat(columns - keys.size) { div { flex1() } }
+            }
+        }
+    }
+
+    private fun degreesKey() = Key(if (model.degrees) "Rad" else "Deg", KeyKind.Function, "", "angle")
+
+    private fun ParentElement.keyButton(key: Key) = div {
+        val palette = theme.palette
+        id("key-${key.id}"); flex1(); minW(0.px); row(); center(); cursorPointer()
+        val fill = when (key.kind) {
+            KeyKind.Equals -> palette.accent
+            else -> palette.surface
+        }
+        rounded(20.px, 6.px, 20.px, 20.px); bg(fill)
+        active { opacity(0.6f) }
+        onClick {
+            if (key.id == "angle") model.degrees = !model.degrees else model.press(key.press)
+        }
+        val color = when (key.kind) {
+            KeyKind.Equals -> palette.onAccent
+            KeyKind.Operator -> palette.accent
+            KeyKind.Clear -> palette.danger
+            KeyKind.Function -> palette.textMuted
+            KeyKind.Digit -> palette.text
+        }
+        val size = when (key.kind) {
+            KeyKind.Function -> 18.px
+            KeyKind.Digit, KeyKind.Equals -> 30.px
+            else -> 28.px
+        }
+        text(key.label) { size(size); color(color); weight(if (key.kind == KeyKind.Function) FontWeight.Medium else FontWeight.Normal) }
+    }
+
+    /** The calculations done, newest at the bottom next to the keys; a tap reuses a result. */
+    private fun Div.historyList() = div {
+        val palette = theme.palette
+        id("history-list"); col(); flex1(); minW(0.px)
+        onBack { model.historyOpen = false }
+        val history = model.history
+        if (history.isEmpty()) {
+            div {
+                col(); flex1(); center()
+                text("No history yet.") { color(palette.textMuted) }
+            }
+            return@div
+        }
+        list(count = history.size, key = { "calc-${history.size - it}" }, estimatedHeight = 72.px, block = { flex1() }) { index ->
+            val calculation = history[index]
+            col(); itemsEnd(); gap(2.px); px(12.px); py(10.px); cursorPointer()
+            active { bg(palette.surfacePressed) }
+            onClick { model.reuse(calculation) }
+            text(grouped(calculation.expression, symbols)) { size(16.px); color(palette.textMuted); textEnd() }
+            text("= " + grouped(calculation.result, symbols)) { size(22.px); color(palette.accent); textEnd() }
+        }
+        div {
+            row(); justifyCenter(); pt(8.px); flexNone()
+            div {
+                id("clear-history"); row(); itemsCenter(); h(44.px); px(20.px); cursorPointer()
+                rounded(16.px, 4.px, 16.px, 16.px); bg(palette.surface); active { opacity(0.7f) }
+                onClick { model.clearHistory() }
+                text("Clear history") { size(14.px); weight(FontWeight.Medium) }
+            }
+        }
+    }
+}
+
+/**
+ * A character as the display shows it: [index] is the character of the expression it stands for,
+ * or for a group sign ([separator]) the digit after it.
+ */
+internal class Glyph(val char: Char, val index: Int, val separator: Boolean)
+
+/**
+ * [expression] as [symbols] write numbers: the integer part of each number grouped in threes and
+ * the decimal sign of the place, `1234.5` is `1,234.5` in English and `1.234,5` in German.
+ */
+internal fun grouped(expression: String, symbols: NumberSymbols = NumberSymbols.English): String =
+    shownGlyphs(expression, symbols).joinToString("") { it.char.toString() }
+
+/** [grouped]'s characters, each with the index into [expression] it stands for. */
+internal fun shownGlyphs(expression: String, symbols: NumberSymbols): List<Glyph> {
+    val out = ArrayList<Glyph>(expression.length + 8)
+    var i = 0
+    while (i < expression.length) {
+        val c = expression[i]
+        if (!c.isDigit()) {
+            out.add(Glyph(if (c == '.') symbols.decimal else c, i, false))
+            i++
+            continue
+        }
+        var end = i
+        while (end < expression.length && expression[end].isDigit()) end++
+        // Digits after a point or an exponent are not grouped.
+        val afterPoint = i > 0 && (expression[i - 1] == '.' || expression[i - 1] == 'E' || expression[i - 1] == '-' && i > 1 && expression[i - 2] == 'E')
+        val run = expression.substring(i, end)
+        for ((k, d) in run.withIndex()) {
+            if (!afterPoint && k > 0 && (run.length - k) % 3 == 0) out.add(Glyph(symbols.group, i + k, true))
+            out.add(Glyph(d, i + k, false))
+        }
+        i = end
+    }
+    return out
+}

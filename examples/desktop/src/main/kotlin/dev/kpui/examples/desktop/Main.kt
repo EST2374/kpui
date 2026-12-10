@@ -1,5 +1,7 @@
 package dev.kpui.examples.desktop
 
+import dev.kpui.examples.apps.calculator.CalculatorModel
+import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.*
 import dev.kpui.desktop.application
 import dev.kpui.examples.apps.PlatformAsker
@@ -23,7 +25,7 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`) or `--app=launcher` one of the example apps;
+ * `~/Pictures`), `--app=calculator` or `--app=launcher` one of the example apps;
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
  * comparing its start with the native program's (roadmap M6).
@@ -50,6 +52,10 @@ fun main(args: Array<String>) {
             }, FolderMedia(File(folder)), SystemDates)
             window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also { asker = it.window.asker() }
             model.resume()
+        }
+        "calculator" -> application {
+            val model = CalculatorModel()
+            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.

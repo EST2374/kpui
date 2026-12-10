@@ -534,6 +534,21 @@ private fun appShots(shot: Shot) {
     messages("messages-thread-dark", ThemeMode.Dark, 1)
     messages("messages-group", ThemeMode.Light, 3)
 
+    // The calculator (W2): a calculation with its preview, the history, and on its side with
+    // the scientific keys.
+    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false) {
+        val model = dev.kpui.examples.apps.calculator.CalculatorModel()
+        for (key in keys) model.press(key)
+        // The light one shows the caret, placed after "1,250" and before "×".
+        if (name == "calculator") model.placeCaret(4)
+        model.historyOpen = history
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
+    }
+    calculator("calculator", 390, 800, ThemeMode.Light, listOf("1", "2", "5", "0", "×", "1", "5", "%", "+", "0", ".", "1"))
+    calculator("calculator-history-dark", 390, 800, ThemeMode.Dark,
+        listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
+    calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
+
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.
     fun swatch(item: dev.kpui.examples.apps.gallery.MediaItem, width: Int, height: Int): Image {
