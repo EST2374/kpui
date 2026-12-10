@@ -12,6 +12,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `maxW`, in its grid cell, or between the insets of an absolute box. `Style.margin` keeps an
   `auto` side as NaN.
 
+- `kpui-core`: on Android, `KpuiView` no longer shows the system's default focus highlight.
+  After any key press (a stylus button, a keyboard) Android laid a translucent white over the
+  whole view, and since the view keeps its focus in touch mode it stayed until the next
+  configuration change: a launcher over the wallpaper looked washed out. kpui draws its own
+  focus rings.
+
 - `kpui-core`: on Android, `SystemAppearance.safeArea` follows the `KpuiView` in front. Every
   activity of a process wrote its insets there, so one left behind with its keyboard open could
   leave the keyboard's room in the safe area of the one in front: a launcher showed its dock in
