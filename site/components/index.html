@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Components · kpui</title>
+  <meta name="description" content="The kpui components, each with a live demo drawn by kpui in the page.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html" aria-current="page">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Components</h1>
+<p class="lead"><code>kpui-components</code> assembles every control from <code>div</code>s and
+the theme. Each page below has a live demo, drawn by kpui itself in the page, the code to start
+from, and the selectors to restyle it.</p>
+<div class="comp-grid">
+  <a class="comp-card" href="buttons.html">
+    <picture>
+    <source srcset="images/buttons-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/buttons-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Buttons</strong>Start an action: save, send, open a dialog.</span>
+  </a>
+  <a class="comp-card" href="selection.html">
+    <picture>
+    <source srcset="images/selection-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/selection-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Checkbox, radio and switch</strong>Choices that stay: on or off, one of several.</span>
+  </a>
+  <a class="comp-card" href="sliders.html">
+    <picture>
+    <source srcset="images/sliders-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/sliders-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Slider and progress</strong>A value in a range, and how far something is.</span>
+  </a>
+  <a class="comp-card" href="text-field.html">
+    <picture>
+    <source srcset="images/text-field-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/text-field-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Text field</strong>One line of text: names, search, numbers.</span>
+  </a>
+  <a class="comp-card" href="containers.html">
+    <picture>
+    <source srcset="images/containers-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/containers-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Surface, card and type</strong>The page, groups on it, titles and hints.</span>
+  </a>
+  <a class="comp-card" href="dialogs.html">
+    <picture>
+    <source srcset="images/dialogs-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/dialogs-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Dialog and sheet</strong>Ask for a decision, or offer choices from the bottom.</span>
+  </a>
+  <a class="comp-card" href="menus.html">
+    <picture>
+    <source srcset="images/menus-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/menus-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Menus and tooltips</strong>Lists of actions at a button, the pointer or a bar; hints on hover.</span>
+  </a>
+  <a class="comp-card" href="command-palette.html">
+    <picture>
+    <source srcset="images/command-palette-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/command-palette-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Command palette</strong>Find and run any command by typing.</span>
+  </a>
+</div>
+<p>Each component takes its look from the theme, then from the theme's style rules, then from the
+block you pass: <a href="../docs/theming.html">Themes and the three layers</a>. To build your own,
+follow the same order (<a href="../docs/theming.html#own">components of your own</a>).</p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+</body>
+</html>

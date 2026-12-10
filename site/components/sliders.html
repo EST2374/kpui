@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slider and progress · kpui</title>
+  <meta name="description" content="Slider and progress in kpui: A value in a range, and how far something is.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html" aria-current="page">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>slider</code>, <code>progressBar</code></p>
+<h1>Slider and progress</h1>
+<p class="lead">A slider picks a value in a range by dragging, by a click on the track or with the arrow keys; <code>step</code> snaps it. A progress bar shows how far a task is, from 0 to 1.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/sliders-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/sliders-light.png" width="640" height="320" alt="Slider and progress: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="sliders" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>A slider where the exact number matters less than the feel: volume, brightness, zoom. For exact numbers, a text field.</li>
+  <li>A progress bar where the share done is known; show a caption with the remaining time when it is long.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class SlidersSample : View() {
+    private var volume by state(0.4f)
+    private var rating by state(3f)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); w(280.px)
+        slider(volume, style = { label(&quot;Volume&quot;) }) { volume = it }
+        slider(rating, range = 1f..5f, step = 1f, style = { label(&quot;Rating&quot;) }) { rating = it }
+        progressBar(volume)
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>The thumb grows on hover and while dragged; arrows move a slider by a step (a hundredth without one), Home and End to the ends. A slider's <code>label</code> tells a screen reader what it sets, and it reads the value.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>value / progress</code></td><td>The current value; a progress from 0 to 1.</td></tr>
+    <tr><td><code>range</code></td><td>The slider's range, 0 to 1 unless given.</td></tr>
+    <tr><td><code>step</code></td><td>Snaps to multiples; 0 is continuous.</td></tr>
+    <tr><td><code>onChange</code></td><td>Called while dragging with the new value.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>slider</code></td><td>the whole control</td></tr>
+    <tr><td><code>slider.track, slider.fill, slider.thumb</code></td><td>its parts</td></tr>
+    <tr><td><code>progress, progress.fill</code></td><td>the bar and the done part</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="text-field.html">Text field</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

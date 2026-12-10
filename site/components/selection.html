@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkbox, radio and switch · kpui</title>
+  <meta name="description" content="Checkbox, radio and switch in kpui: Choices that stay: on or off, one of several.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html" aria-current="page">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>checkbox</code>, <code>radio</code>, <code>switch</code></p>
+<h1>Checkbox, radio and switch</h1>
+<p class="lead">Three controls for a choice that stays until it is changed. A checkbox turns one option on or off, radios pick one of a few, and a switch applies a setting at once. All three are controlled: you pass the value and set it in the callback.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/selection-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/selection-light.png" width="640" height="320" alt="Checkbox, radio and switch: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="selection" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU). Without WebGPU you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>A <strong>checkbox</strong> for options that are confirmed later (a form) or that can be combined.</li>
+  <li><strong>Radios</strong> for one of two to five options that should all be visible; for more, a menu.</li>
+  <li>A <strong>switch</strong> for a setting that takes effect the moment it flips.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class SelectionSample : View() {
+    private var subscribed by state(true)
+    private var size by state(&quot;M&quot;)
+    private var dark by state(false)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        checkbox(subscribed, &quot;Newsletter&quot;) { subscribed = it }
+        for (option in listOf(&quot;S&quot;, &quot;M&quot;, &quot;L&quot;)) radio(size == option, option) { size = option }
+        switch(dark, style = { label(&quot;Dark mode&quot;) }) { dark = it }
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>Each can be focused with Tab and toggled with Space; disabled ones are greyed and skipped. A screen reader reads the label and the state; a switch without a visible label takes one with <code>label(…)</code> in its style.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>checked / selected</code></td><td>The current value.</td></tr>
+    <tr><td><code>label</code></td><td>Text beside the control; a click on it toggles too.</td></tr>
+    <tr><td><code>enabled</code></td><td>False greys it out.</td></tr>
+    <tr><td><code>onChange / onSelect</code></td><td>Called with the new value; set your state there.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>checkbox, radio</code></td><td>the box and its label</td></tr>
+    <tr><td><code>checkbox.indicator, radio.indicator</code></td><td>the box itself, <code>.checked</code> or <code>.selected</code> when on</td></tr>
+    <tr><td><code>switch</code></td><td>the track, <code>switch.on</code> when on</td></tr>
+    <tr><td><code>switch.thumb</code></td><td>the knob</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="sliders.html">Slider and progress</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>
