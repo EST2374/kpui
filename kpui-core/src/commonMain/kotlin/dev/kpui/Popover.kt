@@ -66,6 +66,19 @@ class Popover internal constructor(
         null
     }
 
+    init {
+        // A sheet follows a finger that drags it down and closes past a part of its height, as
+        // the phone's sheets do; let go before, it glides back. Only a sheet that may be closed.
+        if (placement == Placement.Bottom && modal && dismissible) {
+            box.onMouseDown { event ->
+                pullOf(event.window)?.let { it.downY = event.position.y; it.dragging = false }
+                event.propagate()
+            }
+            box.onMouseMove { event -> dragSheet(event) }
+            box.onMouseUp { event -> releaseSheet(event) }
+        }
+    }
+
     internal var id: ElementId? = null
         private set
     private var key: Any? = null
@@ -176,6 +189,83 @@ class Popover internal constructor(
         return boxNode
     }
 
+    private fun pullOf(window: Window): SheetPull? {
+        val id = box.idOrNull ?: return null
+        return window.state(id).slot("kpui.sheetPull") { SheetPull() }
+    }
+
+    private fun dragSheet(event: MouseEvent) {
+        val id = box.idOrNull
+        val pull = pullOf(event.window)
+        if (!event.isDragging || id == null || pull == null) return event.propagate()
+        if (!pull.dragging) {
+            if (event.position.y - pull.downY < SHEET_SLOP) return event.propagate()
+            // From here the press is the sheet's: no list inside scrolls, no button clicks.
+            pull.dragging = true
+            pull.downY += SHEET_SLOP
+            event.window.claimPress()
+        }
+        pull.offset = max(0f, event.position.y - pull.downY)
+        pull.settleStart = -1L
+        event.window.invalidate(id)
+    }
+
+    private fun releaseSheet(event: MouseEvent) {
+        val id = box.idOrNull
+        val pull = pullOf(event.window)
+        if (id == null || pull == null || !pull.dragging) return event.propagate()
+        pull.dragging = false
+        if (pull.offset > event.bounds.height * SHEET_CLOSE || event.velocityY > SHEET_FLING) {
+            pull.offset = 0f
+            onClose()
+        } else {
+            pull.settleFrom = pull.offset
+            pull.offset = 0f
+            pull.settleStart = 0L
+        }
+        event.window.invalidate(id)
+    }
+
+    /**
+     * How far down a sheet is pulled in this frame: where the finger has it, or on its glide
+     * back. 0 for anything else.
+     */
+    internal fun sheetOffset(cx: Window): Float {
+        if (placement != Placement.Bottom) return 0f
+        val id = box.idOrNull ?: return 0f
+        val pull = cx.state(id).slots["kpui.sheetPull"] as? SheetPull ?: return 0f
+        if (pull.settleStart < 0L) return pull.offset
+        if (pull.settleStart == 0L) pull.settleStart = max(1L, cx.frameTimeNanos)
+        val t = (cx.frameTimeNanos - pull.settleStart) / 1_000_000f / SHEET_SETTLE_MILLIS
+        if (t >= 1f) {
+            pull.settleStart = -1L
+            return 0f
+        }
+        cx.invalidate(id)
+        val left = 1f - t
+        return pull.settleFrom * left * left * left
+    }
+
+    /**
+     * How far below its place a sheet is in this frame because it is still sliding up after it
+     * opened, for a box [height] tall. 0 for anything else, and once it is in place.
+     */
+    internal fun sheetEntering(cx: Window, height: Float): Float {
+        if (placement != Placement.Bottom || !modal) return 0f
+        val id = box.idOrNull ?: return 0f
+        val shown = cx.animate(id, "kpui.sheetIn", 1f, SHEET_IN_MILLIS, Easing.EaseOut, from = 0f)
+        return (1f - shown) * height
+    }
+
+    /**
+     * Shows the scrim fainter while the sheet, [height] tall, is [pulled] down below its place,
+     * by a finger or as it slides in; gone when the sheet is.
+     */
+    internal fun fadeScrim(pulled: Float, height: Float) {
+        val scrim = scrim ?: return
+        scrim.style.opacity = if (pulled > 0f && height > 0f) (1f - pulled / height).coerceIn(0f, 1f) else 1f
+    }
+
     internal fun layoutScrim(cx: Window, engine: LayoutEngine): Div? {
         val scrim = scrim ?: return null
         engine.compute(scrim.layout(cx), cx.width, cx.height, cx.replacedNodes)
@@ -199,8 +289,8 @@ class Popover internal constructor(
  *
  * Like an input, a popover is controlled: [onClose] asks to close it, and the caller sets
  * [open] to false. The window calls it for Escape and for a press outside the popover and its
- * anchor, when [dismissible]. The popover is always added, open or not, so the elements after
- * it keep their place among their siblings.
+ * anchor (for a finger, when it lifts), when [dismissible]. The popover is always added, open
+ * or not, so the elements after it keep their place among their siblings.
  *
  * - [at] anchors it to a point in window coordinates instead, such as where a context menu was
  *   asked for.
@@ -209,6 +299,10 @@ class Popover internal constructor(
  * - [modal]: a scrim of [scrimColor] (transparent by default) covers the window below the
  *   popover and takes every press there, so nothing behind it can be used; Tab stays inside.
  * - [gap] is the distance from the anchor, in logical pixels.
+ * - A modal [Placement.Bottom] popover (a sheet) that is [dismissible] follows a finger or the
+ *   mouse dragging it down, and calls [onClose] when let go past a quarter of its height or
+ *   flicked down; let go before, it glides back. The box's `onMouseDown`, `onMouseMove` and
+ *   `onMouseUp` do this: setting them in [block] replaces it.
  */
 fun ParentElement.popover(
     open: Boolean,
@@ -366,3 +460,29 @@ private fun chooseSide(size: Float, preferred: Float, other: Float): Boolean =
 
 /** How far below the window's top edge [Placement.Top] puts a popover at most, in logical pixels. */
 private const val POPOVER_TOP_OFFSET = 80f
+
+/** A sheet's drag down, kept in its box's [ElementState] across frames. */
+internal class SheetPull {
+    var downY = 0f
+    var dragging = false
+    var offset = 0f
+    // The glide back after a release short of closing: from where, and since when (−1 none,
+    // 0 from the next frame on).
+    var settleFrom = 0f
+    var settleStart = -1L
+}
+
+/** How far a finger moves down on a sheet before the sheet follows it. */
+private const val SHEET_SLOP = 8f
+
+/** The part of its height a sheet must be pulled down to close when the finger lifts. */
+private const val SHEET_CLOSE = 0.25f
+
+/** How fast, in logical pixels a second, a flick down closes a sheet however far it went. */
+private const val SHEET_FLING = 800f
+
+/** How long a sheet takes to slide up when it opens. */
+private const val SHEET_IN_MILLIS = 250
+
+/** How long a sheet let go of takes to glide back. */
+private const val SHEET_SETTLE_MILLIS = 200f

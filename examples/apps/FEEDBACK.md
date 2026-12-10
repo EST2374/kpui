@@ -256,6 +256,16 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     and a state just to build the icons again. *Would help:* a note in `animate`'s KDoc that
     `from` applies to every new `ElementId`, not only to an element added to the tree, or a
     one-shot transition that is over once it has played.
+20. **A test cannot click a row that is scrolled away.** The kids mode's setup lists every
+    app in a scrolling column; `click("kids-app-sample.music")` fails with "No visible element"
+    because the row is below the fold. The test picks apps near the top instead. *Would help:*
+    `HeadlessWindow.click` scrolling the element into view first (I2's `scrollIntoView` is
+    there), or a `scrollTo(id)` for tests.
+21. **What made the kids mode easy:** it took one entity, one file of views and no framework
+    change. Returning early from `render` swaps the whole launcher, and none of the home
+    screen's gesture handlers reach the tiles. `VirtualClock` let a test wait out the 30
+    seconds after wrong PINs. One snag that is Kotlin's, not kpui's: a `private fun wait()` in
+    an `Entity` clashes with `Object.wait()` on the JVM ("accidental override").
 
 What made it easy: `contextMenu` (anchored at the press, and above it when there is no room
 below), `onBack`, `windowSizeClass()` for four columns on a phone, `surface`
@@ -353,3 +363,171 @@ to press, and the `VirtualClock` let a test wait out the long press.
     model only says so through its `access` state: the launcher polls it every 50 ms in a
     coroutine. *Would help:* `request()` and `check()` as `suspend` functions that return the
     new `Access`, or a callback, besides the state.
+16. **A list forgets where it was when it leaves the tree.** The albums (G4) are a `list`;
+    opening an album replaces it with the album's grid, and back builds the albums' `list`
+    again at its top, while Samsung's Gallery returns to the card that was opened. The scroll
+    offset lives in the list's `ElementState`, which goes when the element leaves the frame.
+    Workaround: none, the list starts at the top. *Would help:* a list state the view can
+    own and hand in (`val albumsScroll = ListState()` kept in the view, as Compose's
+    `rememberLazyListState`), or element state that survives a few frames out of the tree
+    under the same id.
+17. **Sharing has no place in kpui yet.** G5 shares a photo by starting a chooser with K10's
+    `ActivityResultRequest` from the Android `MediaSource`, which works but is Android code in
+    every app that shares, and the desktop shares nothing. K5's sharing half is still open.
+    *Would help:* a common `ShareRequest(uris or text, mime)` that Android answers with the
+    share sheet and the desktop with the system's share where there is one. What was easy: the
+    system's confirmations (`createTrashRequest` and its kin) were one `IntentSenderRequest`
+    each, awaited in the model, with no request codes in the activity.
+18. **`onBack` cannot pass back on.** The viewer opened by another app must let the system's
+    back return to that app, but a `Div.onBack` handler always consumes back, and there is no
+    `propagate()` for it as there is for events. Workaround: the viewer registers `onBack` only
+    while it has something to close (`if (!external || detailsOpen) onBack { }`), and the bar's
+    back button calls an `onLeave` the activity fills with `finish`. *Would help:* `onBack`
+    returning whether it took back, or a way to hand it on to the host.
+19. **A picture that failed is invisible to the app.** The viewer cannot tell a picture still
+    loading from one that cannot be read, so a file it may not open stays black without a word.
+    (While finding this, the loader turned out to retry such a picture on every frame; that is
+    fixed on `fix/image-load-failure-loop`, which also adds `ImageLoader.hasFailed`.)
+20. **A list does not say that it scrolled.** The fast scroller (G7) should show its thumb
+    while the grid is flung, as Samsung's does, but nothing tells the view that the list moved:
+    `ListHandle.firstVisibleIndex` can be read in a handler, not watched from `render`. The
+    thumb shows only while the finger is on the strip. *Would help:* an `onScroll` on a list
+    or scroll container, or the handle as state that `render` may read.
+21. **The release after a drag is also a click.** The fast scroller's strip turns a tap into
+    a tap on the cell beneath it, and the release that ended a scrub came as a click too (down
+    and up on the same element), opening a photo. Workaround: a flag set by the drag. A long
+    press does not have this (`mouseUpWithoutClick`). *Would help:* no click after a touch
+    that became a drag, or `ClickEvent` saying the pointer moved.
+22. **An absolute box without a width squeezes its text.** The scroller's month bubble
+    (`absolute(); right(..)`, a text inside) laid "June 2026" out as "June": the box took the
+    narrowest width its text allows. Workaround: a fixed width. *Would help:* absolute boxes
+    sized to their content's natural width, as CSS's shrink-to-fit does.
+23. **What made G7 easy:** `onLongPress` holds the press and turns the finger's moves into a
+    drag, `Window.holdPress()` lets the scroller's strip keep a vertical drag from the list
+    beneath, `onPinch` gives the step's scale, and `ListHandle.scrollToItem` jumps. The tests
+    drive all of it with `touchDown`/`touchMove`, the simulated clock and `renderFrame` (a long
+    press is looked for before a frame, which the first try missed).
+24. **No zoom container and no pager (K9, K11).** The viewer (G2) places its pages and the
+    zoomed photo itself: a strip moved with an animated `left`, three pages in it at absolute
+    offsets, and the photo's box from its zoom and pan in `Fraction`s of a frame, because the
+    frame's own size glides back after a short pull and a box in pixels would not follow it.
+    Two values gliding at once (the pull and the growth from the cell) need two nested boxes,
+    one `animate` each. Hitboxes stay where layout put them, which is right here only because
+    the stage alone takes input. *Would help:* K9's container that scales and moves its
+    content, paint and hitboxes together, and K11's pager.
+25. **A double tap is also a tap.** `onDoubleTap` comes after the second tap's `onClick`, and
+    the first tap's click has already come, so a viewer that shows or hides its bars on a tap
+    flickers them on a double tap. Workaround: the tap waits 300 ms in a coroutine, which the
+    second tap cancels. *Would help:* an `onTap` that comes only once no second tap followed,
+    as Android's `onSingleTapConfirmed`.
+26. **`animate` does not say when it is done.** Closing the viewer glides the photo back into
+    its cell and must leave the viewer after it; the app waits the animation's length with
+    `delay`. *Would help:* a callback when an animation reaches its target.
+27. **A test's finger lands on the last frame drawn.** `HeadlessWindow.advance` asks for a frame
+    but does not draw one, so a `touchDown` after `model.open(...)` and `advance` hit the grid
+    the last frame showed, and an animation started by input glides only from the next frame.
+    Workaround: `renderFrame()` before each gesture and around each wait. *Would help:* the
+    touch calls drawing a pending frame first, as the lookups (`click`, `shows`) do.
+28. **A picture's failure, again (19).** `ImageLoader.hasFailed` exists now, but it is no
+    state: reading it in `render` is a stale read, and the loader does not draw again when a
+    picture fails. Workaround: the viewer wraps its request (`CappedPicture`) and hears the
+    failure from its own `load`. *Would help:* a failed picture redrawing its element, with
+    `img { onFailed { } }` or the failure as state.
+29. **What made G2 easy:** a child view (`child(viewerView)`) keeps the gestures' redraws to the
+    viewer while the grid under it stays as it was, scrolled where it was. `onPinch` with the
+    step's scale and pan, `velocityX`/`velocityY` on the release for the flick, and `animate`
+    with `from` for the growth from the cell made the gestures short. The loader keeps the
+    smaller picture while a larger one loads, so zooming never shows black.
+30. **A sheet cannot be pulled down.** The launcher's settings moved onto `sheet()`, which gave
+    the scrim, Back, Escape and a tap beside it for free and removed the hand-made overlay. But
+    its handle only looks draggable: a finger that pulls it down does nothing, which every
+    phone's bottom sheet answers by following and closing. The rows also need their own
+    scrolling column (`minH(0); shrink(1f); overflowYScroll()`) to fit a phone on its side;
+    which part of the box should scroll was a guess. *Would help:* a sheet that follows a pull
+    on its handle and closes past a threshold, and a sentence in `sheet`'s KDoc on tall content.
+31. **Escape is not back.** U4's stack pops on the system's back and on the mouse's back
+    button, but Escape only closes popovers; the album and the trash each made themselves
+    focusable and caught Escape in `onKeyDown`, which works only while focus is inside them.
+    Workaround: `navHost` does the same once for every app. *Would help:* an Escape that no
+    element took running `Window.back()` on the desktop, as the back button does.
+    *Done (#151):* plain Escape that no element used runs `Window.back()`; `navHost` lost its
+    `focusable()` and its key handler.
+32. **A screen below the top forgets its element state.** With a stack (U4), only the top
+    screen is drawn once a slide is over, so the screen below loses where it was scrolled to,
+    as in 16. Drawing every screen of the stack would keep it, at the cost of laying them all
+    out. *Would help:* the list state of 16, or element state kept for a subtree that is
+    hidden rather than gone.
+33. **No predictive back for a screen.** `KpuiView` registers an `OnBackInvokedCallback`,
+    which says only that back happened. Android 14's `OnBackAnimationCallback` reports the
+    gesture's progress and edge, so that the top screen can follow the finger and the one
+    below can show before the user lets go; kpui passes none of it on, so a screen slides out
+    only after the gesture. *Would help:* `onBack` with a progress handler
+    (`onBackProgress { progress, fromLeft -> }`, cancelled or done), filled on Android 14 and
+    by nothing elsewhere.
+    *Done (#151):* `Div.onBackProgress { }` with `BackGestureEvent` (phase, progress, edge);
+    `navHost` moves the top screen with it and shows the one below.
+34. **What made U4 easy:** the `onBack` painted last wins and back closes popovers before any
+    handler, so a stack in the host and a viewer, a selection or a sheet inside a screen take
+    back in the right order without any code that knows about the others. `animate` with
+    `from` gave the slides, and a model reading another entity's state (`Nav`) redraws its
+    views without wiring.
+35. **A gesture step renders the whole app.** `onBackProgress` hands its handler no context,
+    so the progress cannot go into the host's element state with `cx.invalidate`; it goes into
+    `Nav` as `state`, and every step of the finger renders the view that holds the `navHost`,
+    with both screens. On the S24 (debug build) that stayed under 9 ms per frame for the
+    gallery's albums, but a heavier screen would feel it. *Would help:* a handler that can
+    write element state, or an `animate` whose target can be set from a handler without a
+    render.
+36. **The gesture goes to the frame painted last, in tests too.** `Window.backStarted` picks
+    the `onBack` of the last frame drawn, so a test that changes the stack and then starts a
+    gesture needs `renderFrame()` between them, as in 27. A gesture after `advance` alone went
+    to the screen before, which had no `onBack`, and nothing heard it.
+37. **What made predictive back easy:** `animate` keeps its value under the element's id, and
+    the stack keys each screen by its depth. So a pop or a cancel that follows a gesture glides
+    on from where the finger left the screen without any code for it: the gesture sets the
+    value with a duration of 0, and the slide that follows gives the same box a new target. On
+    the phone, `uiautomator dump` lists kpui's elements through the accessibility tree (M8),
+    which found the test album's button without a screenshot of the maintainer's photos.
+38. **Every step of a video's position draws the whole window.** The seek bar (G3) is a view
+    of its own, so a step renders only it, but the frame still lays out and paints the
+    window and the Canvas renderer replays all of it: on the S24 (release build) each step
+    took 8 ms on the UI thread (13 ms in all), past the 8.3 ms of a 120 Hz frame, while the
+    video's own frames cost 0.1 ms there. Ten steps a second were ten janky frames. The
+    workaround steps only as often as the bar moves by a point (`tickMillis`: 100 ms to 1 s by
+    the length). *Would help:* a `RenderNode` per view on Android, so that a view that changed
+    records only its own part, or the GPU renderer there; see 14.
+39. **Nothing can be painted over a video (K12).** A platform view hides as soon as anything
+    painted later overlaps it, so G3 keeps the video between the bars, with its controls
+    below it: on its side the phone shows a small video between two bars until a tap hides
+    them. A paused video cannot have the play mark over it (the mark would hide the frame and
+    show the thumbnail), a menu or the details sheet over it shows the thumbnail instead, and
+    the controls cannot fade over the picture as in Samsung's gallery. *Would help:* K12.
+40. **Views inside views inside views repainted wrongly.** The controls inside the viewer
+    inside the gallery crashed the app on the phone the first time the seek bar was dragged:
+    `ClassCastException: dev.kpui.Path cannot be cast to dev.kpui.Fill` in
+    `Scene.findPlatformViews`. `repaintAround` (V1) kept its scratch memory in the window, and
+    a nested call overwrote the outer one's ranges. The desktop test reproduced it once it
+    dragged the bar with touch events and drew a frame after each move; finding it took a
+    temporary check that walks a scene and compares its counters and object types. *Done:*
+    fixed in `fix/repaint-around-nested`, with a test in `WindowTest`. *Would help:* that
+    check in `HeadlessWindow` after every frame, so that any test catches a broken scene where
+    it breaks instead of where it is read.
+41. **A touch counts no more than two taps.** `clickCount` is 1 or 2 for touch: a third quick
+    tap is a single tap again. A video player skips ten seconds a tap after a double tap, as
+    the ones of YouTube and Samsung do; the gallery skips on the double tap only. *Would help:*
+    counting on, as a mouse does.
+42. **What made G3 easy:** `PlatformViewBox.shown` and `HeadlessWindow.platformViews` let the
+    tests check that no bar lies over the video without a phone, and a `VirtualClock` moved
+    the made-up player and the ticker together. The controls as a child view kept the
+    position's steps out of the viewer's `render`. `uiautomator dump` again showed what kpui
+    drew when a screenshot looked wrong.
+43. **18 again, one level down.** When another app opens one of the library's photos, the
+    viewer lies over its album (G6), so the `navHost` below has a screen to pop and registered
+    `onBack`. The gallery's back returned `false` there, but the `onBack` had taken back
+    already, and the system's back did nothing in the viewer: only its own back button left.
+    The viewer's workaround from 18 did not cover it, because the handler that swallowed back
+    belonged to the stack, not to the viewer. Workaround: `navHost(takesBack = ...)`, which the
+    gallery sets to false while an external viewer shows. Every host of an `onBack` has to know
+    whether some view over it wants the system to have back. *Would help:* the same as 18, an
+    `onBack` that returns whether it took back: then the stack's `back = model::back` would
+    have said `false` and Android would have finished the activity, with no flag in between.

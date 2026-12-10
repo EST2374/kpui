@@ -18,6 +18,8 @@ val allNativeTargets = providers.gradleProperty("kpui.allNativeTargets").map { i
 apply(from = "gradle/wgpu-native.gradle.kts")
 // AccessKit's C library, for kpui-native's screen reader support.
 apply(from = "gradle/accesskit.gradle.kts")
+// Debian's arm64 libraries, which kpui-native's linuxArm64 target links and runs with (M11).
+apply(from = "gradle/linux-arm64-sysroot.gradle.kts")
 
 allprojects {
     group = providers.gradleProperty("kpui.group").get()
@@ -141,6 +143,19 @@ for (module in documentedModules) {
     }
 }
 
+// 64-bit ARM Linux (roadmap M11): the common tests and kpui-native's, gallery pictures included,
+// cross-compiled and run under qemu-aarch64, and the native programs linked. CI runs it in a
+// job of its own, beside verify, since emulation takes a while; it needs qemu-user installed.
+tasks.register("verifyLinuxArm64") {
+    group = "verification"
+    description = "Runs the linuxArm64 tests under qemu-aarch64 and links the native programs for 64-bit ARM."
+    dependsOn(":kpui-core:linuxArm64Test", ":kpui-gpu:linuxArm64Test", ":kpui-native:linuxArm64Test")
+    dependsOn(":examples:native:linkDebugExecutableLinuxArm64", ":benchmarks:linkReleaseExecutableLinuxArm64")
+    dependsOn(":kpui-components:compileKotlinLinuxArm64")
+    // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
+    dependsOn(":examples:desktop:screenshots")
+}
+
 // One entry point for everything CI checks: tests, headless screenshots and the Android build.
 tasks.register("verify") {
     group = "verification"
@@ -156,6 +171,10 @@ tasks.register("verify") {
         // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
         ":benchmarks:linuxX64Test",
         ":examples:apps:desktopTest",
+        // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
+        ":examples:editor:shared:desktopTest",
+        ":examples:editor:shared:linuxX64Test",
+        ":examples:editor:desktop:compileKotlin",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
     )
@@ -180,7 +199,7 @@ tasks.register("verify") {
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
     dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
-        dependsOn("$module:compileKotlinLinuxX64")
+        dependsOn("$module:compileKotlinLinuxX64", "$module:compileKotlinLinuxArm64")
         if (allNativeTargets) {
             for (target in listOf("MingwX64", "MacosArm64", "MacosX64")) dependsOn("$module:compileKotlin$target")
         }

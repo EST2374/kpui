@@ -1,7 +1,11 @@
 package dev.kpui
 
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class LayoutTest {
     private fun box(vararg children: LayoutNode, style: Style.() -> Unit = {}): LayoutNode =
@@ -299,5 +303,492 @@ class LayoutTest {
         assertEquals(157f, row.contentWidth)
         assertEquals(159f, column.contentHeight)
         assertEquals(155f, block.contentHeight)
+    }
+
+    /** A leaf [width] by [height] whose content has its first baseline at [baseline]. */
+    private fun texty(width: Float, height: Float, baseline: Float, style: Style.() -> Unit = {}): LayoutNode =
+        LayoutNode(Style().apply(style), measure = { kw, kh, _, _ -> Size(kw ?: width, kh ?: height) }).apply {
+            this.baseline = BaselineFunction { _, _ -> baseline }
+        }
+
+    @Test
+    fun aRowLinesUpTheFirstBaselinesOfItsChildren() {
+        val small = texty(40f, 20f, 16f)
+        val large = texty(30f, 40f, 30f)
+        // No baseline: it stands on its bottom edge.
+        val image = leaf(20f, 10f)
+        val row = box(small, large, image) { display = Display.Flex; gapX = 5f; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(small, 0f, 14f, 40f, 20f)
+        assertBox(large, 45f, 0f, 30f, 40f)
+        assertBox(image, 80f, 20f, 20f, 10f)
+        // 30 above the shared baseline (the large text), 10 below it (also the large text).
+        assertBox(row, 0f, 0f, 100f, 40f)
+    }
+
+    @Test
+    fun anItemThatHangsBelowTheBaselineMakesTheRowTaller() {
+        val a = texty(10f, 20f, 16f)
+        // Its baseline is high up in a tall box: 4 above, 46 below.
+        val b = texty(10f, 50f, 4f)
+        val row = box(a, b) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(a, 0f, 0f, 10f, 20f)
+        assertBox(b, 10f, 12f, 10f, 50f)
+        assertEquals(62f, row.height)
+    }
+
+    @Test
+    fun paddingBorderAndMarginsCountTowardsTheBaseline() {
+        // Content baseline 10, below 5 of padding and 2 of border: 17 from the top of its box.
+        val padded = texty(30f, 20f, 10f) { padding = Edges(5f, 0f, 0f, 0f); borderWidths = Edges.all(2f) }
+        // 20 from the top of its box, and 6 of margin above that.
+        val plain = texty(30f, 24f, 20f) { margin = Edges(6f, 0f, 0f, 0f) }
+        val row = box(padded, plain) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The measured size of the padded leaf is its content plus insets: 30 + 4 by 20 + 5 + 4.
+        assertBox(padded, 0f, 9f, 34f, 29f)
+        assertBox(plain, 34f, 6f, 30f, 24f)
+    }
+
+    @Test
+    fun aBoxTakesTheBaselineOfItsFirstChild() {
+        val label = texty(40f, 20f, 15f)
+        // A card: a title on top of a second line, inside padding. Its baseline is the title's.
+        val title = texty(60f, 30f, 24f)
+        val card = box(title, texty(60f, 20f, 15f)) { padding = Edges.all(8f) }
+        val row = box(label, card) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The card's baseline is 8 + 24 = 32 from its top; the label's 15.
+        assertBox(card, 40f, 0f, 76f, 66f)
+        assertBox(label, 0f, 17f, 40f, 20f)
+    }
+
+    @Test
+    fun aRowInsideTakesTheBaselineOfItsFirstChildThatHasOne() {
+        // An input: an icon first, then its text, in a row of their own.
+        val icon = leaf(16f, 16f)
+        val text = texty(80f, 20f, 15f)
+        val input = box(icon, text) { display = Display.Flex; alignItems = Align.Center; padding = Edges.all(6f) }
+        val label = texty(40f, 20f, 15f)
+        val row = box(label, input) { display = Display.Flex; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The input is 32 tall, its text at 6 from its top: baseline 21. The label moves down 6.
+        assertBox(input, 40f, 0f, 108f, 32f)
+        assertBox(label, 0f, 6f, 40f, 20f)
+    }
+
+    @Test
+    fun selfBaselineAlignsOnlyTheItemsThatAskForIt() {
+        val a = texty(10f, 20f, 16f) { alignSelf = Align.Baseline }
+        val b = texty(10f, 40f, 30f) { alignSelf = Align.Baseline }
+        val c = texty(10f, 10f, 8f)
+        val row = box(a, b, c) { display = Display.Flex; alignItems = Align.End; height = 60.px }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // The baseline items line up at the start of the line; the other one keeps its own alignment.
+        assertBox(a, 0f, 14f, 10f, 20f)
+        assertBox(b, 10f, 0f, 10f, 40f)
+        assertBox(c, 20f, 50f, 10f, 10f)
+    }
+
+    @Test
+    fun inAColumnOrABlockBaselineActsAsStart() {
+        val a = texty(40f, 20f, 16f)
+        val b = texty(60f, 20f, 16f)
+        val column = box(a, b) { display = Display.Flex; direction = FlexDirection.Column; alignItems = Align.Baseline; width = 100.px }
+        val c = texty(40f, 20f, 16f)
+        val block = box(c) { alignItems = Align.Baseline; width = 100.px }
+        Layout.compute(box(column, block) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(a, 0f, 0f, 40f, 20f)
+        assertBox(b, 0f, 20f, 60f, 20f)
+        assertBox(c, 0f, 0f, 40f, 20f)
+    }
+
+    @Test
+    fun eachWrappedLineHasABaselineOfItsOwn() {
+        val a = texty(60f, 20f, 16f)
+        val b = texty(60f, 30f, 24f)
+        val c = texty(60f, 20f, 16f)
+        val d = texty(60f, 40f, 10f)
+        val row = box(a, b, c, d) { display = Display.Flex; wrap = true; width = 130.px; alignItems = Align.Baseline }
+        Layout.compute(box(row) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        // Line 1: baseline at 24, 30 tall. Line 2: c 16 above, d 30 below it: 46 tall.
+        assertBox(a, 0f, 8f, 60f, 20f)
+        assertBox(b, 60f, 0f, 60f, 30f)
+        assertBox(c, 0f, 30f, 60f, 20f)
+        assertBox(d, 60f, 36f, 60f, 40f)
+        assertEquals(76f, row.height)
+    }
+
+    @Test
+    fun aKeptRowIsLaidOutAgainWhenAChildsBaselineMovesAtTheSameSize() {
+        val label = texty(40f, 20f, 15f)
+        val old = texty(40f, 20f, 15f)
+        val children = mutableListOf(label, old)
+        val row = LayoutNode(Style().apply { display = Display.Flex; alignItems = Align.Baseline }, children)
+        val root = box(row) { display = Display.Flex; alignItems = Align.Start }
+        val engine = LayoutEngine()
+        engine.compute(root, 300f, 300f)
+        assertBox(label, 0f, 0f, 40f, 20f)
+
+        // The same size, the glyphs lower: a larger font in a box of fixed height, say.
+        val fresh = texty(40f, 20f, 19f)
+        children[1] = fresh
+        fresh.parent = row
+        val replaced = ReplacedNodes().apply { add(row, 1, old) }
+        engine.compute(root, 300f, 300f, replaced)
+        assertBox(label, 0f, 4f, 40f, 20f)
+        assertBox(fresh, 40f, 0f, 40f, 20f)
+        assertEquals(24f, row.height)
+    }
+
+    // --- Grid (L1) -------------------------------------------------------------------------
+
+    private fun grid(vararg children: LayoutNode, style: Style.() -> Unit): LayoutNode =
+        box(*children) { display = Display.Grid; style() }
+
+    private val equal = minmax(Px.Zero, 1.fr)
+
+    /** [count] words of [word] wide on lines of [lineHeight]: wraps to the width it is given. */
+    private fun words(count: Int, word: Float = 10f, lineHeight: Float = 10f, style: Style.() -> Unit = {}): LayoutNode =
+        LayoutNode(Style().apply(style), measure = { kw, _, aw, _ ->
+            val room = kw ?: aw
+            val perLine = max(1, min(count, floor(room / word).toInt()))
+            Size(kw ?: perLine * word, ((count + perLine - 1) / perLine) * lineHeight)
+        })
+
+    @Test
+    fun gridFillsEqualColumnsRowByRow() {
+        val a = leaf(0f, 20f)
+        val b = leaf(0f, 30f)
+        val c = leaf(0f, 10f)
+        val d = leaf(0f, 40f)
+        val e = leaf(0f, 10f)
+        val g = grid(a, b, c, d, e) { gridColumns = listOf(equal, equal, equal); gapX = 10f; gapY = 5f }
+        Layout.compute(box(g), 320f, 500f)
+        assertBox(a, 0f, 0f, 100f, 30f)
+        assertBox(b, 110f, 0f, 100f, 30f)
+        assertBox(c, 220f, 0f, 100f, 30f)
+        assertBox(d, 0f, 35f, 100f, 40f)
+        assertBox(e, 110f, 35f, 100f, 40f)
+        assertBox(g, 0f, 0f, 320f, 75f)
+    }
+
+    @Test
+    fun gridMixesFixedFlexibleAndAutoColumns() {
+        val a = leaf(20f, 10f)
+        val b = leaf(20f, 10f)
+        val c = leaf(50f, 10f)
+        val g = grid(a, b, c) { gridColumns = listOf(100.px, 1.fr, Auto) }
+        Layout.compute(box(g), 400f, 500f)
+        assertBox(a, 0f, 0f, 100f, 10f)
+        assertBox(b, 100f, 0f, 250f, 10f)
+        assertBox(c, 350f, 0f, 50f, 10f)
+    }
+
+    @Test
+    fun frColumnsShareWhatIsLeftByTheirFactors() {
+        val a = leaf(0f, 10f)
+        val b = leaf(0f, 10f)
+        val g = grid(a, b) { gridColumns = listOf(1.fr, 2.fr); gapX = 10f }
+        Layout.compute(box(g), 310f, 500f)
+        assertBox(a, 0f, 0f, 100f, 10f)
+        assertBox(b, 110f, 0f, 200f, 10f)
+    }
+
+    @Test
+    fun autoColumnsTakeTheirContentAndShareTheRest() {
+        val a = leaf(40f, 10f)
+        val b = leaf(60f, 10f)
+        val g = grid(a, b) { gridColumns = listOf(Auto, Auto) }
+        Layout.compute(box(g), 200f, 500f)
+        assertBox(a, 0f, 0f, 90f, 10f)
+        assertBox(b, 90f, 0f, 110f, 10f)
+    }
+
+    @Test
+    fun anFrColumnIsNeverNarrowerThanItsContentUnlessMinmaxSaysSo() {
+        val a = words(3, word = 70f)
+        val b = leaf(0f, 10f)
+        Layout.compute(box(grid(a, b) { gridColumns = listOf(1.fr, 1.fr) }), 100f, 500f)
+        assertBox(a, 0f, 0f, 70f, 30f)
+        assertBox(b, 70f, 0f, 30f, 30f)
+
+        val c = words(3, word = 70f)
+        val d = leaf(0f, 10f)
+        Layout.compute(box(grid(c, d) { gridColumns = listOf(equal, equal) }), 100f, 500f)
+        assertBox(c, 0f, 0f, 50f, 30f)
+        assertBox(d, 50f, 0f, 50f, 30f)
+    }
+
+    @Test
+    fun rowsAreAsTallAsTheTextWrappedInTheirColumns() {
+        val a = words(12)
+        val b = leaf(0f, 10f)
+        val g = grid(a, b) { gridColumns = listOf(60.px, 1.fr) }
+        Layout.compute(box(g), 160f, 500f)
+        assertBox(a, 0f, 0f, 60f, 20f)
+        assertBox(b, 60f, 0f, 100f, 20f)
+    }
+
+    @Test
+    fun aScrollingChildDoesNotWidenItsColumn() {
+        val wide = leaf(300f, 10f)
+        val a = box(wide) { overflowX = Overflow.Scroll }
+        val b = leaf(0f, 10f)
+        Layout.compute(box(grid(a, b) { gridColumns = listOf(1.fr, 1.fr) }), 100f, 500f)
+        assertBox(a, 0f, 0f, 50f, 10f)
+        assertBox(b, 50f, 0f, 50f, 10f)
+    }
+
+    @Test
+    fun childrenSpanColumnsAndRows() {
+        val a = leaf(0f, 10f).apply { style.gridColumnSpan = 2 }
+        val b = leaf(0f, 10f)
+        val c = leaf(0f, 30f).apply { style.gridRowSpan = 2 }
+        val d = leaf(0f, 10f)
+        val e = leaf(0f, 10f)
+        val g = grid(a, b, c, d, e) { gridColumns = listOf(equal, equal, equal) }
+        Layout.compute(box(g), 300f, 500f)
+        assertBox(a, 0f, 0f, 200f, 10f)
+        assertBox(b, 200f, 0f, 100f, 10f)
+        // c needs 30 over two rows that d and e make 10 and 0: each gets half of the 20 missing.
+        assertBox(c, 0f, 10f, 100f, 30f)
+        assertBox(d, 100f, 10f, 100f, 20f)
+        assertBox(e, 200f, 10f, 100f, 20f)
+        assertEquals(40f, g.height)
+    }
+
+    @Test
+    fun childrenPlacedByHandAreLeftAloneByTheOthers() {
+        val a = leaf(0f, 10f).apply { style.gridColumnStart = 2; style.gridRowStart = 2 }
+        val b = leaf(0f, 10f)
+        val c = leaf(0f, 10f)
+        val d = leaf(0f, 10f).apply { style.gridColumnStart = 1 }
+        val e = leaf(0f, 10f)
+        val g = grid(a, b, c, d, e) { gridColumns = listOf(equal, equal, equal) }
+        Layout.compute(box(g), 300f, 500f)
+        assertBox(a, 100f, 10f, 100f, 10f)
+        assertBox(b, 0f, 0f, 100f, 10f)
+        assertBox(c, 100f, 0f, 100f, 10f)
+        // Column 1 lies before the cursor, so d goes to the next row; e skips a's cell.
+        assertBox(d, 0f, 10f, 100f, 10f)
+        assertBox(e, 200f, 10f, 100f, 10f)
+    }
+
+    @Test
+    fun aChildSpanningAllColumnsTakesARowOfItsOwn() {
+        val a = leaf(0f, 10f)
+        val b = leaf(0f, 10f).apply { style.gridColumnStart = 1; style.gridColumnSpan = -1 }
+        val c = leaf(0f, 10f)
+        Layout.compute(box(grid(a, b, c) { gridColumns = listOf(equal, equal, equal) }), 300f, 500f)
+        assertBox(a, 0f, 0f, 100f, 10f)
+        assertBox(b, 0f, 10f, 300f, 10f)
+        assertBox(c, 0f, 20f, 100f, 10f)
+    }
+
+    @Test
+    fun childrenAreAlignedInTheirCells() {
+        val a = leaf(40f, 20f)
+        val b = leaf(10f, 60f).apply { style.justifySelf = Align.End }
+        val g = grid(a, b) {
+            gridColumns = listOf(equal, equal); alignItems = Align.Center; justifyItems = Align.Center
+        }
+        Layout.compute(box(g), 200f, 500f)
+        assertBox(a, 30f, 20f, 40f, 20f)
+        assertBox(b, 190f, 0f, 10f, 60f)
+    }
+
+    @Test
+    fun frRowsShareTheGridsHeight() {
+        val a = leaf(0f, 10f)
+        val b = leaf(0f, 10f)
+        val g = grid(a, b) { gridRows = listOf(1.fr, 3.fr) }
+        Layout.compute(g, 100f, 200f)
+        assertBox(a, 0f, 0f, 100f, 50f)
+        assertBox(b, 0f, 50f, 100f, 150f)
+    }
+
+    @Test
+    fun autoRowsKeepTheirContentsHeightInATallGrid() {
+        val a = leaf(0f, 10f)
+        val b = leaf(0f, 20f)
+        val g = grid(a, b) { gapY = 5f }
+        Layout.compute(g, 100f, 200f)
+        assertBox(a, 0f, 0f, 100f, 10f)
+        assertBox(b, 0f, 15f, 100f, 20f)
+        assertBox(g, 0f, 0f, 100f, 200f)
+    }
+
+    @Test
+    fun aGridWithoutAWidthIsAsWideAsItsContent() {
+        val a = leaf(30f, 10f)
+        val b = leaf(50f, 10f)
+        val g = grid(a, b) { gridColumns = listOf(equal, equal); gapX = 10f }
+        Layout.compute(box(g) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertBox(g, 0f, 0f, 110f, 10f)
+        assertBox(a, 0f, 0f, 50f, 10f)
+        assertBox(b, 60f, 0f, 50f, 10f)
+    }
+
+    @Test
+    fun percentColumnsAndImplicitRows() {
+        val a = leaf(0f, 10f)
+        val b = leaf(0f, 10f)
+        val c = leaf(0f, 10f)
+        val g = grid(a, b, c) { gridColumns = listOf(25.percent, Auto); gridAutoRows = 40.px }
+        Layout.compute(box(g), 200f, 500f)
+        assertBox(a, 0f, 0f, 50f, 40f)
+        assertBox(b, 50f, 0f, 150f, 40f)
+        assertBox(c, 0f, 40f, 50f, 40f)
+        assertEquals(80f, g.height)
+    }
+
+    @Test
+    fun justifyPlacesColumnsThatDoNotFill() {
+        val a = leaf(0f, 10f)
+        val b = leaf(0f, 10f)
+        val g = grid(a, b) { gridColumns = listOf(50.px, 50.px); justify = Justify.Center }
+        Layout.compute(box(g), 200f, 500f)
+        assertBox(a, 50f, 0f, 50f, 10f)
+        assertBox(b, 100f, 0f, 50f, 10f)
+    }
+
+    @Test
+    fun aKeptGridIsLaidOutAgainAtAnotherWidth() {
+        val a = words(6)
+        val b = leaf(0f, 10f)
+        val root = box(grid(a, b) { gridColumns = listOf(equal, equal) })
+        val engine = LayoutEngine()
+        engine.compute(root, 120f, 500f)
+        assertBox(a, 0f, 0f, 60f, 10f)
+        engine.compute(root, 60f, 500f)
+        assertBox(a, 0f, 0f, 30f, 20f)
+        assertBox(b, 30f, 0f, 30f, 20f)
+        engine.compute(root, 120f, 500f)
+        assertBox(a, 0f, 0f, 60f, 10f)
+        assertBox(b, 60f, 0f, 60f, 10f)
+    }
+
+    @Test
+    fun gridsNestAndPlaceAbsoluteChildren() {
+        val inner1 = leaf(0f, 10f)
+        val inner2 = leaf(0f, 10f)
+        val innerGrid = grid(inner1, inner2) { gridColumns = listOf(equal, equal); gapX = 10f }
+        val side = leaf(0f, 30f)
+        val badge = box { position = Position.Absolute; right = 0.px; top = 0.px; width = 8.px; height = 8.px }
+        val g = grid(innerGrid, side, badge) { gridColumns = listOf(1.fr, 100.px); padding = Edges.all(5f) }
+        Layout.compute(box(g), 320f, 500f)
+        assertBox(innerGrid, 5f, 5f, 210f, 30f)
+        assertBox(inner1, 0f, 0f, 100f, 10f)
+        assertBox(inner2, 110f, 0f, 100f, 10f)
+        assertBox(side, 215f, 5f, 100f, 30f)
+        assertBox(badge, 312f, 0f, 8f, 8f)
+    }
+
+    // --- margin: auto (L3) -----------------------------------------------------------------
+
+    private val autoM = Float.NaN
+
+    private fun sized(width: Float, height: Float, style: Style.() -> Unit = {}): LayoutNode =
+        box { this.width = width.px; this.height = height.px; style() }
+
+    @Test
+    fun anAutoMarginPushesTheRestOfARowToItsEnd() {
+        val a = sized(30f, 10f)
+        val b = sized(20f, 10f) { margin = Edges(0f, 0f, 0f, autoM) }
+        val c = sized(20f, 10f)
+        val row = box(a, b, c) { display = Display.Flex; alignItems = Align.Start; justify = Justify.Center }
+        Layout.compute(row, 200f, 100f)
+        // The auto margin takes all the free space; `justify` finds none left.
+        assertBox(a, 0f, 0f, 30f, 10f)
+        assertBox(b, 160f, 0f, 20f, 10f)
+        assertBox(c, 180f, 0f, 20f, 10f)
+    }
+
+    @Test
+    fun autoMarginsShareTheFreeSpaceEqually() {
+        val a = sized(20f, 10f) { margin = Edges(0f, autoM, 0f, 0f) }
+        val b = sized(20f, 10f) { margin = Edges(0f, 0f, 0f, autoM) }
+        val c = sized(20f, 10f) { margin = Edges(0f, autoM, 0f, autoM) }
+        val row = box(a, b, c) { display = Display.Flex; alignItems = Align.Start }
+        Layout.compute(row, 200f, 100f)
+        // 140 free over four auto margins: 35 each.
+        assertBox(a, 0f, 0f, 20f, 10f)
+        assertBox(b, 90f, 0f, 20f, 10f)
+        assertBox(c, 145f, 0f, 20f, 10f)
+    }
+
+    @Test
+    fun autoMarginsAreZeroWithoutFreeSpace() {
+        val a = sized(40f, 10f) { shrink = 0f }
+        val b = sized(40f, 10f) { shrink = 0f; margin = Edges(0f, 0f, 0f, autoM) }
+        Layout.compute(box(a, b) { display = Display.Flex }, 50f, 100f)
+        assertEquals(40f, b.x)
+    }
+
+    @Test
+    fun autoMarginsAcrossALineCentreInsteadOfStretching() {
+        val a = box(leaf(30f, 20f)) { margin = Edges(autoM, 0f, autoM, 0f) }
+        val b = box(leaf(30f, 20f)) { margin = Edges(autoM, 0f, 0f, 0f) }
+        val row = box(a, b) { display = Display.Flex; height = 100.px }
+        Layout.compute(row, 200f, 100f)
+        assertBox(a, 0f, 40f, 30f, 20f)
+        assertBox(b, 30f, 80f, 30f, 20f)
+    }
+
+    @Test
+    fun anAutoTopMarginPutsAFooterAtTheBottomOfAColumn() {
+        val content = sized(50f, 20f)
+        val footer = box { height = 20.px; margin = Edges(autoM, 0f, 0f, 0f) }
+        val column = box(content, footer) { display = Display.Flex; direction = FlexDirection.Column }
+        Layout.compute(column, 100f, 200f)
+        assertBox(footer, 0f, 180f, 100f, 20f)
+    }
+
+    @Test
+    fun aBlockCentresAChildWithAutoMarginsAtItsMaximumWidth() {
+        val page = box { height = 10.px; maxWidth = 100.px; margin = Edges(0f, autoM, 0f, autoM) }
+        val narrow = box(leaf(40f, 10f)) { margin = Edges(0f, autoM, 0f, autoM) }
+        val plain = box { height = 10.px; margin = Edges(0f, autoM, 0f, 0f) }
+        Layout.compute(box(page, narrow, plain), 300f, 200f)
+        assertBox(page, 100f, 0f, 100f, 10f)
+        // Without a maximum it fills the block, leaving the margins nothing, as in CSS.
+        assertBox(narrow, 0f, 10f, 300f, 10f)
+        assertBox(plain, 0f, 20f, 300f, 10f)
+    }
+
+    @Test
+    fun autoMarginsCentreAChildInItsGridCell() {
+        val a = box(leaf(40f, 20f)) { margin = Edges.all(autoM) }
+        val b = leaf(0f, 60f)
+        val g = grid(a, b) { gridColumns = listOf(equal, equal) }
+        Layout.compute(box(g), 200f, 200f)
+        assertBox(a, 30f, 20f, 40f, 20f)
+    }
+
+    @Test
+    fun autoMarginsCentreAnAbsoluteBoxBetweenItsInsets() {
+        val dialog = box {
+            position = Position.Absolute; left = 0.px; top = 0.px; right = 0.px; bottom = 0.px
+            width = 40.px; height = 20.px; margin = Edges.all(autoM)
+        }
+        val cover = box {
+            position = Position.Absolute; left = 0.px; top = 0.px; right = 0.px; bottom = 0.px
+            margin = Edges.all(autoM)
+        }
+        Layout.compute(box(dialog, cover), 200f, 100f)
+        assertBox(dialog, 80f, 40f, 40f, 20f)
+        // Stretched between its insets, it leaves its margins no room.
+        assertBox(cover, 0f, 0f, 200f, 100f)
+    }
+
+    @Test
+    fun aLaterMarginReplacesAutoAndAutoStylesCompareEqual() {
+        val style = StyleScope(Style()).mxAuto().ml(8.px).style
+        assertEquals(8f, style.margin.left)
+        assertTrue(style.margin.right.isNaN())
+        // Kept containers compare their children's styles; an auto margin must equal itself.
+        assertEquals(StyleScope(Style()).mAuto().style, StyleScope(Style()).mAuto().style)
     }
 }

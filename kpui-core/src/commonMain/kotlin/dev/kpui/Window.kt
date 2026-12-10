@@ -149,7 +149,16 @@ private class Animation(var value: Float) {
     var from = value
     var to = value
     var startNanos = 0L
+
+    /** When the target last changed with a glide (a duration above 0); [Long.MIN_VALUE] for none. */
+    var glidedAtNanos = Long.MIN_VALUE
 }
+
+/**
+ * A target that changes again this soon after its last glide is taken at once: a value that
+ * something drives continuously, as a dragged slider does, is followed, not chased.
+ */
+private const val FOLLOW_NANOS = 50_000_000L
 
 /**
  * A window: owns the root [View], turns it into a [Scene] every frame and routes input to
@@ -263,6 +272,8 @@ class Window(private val host: WindowHost, private val root: View) {
     private var pressed: List<ElementId> = emptyList()
     // Set by holdPress: the press stays a drag and never becomes a scroll.
     private var pressHeld = false
+    // Whether an element claimed the press (claimPress): it then makes no click.
+    private var pressClaimed = false
     // The platform view that shares the press, which then makes no click, and whether an
     // element took it from that view (holdPress).
     private var platformPress: Any? = null
@@ -281,6 +292,11 @@ class Window(private val host: WindowHost, private val root: View) {
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
     private var pendingFocus: ElementId? = null
+
+    // A touch outside open popovers closes them when the finger lifts, not when it lands: a touch
+    // the platform takes back (Android's back gesture starts as one at the window's edge) must
+    // close nothing, or that gesture's back goes one step too far. Where the finger landed.
+    private var outsidePress: Point? = null
 
     // What to scroll into view once the frame is painted, see scrollIntoView. One request at a
     // time: a later one is the more specific (a caret after the focus that moved to its field).
@@ -410,6 +426,13 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     fun nowNanos(): Long = if (testNanos >= 0L) testNanos else clock.elapsedNow().inWholeNanoseconds
+
+    /**
+     * The monotonic clock [FrameStats] are taken with. Unlike [nowNanos] it is never simulated:
+     * a headless window that sets the time for animations and timeouts still measures how long
+     * its frames take.
+     */
+    internal fun statsNanos(): Long = clock.elapsedNow().inWholeNanoseconds
 
     /**
      * Asks the host for a frame. Unchanged views are reused in it; to have a view rendered
@@ -686,12 +709,13 @@ class Window(private val host: WindowHost, private val root: View) {
         this.width = width
         this.height = height
         this.scale = scale
+        layoutEngine.pixel = 1f / scale
         frameTimeNanos = timeNanos
         frame++
         animating = false
         markChanges()
         val stats = frameStats
-        val started = if (stats != null) nowNanos() else 0L
+        val started = if (stats != null) statsNanos() else 0L
         stats?.reset()
 
         scene.clear()
@@ -711,7 +735,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val node = rootElement.layout(this)
         layoutEngine.compute(node, width, height, replacedNodes)
         replacedNodes.clear()
-        val laidOut = if (stats != null) nowNanos() else 0L
+        val laidOut = if (stats != null) statsNanos() else 0L
 
         hitboxes.clear()
         deferred.clear()
@@ -719,7 +743,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val open = paintPopovers()
         // Before the inspector's overlay, which is not part of the UI.
         placedViews = scene.findPlatformViews(bounds)
-        val painted = if (stats != null) nowNanos() else 0L
+        val painted = if (stats != null) statsNanos() else 0L
         dropUnusedViews()
         val inspecting = inspector
         if (inspecting != null) {
@@ -741,7 +765,7 @@ class Window(private val host: WindowHost, private val root: View) {
             // Views render while the layout tree is built, so their time is taken out of layout.
             stats.layoutNanos = laidOut - started - stats.renderNanos
             stats.paintNanos = painted - laidOut
-            stats.totalNanos = nowNanos() - started
+            stats.totalNanos = statsNanos() - started
             stats.drawOps = scene.size
             @OptIn(InternalKpuiApi::class)
             onFrameStats?.invoke(stats)
@@ -870,7 +894,9 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Moves a value towards [target] over [durationMillis] and returns where it is in this
      * frame. The first call for a given [id] and [key] starts at the target, so elements do
-     * not animate in when they first appear.
+     * not animate in when they first appear. A target that changes again within 50 ms of its
+     * last change is taken at once, so that a value driven continuously (a progress bar that
+     * follows a dragged slider) keeps up instead of trailing behind.
      */
     fun animate(
         id: ElementId,
@@ -894,9 +920,15 @@ class Window(private val host: WindowHost, private val root: View) {
     ): Float {
         val animation = state(id).slot(key) { Animation(from) }
         if (animation.to != target) {
-            animation.from = animation.value
+            val follow = durationMillis > 0 && animation.glidedAtNanos != Long.MIN_VALUE &&
+                frameTimeNanos - animation.glidedAtNanos < FOLLOW_NANOS
+            // A change without a glide is the caller moving the value itself (a finger that
+            // drags a panel); the glide that follows it, when the finger lifts, stays a glide.
+            animation.glidedAtNanos = if (durationMillis > 0) frameTimeNanos else Long.MIN_VALUE
+            animation.from = if (follow) target else animation.value
             animation.to = target
             animation.startNanos = frameTimeNanos
+            if (follow) animation.value = target
         }
         if (animation.value != animation.to) {
             val elapsed = (frameTimeNanos - animation.startNanos) / 1_000_000f
@@ -1290,23 +1322,33 @@ class Window(private val host: WindowHost, private val root: View) {
         )
     }
 
-    // Scratch memory of repaintAround: the old ranges of the slots it repaints, and the
-    // changes of their lengths; and how hitbox indices of the old picture map to the new one.
-    private var oldRanges = IntArray(0)
-    private val lengthChange = IntArray(PictureMap.KINDS)
-    private var segmentStarts = IntArray(0)
-    private var segmentShifts = IntArray(0)
-    private var segmentCount = 0
-    private var segmentBase = 0
-    private val newHitboxIndex = HitboxList.IndexMap { old ->
-        var shift = 0
-        for (i in segmentCount - 1 downTo 0) {
-            if (old >= segmentStarts[i]) {
-                shift = segmentShifts[i]
-                break
+    // Scratch memory of repaintAround, one for each depth: a view repainted around may itself be
+    // repainted around a view inside it while the call for the view around it still needs its
+    // own ranges and segments (a video's controls inside the viewer inside the gallery, G3).
+    private val repaintScratch = ArrayList<RepaintScratch>()
+    private var repaintDepth = 0
+
+    /**
+     * What one [repaintAround] keeps while it works: the old ranges of the slots it repaints,
+     * the changes of their lengths, and how hitbox indices of the old picture map to the new one.
+     */
+    private class RepaintScratch {
+        var oldRanges = IntArray(0)
+        val lengthChange = IntArray(PictureMap.KINDS)
+        var segmentStarts = IntArray(0)
+        var segmentShifts = IntArray(0)
+        var segmentCount = 0
+        var segmentBase = 0
+        val newHitboxIndex = HitboxList.IndexMap { old ->
+            var shift = 0
+            for (i in segmentCount - 1 downTo 0) {
+                if (old >= segmentStarts[i]) {
+                    shift = segmentShifts[i]
+                    break
+                }
             }
+            segmentBase + old + shift
         }
-        segmentBase + old + shift
     }
 
     /**
@@ -1319,6 +1361,20 @@ class Window(private val host: WindowHost, private val root: View) {
      * paints the elements.
      */
     internal fun repaintAround(cache: ViewCache, x: Float, y: Float): Boolean {
+        val scratch = if (repaintDepth < repaintScratch.size) {
+            repaintScratch[repaintDepth]
+        } else {
+            RepaintScratch().also { repaintScratch.add(it) }
+        }
+        repaintDepth++
+        try {
+            return repaintAround(cache, x, y, scratch)
+        } finally {
+            repaintDepth--
+        }
+    }
+
+    private fun repaintAround(cache: ViewCache, x: Float, y: Float, s: RepaintScratch): Boolean {
         val count = cache.dirtyCount
         if (!cache.canRepaintAround || count == 0 || cache.pictureLoose) return false
         // The inspector learns where boxes are from their paint, as in replayView.
@@ -1340,19 +1396,19 @@ class Window(private val host: WindowHost, private val root: View) {
         slots.sort(0, count)
         var unique = 0
         for (i in 0 until count) if (unique == 0 || slots[unique - 1] != slots[i]) slots[unique++] = slots[i]
-        if (oldRanges.size < unique * 2 * PictureMap.KINDS) oldRanges = IntArray(unique * 2 * PictureMap.KINDS)
+        if (s.oldRanges.size < unique * 2 * PictureMap.KINDS) s.oldRanges = IntArray(unique * 2 * PictureMap.KINDS)
         for (i in 0 until unique) {
             val slot = slots[i]
             if (slot >= cache.childCount || !map.isRecorded(slot)) return false
             val child = children[slot] ?: return false
             if (child.element == null) return false
             for (kind in 0 until PictureMap.KINDS) {
-                oldRanges[(i * PictureMap.KINDS + kind) * 2] = map.start(slot, kind)
-                oldRanges[(i * PictureMap.KINDS + kind) * 2 + 1] = map.end(slot, kind)
+                s.oldRanges[(i * PictureMap.KINDS + kind) * 2] = map.start(slot, kind)
+                s.oldRanges[(i * PictureMap.KINDS + kind) * 2 + 1] = map.end(slot, kind)
             }
             // The hitbox the view's own ones hang from is found through the first of them.
-            if (oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2] >=
-                oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2 + 1]
+            if (s.oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2] >=
+                s.oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2 + 1]
             ) {
                 return false
             }
@@ -1368,12 +1424,12 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.deferredStart = deferred.size
         // What was left out of the picture stays left out; nothing moved.
         enterView(cache)
-        if (segmentStarts.size < unique + 1) {
-            segmentStarts = IntArray(unique + 1)
-            segmentShifts = IntArray(unique + 1)
+        if (s.segmentStarts.size < unique + 1) {
+            s.segmentStarts = IntArray(unique + 1)
+            s.segmentShifts = IntArray(unique + 1)
         }
-        segmentCount = 0
-        segmentBase = cache.hitboxStart
+        s.segmentCount = 0
+        s.segmentBase = cache.hitboxStart
         var op = 0
         var float = 0
         var int = 0
@@ -1391,16 +1447,16 @@ class Window(private val host: WindowHost, private val root: View) {
                 // The part of the picture before this view.
                 scene.appendRange(
                     oldOps,
-                    op, oldRanges[at + PictureMap.OPS * 2],
-                    float, oldRanges[at + PictureMap.FLOATS * 2],
-                    int, oldRanges[at + PictureMap.INTS * 2],
-                    obj, oldRanges[at + PictureMap.OBJECTS * 2],
+                    op, s.oldRanges[at + PictureMap.OPS * 2],
+                    float, s.oldRanges[at + PictureMap.FLOATS * 2],
+                    int, s.oldRanges[at + PictureMap.INTS * 2],
+                    obj, s.oldRanges[at + PictureMap.OBJECTS * 2],
                 )
-                val boxStart = oldRanges[at + PictureMap.HITBOXES * 2]
-                segmentStarts[segmentCount] = box
-                segmentShifts[segmentCount] = boxShift
-                segmentCount++
-                hitboxes.appendRange(oldBoxes, box, boxStart, outerParent, clips.size, segmentBase, boxesMoved, newHitboxIndex)
+                val boxStart = s.oldRanges[at + PictureMap.HITBOXES * 2]
+                s.segmentStarts[s.segmentCount] = box
+                s.segmentShifts[s.segmentCount] = boxShift
+                s.segmentCount++
+                hitboxes.appendRange(oldBoxes, box, boxStart, outerParent, clips.size, s.segmentBase, boxesMoved, s.newHitboxIndex)
 
                 // The view itself, with what was around it when it painted last.
                 val newOps = scene.size
@@ -1411,7 +1467,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 val parent = oldBoxes.parents[boxStart]
                 val savedHitbox = currentHitbox
                 val savedClip = currentClip
-                currentHitbox = if (parent < 0) outerParent else newHitboxIndex.map(parent)
+                currentHitbox = if (parent < 0) outerParent else s.newHitboxIndex.map(parent)
                 val depth = map.depth(slot)
                 val childClip = map.clip(slot)
                 for (d in 0 until depth) clips.add(childClip ?: Rect.Zero)
@@ -1423,31 +1479,31 @@ class Window(private val host: WindowHost, private val root: View) {
                     currentClip = savedClip
                     currentHitbox = savedHitbox
                 }
-                lengthChange[PictureMap.OPS] = (scene.size - newOps) - (oldRanges[at + 1] - oldRanges[at])
-                lengthChange[PictureMap.FLOATS] = (scene.floatCount - newFloats) - (oldRanges[at + 3] - oldRanges[at + 2])
-                lengthChange[PictureMap.INTS] = (scene.intCount - newInts) - (oldRanges[at + 5] - oldRanges[at + 4])
-                lengthChange[PictureMap.OBJECTS] = (scene.objectCount - newObjects) - (oldRanges[at + 7] - oldRanges[at + 6])
-                val boxChange = (hitboxes.size - newBoxes) - (oldRanges[at + 9] - oldRanges[at + 8])
-                lengthChange[PictureMap.HITBOXES] = boxChange
-                map.shiftAfter(slot, lengthChange)
+                s.lengthChange[PictureMap.OPS] = (scene.size - newOps) - (s.oldRanges[at + 1] - s.oldRanges[at])
+                s.lengthChange[PictureMap.FLOATS] = (scene.floatCount - newFloats) - (s.oldRanges[at + 3] - s.oldRanges[at + 2])
+                s.lengthChange[PictureMap.INTS] = (scene.intCount - newInts) - (s.oldRanges[at + 5] - s.oldRanges[at + 4])
+                s.lengthChange[PictureMap.OBJECTS] = (scene.objectCount - newObjects) - (s.oldRanges[at + 7] - s.oldRanges[at + 6])
+                val boxChange = (hitboxes.size - newBoxes) - (s.oldRanges[at + 9] - s.oldRanges[at + 8])
+                s.lengthChange[PictureMap.HITBOXES] = boxChange
+                map.shiftAfter(slot, s.lengthChange)
                 boxShift += boxChange
                 if (boxChange != 0) boxesMoved = true
 
-                op = oldRanges[at + PictureMap.OPS * 2 + 1]
-                float = oldRanges[at + PictureMap.FLOATS * 2 + 1]
-                int = oldRanges[at + PictureMap.INTS * 2 + 1]
-                obj = oldRanges[at + PictureMap.OBJECTS * 2 + 1]
-                box = oldRanges[at + PictureMap.HITBOXES * 2 + 1]
+                op = s.oldRanges[at + PictureMap.OPS * 2 + 1]
+                float = s.oldRanges[at + PictureMap.FLOATS * 2 + 1]
+                int = s.oldRanges[at + PictureMap.INTS * 2 + 1]
+                obj = s.oldRanges[at + PictureMap.OBJECTS * 2 + 1]
+                box = s.oldRanges[at + PictureMap.HITBOXES * 2 + 1]
             }
             // The part after the last one.
             scene.appendRange(oldOps, op, oldOps.size, float, oldOps.floatCount, int, oldOps.intCount, obj, oldOps.objectCount)
-            segmentStarts[segmentCount] = box
-            segmentShifts[segmentCount] = boxShift
-            segmentCount++
-            hitboxes.appendRange(oldBoxes, box, oldBoxes.size, outerParent, clips.size, segmentBase, boxesMoved, newHitboxIndex)
+            s.segmentStarts[s.segmentCount] = box
+            s.segmentShifts[s.segmentCount] = boxShift
+            s.segmentCount++
+            hitboxes.appendRange(oldBoxes, box, oldBoxes.size, outerParent, clips.size, s.segmentBase, boxesMoved, s.newHitboxIndex)
             complete = true
         } finally {
-            segmentCount = 0
+            s.segmentCount = 0
             cache.dirtyCount = 0
             cache.canRepaintAround = false
             endViewPaint(cache, x, y, complete)
@@ -1713,10 +1769,6 @@ class Window(private val host: WindowHost, private val root: View) {
             pushTextStyle(popover.inheritedText)
             inherited = popover.inheritedValues
             try {
-                // The scrim belongs to nothing below it: hovering it hovers nothing there.
-                currentHitbox = -1
-                popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
-                currentHitbox = entry.parentHitbox
                 val area = if (popover.placement == Placement.Bottom) sheet else anchored
                 var node = popover.layoutBox(this, area, layoutEngine, area.height)
                 var placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
@@ -1724,8 +1776,16 @@ class Window(private val host: WindowHost, private val root: View) {
                     node = popover.layoutBox(this, area, layoutEngine, placed.height)
                     placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
+                // A sheet slides up as it opens and moves with a finger that pulls it down; its
+                // scrim fades with it. Laid out first, so that its height is known.
+                val pulled = popover.sheetOffset(this) + popover.sheetEntering(this, node.height)
+                popover.fadeScrim(pulled, node.height)
+                // The scrim belongs to nothing below it: hovering it hovers nothing there.
+                currentHitbox = -1
+                popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
+                currentHitbox = entry.parentHitbox
                 val boxFirst = hitboxes.size
-                popover.box.paint(Point(placed.x - node.x, placed.y - node.y), this)
+                popover.box.paint(Point(placed.x - node.x, placed.y - node.y + pulled), this)
                 val boxId = popover.box.idOrNull ?: continue
                 val anchorId = popover.parent?.idOrNull?.takeIf { hitboxes.indexOf(it) in 0 until boxFirst }
                 open.add(OpenPopover(id, popover, boxId, anchorId, boxFirst, hitboxes.size, restoreFocus = null))
@@ -2020,10 +2080,6 @@ class Window(private val host: WindowHost, private val root: View) {
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
-     * that back closes, so that [back] goes somewhere.
-     */
-    /**
      * The [PlatformView]s of the frame painted last, in paint order: where each is, how much
      * of it shows and whether something covers it. The host hears of a change through
      * [WindowHost.placePlatformViews].
@@ -2045,27 +2101,73 @@ class Window(private val host: WindowHost, private val root: View) {
         return null
     }
 
+    /**
+     * Whether an element with [Div.onBack] was painted in the last frame, or a popover is open
+     * that back closes, so that [back] goes somewhere.
+     */
     val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
+
+    // The element that follows the back gesture in progress (Div.onBackProgress), by id: the
+    // gesture usually renders its view again, which makes a new element under the same id.
+    private var backGestureTarget: ElementId? = null
 
     /**
      * The system's back action, sent by the host: runs the [Div.onBack] handler that was painted
      * last and returns `true`, or returns `false` when no element takes it and the host should do
-     * what back does on its platform.
+     * what back does on its platform. Plain Escape that no element used comes here too.
+     * It ends a back gesture that [backStarted] began.
      */
     fun back(): Boolean {
-        // Back closes what is open on top first, as Escape does: a sheet, a dialog, a menu.
+        backGestureTarget = null
+        // Back closes what is open on top first: a sheet, a dialog, a menu.
         val top = openPopovers.lastOrNull { it.popover.dismissible }
         if (top != null) {
             top.popover.onClose()
             return true
         }
-        if (hitboxes.backHandlers == 0) return false
-        for (i in hitboxes.size - 1 downTo 0) {
-            val handler = hitboxes.elements[i]?.backHandler ?: continue
-            handler()
-            return true
-        }
-        return false
+        val index = lastBackHandler()
+        if (index < 0) return false
+        hitboxes.elements[index]!!.backHandler!!()
+        return true
+    }
+
+    /**
+     * The system's back gesture began, sent by a host that shows back before it happens
+     * (Android 14's predictive back): the element that [back] would go to now hears it through
+     * [Div.onBackProgress], up to [back] or [backCancelled]. Nothing hears it while a popover
+     * is open that back closes.
+     */
+    fun backStarted(progress: Float, edge: BackEdge) {
+        backGestureTarget = null
+        if (openPopovers.any { it.popover.dismissible }) return
+        val index = lastBackHandler()
+        if (index < 0) return
+        backGestureTarget = hitboxes.ids[index]
+        sendBackGesture(BackGesturePhase.Started, progress, edge)
+    }
+
+    /** The back gesture that [backStarted] began went on, to [progress] from 0 to 1. */
+    fun backProgressed(progress: Float, edge: BackEdge) {
+        sendBackGesture(BackGesturePhase.Moved, progress, edge)
+    }
+
+    /** The user took back the gesture that [backStarted] began: back does not happen. */
+    fun backCancelled() {
+        sendBackGesture(BackGesturePhase.Cancelled, 0f, BackEdge.None)
+        backGestureTarget = null
+    }
+
+    private fun sendBackGesture(phase: BackGesturePhase, progress: Float, edge: BackEdge) {
+        val element = elementOf(backGestureTarget ?: return) ?: return
+        val handler = element.backProgressHandler ?: return
+        handler(BackGestureEvent(phase, progress.coerceIn(0f, 1f), edge))
+    }
+
+    /** Index of the hitbox of the [Div.onBack] painted last, or -1. */
+    private fun lastBackHandler(): Int {
+        if (hitboxes.backHandlers == 0) return -1
+        for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
+        return -1
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2383,7 +2485,10 @@ class Window(private val host: WindowHost, private val root: View) {
         // A press starts something new; a fling still running belongs to the last gesture.
         scrollLatch = null
         updateHover()
-        if (openPopovers.isNotEmpty()) closePopoversOutside(point)
+        outsidePress = null
+        if (openPopovers.isNotEmpty()) {
+            if (touch) outsidePress = point else closePopoversOutside(point)
+        }
         // The scrollbars are drawn over the content and take the press before it.
         if (button == MouseButton.Left && pressScrollbar(point)) return
         val chain = chainAt(point)
@@ -2416,6 +2521,7 @@ class Window(private val host: WindowHost, private val root: View) {
     ) {
         val point = Point(x, y)
         mouse = point
+        if (button == MouseButton.Left) touchLifted()
         if (button == MouseButton.Left && scrollbarPress != null) {
             endScrollbarDrag()
             updateHover()
@@ -2442,7 +2548,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (button == MouseButton.Left) {
             // A press that a native view had is its click, not one of the elements around it,
             // and a long press is not a click either.
-            if (platformPress == null && !clickSuppressed) {
+            if (platformPress == null && !clickSuppressed && !pressClaimed) {
                 val pressedSet = wasPressed.toSet()
                 val clickChain = chainAt(point).filter { it.id in pressedSet }
                 bubble(clickChain, MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)) { it.clickHandler }
@@ -2481,7 +2587,18 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
+    /**
+     * Holds the press ([holdPress]) and takes its click away: an element's own gesture (a sheet
+     * dragged down) has it, and what is under the finger when it lifts was not tapped.
+     */
+    internal fun claimPress() {
+        if (pressed.isEmpty()) return
+        holdPress()
+        pressClaimed = true
+    }
+
     private fun releasePress() {
+        pressClaimed = false
         pressHeld = false
         platformPress = null
         platformPressTaken = false
@@ -2574,6 +2691,18 @@ class Window(private val host: WindowHost, private val root: View) {
         } finally {
             clickSuppressed = false
         }
+    }
+
+    /** The finger lifted: the popovers it landed outside of close (see [outsidePress]). */
+    internal fun touchLifted() {
+        val point = outsidePress ?: return
+        outsidePress = null
+        if (openPopovers.isNotEmpty()) closePopoversOutside(point)
+    }
+
+    /** The platform took the touch back: it closes nothing. */
+    internal fun touchTakenBack() {
+        outsidePress = null
     }
 
     /** The touch became a scroll: what it pressed lets go, and a native view that shared it loses it. */
@@ -2845,13 +2974,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val key = event.key
         val modifiers = event.modifiers
         val plain = !modifiers.primary && !modifiers.alt && !modifiers.shift
-        if (key == Keys.Escape && plain) {
-            val top = openPopovers.lastOrNull { it.popover.dismissible }
-            if (top != null) {
-                top.popover.onClose()
-                return true
-            }
-        }
+        // Escape that no element used is back, as on the desktop the mouse's back button is: it
+        // closes the popover on top, else goes to the [Div.onBack] painted last. A text field
+        // or a list that has a meaning for Escape handles it first and keeps it.
+        if (key == Keys.Escape && plain && back()) return true
         if (key == "f10" && modifiers.shift && !modifiers.primary && !modifiers.alt) {
             val chain = chainOf(focused)
             val center = chain.firstOrNull()?.bounds?.center
@@ -3121,6 +3247,13 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Whether the focused element accepts text; hosts use it to decide about soft keyboards. */
     val acceptsTextInput: Boolean
         get() = chainOf(focused).any { it.element.textInputHandler != null || it.element.compositionHandler != null }
+
+    /**
+     * Whether the focused element takes several lines of text, a [textArea]: there Enter breaks
+     * the line, so a soft keyboard should offer a line break, not "done" or "send".
+     */
+    val acceptsMultiLineText: Boolean
+        get() = chainOf(focused).any { (it.element as? TextInput)?.isMultiLine == true }
 
     // -----------------------------------------------------------------------------------------
     // Input methods, called by the host (and by elements, to end a composition)

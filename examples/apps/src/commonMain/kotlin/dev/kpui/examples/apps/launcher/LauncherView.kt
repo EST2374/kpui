@@ -14,6 +14,9 @@ fun launcherThemes(): Themes {
     return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
 }
 
+/** The width of a settings row's choices, the same in every row. */
+private const val CHOICES_WIDTH = 176f
+
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
 private const val PULL_HEIGHT = 0.4f
 
@@ -240,9 +243,18 @@ class LauncherView(
             reportContentBehindBars(dark = !darkInk, color = if (darkInk) rgb(0xF4EDF2) else rgb(0x101018))
         }
         textColor(ink(lightWallpaper))
+        // The kids mode replaces the whole launcher: none of its gestures reach the tiles.
+        if (model.kids.active) {
+            onBack { model.kids.closePad() }
+            kidsHome()
+            if (model.kids.pad != PinPad.Closed) pinPad()
+            return@surface
+        }
         // Back closes what is open; on the home screen itself a launcher ignores it.
         onBack {
             when {
+                model.kids.pad != PinPad.Closed -> model.kids.closePad()
+                model.kids.setupOpen -> model.kids.closeSetup()
                 model.settingsOpen -> model.closeSettings()
                 model.menu != null -> model.closeMenu()
                 model.openFolder != null -> model.closeFolder()
@@ -275,9 +287,170 @@ class LauncherView(
         model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
-        if (model.settingsOpen) settingsSheet()
+        settingsSheet()
         if (model.widgetPickerOpen) widgetPicker()
         model.pendingRemoval?.let { removalQuestion(it) }
+        if (model.kids.setupOpen) kidsSetup()
+        if (model.kids.pad != PinPad.Closed) pinPad()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Kids mode
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The kids mode's home screen: the time, the chosen apps as large tiles two to a row, and a
+     * quiet button for the parents that asks for the PIN.
+     */
+    private fun ParentElement.kidsHome() = div {
+        id("kids")
+        val safe = SystemAppearance.safeArea
+        flex1(); col(); gap(20.px); px(20.px)
+        pt((24f + safe.top).px); pb((16f + safe.bottom).px)
+        if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
+        div {
+            col(); gap(2.px); flexNone()
+            text(model.time) { size(56.px); weight(FontWeight.Light) }
+            text(model.date) { size(16.px); opacity(0.82f) }
+        }
+        div {
+            id("kids-tiles")
+            flex1(); minH(0.px); col(); gap(14.px); overflowYScroll()
+            for (pair in model.kidsApps.chunked(2)) {
+                div {
+                    row(); gap(14.px); flexNone()
+                    for (app in pair) kidsTile(app)
+                    if (pair.size == 1) div { flex1() }
+                }
+            }
+        }
+        div {
+            row(); justifyEnd(); flexNone()
+            div {
+                id("kids-leave")
+                row(); itemsCenter(); gap(6.px); px(14.px); py(8.px); roundedFull(); cursorPointer()
+                bg(Color.White.withAlpha(0.10f)); active { opacity(0.6f) }
+                onClick { model.kids.askToLeave() }
+                text("Parents") { size(13.px); opacity(0.8f) }
+            }
+        }
+    }
+
+    /** One app of the kids mode: a large drop-shaped tile with its icon and name. */
+    private fun ParentElement.kidsTile(app: LauncherApp) = div {
+        id("kids-" + app.id)
+        flex1(); minW(0.px); col(); itemsCenter(); justifyCenter(); gap(12.px); py(24.px); cursorPointer()
+        rounded(32.px, 6.px, 32.px, 32.px); bg(Color.White.withAlpha(0.12f))
+        active { opacity(0.6f) }
+        onClick { event -> model.open(app, event.bounds) }
+        appGlyph(app, 80.px)
+        text(app.label) { size(18.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+    }
+
+    /**
+     * Where a parent picks the kids mode's apps, before choosing its PIN: every app, each a row
+     * that a tap turns on or off.
+     */
+    private fun ParentElement.kidsSetup() = div {
+        id("kids-setup")
+        val safe = SystemAppearance.safeArea
+        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
+        bg(rgb(0x202027)); textColor(Color.White)
+        animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        control()
+        onClick {}
+        text("Kids mode") { size(22.px); weight(FontWeight.Medium); flexNone() }
+        text("Choose the apps a child may open. The home screen then shows only these, until your PIN ends it.") {
+            size(14.px); color(Color.White.withAlpha(0.7f)); flexNone()
+        }
+        div {
+            id("kids-apps")
+            flex1(); minH(0.px); col(); gap(4.px); overflowYScroll()
+            for (app in model.apps) {
+                val on = model.kids.allows(app.id)
+                div {
+                    id("kids-app-" + app.id)
+                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); rounded(18.px, 4.px, 18.px, 18.px); cursorPointer(); flexNone()
+                    if (on) bg(KidsGreen.withAlpha(0.16f))
+                    active { opacity(0.6f) }
+                    onClick { model.kids.toggle(app.id) }
+                    appGlyph(app, 40.px)
+                    text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
+                    div {
+                        size(22.px); roundedFull(); flexNone()
+                        if (on) bg(KidsGreen) else border(2.px, Color.White.withAlpha(0.4f))
+                    }
+                }
+            }
+        }
+        div {
+            row(); gap(8.px); justifyEnd(); flexNone()
+            dialogButton("kids-cancel", "Cancel", primary = false) { model.kids.closeSetup() }
+            if (model.kids.apps.isNotEmpty()) {
+                dialogButton("kids-next", "Choose PIN", primary = true) { model.kids.choosePin() }
+            }
+        }
+    }
+
+    /** The PIN pad over everything: dots for the digits typed, a line for what went wrong, the keys. */
+    private fun ParentElement.pinPad() = div {
+        id("pin-pad")
+        val kids = model.kids
+        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        col(); itemsCenter(); justifyCenter(); p(24.px)
+        bg(Color.Black.withAlpha(0.6f)); textColor(Color.White)
+        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        control()
+        onClick { kids.closePad() }
+        div {
+            col(); itemsCenter(); gap(18.px); p(24.px); w(Fraction(1f)); maxW(320.px)
+            rounded(28.px, 6.px, 28.px, 28.px); bg(rgb(0x202027))
+            shadow(Color.Black.withAlpha(0.5f), 24.px)
+            control()
+            onClick {}
+            val title = when (kids.pad) {
+                PinPad.Choose -> "Choose a PIN"
+                PinPad.Confirm -> "Enter the PIN again"
+                else -> "Enter the parents' PIN"
+            }
+            text(title) { size(18.px); weight(FontWeight.Medium) }
+            div {
+                id("pin-dots")
+                row(); gap(14.px)
+                for (i in 0 until KidsMode.PIN_LENGTH) {
+                    div {
+                        size(14.px); roundedFull()
+                        if (i < kids.entry.length) bg(Color.White) else border(2.px, Color.White.withAlpha(0.5f))
+                    }
+                }
+            }
+            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else rgb(0xF2B8B5)) }
+            div {
+                col(); gap(10.px); w(Fraction(1f))
+                if (kids.waiting) opacity(0.35f)
+                for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
+                    div {
+                        row(); gap(10.px)
+                        for (d in row) pinKey("pin-$d", d.toString()) { kids.digit(d) }
+                    }
+                }
+                div {
+                    row(); gap(10.px)
+                    pinKey("pin-cancel", "Cancel", small = true) { kids.closePad() }
+                    pinKey("pin-0", "0") { kids.digit(0) }
+                    pinKey("pin-erase", "Delete", small = true) { kids.erase() }
+                }
+            }
+        }
+    }
+
+    private fun ParentElement.pinKey(key: String, label: String, small: Boolean = false, action: () -> Unit) = div {
+        id(key)
+        flex1(); row(); justifyCenter(); itemsCenter(); h(56.px); roundedFull(); cursorPointer()
+        bg(Color.White.withAlpha(if (small) 0.04f else 0.10f)); active { opacity(0.6f) }
+        onClick { action() }
+        text(label) { size(if (small) 14.px else 22.px); if (!small) weight(FontWeight.Light) }
     }
 
     /** Asks before a minus takes something off the home screen. */
@@ -1154,19 +1327,21 @@ class LauncherView(
     // Settings
     // -----------------------------------------------------------------------------------------
 
-    /** A sheet over the edit mode with what the user can change: the clock, the drawer, the badges. */
-    private fun ParentElement.settingsSheet() = div {
-        id("settings")
-        absolute(); left(0.px); right(0.px); bottom(0.px)
-        col(); gap(14.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
-        shadow(Color.Black.withAlpha(0.5f), 24.px)
-        animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
-        // A press here is no press on a free place, and a swipe here turns no page.
-        control()
-        val settings = model.settings
+    /**
+     * A bottom sheet over the edit mode with what the user can change: the clock, the drawer, the
+     * badges. As kpui's [sheet] it dims the home screen, and a tap there, Back or Escape closes it.
+     */
+    private fun ParentElement.settingsSheet() = sheet(
+        model.settingsOpen,
+        onClose = { model.closeSettings() },
+        style = {
+            id("settings")
+            gap(14.px); px(20.px)
+            roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+        },
+    ) {
         div {
-            row(); itemsCenter()
+            row(); itemsCenter(); flexNone()
             text("Settings") { size(20.px); weight(FontWeight.Medium); flex1() }
             div {
                 id("close-settings"); px(14.px); py(8.px); roundedFull(); cursorPointer(); bg(Color.White.withAlpha(0.12f))
@@ -1175,6 +1350,17 @@ class LauncherView(
                 text("Close") { size(14.px) }
             }
         }
+        // On its side the phone has less height than the rows need: they scroll under the title.
+        div {
+            id("settings-rows")
+            col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
+            settingRows()
+        }
+    }
+
+    /** The rows of the [settingsSheet], each a label and its choices. */
+    private fun ParentElement.settingRows() {
+        val settings = model.settings
         settingRow("Clock widget") {
             choice("clock-shown", "Shown", model.clockSpot != null) { model.addClock() }
             choice("clock-hidden", "Hidden", model.clockSpot == null) { model.removeClock() }
@@ -1206,7 +1392,7 @@ class LauncherView(
         if (settings.badges && !model.notificationAccess) {
             div {
                 id("allow-notifications")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer()
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
                 bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestNotificationAccess() }
                 text("Badges need access to notifications. Allow it…") { size(13.px); flex1() }
@@ -1219,11 +1405,14 @@ class LauncherView(
         if (settings.doubleTapLock && !model.lockAccess) {
             div {
                 id("allow-lock")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer()
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
                 bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestLockAccess() }
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's…") { size(13.px); flex1() }
             }
+        }
+        settingRow("Kids mode") {
+            choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
     }
 
@@ -1317,10 +1506,12 @@ class LauncherView(
     }
 
     private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
-        row(); itemsCenter(); gap(8.px)
-        text(label) { size(15.px); flex1(); color(Color.White.withAlpha(0.9f)) }
+        row(); itemsCenter(); gap(8.px); flexNone()
+        text(label) { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
+        // Every row's choices are as wide as the others and split it evenly, so they line up
+        // in one column down the sheet, wide enough for "Centred" and "Custom".
         div {
-            row(); gap(4.px); p(3.px); roundedFull(); bg(Color.White.withAlpha(0.08f))
+            row(); gap(2.px); p(3.px); w(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
             choices()
         }
     }
@@ -1329,10 +1520,13 @@ class LauncherView(
         val chip = Div()
         chip.apply {
             id(key)
-            px(12.px); py(6.px); roundedFull(); cursorPointer()
+            flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
             if (selected) bg(rgb(0x8AB4F8)) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
-            text(label) { size(13.px); color(if (selected) Color.Black else Color.White) }
+            text(label) {
+                size(13.px); color(if (selected) Color.Black else Color.White)
+                if (selected) weight(FontWeight.Medium)
+            }
         }
         add(chip)
     }
@@ -1808,6 +2002,9 @@ class LauncherView(
 
         /** The shadow under the home screen's light text: the clock, the date and the labels. */
         val LabelShadow = TextShadow(Color.Black.withAlpha(0.55f), offsetY = 1f, blur = 4f)
+
+        /** The kids mode's calm green: the apps a parent picked. */
+        val KidsGreen = rgb(0x7FC8A0)
 
         /** The view's own wallpapers, where there is no system one (the desktop, the tests). */
         val DarkWallpaper = linearGradient(160f, 0f to hsla(262f, 0.42f, 0.34f), 0.55f to hsla(228f, 0.48f, 0.22f), 1f to hsla(200f, 0.60f, 0.14f))

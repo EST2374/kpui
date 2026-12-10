@@ -8,8 +8,8 @@ import dev.kpui.examples.apps.SampleDates
 
 /**
  * A photo or a video of the phone's media: [taken] when (milliseconds since 1970), its size in
- * pixels where the store knows it, the [bucket] (the folder: "Camera", "Screenshots") and, for
- * a [video], how long it runs.
+ * pixels where the store knows it, the [bucket] (the folder: "Camera", "Screenshots"), for a
+ * [video] how long it runs, and whether the user marked it as a [favorite] (Android 11+).
  */
 data class MediaItem(
     val id: Long,
@@ -20,7 +20,22 @@ data class MediaItem(
     val durationMillis: Long = 0,
     val bucket: String = "",
     val mime: String = "",
-)
+    val favorite: Boolean = false,
+    /** The file's name, for the details (G5). */
+    val name: String = "",
+    /** The file's size in bytes, 0 where unknown. */
+    val bytes: Long = 0,
+    /** For an item in the trash: when the system deletes it for good (milliseconds), else 0. */
+    val expires: Long = 0,
+    /**
+     * For a photo another app handed over that is not (yet) found in the library (G6): where to
+     * read it, a platform URI. Empty for the library's own media.
+     */
+    val uri: String = "",
+) {
+    /** Whether this came from another app and is shown on its own, outside the library. */
+    val outside: Boolean get() = uri.isNotEmpty()
+}
 
 /**
  * The media as a source last gave them, newest first, and the [generation] it was at: handed
@@ -52,6 +67,12 @@ interface MediaSource {
     fun picture(item: MediaItem): ImageRequest = thumbnail(item)
 
     /**
+     * A player for the video [item] (G3) that tells [listener] how it goes, or `null` where this
+     * source plays no videos. It must not call [listener] before this returns.
+     */
+    fun player(item: MediaItem, listener: VideoListener): VideoPlayer? = null
+
+    /**
      * [item]'s pixels for the editor (G9), upright, no side longer than [maxSide] (smaller
      * pictures keep their size); `null` when they cannot be read. Switches to a background
      * thread itself.
@@ -69,6 +90,94 @@ interface MediaSource {
 
     /** Whether [pixels] and [saveCopy] work: the editor is offered only then. */
     val canEdit: Boolean get() = false
+
+    // G5: what the user does with the media. Each returns whether it happened: the platform
+    // may ask the user to confirm, and the user may say no.
+
+    /** Whether [share], [favorite], [trash] and the rest of G5 work on this source. */
+    val canChange: Boolean get() = false
+
+    /** Offers [items] to other apps (the system's share sheet). */
+    suspend fun share(items: List<MediaItem>): Boolean = false
+
+    /** Marks [items] as favourites, or no longer, as [on] says. */
+    suspend fun favorite(items: List<MediaItem>, on: Boolean): Boolean = false
+
+    /** Moves [items] to the trash, from where the system deletes them after 30 days. */
+    suspend fun trash(items: List<MediaItem>): Boolean = false
+
+    /** Takes [items] out of the trash again. */
+    suspend fun restore(items: List<MediaItem>): Boolean = false
+
+    /** Deletes [items] for good, from the trash or not. */
+    suspend fun delete(items: List<MediaItem>): Boolean = false
+
+    /** What is in the trash, the last deleted first, each with when it [MediaItem.expires]. */
+    suspend fun trashed(): List<MediaItem> = emptyList()
+
+    /** Offers [item] to the system as the wallpaper (its own crop and choice of screens). */
+    suspend fun setAsWallpaper(item: MediaItem): Boolean = false
+
+    /** Offers [item] to the other apps that show such files. */
+    suspend fun openWith(item: MediaItem): Boolean = false
+
+    /**
+     * A photo another app hands over by its [uri] (G6: a file manager, a chat, the camera's
+     * last shot): what can be told about it (name, size), with [MediaItem.uri] set, and as
+     * [MediaItem.id] the library's id when it is one of the library's photos (else −1), so that
+     * the viewer can show it among its neighbours once the library is read.
+     */
+    suspend fun outside(uri: String, mime: String): MediaItem =
+        MediaItem(id = -1, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri)
+
+    /**
+     * What [item]'s own data says (its EXIF), for the details (G2): the camera, the exposure and
+     * the place. Switches to a background thread itself; an empty [PhotoInfo] where it says nothing.
+     */
+    suspend fun info(item: MediaItem): PhotoInfo = PhotoInfo()
+}
+
+/**
+ * What a photo's own data (EXIF) tells about it, for the details sheet (G2). Each part is
+ * missing (empty, `null`) where the photo does not say it, or, for the place, where the app may
+ * not read it (Android redacts it without `ACCESS_MEDIA_LOCATION`).
+ */
+data class PhotoInfo(
+    /** The camera: "samsung SM-S928B". */
+    val camera: String = "",
+    /** The aperture, the exposure time, the ISO and the focal length: "f/1.7 · 1/120 s · ISO 50 · 6.3 mm". */
+    val exposure: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+)
+
+/**
+ * [picture] decoded at no more than [maxPixels], however large the element showing it grows:
+ * a zoomed photo asks for its pixels at the zoomed size, which for a 200 MP photo no bitmap
+ * holds (tiles at the zoom's resolution are K9's). The key stays the picture's, so the decode
+ * for the screen is shown until the larger one has come.
+ */
+class CappedPicture(
+    val picture: ImageRequest,
+    val maxPixels: Long,
+    /** Told the key when the picture cannot be read: the loader keeps that to itself (FEEDBACK.md, gallery 19). */
+    val onFailed: (Any) -> Unit = {},
+) : ImageRequest() {
+    override val key: Any get() = picture.key
+
+    override suspend fun load(width: Int, height: Int): Image? {
+        val asked = width.toLong() * height
+        val f = if (asked <= maxPixels) 1.0 else kotlin.math.sqrt(maxPixels.toDouble() / asked)
+        val image = try {
+            picture.load(maxOf(1, (width * f).toInt()), maxOf(1, (height * f).toInt()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (image == null) onFailed(key)
+        return image
+    }
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */
@@ -89,6 +198,11 @@ class SampleMedia(
     private val toImage: ((Pixels) -> Image?)? = null,
     /** The longest side of the made-up pixels the editor gets. */
     private val pixelSide: Int = 64,
+    /**
+     * The time in milliseconds by which the made-up videos play: real time unless a test gives
+     * its [dev.kpui.VirtualClock]'s.
+     */
+    private val clock: () -> Long = realTime(),
 ) : MediaSource {
     override val need = Need(listOf(SamplePermissions.Photos), partly = listOf(SamplePermissions.SelectedPhotos))
 
@@ -121,8 +235,11 @@ class SampleMedia(
                 height = if (portrait) 4000 else 3000,
                 video = video,
                 durationMillis = if (video) (3 + next(170)) * 1000L else 0,
-                bucket = if (next(6) == 0) "Screenshots" else "Camera",
+                bucket = if (next(6) == 0) "Screenshots" else otherFolder(i),
                 mime = if (video) "video/mp4" else "image/jpeg",
+                favorite = i % 29 == 5,
+                name = if (video) "VID_${1000 + i}.mp4" else "IMG_${1000 + i}.jpg",
+                bytes = if (video) 4_000_000L * (1 + i % 5) else 1_500_000L + 37_000L * (i % 40),
             )
             // Mostly minutes apart within a day, now and then days apart.
             at -= when (next(10)) {
@@ -133,6 +250,14 @@ class SampleMedia(
         }
     }
 
+    // A few folders besides the camera's, decided by the index alone so that the generator's
+    // sequence, and with it every other value, stays as it was before albums (G4).
+    private fun otherFolder(i: Int): String = when (i % 17) {
+        4 -> "Download"
+        9, 13 -> "WhatsApp Images"
+        else -> "Camera"
+    }
+
     override suspend fun media(previous: MediaSnapshot?): MediaSnapshot {
         reads++
         if (previous != null) incrementalReads++
@@ -140,6 +265,10 @@ class SampleMedia(
     }
 
     override fun thumbnail(item: MediaItem): ImageRequest = SampleThumbnail(item, picture)
+
+    // A picture of its own for the viewer, as Android's is not its thumbnail: the viewer shows
+    // the thumbnail under it until it has come.
+    override fun picture(item: MediaItem): ImageRequest = SampleThumbnail(item, picture, "sample-picture:")
 
     override fun observe(onChange: () -> Unit): Subscription {
         watchers += onChange
@@ -185,6 +314,92 @@ class SampleMedia(
         return id
     }
 
+    // G5, in memory: what the tests check.
+
+    private val trash = ArrayList<MediaItem>()
+
+    /** What [share] was asked to share, last call last. */
+    val shared = ArrayList<List<MediaItem>>()
+
+    /** What the made-up user answers when asked to confirm a change: yes unless a test says no. */
+    var confirms = true
+
+    /** When [trash] runs: the trash's 30 days count from it. */
+    var now: Long = now
+
+    override val canChange: Boolean get() = true
+
+    // "sample:<id>" is one of the library's photos; anything else is a file from elsewhere.
+    override suspend fun outside(uri: String, mime: String): MediaItem {
+        val named = if (uri.startsWith("sample:")) uri.removePrefix("sample:").toLongOrNull() else null
+        val id = named?.takeIf { n -> items.any { it.id == n } } ?: -1
+        return MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = uri.substringAfterLast('/'))
+    }
+
+    override suspend fun share(items: List<MediaItem>): Boolean {
+        shared += items
+        return true
+    }
+
+    override suspend fun favorite(items: List<MediaItem>, on: Boolean): Boolean =
+        change { ids -> replace(ids) { it.copy(favorite = on) } }(items)
+
+    override suspend fun trash(items: List<MediaItem>): Boolean = change { ids ->
+        val moved = this.items.filter { it.id in ids }
+        this.items.removeAll { it.id in ids }
+        trash += moved.map { it.copy(expires = now + 30 * SampleDates.DAY) }
+    }(items)
+
+    override suspend fun restore(items: List<MediaItem>): Boolean = change { ids ->
+        val back = trash.filter { it.id in ids }
+        trash.removeAll { it.id in ids }
+        this.items += back.map { it.copy(expires = 0) }
+    }(items)
+
+    override suspend fun delete(items: List<MediaItem>): Boolean = change { ids ->
+        this.items.removeAll { it.id in ids }
+        trash.removeAll { it.id in ids }
+    }(items)
+
+    override suspend fun trashed(): List<MediaItem> = trash.sortedByDescending { it.expires }
+
+    /** What [setAsWallpaper] and [openWith] were asked for. */
+    val offered = ArrayList<String>()
+
+    override suspend fun setAsWallpaper(item: MediaItem): Boolean {
+        offered += "wallpaper:${item.id}"
+        return true
+    }
+
+    // Every third photo has a place, in Vienna; all of them the same made-up camera.
+    override suspend fun info(item: MediaItem): PhotoInfo = if (item.video) PhotoInfo() else PhotoInfo(
+        camera = "Sample camera",
+        exposure = "f/1.8 · 1/120 s · ISO 100 · 6.3 mm",
+        latitude = if (item.id % 3 == 0L) 48.2082 else null,
+        longitude = if (item.id % 3 == 0L) 16.3738 else null,
+    )
+
+    override suspend fun openWith(item: MediaItem): Boolean {
+        offered += "open:${item.id}"
+        return true
+    }
+
+    // Asks the made-up user, then changes the media and tells whoever observes.
+    private fun change(apply: (Set<Long>) -> Unit): (List<MediaItem>) -> Boolean = { items ->
+        if (!confirms || items.isEmpty()) {
+            false
+        } else {
+            apply(items.mapTo(HashSet()) { it.id })
+            generation++
+            for (watcher in watchers.toList()) watcher()
+            true
+        }
+    }
+
+    private fun replace(ids: Set<Long>, with: (MediaItem) -> MediaItem) {
+        for (i in items.indices) if (items[i].id in ids) items[i] = with(items[i])
+    }
+
     /** A new photo, as from the camera: it tells whoever observes. */
     fun add(item: MediaItem) {
         items += item
@@ -192,8 +407,95 @@ class SampleMedia(
         for (watcher in watchers.toList()) watcher()
     }
 
-    private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?) : ImageRequest() {
-        override val key: Any = "sample:${item.id}"
+    /** The made-up players handed out, the last one last. */
+    val players = ArrayList<SamplePlayer>()
+
+    /** The ids of the videos whose made-up player fails, as a broken file's would. */
+    var brokenVideos: Set<Long> = emptySet()
+
+    override fun player(item: MediaItem, listener: VideoListener): VideoPlayer? =
+        SamplePlayer(item, listener, clock, broken = item.id in brokenVideos).also { players += it }
+
+    /**
+     * A made-up player: prepared once it is first asked to play, playing by [clock] and ended at
+     * the item's length, which it notices whenever its position is read. [broken] makes it fail.
+     */
+    class SamplePlayer(
+        val item: MediaItem,
+        private val listener: VideoListener,
+        private val clock: () -> Long,
+        private val broken: Boolean = false,
+    ) : VideoPlayer {
+        override val key: Any = "sample-video:${item.id}"
+        var prepared = false
+            private set
+        var playing = false
+            private set
+        var muted = false
+            private set
+        var released = false
+            private set
+        /** The seeks asked for, with whether each was exact. */
+        val seeks = ArrayList<Pair<Long, Boolean>>()
+        private var from = 0L
+        private var since = 0L
+
+        override val position: Long
+            get() {
+                if (!playing) return from
+                val at = from + (clock() - since)
+                if (item.durationMillis in 1..at) {
+                    from = item.durationMillis
+                    playing = false
+                    listener.ended()
+                    return from
+                }
+                return at
+            }
+
+        override fun play() {
+            if (broken) {
+                listener.failed()
+                return
+            }
+            if (!prepared) {
+                prepared = true
+                listener.prepared(item.durationMillis)
+            }
+            if (playing) return
+            since = clock()
+            playing = true
+        }
+
+        override fun pause() {
+            from = position
+            playing = false
+        }
+
+        override fun seekTo(millis: Long, exact: Boolean) {
+            seeks += millis to exact
+            from = millis
+            since = clock()
+        }
+
+        override fun mute(on: Boolean) {
+            muted = on
+        }
+
+        override fun release() {
+            playing = false
+            released = true
+        }
+    }
+
+    private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?, prefix: String = "sample:") : ImageRequest() {
+        override val key: Any = "$prefix${item.id}"
         override suspend fun load(width: Int, height: Int): Image? = picture?.invoke(item, width, height)
     }
+}
+
+// Milliseconds since the first call, from the platform's monotonic clock.
+private fun realTime(): () -> Long {
+    val start = kotlin.time.TimeSource.Monotonic.markNow()
+    return { start.elapsedNow().inWholeMilliseconds }
 }

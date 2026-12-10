@@ -33,6 +33,9 @@ internal class FakeTextSystem : TextSystem {
             override val minIntrinsicWidth = (text.split(' ').maxOfOrNull { it.length } ?: 0) * advance
             override val maxIntrinsicWidth = text.length * advance
             override val lineCount = lines
+            // Like a real font: the glyphs stand four fifths of the font size below the top of a
+            // line's box (half the leading above it), and like real layouts on a whole pixel.
+            override val firstBaseline = kotlin.math.floor((lineHeight - style.fontSize) / 2f + style.fontSize * 0.8f + 0.5f)
             override fun caretX(offset: Int) = offset * advance
             override fun offsetAt(x: Float, y: Float) = ((x + advance / 2f) / advance).toInt().coerceIn(0, text.length)
         }
@@ -240,6 +243,26 @@ class WindowTest {
     private fun Window.redraw() = draw(200f, 200f)
 
     private fun Scene.quads() = ops.filterIsInstance<DrawOp.Quad>()
+
+    @Test
+    fun textsAndATextInputInARowStandOnOneBaseline() {
+        val (window, _, _) = window {
+            div {
+                row(); itemsBaseline()
+                // Boxes around the texts, which a test can find; a box stands on its first child's baseline.
+                div { id("label"); onClick {}; text("Name") { size(12.px) } }
+                div { id("big"); onClick {}; text("Big") { size(24.px) } }
+                textInput("", {}) { id("field"); textSize(16.px); p(6.px) }
+            }
+        }
+        // The fake text system puts a line's baseline at 0.9 of its font size from its top, on
+        // a whole pixel: 11 for 12 px, 22 for 24 px, 14 for 16 px.
+        val line = window.boundsOf("big").y + 22f
+        assertEquals(line, window.boundsOf("label").y + 11f)
+        assertEquals(line, window.boundsOf("field").y + 6f + 14f)
+        // The largest text sets the line: nothing is above the top of the row.
+        assertEquals(0f, window.boundsOf("big").y)
+    }
 
     @Test
     fun aTestFindsElementsByIdAndTextsByWhatTheySay() {
@@ -991,6 +1014,121 @@ class WindowTest {
     }
 
     @Test
+    fun aFingerOnTheScrimClosesTheSheetWhenItLiftsAndNotWhenThePlatformTakesItBack() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                onBack { log.add("page back") }
+                popover(open = count == 0, onClose = { count++ }, placement = Placement.Bottom, modal = true) {
+                    h(40.px)
+                }
+            }
+        }
+        window.redraw()
+        // Android's back gesture: the window gets the finger landing at its edge, then the system
+        // takes it back and sends back. Only the sheet closes, not the page behind it as well.
+        window.touchDown(0, 1f, 10f, 0L)
+        window.touchMove(0, 30f, 10f, 50L)
+        window.touchCancel()
+        assertEquals(0, view.count)
+        assertTrue(window.back())
+        assertEquals(1, view.count)
+        assertEquals(emptyList(), view.log)
+
+        // A tap on the scrim closes the sheet as the finger lifts.
+        view.count = 0
+        window.redraw()
+        window.touchDown(0, 10f, 10f, 1000L)
+        assertEquals(0, view.count)
+        window.touchUp(0, 10f, 10f, 1050L)
+        assertEquals(1, view.count)
+    }
+
+    @Test
+    fun aSheetFollowsADragDownClosesPastAQuarterAndElseGlidesBack() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                popover(open = count == 0, onClose = { count = 1 }, placement = Placement.Bottom, modal = true) {
+                    h(80.px)
+                    div { id("action"); h(40.px); onClick { log.add("action") } }
+                }
+            }
+        }
+        var now = 1_000_000_000L
+        fun frame() = window.draw(200f, 200f, timeNanos = now)
+        frame()
+        val top = window.boundsOf("box").y
+        assertEquals(120f, top)
+        // A drag that starts on a button: the sheet follows the finger, past the slop.
+        val start = window.boundsOf("action").center
+        window.mouseDown(start.x, start.y)
+        window.mouseMove(start.x, start.y + 4f)
+        frame()
+        assertEquals(top, window.boundsOf("box").y, "within the slop it stays")
+        window.mouseMove(start.x, start.y + 18f)
+        frame()
+        assertEquals(top + 10f, window.boundsOf("box").y)
+        // Let go short of a quarter of its height: no click, and it glides back.
+        window.mouseUp(start.x, start.y + 18f)
+        assertEquals(emptyList<String>(), view.log, "the button under the finger was not tapped")
+        assertEquals(0, view.count)
+        frame()
+        now += 100_000_000L
+        frame()
+        val halfWay = window.boundsOf("box").y
+        assertTrue(halfWay > top && halfWay < top + 10f, "on its way back: $halfWay")
+        now += 200_000_000L
+        frame()
+        assertEquals(top, window.boundsOf("box").y)
+        // Pulled down past a quarter, it closes.
+        window.mouseDown(100f, 130f)
+        window.mouseMove(100f, 150f)
+        window.mouseMove(100f, 160f)
+        frame()
+        window.mouseUp(100f, 160f)
+        assertEquals(1, view.count)
+        // A tap on the button still is one.
+        view.count = 0
+        frame()
+        window.click("action")
+        assertEquals(listOf("action"), view.log)
+    }
+
+    @Test
+    fun aSheetSlidesUpWhenItOpensAndItsScrimFadesIn() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                popover(open = count == 1, onClose = { count = 0 }, placement = Placement.Bottom, modal = true) {
+                    h(80.px)
+                    div { id("action"); h(40.px); onClick { log.add("action") } }
+                }
+            }
+        }
+        var now = 1_000_000_000L
+        fun frame() = window.draw(200f, 200f, timeNanos = now)
+        frame()
+        view.count = 1
+        frame()
+        val first = window.boundsOf("box").y
+        assertTrue(first >= 199f, "it starts below the window: $first")
+        now += 100_000_000L
+        frame()
+        val halfWay = window.boundsOf("box").y
+        assertTrue(halfWay > 120f && halfWay < first, "on its way up: $halfWay")
+        now += 200_000_000L
+        frame()
+        assertEquals(120f, window.boundsOf("box").y)
+        // Closed and opened again, it slides up again.
+        view.count = 0
+        frame(); now += 16_000_000L; frame(); now += 16_000_000L; frame()
+        view.count = 1
+        frame()
+        assertTrue(window.boundsOf("box").y >= 199f)
+    }
+
+    @Test
     fun placementFlipsShiftsAndShrinksAtTheWindowsEdges() {
         val window = Rect(0f, 0f, 200f, 200f)
         val area = Rect(8f, 8f, 184f, 184f)
@@ -1398,6 +1536,50 @@ class WindowTest {
     }
 
     @Test
+    fun anAnimatedStyleFollowsATargetThatKeepsChanging() {
+        val host = FakeHost()
+        val view = TestView {
+            div { div { size(10.px); bg(Color.Black); animate(count * 10f, 100) { ml(it.px) } } }
+        }
+        val window = Window(host, view)
+        fun x(time: Long) = window.draw(200f, 200f, 1f, time * 1_000_000L).quads().single().bounds.x
+        assertEquals(0f, x(0))
+        view.count = 1
+        assertEquals(0f, x(10), "a single change glides")
+        // As a progress bar does behind a dragged slider: a frame later, the next value.
+        view.count = 2
+        assertEquals(20f, x(20), "a change soon after the last is taken at once")
+        view.count = 3
+        assertEquals(30f, x(30))
+        view.count = 10
+        assertEquals(30f, x(200), "after a rest it glides again")
+        val midway = x(250)
+        assertTrue(midway > 30f && midway < 100f)
+        assertEquals(100f, x(400))
+    }
+
+    @Test
+    fun aGlideAfterChangesWithoutOneStaysAGlide() {
+        val host = FakeHost()
+        // A panel that follows a finger (no duration) and settles with a glide when it lifts.
+        val view = TestView {
+            div { div { size(10.px); bg(Color.Black); animate(count.toFloat(), if (count < 50) 0 else 100) { ml(it.px) } } }
+        }
+        val window = Window(host, view)
+        fun x(time: Long) = window.draw(200f, 200f, 1f, time * 1_000_000L).quads().single().bounds.x
+        assertEquals(0f, x(0))
+        view.count = 1
+        assertEquals(1f, x(10))
+        view.count = 2
+        assertEquals(2f, x(20))
+        view.count = 100
+        assertEquals(2f, x(30), "the finger lifted: the settling glides")
+        val midway = x(80)
+        assertTrue(midway > 2f && midway < 100f)
+        assertEquals(100f, x(200))
+    }
+
+    @Test
     fun anAnimatedStyleWithAStartGlidesInWhenItsElementAppears() {
         val host = FakeHost()
         val view = TestView {
@@ -1565,6 +1747,48 @@ class WindowTest {
         val again = window.redraw()
         assertEquals(listOf(1, 2, 1), listOf(root.renders, changing.renders, sibling.renders))
         assertEquals(2, again.quads().size)
+        window.dispose()
+    }
+
+    @Test
+    fun aChangeTwoViewsDeepRepaintsAroundItInBothViewsAroundIt() {
+        // Each view paints something before and after the one inside it, of other kinds, so
+        // that a picture copied from the wrong place shows. A video's controls inside the
+        // viewer inside the gallery crashed this way (APPS-ROADMAP.md, G3).
+        val red = rgb(0xFF0000)
+        val green = rgb(0x00FF00)
+        val blue = rgb(0x0000FF)
+        // Its size stays, so nothing around it is laid out again: they only repaint around it.
+        val inner = CountingView { div { size(20.px); for (i in 0..value) div { absolute(); size(4.px); bg(rgb(0x101 + i)) } } }
+        val middle = CountingView {
+            div {
+                div { size(10.px); bg(green) }
+                child(inner)
+                text("middle")
+                div { size(10.px); bg(Color.Black); onClick { } }
+            }
+        }
+        val root = CountingView {
+            div {
+                text("before")
+                div { size(10.px); bg(red); onClick { } }
+                child(middle)
+                div { size(10.px); bg(blue) }
+                text("after")
+            }
+        }
+        val (window, _) = open(root)
+        window.redraw()
+        for (n in 1..3) {
+            inner.value = n
+            val scene = window.redraw()
+            assertEquals(listOf(1, 1, n + 1), listOf(root.renders, middle.renders, inner.renders))
+            assertEquals(listOf("before", "middle", "after"), scene.texts())
+            assertEquals(
+                listOf(red, green) + (0..n).map { rgb(0x101 + it) } + listOf(Color.Black, blue),
+                scene.quads().map { it.fill },
+            )
+        }
         window.dispose()
     }
 
@@ -2862,6 +3086,108 @@ class WindowTest {
         assertTrue(window.back())
         assertEquals(1, inner.value)
         window.dispose()
+    }
+
+    @Test
+    fun escapeThatNoElementUsedIsBack() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                if (text != "no page") onBack { log.add("page") }
+                // A field that has a meaning for Escape while count is 0.
+                div {
+                    size(20.px); focusable()
+                    onKeyDown { if (it.key == Keys.Escape && count == 0) log.add("field") else it.propagate() }
+                }
+                popover(open = count == 2, onClose = { count = 1 }) { h(20.px) }
+            }
+        }
+        window.keyDown(Keys.Tab)
+        assertTrue(window.keyDown(Keys.Escape))
+        assertEquals(listOf("field"), view.log)
+
+        // The field lets it pass: Escape goes back, unless a modifier is held.
+        view.count = 1
+        window.redraw()
+        assertTrue(window.keyDown(Keys.Escape))
+        assertFalse(window.keyDown(Keys.Escape, Modifiers(shift = true)))
+        assertEquals(listOf("field", "page"), view.log)
+
+        // A popover that back closes comes first.
+        view.count = 2
+        window.redraw()
+        assertTrue(window.keyDown(Keys.Escape))
+        assertEquals(1, view.count)
+        assertEquals(listOf("field", "page"), view.log)
+
+        // Without anywhere to go back to, Escape is not used.
+        view.text = "no page"
+        window.redraw()
+        assertFalse(window.keyDown(Keys.Escape))
+    }
+
+    @Test
+    fun theBackGestureGoesToTheElementThatBackWouldGoTo() {
+        val (window, view) = window {
+            div {
+                onBack { log.add("page back") }
+                onBackProgress { log.add("page ${it.phase} ${(it.progress * 10).toInt()} ${it.edge}") }
+                div {
+                    size(20.px)
+                    if (count == 1) {
+                        onBack { log.add("details back") }
+                        // The gesture renders the view again, as a screen that follows it does.
+                        onBackProgress { log.add("details ${it.phase}"); text = "${it.progress}" }
+                    }
+                }
+            }
+        }
+        window.backStarted(0f, BackEdge.Left)
+        window.backProgressed(0.5f, BackEdge.Left)
+        window.backProgressed(2f, BackEdge.Left)
+        window.backCancelled()
+        assertEquals(
+            listOf("page Started 0 Left", "page Moved 5 Left", "page Moved 10 Left", "page Cancelled 0 None"),
+            view.log,
+        )
+        view.log.clear()
+
+        // The details are painted last: the whole gesture is theirs, also after they rendered again.
+        view.count = 1
+        window.redraw()
+        window.backStarted(0f, BackEdge.Right)
+        window.redraw()
+        window.backProgressed(0.3f, BackEdge.Right)
+        window.redraw()
+        assertTrue(window.back())
+        // Over: what comes after it reaches nobody.
+        window.backProgressed(0.4f, BackEdge.Right)
+        window.backCancelled()
+        assertEquals(listOf("details Started", "details Moved", "details back"), view.log)
+    }
+
+    @Test
+    fun aBackGestureWhileAPopoverIsOpenIsThePopovers() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                onBack { log.add("page back") }
+                onBackProgress { log.add("page ${it.phase}") }
+                popover(open = count == 0, onClose = { count = 1 }) { h(20.px) }
+            }
+        }
+        window.backStarted(0f, BackEdge.Left)
+        window.backProgressed(0.5f, BackEdge.Left)
+        assertTrue(window.back())
+        assertEquals(1, view.count)
+        assertEquals(emptyList(), view.log)
+
+        // An onBack without onBackProgress hears nothing of the gesture, and back still goes there.
+        val (other, otherView) = window { div { size(20.px); onBack { log.add("back") } } }
+        other.backStarted(0f, BackEdge.None)
+        other.backProgressed(1f, BackEdge.None)
+        assertTrue(other.back())
+        assertEquals(listOf("back"), otherView.log)
     }
 
     // -----------------------------------------------------------------------------------------

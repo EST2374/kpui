@@ -70,6 +70,7 @@ class ShapedTextLayout internal constructor(
     override val lineCount: Int get() = lines.size
     override val minIntrinsicWidth: Float get() = shaped.minIntrinsicWidth
     override val maxIntrinsicWidth: Float get() = shaped.maxIntrinsicWidth
+    override val firstBaseline: Float get() = lines[0].baseline
 
     // A colour is boxed where a `Fill` is asked for; once here instead of once per frame.
     private val fill: Fill = color
@@ -84,20 +85,33 @@ class ShapedTextLayout internal constructor(
 
     /** The index in [lines] of the line a caret at [offset] is on. */
     fun lineAt(offset: Int): Int {
-        var index = lines.size - 1
-        while (index > 0 && lines[index].start > offset) index--
-        return index
+        // The last line that starts at or before the offset; a text area asks on every key.
+        var low = 0
+        var high = lines.size - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (lines[middle].start > offset) high = middle - 1 else low = middle
+        }
+        return low
     }
 
     /**
      * The index in [lines] of the line [caret] is on: an upstream caret at the start of a line
      * that was wrapped belongs to the end of the line before.
      */
-    fun lineAt(caret: Caret): Int {
+    override fun lineAt(caret: Caret): Int {
         val index = lineAt(caret.offset)
         val wrapped = index > 0 && lines[index].start == caret.offset && lines[index - 1].end == caret.offset
         return if (caret.upstream && wrapped) index - 1 else index
     }
+
+    override fun lineStart(line: Int): Int = lines[line].start
+
+    override fun lineEnd(line: Int): Int = lines[line].caretEnd
+
+    override fun lineTop(line: Int): Float = lines[line].top
+
+    override fun lineHeight(line: Int): Float = lines[line].height
 
     /** The index in [lines] of the line at the height [y]; the first or last one outside of them. */
     fun lineAtY(y: Float): Int {
@@ -166,9 +180,15 @@ class ShapedTextLayout internal constructor(
     }
 
     override fun caretAt(x: Float, y: Float): Caret {
-        val line = lines[lineAtY(y)]
+        val lineIndex = lineAtY(y)
+        val line = lines[lineIndex]
         val runs = line.runs
-        if (x >= rightEdge(line)) return Caret(line.caretEnd)
+        if (x >= rightEdge(line)) {
+            // Where a word was broken, the line's end is also the next line's start: upstream
+            // keeps the caret on this line.
+            val shared = lineIndex + 1 < lines.size && lines[lineIndex + 1].start == line.caretEnd
+            return Caret(line.caretEnd, upstream = shared)
+        }
         if (x <= leftEdge(line)) {
             val stops = stops(line)
             return Caret(stops.offsets[0], stops.upstream[0])

@@ -154,7 +154,8 @@ reuses unchanged views as a whole, and it draws through a display list, so a GPU
 own can replace Skia without touching elements. That renderer exists, on WebGPU and for now on
 Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on Linux the
 gallery runs as a native program in an SDL3 window drawn with WebGPU (`kpui-native`,
-`examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md).
+`examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md). Where GPUI's own repository answers
+kpui's open items is collected in [docs/GPUI-REFERENCE.md](docs/GPUI-REFERENCE.md).
 
 ## When kpui, when Compose
 
@@ -243,8 +244,7 @@ Version 0.1, an early but working foundation. Verified so far: the test suites, 
 rendering on Linux, and the gallery on an Android emulator and a phone (rendering, taps, text entry with
 the soft keyboard, drag scrolling, theme switching). Not there yet:
 
-- grid layout, baseline alignment, `margin: auto`
-- multi-line text editing, IME composition on Android, layouts mirrored for right-to-left
+- IME composition on Android, layouts mirrored for right-to-left
   languages (right-to-left text itself is shaped, selected and edited)
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS; Safari and browsers without WebGPU beyond a slow CPU fallback; screen readers on the

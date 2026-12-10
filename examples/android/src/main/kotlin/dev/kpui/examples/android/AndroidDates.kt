@@ -22,6 +22,8 @@ class AndroidDates(context: Context) : Dates {
 
     override fun weekday(day: Long): String = utc("EEE").format(Date(day * DAY))
 
+    override fun month(day: Long): String = utc("LLLL yyyy").format(Date(day * DAY))
+
     override fun shortDate(day: Long): String = utc(if (sameYear(day)) "d MMM" else "d MMM yyyy").format(Date(day * DAY))
 
     private fun sameYear(day: Long): Boolean {

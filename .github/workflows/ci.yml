@@ -35,7 +35,7 @@ jobs:
       # kpui-native links the system's text libraries (Kotlin/Native, roadmap M6).
       - name: Install rendering dependencies
         run: >-
-          sudo apt-get update && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
+          .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
           pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev
 
       # SDL3 for kpui-native's window host, at the version its bindings are made from locally.
@@ -61,6 +61,13 @@ jobs:
       - name: Install SDL3
         run: sudo cp -a "$HOME/sdl3/." /usr/local/ && sudo ldconfig
 
+      # The libraries' linuxArm64 klibs (their API dumps list it) need the arm64 sysroot too.
+      - name: Cache the arm64 sysroot
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/kpui/linux-arm64-sysroot
+          key: linux-arm64-sysroot-${{ hashFiles('gradle/linux-arm64-sysroot.txt', 'gradle/linux-arm64-sysroot.gradle.kts') }}
+
       - name: Tests, screenshots and Android build
         run: ./gradlew verify --stacktrace
 
@@ -77,4 +84,50 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
+          path: "**/build/reports/tests/"
+
+  # 64-bit ARM Linux (roadmap M11): cross-compiled on this x86-64 runner against Debian's arm64
+  # libraries (fetched by the build, kept in a cache), the tests run under qemu-aarch64.
+  linux-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 25 builds the desktop example, whose screenshots the native gallery is held against.
+          java-version: |
+            25
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Skia's CPU rasteriser for the screenshots, the fonts both sides draw with, and qemu.
+      - name: Install dependencies
+        run: .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core qemu-user
+
+      - name: Cache the arm64 sysroot
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/kpui/linux-arm64-sysroot
+          key: linux-arm64-sysroot-${{ hashFiles('gradle/linux-arm64-sysroot.txt', 'gradle/linux-arm64-sysroot.gradle.kts') }}
+
+      - name: Tests on 64-bit ARM
+        run: ./gradlew verifyLinuxArm64 --stacktrace
+
+      - name: Upload native gallery pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-gallery-arm64
+          path: kpui-native/build/native-gallery/
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-arm64
           path: "**/build/reports/tests/"

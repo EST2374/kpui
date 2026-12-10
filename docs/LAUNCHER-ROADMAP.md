@@ -28,6 +28,8 @@ workaround in the example that hides the gap.
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
 - [ ] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
+- [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
+- [x] H16 A kids mode (a comfort lock, not a device policy)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -523,6 +525,48 @@ have rendered the apps again (FEEDBACK.md, launcher 15).
 - On the phone: clear the launcher's data on a test device (never on the daily phone), start
   it, and walk through the guide.
 
+### H15 · A game mode
+
+A user asked for a "game mode for high performance". This is a draft: what the mode should do
+is still open, and the first step is to ask what is wanted.
+
+- **What a launcher cannot do.** CPU and GPU clocks, thermal throttling and other apps'
+  priority belong to the system: Samsung's Game Booster, Android's Game Dashboard, and a
+  game's own requests through `GameManager` / Android's Game Mode API. No ordinary app gets
+  them, a home app included. The mode must not promise speed it cannot give.
+- **What it could do:**
+  - A switch in the drawer or the settings (H11) that turns on Do Not Disturb
+    (`NotificationManager`, with the user's one-time grant of notification policy access)
+    and hides the badges (H9) while it is on.
+  - A games folder or page: the apps whose category is `CATEGORY_GAME`, started from there
+    with the mode on, and the mode ending when the user is back on the home screen.
+  - Fewer animations in the launcher itself (H12) while the mode is on, for a calmer screen.
+- **What already holds.** The launcher draws nothing while it is out of sight, so a running
+  game does not compete with it. A check on the S24: no frames and almost no CPU time for the
+  launcher's process while a game is in front (`dumpsys gfxinfo`, `top`).
+- Tests: the switch turns Do Not Disturb on and off through a fake platform, the games folder
+  lists only games, and coming back home ends the mode.
+
+
+### H16 · A kids mode
+
+Asked as a benchmark of kpui more than as a product: a home screen a child can use, built
+with the framework's ordinary pieces.
+
+- The settings sheet's "Kids mode · Set up…" opens a list of every app; a parent picks the
+  ones a child may open, then chooses a four-digit PIN and enters it again.
+- The kids mode then replaces the whole launcher: the time and large drop-shaped tiles of the
+  chosen apps, two to a row. No drawer, dock, edit mode, menus, search, drag or double tap;
+  the model refuses them too, whatever calls it. Back only closes the PIN pad.
+- "Parents" asks for the PIN; after five wrong ones the pad waits 30 seconds.
+- Saved with H1 as a `kids` line, so it stays on after a restart; an older launcher skips the
+  line. Uninstalling every chosen app ends it, or the screen would be empty.
+- It is a comfort lock: an allowed app can lead elsewhere, and the notification shade, recent
+  apps and the system's settings stay. A real lock needs Android's lock task mode as a device
+  owner, which a home app on someone's daily phone does not get; Family Link and Samsung Kids
+  do that properly.
+- Tests: `LauncherKidsTest` (setup, a mistyped second PIN, wrong PINs and the wait, restart,
+  older layouts, uninstalled apps).
 ## How each item is checked
 
 Every item has tests in `LauncherTest` (headless, phone width and with a virtual clock), new

@@ -6,6 +6,17 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
+import android.app.WallpaperManager
+import android.os.Bundle
+import android.content.pm.PackageManager
+import android.media.ExifInterface
+import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
+import dev.kpui.examples.apps.gallery.PhotoInfo
+import dev.kpui.android.ActivityResultRequest
+import dev.kpui.android.IntentSenderRequest
+import dev.kpui.examples.apps.PlatformAsker
 import android.database.ContentObserver
 import android.database.Cursor
 import android.net.Uri
@@ -22,6 +33,9 @@ import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.Pixels
+import dev.kpui.examples.apps.gallery.VideoListener
+import dev.kpui.examples.apps.gallery.VideoPlayer
+import dev.kpui.android.KpuiView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -34,7 +48,12 @@ import kotlinx.coroutines.withContext
  * ids alone finds the deleted ones. The last list stays for the life of the process, so that
  * opening the gallery again reads only what changed.
  */
-class AndroidMedia(context: Context) : MediaSource {
+class AndroidMedia(
+    context: Context,
+    private val asker: PlatformAsker? = null,
+    /** The view the videos show in (G3); without one, videos show their thumbnail only. */
+    private val host: (() -> KpuiView?)? = null,
+) : MediaSource {
     private val context = context.applicationContext
     private val resolver: ContentResolver = context.contentResolver
     private val files: Uri = MediaStore.Files.getContentUri("external")
@@ -97,7 +116,7 @@ class AndroidMedia(context: Context) : MediaSource {
     private fun generation(): Long = if (Build.VERSION.SDK_INT >= 30) MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL) else 0
 
     private inline fun query(selection: String, args: Array<String>?, each: (Cursor) -> Unit) {
-        resolver.query(files, COLUMNS, selection, args, null)?.use { cursor ->
+        resolver.query(files, columns, selection, args, null)?.use { cursor ->
             while (cursor.moveToNext()) each(cursor)
         }
     }
@@ -118,6 +137,10 @@ class AndroidMedia(context: Context) : MediaSource {
             durationMillis = if (video) c.getLong(DURATION) else 0,
             bucket = c.getString(BUCKET) ?: "",
             mime = c.getString(MIME) ?: "",
+            favorite = Build.VERSION.SDK_INT >= 30 && c.getInt(FAVORITE) != 0,
+            name = c.getString(NAME) ?: "",
+            bytes = c.getLong(SIZE),
+            expires = if (c.columnCount > EXPIRES) c.getLong(EXPIRES) * 1000 else 0,
         )
     }
 
@@ -125,6 +148,7 @@ class AndroidMedia(context: Context) : MediaSource {
         items.sortedWith(compareByDescending<MediaItem> { it.taken }.thenByDescending { it.id })
 
     override fun thumbnail(item: MediaItem): ImageRequest {
+        if (item.outside) return ContentImage(context, Uri.parse(item.uri), thumbnail = false)
         val base = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         return ContentImage(context, ContentUris.withAppendedId(base, item.id), thumbnail = true)
     }
@@ -135,8 +159,84 @@ class AndroidMedia(context: Context) : MediaSource {
     }
 
     // The viewer decodes the photo itself at the screen's size, not the system's thumbnail.
-    override fun picture(item: MediaItem): ImageRequest =
-        if (item.video) thumbnail(item) else ContentImage(context, uri(item))
+    override fun picture(item: MediaItem): ImageRequest = when {
+        item.outside -> ContentImage(context, Uri.parse(item.uri))
+        item.video -> thumbnail(item)
+        else -> ContentImage(context, uri(item))
+    }
+
+    override fun player(item: MediaItem, listener: VideoListener): VideoPlayer? {
+        val view = host?.invoke() ?: return null
+        val source = if (item.outside) Uri.parse(item.uri) else uri(item)
+        return AndroidVideo(view.context, view, source, listener)
+    }
+
+    /**
+     * What another app handed over (G6). A `MediaStore` URI names the library's id itself;
+     * anything else (a file manager's or a chat's provider) is looked up by its name and size,
+     * which finds it when it is a file of the library and the app may read the library. The
+     * caller's grant covers reading the URI itself, the name and the size.
+     */
+    override suspend fun outside(uri: String, mime: String): MediaItem = withContext(Dispatchers.IO) {
+        val parsed = Uri.parse(uri)
+        var name = parsed.lastPathSegment ?: ""
+        var bytes = 0L
+        try {
+            resolver.query(parsed, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    if (!it.isNull(0)) name = it.getString(0)
+                    if (!it.isNull(1)) bytes = it.getLong(1)
+                }
+            }
+        } catch (e: RuntimeException) {
+            // A provider that answers no queries (or a file: URI): the name from the path.
+        }
+        if (parsed.scheme == "file") parsed.path?.let { bytes = java.io.File(it).length() }
+        val id = if (parsed.authority == MediaStore.AUTHORITY) {
+            runCatching { ContentUris.parseId(parsed) }.getOrDefault(-1L)
+        } else {
+            libraryIdOf(name, bytes)
+        }
+        val item = MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = name, bytes = bytes)
+        if (item.video) withVideoSize(item, parsed) else item
+    }
+
+    // A video's upright size and length from the file itself, for one another app handed over:
+    // the viewer fits it by them, and the library's own videos have them from the MediaStore.
+    private fun withVideoSize(item: MediaItem, uri: Uri): MediaItem {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            fun number(key: Int) = retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
+            val w = number(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
+            val h = number(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+            val turned = number(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).let { it == 90L || it == 270L }
+            item.copy(
+                width = if (turned) h else w,
+                height = if (turned) w else h,
+                durationMillis = number(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION),
+            )
+        } catch (e: RuntimeException) {
+            // Not a video it can read: the player will say so.
+            item
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun libraryIdOf(name: String, bytes: Long): Long {
+        if (name.isEmpty() || bytes <= 0) return -1
+        return try {
+            resolver.query(
+                files, arrayOf(MediaStore.MediaColumns._ID),
+                "$MEDIA AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.SIZE} = ?",
+                arrayOf(name, bytes.toString()), null,
+            )?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1
+        } catch (e: RuntimeException) {
+            // Not allowed to read the library: shown on its own.
+            -1
+        }
+    }
 
     // Saving a copy needs `RELATIVE_PATH` and `IS_PENDING` (Android 10); `ImageDecoder` is 9.
     override val canEdit: Boolean get() = Build.VERSION.SDK_INT >= 29
@@ -225,6 +325,147 @@ class AndroidMedia(context: Context) : MediaSource {
         ContentUris.parseId(target)
     }
 
+    // G2: the details. The place in a photo's EXIF is zeroed for apps without
+    // ACCESS_MEDIA_LOCATION, and even with it only the original (`setRequireOriginal`) has it.
+    // Android grants it without a dialog to an app that may read the photos; it is asked for
+    // once, when the details first open.
+    private var locationAsked = false
+
+    override suspend fun info(item: MediaItem): PhotoInfo {
+        if (item.video) return PhotoInfo()
+        val mayLocate = Build.VERSION.SDK_INT >= 29 && !item.outside && mayReadLocation()
+        return withContext(Dispatchers.IO) {
+            val plain = if (item.outside) Uri.parse(item.uri) else uri(item)
+            val source = if (mayLocate) MediaStore.setRequireOriginal(plain) else plain
+            try {
+                resolver.openInputStream(source)?.use { infoOf(ExifInterface(it)) } ?: PhotoInfo()
+            } catch (e: Exception) {
+                // No EXIF, a format it does not read, or the original refused after all.
+                PhotoInfo()
+            }
+        }
+    }
+
+    private suspend fun mayReadLocation(): Boolean {
+        if (context.checkSelfPermission(ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) return true
+        val asker = asker ?: return false
+        if (locationAsked) return false
+        locationAsked = true
+        return asker.ask(PermissionRequest(listOf(ACCESS_MEDIA_LOCATION)))[ACCESS_MEDIA_LOCATION] == PermissionState.Granted
+    }
+
+    private fun infoOf(exif: ExifInterface): PhotoInfo {
+        val make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim().orEmpty()
+        val model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
+        // Most models repeat the maker ("Pixel 8" by "Google" does not, "samsung SM-S928B" does not either).
+        val camera = if (model.startsWith(make, ignoreCase = true)) model else listOf(make, model).filter { it.isNotEmpty() }.joinToString(" ")
+        val parts = ArrayList<String>()
+        exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0.0).takeIf { it > 0 }?.let { parts += "f/${round1(it)}" }
+        exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 }?.let {
+            parts += if (it >= 1) "${round1(it)} s" else "1/${Math.round(1 / it)} s"
+        }
+        exif.getAttributeInt(ExifInterface.TAG_ISO_SPEED_RATINGS, 0).takeIf { it > 0 }?.let { parts += "ISO $it" }
+        exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0).takeIf { it > 0 }?.let { parts += "${round1(it)} mm" }
+        val place = FloatArray(2)
+        val located = exif.getLatLong(place) && (place[0] != 0f || place[1] != 0f)
+        return PhotoInfo(
+            camera = camera,
+            exposure = parts.joinToString(" · "),
+            latitude = if (located) place[0].toDouble() else null,
+            longitude = if (located) place[1].toDouble() else null,
+        )
+    }
+
+    private fun round1(v: Double): String {
+        val r = Math.round(v * 10) / 10.0
+        return if (r == Math.floor(r)) r.toLong().toString() else r.toString()
+    }
+
+    // G5. The trash and the confirmations came with Android 11 (`createTrashRequest` and its
+    // kin); before, the app would need write access to each file, which it has not asked for.
+    override val canChange: Boolean get() = Build.VERSION.SDK_INT >= 30 && asker != null
+
+    override suspend fun share(items: List<MediaItem>): Boolean {
+        val asker = asker ?: return false
+        if (items.isEmpty()) return false
+        val uris = ArrayList(items.map(::uri))
+        val send = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+        send.type = items.map { it.mime }.distinct().singleOrNull() ?: if (items.all { !it.video }) "image/*" else "*/*"
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // The share sheet shows the picture when the intent carries it as clip data too.
+        send.clipData = android.content.ClipData.newRawUri("", uris[0]).apply { for (u in uris.drop(1)) addItem(android.content.ClipData.Item(u)) }
+        asker.ask(ActivityResultRequest(Intent.createChooser(send, null)))
+        return true
+    }
+
+    override suspend fun favorite(items: List<MediaItem>, on: Boolean): Boolean = confirm(items) { uris ->
+        MediaStore.createFavoriteRequest(resolver, uris, on)
+    }
+
+    override suspend fun trash(items: List<MediaItem>): Boolean = confirm(items) { uris ->
+        MediaStore.createTrashRequest(resolver, uris, true)
+    }
+
+    override suspend fun restore(items: List<MediaItem>): Boolean = confirm(items) { uris ->
+        MediaStore.createTrashRequest(resolver, uris, false)
+    }
+
+    override suspend fun delete(items: List<MediaItem>): Boolean = confirm(items) { uris ->
+        MediaStore.createDeleteRequest(resolver, uris)
+    }
+
+    // The system asks the user (unless the app has "Media management") and answers RESULT_OK
+    // once the change is made.
+    private suspend fun confirm(items: List<MediaItem>, request: (List<Uri>) -> android.app.PendingIntent): Boolean {
+        val asker = asker ?: return false
+        if (Build.VERSION.SDK_INT < 30 || items.isEmpty()) return false
+        val pending = try {
+            request(items.map(::uri))
+        } catch (e: RuntimeException) {
+            return false
+        }
+        return asker.ask(IntentSenderRequest(pending.intentSender)).ok
+    }
+
+    override suspend fun trashed(): List<MediaItem> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 30) return@withContext emptyList()
+        val args = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+        }
+        val items = ArrayList<MediaItem>()
+        resolver.query(files, trashColumns, args, null)?.use { cursor ->
+            while (cursor.moveToNext()) items += item(cursor)
+        }
+        items.sortedByDescending { it.expires }
+    }
+
+    override suspend fun setAsWallpaper(item: MediaItem): Boolean {
+        val asker = asker ?: return false
+        if (item.video) return false
+        val intent = try {
+            WallpaperManager.getInstance(context).getCropAndSetWallpaperIntent(uri(item))
+        } catch (e: IllegalArgumentException) {
+            // No wallpaper app that crops, or a URI it does not take: the generic "set as".
+            Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(uri(item), item.mime).putExtra("mimeType", item.mime)
+                .let { Intent.createChooser(it, null) }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return asker.ask(ActivityResultRequest(intent)).ok
+    }
+
+    override suspend fun openWith(item: MediaItem): Boolean {
+        val asker = asker ?: return false
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri(item), item.mime.ifEmpty { if (item.video) "video/*" else "image/*" })
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        asker.ask(ActivityResultRequest(Intent.createChooser(view, null)))
+        return true
+    }
+
     override fun observe(onChange: () -> Unit): Subscription {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = onChange()
@@ -236,6 +477,7 @@ class AndroidMedia(context: Context) : MediaSource {
     private companion object {
         const val READ_IMAGES = "android.permission.READ_MEDIA_IMAGES"
         const val READ_VIDEO = "android.permission.READ_MEDIA_VIDEO"
+        const val ACCESS_MEDIA_LOCATION = "android.permission.ACCESS_MEDIA_LOCATION"
 
         val MEDIA = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN " +
             "(${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
@@ -244,8 +486,12 @@ class AndroidMedia(context: Context) : MediaSource {
         // the columns were in the table before.
         val COLUMNS = arrayOf(
             "_id", "media_type", "datetaken", "date_added", "width", "height", "orientation",
-            "duration", "bucket_display_name", "mime_type",
+            "duration", "bucket_display_name", "mime_type", "_display_name", "_size",
         )
+        // The favourites (G4) are a column from Android 11; asking for it before fails the query.
+        val columns = if (Build.VERSION.SDK_INT >= 30) COLUMNS + "is_favorite" else COLUMNS
+        // The trash's own read adds when each item goes for good.
+        val trashColumns = columns + "date_expires"
         const val ID = 0
         const val TYPE = 1
         const val TAKEN = 2
@@ -256,6 +502,10 @@ class AndroidMedia(context: Context) : MediaSource {
         const val DURATION = 7
         const val BUCKET = 8
         const val MIME = 9
+        const val NAME = 10
+        const val SIZE = 11
+        const val FAVORITE = 12
+        const val EXPIRES = 13
 
         // The last read, for the next activity of this process.
         @Volatile var kept: MediaSnapshot? = null

@@ -22,8 +22,11 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import dev.kpui.BackEdge
 import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Edges
@@ -35,9 +38,16 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
 import dev.kpui.View as KpuiRootView
+
+/**
+ * The view whose edges [SystemAppearance.safeArea] holds: the one in front. Activities of one
+ * process share the safe area (the launcher and the apps it starts, say), and each has a view.
+ */
+private var safeAreaOwner: WeakReference<KpuiView>? = null
 
 /**
  * Shows a kpui [dev.kpui.View] inside the Android view system. Use it like any other view, in a
@@ -105,6 +115,11 @@ class KpuiView @JvmOverloads constructor(
         setWillNotDraw(false)
         isFocusable = true
         isFocusableInTouchMode = true
+        // The UI draws its own focus rings. Android's default highlight would lay a translucent
+        // white over the whole window after any key press (a stylus button, a keyboard) and,
+        // since this view keeps its focus in touch mode, stay there until the next configuration
+        // change: a launcher over the wallpaper looked washed out.
+        if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         updateAppearance(resources.configuration)
         ImageMemory.watch(context)
     }
@@ -158,6 +173,7 @@ class KpuiView @JvmOverloads constructor(
         accessibility.onDetachedFromWindow()
         window?.touchCancel()
         updateBackCallback()
+        if (safeAreaOwner?.get() === this) safeAreaOwner = null
     }
 
     // -----------------------------------------------------------------------------------------
@@ -166,7 +182,28 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         // The view draws edge to edge; the UI learns through the safe area where system bars,
-        // cutouts and the keyboard are, and pads its root accordingly.
+        // cutouts and the keyboard are, and pads its root accordingly. A keyboard that opens
+        // grows the safe area, and the window scrolls the focused field back into view by itself.
+        // The safe area is one for the whole process, so only the view in front writes it: a
+        // view behind another activity would otherwise leave its keyboard's room there.
+        val area = safeAreaOf(insets)
+        if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area)
+        return insets
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        // Back in front, after another activity of this process (or this one's own keyboard,
+        // closed while it was hidden) left its own edges in the shared safe area.
+        if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it)) }
+    }
+
+    private fun claimSafeArea(area: Edges) {
+        safeAreaOwner = WeakReference(this)
+        if (SystemAppearance.safeArea != area) SystemAppearance.safeArea = area
+    }
+
+    private fun safeAreaOf(insets: WindowInsets): Edges {
         val left: Int
         val top: Int
         val right: Int
@@ -183,10 +220,7 @@ class KpuiView @JvmOverloads constructor(
                 right = insets.systemWindowInsetRight; bottom = insets.systemWindowInsetBottom
             }
         }
-        // A keyboard that opens grows the safe area, and the window scrolls the focused field
-        // back into view by itself.
-        SystemAppearance.safeArea = Edges(top / density, right / density, bottom / density, left / density)
-        return insets
+        return Edges(top / density, right / density, bottom / density, left / density)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -451,7 +485,11 @@ class KpuiView @JvmOverloads constructor(
         val registered = backCallback as OnBackInvokedCallback?
         if (wanted && registered == null) {
             val dispatcher = findOnBackInvokedDispatcher() ?: return
-            val callback = OnBackInvokedCallback { window?.back() }
+            val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                backAnimationCallback()
+            } else {
+                OnBackInvokedCallback { window?.back() }
+            }
             dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
             backCallback = callback
             backDispatcher = dispatcher
@@ -460,6 +498,36 @@ class KpuiView @JvmOverloads constructor(
             backCallback = null
             backDispatcher = null
         }
+    }
+
+    /**
+     * From Android 14 on, the callback also hears the gesture while it runs (predictive back),
+     * which the window passes to the element that back goes to ([dev.kpui.Div.onBackProgress]).
+     * Called only from 14 on: the anonymous class is loaded when it is made.
+     */
+    private fun backAnimationCallback(): OnBackInvokedCallback = object : OnBackAnimationCallback {
+        override fun onBackStarted(backEvent: BackEvent) {
+            window?.backStarted(backEvent.progress, edgeOf(backEvent))
+        }
+
+        override fun onBackProgressed(backEvent: BackEvent) {
+            window?.backProgressed(backEvent.progress, edgeOf(backEvent))
+        }
+
+        override fun onBackCancelled() {
+            window?.backCancelled()
+        }
+
+        override fun onBackInvoked() {
+            window?.back()
+        }
+    }
+
+    private fun edgeOf(event: BackEvent): BackEdge = when (event.swipeEdge) {
+        BackEvent.EDGE_LEFT -> BackEdge.Left
+        BackEvent.EDGE_RIGHT -> BackEdge.Right
+        // EDGE_NONE (Android 16): back from a key or a button that still animates.
+        else -> BackEdge.None
     }
 
     override var clipboardText: String?
@@ -582,6 +650,11 @@ class KpuiView @JvmOverloads constructor(
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN
+        if (current.acceptsMultiLineText) {
+            // A text area: the keyboard's Enter key breaks the line instead of finishing.
+            outAttrs.inputType = outAttrs.inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        }
         return object : BaseInputConnection(this, false) {
             // Length of text the keyboard is still composing; it is replaced on every update.
             private var composing = 0

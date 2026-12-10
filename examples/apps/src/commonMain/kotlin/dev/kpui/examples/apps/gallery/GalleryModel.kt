@@ -4,6 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import kotlin.coroutines.CoroutineContext
@@ -22,6 +23,27 @@ sealed class GridRow {
     data class Cells(val day: Long, val first: Int, val items: List<MediaItem>) : GridRow() {
         override val key: Any get() = "cells$day-$first"
     }
+}
+
+/** The fewest columns a pinch gives the grid. */
+private const val MIN_COLUMNS = 3
+
+/** The most columns a pinch gives the grid on a phone; a wide window may have more on its own. */
+private const val MAX_COLUMNS = 7
+
+/** The gallery's two pages, as the tabs at the bottom choose them. */
+enum class GalleryTab { Photos, Albums }
+
+/** The screens of the gallery (U4); the viewer and the editor lie over them. */
+sealed interface GalleryScreen {
+    /** The tabs: the photos by day, or the albums. */
+    data object Library : GalleryScreen
+
+    /** The album [key] (see [Album.key]), over the tabs. */
+    data class OpenAlbum(val key: String) : GalleryScreen
+
+    /** The trash, over the albums. */
+    data object Trash : GalleryScreen
 }
 
 /**
@@ -46,9 +68,266 @@ class GalleryModel(
     var loaded: Boolean by state(false)
         private set
 
-    /** The photo shown full screen (G2), or `null` while the grid shows. */
-    var viewing: MediaItem? by state(null)
+    /** The page the tabs show: all photos by day, or the albums (G4). */
+    var tab: GalleryTab by state(GalleryTab.Photos)
         private set
+
+    /** Shows [page]; an album that was open closes, so the tab starts at its top. */
+    fun show(page: GalleryTab) {
+        tab = page
+        nav.reset(listOf(GalleryScreen.Library))
+        selected = emptySet()
+    }
+
+    /**
+     * How many columns the grid has at [width] points: one per [minCell] points and at least
+     * four, as a phone's gallery starts, unless the user pinched to between three and seven
+     * (more on a wide window).
+     */
+    fun columnsFor(width: Float, minCell: Float): Int {
+        val auto = maxOf(4, (width / minCell).toInt())
+        return pinchedColumns?.coerceIn(MIN_COLUMNS, maxOf(MAX_COLUMNS, auto)) ?: auto
+    }
+
+    /** Changes the grid's columns by [by] (a pinch out is −1: fewer, larger cells); whether they changed. */
+    fun pinchColumns(by: Int, width: Float, minCell: Float): Boolean {
+        val now = columnsFor(width, minCell)
+        val auto = maxOf(4, (width / minCell).toInt())
+        val next = (now + by).coerceIn(MIN_COLUMNS, maxOf(MAX_COLUMNS, auto))
+        if (next == now) return false
+        pinchedColumns = next
+        return true
+    }
+
+    /** Selects [item], which starts selecting. */
+    fun select(item: MediaItem) {
+        selected = selected + item.id
+    }
+
+    /** Selects [item] or no longer; the last one unselected ends selecting. */
+    fun toggleSelected(item: MediaItem) {
+        selected = if (item.id in selected) selected - item.id else selected + item.id
+    }
+
+    /**
+     * The selection while a finger drags over the grid: [base] (what was selected when the drag
+     * began) and everything of [shown] from index [from] to index [to], either way round.
+     */
+    fun selectRange(base: Set<Long>, from: Int, to: Int) {
+        val list = shown
+        if (list.isEmpty()) return
+        val a = from.coerceIn(0, list.lastIndex)
+        val b = to.coerceIn(0, list.lastIndex)
+        val range = HashSet<Long>(base)
+        for (i in minOf(a, b)..maxOf(a, b)) range += list[i].id
+        if (range != selected) selected = range
+    }
+
+    /** Selects all of [day]'s media, or unselects them when all were selected already. */
+    fun toggleDay(day: Long) {
+        val ids = shown.filter { dates.day(it.taken) == day }.mapTo(HashSet()) { it.id }
+        selected = if (selected.containsAll(ids)) selected - ids else selected + ids
+    }
+
+    /** Whether all of [day]'s media are selected. */
+    fun daySelected(day: Long): Boolean {
+        var any = false
+        for (item in shown) if (dates.day(item.taken) == day) {
+            if (item.id !in selected) return false
+            any = true
+        }
+        return any
+    }
+
+    /** Selects everything shown, or nothing when everything was. */
+    fun toggleAll() {
+        val ids = shown.mapTo(HashSet()) { it.id }
+        selected = if (selected.containsAll(ids)) emptySet() else ids
+    }
+
+    /** Ends selecting. */
+    fun clearSelection() {
+        selected = emptySet()
+    }
+
+    /** The selected media, in the order shown. */
+    val selection: List<MediaItem> get() = shown.filter { it.id in selected }
+
+    /** Shares the selection. */
+    fun shareSelected() {
+        val items = selection
+        if (items.isEmpty()) return
+        launch { source.share(items) }
+    }
+
+    /** Makes the selection favourites, or no longer when all of it were; selecting ends once it is done. */
+    fun favoriteSelected() {
+        val items = selection
+        if (items.isEmpty()) return
+        val on = !items.all { it.favorite }
+        launch {
+            if (source.favorite(items, on)) {
+                selected = emptySet()
+                read()
+            }
+        }
+    }
+
+    /** Moves the selection to the trash, once the user confirms; selecting ends then. */
+    fun trashSelected() {
+        val items = selection
+        if (items.isEmpty()) return
+        launch {
+            if (source.trash(items)) {
+                selected = emptySet()
+                read()
+            }
+        }
+    }
+
+    /** The month [day] is in, for the fast scroller: "December 2026". */
+    fun monthOf(day: Long): String = dates.month(day)
+
+    /**
+     * The screens (U4): the tabs, and an album or the trash over them. The viewer and the
+     * editor lie over whichever shows and are not screens of their own: the photo grows out of
+     * its cell and goes back into it, and back closes them first.
+     */
+    val nav = Nav<GalleryScreen>(GalleryScreen.Library)
+
+    // The key of the album open; the album itself follows the media (see [album]).
+    private val albumKey: String? get() = (nav.top as? GalleryScreen.OpenAlbum)?.key
+
+    // The item shown full screen, behind [viewing], which keeps [video] in step with it.
+    private var front: MediaItem? by state(null)
+
+    /** The photo shown full screen (G2), or `null` while the grid shows. */
+    var viewing: MediaItem?
+        get() = front
+        private set(value) {
+            front = value
+            followVideo(value)
+        }
+
+    /**
+     * The video in front and its player (G3), or `null` while a photo shows. Only the page in
+     * front has one: swiped away, closed or deleted, its player is freed.
+     */
+    var video: VideoModel? by state(null)
+        private set
+
+    // A video shown gets a player of its own; the same video again (now a favourite, say) keeps it.
+    private fun followVideo(item: MediaItem?) {
+        val current = video
+        val same = current != null && item != null && current.item.id == item.id && (item.id >= 0 || current.item.uri == item.uri)
+        if (same && item!!.video) return
+        current?.release()
+        heldAt = -1
+        video = if (item != null && item.video) VideoModel(item, source) else null
+    }
+
+    // Where the video in front was when the app went to the background, or −1.
+    private var heldAt = -1L
+
+    /**
+     * The app went to the background: the video in front stops and frees its player, since a
+     * phone has few hardware decoders and an app in the background may be kept for long
+     * (back on Android 12+ only stops a task's first activity). [startVideo] brings it back.
+     */
+    fun stopVideo() {
+        val v = video ?: return
+        heldAt = if (v.ended) 0 else v.position
+        v.release()
+        video = null
+    }
+
+    /** The app is in front again: the video in front, paused where it was. */
+    fun startVideo() {
+        val item = viewing ?: return
+        if (!item.video || video != null) return
+        video = VideoModel(item, source, startAt = maxOf(0, heldAt), autoplay = false)
+        heldAt = -1
+    }
+
+    override fun release() {
+        video?.release()
+        video = null
+        super.release()
+    }
+
+    /** Whether the trash shows (G5), over the tabs and the albums. */
+    val trashOpen: Boolean get() = nav.top == GalleryScreen.Trash
+
+    /** What is in the trash, read when it opens and after each change there. */
+    var trashed: List<MediaItem> by state(emptyList())
+        private set
+
+    /**
+     * Whether another app opened the gallery to show one photo (G6): back then returns to that
+     * app instead of to the grid.
+     */
+    var external: Boolean by state(false)
+        private set
+
+    /**
+     * Called when the user leaves a photo another app opened (the viewer's back button): the
+     * Android activity finishes there, back to that app. The system's back needs no call.
+     */
+    var onLeave: () -> Unit = {}
+
+    // The library's id of the photo handed over, until a read finds it among the media.
+    private var findWhenRead: Long? = null
+
+    // ---------------------------------------------------------------------------------------
+    // G7: selection and columns.
+
+    /** The ids of the media selected in the grid; while any are, taps select instead of opening. */
+    var selected: Set<Long> by state(emptySet())
+        private set
+
+    /** Whether the grid is selecting: a long press started it, back or the last unselected item ends it. */
+    val selecting: Boolean get() = selected.isNotEmpty()
+
+    // The columns the user pinched to, or null for as many as the width gives.
+    private var pinchedColumns: Int? by state(null)
+
+    /** Whether the viewer's details sheet shows; [openDetails] opens it with the photo's own data. */
+    var detailsOpen: Boolean by state(false)
+
+    /** What the shown photo's own data says (camera, place), once [openDetails] read it; else `null`. */
+    var info: PhotoInfo? by state(null)
+        private set
+
+    // The photo [info] is of.
+    private var infoOf = Long.MIN_VALUE
+
+    /** What [info] says about [item], or `null` while it is read or when it is of another photo. */
+    fun infoOf(item: MediaItem): PhotoInfo? = info?.takeIf { infoOf == item.id }
+
+    /** Opens the details of the photo shown and reads what its own data says. */
+    fun openDetails() {
+        val item = viewing ?: return
+        detailsOpen = true
+        if (infoOf == item.id && info != null) return
+        launch {
+            val read = source.info(item)
+            infoOf = item.id
+            info = read
+        }
+    }
+
+    /**
+     * How many times the viewer was opened from the grid or by another app: the viewer starts
+     * afresh each time (the photo grows from its cell, the pages do not glide from the last one).
+     */
+    var opened: Int by state(0)
+        private set
+
+    /** The photo [by] places after the one shown among [shown] (−1 the newer one), or `null` at an end. */
+    fun neighbour(by: Int): MediaItem? {
+        val i = viewingIndex
+        return if (i < 0) null else shown.getOrNull(i + by)
+    }
 
     /** The editor of the photo shown (G9), or `null` while it is only looked at. */
     var editor: PhotoEditor? by state(null)
@@ -68,6 +347,13 @@ class GalleryModel(
     private var rowsColumns = 0
     private var rowsToday = 0L
     private var rows: List<GridRow> = emptyList()
+
+    // The albums for the last media: grouping walks every item, and the view asks on every render.
+    private var albumsFor: List<MediaItem>? = null
+    private var albumList: List<Album> = emptyList()
+    private var albumRowsFor: Album? = null
+    private var albumRowsColumns = 0
+    private var albumRowList: List<GridRow> = emptyList()
 
     init {
         observe(access) { if (it.allowed) start() }
@@ -109,6 +395,52 @@ class GalleryModel(
         return built
     }
 
+    /** The albums (G4): all media, the favourites, then a folder each. */
+    val albums: List<Album>
+        get() {
+            val all = media
+            if (albumsFor !== all) {
+                albumList = albumsOf(all)
+                albumsFor = all
+            }
+            return albumList
+        }
+
+    /**
+     * The album open, with its media as they are now, or `null` while the albums or the photos
+     * show. An album whose last item went away closes.
+     */
+    val album: Album?
+        get() = albumKey?.let(::albumOf)
+
+    /** The album [key] as the media are now, or `null` when it is gone or empty. */
+    fun albumOf(key: String): Album? = albums.firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
+
+    /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
+    fun openAlbum(album: Album) {
+        if (album.items.isEmpty()) return
+        selected = emptySet()
+        nav.push(GalleryScreen.OpenAlbum(album.key))
+    }
+
+    /** The rows of the open album's grid: its media without day headers, as the phone's gallery has them. */
+    fun albumRows(columns: Int): List<GridRow> {
+        val open = album ?: return emptyList()
+        if (albumRowsFor == open && albumRowsColumns == columns) return albumRowList
+        val built = ArrayList<GridRow>()
+        var start = 0
+        val items = open.items
+        while (start < items.size) {
+            val stop = minOf(start + columns, items.size)
+            built += GridRow.Cells(0, start, items.subList(start, stop))
+            start = stop
+        }
+        albumRowsFor = open
+        albumRowsColumns = columns
+        albumRowList = built
+        return built
+    }
+
     /**
      * What a day's header says: "Today", "Yesterday", else the day, short as the phone's
      * gallery has it ("4 Dec", "1 Nov 2025").
@@ -131,6 +463,7 @@ class GalleryModel(
 
     /** Opens [item] full screen. */
     fun open(item: MediaItem) {
+        opened++
         viewing = item
     }
 
@@ -140,14 +473,33 @@ class GalleryModel(
             // A copy half written is worse than waiting a moment.
             editor?.saving == true -> {}
             editor != null -> closeEditor()
+            detailsOpen -> detailsOpen = false
+            // Opened by another app: back goes back there.
+            external && viewing != null -> return false
             viewing != null -> viewing = null
+            selecting -> selected = emptySet()
+            nav.pop() -> selected = emptySet()
             else -> return false
         }
         return true
     }
 
-    /** The position of the photo shown among the media, or −1. */
-    val viewingIndex: Int get() = viewing?.let { v -> media.indexOfFirst { it.id == v.id } } ?: -1
+    /**
+     * What the viewer steps through: the open album's media, or all of them. The album stays
+     * open behind the viewer, so swiping does not leave it.
+     */
+    val shown: List<MediaItem>
+        get() {
+            val v = viewing
+            return when {
+                v != null && v.outside -> listOf(v)
+                trashOpen -> trashed
+                else -> album?.items ?: media
+            }
+        }
+
+    /** The position of the photo shown among [shown], or −1. */
+    val viewingIndex: Int get() = viewing?.let { v -> shown.indexOfFirst { it.id == v.id } } ?: -1
 
     /** Shows the next (older) photo, if there is one. */
     fun next() = step(1)
@@ -159,11 +511,139 @@ class GalleryModel(
         if (editor != null) return
         val i = viewingIndex
         if (i < 0) return
-        media.getOrNull(i + by)?.let { viewing = it }
+        shown.getOrNull(i + by)?.let { viewing = it }
     }
 
     /** Whether the photo shown can be edited: a picture, on a source that can save copies. */
-    val canEdit: Boolean get() = source.canEdit && viewing?.video == false
+    val canEdit: Boolean get() = source.canEdit && viewing?.let { !it.video && !it.outside } == true && !trashOpen
+
+    // ---------------------------------------------------------------------------------------
+    // G5: share, favourites, trash.
+
+    /** Whether the photo shown can be shared, made a favourite and deleted. */
+    val canChange: Boolean get() = source.canChange && viewing?.outside != true
+
+    /** Offers the photo shown to other apps. */
+    fun share() {
+        val item = viewing ?: return
+        launch { source.share(listOf(item)) }
+    }
+
+    /** Makes the photo shown a favourite, or no longer one. */
+    fun toggleFavorite() {
+        val item = viewing ?: return
+        if (trashOpen) return
+        launch { if (source.favorite(listOf(item), !item.favorite)) read() }
+    }
+
+    /**
+     * Moves the photo shown to the trash, once the user confirms where the platform asks; the
+     * viewer then shows its neighbour, the next older one, as the phone's gallery does.
+     */
+    fun trashShown() {
+        val item = viewing ?: return
+        if (trashOpen) return
+        launch { if (source.trash(listOf(item))) read() }
+    }
+
+    /**
+     * Shows the photo at [uri] that another app handed over (G6). It shows at once on its own;
+     * when it is one of the library's photos and the library may be read, it then shows among
+     * its neighbours, and the arrows and swipes go to them.
+     */
+    fun openExternal(uri: String, mime: String) {
+        external = true
+        opened++
+        closeEditor()
+        detailsOpen = false
+        nav.reset(listOf(GalleryScreen.Library))
+        launch {
+            val item = source.outside(uri, mime)
+            val known = if (item.id >= 0) media.firstOrNull { it.id == item.id } else null
+            known?.let(::overItsAlbum)
+            viewing = known ?: item
+            findWhenRead = if (known == null && item.id >= 0) item.id else null
+            if (access.allowed) read()
+        }
+    }
+
+    /** Opens the trash. */
+    fun openTrash() {
+        nav.push(GalleryScreen.Trash)
+        readTrash()
+    }
+
+    // A photo another app handed over lies over its folder's album, as if opened from there:
+    // the viewer swipes through the photos beside it in that folder.
+    private fun overItsAlbum(item: MediaItem) {
+        nav.reset(listOf(GalleryScreen.Library, GalleryScreen.OpenAlbum(Album.folder(item.bucket))))
+    }
+
+    /** Takes the trashed photo shown back out of the trash. */
+    fun restoreShown() {
+        val item = viewing ?: return
+        if (!trashOpen) return
+        launch {
+            if (source.restore(listOf(item))) {
+                afterTrashChange(item)
+                read()
+            }
+        }
+    }
+
+    /** Deletes the trashed photo shown for good. */
+    fun deleteShown() {
+        val item = viewing ?: return
+        if (!trashOpen) return
+        launch { if (source.delete(listOf(item))) afterTrashChange(item) }
+    }
+
+    /** Empties the trash, everything in it deleted for good once the user confirms. */
+    fun emptyTrash() {
+        val all = trashed
+        if (all.isEmpty()) return
+        launch { if (source.delete(all)) readTrash() }
+    }
+
+    /** Offers the photo shown as the wallpaper. */
+    fun setAsWallpaper() {
+        val item = viewing ?: return
+        launch { source.setAsWallpaper(item) }
+    }
+
+    /** Offers the photo shown to other apps that open such files. */
+    fun openWith() {
+        val item = viewing ?: return
+        launch { source.openWith(item) }
+    }
+
+    /** How many days [item] has left in the trash: "29 days", "1 day", "Today". */
+    fun daysLeft(item: MediaItem): String {
+        // Rounded up, as the phone's gallery counts: just trashed is "30 days".
+        val days = ((item.expires - dates.now() + SampleDates.DAY - 1) / SampleDates.DAY).coerceAtLeast(0)
+        return when (days) {
+            0L -> "Today"
+            1L -> "1 day"
+            else -> "$days days"
+        }
+    }
+
+    /** A size in bytes as the details show it: "2.4 MB", "830 KB". */
+    fun sizeOf(bytes: Long): String = when {
+        bytes <= 0 -> "Unknown"
+        bytes >= 1_000_000 -> "${(bytes / 100_000) / 10.0} MB"
+        else -> "${(bytes + 500) / 1000} KB"
+    }
+
+    private suspend fun afterTrashChange(item: MediaItem) {
+        val index = trashed.indexOfFirst { it.id == item.id }
+        trashed = source.trashed()
+        if (viewing?.id == item.id) viewing = trashed.getOrNull(index) ?: trashed.lastOrNull()
+    }
+
+    private fun readTrash() {
+        launch { trashed = source.trashed() }
+    }
 
     /** Opens the editor on the photo shown. */
     fun edit() {
@@ -202,13 +682,35 @@ class GalleryModel(
             try {
                 val found = source.media(snapshot)
                 snapshot = found
+                // Where the photo shown was among what the viewer steps through, for its
+                // neighbour if it is gone now.
+                val wasAt = if (trashOpen) -1 else viewingIndex
                 if (found.items != media) media = found.items
                 showWhenRead?.let { id ->
                     media.firstOrNull { it.id == id }?.let { viewing = it; showWhenRead = null }
                 }
-                // The photo shown may have been deleted meanwhile: show its neighbour.
-                viewing?.let { v ->
-                    if (media.none { it.id == v.id }) viewing = null
+                // The photo shown may have changed (a favourite now) or be gone (deleted, here or
+                // elsewhere): show it as it is now, or the one that took its place.
+                if (selected.isNotEmpty()) {
+                    val ids = media.mapTo(HashSet()) { it.id }
+                    val kept = selected.filterTo(HashSet()) { it in ids }
+                    if (kept.size != selected.size) selected = kept
+                }
+                findWhenRead?.let { id ->
+                    media.firstOrNull { it.id == id }?.let {
+                        overItsAlbum(it)
+                        viewing = it
+                        findWhenRead = null
+                    }
+                }
+                val v = viewing
+                if (v != null && !trashOpen && !v.outside) {
+                    val now = media.firstOrNull { it.id == v.id }
+                    viewing = when {
+                        now != null -> now
+                        wasAt >= 0 -> shown.getOrNull(wasAt) ?: shown.lastOrNull()
+                        else -> null
+                    }
                 }
                 loaded = true
             } finally {

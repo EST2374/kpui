@@ -1,5 +1,5 @@
 // Klib ABI Dump
-// Targets: [linuxX64, wasmJs]
+// Targets: [linuxArm64, linuxX64, wasmJs]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -152,6 +152,7 @@ final class dev.kpui/StyleSheetBuilder { // dev.kpui/StyleSheetBuilder|null[0]
     final fun sheet(kotlin/Function1<dev.kpui/Div, kotlin/Unit>) // dev.kpui/StyleSheetBuilder.sheet|sheet(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun slider(kotlin/Function1<dev.kpui/Div, kotlin/Unit>) // dev.kpui/StyleSheetBuilder.slider|slider(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun switch(kotlin/Function1<dev.kpui/Div, kotlin/Unit>) // dev.kpui/StyleSheetBuilder.switch|switch(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+    final fun textArea(kotlin/Function1<dev.kpui/Div, kotlin/Unit>) // dev.kpui/StyleSheetBuilder.textArea|textArea(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun textField(kotlin/Function1<dev.kpui/Div, kotlin/Unit>) // dev.kpui/StyleSheetBuilder.textField|textField(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun tooltip(kotlin/Function1<dev.kpui/Div, kotlin/Unit>) // dev.kpui/StyleSheetBuilder.tooltip|tooltip(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 }
@@ -251,6 +252,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/radio(kotlin/Boolean, kotlin/String?
 final fun (dev.kpui/ParentElement).dev.kpui/sheet(kotlin/Boolean, kotlin/Function0<kotlin/Unit>, kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/sheet|sheet@dev.kpui.ParentElement(kotlin.Boolean;kotlin.Function0<kotlin.Unit>;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/slider(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<kotlin/Float> = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function1<kotlin/Float, kotlin/Unit>): dev.kpui/Div // dev.kpui/slider|slider@dev.kpui.ParentElement(kotlin.Float;kotlin.ranges.ClosedFloatingPointRange<kotlin.Float>;kotlin.Float;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function1<kotlin.Float,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/switch(kotlin/Boolean, kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/switch|switch@dev.kpui.ParentElement(kotlin.Boolean;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/textArea(kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/textArea|textArea@dev.kpui.ParentElement(kotlin.String;kotlin.String;kotlin.Int;kotlin.Boolean;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textField(kotlin/String, kotlin/String = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/textField|textField@dev.kpui.ParentElement(kotlin.String;kotlin.String;kotlin.Boolean;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/themed(dev.kpui/Theme, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/themed|themed@dev.kpui.ParentElement(dev.kpui.Theme;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/themed(dev.kpui/Themes, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/themed|themed@dev.kpui.ParentElement(dev.kpui.Themes;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
@@ -302,6 +304,7 @@ final fun dev.kpui/slider(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<k
 final fun dev.kpui/surface(dev.kpui/Themes, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/surface|surface(dev.kpui.Themes;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/surface(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/surface|surface(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/switch(kotlin/Boolean, kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/switch|switch(kotlin.Boolean;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
+final fun dev.kpui/textArea(kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/textArea|textArea(kotlin.String;kotlin.String;kotlin.Int;kotlin.Boolean;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 final fun dev.kpui/textField(kotlin/String, kotlin/String = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/textField|textField(kotlin.String;kotlin.String;kotlin.Boolean;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
 final fun dev.kpui/themed(dev.kpui/Theme, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/themed|themed(dev.kpui.Theme;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/themed(dev.kpui/Themes, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/themed|themed(dev.kpui.Themes;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]

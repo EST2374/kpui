@@ -45,6 +45,12 @@ interface TextLayout {
     /** Width of the longest unbreakable run, i.e. the narrowest the text can get. */
     val minIntrinsicWidth: Float
 
+    /**
+     * Where the glyphs of the first line stand, from the top of the layout: what
+     * [Align.Baseline] lines up. A layout that cannot tell gives its bottom edge.
+     */
+    val firstBaseline: Float get() = height
+
     /** Width of the text on a single line. */
     val maxIntrinsicWidth: Float
     val lineCount: Int
@@ -60,6 +66,28 @@ interface TextLayout {
 
     /** The caret closest to the given point, with the side of the text it was put next to. */
     fun caretAt(x: Float, y: Float): Caret = Caret(offsetAt(x, y))
+
+    /**
+     * The index of the line [caret] is on, from 0 at the top. Where a line was wrapped, its end
+     * and the start of the next line are the same offset: an [upstream][Caret.upstream] caret
+     * there is on the line before. This default knows one line only, as do the next four.
+     */
+    fun lineAt(caret: Caret): Int = 0
+
+    /** The first character of line [line]. */
+    fun lineStart(line: Int): Int = 0
+
+    /**
+     * The last offset a caret can have on line [line]: before its line break, or before the
+     * spaces a wrapped line ends with, which hang over its edge.
+     */
+    fun lineEnd(line: Int): Int = text.length
+
+    /** The top edge of line [line], from the top of the layout. */
+    fun lineTop(line: Int): Float = 0f
+
+    /** The height of line [line]. */
+    fun lineHeight(line: Int): Float = height
 
     /**
      * Where [caret] goes when it moves one character to the right, or to the left, on screen.

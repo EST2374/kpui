@@ -4,7 +4,8 @@ Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), the SDL3 hos
 WebGPU renderer (roadmap M6). The root `AGENTS.md` applies; these are the facts of this module.
 
 Test with `./gradlew :kpui-native:linuxX64Test` and look at the pictures in
-`build/native-gallery/`; `/native-check` runs the whole round.
+`build/native-gallery/`; `/native-check` runs the whole round. The code is in `linuxMain` and
+`linuxTest`, shared by `linuxX64` and `linuxArm64`: no file may depend on the CPU.
 
 - `kpui-native` links the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (headers via
   `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
@@ -24,6 +25,14 @@ Test with `./gradlew :kpui-native:linuxX64Test` and look at the pictures in
   a new AccessKit function goes there, with its address looked up in `kpui_ak_load`. The root
   project fetches it (`gradle/accesskit.gradle.kts`) into `build/accesskit/`, which the tests'
   and debug programs' run paths name.
+- `linuxArm64` (roadmap M11) is cross-compiled against Debian's arm64 packages, which the root
+  project fetches into `~/.gradle/kpui/linux-arm64-sysroot/` (see the root AGENTS.md); its include
+  directories are named in `build.gradle.kts` (`headers`), since pkg-config cannot look into a
+  sysroot that is fetched after configuration. A new C library goes into the script's list of
+  libraries and `gradle/linux-arm64-sysroot.txt` is made again. `./gradlew :kpui-native:linuxArm64Test`
+  runs the tests under `qemu-aarch64` (in Arch's `qemu-user`, Debian's `qemu-user`), gallery
+  pictures included, in `build/native-gallery/` as on x86-64. AccessKit has no aarch64 build,
+  so ARM64 programs run without a screen reader.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without

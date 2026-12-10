@@ -11,13 +11,15 @@ new contributors.
 
 | Goal | Command |
 | --- | --- |
-| Everything CI runs | `./gradlew verify` |
+| Everything CI runs | `./gradlew verify verifyLinuxArm64` (the second needs `qemu-aarch64`) |
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | The same common tests in a headless Chrome (Kotlin/Wasm) | `./gradlew :kpui-core:wasmJsBrowserTest :kpui-gpu:wasmJsBrowserTest` |
 | Text in the browser, the browser host, and the gallery on the CPU and with WebGPU against the screenshots (pictures in `kpui-web/build/web-gallery/`) | `./gradlew :kpui-web:wasmJsBrowserTest` |
 | Serve the web gallery (WebGPU; `?cpu` draws on the CPU) | `./gradlew :examples:web:wasmJsBrowserDevelopmentRun` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
+| The same on 64-bit ARM, cross-compiled and run under `qemu-aarch64` (M11) | `./gradlew :kpui-core:linuxArm64Test :kpui-gpu:linuxArm64Test :kpui-native:linuxArm64Test` |
+| Build the native gallery for 64-bit ARM Linux | `./gradlew :examples:native:linkReleaseExecutableLinuxArm64` |
 | Run the native gallery (an SDL3 window drawn with WebGPU, no JVM) | `./gradlew :examples:native:runReleaseExecutableLinuxX64` |
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
 | The same in the browser (opens a Chrome window, which gets the machine's GPU; JSON in `kpui-web/build/results/`) | `./gradlew :kpui-web:bench` |
@@ -29,10 +31,13 @@ new contributors.
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
 | One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
 | Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
+| Render the site's component demos (`SiteDemos`) to the pictures in `site/components/images/` | `./gradlew :examples:desktop:siteImages` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
+| Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
+| Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
 | API reference with Dokka (HTML in `build/dokka/html/`, published under `/api/` on the site) | `./gradlew :dokkaGenerate` |
@@ -74,9 +79,11 @@ examples/android/  plain Android app (no KMP plugin) hosting the gallery, the ch
                    and the launcher
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
+examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program);
+                   on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md, RELEASING.md,
-                   api/ (module pages for Dokka), README images
+                   GPUI-REFERENCE.md, api/ (module pages for Dokka), README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 
@@ -84,7 +91,8 @@ Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input 
 work (view caching, GPU renderer, Kotlin/Native, IME, accessibility) is broken into milestones in
 `docs/ROADMAP.md`; work on one milestone per branch and follow its rules section. When asked to
 continue without a named milestone, take the first open item of the roadmap's "What comes next";
-`docs/ASSESSMENT.md` explains why that order was chosen.
+`docs/ASSESSMENT.md` explains why that order was chosen. Before designing an item, look up in
+`docs/GPUI-REFERENCE.md` where GPUI already solved it and which traps it names.
 
 ## How a frame works (the short version)
 
@@ -202,14 +210,22 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
   and kpui-native): changing the version means comparing every struct used. Call the method
   handles with `invoke`, not `invokeExact`; a function that returns a struct takes a
   `SegmentAllocator` first.
-- Kotlin/Native targets are `linuxX64` in `kpui-core`, `kpui-components`, `kpui-gpu` and the
-  gallery (`kpui-native` is `linuxX64` only), plus `mingwX64`, `macosArm64`, `macosX64` only with
+- Kotlin/Native targets are `linuxX64` and `linuxArm64` in `kpui-core`, `kpui-components`,
+  `kpui-gpu`, the gallery and `kpui-native` (whose code is in `linuxMain`, for both), plus
+  `mingwX64`, `macosArm64`, `macosX64` only with
   `-Pkpui.allNativeTargets` (releases pass it; Windows and macOS are deferred, see M5b and M6
   part 6 in the roadmap). Their code goes in `desktopNativeMain` and must stay free of
   Linux-only APIs, since releases still compile it for Windows and macOS. The klib ABI dumps
   list the everyday targets; update them without the property. Coroutines
   that belong on the UI thread use `Kpui.uiDispatcher`, never `Dispatchers.Main`, which does
   not exist on the native desktop.
+- `linuxArm64` (roadmap M11) is always cross-compiled: Kotlin/Native has no compiler for ARM64
+  hosts. kpui-native's bindings and programs use a sysroot of Debian arm64 packages that the
+  root project fetches (`gradle/linux-arm64-sysroot.gradle.kts`, list in
+  `gradle/linux-arm64-sysroot.txt`, made by `kpui-native/scripts/linux-arm64-sysroot-packages.sh`),
+  never the machine's libraries. `linuxArm64Test` (`gradle/linux-arm64-test.gradle.kts`) runs the
+  test program under `qemu-aarch64` in that sysroot; `-Pkpui.qemuAarch64=` (empty) runs it
+  directly on an ARM machine.
 - The browser target is `wasmJs` (roadmap M10) in `kpui-core`, `kpui-components`, `kpui-gpu`
   and the gallery. Its tests run in a headless Chrome through Karma; where none is on the path
   (`google-chrome`, `chromium`), point `CHROME_BIN` at one, for example Playwright's
@@ -229,7 +245,7 @@ that waits a `VirtualClock` (`HeadlessWindow(..., clock = VirtualClock())`) and 
 Each gap below has an issue; the smaller ones carry the labels `good first issue` and
 `help wanted`.
 
-Grid layout, baseline alignment and `margin: auto`; multi-line text input; IME composition on
+IME composition on
 Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll, and touch selection of text that is not an input;
 the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari and a WebGL fallback for

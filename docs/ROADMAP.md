@@ -21,7 +21,7 @@ issue, linked next to the item.
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`. `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native) |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
@@ -29,8 +29,7 @@ Further gaps that the advantages depend on: input methods compose in place on th
 (M7, part 1) but not yet on Android, where composing is emulated with backspaces in
 [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows or macOS; and no grid layout, baseline
-alignment or `margin: auto`.
+on Windows or macOS.
 
 ## What comes next
 
@@ -1318,7 +1317,7 @@ ARM64 in every distribution named above.
 **Files.** The library modules' and examples' `build.gradle.kts`,
 `kpui-native/src/nativeInterop/cinterop/*.def`, `kpui-native/src/linuxX64Main` (moved to
 `linuxMain`), `gradle/wgpu-native.gradle.kts`, the root project's `verify`, the CI workflow,
-[SdlWindow.kt](../kpui-native/src/linuxX64Main/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
+[SdlWindow.kt](../kpui-native/src/linuxMain/kotlin/dev/kpui/native/SdlWindow.kt) (part 3),
 AGENTS.md (commands and toolchain facts).
 
 **Acceptance.** `./gradlew :kpui-native:linuxArm64Test` passes in CI, gallery screenshots
@@ -1330,9 +1329,33 @@ on-screen keyboard work in the gallery's text field.
 
 **Progress.**
 
-- [ ] Part 1, the target: `linuxArm64` in every native module, the `linuxMain` move, per-target
+- [x] Part 1, the target: `linuxArm64` in every native module, the `linuxMain` move, per-target
   cinterop and pkg-config, wgpu-native for `aarch64`, and CI building and testing it (the
   choice of cross-compiling or an ARM host made and written into AGENTS.md).
+  **Done.** Cross-compiling, because the pinned Kotlin has no compiler for ARM64 hosts (no
+  `kotlin-native-prebuilt-linux-aarch64` exists), so an ARM runner could only run what x86-64
+  built. `kpui-core`, `kpui-components`, `kpui-gpu`, the gallery, `kpui-native`,
+  `examples/native` and the native benchmarks have the target; `kpui-native`'s code moved to
+  `linuxMain` and `linuxTest` unchanged, and `examples/native` and the benchmarks moved theirs
+  too. The C libraries come from a sysroot of 59 Debian arm64 packages (FreeType, HarfBuzz,
+  fontconfig, ICU, libpng, SDL3 3.4 and what they link), pinned by path and checksum on
+  snapshot.debian.org (`gradle/linux-arm64-sysroot.txt`, written by
+  `kpui-native/scripts/linux-arm64-sysroot-packages.sh`) and fetched by the build into Gradle's
+  user home, about 37 MB. That needs no root, container or multiarch package manager, and gives
+  the same sysroot on every machine. pkg-config is not used for it: the include directories
+  are known from Debian's layout, and the sysroot only exists once a task has fetched it. The
+  `.def` files keep their x86-64 library paths under `linkerOpts.linux_x64`. wgpu-native's
+  `linux-aarch64` archive is fetched next to the host's; AccessKit has no aarch64 build, so ARM64
+  programs run without a screen reader for now and its tests are left out there.
+  `linuxArm64Test` (`gradle/linux-arm64-test.gradle.kts`) runs the test program under
+  `qemu-aarch64` in the sysroot: `kpui-core` (226 tests) and `kpui-gpu` in seconds, `kpui-native`
+  from a release test binary, since its gallery takes 51 s in a debug build on x86-64 and more
+  than ten minutes emulated: all 27 tests in under four minutes, the gallery's pictures within
+  the x86-64 thresholds (0.65 to 0.91 % of pixels over 8). Under qemu wgpu finds no adapter, so
+  the WebGPU pictures are skipped there, as on a machine without a GPU; they wait for part 2's
+  hardware.
+  `./gradlew verifyLinuxArm64` gathers it, and CI runs it in a job of its own beside `verify`,
+  with the sysroot in a cache.
 - [ ] Part 2, on hardware: the gallery on a Raspberry Pi (or another ARM64 board) and on a
   phone with mainline Linux, GPU path per device, numbers in PERFORMANCE.md, an `aarch64`
   tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
@@ -1341,20 +1364,70 @@ on-screen keyboard work in the gallery's text field.
 - [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
   I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
   decided with the maintainer.
+  - Touch, landed (2026-12-10): `SdlWindow` turns `SDL_EVENT_FINGER_*` into
+    `Window.touchDown/Move/Up/Cancel`, so taps, drags, scrolling with fling, long presses and
+    pinches are I4's common gestures; the mouse events SDL makes of a finger
+    (`SDL_TOUCH_MOUSEID`) are left out, and a finger whose event names no window goes to the
+    only one. `SdlTouchTest` drives it with SDL events under the offscreen driver.
+    Checked on a laptop's touchscreen (Goodix, Wayland): taps, scrolling, long presses and
+    pinches arrive as kpui's gestures, and a tap is one click.
+  - Left for a phone: whether Phosh's squeekboard and Plasma's Maliit answer the
+    `SDL_StartTextInput` a focused field already sends (`text-input-v3`); the keyboard's
+    height, which SDL does not report on Wayland, but which a layer-shell keyboard with an
+    exclusive zone gives as a smaller window (a resize, which redraws); rotation and fractional
+    scale, which arrive as `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` and
+    `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED` and redraw today. Each is checked on hardware with
+    part 2, and the platform's touch slop and long-press time measured there.
 
 ### Layout track (independent)
 
-- [ ] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
-- [ ] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
-- [ ] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
+- [x] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
+- [x] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
+- [x] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
 
 Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with `LayoutTest` cases.
-An alternative worth evaluating is porting or binding [Taffy](https://github.com/DioxusLabs/taffy),
-the layout engine GPUI uses; decide in L1's PR.
+
+**L3, done.** `mAuto()`, `mxAuto()`, `myAuto()` and `mtAuto()`/`mrAuto()`/`mbAuto()`/`mlAuto()`
+make margins `auto`, kept as NaN in `Style.margin`, so that a later `ml(8.px)` replaces one. In
+a flex line they take the free space before `justify` sees any, shared equally, and are 0 when
+there is none: `mlAuto()` puts a toolbar's actions at its end without a `spacer()`, `mtAuto()`
+a footer at the bottom of a column. Across a line they place the item in place of
+`items*`/`self*`, which keeps its own size instead of stretching. A block centres a child with
+`mxAuto()` as CSS does, after letting it fill the width up to its `maxW`, the usual way to
+centre a page's column; vertically a block acts as a column here too. The same margins centre
+a child in its grid cell (L1), and an absolute box of a fixed size between its insets
+(`inset(0.px); size(…); mAuto()`). Nine cases in `LayoutTest`.
+
+**L2, done.** `itemsBaseline()` and `selfBaseline()` (`Align.Baseline`) line up first baselines
+in a row, per line when it wraps; in a column or a block they act as start, as CSS does without
+vertical text. `TextLayout.firstBaseline` gives a text's (Skia-style layouts and Android's
+`StaticLayout`), and a leaf node says where its content has one through
+`LayoutNode.baseline` (`BaselineFunction`): `text` and `textInput` do. A box takes the baseline
+of its first child; a row inside takes that of its first child that has one, so a field with an
+icon in front still stands on its text. An item without a baseline stands on its bottom edge.
+Baselines are rounded to device pixels, so the text of a field centred at half a pixel ends up
+on the same pixel row as its label; at a scale of 1.5 a text's whole-pixel baseline can still be
+half a device pixel off. A kept row whose replaced child keeps its size is laid out again when
+baselines align it, since equal sizes say nothing about baselines. Ten cases in `LayoutTest`, one
+in `WindowTest` and one in `ComponentsTest` with real fonts at three scales.
+**L1, done.** `grid()`, `gridCols(…)` and `gridRows(…)` lay children out in columns and rows
+as CSS grid does: tracks of fixed lengths, percentages, `auto`, shares of the rest (`1.fr`) and
+`minmax(…)`; `gridCols(3)` gives equal columns (`minmax(0.px, 1.fr)`, as Tailwind's
+`grid-cols-3`). Children fill the cells row by row, `colSpan`/`rowSpan`/`colSpanFull` cover
+several, `colStart`/`rowStart` put one in a cell of its own, and rows beyond `gridRows` take
+`gridAutoRows`. `items*`/`self*` place children vertically in their cells, the new
+`justifyItems*`/`justifySelf*` horizontally, and `justify*` places columns that do not fill
+the grid. Taffy, the engine GPUI uses, was weighed and left out: binding it needs a native
+library on every target, the browser and Android included, and porting it would replace the
+engine the layout caches are built around; the grid is written into `LayoutEngine` instead,
+on kept arrays, so a frame allocates nothing for it. Where it differs from CSS, and why, is in
+ARCHITECTURE.md ("Layout"): most visibly, `auto` rows keep their content's height in a tall
+grid. Eighteen cases in `LayoutTest`, and the layout guide's address form in
+`GuideSamplesTest` with real fonts.
 
 ### Input track (independent)
 
-- [ ] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
+- [x] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
 - [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
@@ -1374,6 +1447,18 @@ them.
   common API or after it instead of duplicating it.
 - Tests: `WindowTest` (moving between lines, selections across lines, wrapping), `ComponentsTest`
   for the styled component.
+- **Done.** `textArea` makes a `TextInput` with `isMultiLine`: the same caret, selection,
+  composition, touch handles and toolbar as a single line, so nothing is duplicated. Its text
+  is laid out at the area's width (or unbounded with `wrap(false)`) and is as tall as its lines,
+  `minLines` at least; the area is a scroll container like any other, so a height or maximum
+  height makes it scroll by wheel, finger and scrollbar, and the caret is kept in view through
+  I2's `scrollIntoView`. `TextLayout` gained `lineAt`, `lineStart`, `lineEnd`, `lineTop` and
+  `lineHeight` (common code in `ShapedTextLayout`, `StaticLayout` on old Androids). Enter breaks
+  the line and Ctrl+Enter submits; on Android the keyboard shows a line-break key. The goal
+  column is kept until something other than Up and Down moves the caret. The magnifier shows
+  the caret's line only. In `kpui-components`, `textArea` shares `textField`'s look and style
+  rules, then applies `textarea`'s. Tests: `TextAreaTest` (twelve cases, on the test shaper's
+  real lines) and `TextAreaComponentTest`.
 
 **I2 · Scrolling into view and scrollbar dragging.**
 - An element can ask its scroll containers to bring a rectangle into view. The window does so after
@@ -1771,7 +1856,7 @@ and a GPG key as repository secrets, which only the maintainer can set up.
 
 Shared stages:
 
-- [ ] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4 ([#30](https://github.com/EST2374/kpui/issues/30))
+- [x] E0 Core and viewer · Depends on: M1, M4, V2; on Android also I4 ([#30](https://github.com/EST2374/kpui/issues/30))
 - [ ] E1 Editing core · Depends on: E0, I1, M7 (JVM part) ([#31](https://github.com/EST2374/kpui/issues/31))
 
 Desktop:
@@ -1841,6 +1926,19 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Acceptance: a 100 000-line file opens in under a second and scrolls at display rate, on the
   desktop and on a mid-range phone or an emulator of one; an `editorScroll` benchmark replaces the
   synthetic `textHeavy` as the reference for M2 and M5.
+- Progress:
+  - [x] Part 1, the core and the desktop: `examples/editor/shared` with the rope, the
+    incremental Kotlin tokenizer, `ProjectFs` (and `NioProjectFs`), the virtualised code view
+    and its tests; `examples/editor/desktop` opens a file from the command line; the
+    `editorScroll` benchmark (a 100 000-line file opens in about 17 ms on the JVM and scrolls in
+    under 5 ms a frame). What was hard is in `examples/editor/FEEDBACK.md`.
+  - [x] Part 2, the phone: `EditorActivity` ("kpui Editor") in the Android example app, beside
+    the other apps, opens a file through the system's picker with `SafProjectFs` (`ProjectFs`
+    on the Storage Access Framework) and scrolls it with flings. On a Galaxy S24 (release
+    build, 120 Hz) a 100 000-line file is on screen within half a second of picking it, and
+    flinging through it takes 6 ms a frame at the median and 10 ms at the 99th percentile, with
+    0.3 % of frames late. The Pixel 8 emulator draws with SwiftShader, so its frame times say
+    nothing; it opens the file in under a second even in the debug build.
 
 **E1 · Editing core.**
 - Carets and selections (mouse, keyboard, word/line selection), multiple carets, undo/redo with
@@ -1936,11 +2034,14 @@ they want.
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
-gallery, camera, clock and alarms, calendar, files, keyboard, browser shell, maps (on
-OpenStreetMap), notifications without Firebase (UnifiedPush), backup, and sync of contacts and
-calendar (CalDAV and CardDAV). Each entry says what it can do and what it cannot yet, and each
-app can become the phone's default (the roles in U1). Data stays where it is: a kpui app reads
-the phone's own stores (contacts, media, call log, SMS), so switching back is always possible.
+gallery, camera, clock and alarms, calculator, notes, weather, a PDF reader, calendar, files,
+keyboard, browser shell, maps (on OpenStreetMap), a settings page, notifications without
+Firebase (UnifiedPush), backup, and sync of contacts and calendar (CalDAV and CardDAV). The apps
+themselves are built in APPS-ROADMAP.md (W1 to W9, with U4's navigation inside an app); this
+item makes the list and the switch. Each entry says what it can do and what it cannot yet, and
+each app can become the phone's default (the roles in U1). Data stays where it is: a kpui app
+reads the phone's own stores (contacts, media, call log, SMS), so switching back is always
+possible.
 
 **X3 · Moving from WhatsApp to the messenger, contacts included.** Only if the user wants to;
 WhatsApp stays installed as long as they like. A switch must not cost anything the person had,

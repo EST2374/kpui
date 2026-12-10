@@ -39,6 +39,7 @@ is no WebGPU adapter, or if the GPU renderer would leave an operation out.
 | `smallChange` | The same list. | One `state` assignment in one visible row view, then the frame it causes. |
 | `bigList` and `smallChange`, `…Lazy` | The same rows in a `uniformList`, which builds only the rows in view: the twin of Compose's `LazyColumn` (see below). | As above. |
 | `textHeavy` | An editor-like view: a `uniformList` of 200 visible lines × 120 columns of monospace text split into coloured tokens, with a line-number gutter. 1040 × 3200. | Scrolling by one line per frame. |
+| `editorScroll` | The editor of track E (`examples/editor`, stage E0) showing a Kotlin file of 100 000 lines: a rope, a tokenizer that works line by line, and a `uniformList` of the lines in view. 1000 × 800. It replaces the synthetic `textHeavy` as the reference for frame cost on real code; `textHeavy` stays for the comparison with Compose. | `open`: a new window showing the file, with building its rope as the input. `scroll`: one line per frame. `jump`: a page per frame, so every frame builds and tokenizes a screenful of lines it has not seen. |
 | `feed` | 100 000 posts of one to five wrapped lines (an author and a body, with a hover style and a hairline) in a `list`, which measures rows as they come into view (roadmap V2). 800 × 600. | `scroll`: scrolling by 40 px per frame under a resting pointer. `jump`: scrolling by 20 000 px per frame, so that every frame builds and measures posts it has not seen. The Compose twin is a `LazyColumn`. |
 | `idle` | The list again. | 1 000 chances to draw with nothing changing. It must draw no frame; the run fails otherwise. |
 
@@ -118,7 +119,7 @@ so its lines start without indentation). Where the two differ:
 
 `commonMain` holds the views (`Views.kt`), the runner with the scenarios (`Runner.kt`) and the
 report (`Report.kt`); it talks to the platform through `BenchmarkHost`. `desktopMain` implements
-that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). `linuxX64Main` does the same for
+that host and `main`, and `GpuBenchmarkHost` (`GpuHost.kt`). `linuxMain` does the same for
 Kotlin/Native (`NativeHost.kt`, `Main.kt`): WebGPU through `kpui-native`, text from HarfBuzz
 and FreeType, as in a native window. The tests run every scenario with small numbers, on the GPU too
 where there is an adapter, on the JVM and on Kotlin/Native (`NativeBenchmarksTest`), and are

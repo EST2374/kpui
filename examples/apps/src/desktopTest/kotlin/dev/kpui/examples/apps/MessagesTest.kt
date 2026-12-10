@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MessagesModel
+import dev.kpui.examples.apps.messages.MessagesScreen
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.Person
 import dev.kpui.examples.apps.messages.SampleMessages
@@ -109,7 +110,7 @@ class MessagesTest {
         val (window, model) = open(counting)
         assertEquals(emptyList(), asked, "the list loads no pictures")
         window.click("conversation-1")
-        window.advance(0)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Are we still on for Saturday?"))
         assertTrue(window.shows("Look where we ended up"))
         assertTrue(window.shows("Today"))
@@ -121,22 +122,38 @@ class MessagesTest {
         assertEquals(listOf("lake"), asked, "each picture is loaded once")
         // Back to the list, with the system's back.
         assertTrue(window.window.back())
-        window.renderFrame()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         assertNull(model.open)
         assertTrue(window.shows("Messages"))
+    }
+
+    @Test
+    fun aConversationOpenedFromOutsideHasTheListBelowIt() {
+        // U4: where a notification lands. Back goes to the list, then out of the app.
+        val (window, model) = open()
+        model.openConversation(3L)
+        window.advance(0)
+        assertTrue(window.shows("Grazie!"), "the conversation shows at once")
+        assertEquals(listOf(MessagesScreen.Conversations, MessagesScreen.Thread(3L)), model.nav.stack)
+        assertTrue(window.window.back())
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertNull(model.open)
+        assertTrue(window.shows("Messages"))
+        assertFalse(window.window.back(), "the list is the first screen: back leaves the app")
     }
 
     @Test
     fun groupsNameTheSenderAndFailedMessagesSaySo() {
         val (window, model) = open()
         window.click("conversation-3")
-        window.advance(0)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Mia Schneider"))
         assertTrue(window.shows("Luca Romano"))
         assertTrue(window.shows("Grazie!"))
         window.click("back")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         window.click("conversation-2")
-        window.advance(0)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         assertEquals(2L, model.open?.id)
         assertTrue(window.shows("Not sent"))
     }
@@ -146,11 +163,12 @@ class MessagesTest {
         val store = SampleMessages()
         val (window, _) = open(store)
         window.click("conversation-2")
-        window.advance(0)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         store.receive(2, Message("new", listOf(MessagePart.Text("Battery's back, on my way")), dates.now() - 60_000L, outgoing = false))
         window.advance(0)
         assertTrue(window.shows("Battery's back, on my way"))
         window.click("back")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         // Jonas's conversation is now the newest.
         assertEquals("Battery's back, on my way", runBlocking { store.conversations() }.first().snippet)
         assertTrue(window.shows("Battery's back, on my way"))
@@ -168,7 +186,7 @@ class MessagesTest {
         val (window, _) = open(store)
         assertTrue(window.shows("Chat message"))
         window.click("conversation-7")
-        window.advance(0)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
         assertTrue(window.shows("An SMS from June"))
         assertTrue(window.shows("Later messages here were chat messages (RCS)."))
     }

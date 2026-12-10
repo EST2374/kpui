@@ -348,6 +348,43 @@ Two deliberate simplifications of the CSS rules: a flex item with an explicit si
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.
 
+Margins can be `auto` (roadmap L3), stored as NaN in `Style.margin`. Collecting an item
+(`setMargins`) turns them into 0 and a flag per side, so that nothing downstream adds a NaN; the
+flags then give the free space of a flex line to the `auto` margins before `justify`, place an
+item across its line in place of its alignment (in a flex line it no longer stretches; in a
+block it does, up to its maximum, as CSS's `mx-auto` needs), centre a child in its grid cell,
+and centre an absolute box of a fixed size between its insets.
+
+`Display.Grid` (roadmap L1) is CSS grid's track sizing and its sparse, row-by-row placement,
+written into the same engine rather than taken from Taffy: a binding would need a native
+library on every target (the JVM, Android, Kotlin/Native and the browser), and a port would
+replace the flexbox code that the caches and the replaced-node check are built around. A grid
+places its children first (`placeGridItems`, with a kept array of taken cells), then sizes its
+columns from the children's smallest and largest widths (`sizeTracks`: fixed tracks, content
+minimums and limits, spans shared equally, `fr` from what is left or, without a width, from
+what the content needs), then its rows from the children's heights at those widths, and
+positions everything. Columns and rows live on a stack of float arrays like the flex items, so
+a grid inside a grid takes its tracks above its parent's and a frame allocates nothing.
+Deviations from CSS: an item spanning several tracks shares what it needs equally instead of
+first filling the tracks up to their limits; `auto` rows keep their content's height in a
+grid taller than its rows (CSS stretches them), since a grid stacks at the top as a block does
+and `fr` rows fill; `justify` places the columns where CSS has `justify-content`, and there is
+no `align-content`; baseline alignment acts as start; placement is always sparse, never
+`dense`, and lines are not named.
+
+`Align.Baseline` (roadmap L2) lines up first baselines in a row. A leaf says where its content
+has one through `LayoutNode.baseline` (a `BaselineFunction` of its content size; `text` asks its
+`TextLayout.firstBaseline` at that width, which the cache has from measuring); a container has
+the baseline of its first in-flow child, which `baselineOf` finds by laying the container out at
+the item's size, the same question the final pass asks it again. Unlike CSS, a row takes the
+baseline of its first child that has one rather than synthesising one from a first child
+without text, so a text input with an icon in front stands on its text. Baselines are rounded to
+device pixels (`LayoutEngine.pixel`, which the window sets from its scale), because painting puts
+every box on one: text centred half a pixel into a box would otherwise be rounded to a different
+pixel row than its neighbours. A replaced child of a kept container is checked by its sizes
+(`answersAsBefore`), which say nothing about its baseline, so wherever baselines align it the
+container is laid out again (`alignsByBaseline`).
+
 ## Text
 
 `TextSystem.layout(text, style, maxWidth, ...)` returns an immutable `TextLayout`. There are two
@@ -470,7 +507,18 @@ exactly while something does: from Android 13 on the system asks before the gest
 app takes it, and animates going home otherwise. Below 13 it takes `KEYCODE_BACK`, also only
 then. A view adds the handler only while there is somewhere to go back to
 (`if (selected != null) onBack { ... }`). On the desktop the AWT and SDL hosts send the mouse's
-back button; the side buttons are no longer reported as left clicks.
+back button; the side buttons are no longer reported as left clicks. A plain Escape that no
+element used (no handler consumed it, no binding took it) is back as well, everywhere: it closes
+the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
+Escape catches it first.
+
+Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
+an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
+`backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
+back would go to when the gesture starts and remembers its `ElementId`, since a screen that
+follows the finger renders again on every step and so is a new element under the same id; that
+element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
+the gesture is the popover's and no element hears it. The desktop sends no steps.
 
 ### Popovers (roadmap I3)
 
@@ -502,7 +550,9 @@ pointer is on it.
 
 Popovers are controlled like inputs: `popover(open, onClose)` shows while `open` is true, and the
 window calls `onClose` for Escape, a press outside the box (a press on the anchor is the
-anchor's, so a toggle button works) and the system's back action, for `dismissible` ones. After
+anchor's, so a toggle button works) and the system's back action, for `dismissible` ones. A
+mouse closes them as it presses; a finger when it lifts, so a touch the platform takes back
+(`touchCancel`, as Android's back gesture does at the window's edge) closes nothing. After
 each frame the window compares the open popovers with those of the frame before: one that
 opened with `takesFocus` gets focus on its first focusable element (shown only if focus was
 shown), one that closed gives focus back to where it was when it opened, unless a press outside

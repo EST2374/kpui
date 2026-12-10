@@ -88,6 +88,20 @@ fun main(args: Array<String>) {
         window.window.keyDown(Keys.Home)
         repeat(6) { window.window.keyDown(Keys.Right, Modifiers(shift = true)) }
     }
+    shot("gallery-textarea", 1100, 760, ThemeMode.Light) { window ->
+        // Three paragraphs in the notes, the middle one long enough to wrap, then a selection
+        // from the middle of the first line down two lines on screen: across a line break and
+        // into the wrapped paragraph's second line.
+        window.clickText("Notes, as many lines as you like")
+        window.window.textInput("Shopping list")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("Milk, bread, apples, coffee beans and something for the weekend")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("Call the plumber")
+        window.window.keyDown(Keys.Home, Modifiers(control = true))
+        repeat(4) { window.window.keyDown(Keys.Right) }
+        repeat(2) { window.window.keyDown(Keys.Down, Modifiers(shift = true)) }
+    }
     shot("gallery-composition", 1100, 760, ThemeMode.Light) { window ->
         // An input method composing in the name field, after text that was committed: the
         // composition underlined, with the input method's caret after its second character.
@@ -193,6 +207,11 @@ private fun launcherShots(shot: Shot) {
     // The settings over the edit mode, with the clock centred and large.
     launcher("launcher-settings") { window, model ->
         model.changeSettings { it.copy(clockAlign = ClockAlign.Center, clockSize = ClockSize.Large) }
+        model.openSettings()
+        window.advance(600)
+    }
+    // On its side the sheet keeps to the window, and its rows scroll under the title.
+    launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
         model.openSettings()
         window.advance(600)
     }
@@ -531,7 +550,7 @@ private fun appShots(shot: Shot) {
         canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
         return Image(width, height, surface.makeImageSnapshot())
     }
-    fun photos(name: String, width: Int, mode: ThemeMode) {
+    fun photos(name: String, width: Int, mode: ThemeMode, step: (GalleryModel) -> Unit = {}) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
@@ -539,6 +558,7 @@ private fun appShots(shot: Shot) {
         shot(name, width, 800, mode, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
+            step(model)
             // Twice: the first frame asks for the thumbnails it shows, the second draws them.
             repeat(2) {
                 window.renderFrame()
@@ -583,9 +603,68 @@ private fun appShots(shot: Shot) {
         editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
         editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
     }
+    photo("photos-viewer-details") { model, window ->
+        model.openDetails()
+        window.advance(0)
+    }
+    // G2: a double click zooms, a drag sideways shows the next photo coming, a pull down shrinks
+    // the photo over the grid it goes back to.
+    photo("photos-viewer-zoomed") { _, window ->
+        window.renderFrame()
+        window.window.mouseDown(240f, 380f, clickCount = 2)
+        window.window.mouseUp(240f, 380f, clickCount = 2)
+        window.renderFrame()
+        window.advance(1000)
+    }
+    photo("photos-viewer-swiping") { _, window ->
+        window.renderFrame()
+        window.window.mouseDown(330f, 400f)
+        for (k in 1..6) window.window.mouseMove(330f - 30f * k, 400f)
+    }
+    photo("photos-viewer-pulled") { _, window ->
+        window.renderFrame()
+        window.window.mouseDown(195f, 300f)
+        for (k in 1..6) window.window.mouseMove(195f + 4f * k, 300f + 30f * k)
+    }
+    // G3: a video, paused at 0:12, with its controls between the picture and the bottom bar.
+    // The desktop has no player, so its thumbnail stands where the picture plays on a phone.
+    photo("photos-viewer-video") { model, window ->
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        val video = model.video!!
+        video.pause()
+        video.seek(12_000, dragging = false)
+    }
+    photo("photos-trash") { model, window ->
+        repeat(5) {
+            model.open(model.media.first())
+            model.trashShown()
+            window.advance(0)
+        }
+        model.back()
+        model.openTrash()
+        window.advance(0)
+    }
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
+    // Selecting (G7), and the grid pinched to three and to seven columns.
+    photos("photos-selecting", 390, ThemeMode.Light) { model ->
+        val today = model.dates.day(model.media.first().taken)
+        model.toggleDay(today)
+        model.select(model.media.first { model.dates.day(it.taken) != today })
+    }
+    photos("photos-selecting-dark", 390, ThemeMode.Dark) { model -> model.media.take(3).forEach(model::select) }
+    photos("photos-three-columns", 390, ThemeMode.Light) { model -> model.pinchColumns(-1, 390f, 110f) }
+    photos("photos-seven-columns", 390, ThemeMode.Light) { model -> repeat(3) { model.pinchColumns(1, 390f, 110f) } }
+    // The albums (G4) and one of them open.
+    photos("photos-albums", 390, ThemeMode.Light) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-albums-dark", 390, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-album", 390, ThemeMode.Light) { model ->
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        model.openAlbum(model.albums.first { it.name == "Camera" })
+    }
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

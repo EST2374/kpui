@@ -1,14 +1,19 @@
 package dev.kpui.examples.android
 
 import android.app.Notification
+import android.app.Person
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import dev.kpui.examples.apps.launcher.PostedNotification
+import dev.kpui.examples.apps.launcher.countBadges
 
 /**
- * Counts the notifications of each app for the launcher's badges, while the user allows it
+ * Counts what is new in each app for the launcher's badges ([countBadges] has the rules), while the user allows it
  * (Settings, notification access). Android binds it in the launcher's process and calls it on
  * the main thread, where the launcher's model is changed.
  */
@@ -35,20 +40,53 @@ class BadgeListener : NotificationListenerService() {
             // Access was taken back a moment ago.
             emptyArray()
         }
-        val byPackage = HashMap<String, Int>()
-        for (sbn in active) {
+        val ranking = Ranking()
+        val rankings = try { currentRanking } catch (e: SecurityException) { null }
+        val posted = active.map { sbn ->
             val notification = sbn.notification
-            // A chat app posts a summary over its conversations, and music or a download an
-            // ongoing one: neither is something new to read.
-            if (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
-            byPackage[sbn.packageName] = (byPackage[sbn.packageName] ?: 0) + 1
+            val extras = notification.extras
+            PostedNotification(
+                packageName = sbn.packageName,
+                ongoing = sbn.isOngoing,
+                groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+                // A paused player is no longer ongoing but keeps its controls in the shade.
+                media = extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+                    extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true,
+                category = notification.category,
+                canShowBadge = Build.VERSION.SDK_INT < 26 || rankings?.getRanking(sbn.key, ranking) != true ||
+                    ranking.canShowBadge(),
+                number = notification.number,
+                messages = messagesFromOthers(extras),
+            )
         }
-        counts = byPackage
+        counts = countBadges(posted)
         onChange?.invoke(counts)
     }
 
+    /**
+     * The messages of a conversation (`MessagingStyle`) that others sent, or null when the
+     * notification is not one. The user's own replies have no sender, or the user as sender.
+     * It uses the untyped getters: the typed ones need API 33.
+     */
+    @Suppress("DEPRECATION")
+    private fun messagesFromOthers(extras: Bundle): Int? {
+        val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return null
+        val me = if (Build.VERSION.SDK_INT >= 28) extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON) else null
+        return messages.count { message ->
+            if (message !is Bundle) return@count false
+            val person = if (Build.VERSION.SDK_INT >= 28) message.getParcelable<Person>("sender_person") else null
+            val sender = message.getCharSequence("sender")
+            when {
+                person == null && sender == null -> false
+                me == null || person == null -> true
+                me.key != null -> person.key != me.key
+                else -> person.name?.toString() != me.name?.toString()
+            }
+        }
+    }
+
     companion object {
-        /** The notifications per package, as last counted. */
+        /** What is new per package, as last counted. */
         var counts: Map<String, Int> = emptyMap()
             private set
 

@@ -7,6 +7,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import dev.kpui.Caret
 import dev.kpui.TextAlign
 import dev.kpui.TextLayout
 import dev.kpui.TextStyle
@@ -112,6 +113,7 @@ class AndroidTextLayout internal constructor(
 
     override val height: Float = layout.height.toFloat()
     override val lineCount: Int = layout.lineCount
+    override val firstBaseline: Float get() = layout.getLineBaseline(0).toFloat()
 
     override fun caretX(offset: Int): Float =
         if (text.isEmpty()) 0f else layout.getPrimaryHorizontal(offset.coerceIn(0, text.length))
@@ -121,4 +123,28 @@ class AndroidTextLayout internal constructor(
         val line = layout.getLineForVertical(y.toInt().coerceAtLeast(0))
         return layout.getOffsetForHorizontal(line, x).coerceIn(0, text.length)
     }
+
+    override fun lineAt(caret: Caret): Int {
+        val offset = caret.offset.coerceIn(0, text.length)
+        val line = layout.getLineForOffset(offset)
+        // Where a line was wrapped, an upstream caret at the start of the next one ends it.
+        val wrapped = line > 0 && layout.getLineStart(line) == offset && text[offset - 1] != '\n'
+        return if (caret.upstream && wrapped) line - 1 else line
+    }
+
+    override fun lineStart(line: Int): Int = layout.getLineStart(line)
+
+    override fun lineEnd(line: Int): Int {
+        val end = layout.getLineEnd(line)
+        return when {
+            end > 0 && text[end - 1] == '\n' -> end - 1
+            line == layout.lineCount - 1 -> end
+            // Wrapped: the spaces it ends with hang over, where no caret goes.
+            else -> layout.getLineVisibleEnd(line)
+        }
+    }
+
+    override fun lineTop(line: Int): Float = layout.getLineTop(line).toFloat()
+
+    override fun lineHeight(line: Int): Float = (layout.getLineBottom(line) - layout.getLineTop(line)).toFloat()
 }

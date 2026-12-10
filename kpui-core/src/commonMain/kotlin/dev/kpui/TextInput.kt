@@ -56,12 +56,23 @@ private class EditState {
 
     /** Where the finger took the handle, and where in the text the caret was then. */
     var grabX = 0f
+    var grabY = 0f
     var grabTextX = 0f
+    var grabTextY = 0f
 
     /** The text's left edge and the line's top and bottom, in window coordinates, as last painted. */
     var textLeft = 0f
     var lineTop = 0f
     var lineBottom = 0f
+
+    /** The top edge of the text, in window coordinates, as last painted; a text area scrolls it. */
+    var textTop = 0f
+
+    /**
+     * Where Up and Down aim on the next line, from the text's left edge: the x the caret had
+     * before the first of them, so that it comes back after a short line. NaN until one is pressed.
+     */
+    var goalX = Float.NaN
 }
 
 private const val NO_HANDLE = 0
@@ -88,13 +99,25 @@ private const val BLINK_MILLIS = 530L
 private const val CARET_WIDTH = 1.5f
 
 /**
- * A single-line text editor, the primitive behind text fields. It is controlled, like in
- * Compose: it shows the given value and reports edits through [onChange]; keep the text in a `state`
- * property and assign it there. Cursor, selection and scroll position are kept per element.
+ * A text editor, the primitive behind text fields: a single line, or several from [textArea].
+ * It is controlled, like in Compose: it shows the given value and reports edits through
+ * [onChange]; keep the text in a `state` property and assign it there. Cursor, selection and
+ * scroll position are kept per element.
  *
  * It is a [Div], so the usual styling applies (padding, border, `focus { }`, ...).
  */
-class TextInput(private val boundValue: String, private val onChange: (String) -> Unit) : Div() {
+class TextInput internal constructor(
+    private val boundValue: String,
+    private val onChange: (String) -> Unit,
+    /**
+     * Whether it holds several lines, from [textArea]: Enter breaks the line, Up and Down move
+     * between lines, and a box of fixed or limited height scrolls the text.
+     */
+    val isMultiLine: Boolean,
+) : Div() {
+    /** A single-line editor showing [boundValue]. */
+    constructor(boundValue: String, onChange: (String) -> Unit) : this(boundValue, onChange, false)
+
     /**
      * Several key events can arrive between two frames. Each must build on the previous edit,
      * not on the text this element was created with, or fast typing would drop characters.
@@ -121,20 +144,38 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     private var edit = EditState()
     private var textStyle = TextStyle()
 
-    /** Distance from the left edge of this element to where the text starts. */
+    /** Distance from the left and top edges of this element to where the text starts, scrolled. */
     private var contentInset = 0f
+    private var contentInsetY = 0f
+
+    /** A text area's least height, in lines; see [minLines]. */
+    private var minLineCount = 1
+
+    /** Whether a text area breaks lines at its width; see [wrap]. */
+    private var wraps = true
+
+    /** The width the text is laid out at: unbounded on one line, the content's width in a text area that wraps. */
+    private var wrapWidth = Float.POSITIVE_INFINITY
 
     init {
         style.display = Display.Flex
-        style.alignItems = Align.Center
         style.cursor = Cursor.Text
         style.overflowX = Overflow.Hidden
-        style.overflowY = Overflow.Hidden
+        if (isMultiLine) {
+            // The text is as tall as its lines; a box of fixed or limited height scrolls it as
+            // any container does, by wheel, finger and scrollbar, and keeps the caret in view.
+            style.direction = FlexDirection.Column
+            style.alignItems = Align.Stretch
+            style.overflowY = Overflow.Scroll
+        } else {
+            style.alignItems = Align.Center
+            style.overflowY = Overflow.Hidden
+        }
         focusable()
         onTextInput { typed ->
             edit.composition = ""
             if (edit.touch) endTouch()
-            insert(singleLine(typed))
+            insert(typedText(typed))
         }
         onComposition { event -> compose(event) }
         caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
@@ -233,11 +274,12 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         val cx = window ?: return null
         if (edit.lineBottom == 0f) return null
         val text = value
-        val layout = cx.text.layout(text, textStyle)
+        val layout = layoutOf(cx)
         val left = box.x + edit.textLeft - paintedBounds.x
-        val top = box.y + edit.lineTop - paintedBounds.y
         val edges = FloatArray(text.length + 1) { left + layout.caretX(it) }
-        val line = Rect(left, top, layout.width, edit.lineBottom - edit.lineTop)
+        // A text area's lines are one box here, which holds them all.
+        val line = if (isMultiLine) Rect(left, box.y + edit.textTop - paintedBounds.y, layout.width, layout.height)
+        else Rect(left, box.y + edit.lineTop - paintedBounds.y, layout.width, edit.lineBottom - edit.lineTop)
         return SemanticsText(edit.anchor.coerceIn(0, text.length), edit.cursor.coerceIn(0, text.length), edges, line)
     }
     fun placeholderColor(color: Color): TextInput = apply { placeholderColor = color }
@@ -271,10 +313,25 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
     /** Replaces the toolbar's labels, by [TextAction.name]: `actionLabels("copy" to "Kopieren")`. */
     fun actionLabels(vararg labels: Pair<String, String>): TextInput = apply { actionLabels = labels.toMap() }
 
-    /** Called when Enter is pressed. */
+    /** Called when Enter is pressed; in a text area, where Enter breaks the line, Ctrl+Enter (Cmd+Enter on a Mac). */
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
-    override val kind: String get() = "textInput"
+    /**
+     * A text area is at least [count] lines tall, and taller as its text grows, up to a height
+     * or maximum height the box is given; beyond that it scrolls. No effect on a single line.
+     */
+    fun minLines(count: Int): TextInput = apply { minLineCount = count.coerceAtLeast(1) }
+
+    /**
+     * Whether a text area breaks its lines at its width, which it does unless told otherwise.
+     * Without wrapping, lines run on and the area scrolls sideways. No effect on a single line.
+     */
+    fun wrap(enabled: Boolean): TextInput = apply {
+        wraps = enabled
+        if (isMultiLine) style.overflowX = if (enabled) Overflow.Hidden else Overflow.Scroll
+    }
+
+    override val kind: String get() = if (isMultiLine) "textArea" else "textInput"
 
     // Its one child is its own, added while it is laid out.
     override val renderedChildren: List<Element> get() = emptyList()
@@ -283,6 +340,10 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         into.add("value=\"$boundValue\"")
         if (placeholder.isNotEmpty()) into.add("placeholder=\"$placeholder\"")
         if (placeholderColor != null) into.add("placeholderColor=$placeholderColor")
+        if (isMultiLine) {
+            if (minLineCount != 1) into.add("minLines=$minLineCount")
+            if (!wraps) into.add("wrap=false")
+        }
         into.add("selectionColor=$selectionColor")
         if (caretColor != null) into.add("caretColor=$caretColor")
         if (submitHandler != null) into.add("onSubmit")
@@ -375,7 +436,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         }
         if (canPaste) {
             actions.add(action("paste", "Paste") {
-                cx.clipboardText?.let { insert(singleLine(it.replace("\r\n", " ").replace('\n', ' '))) }
+                cx.clipboardText?.let { insert(pastedText(it)) }
                 edit.toolbar = false
             })
         }
@@ -444,20 +505,50 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     private fun caretRect(offset: Int, upstream: Boolean): Rect? {
         val cx = window ?: return null
-        val x = edit.textLeft + cx.text.layout(value, textStyle).caretX(Caret(offset, upstream))
+        val layout = layoutOf(cx)
+        val caret = Caret(offset, upstream)
+        val x = edit.textLeft + layout.caretX(caret)
         // A caret scrolled out of the field has no handle.
         val box = paintedBounds
         if (x < box.x - 1f || x > box.right + 1f) return null
-        return Rect(x, edit.lineTop, 0f, edit.lineBottom - edit.lineTop)
+        if (!isMultiLine) return Rect(x, edit.lineTop, 0f, edit.lineBottom - edit.lineTop)
+        val line = layout.lineAt(caret)
+        val top = edit.textTop + layout.lineTop(line)
+        val height = layout.lineHeight(line)
+        if (top + height < box.y - 1f || top > box.bottom + 1f) return null
+        return Rect(x, top, 0f, height)
     }
 
     private fun selectionRect(): Rect? {
         val cx = window ?: return null
-        val layout = cx.text.layout(value, textStyle)
+        val layout = layoutOf(cx)
         val box = paintedBounds
-        val a = (edit.textLeft + layout.caretX(Caret(selectionStart))).coerceIn(box.x, box.right)
-        val b = (edit.textLeft + layout.caretX(Caret(selectionEnd, true))).coerceIn(box.x, box.right)
-        return Rect(min(a, b), edit.lineTop, abs(b - a), edit.lineBottom - edit.lineTop)
+        if (!isMultiLine) {
+            val a = (edit.textLeft + layout.caretX(Caret(selectionStart))).coerceIn(box.x, box.right)
+            val b = (edit.textLeft + layout.caretX(Caret(selectionEnd, true))).coerceIn(box.x, box.right)
+            return Rect(min(a, b), edit.lineTop, abs(b - a), edit.lineBottom - edit.lineTop)
+        }
+        // Around the boxes of every line it covers, within the part of the area that shows.
+        val boxes = layout.selectionBoxes(selectionStart, selectionEnd)
+        if (boxes.isEmpty()) return caretRect(edit.cursor, edit.upstream)
+        var left = Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        var i = 0
+        while (i + 3 < boxes.size) {
+            left = min(left, boxes[i])
+            top = min(top, boxes[i + 1])
+            right = max(right, boxes[i] + boxes[i + 2])
+            bottom = max(bottom, boxes[i + 1] + boxes[i + 3])
+            i += 4
+        }
+        val x0 = (edit.textLeft + left).coerceIn(box.x, box.right)
+        val x1 = (edit.textLeft + right).coerceIn(box.x, box.right)
+        val y0 = (edit.textTop + top).coerceIn(box.y, box.bottom)
+        val y1 = (edit.textTop + bottom).coerceIn(box.y, box.bottom)
+        if (y1 <= y0) return null
+        return Rect(x0, y0, x1 - x0, y1 - y0)
     }
 
     private fun touchSelectWord(event: MouseEvent) {
@@ -501,7 +592,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     private fun grabHandle(which: Int, event: MouseEvent) {
         val cx = window ?: return
-        val layout = cx.text.layout(value, textStyle)
+        val layout = layoutOf(cx)
         // The dragged end becomes the cursor, which the field keeps in view while it moves.
         when (which) {
             START_HANDLE -> { edit.anchor = selectionEnd.also { edit.cursor = selectionStart } }
@@ -512,7 +603,13 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         // What follows is this handle's drag, never a scroll of what is below it.
         if (event.pointer == PointerKind.Touch) cx.holdPress()
         edit.grabX = event.position.x
-        edit.grabTextX = layout.caretX(Caret(edit.cursor, edit.upstream))
+        edit.grabY = event.position.y
+        val caret = Caret(edit.cursor, edit.upstream)
+        edit.grabTextX = layout.caretX(caret)
+        // The middle of the caret's line: the handle hangs below it, and the finger's way down
+        // or up from there picks the line.
+        val line = layout.lineAt(caret)
+        edit.grabTextY = layout.lineTop(line) + layout.lineHeight(line) / 2f
         restartBlink()
     }
 
@@ -521,7 +618,8 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         if (edit.dragging == NO_HANDLE) return
         // From where the finger took the handle: the handle's own box moves with the caret.
         val x = edit.grabTextX + (event.position.x - edit.grabX)
-        val caret = cx.text.layout(value, textStyle).caretAt(x, 0f)
+        val y = edit.grabTextY + (event.position.y - edit.grabY)
+        val caret = layoutOf(cx).caretAt(x, y)
         val offset = caret.offset.coerceIn(0, value.length)
         if (edit.dragging == CARET_HANDLE) {
             select(offset, offset, caret.upstream, touched = true)
@@ -557,13 +655,19 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         override fun paint(origin: Point, cx: Window) {
             val bounds = boundsAt(origin, cx)
             val style = textStyle.copy(fontSize = textStyle.fontSize * MAGNIFICATION)
-            val layout = cx.text.layout(value, style)
-            val caret = layout.caretX(Caret(edit.cursor, edit.upstream))
+            // The line the caret is on, as one line: in a text area the others are not needed.
+            val full = layoutOf(cx)
+            val at = Caret(edit.cursor, edit.upstream)
+            val line = full.lineAt(at)
+            val start = full.lineStart(line)
+            val end = max(start, full.lineEnd(line))
+            val layout = cx.text.layout(value.substring(start, end), style)
+            val caret = layout.caretX(Caret(edit.cursor - start, edit.upstream))
             val textX = cx.snap(bounds.x + bounds.width / 2f - caret)
             val textY = cx.snap(bounds.y + (bounds.height - layout.height) / 2f)
             cx.pushClip(bounds)
-            if (hasSelection) {
-                val boxes = layout.selectionBoxes(selectionStart, selectionEnd)
+            if (hasSelection && selectionStart < end && selectionEnd > start) {
+                val boxes = layout.selectionBoxes(max(selectionStart, start) - start, min(selectionEnd, end) - start)
                 var i = 0
                 while (i + 3 < boxes.size) {
                     cx.scene.quad(Rect(textX + boxes[i], textY + boxes[i + 1], boxes[i + 2], boxes[i + 3]), Corners.all(2f), selectionColor)
@@ -638,6 +742,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         edit.cursor = cursor.coerceIn(0, value.length)
         edit.upstream = upstream
         edit.reveal = true
+        edit.goalX = Float.NaN
         restartBlink()
     }
 
@@ -652,6 +757,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         edit.anchor = edit.cursor
         edit.upstream = upstream
         edit.reveal = true
+        edit.goalX = Float.NaN
         restartBlink()
         if (updated != value) {
             edit.pending = updated
@@ -666,12 +772,23 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     private fun singleLine(text: String): String = text.filter { it != '\n' && it != '\r' && it != '\t' }
 
+    /** Line breaks as one line feed, as a text area keeps them, whatever the platform sends. */
+    private fun lineFeeds(text: String): String =
+        if (text.indexOf('\r') < 0) text else text.replace("\r\n", "\n").replace('\r', '\n')
+
+    /** What typing or an input method adds: a line break only in a text area, where Enter makes it too. */
+    private fun typedText(text: String): String = if (isMultiLine) lineFeeds(text) else singleLine(text)
+
+    /** What pasting adds: on a single line, the lines of the pasted text with spaces between them. */
+    private fun pastedText(text: String): String =
+        if (isMultiLine) lineFeeds(text) else text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+
     /**
      * What an input method composes replaces the selection on screen, not in the value: the
      * owner sees the text when it is committed, as typed text, and not every step before.
      */
     private fun compose(event: CompositionEvent) {
-        val text = singleLine(event.text)
+        val text = typedText(event.text)
         if (event.isCommit) {
             edit.composition = ""
             if (text.isNotEmpty()) insert(text) else restartBlink()
@@ -686,22 +803,27 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     private fun caretAt(event: MouseEvent): Caret {
         val cx = window ?: return Caret(0)
-        val layout = cx.text.layout(value, textStyle)
+        val layout = layoutOf(cx)
         // Measured from where the element is now: a cached view can have moved since it painted.
         val x = event.position.x - event.bounds.x - contentInset
-        val caret = layout.caretAt(x + edit.scroll, 0f)
+        val y = event.position.y - event.bounds.y - contentInsetY
+        val caret = layout.caretAt(x + edit.scroll, if (isMultiLine) y else 0f)
         return if (caret.offset in 0..value.length) caret else Caret(caret.offset.coerceIn(0, value.length))
     }
 
     /** Moves the cursor one character to the left or right on screen, see [TextLayout.moveCaret]. */
     private fun step(cx: Window, rightward: Boolean, extend: Boolean) {
-        val next = cx.text.layout(value, textStyle).moveCaret(Caret(edit.cursor, edit.upstream), rightward)
+        val next = layoutOf(cx).moveCaret(Caret(edit.cursor, edit.upstream), rightward)
         move(next.offset, extend, next.upstream)
     }
 
     /** Ends a selection at its left or right end on screen, which need not be its start or end. */
     private fun collapse(cx: Window, rightward: Boolean) {
-        val layout = cx.text.layout(value, textStyle)
+        val layout = layoutOf(cx)
+        // Across lines, the end of the selection on that side is the one further along the text.
+        if (isMultiLine && layout.lineAt(Caret(edit.cursor, edit.upstream)) != layout.lineAt(Caret(edit.anchor))) {
+            return if (rightward) move(selectionEnd, false) else move(selectionStart, false)
+        }
         val cursorX = layout.caretX(Caret(edit.cursor, edit.upstream))
         val anchorX = layout.caretX(Caret(edit.anchor))
         if ((anchorX > cursorX) == rightward) move(edit.anchor, false) else move(edit.cursor, false, edit.upstream)
@@ -746,6 +868,61 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
         if (extend) select(edit.anchor, target, upstream) else select(target, target, upstream)
     }
 
+    private fun layoutOf(cx: Window, text: String = value): TextLayout = cx.text.layout(text, textStyle, wrapWidth)
+
+    /**
+     * Moves the caret [distance] down (up when negative) in a text area: to the line there, as
+     * near to [EditState.goalX] as it has characters. Past the first or last line it goes to
+     * the start or end of the text, as in other editors.
+     */
+    private fun moveVertically(cx: Window, distance: Float, extend: Boolean) {
+        val layout = layoutOf(cx)
+        val caret = Caret(edit.cursor, edit.upstream)
+        val goal = if (edit.goalX.isNaN()) layout.caretX(caret) else edit.goalX
+        val line = layout.lineAt(caret)
+        val y = layout.lineTop(line) + layout.lineHeight(line) / 2f + distance
+        val target = when {
+            y < 0f -> Caret(0, upstream = true)
+            y >= layout.height -> Caret(value.length)
+            else -> layout.caretAt(goal, y)
+        }
+        move(target.offset.coerceIn(0, value.length), extend, target.upstream)
+        edit.goalX = goal
+    }
+
+    /** The height of a line of the text area, which Up and Down move by: the caret's own. */
+    private fun caretLineHeight(cx: Window): Float {
+        val layout = layoutOf(cx)
+        return layout.lineHeight(layout.lineAt(Caret(edit.cursor, edit.upstream)))
+    }
+
+    /**
+     * Page Up and Page Down: the caret moves by what the area shows, and the text scrolls by as
+     * much, so that the caret stays where it was in the box.
+     */
+    private fun movePage(cx: Window, down: Boolean, extend: Boolean) {
+        val viewport = paintedBounds.height - style.padding.vertical - style.borderWidths.vertical
+        val page = max(caretLineHeight(cx), viewport)
+        val state = cx.state(elementId)
+        state.scrollY = (state.scrollY + if (down) page else -page).coerceIn(0f, state.maxScrollY)
+        moveVertically(cx, if (down) page else -page, extend)
+    }
+
+    /** Home and End in a text area: the start or end of the line on screen, not of the text. */
+    private fun moveToLineEdge(cx: Window, end: Boolean, extend: Boolean) {
+        val layout = layoutOf(cx)
+        val line = layout.lineAt(Caret(edit.cursor, edit.upstream))
+        if (end) {
+            // Upstream: where the line was wrapped, its end is the next one's start as well.
+            move(layout.lineEnd(line), extend, upstream = true)
+        } else {
+            val start = layout.lineStart(line)
+            // At the start of a paragraph upstream means its left edge (see [Caret]); at the
+            // start of a wrapped line it would mean the end of the line before.
+            move(start, extend, upstream = start == 0 || value[start - 1] == '\n')
+        }
+    }
+
     private fun handleKey(event: KeyEvent) {
         val cx = window ?: return
         // Input methods take the keys while they compose; one that comes through anyway would
@@ -777,11 +954,19 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
                 else -> step(cx, rightward = true, extend = mods.shift)
             }
             // The start of the line on its left, also when a word that reads right to left begins it.
-            Keys.Home -> move(0, mods.shift, upstream = true)
-            Keys.End -> move(value.length, mods.shift)
+            Keys.Home -> if (isMultiLine && !mods.primary) moveToLineEdge(cx, end = false, mods.shift) else move(0, mods.shift, upstream = true)
+            Keys.End -> if (isMultiLine && !mods.primary) moveToLineEdge(cx, end = true, mods.shift) else move(value.length, mods.shift)
+            Keys.Up -> if (isMultiLine) moveVertically(cx, -caretLineHeight(cx), mods.shift) else event.propagate()
+            Keys.Down -> if (isMultiLine) moveVertically(cx, caretLineHeight(cx), mods.shift) else event.propagate()
+            Keys.PageUp -> if (isMultiLine) movePage(cx, down = false, mods.shift) else event.propagate()
+            Keys.PageDown -> if (isMultiLine) movePage(cx, down = true, mods.shift) else event.propagate()
             Keys.Enter -> {
                 val submit = submitHandler
-                if (submit != null) submit() else event.propagate()
+                when {
+                    isMultiLine && !mods.primary -> insert("\n")
+                    submit != null -> submit()
+                    else -> event.propagate()
+                }
             }
             "a" -> if (mods.primary) select(0, value.length) else event.propagate()
             "c" -> if (mods.primary) {
@@ -794,7 +979,7 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
                 }
             } else event.propagate()
             "v" -> if (mods.primary) {
-                cx.clipboardText?.let { pasted -> insert(pasted.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')) }
+                cx.clipboardText?.let { pasted -> insert(pastedText(pasted)) }
             } else event.propagate()
             else -> event.propagate()
         }
@@ -806,7 +991,16 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
 
     /** The text itself with selection and caret; the surrounding [Div] provides the box. */
     private inner class Content : Element() {
-        private val contentStyle = Style(grow = 1f, shrink = 1f, basis = Px.Zero)
+        // On one line it takes the field's width; in a text area its height is that of its
+        // lines, which the area scrolls through when it is not as tall.
+        // Lines that do not wrap make it as wide as the longest, which the area scrolls sideways.
+        private val contentStyle = when {
+            !isMultiLine -> Style(grow = 1f, shrink = 1f, basis = Px.Zero)
+            wraps -> Style(grow = 1f, shrink = 0f)
+            else -> Style(grow = 1f, shrink = 0f, alignSelf = Align.Start)
+        }
+        private var laidOutLines = 0
+        private var laidOutWraps = true
 
         // What the kept node was made for; its size depends on nothing else.
         private var laidOutValue: String? = null
@@ -816,19 +1010,51 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             val inherited = cx.textStyle
             val text = shown
             val kept = keptNode
-            if (kept != null && text == laidOutValue && inherited == laidOutStyle) return kept
+            if (kept != null && text == laidOutValue && inherited == laidOutStyle && minLineCount == laidOutLines && wraps == laidOutWraps) return kept
             laidOutValue = text
             laidOutStyle = inherited
+            laidOutLines = minLineCount
+            laidOutWraps = wraps
             textStyle = inherited
-            val lineHeight = cx.text.layout(text.ifEmpty { "Ag" }, inherited).height
+            if (isMultiLine) return areaNode(cx, text, inherited)
+            val line = cx.text.layout(text.ifEmpty { "Ag" }, inherited)
+            val lineHeight = line.height
+            // One line whatever the width, so its baseline is that of the line: what a label in
+            // a row aligned by baselines (itemsBaseline) stands on.
+            val firstBaseline = line.firstBaseline
             return LayoutNode(contentStyle, measure = { knownW, _, availW, _ ->
                 Size(knownW ?: if (availW.isFinite()) availW else cx.text.layout(text, inherited).width, lineHeight)
-            })
+            }).apply { baseline = BaselineFunction { _, _ -> firstBaseline } }
+        }
+
+        /**
+         * A text area's lines: as wide as the area, or as the longest line where they do not
+         * wrap, and as tall as they are, [minLines] at least.
+         */
+        private fun areaNode(cx: Window, text: String, inherited: TextStyle): LayoutNode {
+            val sample = cx.text.layout("Ag", inherited)
+            val least = sample.height * minLineCount
+            val firstBaseline = sample.firstBaseline
+            val wrapping = wraps
+            return LayoutNode(contentStyle, measure = { knownW, knownH, availW, _ ->
+                val natural = cx.text.layout(text, inherited)
+                val width = when {
+                    !wrapping -> max(knownW ?: if (availW.isFinite()) availW else 0f, natural.width + CARET_WIDTH)
+                    else -> knownW ?: if (availW.isFinite()) availW else natural.width
+                }
+                val lines = if (wrapping) cx.text.layout(text, inherited, width) else natural
+                Size(width, knownH ?: max(least, lines.height))
+            }).apply { baseline = BaselineFunction { _, _ -> firstBaseline } }
         }
 
         override fun paint(origin: Point, cx: Window) {
             val bounds = boundsAt(origin, cx)
             contentInset = bounds.x - paintedBounds.x
+            contentInsetY = bounds.y - paintedBounds.y
+            if (isMultiLine) {
+                wrapWidth = if (wraps) bounds.width else Float.POSITIVE_INFINITY
+                return paintArea(bounds, cx)
+            }
             val focused = cx.isFocused(elementId)
             val text = shown
             val layout = cx.text.layout(text, textStyle)
@@ -897,6 +1123,72 @@ class TextInput(private val boundValue: String, private val onChange: (String) -
             }
             cx.popClip()
         }
+
+        /**
+         * A text area's lines, all of them: the area around clips them to what shows, scrolled
+         * by its offset, which has already moved [bounds].
+         */
+        private fun paintArea(bounds: Rect, cx: Window) {
+            val focused = cx.isFocused(elementId)
+            val text = shown
+            val layout = cx.text.layout(text, textStyle, wrapWidth)
+            val composed = selectionStart
+            val at = if (composing) Caret(composed + edit.compositionCursor, upstream = true) else Caret(edit.cursor, edit.upstream)
+            val caretX = layout.caretX(at)
+            val line = layout.lineAt(at)
+            val caretTop = layout.lineTop(line)
+            val caretHeight = layout.lineHeight(line)
+            edit.scroll = 0f
+            val textX = cx.snap(bounds.x)
+            val textY = cx.snap(bounds.y)
+            edit.textLeft = textX
+            edit.textTop = textY
+            edit.lineTop = bounds.y
+            edit.lineBottom = bounds.bottom
+            edit.caretX = textX + caretX - paintedBounds.x
+            edit.caretY = textY + caretTop - paintedBounds.y
+            edit.caretHeight = caretHeight
+            if (edit.reveal && focused) {
+                // The caret's line, in the area, which scrolls itself, and in the containers around it.
+                edit.reveal = false
+                cx.scrollContentIntoView(elementId, Rect(edit.caretX, edit.caretY, CARET_WIDTH, caretHeight))
+            }
+
+            cx.pushClip(Rect(bounds.x - 1f, bounds.y - 1f, bounds.width + 2f, bounds.height + 2f))
+            if (text.isEmpty() && placeholder.isNotEmpty()) {
+                val hint = textStyle.copy(color = placeholderColor ?: textStyle.color.withAlpha(0.45f))
+                cx.scene.text(cx.text.layout(placeholder, hint, bounds.width), bounds.x, bounds.y)
+            }
+            if (composing) {
+                val boxes = layout.selectionBoxes(composed, composed + edit.composition.length)
+                val thickness = max(1f, cx.snap(textStyle.fontSize / 14f))
+                var i = 0
+                while (i + 3 < boxes.size) {
+                    cx.scene.quad(
+                        Rect(textX + boxes[i], textY + boxes[i + 1] + boxes[i + 3] - thickness, boxes[i + 2], thickness),
+                        Corners.Zero, textStyle.color,
+                    )
+                    i += 4
+                }
+            } else if (focused && hasSelection) {
+                // A box per line it covers, and more where it crosses a change of direction.
+                val boxes = layout.selectionBoxes(selectionStart, selectionEnd)
+                var i = 0
+                while (i + 3 < boxes.size) {
+                    cx.scene.quad(Rect(textX + boxes[i], textY + boxes[i + 1], boxes[i + 2], boxes[i + 3]), Corners.all(2f), selectionColor)
+                    i += 4
+                }
+            }
+            if (text.isNotEmpty()) cx.scene.text(layout, textX, textY)
+            if (focused && !(edit.touch && hasSelection)) {
+                val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
+                if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
+                    cx.scene.quad(Rect(cx.snap(textX + caretX), textY + caretTop, CARET_WIDTH, caretHeight), Corners.Zero, caretColor ?: textStyle.color)
+                }
+                cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+            }
+            cx.popClip()
+        }
     }
 }
 
@@ -914,3 +1206,20 @@ fun textInput(value: String, onChange: (String) -> Unit, block: TextInput.() -> 
  */
 fun ParentElement.textInput(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
     add(TextInput(value, onChange).apply(block))
+
+/** Creates a standalone multi-line text editor, see [ParentElement.textArea]. */
+fun textArea(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
+    TextInput(value, onChange, isMultiLine = true).apply(block)
+
+/**
+ * Adds a multi-line text editor showing [value]: Enter breaks the line, Up and Down move between
+ * lines, Home and End go to the ends of the line on screen. It is as tall as its lines
+ * ([TextInput.minLines] at least); give it a height or a maximum height and it scrolls.
+ *
+ * ```
+ * var notes by state("")
+ * textArea(notes, { notes = it }) { minLines(3); maxH(160.px) }
+ * ```
+ */
+fun ParentElement.textArea(value: String, onChange: (String) -> Unit, block: TextInput.() -> Unit = {}): TextInput =
+    add(TextInput(value, onChange, isMultiLine = true).apply(block))

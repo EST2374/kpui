@@ -3,6 +3,11 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.gallery.Adjustment
+import dev.kpui.examples.apps.gallery.Album
+import dev.kpui.examples.apps.gallery.GalleryScreen
+import dev.kpui.examples.apps.gallery.GalleryTab
+import dev.kpui.examples.apps.gallery.albumCount
+import dev.kpui.examples.apps.gallery.albumsOf
 import dev.kpui.examples.apps.gallery.Aspect
 import dev.kpui.examples.apps.gallery.Corner
 import dev.kpui.examples.apps.gallery.CropBox
@@ -12,6 +17,10 @@ import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.GridRow
+import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
+import dev.kpui.examples.apps.gallery.MAX_ZOOM
+import dev.kpui.examples.apps.gallery.PhotoZoom
+import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
@@ -217,6 +226,441 @@ class GalleryTest {
         assertTrue(window.shows("Your photos and videos"))
     }
 
+    // G4: albums.
+
+    @Test
+    fun albumsAreAllFavouritesThenFoldersWithTheNewestAsCover() {
+        fun item(id: Long, bucket: String, favorite: Boolean = false, video: Boolean = false) =
+            MediaItem(id, taken = 1000L * id, bucket = bucket, favorite = favorite, video = video)
+        // Newest first, as a source gives them.
+        val media = listOf(
+            item(9, "WhatsApp Images"), item(8, "Screenshots"), item(7, "Camera", favorite = true),
+            item(6, "Download", video = true), item(5, "Camera"), item(4, "WhatsApp Images", favorite = true),
+            item(3, "Screenshots"),
+        )
+        val albums = albumsOf(media)
+        assertEquals(listOf("Recent", "Favourites", "Camera", "Screenshots", "WhatsApp Images", "Download"), albums.map { it.name })
+        assertEquals(media, albums[0].items)
+        assertEquals(listOf(7L, 4L), albums[1].items.map { it.id })
+        assertEquals(listOf(7L, 5L), albums[2].items.map { it.id })
+        assertEquals(7L, albums[2].cover?.id, "the newest is the cover")
+        assertEquals("2 photos", albumCount(albums[2]))
+        assertEquals("1 video", albumCount(albums.last()))
+        assertEquals("6 photos, 1 video", albumCount(albums[0]))
+
+        val none = albumsOf(listOf(item(1, "Camera")))
+        assertEquals("No items", albumCount(none[1]), "the favourites are listed before the first one")
+    }
+
+    @Test
+    fun anAlbumOpensFromItsCardAndTheViewerStaysInsideIt() {
+        val (window, model) = open(editable())
+        window.click("tab-albums")
+        window.advance(0)
+        assertEquals(GalleryTab.Albums, model.tab)
+        assertTrue(window.shows("Albums"))
+        assertTrue(window.shows("Screenshots"))
+        val screenshots = model.albums.first { it.name == "Screenshots" }
+        assertTrue(window.shows(albumCount(screenshots)))
+
+        window.click("album-${Album.folder("Screenshots")}")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(screenshots, model.album)
+        assertTrue(window.shows(albumCount(screenshots)))
+        assertFalse(window.shows("Today"), "an album has no day headers")
+        val first = screenshots.items.first()
+        window.click("media-${first.id}")
+        window.advance(0)
+        assertEquals(first, model.viewing)
+        model.next()
+        assertEquals(screenshots.items[1], model.viewing, "the next photo of the album, not of all")
+
+        assertTrue(model.back())
+        assertEquals(screenshots, model.album, "back from the photo is the album")
+        window.advance(0)
+        window.click("album-back")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertNull(model.album)
+        assertTrue(window.shows("Favourites"))
+        assertFalse(model.back(), "the albums are a top page: back leaves the app")
+
+        window.click("tab-photos")
+        window.advance(0)
+        assertTrue(window.shows("Today"))
+    }
+
+    @Test
+    fun theOpenAlbumFollowsNewPhotosAndAnEmptyOneDoesNotOpen() {
+        val source = editable()
+        val (window, model) = open(source)
+        model.show(GalleryTab.Albums)
+        val favourites = model.albums.first { it.key == Album.FAVOURITES }
+        model.openAlbum(model.albums.first { it.name == "Download" })
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        val before = model.album!!.items.size
+        source.add(MediaItem(10_000, taken = dates.now(), bucket = "Download", mime = "image/jpeg"))
+        window.advance(0)
+        assertEquals(before + 1, model.album!!.items.size)
+        assertEquals(10_000L, model.album!!.cover?.id)
+
+        model.back()
+        assertTrue(favourites.items.isNotEmpty(), "the samples have favourites")
+        model.openAlbum(Album("empty", "Empty", emptyList()))
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertNull(model.album)
+    }
+
+    // G5: share, favourites, trash.
+
+    @Test
+    fun theHeartMakesAFavouriteThatTheAlbumShows() {
+        val (window, model) = open(editable())
+        val item = model.media.first { !it.favorite }
+        model.open(item)
+        window.advance(0)
+        window.click("viewer-favourite")
+        window.advance(0)
+        assertTrue(model.viewing!!.favorite, "the photo shown is the favourite now")
+        assertTrue(model.albums.first { it.key == Album.FAVOURITES }.items.any { it.id == item.id })
+        window.click("viewer-favourite")
+        window.advance(0)
+        assertFalse(model.viewing!!.favorite)
+    }
+
+    @Test
+    fun trashingShowsTheNextOlderPhotoAndTheTrashGivesItBack() {
+        val source = editable()
+        val (window, model) = open(source)
+        val second = model.media[1]
+        val third = model.media[2]
+        model.open(second)
+        window.advance(0)
+        window.click("viewer-trash")
+        window.advance(0)
+        assertTrue(model.media.none { it.id == second.id })
+        assertEquals(third, model.viewing, "the neighbour takes its place")
+        assertEquals(1, model.viewingIndex)
+
+        model.back()
+        model.show(GalleryTab.Albums)
+        window.advance(0)
+        window.click("open-trash")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(listOf(second.id), model.trashed.map { it.id })
+        assertTrue(window.shows("30 days"), "the days it has left")
+        window.click("media-${second.id}")
+        window.advance(0)
+        assertFalse(model.canEdit, "a photo in the trash is not edited")
+        window.click("viewer-restore")
+        window.advance(0)
+        assertTrue(model.trashed.isEmpty())
+        assertNull(model.viewing, "nothing left in the trash to show")
+        assertTrue(model.media.any { it.id == second.id }, "back in the library")
+        assertTrue(window.shows("Nothing in the trash."))
+    }
+
+    @Test
+    fun aRefusedConfirmationChangesNothing() {
+        val source = editable()
+        val (window, model) = open(source)
+        val first = model.media.first()
+        model.open(first)
+        source.confirms = false
+        model.trashShown()
+        model.toggleFavorite()
+        window.advance(0)
+        assertEquals(first, model.viewing)
+        assertEquals(first, model.media.first())
+    }
+
+    @Test
+    fun deletingForGoodAndEmptyingTheTrash() {
+        val source = editable()
+        val (window, model) = open(source)
+        val gone = model.media.take(3)
+        for (item in gone) {
+            model.open(model.media.first { it.id == item.id })
+            model.trashShown()
+            window.advance(0)
+        }
+        model.back()
+        model.openTrash()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(3, model.trashed.size)
+        model.open(model.trashed.first())
+        model.deleteShown()
+        window.advance(0)
+        assertEquals(2, model.trashed.size)
+        assertEquals(model.trashed.first(), model.viewing, "the next one in the trash")
+        model.back()
+        window.click("trash-empty")
+        window.advance(0)
+        assertTrue(model.trashed.isEmpty())
+        assertTrue(model.media.none { m -> gone.any { it.id == m.id } })
+    }
+
+    @Test
+    fun shareMenuAndDetails() {
+        val source = editable()
+        val (window, model) = open(source)
+        val item = model.media.first { !it.video }
+        model.open(item)
+        window.advance(0)
+        window.click("viewer-share")
+        window.advance(0)
+        assertEquals(listOf(listOf(item)), source.shared)
+        window.click("viewer-more")
+        window.advance(0)
+        window.clickText("Set as wallpaper")
+        window.advance(0)
+        assertEquals(listOf("wallpaper:${item.id}"), source.offered)
+        window.click("viewer-more")
+        window.advance(0)
+        window.clickText("Details")
+        window.advance(0)
+        // The sheet slides up.
+        window.renderFrame()
+        window.advance(300)
+        assertTrue(model.detailsOpen)
+        assertTrue(window.shows(item.name))
+        assertTrue(window.shows("${item.width} × ${item.height} (12.0 MP)"))
+        assertTrue(model.back())
+        assertFalse(model.detailsOpen, "back closes the details first")
+        assertEquals(item, model.viewing)
+    }
+
+    // G7: selection, fast scroller, pinch.
+
+    // A finger's time, from the window's simulated clock.
+    private val touchAt: Long get() = host!!.timeNanos / 1_000_000L
+
+    private fun HeadlessWindow.centre(key: String): Pair<Float, Float> {
+        val b = boundsOf(key)
+        return (b.left + b.width / 2) to (b.top + b.height / 2)
+    }
+
+    @Test
+    fun aLongPressSelectsAndDraggingSelectsWhatTheFingerPasses() {
+        val (window, model) = open(editable())
+        val first = model.media[0]
+        val third = model.media[2]
+        val (x0, y0) = window.centre("media-${first.id}")
+        val (x2, y2) = window.centre("media-${third.id}")
+        window.window.touchDown(0, x0, y0, touchAt)
+        // The window looks for a long press before a frame.
+        window.advance(600)
+        window.renderFrame()
+        assertEquals(setOf(first.id), model.selected, "the long press selects")
+        window.window.touchMove(0, (x0 + x2) / 2, (y0 + y2) / 2, touchAt)
+        window.window.touchMove(0, x2, y2, touchAt)
+        window.window.touchUp(0, x2, y2, touchAt)
+        window.advance(0)
+        assertEquals(setOf(first.id, model.media[1].id, third.id), model.selected)
+        assertTrue(window.shows("3 selected"))
+        assertFalse(model.viewing != null, "nothing opened")
+
+        // A tap now adds or removes instead of opening.
+        window.click("media-${model.media[1].id}")
+        window.advance(0)
+        assertEquals(setOf(first.id, third.id), model.selected)
+        assertNull(model.viewing)
+        assertTrue(model.back(), "back ends selecting")
+        assertTrue(model.selected.isEmpty())
+        window.advance(0)
+        assertTrue(window.shows("Photos"))
+    }
+
+    @Test
+    fun aDaysCheckSelectsTheDayAndAllSelectsEverything() {
+        val (window, model) = open(editable())
+        model.select(model.media.first())
+        window.advance(0)
+        val today = model.dates.day(model.media.first().taken)
+        window.click("day-$today")
+        window.advance(0)
+        val ofToday = model.media.filter { model.dates.day(it.taken) == today }.map { it.id }.toSet()
+        assertEquals(ofToday, model.selected)
+        assertTrue(model.daySelected(today))
+        window.click("select-all")
+        window.advance(0)
+        assertEquals(model.media.size, model.selected.size)
+        window.click("select-all")
+        window.advance(0)
+        assertFalse(model.selecting, "all again unselects all")
+    }
+
+    @Test
+    fun theSelectionIsSharedMadeFavouritesAndTrashed() {
+        val source = editable()
+        val (window, model) = open(source)
+        val picked = model.media.filter { !it.favorite }.take(3)
+        for (item in picked) model.select(item)
+        window.advance(0)
+        window.click("selection-share")
+        window.advance(0)
+        assertEquals(listOf(picked), source.shared)
+        window.click("selection-favourite")
+        window.advance(0)
+        assertFalse(model.selecting, "done, selecting ends")
+        assertTrue(model.media.filter { m -> picked.any { it.id == m.id } }.all { it.favorite })
+        for (item in picked) model.select(item)
+        window.advance(0)
+        window.click("selection-trash")
+        window.advance(0)
+        assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
+        model.openTrash()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(picked.map { it.id }.toSet(), model.trashed.map { it.id }.toSet())
+    }
+
+    @Test
+    fun pinchingChangesTheColumnsBetweenThreeAndSeven() {
+        val (window, model) = open(editable())
+        assertEquals(4, model.columnsFor(390f, 110f))
+        val grid = window.boundsOf("grid")
+        val cx = grid.left + grid.width / 2
+        val cy = grid.top + 300f
+        fun pinch(from: Float, to: Float) {
+            window.window.touchDown(0, cx - from, cy, touchAt)
+            window.window.touchDown(1, cx + from, cy, touchAt + 5)
+            for (k in 1..6) {
+                val d = from + (to - from) * k / 6
+                window.window.touchMove(0, cx - d, cy, touchAt + 10 + k * 16L)
+                window.window.touchMove(1, cx + d, cy, touchAt + 12 + k * 16L)
+            }
+            window.window.touchUp(0, cx - to, cy, touchAt + 200)
+            window.window.touchUp(1, cx + to, cy, touchAt + 205)
+            window.advance(1000)
+            window.advance(0)
+        }
+        pinch(60f, 100f)
+        assertEquals(3, model.columnsFor(390f, 110f), "spreading the fingers: larger cells")
+        pinch(60f, 100f)
+        assertEquals(3, model.columnsFor(390f, 110f), "three at the most")
+        repeat(6) { pinch(120f, 60f) }
+        assertEquals(7, model.columnsFor(390f, 110f), "seven at the least")
+        val sevenAcross = model.rows(7).first { it is GridRow.Cells } as GridRow.Cells
+        assertEquals(7, sevenAcross.items.size.coerceAtLeast(0).let { model.rows(7).filterIsInstance<GridRow.Cells>().maxOf { it.items.size } })
+        assertTrue(runCatching { window.boundsOf("media-${sevenAcross.items.first().id}") }.isSuccess)
+    }
+
+    @Test
+    fun theFastScrollerJumpsAndShowsTheMonth() {
+        val (window, model) = open(editable())
+        val strip = window.boundsOf("fast-scroller")
+        val x = strip.left + strip.width / 2
+        window.window.touchDown(0, x, strip.top + 10, touchAt)
+        window.advance(16)
+        window.window.touchMove(0, x, strip.top + 40, touchAt)
+        window.advance(16)
+        window.window.touchMove(0, x, strip.bottom - 5, touchAt)
+        window.advance(0)
+        window.renderFrame()
+        val oldest = model.media.last()
+        val month = model.dates.month(model.dates.day(oldest.taken))
+        assertTrue(window.shows(month), "the month at the end, beside the thumb")
+        window.window.touchUp(0, x, strip.bottom - 5, touchAt)
+        window.advance(100)
+        window.renderFrame()
+        assertNull(model.viewing, "the release after a scrub opens nothing")
+        assertTrue(window.shows(model.dayLabel(model.dates.day(oldest.taken))), "scrolled to the oldest photos")
+        assertFalse(window.shows(month), "gone when the finger lifts")
+    }
+
+    // G6: the default viewer.
+
+    @Test
+    fun aPictureFromAnotherAppShowsOnItsOwnAndBackLeaves() {
+        val (window, model) = open(editable())
+        var left = 0
+        model.onLeave = { left++ }
+        model.openExternal("files://chat/holiday.jpg", "image/jpeg")
+        window.advance(0)
+        val item = model.viewing!!
+        assertTrue(item.outside)
+        assertTrue(window.shows("holiday.jpg"))
+        assertEquals(listOf(item), model.shown, "nothing to step to")
+        model.next()
+        assertEquals(item, model.viewing)
+        assertFalse(model.canEdit, "a file of another app is not edited or deleted here")
+        assertFalse(model.canChange)
+        assertFalse(model.back(), "back returns to the other app")
+        window.click("viewer-back")
+        window.advance(0)
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun aPictureOfTheLibraryShowsAmongItsNeighbours() {
+        val (window, model) = open(editable())
+        // A photo with neighbours on both sides in its folder: it lands over that folder's album.
+        val third = model.media.first { item ->
+            val folder = model.media.filter { it.bucket == item.bucket }
+            folder.indexOf(item) in 1 until folder.lastIndex
+        }
+        val folder = model.media.filter { it.bucket == third.bucket }
+        val at = folder.indexOf(third)
+        model.openExternal("sample:${third.id}", "image/jpeg")
+        window.advance(0)
+        assertEquals(third, model.viewing, "the library's photo, not the file")
+        assertFalse(model.viewing!!.outside)
+        assertEquals(listOf(GalleryScreen.Library, GalleryScreen.OpenAlbum(Album.folder(third.bucket))), model.nav.stack)
+        model.next()
+        assertEquals(folder[at + 1], model.viewing, "the next photo of its folder")
+        model.previous()
+        model.previous()
+        assertEquals(folder[at - 1], model.viewing)
+        assertFalse(model.back(), "back from a photo another app opened goes back to that app")
+    }
+
+    @Test
+    fun theSystemBackLeavesALibraryPictureAnotherAppOpened() {
+        // The album the photo lies over is a screen of the stack, which takes back while there
+        // is one below; here it must not, or the system's back never returns to the other app.
+        val (window, model) = open(editable())
+        val photo = model.media.first { !it.video }
+        model.openExternal("sample:${photo.id}", "image/jpeg")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(photo, model.viewing)
+        assertTrue(model.nav.canPop, "over its album")
+        assertFalse(window.window.handlesBack, "back belongs to the system")
+        assertFalse(window.window.back())
+        assertEquals(photo, model.viewing)
+        // The details are the viewer's own: back closes them first, then is the system's again.
+        model.openDetails()
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(window.window.handlesBack)
+        assertTrue(window.window.back())
+        window.advance(0)
+        window.renderFrame()
+        assertFalse(model.detailsOpen)
+        assertFalse(window.window.handlesBack)
+    }
+
+    @Test
+    fun aPictureOfTheLibraryFoundOnlyOnceTheLibraryIsRead() {
+        // Opened before the first read: shown on its own at once, then among its neighbours.
+        val source = editable()
+        lateinit var window: HeadlessWindow
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, source, dates, EmptyCoroutineContext)
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { GalleryView(model) }
+        window.answerRequests = { r -> if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Granted }) else r.fallback }
+        host = window
+        model.openExternal("sample:5", "image/jpeg")
+        window.advance(0)
+        assertTrue(model.viewing!!.outside)
+        model.resume()
+        window.advance(0)
+        assertEquals(5L, model.viewing!!.id)
+        assertFalse(model.viewing!!.outside)
+        assertTrue(model.shown.size > 1)
+    }
+
     // G2: the viewer.
 
     @Test
@@ -227,7 +671,7 @@ class GalleryTest {
         window.advance(0)
         assertEquals(first, model.viewing)
         assertTrue(window.shows(model.dates.time(first.taken)))
-        assertTrue(window.shows("Edit"))
+        assertTrue(runCatching { window.boundsOf("viewer-edit") }.isSuccess, "an Edit button")
         window.click("viewer-back")
         window.advance(0)
         assertNull(model.viewing)
@@ -256,9 +700,211 @@ class GalleryTest {
         model.open(model.media.first { it.video })
         window.advance(0)
         assertFalse(model.canEdit)
-        assertFalse(window.shows("Edit"))
+        assertTrue(runCatching { window.boundsOf("viewer-edit") }.isFailure, "no Edit button")
         model.edit()
         assertNull(model.editor)
+    }
+
+    // G2: pages that follow the finger, zoom, pulls.
+
+    // A landscape photo with photos on both sides, opened as a tap on its cell opens it.
+    private fun openLandscape(window: HeadlessWindow, model: GalleryModel): MediaItem {
+        val item = (1 until model.media.size - 1).map { model.media[it] }.first { !it.video && it.width > it.height && !model.media[model.media.indexOf(it) + 1].video }
+        model.open(item)
+        window.settle()
+        return item
+    }
+
+    // One finger from (x0, y0) to (x1, y1) in [millis]; without [fling] it rests before it lifts.
+    private fun HeadlessWindow.drag(x0: Float, y0: Float, x1: Float, y1: Float, millis: Long = 160, fling: Boolean = false) {
+        // A finger lands on what the last frame showed.
+        renderFrame()
+        val t = touchAt
+        window.touchDown(0, x0, y0, t)
+        for (k in 1..8) window.touchMove(0, x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8, t + millis * k / 8)
+        if (!fling) window.touchMove(0, x1, y1, t + millis + 150)
+        window.touchUp(0, x1, y1, t + millis + if (fling) 8 else 160)
+        advance(0)
+    }
+
+    private fun HeadlessWindow.tap(x: Float, y: Float) {
+        renderFrame()
+        val t = touchAt
+        window.touchDown(0, x, y, t)
+        window.touchUp(0, x, y, t + 40)
+        advance(50)
+    }
+
+    // Lets what glides arrive: an animation starts in the frame that sees its new target.
+    private fun HeadlessWindow.settle() {
+        renderFrame()
+        advance(1000)
+        renderFrame()
+    }
+
+    // The viewer's picture nearest the middle of the screen; the grid's thumbnails under it are smaller.
+    private fun HeadlessWindow.photo(): Rect =
+        pictures().map { it.bounds }.filter { it.width > 150f }.minBy { kotlin.math.abs(it.center.x - 195f) }
+
+    @Test
+    fun zoomKeepsThePointUnderTheFingersAndStaysInsideItsLimits() {
+        val stage = Size(390f, 800f)
+        val fit = Size(390f, 292.5f)
+        val zoomed = PhotoZoom().about(100f, 50f, 2f, fit, stage)
+        // The point 100, 50 from the middle is at the same place on the photo before and after.
+        assertEquals(100f, zoomed.x + (100f - zoomed.x), 0.01f)
+        assertEquals(-100f, zoomed.x, 0.01f)
+        assertEquals(0f, zoomed.y, 0.01f, "the photo, still lower than the screen, stays centred")
+        assertEquals(MAX_ZOOM, PhotoZoom().about(0f, 0f, 100f, fit, stage).scale)
+        assertEquals(1f, zoomed.about(0f, 0f, 0.2f, fit, stage).scale)
+        val (atEdge, rest) = zoomed.panned(300f, 0f, fit, stage)
+        assertEquals(195f, atEdge.x, 0.01f, "(780 − 390) / 2 to either side")
+        assertEquals(5f, rest, 0.01f, "what is left goes to the pages")
+        assertEquals(Size(390f, 292.5f), fitted(4000, 3000, stage))
+        assertEquals(Size(390f, 520f), fitted(3000, 4000, stage))
+    }
+
+    @Test
+    fun thePagesFollowTheFingerAndTurnBySwipeOrFlick() {
+        val (window, model) = open(editable())
+        val item = openLandscape(window, model)
+        val index = model.viewingIndex
+        assertEquals(195f, window.photo().center.x, 0.5f)
+        // Half way through a swipe the photo has moved with the finger.
+        val t = touchAt
+        window.window.touchDown(0, 300f, 400f, t)
+        for (k in 1..5) window.window.touchMove(0, 300f - 20f * k, 400f, t + 16L * k)
+        assertEquals(95f, window.photo().center.x, 1f)
+        window.window.touchMove(0, 200f, 400f, t + 300)
+        window.window.touchUp(0, 200f, 400f, t + 400)
+        window.settle()
+        assertEquals(index + 1, model.viewingIndex, "100 of 390 is past the turn")
+        assertEquals(195f, window.photo().center.x, 0.5f)
+        // A short slow drag goes back; the same distance flicked turns.
+        window.drag(200f, 400f, 240f, 400f)
+        window.settle()
+        assertEquals(index + 1, model.viewingIndex)
+        window.drag(200f, 400f, 240f, 400f, millis = 40, fling = true)
+        window.settle()
+        assertEquals(item, model.viewing)
+        // At the newest photo, a swipe towards newer ones goes nowhere.
+        model.open(model.media.first())
+        window.settle()
+        window.drag(100f, 400f, 300f, 400f)
+        window.settle()
+        assertEquals(0, model.viewingIndex)
+    }
+
+    @Test
+    fun aDoubleTapZoomsAPinchStopsAtTheLimitAndAZoomedPhotoPans() {
+        val (window, model) = open(editable())
+        val item = openLandscape(window, model)
+        window.tap(195f, 400f)
+        window.tap(195f, 400f)
+        window.settle()
+        assertEquals(390f * DOUBLE_TAP_ZOOM, window.photo().width, 1f)
+        assertTrue(runCatching { window.boundsOf("viewer-back") }.isSuccess, "a double tap leaves the bars")
+        // Zoomed, a drag pans the photo instead of turning the page.
+        window.drag(150f, 400f, 250f, 420f)
+        window.settle()
+        assertEquals(item, model.viewing)
+        assertEquals(295f, window.photo().center.x, 1f)
+        // Past the edge (292.5 from the middle) the rest of the drag turns the page.
+        window.drag(100f, 400f, 380f, 400f)
+        window.settle()
+        assertEquals(model.media[model.media.indexOf(item) - 1], model.viewing)
+        assertEquals(390f, window.photo().width, 1f, "the next photo shows at its fitted size")
+        // Spreading two fingers again and again stops at the most zoom.
+        repeat(4) {
+            val s = touchAt
+            window.window.touchDown(0, 145f, 400f, s)
+            window.window.touchDown(1, 245f, 400f, s + 5)
+            for (k in 1..6) {
+                window.window.touchMove(0, 145f - 20f * k, 400f, s + 10 + 16L * k)
+                window.window.touchMove(1, 245f + 20f * k, 400f, s + 12 + 16L * k)
+            }
+            window.window.touchUp(0, 25f, 400f, s + 200)
+            window.window.touchUp(1, 365f, 400f, s + 205)
+            window.settle()
+        }
+        assertEquals(390f * MAX_ZOOM, window.photo().width, 1f)
+        window.tap(195f, 400f)
+        window.tap(195f, 400f)
+        window.settle()
+        assertEquals(390f, window.photo().width, 1f, "a double tap zoomed in goes back")
+    }
+
+    @Test
+    fun aTapHidesTheBarsAPullUpShowsTheDetailsAndAPullDownCloses() {
+        val (window, model) = open(editable())
+        val item = model.media.filter { !it.video && it.id % 3 == 0L }[1]
+        model.open(item)
+        window.settle()
+        window.tap(195f, 400f)
+        window.advance(400)
+        assertTrue(runCatching { window.boundsOf("viewer-back") }.isFailure, "a tap hides the bars")
+        window.tap(195f, 400f)
+        window.advance(400)
+        assertTrue(runCatching { window.boundsOf("viewer-back") }.isSuccess, "and another shows them")
+        // Pulled up, the details come with what the photo's own data says.
+        window.drag(195f, 500f, 195f, 380f)
+        window.settle()
+        assertTrue(model.detailsOpen)
+        assertTrue(window.shows("Sample camera"))
+        assertTrue(window.shows("48.2082° N, 16.3738° E"))
+        model.back()
+        window.settle()
+        // Pulled down a little, the photo comes back; further, it closes.
+        window.drag(195f, 300f, 195f, 360f)
+        window.settle()
+        assertEquals(item, model.viewing)
+        window.drag(195f, 300f, 195f, 500f)
+        window.settle()
+        assertNull(model.viewing)
+        assertTrue(window.shows("Today"), "the grid, scrolled as it was")
+    }
+
+    @Test
+    fun thePhotoGrowsFromItsCell() {
+        val (window, model) = open(editable())
+        val item = model.media.first { !it.video && it.width > it.height }
+        val cell = window.boundsOf("media-${item.id}")
+        window.click("media-${item.id}")
+        window.advance(0)
+        window.renderFrame()
+        window.advance(120)
+        // Half way, between the cell's 96 and the screen's 390 (the next photo waits beside the screen).
+        val growing = window.pictures().map { it.bounds }.filter { it.width > cell.width + 4f && it.left < 390f }.maxBy { it.width }
+        assertTrue(growing.width < 380f, "still growing: $growing")
+        window.settle()
+        assertEquals(390f, window.photo().width, 1f)
+        // Swiped away and back, it shows at once instead of growing out of its cell again.
+        window.drag(300f, 400f, 100f, 400f)
+        window.settle()
+        assertTrue(model.viewing != item)
+        window.drag(100f, 400f, 300f, 400f)
+        assertEquals(item, model.viewing)
+        window.renderFrame()
+        window.advance(60)
+        val shown = window.pictures().map { it.bounds }.filter { it.width > cell.width + 4f }
+        assertTrue(shown.none { it.width < 380f }, "nothing grows: $shown")
+    }
+
+    @Test
+    fun aPictureThatCannotBeReadSaysSo() {
+        lateinit var broken: MediaItem
+        val source = SampleMedia(picture = { item, w, h -> if (item.id == broken.id) null else square(w, h) })
+        val (window, model) = open(source)
+        broken = model.media.first { !it.video }
+        model.open(broken)
+        window.advance(0)
+        window.pictures()
+        window.advance(0)
+        assertTrue(window.shows("This picture cannot be opened"))
+        model.next()
+        window.settle()
+        window.pictures()
+        assertFalse(window.shows("This picture cannot be opened"), "the next photo shows")
     }
 
     // G9: the edits.

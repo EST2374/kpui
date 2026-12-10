@@ -22,6 +22,8 @@ import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.launcher.Removal
+import dev.kpui.examples.apps.launcher.PostedNotification
+import dev.kpui.examples.apps.launcher.countBadges
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -1359,6 +1361,41 @@ class LauncherTest {
         assertEquals(LauncherSettings(), LauncherSettings.of(mapOf("search" to "sideways", "badges" to "maybe")), "unknown values keep the default")
     }
 
+    @Test
+    fun theSettingsAreABottomSheetThatATapBesideCloses() {
+        model.startEditing()
+        host.renderPng()
+        window.click("open-settings")
+        host.renderPng()
+        val sheet = window.boundsOf("settings")
+        assertEquals(800f, sheet.bottom, 1f, "along the bottom edge")
+        assertEquals(390f, sheet.width, 1f, "full width")
+        // Over the home screen, which the scrim takes the tap from.
+        tap(195f, sheet.y / 2f)
+        host.renderPng()
+        assertFalse(model.settingsOpen)
+        assertTrue(model.editing, "the edit mode stays")
+        assertNull(model.drag)
+    }
+
+    @Test
+    fun onItsSideThePhoneScrollsTheSettingsUnderTheirTitle() {
+        host.dispose()
+        host = HeadlessWindow(832, 384, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        model.openSettings()
+        host.renderPng()
+        val rows = window.boundsOf("settings-rows")
+        assertTrue(window.boundsOf("settings").height <= 384f, "the sheet fits the window")
+        assertFalse(window.find { it.key == "double-tap-lock" }.single().isVisible, "the last row is below, to scroll to")
+        window.scroll(rows.x + rows.width / 2f, rows.y + rows.height / 2f, 0f, 1000f)
+        host.renderPng()
+        assertTrue(window.boundsOf("double-tap-lock").bottom <= rows.bottom + 1f, "and comes into view")
+        window.click("double-tap-lock")
+        host.renderPng()
+        assertTrue(model.settings.doubleTapLock)
+    }
+
     /** A launcher on [store] whose settings put the drawer in the user's order, its drawer open. */
     private fun openArrangedDrawer(store: MemoryStore) {
         model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
@@ -1490,6 +1527,27 @@ class LauncherTest {
         model.changeSettings { it.copy(badges = false) }
         host.renderPng()
         assertFalse(window.shows("3"))
+    }
+
+    @Test
+    fun badgesCountWhatIsNewNotWhatIsShown() {
+        val counts = countBadges(
+            listOf(
+                // A paused player keeps its controls without being ongoing.
+                PostedNotification("music", media = true),
+                PostedNotification("music", ongoing = true, category = "transport"),
+                PostedNotification("download", category = "progress"),
+                PostedNotification("quiet", canShowBadge = false),
+                // A chat: the summary repeats the conversations, which count their messages.
+                PostedNotification("chat", groupSummary = true, number = 9),
+                PostedNotification("chat", messages = 3),
+                PostedNotification("chat", messages = 2),
+                PostedNotification("chat", messages = 0),
+                PostedNotification("mail", number = 4),
+                PostedNotification("mail"),
+            ),
+        )
+        assertEquals(mapOf("chat" to 5, "mail" to 5), counts)
     }
 
     @Test

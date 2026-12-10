@@ -24,5 +24,7 @@ Read `kpui-native/AGENTS.md` first.
 6. **Other targets** compile when `desktopNativeMain` changed:
    `./gradlew :kpui-core:compileKotlinMingwX64 -Pkpui.allNativeTargets`. Linux-only APIs do not
    belong there.
+7. **64-bit ARM** (roadmap M11) when native build files, `.def` files or `linuxMain` changed:
+   `./gradlew verifyLinuxArm64` (needs `qemu-aarch64`; the gallery takes a few minutes emulated).
 
 Interactive checks need a screen; the tests do not (SDL's offscreen driver).

@@ -7,9 +7,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// The code samples of the guides on the project's site (site/docs). They are compiled here, and
-// the tests below drive some of them, so that a guide cannot show code that no longer builds.
-// Change a sample here and in its guide together.
+// The code samples of the guides and component pages on the project's site (site/docs and
+// site/components). They are compiled here, and the tests below drive some of them, so that a
+// page cannot show code that no longer builds. Change a sample here and on its page together.
 
 // --- Getting started (site/docs/getting-started.html) ---------------------------------------
 
@@ -120,6 +120,20 @@ fun toolbarAsChain(open: Boolean, toggle: () -> Unit): Div =
         .child(spacer())
         .child(button(if (open) "Close" else "Open").onClick { toggle() })
 
+class Address : View() {
+    private var name by state("")
+    private var street by state("")
+    private var city by state("")
+
+    override fun render() = surface {
+        gridCols(auto, 1.fr); gap(3); itemsCenter(); p(4)
+        heading("Delivery address") { colSpanFull() }
+        text("Name"); textField(name) { name = it }
+        text("Street"); textField(street) { street = it }
+        text("City"); textField(city) { city = it }
+    }
+}
+
 class Names(private val names: List<String>) : View() {
     override fun render() = div {
         col(); h(320.px)
@@ -201,6 +215,148 @@ val editorKeys = Keymap {
     bind("ctrl-k ctrl-m", OpenMenu)
 }
 
+// --- Buttons (site/components/buttons.html) --------------------------------------------------------
+
+class ButtonsSample : View() {
+    private var saved by state(0)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        button("Save", ButtonVariant.Primary) { onClick { saved++ } }
+        button("Cancel") { onClick { } }
+        button("More", ButtonVariant.Ghost) { tooltip("More actions") }
+        button("Delete", ButtonVariant.Danger, enabled = saved > 0) { onClick { saved = 0 } }
+    }
+}
+
+// --- Checkbox, radio and switch (site/components/selection.html) -----------------------------------
+
+class SelectionSample : View() {
+    private var subscribed by state(true)
+    private var size by state("M")
+    private var dark by state(false)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        checkbox(subscribed, "Newsletter") { subscribed = it }
+        for (option in listOf("S", "M", "L")) radio(size == option, option) { size = option }
+        switch(dark, style = { label("Dark mode") }) { dark = it }
+    }
+}
+
+// --- Slider and progress (site/components/sliders.html) --------------------------------------------
+
+class SlidersSample : View() {
+    private var volume by state(0.4f)
+    private var rating by state(3f)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); w(280.px)
+        slider(volume, style = { label("Volume") }) { volume = it }
+        slider(rating, range = 1f..5f, step = 1f, style = { label("Rating") }) { rating = it }
+        progressBar(volume)
+    }
+}
+
+// --- Text field (site/components/text-field.html) --------------------------------------------------
+
+class TextFieldSample : View() {
+    private var query by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4); w(280.px)
+        textField(query, placeholder = "Search") { query = it }
+        caption(if (query.isEmpty()) "Type to search" else "Searching for $query")
+    }
+}
+
+// --- Surface, card and type (site/components/containers.html) --------------------------------------
+
+class ContainersSample : View() {
+    override fun render() = surface {
+        p(4)
+        card {
+            col(); gap(2)
+            heading("Storage", level = 2)
+            caption("38 of 64 GB used")
+            divider()
+            text("Photos take most of the space.")
+        }
+    }
+}
+
+// --- Dialog and sheet (site/components/dialogs.html) -----------------------------------------------
+
+class DialogSample : View() {
+    private var open by state(false)
+
+    override fun render() = surface {
+        p(4)
+        button("Delete…", ButtonVariant.Danger) {
+            onClick { open = true }
+            dialog(open, onClose = { open = false }, title = "Delete the file?") {
+                caption("It cannot be restored.")
+                div {
+                    row(); gap(2); justifyEnd()
+                    button("Cancel") { onClick { open = false } }
+                    button("Delete", ButtonVariant.Danger) { onClick { open = false } }
+                }
+            }
+        }
+    }
+}
+
+// --- Menus and tooltips (site/components/menus.html) -----------------------------------------------
+
+class MenuSample : View() {
+    private var open by state(false)
+    private var last by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        button("Edit") {
+            onClick { open = !open }
+            menu(open, onClose = { open = false }) {
+                item("Copy", shortcut = "Ctrl+C") { last = "Copy" }
+                item("Paste", shortcut = "Ctrl+V") { last = "Paste" }
+                separator()
+                item("Delete", danger = true) { last = "Delete" }
+            }
+        }
+        button("?", ButtonVariant.Ghost) { tooltip("Help") }
+        caption(last)
+    }
+}
+
+// --- Command palette (site/components/command-palette.html) ----------------------------------------
+
+object Refresh : Action
+
+class PaletteSample : View() {
+    private var open by state(false)
+    private var query by state("")
+    private var refreshed by state(0)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        onAction<Refresh> { refreshed++ }
+        button("Commands…") { onClick { open = true } }
+        caption("Refreshed $refreshed times")
+        commandPalette(open, onClose = { open = false }, query, { query = it }, commands = listOf(Refresh))
+    }
+}
+
+val componentSamples: List<() -> View> = listOf(
+    { ButtonsSample() },
+    { SelectionSample() },
+    { SlidersSample() },
+    { TextFieldSample() },
+    { ContainersSample() },
+    { DialogSample() },
+    { MenuSample() },
+    { PaletteSample() },
+)
+
 class GuideSamplesTest {
     @AfterTest
     fun tearDown() {
@@ -248,6 +404,38 @@ class GuideSamplesTest {
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
         window.advance(3000)
         assertTrue(window.shows("3 s"))
+        window.dispose()
+    }
+
+    @Test
+    fun theComponentPagesSamplesDraw() {
+        for (root in componentSamples) {
+            val window = HeadlessWindow(400, 300, root = root)
+            window.renderFrame()
+            window.dispose()
+        }
+        val window = HeadlessWindow(400, 300) { PaletteSample() }
+        window.clickText("Commands…")
+        window.clickText("Refresh")
+        assertTrue(window.shows("Refreshed 1 times"))
+        window.dispose()
+    }
+
+    @Test
+    fun theAddressFormLinesUpItsFields() {
+        val window = HeadlessWindow(400, 300) { Address() }
+        window.renderFrame()
+        val fields = window.find { it.text == null }.map { it.bounds }
+        assertEquals(3, fields.size)
+        val street = window.find { it.text == "Street" }.single().bounds
+        // One column of labels as wide as the widest, one of fields taking the rest, 16 px padding.
+        for (field in fields) {
+            assertEquals(fields[0].x, field.x)
+            assertEquals(fields[0].width, field.width)
+            assertTrue(field.x > street.x + street.width)
+        }
+        assertEquals(400f - 16f, fields[0].x + fields[0].width)
+        assertTrue(fields[0].y > window.find { it.text == "Delivery address" }.single().bounds.y)
         window.dispose()
     }
 

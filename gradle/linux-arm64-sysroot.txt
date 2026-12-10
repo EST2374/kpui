@@ -1,0 +1,65 @@
+# The Debian packages (arm64) that make kpui-native's sysroot for linuxArm64 (roadmap M11):
+# the development files of FreeType, HarfBuzz, fontconfig, ICU, libpng and SDL3, and every
+# shared library they and Kotlin/Native's programs need at run time, so the tests can run under
+# qemu-aarch64. Each line: the SHA-256 that Debian's signed package index lists, and the path in
+# the archive. Made by kpui-native/scripts/linux-arm64-sysroot-packages.sh from Debian sid as of
+# the snapshot named in gradle/linux-arm64-sysroot.gradle.kts; run it again to move to another.
+72ef3f0f11ebd17c631433a0f16399658d7cbf994f0bc8271dea0422954cf4a9  pool/main/a/alsa-lib/libasound2t64_1.2.16.1-3_arm64.deb
+0fc8626dbda2d204cbb26ec57985728169ceec97de4a828d6d065eb1505be096  pool/main/b/brotli/libbrotli1_1.2.1-1_arm64.deb
+7d87a67ac37cc1bdd98214a78b3269eaada01a6ce2e76e141fd3ab04943adc1f  pool/main/b/bzip2/libbz2-1.0_1.0.8-7_arm64.deb
+a9ea354dc91cc74203b1aed7e4209af6ff4cb80fd86e8b09785a289c508ad94e  pool/main/d/dbus/libdbus-1-3_1.16.4-1_arm64.deb
+9b589e7def4d4d2ff44cf07cba1c0fd26b993945328b3e018e9a268313f79440  pool/main/e/expat/libexpat1_2.11.0-2_arm64.deb
+4f56e8740b64e44e30fedcf9fa230616469ab25c246231654584668eb21aa950  pool/main/f/flac/libflac14_1.5.0+ds-5+b1_arm64.deb
+25cd7f979865fb0fbb63282cbadd90f071e5e2d799313dbb4259a162e7322bc6  pool/main/f/fontconfig/libfontconfig-dev_2.17.1-5_arm64.deb
+a060fc66af0e596961062323435219b54b7a6c0eb629d0baf0b29512431c920f  pool/main/f/fontconfig/libfontconfig1_2.17.1-5_arm64.deb
+acb66857a26a186628e911b7e333bbd6b71e59b2220bbe431b43abc5b693d619  pool/main/f/freetype/libfreetype-dev_2.15.0+dfsg-1_arm64.deb
+3d709de16d409e0164b0d20453ad209f00035cf0435afb74dde23cd69d8cadaf  pool/main/f/freetype/libfreetype6_2.15.0+dfsg-1_arm64.deb
+88defb3c6c3edcef1010083fe225402446337df98e338170a6c7b3c9cdfcfcef  pool/main/f/fribidi/libfribidi0_1.0.16-5+b1_arm64.deb
+f6c9ba66f5659c9373391e8b6ae515bfbd855aef2b9c29a595e6b6270881d8df  pool/main/g/gcc-16/libatomic1_16.2.0-8_arm64.deb
+0030cdc4393d5c750825dae65f80b1d68aa498ddbc0dc98fc539eef876b517d5  pool/main/g/gcc-16/libgcc-s1_16.2.0-8_arm64.deb
+0018079bc1cbfdb99a45185f4f5e9c3248c7ede7939d9543a41e5144d2ab6cf1  pool/main/g/gcc-16/libstdc++6_16.2.0-8_arm64.deb
+f20953da27a96bbf791698458d99a404f7cf4c419fcdaed971c1bd1934dda58a  pool/main/g/glib2.0/libglib2.0-0t64_2.90.2-1_arm64.deb
+c13ea7c47147a34cc882d9821037bdf02c8bf3c28dfc0f27b01d8bbfba826b90  pool/main/g/glibc/libc6_2.43-8_arm64.deb
+ffff99a843c922e87e1797e9a38e10ea8782b1786952226c8b4f42f77ed6a602  pool/main/g/graphite2/libgraphite2-3_1.3.15-3_arm64.deb
+bf523aae78d207f064345fa5eec34e4ec37d4c9b144992b9a68a678a900104ed  pool/main/h/harfbuzz/libharfbuzz-dev_14.4.0+ds-1_arm64.deb
+08b46fcd29ffe1d5f79df4a4dd92b1c1320d4df31b5d535c856742619baf66b8  pool/main/h/harfbuzz/libharfbuzz0b_14.4.0+ds-1_arm64.deb
+659ba2a85520ee15c9e172938d44547d1897d33faa9f15cb4fe640fb740db050  pool/main/i/icu/libicu-dev_78.3-2_arm64.deb
+1f1ff7e0072bc7b273a9287829bcd367051d147426f483f17c92654ff3fa62f1  pool/main/i/icu/libicu78_78.3-2_arm64.deb
+8184766706d8664c846eb5e05500161f33b9d4d3f07b9a3b9d1759107a6e4ee1  pool/main/l/lame/libmp3lame0_4.0-1_arm64.deb
+4f3409de40c06bd1e33191566c68477c8ad62f27fa03b73e19c8bfa587b1d077  pool/main/liba/libasyncns/libasyncns0_0.8-8_arm64.deb
+e19d88e5b296fe3806c9f3efe63961ced2de7ebe035158020c7952e14fc3750c  pool/main/libd/libdecor-0/libdecor-0-0_0.2.5-1+b1_arm64.deb
+1df69d19f0b01148abbd589e80db5b4aa39bf4e0b9409ca1b3fa458acea2baa0  pool/main/libd/libdrm/libdrm2_2.4.134-3_arm64.deb
+26d3b8b875b66ef32f9f0e9c6ef2d634ef863d6e9c8e4b6136f941d07ecdd762  pool/main/libf/libffi/libffi8_3.8.2-1_arm64.deb
+ce63fbd266bc2d02dea2af9dc5d7e98617431ec7bee2dd9d4e6754157ff71954  pool/main/libo/libogg/libogg0_1.3.6-2+b1_arm64.deb
+e2078ed009b5cb1b605cba4ebd8f22b3cb3fafd5b9ec42e8557e1f2a0a0b387c  pool/main/libp/libpng1.6/libpng-dev_1.6.59-1_arm64.deb
+ce774653bdd2fc0b284d7c98f61c2ec84605d660e0f6d528979e961a71b5c241  pool/main/libp/libpng1.6/libpng16-16t64_1.6.59-1_arm64.deb
+1307c29a1fc50e6870c0c3a3134d0a0ee9d3803d1994e702f405d7620997ba11  pool/main/libs/libsdl3/libsdl3-0_3.4.22+ds2-1_arm64.deb
+e956325daf3e8ebc845bdb48f8e045196449c6f6de60d24306bcd948301ca046  pool/main/libs/libsdl3/libsdl3-dev_3.4.22+ds2-1_arm64.deb
+9bcef5fc73d0afdbb866a826aa62c6969021f019f0bfad30aacd9e7e4a63bcc6  pool/main/libs/libsndfile/libsndfile1_1.2.2-4+b1_arm64.deb
+a78b927958486341bb62218c1ed015672e7dfc627ec4f92c8873374ad8751acc  pool/main/libv/libvorbis/libvorbis0a_1.3.7-3+b2_arm64.deb
+251eccc2b605f761be9f627192203fb48e975f8420461d272629801c9c0e6dd0  pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3+b2_arm64.deb
+51c2ad982f79bd5f871f5314ea94b30e232dc3dcb5950eb43028d55e0890886c  pool/main/libx/libx11/libx11-6_1.8.14-1_arm64.deb
+ad026b765c7cd831d602613b2b0ddcee4088793162e32825b805f9cf1addf13f  pool/main/libx/libx11/libx11-xcb1_1.8.14-1_arm64.deb
+19fedd999557072f06b95493e66be33bed4c460a976e812f031190db3d848827  pool/main/libx/libxau/libxau6_1.0.11-1+b2_arm64.deb
+65da730d6bb5e167ba2e391990a62b4a52b5f9ebdb837f8578f0962b7bcf37f8  pool/main/libx/libxcb/libxcb1_1.17.0-2+b2_arm64.deb
+e4fa1fc3309a0aba140512467ddc487310444f8a2024f4bcc350c1851c1b053e  pool/main/libx/libxcrypt/libcrypt1_4.5.2+20251210-1_arm64.deb
+33de6289905f14301eb7bb03cd7d81cb55007259e1d2db75d63cfd79d577f17e  pool/main/libx/libxcursor/libxcursor1_1.2.3-1+b2_arm64.deb
+422afbf863c6a592d49582bcad5e96c474372dc9596885204a8390275bdf7ab9  pool/main/libx/libxdmcp/libxdmcp6_1.1.5-2+b1_arm64.deb
+cf4196f69041c6cee2c3b162e4237108ad7a2f8c11987f5970ae3884c7d30a6c  pool/main/libx/libxext/libxext6_1.3.4-1+b4_arm64.deb
+063888619588a7f277ba99dbff615fe1b27dca349960fcac5b43f85e6e1bc72f  pool/main/libx/libxfixes/libxfixes3_6.0.0-2+b5_arm64.deb
+bd3c574475d2c44e5e2745475708d51c12acefa97aa74f4593dff21fbacecad3  pool/main/libx/libxi/libxi6_1.8.4-1_arm64.deb
+4a124636e1acaab46b288f4b659f3eb0107402037cdd97f75d631d7641a688e8  pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_arm64.deb
+b2c5039ea618598a21a5280ee08c5e94deefbd04d61b746b73e87f99b6cef675  pool/main/libx/libxrandr/libxrandr2_1.5.4-1+b4_arm64.deb
+e89d28896e6a224d45482358b7b475e23e9ab4eaa7ba09ce79b333d83ea2671e  pool/main/libx/libxrender/libxrender1_0.9.13-1_arm64.deb
+c9cdb34041754ec0eea5b21152832a3f501f0737efbe6f6c0f70164376842e8b  pool/main/libx/libxss/libxss1_1.2.3-1+b4_arm64.deb
+1e5280f1b121ed3cb53f984b7fe60fcf6bb29be0231a3dced5739c62a2980718  pool/main/libx/libxtst/libxtst6_1.2.6-1_arm64.deb
+415c90c3980aa248d48dd4bcda3c1f331869340999ea81108e7b8f792805ddd9  pool/main/m/mesa/libgbm1_26.2.8-2_arm64.deb
+0c21616a0c86fcb8772c2916bf2da5ff557dd9d3545299db698903c9798e9ced  pool/main/m/mpg123/libmpg123-0t64_1.33.7-1_arm64.deb
+47877eeb481aba61b08df3c1c9598ea964ce19e86737a853614c1153e6ea0a7a  pool/main/o/opus/libopus0_1.6.1-1+b1_arm64.deb
+3af37b066fb2b6ff7c6cc37c33f5144fa97650030b1b191cb082a93e0c5a5f8a  pool/main/p/pcre2/libpcre2-8-0_10.49-1_arm64.deb
+ac39386284dd1492b5713eac11c2f82b0994bbc15b2248d72b17965fde55c57b  pool/main/p/pulseaudio/libpulse0_17.0+dfsg1-3_arm64.deb
+9b3bcfae99ae71638d48021fe1ade5fd85ad7164ca1dc81d8ba72188d037e674  pool/main/s/systemd/libsystemd0_263~rc2-1_arm64.deb
+e074f9f761d79b29cf331b0a8bd726651e0760cc61012fc31db22df56a5f009e  pool/main/w/wayland/libwayland-client0_1.26.0-1_arm64.deb
+9c30b03da57786ca5722a7f0fd28e4700a46dab2f3db0b594bf49f55b4153598  pool/main/w/wayland/libwayland-cursor0_1.26.0-1_arm64.deb
+cc5c696c29f95bd34c56cac2c04555cfc4528b368cc6f12393418c177dd180bc  pool/main/w/wayland/libwayland-egl1_1.26.0-1_arm64.deb
+aaf9e8cfc7d86771144c660d544806c886a5ae406f97bd50b62588a0718229ab  pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.2-4_arm64.deb

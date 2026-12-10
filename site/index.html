@@ -21,6 +21,7 @@
         <a href="#numbers">Numbers</a>
         <a href="#status">Status</a>
         <a class="keep" href="docs/">Docs</a>
+        <a class="keep" href="components/">Components</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
       </nav>
     </div>
@@ -104,6 +105,27 @@
       </div>
     </section>
 
+
+    <section id="live" class="wrap split">
+      <div>
+        <h2>The same counter, live</h2>
+        <p>
+          This is not a picture: kpui draws the counter from the code above in this page,
+          compiled to WebAssembly and drawn with WebGPU. Click it, or Tab to it and press Space.
+          The <a href="components/">components</a> have a live demo each, and the
+          <a href="gallery/">gallery</a> shows all of them in one window.
+        </p>
+      </div>
+      <figure class="demo hero-demo">
+        <picture>
+          <source srcset="components/images/hero-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="components/images/hero-light.png" width="640" height="320" alt="A counter with the buttons −1 and +1, drawn by kpui.">
+        </picture>
+        <canvas data-kpui-demo="hero" aria-label="Interactive demo"></canvas>
+        <figcaption>Without WebGPU, a picture of it.</figcaption>
+      </figure>
+    </section>
+
     <section class="wrap features" aria-label="Features">
       <article>
         <h3>Explicit state</h3>
@@ -128,7 +150,7 @@
           clipboard and IME on the desktop.</p>
       </article>
       <article>
-        <h3>Components</h3>
+        <h3><a href="components/">Components</a></h3>
         <p>Button, checkbox, radio, switch, slider, text field, progress bar, card and more,
           plus a virtualised list tested with 100,000 rows and a canvas for custom drawing.</p>
       </article>
@@ -265,5 +287,6 @@
       });
     })();
   </script>
+  <script src="gallery/kpui-gallery.js" defer></script>
 </body>
 </html>
