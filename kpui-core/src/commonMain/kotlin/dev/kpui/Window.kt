@@ -149,7 +149,16 @@ private class Animation(var value: Float) {
     var from = value
     var to = value
     var startNanos = 0L
+
+    /** When the target last changed with a glide (a duration above 0); [Long.MIN_VALUE] for none. */
+    var glidedAtNanos = Long.MIN_VALUE
 }
+
+/**
+ * A target that changes again this soon after its last glide is taken at once: a value that
+ * something drives continuously, as a dragged slider does, is followed, not chased.
+ */
+private const val FOLLOW_NANOS = 50_000_000L
 
 /**
  * A window: owns the root [View], turns it into a [Scene] every frame and routes input to
@@ -878,7 +887,9 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Moves a value towards [target] over [durationMillis] and returns where it is in this
      * frame. The first call for a given [id] and [key] starts at the target, so elements do
-     * not animate in when they first appear.
+     * not animate in when they first appear. A target that changes again within 50 ms of its
+     * last change is taken at once, so that a value driven continuously (a progress bar that
+     * follows a dragged slider) keeps up instead of trailing behind.
      */
     fun animate(
         id: ElementId,
@@ -902,9 +913,15 @@ class Window(private val host: WindowHost, private val root: View) {
     ): Float {
         val animation = state(id).slot(key) { Animation(from) }
         if (animation.to != target) {
-            animation.from = animation.value
+            val follow = durationMillis > 0 && animation.glidedAtNanos != Long.MIN_VALUE &&
+                frameTimeNanos - animation.glidedAtNanos < FOLLOW_NANOS
+            // A change without a glide is the caller moving the value itself (a finger that
+            // drags a panel); the glide that follows it, when the finger lifts, stays a glide.
+            animation.glidedAtNanos = if (durationMillis > 0) frameTimeNanos else Long.MIN_VALUE
+            animation.from = if (follow) target else animation.value
             animation.to = target
             animation.startNanos = frameTimeNanos
+            if (follow) animation.value = target
         }
         if (animation.value != animation.to) {
             val elapsed = (frameTimeNanos - animation.startNanos) / 1_000_000f

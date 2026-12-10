@@ -577,7 +577,9 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Animates part of the style. Whenever [target] differs from the value of the previous
-     * frame, the value passed to [apply] glides there over [durationMillis]:
+     * frame, the value passed to [apply] glides there over [durationMillis]. A target that
+     * changes again within 50 ms of its last change is taken at once, so that a value driven
+     * continuously, as by a dragged slider, is followed instead of chased:
      *
      * ```
      * animate(if (open) 1f else 0f) { t -> opacity(t) }
