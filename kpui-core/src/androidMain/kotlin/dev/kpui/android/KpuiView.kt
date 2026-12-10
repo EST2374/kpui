@@ -115,6 +115,11 @@ class KpuiView @JvmOverloads constructor(
         setWillNotDraw(false)
         isFocusable = true
         isFocusableInTouchMode = true
+        // The UI draws its own focus rings. Android's default highlight would lay a translucent
+        // white over the whole window after any key press (a stylus button, a keyboard) and,
+        // since this view keeps its focus in touch mode, stay there until the next configuration
+        // change: a launcher over the wallpaper looked washed out.
+        if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         updateAppearance(resources.configuration)
         ImageMemory.watch(context)
     }
