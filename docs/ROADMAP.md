@@ -1971,6 +1971,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Project tree (virtualised, file watching), editor tabs, resizable splits, tool-window stripes,
   status bar, command palette and go-to-file with fuzzy matching, settings.
 - Light and dark theme through `Theme`/`StyleSheet`; screenshots of the shell in both.
+- **Part 1 done:** the project tree, editor tabs, the resizable split between them and the
+  status bar (`IdeView`; `ProjectTree` and `OpenFiles` in `editor.model`), built from the new
+  `splitPane`, `tabBar`/`tab` and `tree` of kpui-components. The desktop program opens a folder.
+  Tests in `WorkspaceTest`, `IdeTest` and `PanesTest`; pictures `ide-light` and `ide-dark` in
+  `examples/editor/shared/build/editor/`. Left for part 2: tool-window stripes, go-to-file and
+  the command palette with fuzzy matching, settings, file watching, splits of the editor, and
+  an `ideOpen` benchmark scenario.
 
 **E3 · Language support.**
 - LSP client in `commonMain` (JSON-RPC over an `LspTransport`; on the desktop a process the host

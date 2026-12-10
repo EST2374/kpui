@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `splitPane` (two panes and a divider that the mouse, a finger or the
+  arrow keys move, controlled through `size`/`onResize` within `minSize` and `maxSize`),
+  `tabBar` with `tab` (selected underline, a dot for unsaved changes, a close button and
+  middle click), and `tree` with `TreeRow` (a virtualised tree of the rows the caller
+  flattens, walked with the keys like a file manager). Style rules `splitpane`,
+  `splitpane.divider`, `tabbar`, `tab`, `tab.selected`, `tab.close`, `tree`, `tree.row`,
+  `tree.row.selected`. They come from the editor's IDE shell (roadmap E2).
+
 - `kpui-core`: `PaintScope.layout(content, style)` lays out a text without drawing it, so a
   `Canvas` can measure what it draws next to text: the code editor (roadmap E1) places its
   carets and selections with it.

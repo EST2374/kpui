@@ -33,6 +33,8 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            // runTest for the model's suspending calls; already in the catalog for kpui-web.
+            implementation(libs.coroutines.test)
         }
         getByName("desktopTest").dependencies {
             implementation(skikoRuntime)

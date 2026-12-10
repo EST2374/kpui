@@ -34,7 +34,7 @@ application {
     )
 }
 
-// `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` opens a file; a relative path
+// `./gradlew :examples:editor:desktop:run --args=path/to/folder` opens a project (or a file in its folder); a relative path
 // is taken from the directory Gradle was started in, not from this module's.
 tasks.named<JavaExec>("run") {
     workingDir = rootProject.layout.projectDirectory.asFile
