@@ -1322,23 +1322,33 @@ class Window(private val host: WindowHost, private val root: View) {
         )
     }
 
-    // Scratch memory of repaintAround: the old ranges of the slots it repaints, and the
-    // changes of their lengths; and how hitbox indices of the old picture map to the new one.
-    private var oldRanges = IntArray(0)
-    private val lengthChange = IntArray(PictureMap.KINDS)
-    private var segmentStarts = IntArray(0)
-    private var segmentShifts = IntArray(0)
-    private var segmentCount = 0
-    private var segmentBase = 0
-    private val newHitboxIndex = HitboxList.IndexMap { old ->
-        var shift = 0
-        for (i in segmentCount - 1 downTo 0) {
-            if (old >= segmentStarts[i]) {
-                shift = segmentShifts[i]
-                break
+    // Scratch memory of repaintAround, one for each depth: a view repainted around may itself be
+    // repainted around a view inside it while the call for the view around it still needs its
+    // own ranges and segments (a video's controls inside the viewer inside the gallery, G3).
+    private val repaintScratch = ArrayList<RepaintScratch>()
+    private var repaintDepth = 0
+
+    /**
+     * What one [repaintAround] keeps while it works: the old ranges of the slots it repaints,
+     * the changes of their lengths, and how hitbox indices of the old picture map to the new one.
+     */
+    private class RepaintScratch {
+        var oldRanges = IntArray(0)
+        val lengthChange = IntArray(PictureMap.KINDS)
+        var segmentStarts = IntArray(0)
+        var segmentShifts = IntArray(0)
+        var segmentCount = 0
+        var segmentBase = 0
+        val newHitboxIndex = HitboxList.IndexMap { old ->
+            var shift = 0
+            for (i in segmentCount - 1 downTo 0) {
+                if (old >= segmentStarts[i]) {
+                    shift = segmentShifts[i]
+                    break
+                }
             }
+            segmentBase + old + shift
         }
-        segmentBase + old + shift
     }
 
     /**
@@ -1351,6 +1361,20 @@ class Window(private val host: WindowHost, private val root: View) {
      * paints the elements.
      */
     internal fun repaintAround(cache: ViewCache, x: Float, y: Float): Boolean {
+        val scratch = if (repaintDepth < repaintScratch.size) {
+            repaintScratch[repaintDepth]
+        } else {
+            RepaintScratch().also { repaintScratch.add(it) }
+        }
+        repaintDepth++
+        try {
+            return repaintAround(cache, x, y, scratch)
+        } finally {
+            repaintDepth--
+        }
+    }
+
+    private fun repaintAround(cache: ViewCache, x: Float, y: Float, s: RepaintScratch): Boolean {
         val count = cache.dirtyCount
         if (!cache.canRepaintAround || count == 0 || cache.pictureLoose) return false
         // The inspector learns where boxes are from their paint, as in replayView.
@@ -1372,19 +1396,19 @@ class Window(private val host: WindowHost, private val root: View) {
         slots.sort(0, count)
         var unique = 0
         for (i in 0 until count) if (unique == 0 || slots[unique - 1] != slots[i]) slots[unique++] = slots[i]
-        if (oldRanges.size < unique * 2 * PictureMap.KINDS) oldRanges = IntArray(unique * 2 * PictureMap.KINDS)
+        if (s.oldRanges.size < unique * 2 * PictureMap.KINDS) s.oldRanges = IntArray(unique * 2 * PictureMap.KINDS)
         for (i in 0 until unique) {
             val slot = slots[i]
             if (slot >= cache.childCount || !map.isRecorded(slot)) return false
             val child = children[slot] ?: return false
             if (child.element == null) return false
             for (kind in 0 until PictureMap.KINDS) {
-                oldRanges[(i * PictureMap.KINDS + kind) * 2] = map.start(slot, kind)
-                oldRanges[(i * PictureMap.KINDS + kind) * 2 + 1] = map.end(slot, kind)
+                s.oldRanges[(i * PictureMap.KINDS + kind) * 2] = map.start(slot, kind)
+                s.oldRanges[(i * PictureMap.KINDS + kind) * 2 + 1] = map.end(slot, kind)
             }
             // The hitbox the view's own ones hang from is found through the first of them.
-            if (oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2] >=
-                oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2 + 1]
+            if (s.oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2] >=
+                s.oldRanges[(i * PictureMap.KINDS + PictureMap.HITBOXES) * 2 + 1]
             ) {
                 return false
             }
@@ -1400,12 +1424,12 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.deferredStart = deferred.size
         // What was left out of the picture stays left out; nothing moved.
         enterView(cache)
-        if (segmentStarts.size < unique + 1) {
-            segmentStarts = IntArray(unique + 1)
-            segmentShifts = IntArray(unique + 1)
+        if (s.segmentStarts.size < unique + 1) {
+            s.segmentStarts = IntArray(unique + 1)
+            s.segmentShifts = IntArray(unique + 1)
         }
-        segmentCount = 0
-        segmentBase = cache.hitboxStart
+        s.segmentCount = 0
+        s.segmentBase = cache.hitboxStart
         var op = 0
         var float = 0
         var int = 0
@@ -1423,16 +1447,16 @@ class Window(private val host: WindowHost, private val root: View) {
                 // The part of the picture before this view.
                 scene.appendRange(
                     oldOps,
-                    op, oldRanges[at + PictureMap.OPS * 2],
-                    float, oldRanges[at + PictureMap.FLOATS * 2],
-                    int, oldRanges[at + PictureMap.INTS * 2],
-                    obj, oldRanges[at + PictureMap.OBJECTS * 2],
+                    op, s.oldRanges[at + PictureMap.OPS * 2],
+                    float, s.oldRanges[at + PictureMap.FLOATS * 2],
+                    int, s.oldRanges[at + PictureMap.INTS * 2],
+                    obj, s.oldRanges[at + PictureMap.OBJECTS * 2],
                 )
-                val boxStart = oldRanges[at + PictureMap.HITBOXES * 2]
-                segmentStarts[segmentCount] = box
-                segmentShifts[segmentCount] = boxShift
-                segmentCount++
-                hitboxes.appendRange(oldBoxes, box, boxStart, outerParent, clips.size, segmentBase, boxesMoved, newHitboxIndex)
+                val boxStart = s.oldRanges[at + PictureMap.HITBOXES * 2]
+                s.segmentStarts[s.segmentCount] = box
+                s.segmentShifts[s.segmentCount] = boxShift
+                s.segmentCount++
+                hitboxes.appendRange(oldBoxes, box, boxStart, outerParent, clips.size, s.segmentBase, boxesMoved, s.newHitboxIndex)
 
                 // The view itself, with what was around it when it painted last.
                 val newOps = scene.size
@@ -1443,7 +1467,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 val parent = oldBoxes.parents[boxStart]
                 val savedHitbox = currentHitbox
                 val savedClip = currentClip
-                currentHitbox = if (parent < 0) outerParent else newHitboxIndex.map(parent)
+                currentHitbox = if (parent < 0) outerParent else s.newHitboxIndex.map(parent)
                 val depth = map.depth(slot)
                 val childClip = map.clip(slot)
                 for (d in 0 until depth) clips.add(childClip ?: Rect.Zero)
@@ -1455,31 +1479,31 @@ class Window(private val host: WindowHost, private val root: View) {
                     currentClip = savedClip
                     currentHitbox = savedHitbox
                 }
-                lengthChange[PictureMap.OPS] = (scene.size - newOps) - (oldRanges[at + 1] - oldRanges[at])
-                lengthChange[PictureMap.FLOATS] = (scene.floatCount - newFloats) - (oldRanges[at + 3] - oldRanges[at + 2])
-                lengthChange[PictureMap.INTS] = (scene.intCount - newInts) - (oldRanges[at + 5] - oldRanges[at + 4])
-                lengthChange[PictureMap.OBJECTS] = (scene.objectCount - newObjects) - (oldRanges[at + 7] - oldRanges[at + 6])
-                val boxChange = (hitboxes.size - newBoxes) - (oldRanges[at + 9] - oldRanges[at + 8])
-                lengthChange[PictureMap.HITBOXES] = boxChange
-                map.shiftAfter(slot, lengthChange)
+                s.lengthChange[PictureMap.OPS] = (scene.size - newOps) - (s.oldRanges[at + 1] - s.oldRanges[at])
+                s.lengthChange[PictureMap.FLOATS] = (scene.floatCount - newFloats) - (s.oldRanges[at + 3] - s.oldRanges[at + 2])
+                s.lengthChange[PictureMap.INTS] = (scene.intCount - newInts) - (s.oldRanges[at + 5] - s.oldRanges[at + 4])
+                s.lengthChange[PictureMap.OBJECTS] = (scene.objectCount - newObjects) - (s.oldRanges[at + 7] - s.oldRanges[at + 6])
+                val boxChange = (hitboxes.size - newBoxes) - (s.oldRanges[at + 9] - s.oldRanges[at + 8])
+                s.lengthChange[PictureMap.HITBOXES] = boxChange
+                map.shiftAfter(slot, s.lengthChange)
                 boxShift += boxChange
                 if (boxChange != 0) boxesMoved = true
 
-                op = oldRanges[at + PictureMap.OPS * 2 + 1]
-                float = oldRanges[at + PictureMap.FLOATS * 2 + 1]
-                int = oldRanges[at + PictureMap.INTS * 2 + 1]
-                obj = oldRanges[at + PictureMap.OBJECTS * 2 + 1]
-                box = oldRanges[at + PictureMap.HITBOXES * 2 + 1]
+                op = s.oldRanges[at + PictureMap.OPS * 2 + 1]
+                float = s.oldRanges[at + PictureMap.FLOATS * 2 + 1]
+                int = s.oldRanges[at + PictureMap.INTS * 2 + 1]
+                obj = s.oldRanges[at + PictureMap.OBJECTS * 2 + 1]
+                box = s.oldRanges[at + PictureMap.HITBOXES * 2 + 1]
             }
             // The part after the last one.
             scene.appendRange(oldOps, op, oldOps.size, float, oldOps.floatCount, int, oldOps.intCount, obj, oldOps.objectCount)
-            segmentStarts[segmentCount] = box
-            segmentShifts[segmentCount] = boxShift
-            segmentCount++
-            hitboxes.appendRange(oldBoxes, box, oldBoxes.size, outerParent, clips.size, segmentBase, boxesMoved, newHitboxIndex)
+            s.segmentStarts[s.segmentCount] = box
+            s.segmentShifts[s.segmentCount] = boxShift
+            s.segmentCount++
+            hitboxes.appendRange(oldBoxes, box, oldBoxes.size, outerParent, clips.size, s.segmentBase, boxesMoved, s.newHitboxIndex)
             complete = true
         } finally {
-            segmentCount = 0
+            s.segmentCount = 0
             cache.dirtyCount = 0
             cache.canRepaintAround = false
             endViewPaint(cache, x, y, complete)
