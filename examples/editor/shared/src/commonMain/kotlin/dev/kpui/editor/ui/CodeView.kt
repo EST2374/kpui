@@ -137,6 +137,12 @@ class CodeView : View() {
 
     private var focused by state(false)
 
+    /**
+     * Called when the code takes the focus, by a click or a key: the IDE makes the editor group
+     * it is in the active one. A press inside the code does not reach the elements around it.
+     */
+    var onFocus: (() -> Unit)? = null
+
     // Reads the version, so that what reads the text renders again when it changes.
     private fun track(): Int = shownVersion
 
@@ -257,7 +263,10 @@ class CodeView : View() {
             flex1(); overflowXScroll(); itemsStart(); id("code")
             trackScroll(scroll)
             focusable()
-            onFocusChange { focused = it }
+            onFocusChange {
+                focused = it
+                if (it) onFocus?.invoke()
+            }
             onKeyDown { event -> onKey(event) }
             // Read-only, it takes no text, so that a phone opens no keyboard for it.
             if (!readOnly) {

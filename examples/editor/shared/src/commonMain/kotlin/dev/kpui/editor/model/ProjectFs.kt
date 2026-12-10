@@ -22,6 +22,14 @@ interface ProjectFs {
      * opaque (Android's `content://` URIs) the implementation asks its provider.
      */
     suspend fun displayName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
+
+    /**
+     * Calls [changed] with the path of an entry of the folder [folder] (not below it) that was
+     * added, removed or written, on a thread of the implementation's choosing, until the
+     * returned handle is closed. `null` where the implementation cannot watch, as by default:
+     * the editor then shows what it listed until it lists again.
+     */
+    fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
 }
 
 /** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */

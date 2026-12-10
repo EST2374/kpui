@@ -5,12 +5,33 @@ package dev.kpui.editor.model
  * each one holds once it was listed, and the rows that show, in order. A folder is listed
  * through [fs] the first time it is unfolded and kept; [reload] lists it again.
  */
-class ProjectTree(private val fs: ProjectFs, val root: String) {
+class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
     /** A row of the tree: an [entry], how deep it is under the root, and whether it is unfolded. */
     data class Row(val entry: FsEntry, val depth: Int, val expanded: Boolean)
 
     private val listed = HashMap<String, List<FsEntry>>()
     private val expanded = HashSet<String>()
+    private val watches = HashMap<String, AutoCloseable>()
+
+    /**
+     * Called with a listed folder when [ProjectFs.watch] reports a change in it, on the
+     * watcher's thread; the owner lists it again with [reload] on its own thread.
+     */
+    var onFolderChange: ((folder: String) -> Unit)? = null
+
+    private suspend fun list(folder: String) {
+        listed[folder] = fs.list(folder)
+        if (folder !in watches) fs.watch(folder) { onFolderChange?.invoke(folder) }?.let { watches[folder] = it }
+    }
+
+    /** Whether [folder] was listed, so that a change in it shows in the tree. */
+    fun isListed(folder: String): Boolean = folder in listed
+
+    /** Stops watching the folders. */
+    override fun close() {
+        for (watch in watches.values) watch.close()
+        watches.clear()
+    }
 
     /** The rows that show: the root's entries, and below each unfolded folder its own. */
     var rows: List<Row> = emptyList()
@@ -21,7 +42,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) {
 
     /** Lists the root, the first time; the tree shows nothing before. */
     suspend fun load() {
-        if (root !in listed) listed[root] = fs.list(root)
+        if (root !in listed) list(root)
         flatten()
     }
 
@@ -30,7 +51,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) {
         if (path in expanded) {
             expanded.remove(path)
         } else {
-            if (path !in listed) listed[path] = fs.list(path)
+            if (path !in listed) list(path)
             expanded.add(path)
         }
         flatten()
@@ -38,7 +59,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) {
 
     /** Lists the folder at [path] again, the root by default, for what changed on disk. */
     suspend fun reload(path: String = root) {
-        listed[path] = fs.list(path)
+        list(path)
         flatten()
     }
 
@@ -113,5 +134,28 @@ class OpenFiles {
             else -> active
         }
         return path
+    }
+}
+
+/** Which look the editor has: the system's, or always light or dark. */
+enum class Appearance { System, Light, Dark }
+
+/** What the editor's settings dialog changes, for every open file. */
+data class EditorSettings(
+    val fontSize: Float = 13f,
+    val tabSize: Int = 4,
+    val appearance: Appearance = Appearance.System,
+) {
+    init {
+        require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }
+        require(tabSize in 1..16) { "tabSize $tabSize outside 1..16" }
+    }
+
+    /** One step larger or smaller, within the limits. */
+    fun zoom(steps: Int): EditorSettings = copy(fontSize = (fontSize + steps).coerceIn(MIN_FONT, MAX_FONT))
+
+    companion object {
+        const val MIN_FONT = 8f
+        const val MAX_FONT = 32f
     }
 }
