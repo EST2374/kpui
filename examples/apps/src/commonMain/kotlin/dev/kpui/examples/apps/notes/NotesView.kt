@@ -1,0 +1,384 @@
+package dev.kpui.examples.apps.notes
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.navHost
+
+/** The notes' accent: kpui's calm green. */
+private val notesAccent = rgb(0x2E8B57)
+
+/** The notes app's light and dark theme, starting in [mode]. */
+fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+    light = Theme.light().withAccent(notesAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
+    },
+    dark = Theme.dark().withAccent(notesAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+    },
+    mode = mode,
+)
+
+/** The notes' own icons, on the 24 unit grid of [AppIcons]. */
+private object NoteIcons {
+    const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
+    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val Checklist = "M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M12 20h8M4.5 19.5h3"
+    const val Close = "M7 7l10 10M17 7 7 17"
+}
+
+/** The drop shape of kpui's apps: round but for the top-right corner. */
+private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
+
+/**
+ * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
+ * note open for writing, and the trash. On a wide window the list shows two columns of cards.
+ */
+class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : View() {
+    // The open note's editor is a view of its own: typing renders it and not the list.
+    private var editor: NoteEditorView? = null
+
+    private fun editorFor(draft: NoteDraft): NoteEditorView =
+        editor?.takeIf { it.draft === draft } ?: NoteEditorView(model, draft).also { editor = it }
+
+    override fun render(): Element = surface(themes) {
+        col(); bg(theme.palette.window)
+        navHost(model.nav, back = model::back) { screen ->
+            when (screen) {
+                NotesScreen.List -> listScreen()
+                is NotesScreen.Open -> model.draft?.takeIf { it.name == screen.name }?.let { child(editorFor(it)) }
+                NotesScreen.Trash -> trashScreen()
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The list
+    // -----------------------------------------------------------------------------------------
+
+    /** One entry of the list: a heading over a group, or a row of one or two cards. */
+    private sealed interface Entry {
+        data class Heading(val text: String) : Entry
+        data class Cards(val notes: List<Note>) : Entry
+    }
+
+    private fun Div.listScreen() {
+        val palette = theme.palette
+        // The screen's box is absolute already, which places the button and the bar below.
+        div {
+            row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
+            text("Notes") { size(26.px); weight(FontWeight.Normal) }
+            div { flex1() }
+            iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+        }
+        div {
+            px(16.px); pb(8.px); flexNone()
+            textField(model.query, placeholder = "Search notes", style = {
+                id("note-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
+                border(0.px, Color.Transparent)
+            }) { model.query = it }
+        }
+        val columns = if (windowSize().width >= 640f) 2 else 1
+        val pinned = model.pinnedNotes
+        val others = model.otherNotes
+        val entries = ArrayList<Entry>()
+        if (pinned.isNotEmpty()) {
+            entries += Entry.Heading("Pinned")
+            pinned.chunked(columns).forEach { entries += Entry.Cards(it) }
+            if (others.isNotEmpty()) entries += Entry.Heading("Others")
+        }
+        others.chunked(columns).forEach { entries += Entry.Cards(it) }
+        when {
+            !model.loaded -> div { flex1() }
+            entries.isEmpty() -> div {
+                col(); flex1(); center(); px(32.px)
+                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
+                text(text) { color(palette.textMuted); textCenter() }
+            }
+            else -> list(
+                count = entries.size,
+                key = { i -> entries[i].let { if (it is Entry.Heading) "h-${it.text}" else "n-${(it as Entry.Cards).notes.first().name}" } },
+                estimatedHeight = 120.px,
+                block = { flex1(); pb(96.px) },
+            ) { index ->
+                when (val entry = entries[index]) {
+                    is Entry.Heading -> {
+                        px(24.px); pt(12.px); pb(4.px)
+                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                    }
+                    is Entry.Cards -> {
+                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
+                        for (note in entry.notes) noteCard(note)
+                        repeat(columns - entry.notes.size) { div { flex1() } }
+                    }
+                }
+            }
+        }
+        // A new note, at the bottom on the right where the thumb is.
+        div {
+            id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
+            drop(22f); bg(palette.accent); shadow(rgba(0, 0, 0, 0.25f), 12.px)
+            active { opacity(0.8f) }
+            label("New note")
+            onClick { model.create() }
+            icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
+        }
+        val trashed = model.trashed
+        if (trashed != null) undoBar(trashed)
+    }
+
+    private fun ParentElement.noteCard(note: Note) = div {
+        val palette = theme.palette
+        id("note-${note.name}"); col(); gap(6.px); flex1(); minW(0.px); p(14.px); cursorPointer()
+        drop(18f); bg(palette.surface)
+        active { opacity(0.7f) }
+        onClick { model.open(note) }
+        val (title, body) = NoteText.split(note.text)
+        if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
+        for (line in NoteText.preview(body, if (title.isEmpty()) 5 else 4)) {
+            if (line.item) {
+                div {
+                    row(); itemsCenter(); gap(8.px)
+                    tick(line.checked, 14f)
+                    text(line.text) { size(14.px); color(palette.textMuted); ellipsis(); lineThrough(line.checked) }
+                }
+            } else {
+                text(line.text) { size(14.px); color(palette.textMuted); maxLines(2) }
+            }
+        }
+        div {
+            row(); itemsCenter(); gap(8.px); pt(2.px)
+            text(shortWhen(note.modified)) { size(12.px); color(palette.textMuted) }
+            val (done, all) = NoteText.progress(body)
+            if (all > 0) text("$done/$all") { size(12.px); weight(FontWeight.Medium); color(if (done == all) palette.accent else palette.textMuted) }
+        }
+    }
+
+    /** "Moved to trash" with an undo, at the bottom while the move can be undone. */
+    private fun Div.undoBar(note: Note) = div {
+        val palette = theme.palette
+        id("undo-bar"); absolute(); left(16.px); right(96.px); bottom(28.px); h(52.px); row(); itemsCenter(); pl(18.px); pr(6.px)
+        drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
+        text(note.title.ifEmpty { "Note" } + " moved to trash") { flex1(); size(14.px); color(Color.White); ellipsis() }
+        div {
+            id("undo"); h(40.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
+            active { opacity(0.7f) }
+            onClick { model.undoTrash() }
+            text("Undo") { size(14.px); weight(FontWeight.Medium); color(rgb(0x7FD1A2)) }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The trash
+    // -----------------------------------------------------------------------------------------
+
+    private var confirmingEmpty by state(false)
+
+    private fun Div.trashScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); h(64.px); px(8.px); flexNone(); gap(4.px)
+            iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
+            text("Trash") { flex1(); size(22.px) }
+            if (model.trash.isNotEmpty()) {
+                div {
+                    id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
+                    active { bg(palette.surfacePressed) }
+                    onClick { confirmingEmpty = true }
+                    text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
+                }
+            }
+        }
+        text("Notes are deleted ${NotesModel.TRASH_DAYS} days after they were moved here.") {
+            px(24.px); pb(8.px); size(13.px); color(palette.textMuted)
+        }
+        val trash = model.trash
+        if (trash.isEmpty()) {
+            div {
+                col(); flex1(); center()
+                text("The trash is empty.") { color(palette.textMuted) }
+            }
+        } else {
+            list(count = trash.size, key = { "t-${trash[it].name}" }, estimatedHeight = 110.px, block = { flex1() }) { index ->
+                val note = trash[index]
+                col(); gap(6.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+                val (title, body) = NoteText.split(note.text)
+                if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
+                NoteText.preview(body, 1).firstOrNull()?.let { line -> text(line.text) { size(14.px); color(palette.textMuted); ellipsis() } }
+                div {
+                    row(); itemsCenter(); gap(8.px)
+                    val days = model.daysLeft(note)
+                    text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
+                    smallButton("restore-${note.name}", "Restore", palette.accent) { model.restore(note) }
+                    smallButton("delete-${note.name}", "Delete", palette.danger) { model.deleteForever(note) }
+                }
+            }
+        }
+        dialog(confirmingEmpty, onClose = { confirmingEmpty = false }, title = "Empty the trash?") {
+            text("${trash.size} ${if (trash.size == 1) "note is" else "notes are"} deleted for good.") { color(palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { onClick { confirmingEmpty = false } }
+                button("Delete", ButtonVariant.Danger) { id("confirm-empty"); onClick { model.emptyTrash(); confirmingEmpty = false } }
+            }
+        }
+    }
+
+    private fun ParentElement.smallButton(key: String, label: String, color: Color, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); h(36.px); px(12.px); row(); center(); cursorPointer(); drop(12f)
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
+    }
+
+    /** When a note was changed, short: the time today, the day before. */
+    private fun shortWhen(millis: Long): String {
+        val dates = model.dates
+        val day = dates.day(millis)
+        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
+    }
+}
+
+/**
+ * The open note: the title, the text and checklist items each in a field of their own, and a
+ * bar with what can be done with them. The fields have no frame; the note is the page.
+ */
+class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
+    private var menuOpen by state(false)
+
+    override fun render(): Element = div {
+        val palette = theme.palette
+        col(); flex1(); minH(0.px)
+        div {
+            row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
+            iconButton("note-back", AppIcons.Back, "Back") { model.close() }
+            div { flex1() }
+            val pinned = model.isPinned(draft.name)
+            iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
+            iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
+            // The menu hangs from its button, so it opens below it.
+            iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+                menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    if (draft.hasItems) {
+                        item("Untick all") { draft.uncheckAll() }
+                        item("Remove ticked items") { draft.removeChecked() }
+                    }
+                    item("Move to trash") { model.moveToTrash(draft.name) }
+                }
+            }
+        }
+        div {
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
+            add(dev.kpui.textInput(draft.title, { draft.editTitle(it) }) {
+                id("note-title"); py(8.px)
+                textSize(24.px); fontWeight(FontWeight.Medium)
+                bareField(palette, "Title")
+            })
+            for (block in draft.blocks) {
+                if (block.item) item(block) else textBlock(block)
+            }
+            // A tap below the text writes at its end.
+            div { flex1(); minH(80.px) }
+        }
+        bottomBar()
+    }
+
+    private fun Div.textBlock(block: NoteBlock) {
+        val field = dev.kpui.textArea(block.text, { draft.edit(block.id, it) }) {
+            id("block-${block.id}"); py(6.px); minLines(1)
+            textSize(17.px); lineHeight(1.4f)
+            bareField(theme.palette, if (draft.blocks.size == 1) "Note" else "")
+            onFocusChange { if (it) draft.focused = block.id }
+            if (draft.focusOnShow == block.id) autoFocus()
+        }
+        add(field)
+    }
+
+    private fun Div.item(block: NoteBlock) = div {
+        val palette = theme.palette
+        id("item-row-${block.id}"); row(); itemsStart(); gap(4.px)
+        div {
+            id("tick-${block.id}"); size(40.px); row(); center(); cursorPointer(); flexNone(); roundedFull()
+            label(if (block.checked) "Untick" else "Tick")
+            // Ticking while writing keeps the caret, and the keyboard, where they are.
+            keepFocus()
+            active { bg(palette.surfacePressed) }
+            onClick { draft.toggle(block.id) }
+            tick(block.checked, 20f)
+        }
+        add(dev.kpui.textArea(block.text, { draft.edit(block.id, it) }) {
+            id("block-${block.id}"); flex1(); minW(0.px); py(9.px); minLines(1)
+            textSize(17.px)
+            bareField(palette, "Item")
+            if (block.checked) textColor(palette.textMuted)
+            onFocusChange { if (it) draft.focused = block.id }
+            if (draft.focusOnShow == block.id) autoFocus()
+        })
+        div {
+            id("remove-${block.id}"); size(40.px); row(); center(); cursorPointer(); flexNone(); roundedFull()
+            label("Remove item")
+            active { bg(palette.surfacePressed) }
+            onClick { draft.remove(block.id) }
+            icon(NoteIcons.Close) { size(18.px); stroke(1.6f); color(palette.textMuted) }
+        }
+    }
+
+    /** Above the keyboard: a checklist item where the caret is, and when the note was saved. */
+    private fun Div.bottomBar() = div {
+        val palette = theme.palette
+        row(); itemsCenter(); h(52.px); px(8.px); flexNone(); bg(palette.surface)
+        // The field being written in keeps the focus, and the keyboard stays.
+        keepFocus()
+        div {
+            id("add-item"); h(44.px); px(12.px); row(); itemsCenter(); gap(8.px); cursorPointer(); drop(14f)
+            active { bg(palette.surfacePressed) }
+            onClick { draft.addItem() }
+            icon(NoteIcons.Checklist) { size(22.px); stroke(1.7f); color(palette.accent) }
+            text("Checklist") { size(14.px); weight(FontWeight.Medium) }
+        }
+        div { flex1() }
+        val saved = model.notes.firstOrNull { it.name == draft.name }
+        if (saved != null) {
+            val dates = model.dates
+            val day = dates.day(saved.modified)
+            val whenText = if (day == dates.day(dates.now())) dates.time(saved.modified) else dates.shortDate(day)
+            text("Edited $whenText") { pr(12.px); size(12.px); color(palette.textMuted) }
+        }
+    }
+}
+
+/** A text field without a frame, in the page's colours. */
+private fun TextInput.bareField(palette: Palette, placeholder: String) {
+    textColor(palette.text)
+    placeholder(placeholder)
+    placeholderColor(palette.textMuted)
+    selectionColor(palette.selection)
+    caretColor(palette.accent)
+}
+
+/** A check box as the list and the editor draw it: a drop-shaped square, filled when ticked. */
+private fun ParentElement.tick(checked: Boolean, side: Float) = div {
+    val palette = theme.palette
+    size(side.px); flexNone(); row(); center(); rounded((side * 0.3f).px, 1.5.px, (side * 0.3f).px, (side * 0.3f).px)
+    if (checked) {
+        bg(palette.accent)
+        icon(AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }
+    } else {
+        border(1.6.px, palette.textMuted)
+    }
+}
+
+/** A round button with an outlined icon, as in the other apps' bars. */
+private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit) = div {
+    val palette = theme.palette
+    id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+    label(label)
+    active { bg(palette.surfacePressed) }
+    onClick { onTap() }
+    icon(path) {
+        size(24.px)
+        if (!filled) stroke(1.8f)
+        color(if (active) palette.accent else palette.text)
+    }
+}

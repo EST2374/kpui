@@ -571,6 +571,23 @@ private fun appShots(shot: Shot) {
         listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
     calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
 
+    // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
+    // columns on a wide window.
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null) {
+        val model = dev.kpui.examples.apps.notes.NotesModel()
+        shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            if (open != null) {
+                model.open(model.notes.first { it.name == open })
+                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            }
+        }
+    }
+    notes("notes", 390, 800, ThemeMode.Light)
+    notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
+    notes("notes-wide", 900, 700, ThemeMode.Light)
+
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.
     fun swatch(item: dev.kpui.examples.apps.gallery.MediaItem, width: Int, height: Int): Image {

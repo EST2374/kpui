@@ -161,6 +161,26 @@
         </activity>
 
         <activity
+            android:name=".NotesActivity"
+            android:icon="@mipmap/ic_notes"
+            android:label="@string/notes_name"
+            android:taskAffinity="dev.kpui.examples.notes"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".CalculatorActivity"
             android:icon="@mipmap/ic_calculator"
             android:label="@string/calculator_name"

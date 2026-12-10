@@ -16,6 +16,9 @@ import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
+import dev.kpui.examples.apps.notes.FolderNoteStore
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
@@ -25,7 +28,8 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`), `--app=calculator` or `--app=launcher` one of the example apps;
+ * `~/Pictures`), `--app=calculator`, `--app=notes` (made-up notes, or the Markdown files of `--folder=...`) or
+ * `--app=launcher` one of the example apps;
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
  * comparing its start with the native program's (roadmap M6).
@@ -56,6 +60,12 @@ fun main(args: Array<String>) {
         "calculator" -> application {
             val model = CalculatorModel()
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
+        }
+        "notes" -> application {
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
+            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), dates = SystemDates) else NotesModel()
+            window(title = "Notes", width = 420, height = 780) { NotesView(model) }
+            model.start()
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.

@@ -34,7 +34,7 @@ LAUNCHER = ACTIVITY_PREFIX + "LauncherActivity"
 # Started one after the other to see that they come up and stay up. CallActivity is left out:
 # it belongs to a call.
 ACTIVITIES = ["MainActivity", "ChatActivity", "MusicActivity", "PhoneActivity",
-              "MessagesActivity", "GalleryActivity"]
+              "MessagesActivity", "GalleryActivity", "NotesActivity"]
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
