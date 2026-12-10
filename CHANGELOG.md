@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: touch. A native window takes SDL's finger events as the window's touch
+  gestures (taps, drags, scrolling with fling, long presses, pinches), as on Android, without
+  counting the mouse events SDL makes of a finger a second time.
 - `kpui-core` and `kpui-components`: a sheet (`sheet`, or a modal `popover` at
   `Placement.Bottom` that is `dismissible`) follows a finger or the mouse that drags it down.
   Let go past a quarter of its height, or flicked down, it asks to close (`onClose`); let go
