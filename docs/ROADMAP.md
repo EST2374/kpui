@@ -1369,6 +1369,8 @@ on-screen keyboard work in the gallery's text field.
     pinches are I4's common gestures; the mouse events SDL makes of a finger
     (`SDL_TOUCH_MOUSEID`) are left out, and a finger whose event names no window goes to the
     only one. `SdlTouchTest` drives it with SDL events under the offscreen driver.
+    Checked on a laptop's touchscreen (Goodix, Wayland): taps, scrolling, long presses and
+    pinches arrive as kpui's gestures, and a tap is one click.
   - Left for a phone: whether Phosh's squeekboard and Plasma's Maliit answer the
     `SDL_StartTextInput` a focused field already sends (`text-input-v3`); the keyboard's
     height, which SDL does not report on Wayland, but which a layer-shell keyboard with an
