@@ -14,6 +14,9 @@ fun launcherThemes(): Themes {
     return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
 }
 
+/** The width of a settings row's choices, the same in every row. */
+private const val CHOICES_WIDTH = 176f
+
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
 private const val PULL_HEIGHT = 0.4f
 
@@ -1331,9 +1334,11 @@ class LauncherView(
 
     private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
         row(); itemsCenter(); gap(8.px); flexNone()
-        text(label) { size(15.px); flex1(); color(Color.White.withAlpha(0.9f)) }
+        text(label) { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
+        // Every row's choices are as wide as the others and split it evenly, so they line up
+        // in one column down the sheet, wide enough for "Centred" and "Custom".
         div {
-            row(); gap(4.px); p(3.px); roundedFull(); bg(Color.White.withAlpha(0.08f))
+            row(); gap(2.px); p(3.px); w(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
             choices()
         }
     }
@@ -1342,10 +1347,13 @@ class LauncherView(
         val chip = Div()
         chip.apply {
             id(key)
-            px(12.px); py(6.px); roundedFull(); cursorPointer()
+            flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
             if (selected) bg(rgb(0x8AB4F8)) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
-            text(label) { size(13.px); color(if (selected) Color.Black else Color.White) }
+            text(label) {
+                size(13.px); color(if (selected) Color.Black else Color.White)
+                if (selected) weight(FontWeight.Medium)
+            }
         }
         add(chip)
     }
