@@ -5,6 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class LayoutTest {
     private fun box(vararg children: LayoutNode, style: Style.() -> Unit = {}): LayoutNode =
@@ -683,5 +684,111 @@ class LayoutTest {
         assertBox(inner2, 110f, 0f, 100f, 10f)
         assertBox(side, 215f, 5f, 100f, 30f)
         assertBox(badge, 312f, 0f, 8f, 8f)
+    }
+
+    // --- margin: auto (L3) -----------------------------------------------------------------
+
+    private val autoM = Float.NaN
+
+    private fun sized(width: Float, height: Float, style: Style.() -> Unit = {}): LayoutNode =
+        box { this.width = width.px; this.height = height.px; style() }
+
+    @Test
+    fun anAutoMarginPushesTheRestOfARowToItsEnd() {
+        val a = sized(30f, 10f)
+        val b = sized(20f, 10f) { margin = Edges(0f, 0f, 0f, autoM) }
+        val c = sized(20f, 10f)
+        val row = box(a, b, c) { display = Display.Flex; alignItems = Align.Start; justify = Justify.Center }
+        Layout.compute(row, 200f, 100f)
+        // The auto margin takes all the free space; `justify` finds none left.
+        assertBox(a, 0f, 0f, 30f, 10f)
+        assertBox(b, 160f, 0f, 20f, 10f)
+        assertBox(c, 180f, 0f, 20f, 10f)
+    }
+
+    @Test
+    fun autoMarginsShareTheFreeSpaceEqually() {
+        val a = sized(20f, 10f) { margin = Edges(0f, autoM, 0f, 0f) }
+        val b = sized(20f, 10f) { margin = Edges(0f, 0f, 0f, autoM) }
+        val c = sized(20f, 10f) { margin = Edges(0f, autoM, 0f, autoM) }
+        val row = box(a, b, c) { display = Display.Flex; alignItems = Align.Start }
+        Layout.compute(row, 200f, 100f)
+        // 140 free over four auto margins: 35 each.
+        assertBox(a, 0f, 0f, 20f, 10f)
+        assertBox(b, 90f, 0f, 20f, 10f)
+        assertBox(c, 145f, 0f, 20f, 10f)
+    }
+
+    @Test
+    fun autoMarginsAreZeroWithoutFreeSpace() {
+        val a = sized(40f, 10f) { shrink = 0f }
+        val b = sized(40f, 10f) { shrink = 0f; margin = Edges(0f, 0f, 0f, autoM) }
+        Layout.compute(box(a, b) { display = Display.Flex }, 50f, 100f)
+        assertEquals(40f, b.x)
+    }
+
+    @Test
+    fun autoMarginsAcrossALineCentreInsteadOfStretching() {
+        val a = box(leaf(30f, 20f)) { margin = Edges(autoM, 0f, autoM, 0f) }
+        val b = box(leaf(30f, 20f)) { margin = Edges(autoM, 0f, 0f, 0f) }
+        val row = box(a, b) { display = Display.Flex; height = 100.px }
+        Layout.compute(row, 200f, 100f)
+        assertBox(a, 0f, 40f, 30f, 20f)
+        assertBox(b, 30f, 80f, 30f, 20f)
+    }
+
+    @Test
+    fun anAutoTopMarginPutsAFooterAtTheBottomOfAColumn() {
+        val content = sized(50f, 20f)
+        val footer = box { height = 20.px; margin = Edges(autoM, 0f, 0f, 0f) }
+        val column = box(content, footer) { display = Display.Flex; direction = FlexDirection.Column }
+        Layout.compute(column, 100f, 200f)
+        assertBox(footer, 0f, 180f, 100f, 20f)
+    }
+
+    @Test
+    fun aBlockCentresAChildWithAutoMarginsAtItsMaximumWidth() {
+        val page = box { height = 10.px; maxWidth = 100.px; margin = Edges(0f, autoM, 0f, autoM) }
+        val narrow = box(leaf(40f, 10f)) { margin = Edges(0f, autoM, 0f, autoM) }
+        val plain = box { height = 10.px; margin = Edges(0f, autoM, 0f, 0f) }
+        Layout.compute(box(page, narrow, plain), 300f, 200f)
+        assertBox(page, 100f, 0f, 100f, 10f)
+        // Without a maximum it fills the block, leaving the margins nothing, as in CSS.
+        assertBox(narrow, 0f, 10f, 300f, 10f)
+        assertBox(plain, 0f, 20f, 300f, 10f)
+    }
+
+    @Test
+    fun autoMarginsCentreAChildInItsGridCell() {
+        val a = box(leaf(40f, 20f)) { margin = Edges.all(autoM) }
+        val b = leaf(0f, 60f)
+        val g = grid(a, b) { gridColumns = listOf(equal, equal) }
+        Layout.compute(box(g), 200f, 200f)
+        assertBox(a, 30f, 20f, 40f, 20f)
+    }
+
+    @Test
+    fun autoMarginsCentreAnAbsoluteBoxBetweenItsInsets() {
+        val dialog = box {
+            position = Position.Absolute; left = 0.px; top = 0.px; right = 0.px; bottom = 0.px
+            width = 40.px; height = 20.px; margin = Edges.all(autoM)
+        }
+        val cover = box {
+            position = Position.Absolute; left = 0.px; top = 0.px; right = 0.px; bottom = 0.px
+            margin = Edges.all(autoM)
+        }
+        Layout.compute(box(dialog, cover), 200f, 100f)
+        assertBox(dialog, 80f, 40f, 40f, 20f)
+        // Stretched between its insets, it leaves its margins no room.
+        assertBox(cover, 0f, 0f, 200f, 100f)
+    }
+
+    @Test
+    fun aLaterMarginReplacesAutoAndAutoStylesCompareEqual() {
+        val style = StyleScope(Style()).mxAuto().ml(8.px).style
+        assertEquals(8f, style.margin.left)
+        assertTrue(style.margin.right.isNaN())
+        // Kept containers compare their children's styles; an auto margin must equal itself.
+        assertEquals(StyleScope(Style()).mAuto().style, StyleScope(Style()).mAuto().style)
     }
 }

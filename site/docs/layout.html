@@ -110,12 +110,15 @@ the usual rules:</p>
     <tr><td><code>itemsCenter()</code>, <code>justifyBetween()</code>, <code>selfEnd()</code>, …</td><td>Alignment along both axes</td></tr>
     <tr><td><code>itemsBaseline()</code>, <code>selfBaseline()</code></td><td>Texts of different sizes and text inputs in a row on one baseline</td></tr>
     <tr><td><code>w(…)</code>, <code>h(…)</code>, <code>minW(…)</code>, <code>maxH(…)</code>, <code>wFull()</code></td><td>Sizes; boxes are border-box</td></tr>
-    <tr><td><code>p(…)</code>, <code>px(…)</code>, <code>m(…)</code>, <code>mt(…)</code>, …</td><td>Padding and margin</td></tr>
+    <tr><td><code>p(…)</code>, <code>px(…)</code>, <code>m(…)</code>, <code>mt(…)</code>, <code>mxAuto()</code>, …</td><td>Padding and margin, <code>auto</code> margins included</td></tr>
     <tr><td><code>absolute()</code>, <code>top(…)</code>, <code>inset(…)</code></td><td>Positioning against the parent's padding box</td></tr>
     <tr><td><code>overflowYScroll()</code>, <code>overflowHidden()</code></td><td>Scrolling and clipping</td></tr>
   </tbody>
 </table>
-<p><code>margin: auto</code> is not there yet.</p>
+<p><code>mxAuto()</code>, <code>mlAuto()</code>, <code>mtAuto()</code> and the other
+<code>*Auto()</code> margins work as CSS's <code>margin: auto</code>: <code>mlAuto()</code>
+pushes a toolbar's last buttons to its end, <code>mtAuto()</code> a footer to the bottom of a
+column, and <code>maxW(640.px); mxAuto()</code> centres a page's content in a block.</p>
 
 <h2 id="grid">Grids</h2>
 <p><code>gridCols(…)</code> makes a grid, as CSS's <code>display: grid</code>: its children fill

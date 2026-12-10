@@ -105,6 +105,7 @@ data class Style(
     /** Gap between rows, i.e. along the vertical axis. */
     var gapY: Float = 0f,
     var padding: Edges = Edges.Zero,
+    /** Space outside the border; a side that is NaN is `auto` (`mxAuto()` and its siblings). */
     var margin: Edges = Edges.Zero,
     var borderWidths: Edges = Edges.Zero,
     var borderColor: Color = Color.Transparent,

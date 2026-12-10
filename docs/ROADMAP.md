@@ -29,7 +29,7 @@ Further gaps that the advantages depend on: input methods compose in place on th
 (M7, part 1) but not yet on Android, where composing is emulated with backspaces in
 [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows or macOS; and no `margin: auto`.
+on Windows or macOS.
 
 ## What comes next
 
@@ -1383,9 +1383,20 @@ on-screen keyboard work in the gallery's text field.
 
 - [x] L1 Grid layout (`display: grid` with fixed, `fr`, `auto` tracks, gaps, spans). ([#20](https://github.com/EST2374/kpui/issues/20))
 - [x] L2 Baseline alignment (`alignItems(Align.Baseline)`), needs first-baseline from `TextLayout`. ([#21](https://github.com/EST2374/kpui/issues/21))
-- [ ] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
+- [x] L3 `margin: auto` in flex containers. ([#22](https://github.com/EST2374/kpui/issues/22))
 
 Each in [Layout.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Layout.kt) with `LayoutTest` cases.
+
+**L3, done.** `mAuto()`, `mxAuto()`, `myAuto()` and `mtAuto()`/`mrAuto()`/`mbAuto()`/`mlAuto()`
+make margins `auto`, kept as NaN in `Style.margin`, so that a later `ml(8.px)` replaces one. In
+a flex line they take the free space before `justify` sees any, shared equally, and are 0 when
+there is none: `mlAuto()` puts a toolbar's actions at its end without a `spacer()`, `mtAuto()`
+a footer at the bottom of a column. Across a line they place the item in place of
+`items*`/`self*`, which keeps its own size instead of stretching. A block centres a child with
+`mxAuto()` as CSS does, after letting it fill the width up to its `maxW`, the usual way to
+centre a page's column; vertically a block acts as a column here too. The same margins centre
+a child in its grid cell (L1), and an absolute box of a fixed size between its insets
+(`inset(0.px); size(…); mAuto()`). Nine cases in `LayoutTest`.
 
 **L2, done.** `itemsBaseline()` and `selfBaseline()` (`Align.Baseline`) line up first baselines
 in a row, per line when it wraps; in a column or a block they act as start, as CSS does without

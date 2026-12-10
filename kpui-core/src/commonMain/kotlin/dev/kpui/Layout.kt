@@ -163,6 +163,13 @@ private class Item {
     var marginMainEnd = 0f
     var marginCrossStart = 0f
     var marginCrossEnd = 0f
+    // Which margins are `auto`; their numbers above are 0 then.
+    var autoMainStart = false
+    var autoMainEnd = false
+    var autoCrossStart = false
+    var autoCrossEnd = false
+    val autoCross get() = autoCrossStart || autoCrossEnd
+    val autoMain get() = autoMainStart || autoMainEnd
     var specCross = Float.NaN
     var knownCross = Float.NaN
     var align = Align.Stretch
@@ -627,13 +634,8 @@ internal class LayoutEngine {
             val item = item(base + count++)
             item.node = child
             val mg = cs.margin
-            if (isRow) {
-                item.marginMainStart = mg.left; item.marginMainEnd = mg.right
-                item.marginCrossStart = mg.top; item.marginCrossEnd = mg.bottom
-            } else {
-                item.marginMainStart = mg.top; item.marginMainEnd = mg.bottom
-                item.marginCrossStart = mg.left; item.marginCrossEnd = mg.right
-            }
+            if (isRow) setMargins(item, mg.left, mg.right, mg.top, mg.bottom)
+            else setMargins(item, mg.top, mg.bottom, mg.left, mg.right)
             item.minMain = (if (isRow) cs.minWidth else cs.minHeight).resolve(mainKnown)
             item.maxMain = (if (isRow) cs.maxWidth else cs.maxHeight).resolve(mainKnown)
             item.minCross = (if (isRow) cs.minHeight else cs.minWidth).resolve(crossKnown)
@@ -642,9 +644,12 @@ internal class LayoutEngine {
             // A block honours alignment as a column would: `center()` on a box without `row()`
             // centers its content, where CSS would quietly ignore it. Unset, it stretches.
             item.align = cs.alignSelf ?: s.alignItems
-            // Baselines run along a row; across a column they would need vertical text.
-            if (item.align == Align.Baseline && !isRow) item.align = Align.Start
-            item.stretch = item.align == Align.Stretch && item.specCross.isNaN()
+            // Baselines run along a row; across a column they would need vertical text. An item
+            // with an `auto` margin across is placed by its margins instead, as in CSS.
+            if (item.align == Align.Baseline && (!isRow || item.autoCross)) item.align = Align.Start
+            // In a flex line such an item keeps its own size; in a block it fills the width up
+            // to its maximum and its margins centre what is left, as CSS's `mx-auto` does.
+            item.stretch = item.align == Align.Stretch && item.specCross.isNaN() && (isBlock || !item.autoCross)
             item.grow = if (isBlock) 0f else cs.grow
             item.shrink = if (noShrink) 0f else cs.shrink
             item.knownCross = when {
@@ -796,14 +801,19 @@ internal class LayoutEngine {
             val to = lineEnds[lineBase + line]
             val inLine = to - from
             var used = gapMain * max(0, inLine - 1)
+            var autoMargins = 0
             for (i in from until to) {
                 val item = item(base + i)
                 used += item.main + item.marginMain
+                if (item.autoMainStart) autoMargins++
+                if (item.autoMainEnd) autoMargins++
             }
             val free = innerMain - used
             var lead = 0f
             var between = gapMain
-            when (s.justify) {
+            // `auto` margins take the free space before `justify` sees any, as in CSS.
+            val autoShare = if (autoMargins > 0 && free > 0f) free / autoMargins else 0f
+            if (autoShare == 0f) when (s.justify) {
                 Justify.Start -> {}
                 Justify.Center -> lead = free / 2f
                 Justify.End -> lead = free
@@ -824,12 +834,15 @@ internal class LayoutEngine {
             for (i in from until to) {
                 val item = item(base + i)
                 val crossFree = lineExtent - item.cross - item.marginCross
-                val crossOffset = when (item.align) {
+                val crossOffset = if (item.autoCross) {
+                    autoOffset(crossFree, item.autoCrossStart, item.autoCrossEnd)
+                } else when (item.align) {
                     Align.Center -> crossFree / 2f
                     Align.End -> crossFree
                     Align.Baseline -> lineBaselines[lineBase + line] - item.marginCrossStart - item.baseline
                     else -> 0f
                 }
+                if (item.autoMainStart) mainCursor += autoShare
                 val mainPos = mainCursor + item.marginMainStart
                 val crossPos = crossCursor + item.marginCrossStart + crossOffset
                 val child = item.node!!
@@ -849,6 +862,7 @@ internal class LayoutEngine {
                     extentY = max(extentY, mainPos + child.height + item.marginMainEnd)
                 }
                 mainCursor += item.main + item.marginMain + between
+                if (item.autoMainEnd) mainCursor += autoShare
             }
             crossCursor += lineExtent + gapCross
             from = to
@@ -859,6 +873,30 @@ internal class LayoutEngine {
         // --- 6. Absolutely positioned children, against the padding box ----------------------
         if (hasAbsolute) placeAbsolute(node, outerW, outerH)
         return pack(outerW, outerH)
+    }
+
+    /** Puts an item's margins on its main and cross axes; `auto` (NaN) ones count as 0 and are flagged. */
+    private fun setMargins(item: Item, mainStart: Float, mainEnd: Float, crossStart: Float, crossEnd: Float) {
+        item.autoMainStart = mainStart.isNaN()
+        item.autoMainEnd = mainEnd.isNaN()
+        item.autoCrossStart = crossStart.isNaN()
+        item.autoCrossEnd = crossEnd.isNaN()
+        item.marginMainStart = if (item.autoMainStart) 0f else mainStart
+        item.marginMainEnd = if (item.autoMainEnd) 0f else mainEnd
+        item.marginCrossStart = if (item.autoCrossStart) 0f else crossStart
+        item.marginCrossEnd = if (item.autoCrossEnd) 0f else crossEnd
+    }
+
+    /**
+     * Where `auto` margins at the [start] and/or [end] put a box with [free] space beside it: in
+     * the middle for both, at the end for one at the start. Without free space they are 0 and
+     * the box stays at the start.
+     */
+    private fun autoOffset(free: Float, start: Boolean, end: Boolean): Float = when {
+        free <= 0f -> 0f
+        start && end -> free / 2f
+        start -> free
+        else -> 0f
     }
 
     /** Lays out the absolutely positioned children of [node], which is [outerW] by [outerH], against its padding box. */
@@ -874,28 +912,42 @@ internal class LayoutEngine {
             val cs = child.style
             if (cs.display == Display.None || cs.position != Position.Absolute) continue
             val mg = cs.margin
+            // `auto` margins (NaN) count as 0, except between two insets around a box of its
+            // own size, which they centre or push aside, as in CSS.
+            val ml = if (mg.left.isNaN()) 0f else mg.left
+            val mr = if (mg.right.isNaN()) 0f else mg.right
+            val mt = if (mg.top.isNaN()) 0f else mg.top
+            val mb = if (mg.bottom.isNaN()) 0f else mg.bottom
             val left = cs.left.resolve(boxW)
             val right = cs.right.resolve(boxW)
             val top = cs.top.resolve(boxH)
             val bottom = cs.bottom.resolve(boxH)
-            var knownChildW = cs.width.resolve(boxW)
+            val ownW = cs.width.resolve(boxW)
+            val ownH = cs.height.resolve(boxH)
+            var knownChildW = ownW
             if (knownChildW.isNaN() && !left.isNaN() && !right.isNaN()) {
-                knownChildW = max(0f, boxW - left - right - mg.horizontal)
+                knownChildW = max(0f, boxW - left - right - ml - mr)
             }
-            var knownChildH = cs.height.resolve(boxH)
+            var knownChildH = ownH
             if (knownChildH.isNaN() && !top.isNaN() && !bottom.isNaN()) {
-                knownChildH = max(0f, boxH - top - bottom - mg.vertical)
+                knownChildH = max(0f, boxH - top - bottom - mt - mb)
             }
             val size = layoutNode(child, knownChildW, knownChildH, boxW, boxH, boxW, boxH, true)
+            val autoX = if (!left.isNaN() && !right.isNaN() && !ownW.isNaN()) {
+                autoOffset(boxW - left - right - widthOf(size) - ml - mr, mg.left.isNaN(), mg.right.isNaN())
+            } else 0f
+            val autoY = if (!top.isNaN() && !bottom.isNaN() && !ownH.isNaN()) {
+                autoOffset(boxH - top - bottom - heightOf(size) - mt - mb, mg.top.isNaN(), mg.bottom.isNaN())
+            } else 0f
             child.x = border.left + when {
-                !left.isNaN() -> left + mg.left
-                !right.isNaN() -> boxW - right - widthOf(size) - mg.right
-                else -> padding.left + mg.left
+                !left.isNaN() -> left + ml + autoX
+                !right.isNaN() -> boxW - right - widthOf(size) - mr
+                else -> padding.left + ml
             }
             child.y = border.top + when {
-                !top.isNaN() -> top + mg.top
-                !bottom.isNaN() -> boxH - bottom - heightOf(size) - mg.bottom
-                else -> padding.top + mg.top
+                !top.isNaN() -> top + mt + autoY
+                !bottom.isNaN() -> boxH - bottom - heightOf(size) - mb
+                else -> padding.top + mt
             }
         }
     }
@@ -944,8 +996,7 @@ internal class LayoutEngine {
             item.node = child
             val mg = cs.margin
             // In a grid, main is horizontal and cross vertical.
-            item.marginMainStart = mg.left; item.marginMainEnd = mg.right
-            item.marginCrossStart = mg.top; item.marginCrossEnd = mg.bottom
+            setMargins(item, mg.left, mg.right, mg.top, mg.bottom)
             if (cs.gridColumnSpan < 0) {
                 item.gridCol = 0
                 item.gridColSpan = max(1, templateCols)
@@ -1007,7 +1058,8 @@ internal class LayoutEngine {
             val maxItemW = cs.maxWidth.resolve(areaW)
             item.main = when {
                 !ownW.isNaN() -> max(0f, clamp(ownW, minItemW, maxItemW))
-                item.justify == Align.Stretch -> max(0f, clamp(areaW - marginX, minItemW, maxItemW))
+                // `auto` margins keep it at its own size, as in CSS.
+                item.justify == Align.Stretch && !item.autoMain -> max(0f, clamp(areaW - marginX, minItemW, maxItemW))
                 // Fits its content into the cell, wrapping where it has to.
                 else -> widthOf(layoutNode(child, Float.NaN, Float.NaN, max(0f, areaW - marginX), Float.POSITIVE_INFINITY, areaW, Float.NaN, false))
             }
@@ -1053,19 +1105,21 @@ internal class LayoutEngine {
             val itemW = item.main
             val itemH = when {
                 !ownH.isNaN() -> max(0f, clamp(ownH, minItemH, maxItemH))
-                item.align == Align.Stretch -> max(0f, clamp(areaH - marginY, minItemH, maxItemH))
+                item.align == Align.Stretch && !item.autoCross -> max(0f, clamp(areaH - marginY, minItemH, maxItemH))
                 else -> item.cross
             }
             val freeX = areaW - marginX - itemW
             val freeY = areaH - marginY - itemH
-            val x = trackPos[col] + item.marginMainStart + when (item.justify) {
-                Align.Center -> freeX / 2f
-                Align.End -> freeX
+            val x = trackPos[col] + item.marginMainStart + when {
+                item.autoMain -> autoOffset(freeX, item.autoMainStart, item.autoMainEnd)
+                item.justify == Align.Center -> freeX / 2f
+                item.justify == Align.End -> freeX
                 else -> 0f
             }
-            val y = trackPos[row] + item.marginCrossStart + when (item.align) {
-                Align.Center -> freeY / 2f
-                Align.End -> freeY
+            val y = trackPos[row] + item.marginCrossStart + when {
+                item.autoCross -> autoOffset(freeY, item.autoCrossStart, item.autoCrossEnd)
+                item.align == Align.Center -> freeY / 2f
+                item.align == Align.End -> freeY
                 else -> 0f
             }
             layoutNode(child, itemW, itemH, itemW, itemH, areaW, areaH, true)
