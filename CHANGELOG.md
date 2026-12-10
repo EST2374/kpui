@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `PaintScope.layout(content, style)` lays out a text without drawing it, so a
+  `Canvas` can measure what it draws next to text: the code editor (roadmap E1) places its
+  carets and selections with it.
+
+- `kpui-core`: a `uniformList` moved by its `ScrollHandle` (`scrollTo`) showed the rows of
+  where it had been until something else asked for a frame, since the offset is applied while
+  the list is painted, after it chose its rows. It now builds the rows for its new place in the
+  next frame by itself.
+
 - `kpui-core`: `margin: auto` (roadmap L3). `mAuto()`, `mxAuto()`, `myAuto()`, `mtAuto()`,
   `mrAuto()`, `mbAuto()` and `mlAuto()` take free space in flex lines before `justify`, place
   an item across its line instead of stretching it, centre a child of a block up to its

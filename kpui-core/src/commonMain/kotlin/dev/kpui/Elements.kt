@@ -287,6 +287,13 @@ class PaintScope internal constructor(
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
         cx.scene.text(cx.text.layout(content, style), origin.x + x, origin.y + y)
     }
+
+    /**
+     * Lays out [content] in [style] on one line without drawing it, to measure it: where a
+     * caret goes after its fifth character (`layout(line).caretX(5)`), how wide a label is.
+     * Layouts are cached by the window, so asking again in the next frame costs nothing.
+     */
+    fun layout(content: String, style: TextStyle = textStyle): TextLayout = cx.text.layout(content, style)
 }
 
 /** An element you paint yourself, for charts, gauges and the like. Give it a size with `w`/`h`. */
@@ -396,6 +403,12 @@ class UniformList(
         state.slots[VIEWPORT] = bounds.height
         // If the guess was too small, rows are missing at the bottom: draw again.
         if (previous == null || previous < bounds.height) cx.requestAnimationFrame()
+        // A ScrollHandle's offset is applied while the list is painted, after its rows were
+        // chosen: when it moved past them, build the rows for where it is now in the next frame.
+        val firstVisible = floor(state.scrollY / itemHeight).toInt()
+        val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
+        val to = (firstVisible + ceil(bounds.height / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
+        if (from < builtFrom || to > builtTo) cx.invalidate(elementId)
     }
 
     private companion object {
