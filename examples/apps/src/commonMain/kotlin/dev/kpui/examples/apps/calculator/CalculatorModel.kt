@@ -33,6 +33,13 @@ class CalculatorModel : Entity() {
     /** Whether `sin`, `cos` and `tan` read degrees instead of radians. */
     var degrees: Boolean by state(false)
 
+    /**
+     * Where the next key goes, as an index into [expression], or `null` for its end. A tap into
+     * the expression puts it there ([placeCaret]); keys then insert and delete at it.
+     */
+    var caret: Int? by state(null)
+        private set
+
     // Whether the expression is the answer of the last "=": a digit then starts anew, an
     // operator goes on with it.
     private var evaluated = false
@@ -52,9 +59,43 @@ class CalculatorModel : Entity() {
     fun press(label: String) {
         error = null
         when (label) {
-            "C" -> clear()
+            "C" -> { caret = null; clear() }
+            "=" -> { caret = null; equals() }
+            else -> atCaret { key(label) }
+        }
+    }
+
+    /**
+     * Puts the caret before the character at [index] of [expression]; at its end or past it,
+     * the caret goes back to the end. An answer tapped into is edited, not replaced.
+     */
+    fun placeCaret(index: Int) {
+        caret = index.coerceAtLeast(0).takeIf { it < expression.length }
+        evaluated = false
+        error = null
+    }
+
+    // Runs an edit on the text before the caret, as if it were all there is, and puts the text
+    // after the caret back behind it: every rule of the keys holds in the middle too.
+    private inline fun atCaret(edit: () -> Unit) {
+        val at = caret
+        if (at == null) {
+            edit()
+            return
+        }
+        val text = expression
+        val after = text.substring(at.coerceAtMost(text.length))
+        expression = text.substring(0, at.coerceAtMost(text.length))
+        evaluated = false
+        edit()
+        val before = expression
+        expression = before + after
+        caret = if (after.isEmpty()) null else before.length
+    }
+
+    private fun key(label: String) {
+        when (label) {
             "⌫" -> backspace()
-            "=" -> equals()
             "." -> point()
             "+", "−", "×", "÷", "^" -> operator(label[0])
             "-" -> operator('−')
@@ -79,9 +120,12 @@ class CalculatorModel : Entity() {
         val value = calculation.result
         if (evaluated || expression.isEmpty()) {
             expression = value
+            caret = null
         } else {
-            if (endsWithValue()) append('×')
-            expression += value
+            atCaret {
+                if (endsWithValue()) append('×')
+                expression += value
+            }
         }
         evaluated = false
     }

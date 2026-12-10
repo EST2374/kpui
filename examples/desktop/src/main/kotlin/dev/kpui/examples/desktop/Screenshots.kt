@@ -523,6 +523,8 @@ private fun appShots(shot: Shot) {
     fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
         for (key in keys) model.press(key)
+        // The light one shows the caret, placed after "1,250" and before "×".
+        if (name == "calculator") model.placeCaret(4)
         model.historyOpen = history
         shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
     }

@@ -104,8 +104,8 @@ class CalculatorView(
     private fun Div.display(landscape: Boolean) = div {
         val palette = theme.palette
         id("display"); col(); justifyEnd(); itemsEnd(); flex1(); minH(0.px); px(24.px); pb(8.px); gap(6.px)
-        val shown = grouped(model.expression, symbols)
-        val length = shown.length
+        val glyphs = shownGlyphs(model.expression, symbols)
+        val length = glyphs.size
         val big = if (landscape) 34f else 52f
         // Long expressions shrink before they wrap, as on the phone's own calculator.
         val fontSize = when {
@@ -113,9 +113,12 @@ class CalculatorView(
             length <= 16 -> big * 0.75f
             else -> big * 0.6f
         }
-        text(shown.ifEmpty { "0" }) {
-            size(fontSize.px); weight(FontWeight.Light); textEnd()
-            if (shown.isEmpty()) color(palette.textMuted)
+        // A tap beside the expression puts the caret back at its end.
+        onClick { model.placeCaret(Int.MAX_VALUE) }
+        if (glyphs.isEmpty()) {
+            text("0") { size(fontSize.px); weight(FontWeight.Light); color(palette.textMuted) }
+        } else {
+            expressionGlyphs(glyphs, fontSize)
         }
         val error = model.error
         val preview = model.preview
@@ -123,6 +126,34 @@ class CalculatorView(
             error != null -> text(error) { size(20.px); color(palette.danger) }
             preview != null -> text(grouped(preview, symbols)) { size(if (landscape) 20.px else 28.px); color(palette.textMuted) }
             else -> div { h(if (landscape) 24.px else 34.px) }
+        }
+    }
+
+    /**
+     * The expression one character per element, so a tap finds the character under the finger
+     * (FEEDBACK.md 49): its left half puts the caret before it, its right half after it. The
+     * caret is a bar between two characters while it is not at the end.
+     */
+    private fun ParentElement.expressionGlyphs(glyphs: List<Glyph>, fontSize: Float) = div {
+        val palette = theme.palette
+        id("expression"); row(); wrap(); justifyEnd(); itemsCenter()
+        val caret = model.caret
+        val lineHeight = (fontSize * 1.25f).px
+        for ((k, glyph) in glyphs.withIndex()) {
+            // The bar before the first glyph that belongs at the caret's index.
+            if (caret != null && glyph.index == caret && (k == 0 || glyphs[k - 1].index != caret)) {
+                div { id("caret"); w(2.px); h(lineHeight); bg(palette.accent); flexNone() }
+            }
+            div {
+                id("glyph-$k"); h(lineHeight); row(); itemsCenter(); flexNone(); cursor(Cursor.Text)
+                onClick { event ->
+                    val b = event.bounds
+                    val right = event.position.x > b.x + b.width / 2
+                    // A group sign stands before the digit it groups: both halves go before it.
+                    model.placeCaret(if (right && !glyph.separator) glyph.index + 1 else glyph.index)
+                }
+                text(glyph.char.toString()) { size(fontSize.px); weight(FontWeight.Light) }
+            }
         }
     }
 
@@ -223,16 +254,26 @@ class CalculatorView(
 }
 
 /**
+ * A character as the display shows it: [index] is the character of the expression it stands for,
+ * or for a group sign ([separator]) the digit after it.
+ */
+internal class Glyph(val char: Char, val index: Int, val separator: Boolean)
+
+/**
  * [expression] as [symbols] write numbers: the integer part of each number grouped in threes and
  * the decimal sign of the place, `1234.5` is `1,234.5` in English and `1.234,5` in German.
  */
-internal fun grouped(expression: String, symbols: NumberSymbols = NumberSymbols.English): String {
-    val out = StringBuilder(expression.length + 8)
+internal fun grouped(expression: String, symbols: NumberSymbols = NumberSymbols.English): String =
+    shownGlyphs(expression, symbols).joinToString("") { it.char.toString() }
+
+/** [grouped]'s characters, each with the index into [expression] it stands for. */
+internal fun shownGlyphs(expression: String, symbols: NumberSymbols): List<Glyph> {
+    val out = ArrayList<Glyph>(expression.length + 8)
     var i = 0
     while (i < expression.length) {
         val c = expression[i]
         if (!c.isDigit()) {
-            out.append(if (c == '.') symbols.decimal else c)
+            out.add(Glyph(if (c == '.') symbols.decimal else c, i, false))
             i++
             continue
         }
@@ -241,15 +282,11 @@ internal fun grouped(expression: String, symbols: NumberSymbols = NumberSymbols.
         // Digits after a point or an exponent are not grouped.
         val afterPoint = i > 0 && (expression[i - 1] == '.' || expression[i - 1] == 'E' || expression[i - 1] == '-' && i > 1 && expression[i - 2] == 'E')
         val run = expression.substring(i, end)
-        if (afterPoint) {
-            out.append(run)
-        } else {
-            for ((k, d) in run.withIndex()) {
-                if (k > 0 && (run.length - k) % 3 == 0) out.append(symbols.group)
-                out.append(d)
-            }
+        for ((k, d) in run.withIndex()) {
+            if (!afterPoint && k > 0 && (run.length - k) % 3 == 0) out.add(Glyph(symbols.group, i + k, true))
+            out.add(Glyph(d, i + k, false))
         }
         i = end
     }
-    return out.toString()
+    return out
 }

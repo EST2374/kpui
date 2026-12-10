@@ -553,3 +553,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (`KEYCODE_NUMPAD_*`, AWT's `VK_ADD` …), and `*` is Shift+8 on one layout and Shift++ on
     another. Workaround: digits, Enter, Backspace and Escape only. *Would help:* the typed
     character on `KeyEvent` (`event.text`), and the number pad's keys named.
+49. **No character under the finger in a `Text`.** Tapping into the calculator's expression
+    should put a caret there, as in the phone's own calculator. `TextLayout.offsetAt` exists,
+    but app code cannot reach the layout of a `text { }`, and a `textInput` would bring up the
+    soft keyboard (48). Workaround: the expression is one element per character, and a tap's
+    position in its `event.bounds` says before or after; the caret is a bar between them.
+    Fine for thirty characters, not for a paragraph. *Would help:* the offset under the
+    pointer on a `Text`'s events (`onClick { e -> e.textOffset }`), or a `textInput` that
+    shows a caret and takes taps without asking for the soft keyboard.

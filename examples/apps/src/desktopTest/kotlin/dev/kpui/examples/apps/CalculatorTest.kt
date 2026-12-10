@@ -239,4 +239,68 @@ class CalculatorTest {
         assertTrue(window.shows("0,5×3.000"))
         assertTrue(window.shows("1.500"))
     }
+
+    @Test
+    fun keysInsertAndDeleteAtTheCaret() {
+        val model = CalculatorModel()
+        model.type("1", "2", "+", "3", "4")
+        // Between "1" and "2": a digit goes in there, the rest stays behind it.
+        model.placeCaret(1)
+        model.type("5")
+        assertEquals("152+34", model.expression)
+        assertEquals(2, model.caret)
+        assertEquals("186", model.preview)
+        // Backspace takes the character before the caret.
+        model.type("⌫", "⌫")
+        assertEquals("2+34", model.expression)
+        assertEquals(0, model.caret)
+        model.type("⌫")
+        assertEquals("2+34", model.expression)
+        // The rules of the keys hold before the caret: an operator after "+" replaces it.
+        model.placeCaret(2)
+        model.type("×")
+        assertEquals("2×34", model.expression)
+        // At the end, the caret goes back to following the typing.
+        model.placeCaret(99)
+        assertNull(model.caret)
+        model.type("5")
+        assertEquals("2×345", model.expression)
+        // An answer tapped into is edited, not replaced by the next digit.
+        model.type("=")
+        assertEquals("690", model.expression)
+        model.placeCaret(0)
+        model.type("1")
+        assertEquals("1690", model.expression)
+        // "=" works on the whole expression and puts the caret back at the end.
+        model.type("=")
+        assertNull(model.caret)
+        assertEquals("1690", model.expression)
+    }
+
+    @Test
+    fun aTapIntoTheNumberPlacesTheCaret() {
+        val (window, model) = open()
+        for (key in listOf("key-1", "key-2", "key-3", "key-4", "key-plus", "key-5")) window.click(key)
+        window.renderFrame()
+        // Shown "1,234+5": glyph 0 is "1", glyph 1 the group sign, glyph 2 the "2".
+        assertTrue(window.shows("1"))
+        val two = window.boundsOf("glyph-2")
+        // Its right half puts the caret after the 2.
+        window.click(two.x + two.width * 0.8f, two.y + two.height / 2)
+        window.renderFrame()
+        assertEquals(2, model.caret)
+        window.click("key-9")
+        window.renderFrame()
+        assertEquals("12934+5", model.expression)
+        // Now "12,934+5": the group sign is glyph 2, and both its halves go before the 9.
+        window.renderFrame()
+        val comma = window.boundsOf("glyph-2")
+        window.click(comma.x + comma.width * 0.9f, comma.y + comma.height / 2)
+        assertEquals(2, model.caret)
+        // Beside the expression, the caret goes back to the end.
+        val display = window.boundsOf("display")
+        window.click(display.x + 10f, display.y + 10f)
+        window.renderFrame()
+        assertNull(model.caret)
+    }
 }

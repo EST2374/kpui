@@ -801,9 +801,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   key by key, previews its value, and keeps a history of the last hundred calculations (in
   memory until U2); `CalculatorView` with the four columns upright and three more of
   scientific keys on its side, the history in place of the keys, numbers written as the
-  phone's language writes them (a decimal comma in Austria), and digits from a keyboard.
+  phone's language writes them (a decimal comma in Austria), a caret placed by tapping into
+  the expression (keys insert and delete there), and digits from a keyboard.
   `CalculatorActivity` answers `CATEGORY_APP_CALCULATOR`; `runCalculator` on the desktop.
-  Eleven cases in `CalculatorTest`, three screenshots. Checked on the S24 beside Samsung's
+  Thirteen cases in `CalculatorTest`, three screenshots. Checked on the S24 beside Samsung's
   calculator, which shows its scientific keys only through a button, also on its side.
 
 ### W3 · Notes
