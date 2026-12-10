@@ -225,6 +225,10 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     val text = TextLayoutCache(host.textSystem)
+
+    /** The paths `icon(svgPath)` parsed in this window, see [SvgPathCache]. */
+    internal val svgPaths = SvgPathCache()
+
     val scene = Scene()
     private val layoutEngine = LayoutEngine()
 

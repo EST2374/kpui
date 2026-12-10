@@ -193,6 +193,49 @@ class Path {
     }
 }
 
+/**
+ * The paths a window parsed from SVG path data for `icon(svgPath)`, by their data. An icon's
+ * data is usually a constant, and `render` makes the icon anew every time it runs. A new path
+ * each time would be built again by the renderer, and drawn again into the GPU atlas, which
+ * knows paths by their identity. Two generations, as [ShapedTextSystem] keeps shaped text:
+ * when the newer one is full, the older one is dropped.
+ *
+ * One per window, used on the thread that draws it, so it needs no lock.
+ */
+internal class SvgPathCache {
+    private class Parsed(val path: Path, val revision: Int)
+
+    private var recent = HashMap<String, Parsed>()
+    private var older = HashMap<String, Parsed>()
+
+    /** The path [data] describes; the one made before, unless someone changed that one since. */
+    fun path(data: String): Path {
+        val known = recent[data]
+        if (known != null && known.path.revision == known.revision) return known.path
+        val kept = older[data]?.takeIf { it.path.revision == it.revision }
+        val parsed = kept ?: Path.svg(data).let { Parsed(it, it.revision) }
+        if (recent.size >= GENERATION) {
+            val dropped = older
+            older = recent
+            dropped.clear()
+            recent = dropped
+        }
+        recent[data] = parsed
+        return parsed.path
+    }
+
+    private companion object {
+        /** Distinct icons an app shows; a generation holds this many. */
+        const val GENERATION = 512
+    }
+}
+
+/**
+ * The path for `icon(svgPath)`: the window that is being drawn on this thread keeps it, so
+ * that the same data gives the same path in every render. Outside a frame, a new one.
+ */
+internal fun iconPath(data: String): Path = Kpui.windowDrawingHere()?.svgPaths?.path(data) ?: Path.svg(data)
+
 private class SvgTokenizer(private val data: String) {
     private var index = 0
 
