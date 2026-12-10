@@ -1716,13 +1716,6 @@ class Window(private val host: WindowHost, private val root: View) {
             pushTextStyle(popover.inheritedText)
             inherited = popover.inheritedValues
             try {
-                // A sheet pulled down by a finger moves with it, and its scrim fades.
-                val pulled = popover.sheetOffset(this)
-                popover.fadeScrim(this, pulled)
-                // The scrim belongs to nothing below it: hovering it hovers nothing there.
-                currentHitbox = -1
-                popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
-                currentHitbox = entry.parentHitbox
                 val area = if (popover.placement == Placement.Bottom) sheet else anchored
                 var node = popover.layoutBox(this, area, layoutEngine, area.height)
                 var placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
@@ -1730,6 +1723,14 @@ class Window(private val host: WindowHost, private val root: View) {
                     node = popover.layoutBox(this, area, layoutEngine, placed.height)
                     placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
+                // A sheet slides up as it opens and moves with a finger that pulls it down; its
+                // scrim fades with it. Laid out first, so that its height is known.
+                val pulled = popover.sheetOffset(this) + popover.sheetEntering(this, node.height)
+                popover.fadeScrim(pulled, node.height)
+                // The scrim belongs to nothing below it: hovering it hovers nothing there.
+                currentHitbox = -1
+                popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
+                currentHitbox = entry.parentHitbox
                 val boxFirst = hitboxes.size
                 popover.box.paint(Point(placed.x - node.x, placed.y - node.y + pulled), this)
                 val boxId = popover.box.idOrNull ?: continue

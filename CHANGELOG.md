@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a sheet (a modal `Placement.Bottom` popover, what `sheet()` makes) slides up from
+  the window's bottom edge when it opens, its scrim fading in with it.
 - `kpui-gpu`: on Kotlin/Native a window no longer crashes when the glyph atlas empties a page
   of several path masks (`ConcurrentModificationException` in `GlyphAtlas`), as the native
   gallery did after some scrolling.
