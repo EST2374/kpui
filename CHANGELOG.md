@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-gpu`: on Kotlin/Native a window no longer crashes when the glyph atlas empties a page
+  of several path masks (`ConcurrentModificationException` in `GlyphAtlas`), as the native
+  gallery did after some scrolling.
 - `kpui-native`: touch. A native window takes SDL's finger events as the window's touch
   gestures (taps, drags, scrolling with fling, long presses, pinches), as on Android, without
   counting the mouse events SDL makes of a finger a second time.

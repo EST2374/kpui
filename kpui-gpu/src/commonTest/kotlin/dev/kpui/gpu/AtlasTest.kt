@@ -115,4 +115,24 @@ class AtlasTest {
         atlas.mask(a, 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)
         assertEquals(4, paths.requests)
     }
+
+    @Test
+    fun aPageOfSeveralMasksIsEmptiedInOneGo() {
+        // On Kotlin/Native a map's entries do not outlive a removal from it: emptying a page of
+        // several masks threw while the gallery scrolled (found with touch, roadmap M11).
+        val paths = BlockPathRasterizer()
+        // 32 by 32 holds three by three masks of 8 by 8 with their margins.
+        val atlas = GlyphAtlas(BlockRasterizer(), pageSize = 32, keepFrames = 60, paths = paths)
+        val drawn = List(9) { Path().moveTo(0f, it.toFloat()).lineTo(8f, 8f) }
+        atlas.beginFrame()
+        for (path in drawn) atlas.mask(path, 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)
+        assertEquals(1, atlas.pages.size)
+        repeat(3) { atlas.beginFrame() }
+        val next = atlas.mask(Path().moveTo(8f, 0f).lineTo(0f, 8f), 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)!!
+        assertEquals(1, atlas.pages.size)
+        assertEquals(0, atlas.tilePage(next[0]))
+        // Every mask of the emptied page is drawn again when it is asked for.
+        atlas.mask(drawn[4], 1f, 1f, 0, 0, stroke = true, strokeWidth = 1f)
+        assertEquals(11, paths.requests)
+    }
 }
