@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a finger closes the popovers it touched outside of when it lifts, no longer when
+  it lands. A touch the platform takes back (`touchCancel`) closes nothing, so Android's back
+  gesture started over a sheet's scrim closes only the sheet, not the screen behind it as well.
+
 - `kpui-core`: a sheet (a modal `Placement.Bottom` popover, what `sheet()` makes) slides up from
   the window's bottom edge when it opens, its scrim fading in with it.
 - `kpui-gpu`: on Kotlin/Native a window no longer crashes when the glyph atlas empties a page
