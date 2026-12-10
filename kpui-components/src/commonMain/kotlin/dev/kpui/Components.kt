@@ -495,40 +495,78 @@ fun textField(
     onChange: (String) -> Unit,
 ): TextInput {
     val current = theme
-    val palette = current.palette
-    val metrics = current.metrics
     val field = TextInput(value, onChange)
     field.apply {
-        h(metrics.controlHeight); px(10.px); minW(160.px)
-        rounded(metrics.radius)
-        bg(palette.surface)
-        border(metrics.borderWidth, palette.border)
-        textColor(palette.text)
-        placeholder(placeholder)
-        placeholderColor(palette.textMuted)
-        selectionColor(palette.selection)
-        enabled(enabled)
-        hover { borderColor(palette.borderStrong) }
-        focus { borderColor(palette.accent); focusRing(palette) }
-        whenDisabled { opacity(0.5f) }
-        // What a finger's selection shows (roadmap I5). These are built when a finger first
-        // selects, after this block, so they use what the block saw of the theme.
-        selectionHandle {
-            bg(palette.accent)
-            current.styles.apply(this, "textfield.handle")
-        }
-        magnifier {
-            bg(palette.surface)
-            border(metrics.borderWidth, palette.border)
-            textColor(palette.text)
-            shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 4.px, blur = 12.px)
-            current.styles.apply(this, "textfield.magnifier")
-        }
-        selectionToolbar { actions -> textToolbar(current, actions) }
+        h(current.metrics.controlHeight); px(10.px); minW(160.px)
+        fieldLook(current, placeholder, enabled)
         current.styles.apply(this, "textfield")
         style()
     }
     return field
+}
+
+/**
+ * A text field of several lines, for notes, messages and the like: Enter breaks the line. It is
+ * [minLines] tall and grows with its text; give it a height or a maximum height in [style] and it
+ * scrolls. Its style rules are those of [textField] (`textfield`, `textfield.handle`, ...), then
+ * `textarea`.
+ *
+ * ```
+ * textArea(notes, placeholder = "Notes", minLines = 3, style = { maxH(200.px) }) { notes = it }
+ * ```
+ */
+fun textArea(
+    value: String,
+    placeholder: String = "",
+    minLines: Int = 3,
+    enabled: Boolean = true,
+    style: TextInput.() -> Unit = {},
+    onChange: (String) -> Unit,
+): TextInput {
+    val current = theme
+    // The padding above and below the text that puts a field's line in the middle of its height.
+    val line = current.metrics.controlHeight.value
+    val area = dev.kpui.textArea(value, onChange)
+    area.apply {
+        px(10.px); py(((line - 20f) / 2f).coerceAtLeast(4f).px); minW(160.px)
+        minLines(minLines)
+        fieldLook(current, placeholder, enabled)
+        current.styles.apply(this, "textfield")
+        current.styles.apply(this, "textarea")
+        style()
+    }
+    return area
+}
+
+/** What a text field and a text area share: the box, its states and what a finger's selection shows. */
+private fun TextInput.fieldLook(current: Theme, placeholder: String, enabled: Boolean) {
+    val palette = current.palette
+    val metrics = current.metrics
+    rounded(metrics.radius)
+    bg(palette.surface)
+    border(metrics.borderWidth, palette.border)
+    textColor(palette.text)
+    placeholder(placeholder)
+    placeholderColor(palette.textMuted)
+    selectionColor(palette.selection)
+    enabled(enabled)
+    hover { borderColor(palette.borderStrong) }
+    focus { borderColor(palette.accent); focusRing(palette) }
+    whenDisabled { opacity(0.5f) }
+    // What a finger's selection shows (roadmap I5). These are built when a finger first
+    // selects, after this block, so they use what the block saw of the theme.
+    selectionHandle {
+        bg(palette.accent)
+        current.styles.apply(this, "textfield.handle")
+    }
+    magnifier {
+        bg(palette.surface)
+        border(metrics.borderWidth, palette.border)
+        textColor(palette.text)
+        shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 4.px, blur = 12.px)
+        current.styles.apply(this, "textfield.magnifier")
+    }
+    selectionToolbar { actions -> textToolbar(current, actions) }
 }
 
 /** The toolbar over a finger's selection: the raised look of a menu, its entries in a row. */
@@ -570,6 +608,16 @@ fun ParentElement.textField(
     style: TextInput.() -> Unit = {},
     onChange: (String) -> Unit,
 ): TextInput = add(dev.kpui.textField(value, placeholder, enabled, style, onChange))
+
+/** Adds a [textArea] to this element. */
+fun ParentElement.textArea(
+    value: String,
+    placeholder: String = "",
+    minLines: Int = 3,
+    enabled: Boolean = true,
+    style: TextInput.() -> Unit = {},
+    onChange: (String) -> Unit,
+): TextInput = add(dev.kpui.textArea(value, placeholder, minLines, enabled, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Progress bar

@@ -855,3 +855,102 @@ class ComponentsTest {
         }
     }
 }
+
+/** A text field above a text area, as a form for a note would have them. */
+private class NoteForm(private val areaStyle: TextInput.() -> Unit = {}) : View() {
+    var title by state("")
+    var body by state("")
+
+    override fun render(): Element = surface {
+        col(); gap(16.px); p(16.px)
+        textField(title, style = { id("title"); w(200.px) }) { title = it }
+        textArea(body, placeholder = "Notes", style = { id("body"); w(200.px); areaStyle() }) { body = it }
+    }
+}
+
+class TextAreaComponentTest {
+    @AfterTest
+    fun reset() {
+        ThemeManager.mode = ThemeMode.System
+        ThemeManager.light = Theme.light()
+    }
+
+    private fun open(view: NoteForm, block: (HeadlessWindow) -> Unit) {
+        val host = HeadlessWindow(320, 400) { view }
+        try {
+            host.renderPng()
+            block(host)
+        } finally {
+            host.dispose()
+        }
+    }
+
+    @Test
+    fun anAreaHasTheFieldsLookAndItsFirstLineWhereTheFieldHasItsText() = open(NoteForm()) { host ->
+        ThemeManager.mode = ThemeMode.Light
+        val window = host.window
+        host.click("title")
+        window.textInput("Title")
+        host.click("body")
+        window.textInput("First")
+        host.renderPng()
+        val field = host.boundsOf("title")
+        val area = host.boundsOf("body")
+        val fieldText = window.find { it.text == "Title" }.single().bounds
+        val areaText = window.find { it.text == "First" }.single().bounds
+        assertEquals(fieldText.y - field.y, areaText.y - area.y, 1.5f)
+        // Three lines at least, with the field's box around them.
+        assertTrue(area.height > 2.5f * (fieldText.height) + 8f, "area $area, a line $fieldText")
+        val quads = window.scene.ops.filterIsInstance<DrawOp.Quad>()
+        val fieldBox = quads.first { it.bounds == field }
+        val areaBox = quads.first { it.bounds == area }
+        assertEquals(fieldBox.fill, areaBox.fill)
+        assertEquals(fieldBox.radii, areaBox.radii)
+    }
+
+    @Test
+    fun enterBreaksTheLineAndTheAreaGrowsUpToItsMaximumHeight() {
+        val view = NoteForm { maxH(120.px) }
+        open(view) { host -> grows(view, host) }
+    }
+
+    private fun grows(view: NoteForm, host: HeadlessWindow) {
+        val window = host.window
+        host.click("body")
+        val start = host.boundsOf("body").height
+        for (line in 1..3) {
+            window.textInput("Line $line")
+            window.keyDown(Keys.Enter)
+        }
+        window.textInput("Line 4")
+        host.renderPng()
+        assertEquals("Line 1\nLine 2\nLine 3\nLine 4", view.body)
+        val four = host.boundsOf("body").height
+        assertTrue(four > start, "grew from $start to $four")
+        for (line in 5..12) {
+            window.keyDown(Keys.Enter)
+            window.textInput("Line $line")
+        }
+        host.renderPng()
+        assertEquals(120f, host.boundsOf("body").height)
+        // The last line, where the caret is, shows; the first has scrolled away.
+        assertTrue(window.find { it.text == "Line 12" }.single().isVisible)
+        assertFalse(window.find { it.text == "Line 1" }.single().isVisible)
+    }
+
+    @Test
+    fun textFieldRulesReachAnAreaAndTextAreaRulesComeAfterThem() = open(NoteForm()) { host ->
+        ThemeManager.mode = ThemeMode.Light
+        ThemeManager.light = Theme.light().styled {
+            textField { rounded(0.px); bg(Color.White) }
+            textArea { bg(Color.Black) }
+        }
+        host.renderPng()
+        val quads = host.window.scene.ops.filterIsInstance<DrawOp.Quad>()
+        val area = quads.first { it.bounds == host.boundsOf("body") }
+        val field = quads.first { it.bounds == host.boundsOf("title") }
+        assertEquals(0f, area.radii.topLeft)
+        assertEquals(Color.Black, area.fill)
+        assertEquals(Color.White, field.fill)
+    }
+}

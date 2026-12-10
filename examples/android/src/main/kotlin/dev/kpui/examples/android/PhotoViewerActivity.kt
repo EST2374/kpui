@@ -18,7 +18,7 @@ class PhotoViewerActivity : Activity() {
     private lateinit var view: KpuiView
     private val model by lazy {
         val asker = AndroidAsker(this) { view }
-        GalleryModel(asker, AndroidMedia(this, asker), AndroidDates(this)).also { it.onLeave = ::finish }
+        GalleryModel(asker, AndroidMedia(this, asker) { view }, AndroidDates(this)).also { it.onLeave = ::finish }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +44,19 @@ class PhotoViewerActivity : Activity() {
     override fun onResume() {
         super.onResume()
         model.resume()
+    }
+
+    // A video does not play on in the background, nor with the screen off, and frees its
+    // decoder there; it waits where it was when the app comes back. In onStop, not onPause:
+    // beside another app in split screen it plays on.
+    override fun onStart() {
+        super.onStart()
+        model.startVideo()
+    }
+
+    override fun onStop() {
+        model.stopVideo()
+        super.onStop()
     }
 
     override fun onDestroy() {

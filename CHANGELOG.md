@@ -6,6 +6,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `textArea(value, onChange)`, a `TextInput` of several lines (roadmap I1). Enter
+  breaks the line, Ctrl+Enter (Cmd+Enter) calls `onSubmit`; Up and Down keep the caret's
+  column across shorter lines; Home and End act on the line on screen, Ctrl+Home and Ctrl+End
+  on the text; Page Up and Page Down move by the visible height. Lines wrap at its width unless
+  `wrap(false)`; it is `minLines(...)` tall and grows with its text up to a height or maximum
+  height, then scrolls and keeps the caret in view. Pasted and typed line breaks are kept, as
+  `\n`. On Android the soft keyboard offers a line break instead of "done". `TextLayout` gains
+  `lineAt`, `lineStart`, `lineEnd`, `lineTop` and `lineHeight`, with one-line defaults, and
+  `Window.acceptsMultiLineText` tells a host that the focused editor takes several lines.
+
+- `kpui-components`: `textArea(value, placeholder, minLines = 3, ...)`, a text area with the
+  look of `textField`; it follows the `textfield` style rules, then `textarea`
+  (`StyleSheetBuilder.textArea { }`).
+
 - `kpui-core`: an animated style (`animate`, `Window.animate`) whose target changes again within
   50 ms of its last change takes the new target at once, so a value driven continuously keeps
   up: `progressBar` no longer trails behind a dragged slider. A single change still glides, and
