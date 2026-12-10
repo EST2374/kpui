@@ -99,7 +99,8 @@ fun <S : Styled> S.selfBaseline(): S = apply { style.alignSelf = Align.Baseline 
  * Packs children at the start of the main axis, the default. A block (a `div` without [row],
  * [col] or [flex]) honours the `justify*` functions as a column would, placing its stack
  * vertically; the spreading ones ([justifyBetween] and its siblings) spread the children of a
- * block too, since they stay stacked.
+ * block too, since they stay stacked. In a [grid] they place the columns, when these do not
+ * fill its width.
  */
 fun <S : Styled> S.justifyStart(): S = apply { style.justify = Justify.Start }
 
@@ -126,15 +127,128 @@ fun <S : Styled> S.center(): S = apply { style.alignItems = Align.Center; style.
 
 /**
  * Space between the children of a flex container ([row], [col], [flex]), along and across its
- * lines. A block has none: write [col] for a stack with gaps.
+ * lines, or between the columns and rows of a [grid]. A block has none: write [col] for a stack
+ * with gaps.
  */
 fun <S : Styled> S.gap(value: Px): S = apply { style.gapX = value.value; style.gapY = value.value }
 
-/** Space between the columns of a flex container: the children of a [row]. See [gap]. */
+/** Space between the columns of a flex container (the children of a [row]) or of a [grid]. See [gap]. */
 fun <S : Styled> S.gapX(value: Px): S = apply { style.gapX = value.value }
 
-/** Space between the rows of a flex container: the children of a [col]. See [gap]. */
+/** Space between the rows of a flex container (the children of a [col]) or of a [grid]. See [gap]. */
 fun <S : Styled> S.gapY(value: Px): S = apply { style.gapY = value.value }
+
+// ---------------------------------------------------------------------------------------------
+// Grid
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Lays children out in the columns and rows of a grid, as CSS's `display: grid`: [gridCols]
+ * gives the columns, and the children fill them row by row, each in the next free cell, unless
+ * [colStart] or [rowStart] put one in a place of its own. [gap] separates the cells; a child
+ * fills its cell unless `items*`/`self*` (vertically) or `justifyItems*`/`justifySelf*`
+ * (horizontally) say otherwise.
+ */
+fun <S : Styled> S.grid(): S = apply { style.display = Display.Grid }
+
+// Shared, so that styles written with the same count compare equal without comparing tracks.
+private val equalTracks = Array(13) { count -> List<GridTrack>(count) { minmax(Px.Zero, Fr(1f)) } }
+
+private fun equalTracks(count: Int): List<GridTrack> {
+    require(count >= 0) { "a grid cannot have $count tracks" }
+    return if (count < equalTracks.size) equalTracks[count] else List(count) { minmax(Px.Zero, Fr(1f)) }
+}
+
+/**
+ * Makes this a [grid] of [count] columns of equal width (each `minmax(0.px, 1.fr)`, as
+ * Tailwind's `grid-cols-3`), however wide their content is. Unlike the lengths in other
+ * functions, [count] is a number of columns, not steps of spacing.
+ */
+fun <S : Styled> S.gridCols(count: Int): S = apply {
+    style.display = Display.Grid
+    style.gridColumns = equalTracks(count)
+}
+
+/**
+ * Makes this a [grid] with the given columns: lengths (`200.px`, `25.percent`), [auto] for as
+ * wide as their content, shares of the rest (`1.fr`) and [minmax]:
+ * `gridCols(160.px, 1.fr, auto)` is a fixed side column, a column that takes what is left and
+ * one as wide as its buttons.
+ */
+fun <S : Styled> S.gridCols(vararg tracks: GridTrack): S = apply {
+    style.display = Display.Grid
+    style.gridColumns = tracks.toList()
+}
+
+/** Gives a [grid] [count] rows of equal height, sharing its height as [gridCols] shares its width. */
+fun <S : Styled> S.gridRows(count: Int): S = apply {
+    style.display = Display.Grid
+    style.gridRows = equalTracks(count)
+}
+
+/**
+ * Gives a [grid] the given rows, as [gridCols] gives columns. Rows that its children need
+ * beyond these take [gridAutoRows]. Without a height of its own a grid has no space to share,
+ * and its `fr` rows are as tall as their content.
+ */
+fun <S : Styled> S.gridRows(vararg tracks: GridTrack): S = apply {
+    style.display = Display.Grid
+    style.gridRows = tracks.toList()
+}
+
+/** The size of the rows that a [grid]'s children make beyond its [gridRows]: [auto] unless set. */
+fun <S : Styled> S.gridAutoRows(track: GridTrack): S = apply { style.gridAutoRows = track }
+
+/** This child covers [count] columns of its [grid]. */
+fun <S : Styled> S.colSpan(count: Int): S = apply {
+    require(count >= 1) { "a child spans at least one column, not $count" }
+    style.gridColumnSpan = count
+}
+
+/** This child covers all columns of its [grid], in a row of its own: a heading over a form's fields. */
+fun <S : Styled> S.colSpanFull(): S = apply { style.gridColumnStart = 1; style.gridColumnSpan = -1 }
+
+/** This child covers [count] rows of its [grid]. */
+fun <S : Styled> S.rowSpan(count: Int): S = apply {
+    require(count >= 1) { "a child spans at least one row, not $count" }
+    style.gridRowSpan = count
+}
+
+/** This child starts in column [column] of its [grid], counted from 1. */
+fun <S : Styled> S.colStart(column: Int): S = apply {
+    require(column >= 1) { "grid columns are counted from 1, not $column" }
+    style.gridColumnStart = column
+}
+
+/** This child starts in row [row] of its [grid], counted from 1. */
+fun <S : Styled> S.rowStart(row: Int): S = apply {
+    require(row >= 1) { "grid rows are counted from 1, not $row" }
+    style.gridRowStart = row
+}
+
+/** A [grid]'s children at the left of their cells. Vertically they follow [itemsStart] and its siblings. */
+fun <S : Styled> S.justifyItemsStart(): S = apply { style.justifyItems = Align.Start }
+
+/** A [grid]'s children centred horizontally in their cells. See [justifyItemsStart]. */
+fun <S : Styled> S.justifyItemsCenter(): S = apply { style.justifyItems = Align.Center }
+
+/** A [grid]'s children at the right of their cells. See [justifyItemsStart]. */
+fun <S : Styled> S.justifyItemsEnd(): S = apply { style.justifyItems = Align.End }
+
+/** A [grid]'s children as wide as their cells, the default. See [justifyItemsStart]. */
+fun <S : Styled> S.justifyItemsStretch(): S = apply { style.justifyItems = Align.Stretch }
+
+/** This child at the left of its grid cell, whatever its grid's `justifyItems*` say. */
+fun <S : Styled> S.justifySelfStart(): S = apply { style.justifySelf = Align.Start }
+
+/** This child centred horizontally in its grid cell. See [justifySelfStart]. */
+fun <S : Styled> S.justifySelfCenter(): S = apply { style.justifySelf = Align.Center }
+
+/** This child at the right of its grid cell. See [justifySelfStart]. */
+fun <S : Styled> S.justifySelfEnd(): S = apply { style.justifySelf = Align.End }
+
+/** This child as wide as its grid cell. See [justifySelfStart]. */
+fun <S : Styled> S.justifySelfStretch(): S = apply { style.justifySelf = Align.Stretch }
 
 // ---------------------------------------------------------------------------------------------
 // Size

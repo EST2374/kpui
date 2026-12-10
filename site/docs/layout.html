@@ -105,7 +105,7 @@ the usual rules:</p>
   <thead><tr><th>Calls</th><th>What they do</th></tr></thead>
   <tbody>
     <tr><td><code>row()</code>, <code>col()</code>, <code>wrap()</code></td><td>Direction and wrapping</td></tr>
-    <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between children (flex only)</td></tr>
+    <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between children (flex and grid)</td></tr>
     <tr><td><code>grow()</code>, <code>shrink()</code>, <code>basis(…)</code>, <code>flex1()</code>, <code>flexNone()</code></td><td>How a child takes or gives up room</td></tr>
     <tr><td><code>itemsCenter()</code>, <code>justifyBetween()</code>, <code>selfEnd()</code>, …</td><td>Alignment along both axes</td></tr>
     <tr><td><code>itemsBaseline()</code>, <code>selfBaseline()</code></td><td>Texts of different sizes and text inputs in a row on one baseline</td></tr>
@@ -115,7 +115,39 @@ the usual rules:</p>
     <tr><td><code>overflowYScroll()</code>, <code>overflowHidden()</code></td><td>Scrolling and clipping</td></tr>
   </tbody>
 </table>
-<p>Grid layout and <code>margin: auto</code> are not there yet.</p>
+<p><code>margin: auto</code> is not there yet.</p>
+
+<h2 id="grid">Grids</h2>
+<p><code>gridCols(…)</code> makes a grid, as CSS's <code>display: grid</code>: its children fill
+the columns row by row. A column is a length (<code>160.px</code>, <code>25.percent</code>),
+<code>auto</code> for as wide as its content, a share of what is left (<code>1.fr</code>) or
+<code>minmax(…)</code> of two of them; <code>gridCols(3)</code> makes three equal columns
+whatever their content. A form lines up its labels and fields this way:</p>
+<pre class="code"><code class="language-kotlin">class Address : View() {
+    private var name by state("")
+    private var street by state("")
+    private var city by state("")
+
+    override fun render() = surface {
+        gridCols(auto, 1.fr); gap(3); itemsCenter(); p(4)
+        heading("Delivery address") { colSpanFull() }
+        text("Name"); textField(name) { name = it }
+        text("Street"); textField(street) { street = it }
+        text("City"); textField(city) { city = it }
+    }
+}</code></pre>
+<table>
+  <thead><tr><th>Calls</th><th>What they do</th></tr></thead>
+  <tbody>
+    <tr><td><code>gridCols(…)</code>, <code>gridRows(…)</code>, <code>gridAutoRows(…)</code></td><td>Columns, rows, and the size of rows beyond those</td></tr>
+    <tr><td><code>colSpan(2)</code>, <code>rowSpan(2)</code>, <code>colSpanFull()</code></td><td>A child over several cells</td></tr>
+    <tr><td><code>colStart(2)</code>, <code>rowStart(1)</code></td><td>A child in a cell of its own choosing; the others fill around it</td></tr>
+    <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between columns and rows</td></tr>
+    <tr><td><code>itemsCenter()</code>, <code>justifyItemsCenter()</code>, <code>selfEnd()</code>, <code>justifySelfEnd()</code>, …</td><td>Where children sit in their cells, vertically and horizontally; by default they fill them</td></tr>
+  </tbody>
+</table>
+<p>As in CSS, a <code>1.fr</code> column is never narrower than the longest word in it;
+<code>minmax(0.px, 1.fr)</code>, which <code>gridCols(3)</code> uses, lets it be.</p>
 
 <h2 id="look">Look and text</h2>
 <p><code>bg(…)</code> takes a colour or a gradient; <code>border(…)</code>,

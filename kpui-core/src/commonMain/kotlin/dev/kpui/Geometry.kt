@@ -4,8 +4,42 @@ import kotlin.jvm.JvmInline
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * The size of one column or row of a grid (`gridCols`, `gridRows`): a length ([Px], or a
+ * [Fraction] of the grid's content box), [Auto] (as wide as the content, stretched into space
+ * left over), a share of the free space ([Fr], written `1.fr`), or [MinMax] of two of them.
+ */
+sealed interface GridTrack
+
 /** A length used for sizes and insets: absolute ([Px]), relative to the parent ([Fraction]) or [Auto]. */
-sealed interface Length
+sealed interface Length : GridTrack
+
+/**
+ * A share of a grid's free space, as CSS's `fr`: tracks of `1.fr` and `2.fr` divide what the
+ * other tracks leave in the ratio 1 : 2. Like CSS, such a track is never narrower than the
+ * narrowest its content can be; `minmax(0.px, 1.fr)` lets it be.
+ */
+data class Fr(val value: Float) : GridTrack
+
+/**
+ * A track at least [min] and at most [max] large, as CSS's `minmax()`. [min] is a length or
+ * [Auto] (the content's smallest size); [max] is a length, [Auto] (the content's largest size)
+ * or an [Fr] share.
+ */
+data class MinMax(val min: Length, val max: GridTrack) : GridTrack {
+    init {
+        require(max !is MinMax) { "minmax() takes a length, auto or fr as its maximum, not another minmax()" }
+    }
+}
+
+/** A track between [min] and [max], see [MinMax]: `minmax(0.px, 1.fr)`, `minmax(120.px, auto)`. */
+fun minmax(min: Length, max: GridTrack): MinMax = MinMax(min, max)
+
+/** A share of a grid's free space, see [Fr]. */
+val Int.fr: Fr get() = Fr(toFloat())
+
+/** A share of a grid's free space, see [Fr]. */
+val Float.fr: Fr get() = Fr(this)
 
 /** Logical pixels. One logical pixel is one density-independent pixel on every platform. */
 @JvmInline

@@ -120,6 +120,20 @@ fun toolbarAsChain(open: Boolean, toggle: () -> Unit): Div =
         .child(spacer())
         .child(button(if (open) "Close" else "Open").onClick { toggle() })
 
+class Address : View() {
+    private var name by state("")
+    private var street by state("")
+    private var city by state("")
+
+    override fun render() = surface {
+        gridCols(auto, 1.fr); gap(3); itemsCenter(); p(4)
+        heading("Delivery address") { colSpanFull() }
+        text("Name"); textField(name) { name = it }
+        text("Street"); textField(street) { street = it }
+        text("City"); textField(city) { city = it }
+    }
+}
+
 class Names(private val names: List<String>) : View() {
     override fun render() = div {
         col(); h(320.px)
@@ -404,6 +418,24 @@ class GuideSamplesTest {
         window.clickText("Commands…")
         window.clickText("Refresh")
         assertTrue(window.shows("Refreshed 1 times"))
+        window.dispose()
+    }
+
+    @Test
+    fun theAddressFormLinesUpItsFields() {
+        val window = HeadlessWindow(400, 300) { Address() }
+        window.renderFrame()
+        val fields = window.find { it.text == null }.map { it.bounds }
+        assertEquals(3, fields.size)
+        val street = window.find { it.text == "Street" }.single().bounds
+        // One column of labels as wide as the widest, one of fields taking the rest, 16 px padding.
+        for (field in fields) {
+            assertEquals(fields[0].x, field.x)
+            assertEquals(fields[0].width, field.width)
+            assertTrue(field.x > street.x + street.width)
+        }
+        assertEquals(400f - 16f, fields[0].x + fields[0].width)
+        assertTrue(fields[0].y > window.find { it.text == "Delivery address" }.single().bounds.y)
         window.dispose()
     }
 
