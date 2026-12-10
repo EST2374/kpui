@@ -435,3 +435,25 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scrolling column (`minH(0); shrink(1f); overflowYScroll()`) to fit a phone on its side;
     which part of the box should scroll was a guess. *Would help:* a sheet that follows a pull
     on its handle and closes past a threshold, and a sentence in `sheet`'s KDoc on tall content.
+31. **Escape is not back.** U4's stack pops on the system's back and on the mouse's back
+    button, but Escape only closes popovers; the album and the trash each made themselves
+    focusable and caught Escape in `onKeyDown`, which works only while focus is inside them.
+    Workaround: `navHost` does the same once for every app. *Would help:* an Escape that no
+    element took running `Window.back()` on the desktop, as the back button does.
+32. **A screen below the top forgets its element state.** With a stack (U4), only the top
+    screen is drawn once a slide is over, so the screen below loses where it was scrolled to,
+    as in 16. Drawing every screen of the stack would keep it, at the cost of laying them all
+    out. *Would help:* the list state of 16, or element state kept for a subtree that is
+    hidden rather than gone.
+33. **No predictive back for a screen.** `KpuiView` registers an `OnBackInvokedCallback`,
+    which says only that back happened. Android 14's `OnBackAnimationCallback` reports the
+    gesture's progress and edge, so that the top screen can follow the finger and the one
+    below can show before the user lets go; kpui passes none of it on, so a screen slides out
+    only after the gesture. *Would help:* `onBack` with a progress handler
+    (`onBackProgress { progress, fromLeft -> }`, cancelled or done), filled on Android 14 and
+    by nothing elsewhere.
+34. **What made U4 easy:** the `onBack` painted last wins and back closes popovers before any
+    handler, so a stack in the host and a viewer, a selection or a sheet inside a screen take
+    back in the right order without any code that knows about the others. `animate` with
+    `from` gave the slides, and a model reading another entity's state (`Nav`) redraws its
+    views without wiring.

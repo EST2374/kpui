@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.navHost
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -25,8 +26,12 @@ private const val RUN_MILLIS = 2 * 60_000L
 class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes()) : View() {
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        val open = model.open
-        if (open == null) conversationsScreen() else conversationScreen(open)
+        navHost(model.nav) { screen ->
+            when (screen) {
+                MessagesScreen.Conversations -> conversationsScreen()
+                is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -117,7 +122,6 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.conversationScreen(conversation: Conversation) {
         val palette = theme.palette
-        onBack { model.close() }
         div {
             row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
             borderB(1.px); borderColor(palette.border)

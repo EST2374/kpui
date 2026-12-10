@@ -5,6 +5,7 @@ import dev.kpui.Image
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
@@ -13,6 +14,15 @@ import dev.kpui.examples.apps.SampleDates
 object MessagePermissions {
     const val ReadSms = "android.permission.READ_SMS"
     const val ReadContacts = "android.permission.READ_CONTACTS"
+}
+
+/** The screens of the messages app (U4): the conversations, and one of them open. */
+sealed interface MessagesScreen {
+    /** The list of conversations, the first screen. */
+    data object Conversations : MessagesScreen
+
+    /** The conversation [id], over the list. */
+    data class Thread(val id: Long) : MessagesScreen
 }
 
 /**
@@ -34,11 +44,28 @@ class MessagesModel(
     var loaded: Boolean by state(false)
         private set
 
-    /** The conversation that is open, or `null` for the list. */
-    var open: Conversation? by state(null)
-        private set
+    /** Which screen shows: the list, or a conversation over it. */
+    val nav = Nav<MessagesScreen>(MessagesScreen.Conversations)
 
-    /** The open conversation's messages, oldest first; empty while they load. */
+    // The conversation last opened, for its title until the list is read (a deep link comes
+    // before it); kept while its screen slides out.
+    private var opened: Conversation? by state(null)
+
+    /** The conversation that is open, or `null` for the list. */
+    val open: Conversation?
+        get() = (nav.top as? MessagesScreen.Thread)?.let { conversationOf(it.id) }
+
+    /** The conversation [id] as last read, or `null` before the list has it. */
+    fun conversationOf(id: Long): Conversation? =
+        opened?.takeIf { it.id == id } ?: conversations.firstOrNull { it.id == id }
+
+    // Whose messages [messages] are.
+    private var messagesOf = Long.MIN_VALUE
+
+    /**
+     * The messages of the conversation opened last, oldest first; empty while they load. They
+     * stay while its screen slides out.
+     */
     var messages: List<Message> by state(emptyList())
         private set
 
@@ -59,15 +86,32 @@ class MessagesModel(
 
     /** Opens conversation [conversation] and loads its messages. */
     fun openConversation(conversation: Conversation) {
-        open = conversation
-        messages = emptyList()
-        loadMessages(conversation.id)
+        opened = conversation
+        show(conversation.id)
+        nav.push(MessagesScreen.Thread(conversation.id))
+    }
+
+    /**
+     * Opens conversation [id] over the list, whatever showed before: where a notification or
+     * another app lands (S5).
+     */
+    fun openConversation(id: Long) {
+        if (opened?.id != id) opened = null
+        show(id)
+        nav.reset(listOf(MessagesScreen.Conversations, MessagesScreen.Thread(id)))
     }
 
     /** Back to the list. */
     fun close() {
-        open = null
-        messages = emptyList()
+        nav.popTo { it == MessagesScreen.Conversations }
+    }
+
+    private fun show(id: Long) {
+        if (messagesOf != id) {
+            messagesOf = id
+            messages = emptyList()
+        }
+        loadMessages(id)
     }
 
     /**
@@ -105,7 +149,7 @@ class MessagesModel(
         if (watching == null) {
             watching = own(store.observe {
                 load()
-                open?.let { loadMessages(it.id) }
+                if (messagesOf != Long.MIN_VALUE) loadMessages(messagesOf)
             })
         }
         load()
@@ -117,14 +161,14 @@ class MessagesModel(
             conversations = found
             loaded = true
             // The open one gets its new title and photo, if they changed.
-            open?.let { current -> found.firstOrNull { it.id == current.id }?.let { open = it } }
+            opened?.let { current -> found.firstOrNull { it.id == current.id }?.let { opened = it } }
         }
     }
 
     private fun loadMessages(id: Long) {
         launch {
             val found = store.messages(id)
-            if (open?.id == id) messages = found
+            if (messagesOf == id) messages = found
         }
     }
 
