@@ -28,7 +28,7 @@ Shared groundwork
 Gallery (daily use first)
 
 - [x] G1 A media source and the photo grid · Depends on: U1, K8
-- [ ] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling) · a first viewer is in
+- [x] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
 - [ ] G3 Videos · Depends on: G2, K12
 - [x] G4 Albums · Depends on: G1
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
@@ -280,6 +280,28 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   picture is `MediaSource.picture`, the full decode at the screen's size on Android. Videos
   show a play mark until G3. Not yet: growing from the cell, a pager that follows the finger
   (K11), zoom (K9), the details sheet, share, favourite and delete.
+- Done (2026-12-10), without K9 and K11, which the app stands in for (FEEDBACK, gallery 24):
+  the viewer lies over the grid, so a photo grows from its cell when tapped and the grid keeps
+  where it was scrolled to. The pages follow a sideways finger and glide to the next photo
+  past 15 % of the width or on a flick, a third as far past the ends. A double tap zooms to
+  2.5 × about the finger and back; a pinch zooms between 1 and 8 × about the point between
+  the fingers; a zoomed photo pans and hands the rest of a sideways drag to the pages at its
+  edge. A pull down shrinks the photo over the darkening grid and, past 12 % of the height or
+  flicked, closes it back into its cell (a photo reached by swiping shrinks away instead); a
+  pull up opens the details. A tap shows or hides the bars, once it is clear it was no double
+  tap. The photo reaches under the system bars, the viewer's bars keep out of them. The
+  thumbnail shows at once under the picture; zoomed, the picture is decoded again larger, at
+  8 MP at the most. A picture that cannot be read says so. The details add the camera, the
+  exposure and the place from the photo's EXIF (`ACCESS_MEDIA_LOCATION`, which Android grants
+  without a dialog, and the original through `setRequireOriginal`).
+- Checked on the S24 with three made-up test pictures (one of 48 MP with EXIF), removed
+  afterwards: a half swipe shows the next photo coming with a gap between, the release
+  glides there; a double tap zooms the 48 MP picture sharply and a drag pans it; the pull up
+  shows camera, exposure and the place; a pull down shrinks the photo over the album and
+  closes it. The pinch was checked in the tests only (adb has one finger).
+- Left for later: tiles at the zoom's resolution, so that a 200 MP photo zooms to its pixels
+  (K9; the decode stops at 8 MP), a fling that carries a zoomed photo on, rubber bands at its
+  edges, a map for the place, and the grid under the viewer hidden from screen readers.
 
 ### G3 · Videos
 

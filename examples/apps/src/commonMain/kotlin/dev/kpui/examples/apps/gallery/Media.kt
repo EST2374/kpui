@@ -123,6 +123,55 @@ interface MediaSource {
      */
     suspend fun outside(uri: String, mime: String): MediaItem =
         MediaItem(id = -1, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri)
+
+    /**
+     * What [item]'s own data says (its EXIF), for the details (G2): the camera, the exposure and
+     * the place. Switches to a background thread itself; an empty [PhotoInfo] where it says nothing.
+     */
+    suspend fun info(item: MediaItem): PhotoInfo = PhotoInfo()
+}
+
+/**
+ * What a photo's own data (EXIF) tells about it, for the details sheet (G2). Each part is
+ * missing (empty, `null`) where the photo does not say it, or, for the place, where the app may
+ * not read it (Android redacts it without `ACCESS_MEDIA_LOCATION`).
+ */
+data class PhotoInfo(
+    /** The camera: "samsung SM-S928B". */
+    val camera: String = "",
+    /** The aperture, the exposure time, the ISO and the focal length: "f/1.7 · 1/120 s · ISO 50 · 6.3 mm". */
+    val exposure: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+)
+
+/**
+ * [picture] decoded at no more than [maxPixels], however large the element showing it grows:
+ * a zoomed photo asks for its pixels at the zoomed size, which for a 200 MP photo no bitmap
+ * holds (tiles at the zoom's resolution are K9's). The key stays the picture's, so the decode
+ * for the screen is shown until the larger one has come.
+ */
+class CappedPicture(
+    val picture: ImageRequest,
+    val maxPixels: Long,
+    /** Told the key when the picture cannot be read: the loader keeps that to itself (FEEDBACK.md, gallery 19). */
+    val onFailed: (Any) -> Unit = {},
+) : ImageRequest() {
+    override val key: Any get() = picture.key
+
+    override suspend fun load(width: Int, height: Int): Image? {
+        val asked = width.toLong() * height
+        val f = if (asked <= maxPixels) 1.0 else kotlin.math.sqrt(maxPixels.toDouble() / asked)
+        val image = try {
+            picture.load(maxOf(1, (width * f).toInt()), maxOf(1, (height * f).toInt()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (image == null) onFailed(key)
+        return image
+    }
 }
 
 /** The made-up permission the sample media need: allowed unless a test says otherwise. */
@@ -205,6 +254,10 @@ class SampleMedia(
     }
 
     override fun thumbnail(item: MediaItem): ImageRequest = SampleThumbnail(item, picture)
+
+    // A picture of its own for the viewer, as Android's is not its thumbnail: the viewer shows
+    // the thumbnail under it until it has come.
+    override fun picture(item: MediaItem): ImageRequest = SampleThumbnail(item, picture, "sample-picture:")
 
     override fun observe(onChange: () -> Unit): Subscription {
         watchers += onChange
@@ -307,6 +360,14 @@ class SampleMedia(
         return true
     }
 
+    // Every third photo has a place, in Vienna; all of them the same made-up camera.
+    override suspend fun info(item: MediaItem): PhotoInfo = if (item.video) PhotoInfo() else PhotoInfo(
+        camera = "Sample camera",
+        exposure = "f/1.8 · 1/120 s · ISO 100 · 6.3 mm",
+        latitude = if (item.id % 3 == 0L) 48.2082 else null,
+        longitude = if (item.id % 3 == 0L) 16.3738 else null,
+    )
+
     override suspend fun openWith(item: MediaItem): Boolean {
         offered += "open:${item.id}"
         return true
@@ -335,8 +396,8 @@ class SampleMedia(
         for (watcher in watchers.toList()) watcher()
     }
 
-    private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?) : ImageRequest() {
-        override val key: Any = "sample:${item.id}"
+    private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?, prefix: String = "sample:") : ImageRequest() {
+        override val key: Any = "$prefix${item.id}"
         override suspend fun load(width: Int, height: Int): Image? = picture?.invoke(item, width, height)
     }
 }
