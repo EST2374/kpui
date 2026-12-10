@@ -206,7 +206,6 @@ class Popover internal constructor(
             event.window.claimPress()
         }
         pull.offset = max(0f, event.position.y - pull.downY)
-        pull.height = event.bounds.height
         pull.settleStart = -1L
         event.window.invalidate(id)
     }
@@ -247,10 +246,23 @@ class Popover internal constructor(
         return pull.settleFrom * left * left * left
     }
 
-    /** Shows the scrim fainter as the sheet is pulled [pulled] down, gone when the sheet is. */
-    internal fun fadeScrim(cx: Window, pulled: Float) {
+    /**
+     * How far below its place a sheet is in this frame because it is still sliding up after it
+     * opened, for a box [height] tall. 0 for anything else, and once it is in place.
+     */
+    internal fun sheetEntering(cx: Window, height: Float): Float {
+        if (placement != Placement.Bottom || !modal) return 0f
+        val id = box.idOrNull ?: return 0f
+        val shown = cx.animate(id, "kpui.sheetIn", 1f, SHEET_IN_MILLIS, Easing.EaseOut, from = 0f)
+        return (1f - shown) * height
+    }
+
+    /**
+     * Shows the scrim fainter while the sheet, [height] tall, is [pulled] down below its place,
+     * by a finger or as it slides in; gone when the sheet is.
+     */
+    internal fun fadeScrim(pulled: Float, height: Float) {
         val scrim = scrim ?: return
-        val height = (box.idOrNull?.let { cx.state(it).slots["kpui.sheetPull"] } as? SheetPull)?.height ?: 0f
         scrim.style.opacity = if (pulled > 0f && height > 0f) (1f - pulled / height).coerceIn(0f, 1f) else 1f
     }
 
@@ -454,8 +466,6 @@ internal class SheetPull {
     var downY = 0f
     var dragging = false
     var offset = 0f
-    // The sheet's height while it was dragged, for the scrim's fading.
-    var height = 0f
     // The glide back after a release short of closing: from where, and since when (−1 none,
     // 0 from the next frame on).
     var settleFrom = 0f
@@ -470,6 +480,9 @@ private const val SHEET_CLOSE = 0.25f
 
 /** How fast, in logical pixels a second, a flick down closes a sheet however far it went. */
 private const val SHEET_FLING = 800f
+
+/** How long a sheet takes to slide up when it opens. */
+private const val SHEET_IN_MILLIS = 250
 
 /** How long a sheet let go of takes to glide back. */
 private const val SHEET_SETTLE_MILLIS = 200f

@@ -1065,6 +1065,39 @@ class WindowTest {
     }
 
     @Test
+    fun aSheetSlidesUpWhenItOpensAndItsScrimFadesIn() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                popover(open = count == 1, onClose = { count = 0 }, placement = Placement.Bottom, modal = true) {
+                    h(80.px)
+                    div { id("action"); h(40.px); onClick { log.add("action") } }
+                }
+            }
+        }
+        var now = 1_000_000_000L
+        fun frame() = window.draw(200f, 200f, timeNanos = now)
+        frame()
+        view.count = 1
+        frame()
+        val first = window.boundsOf("box").y
+        assertTrue(first >= 199f, "it starts below the window: $first")
+        now += 100_000_000L
+        frame()
+        val halfWay = window.boundsOf("box").y
+        assertTrue(halfWay > 120f && halfWay < first, "on its way up: $halfWay")
+        now += 200_000_000L
+        frame()
+        assertEquals(120f, window.boundsOf("box").y)
+        // Closed and opened again, it slides up again.
+        view.count = 0
+        frame(); now += 16_000_000L; frame(); now += 16_000_000L; frame()
+        view.count = 1
+        frame()
+        assertTrue(window.boundsOf("box").y >= 199f)
+    }
+
+    @Test
     fun placementFlipsShiftsAndShrinksAtTheWindowsEdges() {
         val window = Rect(0f, 0f, 200f, 200f)
         val area = Rect(8f, 8f, 184f, 184f)

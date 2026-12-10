@@ -415,6 +415,9 @@ class GalleryTest {
         window.advance(0)
         window.clickText("Details")
         window.advance(0)
+        // The sheet slides up.
+        window.renderFrame()
+        window.advance(300)
         assertTrue(model.detailsOpen)
         assertTrue(window.shows(item.name))
         assertTrue(window.shows("${item.width} × ${item.height} (12.0 MP)"))
