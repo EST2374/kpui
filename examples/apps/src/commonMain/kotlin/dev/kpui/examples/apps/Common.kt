@@ -34,6 +34,8 @@ object AppIcons {
     const val Check = "M4.5 12.5 9 17 19.5 6.5"
     const val DoubleCheck = "M2 12.5 6.5 17 17 6.5M11.5 16l1 1L23 6.5"
     const val Back = "M15 5l-7 7 7 7"
+    const val Plus = "M12 5v14M5 12h14"
+    const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Home = "M3 11 12 3.5 21 11M5.5 9v11h13V9"
     const val Library = "M5 4v16M10 4v16M14.5 4.5l5 15"
     const val Volume = "M4 9h4l5-4.5v15L8 15H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"

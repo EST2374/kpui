@@ -1,6 +1,10 @@
 package dev.kpui.examples.android
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -24,8 +28,8 @@ import kotlinx.coroutines.withContext
  * The phone's contacts from `ContactsContract` (needs `READ_CONTACTS`): every contact with a
  * number, its numbers with their labels, whether it is a favourite, and its thumbnail.
  */
-class AndroidContacts(context: Context) : ContactSource {
-    private val context = context.applicationContext
+class AndroidContacts(private val starter: Context) : ContactSource {
+    private val context = starter.applicationContext
     private val resolver = this.context.contentResolver
 
     // Thumbnails by their URI, which changes when the photo does: a reload after a change decodes
@@ -95,6 +99,25 @@ class AndroidContacts(context: Context) : ContactSource {
             if (PhoneNumberUtils.formatNumberToE164(candidate, country) == digits) return candidate
         }
         return null
+    }
+
+    // The system's editor, which knows every account's fields; kpui's own waits (T7).
+    override fun edit(id: Long?, number: String) {
+        val intent = if (id != null) {
+            Intent(Intent.ACTION_EDIT, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id))
+                // Without it, some editors stay in their own app after saving instead of coming back.
+                .putExtra("finishActivityOnSaveCompleted", true)
+        } else {
+            Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                .apply { if (number.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.PHONE, number) }
+                .putExtra("finishActivityOnSaveCompleted", true)
+        }
+        if (starter !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            starter.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            // No contacts app to edit in.
+        }
     }
 
     override fun observe(onChange: () -> Unit): Subscription {

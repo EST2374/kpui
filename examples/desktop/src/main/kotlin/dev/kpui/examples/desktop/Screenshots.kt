@@ -433,6 +433,22 @@ private fun appShots(shot: Shot) {
     // Allowed: the made-up contacts under their initials (U3).
     phone("phone-contacts", ThemeMode.Light, PermissionState.Granted)
     phone("phone-contacts-dark", ThemeMode.Dark, PermissionState.Granted)
+    // A contact's page (T7): numbers, buttons and the calls with them.
+    fun contactPage(name: String, mode: ThemeMode, id: Long) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = PhoneTab.Contacts }
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            // Jonas is below the fold; the page is what the shot is about.
+            model.open(model.contacts.contacts.first { it.id == id })
+            window.advance(0)
+        }
+    }
+    contactPage("phone-contact", ThemeMode.Light, 2)
+    contactPage("phone-contact-dark", ThemeMode.Dark, 1)
     // The dial pad (T1): typing "26" suggests the names it spells and the numbers holding it.
     fun keypad(name: String, mode: ThemeMode, keys: String) {
         val model = PhoneModel(object : PlatformAsker {

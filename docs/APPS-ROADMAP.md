@@ -600,6 +600,13 @@ Then:
 
 - Lists, search, a contact's page with numbers, messages (S) and calls (T), and editing through
   `ContactsContract` (`WRITE_CONTACTS`), or through the system's editor at first.
+- First part in: a tap on a contact opens its page (photo, name, Call and Message, each number
+  with its own buttons, the calls with it), a "+" adds a contact and the pencil edits one in
+  the system's editor (`ACTION_INSERT`, `ACTION_EDIT`, no `WRITE_CONTACTS`), and an open row of
+  the recent calls leads to the caller's page or saves the number. Calls match a contact
+  without knowing the phone's country (`PhoneNumbers.sameAnywhere`: `0650 …` is `+43 650 …`).
+  Message opens the default SMS app until S3. Left: kpui's own editor, and the messages with
+  the contact once S3 writes them.
 
 ## Not planned
 
