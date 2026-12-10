@@ -43,7 +43,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
     private fun Div.library() {
-        navHost(model.nav, back = model::back) { screen ->
+        // A photo another app opened lies over its album, but back returns to that app: the
+        // stack below must not take it (the viewer takes it while it has details to close).
+        navHost(model.nav, back = model::back, takesBack = !(model.external && model.viewing != null)) { screen ->
             when (screen) {
                 GalleryScreen.Library -> tabsScreen()
                 is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }
