@@ -196,6 +196,11 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
     }
+    // On its side the sheet keeps to the window, and its rows scroll under the title.
+    launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
+        model.openSettings()
+        window.advance(600)
+    }
     // A finger resting on a free place of the home screen starts the edit mode.
     launcher("launcher-edit") { window, _ ->
         window.window.touchDown(0, 300f, 440f, window.timeNanos / 1_000_000)
