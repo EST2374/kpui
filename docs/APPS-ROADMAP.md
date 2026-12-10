@@ -771,8 +771,10 @@ Then:
   the system's editor (`ACTION_INSERT`, `ACTION_EDIT`, no `WRITE_CONTACTS`), and an open row of
   the recent calls leads to the caller's page or saves the number. Calls match a contact
   without knowing the phone's country (`PhoneNumbers.sameAnywhere`: `0650 …` is `+43 650 …`).
-  Message opens the default SMS app until S3. Left: kpui's own editor, and the messages with
-  the contact once S3 writes them.
+  Message opens the default SMS app until S3. Checked on the S24 (release build): the page,
+  the system's back, a call log row in `0664 …` leading to its contact saved as `+43 664 …`
+  with all its calls, and the pencil opening Samsung's editor and coming back. Left: kpui's
+  own editor, and the messages with the contact once S3 writes them.
 
 ## More apps
 
