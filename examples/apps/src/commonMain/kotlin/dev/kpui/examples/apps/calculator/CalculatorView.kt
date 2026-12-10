@@ -17,6 +17,21 @@ fun calculatorThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     mode = mode,
 )
 
+/**
+ * How numbers are written where the phone is: the decimal sign (`,` in Austria) and the sign
+ * between groups of three digits. The calculator computes with a point; only what it shows
+ * changes.
+ */
+data class NumberSymbols(val decimal: Char, val group: Char) {
+    companion object {
+        /** The symbols of the system's language and country. */
+        fun system(): NumberSymbols = java.text.DecimalFormatSymbols.getInstance().let { NumberSymbols(it.decimalSeparator, it.groupingSeparator) }
+
+        /** A point and commas, as in English. */
+        val English = NumberSymbols('.', ',')
+    }
+}
+
 /** How a key looks: a digit, an operator, the clear key, or `=`. */
 private enum class KeyKind { Digit, Operator, Clear, Equals, Function }
 
@@ -24,6 +39,9 @@ private enum class KeyKind { Digit, Operator, Clear, Equals, Function }
 private class Key(val label: String, val kind: KeyKind, val press: String = label, val id: String = label)
 
 private fun digit(d: String) = Key(d, KeyKind.Digit)
+
+/** The names of the digit keys in [KeyEvent]. */
+private val DIGIT_KEYS = (0..9).map { it.toString() }.toSet()
 
 /** The basic keys, row by row, as phone calculators lay them out. */
 private val basicRows = listOf(
@@ -45,18 +63,24 @@ private val scientificRows = listOf(
 /**
  * The calculator's screen: what is typed and its value above, the keys below, and the history
  * in their place when it is open. Lying on its side, the phone shows the scientific keys too.
- * Keys typed on a keyboard work as well.
+ * A keyboard types the digits.
  */
-class CalculatorView(val model: CalculatorModel, val themes: Themes = calculatorThemes()) : View() {
+class CalculatorView(
+    val model: CalculatorModel,
+    val themes: Themes = calculatorThemes(),
+    val symbols: NumberSymbols = NumberSymbols.system(),
+) : View() {
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         val size = windowSize()
         val landscape = size.width > size.height
-        // Typing on a keyboard: digits and signs as text, Enter, Backspace and Escape as keys.
+        // A keyboard types digits, Enter, Backspace and Escape. Not through onTextInput: on
+        // Android that makes the screen a text field and brings up the keyboard over the keys
+        // (FEEDBACK.md 48), and key events name no signs, so + - × ÷ stay on the screen.
         focusable(); autoFocus()
-        onTextInput { typed -> for (c in typed) keyTyped(c) }
         onKeyDown { event ->
             when (event.key) {
+                in DIGIT_KEYS -> model.press(event.key)
                 Keys.Enter -> model.press("=")
                 Keys.Backspace -> model.press("⌫")
                 Keys.Escape -> if (model.historyOpen) model.historyOpen = false else model.press("C")
@@ -71,16 +95,8 @@ class CalculatorView(val model: CalculatorModel, val themes: Themes = calculator
                 historyList()
             } else {
                 if (landscape) keyGrid(scientificRows.take(3) + listOf(listOf(Key("π", KeyKind.Function, id = "pi"), Key("e", KeyKind.Function), degreesKey())) + scientificRows.drop(3), 0.8f)
-                keyGrid(basicRows, 1f)
+                keyGrid(basicRows.map { row -> row.map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it } }, 1f)
             }
-        }
-    }
-
-    private fun keyTyped(c: Char) {
-        when (c) {
-            '=', '\n' -> model.press("=")
-            ',' -> model.press(".")
-            in "0123456789.+-*/×÷−%^()!πe" -> model.press(c.toString())
         }
     }
 
@@ -88,7 +104,7 @@ class CalculatorView(val model: CalculatorModel, val themes: Themes = calculator
     private fun Div.display(landscape: Boolean) = div {
         val palette = theme.palette
         id("display"); col(); justifyEnd(); itemsEnd(); flex1(); minH(0.px); px(24.px); pb(8.px); gap(6.px)
-        val shown = grouped(model.expression)
+        val shown = grouped(model.expression, symbols)
         val length = shown.length
         val big = if (landscape) 34f else 52f
         // Long expressions shrink before they wrap, as on the phone's own calculator.
@@ -105,7 +121,7 @@ class CalculatorView(val model: CalculatorModel, val themes: Themes = calculator
         val preview = model.preview
         when {
             error != null -> text(error) { size(20.px); color(palette.danger) }
-            preview != null -> text(preview) { size(if (landscape) 20.px else 28.px); color(palette.textMuted) }
+            preview != null -> text(grouped(preview, symbols)) { size(if (landscape) 20.px else 28.px); color(palette.textMuted) }
             else -> div { h(if (landscape) 24.px else 34.px) }
         }
     }
@@ -191,8 +207,8 @@ class CalculatorView(val model: CalculatorModel, val themes: Themes = calculator
             col(); itemsEnd(); gap(2.px); px(12.px); py(10.px); cursorPointer()
             active { bg(palette.surfacePressed) }
             onClick { model.reuse(calculation) }
-            text(grouped(calculation.expression)) { size(16.px); color(palette.textMuted); textEnd() }
-            text("= ${calculation.result}") { size(22.px); color(palette.accent); textEnd() }
+            text(grouped(calculation.expression, symbols)) { size(16.px); color(palette.textMuted); textEnd() }
+            text("= " + grouped(calculation.result, symbols)) { size(22.px); color(palette.accent); textEnd() }
         }
         div {
             row(); justifyCenter(); pt(8.px); flexNone()
@@ -206,14 +222,17 @@ class CalculatorView(val model: CalculatorModel, val themes: Themes = calculator
     }
 }
 
-/** [expression] with the integer part of each number grouped in threes: `1234.5` is `1,234.5`. */
-internal fun grouped(expression: String): String {
+/**
+ * [expression] as [symbols] write numbers: the integer part of each number grouped in threes and
+ * the decimal sign of the place, `1234.5` is `1,234.5` in English and `1.234,5` in German.
+ */
+internal fun grouped(expression: String, symbols: NumberSymbols = NumberSymbols.English): String {
     val out = StringBuilder(expression.length + 8)
     var i = 0
     while (i < expression.length) {
         val c = expression[i]
         if (!c.isDigit()) {
-            out.append(c)
+            out.append(if (c == '.') symbols.decimal else c)
             i++
             continue
         }
@@ -226,7 +245,7 @@ internal fun grouped(expression: String): String {
             out.append(run)
         } else {
             for ((k, d) in run.withIndex()) {
-                if (k > 0 && (run.length - k) % 3 == 0) out.append(',')
+                if (k > 0 && (run.length - k) % 3 == 0) out.append(symbols.group)
                 out.append(d)
             }
         }

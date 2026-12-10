@@ -800,9 +800,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   which the launcher's search now uses too; `CalculatorModel` keeps the expression well formed
   key by key, previews its value, and keeps a history of the last hundred calculations (in
   memory until U2); `CalculatorView` with the four columns upright and three more of
-  scientific keys on its side, the history in place of the keys, and typing on a keyboard.
+  scientific keys on its side, the history in place of the keys, numbers written as the
+  phone's language writes them (a decimal comma in Austria), and digits from a keyboard.
   `CalculatorActivity` answers `CATEGORY_APP_CALCULATOR`; `runCalculator` on the desktop.
-  Ten cases in `CalculatorTest`, three screenshots.
+  Eleven cases in `CalculatorTest`, three screenshots. Checked on the S24 beside Samsung's
+  calculator, which shows its scientific keys only through a button, also on its side.
 
 ### W3 · Notes
 

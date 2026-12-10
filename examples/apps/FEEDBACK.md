@@ -542,7 +542,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     or browser build of the apps would lose. Not kpui's to solve, but an app on all of kpui's
     targets would need a library for it.
 46. **8 again.** `id("expression")` inside the display's `text { }` hit the same message as
-    in T1; the ids moved to the tests' search by text.
+    in T1; the tests find the display's text by what it shows instead.
 47. **What made W2 easy:** `windowSize()` read in `render` is all the landscape layout needs,
     and a turned phone renders again by itself. `onTextInput` and `onKeyDown` on the root give
-    the desktop typing in four lines, and `HeadlessWindow`'s `textInput` tests it.
+    the desktop digits in a few lines.
+48. **No typed characters without the soft keyboard.** The calculator wanted a keyboard's
+    `*` and `+`. `onTextInput` gives typed characters, but it makes the element a text field,
+    and on the S24 Samsung's keyboard came up over the calculator's own keys, which took the
+    taps. `onKeyDown` names only digits, letters and named keys: no signs, no number pad
+    (`KEYCODE_NUMPAD_*`, AWT's `VK_ADD` …), and `*` is Shift+8 on one layout and Shift++ on
+    another. Workaround: digits, Enter, Backspace and Escape only. *Would help:* the typed
+    character on `KeyEvent` (`event.text`), and the number pad's keys named.

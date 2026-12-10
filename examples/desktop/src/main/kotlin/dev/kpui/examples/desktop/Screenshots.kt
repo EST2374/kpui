@@ -524,7 +524,7 @@ private fun appShots(shot: Shot) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
         for (key in keys) model.press(key)
         model.historyOpen = history
-        shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it)) }) {}
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
     }
     calculator("calculator", 390, 800, ThemeMode.Light, listOf("1", "2", "5", "0", "×", "1", "5", "%", "+", "0", ".", "1"))
     calculator("calculator-history-dark", 390, 800, ThemeMode.Dark,

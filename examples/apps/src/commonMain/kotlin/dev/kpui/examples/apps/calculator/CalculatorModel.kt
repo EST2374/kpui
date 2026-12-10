@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.calculator
 
 import dev.kpui.Entity
 
-/** One line of the history: what was typed and what came out. */
+/** One line of the history: what was typed and what came out, both as [CalculatorModel.expression] is written. */
 data class Calculation(val expression: String, val result: String)
 
 /**
@@ -38,13 +38,14 @@ class CalculatorModel : Entity() {
     private var evaluated = false
 
     /**
-     * The value of [expression] while it is typed, formatted, or `null` when there is nothing to
-     * preview: no calculation yet, or one that has no value so far.
+     * The value of [expression] while it is typed, written as the expression is (no grouping,
+     * a point), or `null` when there is nothing to preview: no calculation yet, or one that has
+     * no value so far.
      */
     val preview: String? get() {
         val text = expression
         if (evaluated || !isCalculation(text)) return null
-        return Arithmetic.evaluate(text, degrees)?.let { Arithmetic.format(it) }
+        return Arithmetic.evaluate(text, degrees)?.let(::written)
     }
 
     /** Presses the key with [label] (`"7"`, `"+"`, `"sin"`, `"x²"`, `"1/x"`, `"()"`, `"="`, `"C"`, `"⌫"` …). */
@@ -75,7 +76,7 @@ class CalculatorModel : Entity() {
     /** Puts [calculation]'s result where the next number goes. */
     fun reuse(calculation: Calculation) {
         historyOpen = false
-        val value = calculation.result.replace(",", "")
+        val value = calculation.result
         if (evaluated || expression.isEmpty()) {
             expression = value
         } else {
@@ -89,6 +90,10 @@ class CalculatorModel : Entity() {
     fun clearHistory() {
         history = emptyList()
     }
+
+    // A value as the expression writes it: no grouping, a point, the calculator's minus.
+    private fun written(value: java.math.BigDecimal): String =
+        Arithmetic.format(value, group = "").let { if (it.startsWith("-")) "−" + it.drop(1) else it }
 
     private fun clear() {
         expression = ""
@@ -115,9 +120,9 @@ class CalculatorModel : Entity() {
             return
         }
         val open = text.count { it == '(' } - text.count { it == ')' }
-        val shown = Arithmetic.format(value)
-        history = (listOf(Calculation(text + ")".repeat(open.coerceAtLeast(0)), shown)) + history).take(HISTORY_SIZE)
-        expression = Arithmetic.format(value, group = "").let { if (it.startsWith("-")) "−" + it.drop(1) else it }
+        val answer = written(value)
+        history = (listOf(Calculation(text + ")".repeat(open.coerceAtLeast(0)), answer)) + history).take(HISTORY_SIZE)
+        expression = answer
         evaluated = true
     }
 

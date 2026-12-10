@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calculator.Arithmetic
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.NumberSymbols
 import dev.kpui.examples.apps.calculator.grouped
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -93,6 +94,8 @@ class CalculatorTest {
         assertEquals("1E20", calc("10^20"))
         assertEquals("1.5E-7", calc("0.00000015×1"))
         assertEquals("1,234.5+0.12345", grouped("1234.5+0.12345"))
+        // On an Austrian phone: a decimal comma, and points between the groups.
+        assertEquals("1.234,5+0,12345", grouped("1234.5+0.12345", NumberSymbols(',', '.')))
         // An answer in scientific notation can be typed on.
         assertEquals("2E20", calc("1E20×2"))
     }
@@ -126,7 +129,7 @@ class CalculatorTest {
         // ± puts the last number's minus on and off.
         model.type("C", "5", "×", "3", "±")
         assertEquals("5×(−3", model.expression)
-        assertEquals("-15", model.preview)
+        assertEquals("−15", model.preview)
         model.type("±")
         assertEquals("5×3", model.expression)
         // Backspace takes a function back as a whole: "2×sin(" becomes "2×".
@@ -167,7 +170,7 @@ class CalculatorTest {
 
     private fun open(width: Int = 390, height: Int = 800): Pair<HeadlessWindow, CalculatorModel> {
         val model = CalculatorModel()
-        val window = HeadlessWindow(width, height, clock = VirtualClock()) { CalculatorView(model) }
+        val window = HeadlessWindow(width, height, clock = VirtualClock()) { CalculatorView(model, symbols = NumberSymbols.English) }
         host = window
         window.renderFrame()
         return window to model
@@ -208,12 +211,32 @@ class CalculatorTest {
     }
 
     @Test
-    fun aKeyboardTypesToo() {
+    fun aKeyboardTypesDigitsWithoutBringingUpTheSoftKeyboard() {
         val (window, model) = open()
-        window.window.textInput("1,5*4")
-        window.renderFrame()
-        assertEquals("1.5×4", model.expression)
+        window.window.keyDown("1")
+        window.window.keyDown("2")
+        window.click("key-times")
+        window.window.keyDown("3")
         window.window.keyDown(Keys.Enter)
-        assertEquals("6", model.expression)
+        assertEquals("36", model.expression)
+        window.window.keyDown(Keys.Backspace)
+        assertEquals("3", model.expression)
+        // Nothing on the screen takes text: Android keeps its keyboard down.
+        assertFalse(window.window.acceptsTextInput)
+    }
+
+    @Test
+    fun aGermanPhoneShowsADecimalComma() {
+        val model = CalculatorModel()
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { CalculatorView(model, symbols = NumberSymbols(',', '.')) }
+        host = window
+        window.renderFrame()
+        window.clickText(",")
+        for (key in listOf("key-5", "key-times", "key-3", "key-0", "key-0", "key-0")) window.click(key)
+        window.renderFrame()
+        // Typed with the comma key, kept with a point, shown with a comma.
+        assertEquals("0.5×3000", model.expression)
+        assertTrue(window.shows("0,5×3.000"))
+        assertTrue(window.shows("1.500"))
     }
 }
