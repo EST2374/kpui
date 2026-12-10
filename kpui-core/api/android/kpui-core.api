@@ -2383,6 +2383,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun onKeyDown (ILandroid/view/KeyEvent;)Z
 	public fun onKeyUp (ILandroid/view/KeyEvent;)Z
 	public fun onTouchEvent (Landroid/view/MotionEvent;)Z
+	public fun onWindowFocusChanged (Z)V
 	public fun placePlatformViews (Ljava/util/List;)V
 	public final fun platformView (Ljava/lang/Object;)Landroid/view/View;
 	public final fun removePlatformView (Ljava/lang/Object;)V
