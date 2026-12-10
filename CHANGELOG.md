@@ -14,6 +14,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   An icon's path is therefore not to be changed; `icon(path)` takes a path of one's own.
 - `kpui-gpu`: `GlyphAtlas` forgets paths that cover no pixel a few frames after they were last
   drawn; before, it kept each of them, and so every empty path a canvas made, for good.
+- `kpui-core`: `Path` keeps its coordinates in a `FloatArray` instead of a list of boxed
+  numbers, and is read with `verbCount` and `verb(index)`, `coordinateCount` and
+  `coordinate(index)`. `verbs` and `points` are deprecated read-only views of them (they were
+  `ArrayList`s, whose changes bypassed `revision` and `platformPath`, so renderers kept drawing
+  the path as it was): code that added to them builds the path with `moveTo`, `lineTo` and the
+  others instead.
 
 ## 0.1.0
 

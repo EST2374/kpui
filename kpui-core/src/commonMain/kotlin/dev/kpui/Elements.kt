@@ -219,7 +219,7 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
 
     override fun describe(into: MutableList<String>) {
         // A path made in `render` is a new object each time it runs: its outline is what counts.
-        into.add("path=${path.verbs.size} verbs #${path.verbs.hashCode() * 31 + path.points.hashCode()}")
+        into.add("path=${path.verbCount} verbs #${path.outlineHash()}")
         into.add("viewBox=$viewBox")
         into.add("style=$style")
         if (strokeWidth != null) into.add("stroke=$strokeWidth")

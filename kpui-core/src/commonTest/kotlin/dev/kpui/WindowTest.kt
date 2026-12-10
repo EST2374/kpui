@@ -1542,7 +1542,7 @@ class WindowTest {
         view.count = 2
         window.draw(100f, 100f)
         assertTrue(icons[4].path !== icons[0].path)
-        assertEquals(4, icons[4].path.verbs.size, "the data's outline, without the added line")
+        assertEquals(4, icons[4].path.verbCount, "the data's outline, without the added line")
         // Outside a frame there is no window to keep it.
         assertTrue(icon("M0 0L1 1").path !== icon("M0 0L1 1").path)
     }
@@ -1718,11 +1718,44 @@ class WindowTest {
     @Test
     fun svgPathsParse() {
         val check = Path.svg("M20 6 9 17l-5-5")
-        assertEquals(listOf(Path.Verb.Move, Path.Verb.Line, Path.Verb.Line), check.verbs)
-        assertEquals(listOf(20f, 6f, 9f, 17f, 4f, 12f), check.points)
+        assertEquals(listOf(Path.Verb.Move, Path.Verb.Line, Path.Verb.Line), List(check.verbCount) { check.verb(it) })
+        assertEquals(listOf(20f, 6f, 9f, 17f, 4f, 12f), List(check.coordinateCount) { check.coordinate(it) })
         val circle = Path.svg("M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z")
-        assertEquals(Path.Verb.Close, circle.verbs.last())
-        assertTrue(circle.verbs.count { it == Path.Verb.Cubic } >= 4)
+        val verbs = List(circle.verbCount) { circle.verb(it) }
+        assertEquals(Path.Verb.Close, verbs.last())
+        assertTrue(verbs.count { it == Path.Verb.Cubic } >= 4)
+        // Two points per cubic, x and y each, after the move's one.
+        assertEquals(2 + 6 * verbs.count { it == Path.Verb.Cubic }, circle.coordinateCount)
+    }
+
+    @Test
+    fun aPathIsReadWithoutBoxingAndChangedOnlyByItsBuilders() {
+        val path = Path()
+        // More than the first arrays hold, so that they grow.
+        repeat(20) { path.lineTo(it.toFloat(), -it.toFloat()) }
+        path.close()
+        assertEquals(21, path.verbCount)
+        assertEquals(40, path.coordinateCount)
+        assertEquals(19f, path.coordinate(38))
+        assertEquals(-19f, path.coordinate(39))
+        assertEquals(Path.Verb.Close, path.verb(20))
+        assertFailsWith<IndexOutOfBoundsException> { path.coordinate(40) }
+        assertFailsWith<IndexOutOfBoundsException> { path.verb(21) }
+        assertEquals(21, path.revision)
+        // The lists of before stay readable for a version, and follow the path.
+        @Suppress("DEPRECATION")
+        val points = path.points
+        @Suppress("DEPRECATION")
+        assertEquals(21, path.verbs.size)
+        path.moveTo(1f, 2f)
+        assertEquals(42, points.size)
+        assertEquals(2f, points.last())
+        // Same outline, same hash for the stale-read check; another outline, most likely another.
+        val copy = Path()
+        repeat(20) { copy.lineTo(it.toFloat(), -it.toFloat()) }
+        copy.close().moveTo(1f, 2f)
+        assertEquals(path.outlineHash(), copy.outlineHash())
+        assertTrue(path.outlineHash() != copy.lineTo(0f, 0f).outlineHash())
     }
 
     @Test
