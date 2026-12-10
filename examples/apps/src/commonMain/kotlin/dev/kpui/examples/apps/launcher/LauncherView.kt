@@ -304,9 +304,8 @@ class LauncherView(
      */
     private fun ParentElement.kidsHome() = div {
         id("kids")
-        val safe = SystemAppearance.safeArea
-        flex1(); col(); gap(20.px); px(20.px)
-        pt((24f + safe.top).px); pb((16f + safe.bottom).px)
+        // In the surface's flow, which keeps it out of the system bars already.
+        flex1(); col(); gap(20.px); px(20.px); pt(24.px); pb(16.px)
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         div {
             col(); gap(2.px); flexNone()
@@ -329,7 +328,7 @@ class LauncherView(
             div {
                 id("kids-leave")
                 row(); itemsCenter(); gap(6.px); px(14.px); py(8.px); roundedFull(); cursorPointer()
-                bg(Color.White.withAlpha(0.10f)); active { opacity(0.6f) }
+                bg(KidsGlass); textColor(Color.White); active { opacity(0.6f) }
                 onClick { model.kids.askToLeave() }
                 text("Parents") { size(13.px); opacity(0.8f) }
             }
@@ -340,7 +339,9 @@ class LauncherView(
     private fun ParentElement.kidsTile(app: LauncherApp) = div {
         id("kids-" + app.id)
         flex1(); minW(0.px); col(); itemsCenter(); justifyCenter(); gap(12.px); py(24.px); cursorPointer()
-        rounded(32.px, 6.px, 32.px, 32.px); bg(Color.White.withAlpha(0.12f))
+        // Dark glass with white labels, whatever the wallpaper: Samsung's live wallpapers do
+        // not say whether they are light, and dark ink on the glass would not read.
+        rounded(32.px, 6.px, 32.px, 32.px); bg(KidsGlass); textColor(Color.White)
         active { opacity(0.6f) }
         onClick { event -> model.open(app, event.bounds) }
         appGlyph(app, 80.px)
@@ -1998,6 +1999,9 @@ class LauncherView(
 
         /** The kids mode's calm green: the apps a parent picked. */
         val KidsGreen = rgb(0x7FC8A0)
+
+        /** Behind the kids mode's tiles: dark enough for white labels on any wallpaper. */
+        val KidsGlass = rgb(0x101018).withAlpha(0.38f)
 
         /** The view's own wallpapers, where there is no system one (the desktop, the tests). */
         val DarkWallpaper = linearGradient(160f, 0f to hsla(262f, 0.42f, 0.34f), 0.55f to hsla(228f, 0.48f, 0.22f), 1f to hsla(200f, 0.60f, 0.14f))
