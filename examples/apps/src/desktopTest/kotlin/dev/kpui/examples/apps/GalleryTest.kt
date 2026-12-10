@@ -16,6 +16,10 @@ import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.GridRow
+import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
+import dev.kpui.examples.apps.gallery.MAX_ZOOM
+import dev.kpui.examples.apps.gallery.PhotoZoom
+import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
@@ -660,6 +664,208 @@ class GalleryTest {
         assertTrue(runCatching { window.boundsOf("viewer-edit") }.isFailure, "no Edit button")
         model.edit()
         assertNull(model.editor)
+    }
+
+    // G2: pages that follow the finger, zoom, pulls.
+
+    // A landscape photo with photos on both sides, opened as a tap on its cell opens it.
+    private fun openLandscape(window: HeadlessWindow, model: GalleryModel): MediaItem {
+        val item = (1 until model.media.size - 1).map { model.media[it] }.first { !it.video && it.width > it.height && !model.media[model.media.indexOf(it) + 1].video }
+        model.open(item)
+        window.settle()
+        return item
+    }
+
+    // One finger from (x0, y0) to (x1, y1) in [millis]; without [fling] it rests before it lifts.
+    private fun HeadlessWindow.drag(x0: Float, y0: Float, x1: Float, y1: Float, millis: Long = 160, fling: Boolean = false) {
+        // A finger lands on what the last frame showed.
+        renderFrame()
+        val t = touchAt
+        window.touchDown(0, x0, y0, t)
+        for (k in 1..8) window.touchMove(0, x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8, t + millis * k / 8)
+        if (!fling) window.touchMove(0, x1, y1, t + millis + 150)
+        window.touchUp(0, x1, y1, t + millis + if (fling) 8 else 160)
+        advance(0)
+    }
+
+    private fun HeadlessWindow.tap(x: Float, y: Float) {
+        renderFrame()
+        val t = touchAt
+        window.touchDown(0, x, y, t)
+        window.touchUp(0, x, y, t + 40)
+        advance(50)
+    }
+
+    // Lets what glides arrive: an animation starts in the frame that sees its new target.
+    private fun HeadlessWindow.settle() {
+        renderFrame()
+        advance(1000)
+        renderFrame()
+    }
+
+    // The viewer's picture nearest the middle of the screen; the grid's thumbnails under it are smaller.
+    private fun HeadlessWindow.photo(): Rect =
+        pictures().map { it.bounds }.filter { it.width > 150f }.minBy { kotlin.math.abs(it.center.x - 195f) }
+
+    @Test
+    fun zoomKeepsThePointUnderTheFingersAndStaysInsideItsLimits() {
+        val stage = Size(390f, 800f)
+        val fit = Size(390f, 292.5f)
+        val zoomed = PhotoZoom().about(100f, 50f, 2f, fit, stage)
+        // The point 100, 50 from the middle is at the same place on the photo before and after.
+        assertEquals(100f, zoomed.x + (100f - zoomed.x), 0.01f)
+        assertEquals(-100f, zoomed.x, 0.01f)
+        assertEquals(0f, zoomed.y, 0.01f, "the photo, still lower than the screen, stays centred")
+        assertEquals(MAX_ZOOM, PhotoZoom().about(0f, 0f, 100f, fit, stage).scale)
+        assertEquals(1f, zoomed.about(0f, 0f, 0.2f, fit, stage).scale)
+        val (atEdge, rest) = zoomed.panned(300f, 0f, fit, stage)
+        assertEquals(195f, atEdge.x, 0.01f, "(780 − 390) / 2 to either side")
+        assertEquals(5f, rest, 0.01f, "what is left goes to the pages")
+        assertEquals(Size(390f, 292.5f), fitted(4000, 3000, stage))
+        assertEquals(Size(390f, 520f), fitted(3000, 4000, stage))
+    }
+
+    @Test
+    fun thePagesFollowTheFingerAndTurnBySwipeOrFlick() {
+        val (window, model) = open(editable())
+        val item = openLandscape(window, model)
+        val index = model.viewingIndex
+        assertEquals(195f, window.photo().center.x, 0.5f)
+        // Half way through a swipe the photo has moved with the finger.
+        val t = touchAt
+        window.window.touchDown(0, 300f, 400f, t)
+        for (k in 1..5) window.window.touchMove(0, 300f - 20f * k, 400f, t + 16L * k)
+        assertEquals(95f, window.photo().center.x, 1f)
+        window.window.touchMove(0, 200f, 400f, t + 300)
+        window.window.touchUp(0, 200f, 400f, t + 400)
+        window.settle()
+        assertEquals(index + 1, model.viewingIndex, "100 of 390 is past the turn")
+        assertEquals(195f, window.photo().center.x, 0.5f)
+        // A short slow drag goes back; the same distance flicked turns.
+        window.drag(200f, 400f, 240f, 400f)
+        window.settle()
+        assertEquals(index + 1, model.viewingIndex)
+        window.drag(200f, 400f, 240f, 400f, millis = 40, fling = true)
+        window.settle()
+        assertEquals(item, model.viewing)
+        // At the newest photo, a swipe towards newer ones goes nowhere.
+        model.open(model.media.first())
+        window.settle()
+        window.drag(100f, 400f, 300f, 400f)
+        window.settle()
+        assertEquals(0, model.viewingIndex)
+    }
+
+    @Test
+    fun aDoubleTapZoomsAPinchStopsAtTheLimitAndAZoomedPhotoPans() {
+        val (window, model) = open(editable())
+        val item = openLandscape(window, model)
+        window.tap(195f, 400f)
+        window.tap(195f, 400f)
+        window.settle()
+        assertEquals(390f * DOUBLE_TAP_ZOOM, window.photo().width, 1f)
+        assertTrue(runCatching { window.boundsOf("viewer-back") }.isSuccess, "a double tap leaves the bars")
+        // Zoomed, a drag pans the photo instead of turning the page.
+        window.drag(150f, 400f, 250f, 420f)
+        window.settle()
+        assertEquals(item, model.viewing)
+        assertEquals(295f, window.photo().center.x, 1f)
+        // Past the edge (292.5 from the middle) the rest of the drag turns the page.
+        window.drag(100f, 400f, 380f, 400f)
+        window.settle()
+        assertEquals(model.media[model.media.indexOf(item) - 1], model.viewing)
+        assertEquals(390f, window.photo().width, 1f, "the next photo shows at its fitted size")
+        // Spreading two fingers again and again stops at the most zoom.
+        repeat(4) {
+            val s = touchAt
+            window.window.touchDown(0, 145f, 400f, s)
+            window.window.touchDown(1, 245f, 400f, s + 5)
+            for (k in 1..6) {
+                window.window.touchMove(0, 145f - 20f * k, 400f, s + 10 + 16L * k)
+                window.window.touchMove(1, 245f + 20f * k, 400f, s + 12 + 16L * k)
+            }
+            window.window.touchUp(0, 25f, 400f, s + 200)
+            window.window.touchUp(1, 365f, 400f, s + 205)
+            window.settle()
+        }
+        assertEquals(390f * MAX_ZOOM, window.photo().width, 1f)
+        window.tap(195f, 400f)
+        window.tap(195f, 400f)
+        window.settle()
+        assertEquals(390f, window.photo().width, 1f, "a double tap zoomed in goes back")
+    }
+
+    @Test
+    fun aTapHidesTheBarsAPullUpShowsTheDetailsAndAPullDownCloses() {
+        val (window, model) = open(editable())
+        val item = model.media.filter { !it.video && it.id % 3 == 0L }[1]
+        model.open(item)
+        window.settle()
+        window.tap(195f, 400f)
+        window.advance(400)
+        assertTrue(runCatching { window.boundsOf("viewer-back") }.isFailure, "a tap hides the bars")
+        window.tap(195f, 400f)
+        window.advance(400)
+        assertTrue(runCatching { window.boundsOf("viewer-back") }.isSuccess, "and another shows them")
+        // Pulled up, the details come with what the photo's own data says.
+        window.drag(195f, 500f, 195f, 380f)
+        window.settle()
+        assertTrue(model.detailsOpen)
+        assertTrue(window.shows("Sample camera"))
+        assertTrue(window.shows("48.2082° N, 16.3738° E"))
+        model.back()
+        window.settle()
+        // Pulled down a little, the photo comes back; further, it closes.
+        window.drag(195f, 300f, 195f, 360f)
+        window.settle()
+        assertEquals(item, model.viewing)
+        window.drag(195f, 300f, 195f, 500f)
+        window.settle()
+        assertNull(model.viewing)
+        assertTrue(window.shows("Today"), "the grid, scrolled as it was")
+    }
+
+    @Test
+    fun thePhotoGrowsFromItsCell() {
+        val (window, model) = open(editable())
+        val item = model.media.first { !it.video && it.width > it.height }
+        val cell = window.boundsOf("media-${item.id}")
+        window.click("media-${item.id}")
+        window.advance(0)
+        window.renderFrame()
+        window.advance(120)
+        // Half way, between the cell's 96 and the screen's 390 (the next photo waits beside the screen).
+        val growing = window.pictures().map { it.bounds }.filter { it.width > cell.width + 4f && it.left < 390f }.maxBy { it.width }
+        assertTrue(growing.width < 380f, "still growing: $growing")
+        window.settle()
+        assertEquals(390f, window.photo().width, 1f)
+        // Swiped away and back, it shows at once instead of growing out of its cell again.
+        window.drag(300f, 400f, 100f, 400f)
+        window.settle()
+        assertTrue(model.viewing != item)
+        window.drag(100f, 400f, 300f, 400f)
+        assertEquals(item, model.viewing)
+        window.renderFrame()
+        window.advance(60)
+        val shown = window.pictures().map { it.bounds }.filter { it.width > cell.width + 4f }
+        assertTrue(shown.none { it.width < 380f }, "nothing grows: $shown")
+    }
+
+    @Test
+    fun aPictureThatCannotBeReadSaysSo() {
+        lateinit var broken: MediaItem
+        val source = SampleMedia(picture = { item, w, h -> if (item.id == broken.id) null else square(w, h) })
+        val (window, model) = open(source)
+        broken = model.media.first { !it.video }
+        model.open(broken)
+        window.advance(0)
+        window.pictures()
+        window.advance(0)
+        assertTrue(window.shows("This picture cannot be opened"))
+        model.next()
+        window.settle()
+        window.pictures()
+        assertFalse(window.shows("This picture cannot be opened"), "the next photo shows")
     }
 
     // G9: the edits.
