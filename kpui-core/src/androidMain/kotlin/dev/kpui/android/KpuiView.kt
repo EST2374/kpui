@@ -645,6 +645,11 @@ class KpuiView @JvmOverloads constructor(
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN
+        if (current.acceptsMultiLineText) {
+            // A text area: the keyboard's Enter key breaks the line instead of finishing.
+            outAttrs.inputType = outAttrs.inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        }
         return object : BaseInputConnection(this, false) {
             // Length of text the keyboard is still composing; it is replaced on every update.
             private var composing = 0

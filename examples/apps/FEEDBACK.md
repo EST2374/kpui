@@ -488,3 +488,36 @@ to press, and the `VirtualClock` let a test wait out the long press.
     value with a duration of 0, and the slide that follows gives the same box a new target. On
     the phone, `uiautomator dump` lists kpui's elements through the accessibility tree (M8),
     which found the test album's button without a screenshot of the maintainer's photos.
+38. **Every step of a video's position draws the whole window.** The seek bar (G3) is a view
+    of its own, so a step renders only it, but the frame still lays out and paints the
+    window and the Canvas renderer replays all of it: on the S24 (release build) each step
+    took 8 ms on the UI thread (13 ms in all), past the 8.3 ms of a 120 Hz frame, while the
+    video's own frames cost 0.1 ms there. Ten steps a second were ten janky frames. The
+    workaround steps only as often as the bar moves by a point (`tickMillis`: 100 ms to 1 s by
+    the length). *Would help:* a `RenderNode` per view on Android, so that a view that changed
+    records only its own part, or the GPU renderer there; see 14.
+39. **Nothing can be painted over a video (K12).** A platform view hides as soon as anything
+    painted later overlaps it, so G3 keeps the video between the bars, with its controls
+    below it: on its side the phone shows a small video between two bars until a tap hides
+    them. A paused video cannot have the play mark over it (the mark would hide the frame and
+    show the thumbnail), a menu or the details sheet over it shows the thumbnail instead, and
+    the controls cannot fade over the picture as in Samsung's gallery. *Would help:* K12.
+40. **Views inside views inside views repainted wrongly.** The controls inside the viewer
+    inside the gallery crashed the app on the phone the first time the seek bar was dragged:
+    `ClassCastException: dev.kpui.Path cannot be cast to dev.kpui.Fill` in
+    `Scene.findPlatformViews`. `repaintAround` (V1) kept its scratch memory in the window, and
+    a nested call overwrote the outer one's ranges. The desktop test reproduced it once it
+    dragged the bar with touch events and drew a frame after each move; finding it took a
+    temporary check that walks a scene and compares its counters and object types. *Done:*
+    fixed in `fix/repaint-around-nested`, with a test in `WindowTest`. *Would help:* that
+    check in `HeadlessWindow` after every frame, so that any test catches a broken scene where
+    it breaks instead of where it is read.
+41. **A touch counts no more than two taps.** `clickCount` is 1 or 2 for touch: a third quick
+    tap is a single tap again. A video player skips ten seconds a tap after a double tap, as
+    the ones of YouTube and Samsung do; the gallery skips on the double tap only. *Would help:*
+    counting on, as a mouse does.
+42. **What made G3 easy:** `PlatformViewBox.shown` and `HeadlessWindow.platformViews` let the
+    tests check that no bar lies over the video without a phone, and a `VirtualClock` moved
+    the made-up player and the ticker together. The controls as a child view kept the
+    position's steps out of the viewer's `render`. `uiautomator dump` again showed what kpui
+    drew when a screenshot looked wrong.

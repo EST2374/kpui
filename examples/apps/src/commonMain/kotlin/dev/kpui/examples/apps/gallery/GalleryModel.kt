@@ -198,9 +198,62 @@ class GalleryModel(
     // The key of the album open; the album itself follows the media (see [album]).
     private val albumKey: String? get() = (nav.top as? GalleryScreen.OpenAlbum)?.key
 
+    // The item shown full screen, behind [viewing], which keeps [video] in step with it.
+    private var front: MediaItem? by state(null)
+
     /** The photo shown full screen (G2), or `null` while the grid shows. */
-    var viewing: MediaItem? by state(null)
+    var viewing: MediaItem?
+        get() = front
+        private set(value) {
+            front = value
+            followVideo(value)
+        }
+
+    /**
+     * The video in front and its player (G3), or `null` while a photo shows. Only the page in
+     * front has one: swiped away, closed or deleted, its player is freed.
+     */
+    var video: VideoModel? by state(null)
         private set
+
+    // A video shown gets a player of its own; the same video again (now a favourite, say) keeps it.
+    private fun followVideo(item: MediaItem?) {
+        val current = video
+        val same = current != null && item != null && current.item.id == item.id && (item.id >= 0 || current.item.uri == item.uri)
+        if (same && item!!.video) return
+        current?.release()
+        heldAt = -1
+        video = if (item != null && item.video) VideoModel(item, source) else null
+    }
+
+    // Where the video in front was when the app went to the background, or −1.
+    private var heldAt = -1L
+
+    /**
+     * The app went to the background: the video in front stops and frees its player, since a
+     * phone has few hardware decoders and an app in the background may be kept for long
+     * (back on Android 12+ only stops a task's first activity). [startVideo] brings it back.
+     */
+    fun stopVideo() {
+        val v = video ?: return
+        heldAt = if (v.ended) 0 else v.position
+        v.release()
+        video = null
+    }
+
+    /** The app is in front again: the video in front, paused where it was. */
+    fun startVideo() {
+        val item = viewing ?: return
+        if (!item.video || video != null) return
+        video = VideoModel(item, source, startAt = maxOf(0, heldAt), autoplay = false)
+        heldAt = -1
+    }
+
+    override fun release() {
+        video?.release()
+        video = null
+        super.release()
+    }
 
     /** Whether the trash shows (G5), over the tabs and the albums. */
     val trashOpen: Boolean get() = nav.top == GalleryScreen.Trash

@@ -190,8 +190,8 @@
 
         <!-- kpui Photos as a viewer for other apps (APPS-ROADMAP.md, G6): a picture from a file
              manager or a chat, and the camera's last shot. No task affinity: started with
-             NEW_TASK it gets a task of its own instead of joining the launcher's. Videos are
-             left out until the viewer plays them (G3). -->
+             NEW_TASK it gets a task of its own instead of joining the launcher's. It plays
+             videos too (G3). -->
         <activity
             android:name=".PhotoViewerActivity"
             android:icon="@mipmap/ic_photos"
@@ -206,6 +206,7 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.provider.action.REVIEW" />
@@ -213,6 +214,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
 
