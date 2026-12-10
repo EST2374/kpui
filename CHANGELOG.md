@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: an animated style (`animate`, `Window.animate`) whose target changes again within
+  50 ms of its last change takes the new target at once, so a value driven continuously keeps
+  up: `progressBar` no longer trails behind a dragged slider. A single change still glides, and
+  so does a glide after changes with no duration (a panel that followed a finger and settles).
+
 - `kpui-core`: a finger closes the popovers it touched outside of when it lifts, no longer when
   it lands. A touch the platform takes back (`touchCancel`) closes nothing, so Android's back
   gesture started over a sheet's scrim closes only the sheet, not the screen behind it as well.

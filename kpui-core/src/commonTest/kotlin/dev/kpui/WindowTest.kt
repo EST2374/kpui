@@ -1536,6 +1536,50 @@ class WindowTest {
     }
 
     @Test
+    fun anAnimatedStyleFollowsATargetThatKeepsChanging() {
+        val host = FakeHost()
+        val view = TestView {
+            div { div { size(10.px); bg(Color.Black); animate(count * 10f, 100) { ml(it.px) } } }
+        }
+        val window = Window(host, view)
+        fun x(time: Long) = window.draw(200f, 200f, 1f, time * 1_000_000L).quads().single().bounds.x
+        assertEquals(0f, x(0))
+        view.count = 1
+        assertEquals(0f, x(10), "a single change glides")
+        // As a progress bar does behind a dragged slider: a frame later, the next value.
+        view.count = 2
+        assertEquals(20f, x(20), "a change soon after the last is taken at once")
+        view.count = 3
+        assertEquals(30f, x(30))
+        view.count = 10
+        assertEquals(30f, x(200), "after a rest it glides again")
+        val midway = x(250)
+        assertTrue(midway > 30f && midway < 100f)
+        assertEquals(100f, x(400))
+    }
+
+    @Test
+    fun aGlideAfterChangesWithoutOneStaysAGlide() {
+        val host = FakeHost()
+        // A panel that follows a finger (no duration) and settles with a glide when it lifts.
+        val view = TestView {
+            div { div { size(10.px); bg(Color.Black); animate(count.toFloat(), if (count < 50) 0 else 100) { ml(it.px) } } }
+        }
+        val window = Window(host, view)
+        fun x(time: Long) = window.draw(200f, 200f, 1f, time * 1_000_000L).quads().single().bounds.x
+        assertEquals(0f, x(0))
+        view.count = 1
+        assertEquals(1f, x(10))
+        view.count = 2
+        assertEquals(2f, x(20))
+        view.count = 100
+        assertEquals(2f, x(30), "the finger lifted: the settling glides")
+        val midway = x(80)
+        assertTrue(midway > 2f && midway < 100f)
+        assertEquals(100f, x(200))
+    }
+
+    @Test
     fun anAnimatedStyleWithAStartGlidesInWhenItsElementAppears() {
         val host = FakeHost()
         val view = TestView {
