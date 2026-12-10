@@ -474,9 +474,10 @@ class GlyphAtlas(
         page.pixels.fill(0)
         page.touch(0, 0, pageSize, pageSize)
         keys.removeIf { tile -> tile >= 0 && tilePages[tile] == page.id }
-        val stale = masks.entries.filter { (_, tiles) -> tiles.any { tilePages[it] == page.id } }
-        for ((key, tiles) in stale) {
-            masks.remove(key)
+        // The keys, not the entries: on Kotlin/Native an entry is gone once the map loses one.
+        val stale = masks.entries.mapNotNull { (key, tiles) -> key.takeIf { tiles.any { tilePages[it] == page.id } } }
+        for (key in stale) {
+            val tiles = masks.remove(key) ?: continue
             // The pieces of a large mask on other pages go with it.
             for (tile in tiles) {
                 if (tilePages[tile] != page.id && tilePages[tile] >= 0) {
