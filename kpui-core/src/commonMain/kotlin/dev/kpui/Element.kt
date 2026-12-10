@@ -229,9 +229,9 @@ class ViewElement(val view: View) : Element() {
                 val rendered = if (stats == null) {
                     view.render()
                 } else {
-                    val started = cx.nowNanos()
+                    val started = cx.statsNanos()
                     view.render().also {
-                        stats.renderNanos += cx.nowNanos() - started
+                        stats.renderNanos += cx.statsNanos() - started
                         stats.viewsRendered++
                     }
                 }

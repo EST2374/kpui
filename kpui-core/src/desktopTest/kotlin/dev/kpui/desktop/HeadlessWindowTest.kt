@@ -2,6 +2,8 @@ package dev.kpui.desktop
 
 import dev.kpui.Element
 import dev.kpui.Entity
+import dev.kpui.FrameStats
+import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.View
 import dev.kpui.VirtualClock
@@ -80,6 +82,37 @@ class HeadlessWindowTest {
             assertEquals(listOf("Hi"), conversation.lines)
             assertFalse(clock.isIdle)
             assertEquals(0L, clock.nowMillis)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun frameStatsMeasureRealTimeWhileTheWindowsClockIsSimulated() {
+        // The window reads its simulated time for animations and timeouts; how long a frame
+        // took must still come from a real clock, or every phase of the benchmarks reads 0.
+        val window = HeadlessWindow(240, 160) {
+            object : View() {
+                override fun render(): Element = div { repeat(200) { text("Row $it of the list") } }
+            }
+        }
+        try {
+            var last: FrameStats? = null
+            var total = 0L
+            var render = 0L
+            var layout = 0L
+            window.window.onFrameStats = { stats ->
+                last = stats
+                total = stats.totalNanos
+                render = stats.renderNanos
+                layout = stats.layoutNanos
+            }
+            window.renderFrame()
+            assertTrue(last != null)
+            assertTrue(total > 0, "the frame's total time is measured")
+            assertTrue(render > 0, "rendering the root view is measured")
+            assertTrue(layout > 0, "shaping 200 texts in layout is measured")
         } finally {
             window.dispose()
         }
