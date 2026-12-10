@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
@@ -66,6 +67,12 @@ class LauncherActivity : Activity() {
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
 
+        // Any app's shortcuts, often its dynamic ones: the pins are read again only when they
+        // may show, since most such changes are not about them.
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
+            if (hasWindowFocus()) model.refreshPins() else pinsChanged = true
+        }
+
         private fun changed() {
             if (hasWindowFocus()) model.refresh() else packagesChanged = true
         }
@@ -105,8 +112,14 @@ class LauncherActivity : Activity() {
         super.onResume()
         if (packagesChanged) {
             packagesChanged = false
+            pinsChanged = false
             model.refresh()
         } else {
+            // A shortcut pinned meanwhile (PinShortcutActivity) goes on the home screen now.
+            if (pinsChanged) {
+                pinsChanged = false
+                model.refreshPins()
+            }
             // The user may have allowed the badges in the system's settings meanwhile.
             model.checkNotificationAccess()
         }
@@ -149,6 +162,16 @@ class LauncherActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!widgets.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    companion object {
+        /**
+         * Whether a shortcut was pinned or unpinned since the launcher last looked: set by
+         * [PinShortcutActivity] and by Android's callback, read when the launcher comes back.
+         * Starts set, so that the first return reads the pins.
+         */
+        @Volatile
+        var pinsChanged = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -216,7 +239,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
      * Android's own launchers, instead of the system's default animation.
      */
     override fun launch(app: LauncherApp, from: Rect?) {
-        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val pin = PinnedShortcuts.parse(app.id)
+        val component = if (pin == null) ComponentName.unflattenFromString(app.id) ?: return else null
         val density = context.resources.displayMetrics.density
         val bounds = from?.let {
             android.graphics.Rect(
@@ -231,10 +255,15 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             null
         }
         try {
-            launcherApps.startMainActivity(component, user, bounds, options)
+            if (pin != null) {
+                launcherApps.startShortcut(pin.first, pin.second, bounds, options, user)
+            } else {
+                launcherApps.startMainActivity(component ?: return, user, bounds, options)
+            }
         } catch (e: RuntimeException) {
             // Removed or disabled since the list was read (ActivityNotFoundException,
-            // SecurityException): the tap does nothing, and the home screen stays.
+            // SecurityException, IllegalStateException for a shortcut): the tap does nothing,
+            // and the home screen stays.
         }
     }
 
@@ -274,8 +303,20 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun lockScreen() = LockService.lock()
 
     override fun showDetails(app: LauncherApp) {
-        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val component = PinnedShortcuts.parse(app.id)?.let { (pkg, _) ->
+            // A shortcut's app: its page needs a component, and any of the app's will do.
+            launcherApps.getActivityList(pkg, user).firstOrNull()?.componentName
+        } ?: ComponentName.unflattenFromString(app.id) ?: return
         launcherApps.startAppDetailsActivity(component, user, null, null)
+    }
+
+    override fun pinnedShortcuts(): List<LauncherApp>? = PinnedShortcuts.read(context, user)?.map { info ->
+        PinnedShortcuts.toApp(context, info, iconSide) { id, make -> icons.getOrPut(id, make) }
+    }
+
+    override fun unpin(pin: LauncherApp) {
+        val (pkg, id) = PinnedShortcuts.parse(pin.id) ?: return
+        PinnedShortcuts.unpin(context, pkg, id, user)
     }
 
     /**
@@ -285,6 +326,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
      */
     override fun shortcuts(app: LauncherApp): List<AppShortcut> {
         if (Build.VERSION.SDK_INT < 25 || !launcherApps.hasShortcutHostPermission()) return emptyList()
+        if (PinnedShortcuts.parse(app.id) != null) return emptyList()
         val component = ComponentName.unflattenFromString(app.id) ?: return emptyList()
         val query = LauncherApps.ShortcutQuery()
             .setPackage(component.packageName)
@@ -318,6 +360,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     }
 
     override fun canUninstall(app: LauncherApp): Boolean {
+        if (PinnedShortcuts.parse(app.id) != null) return false
         val component = ComponentName.unflattenFromString(app.id) ?: return false
         val info = try {
             context.packageManager.getApplicationInfo(component.packageName, 0)

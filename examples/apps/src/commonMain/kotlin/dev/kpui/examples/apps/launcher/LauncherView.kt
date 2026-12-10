@@ -474,7 +474,9 @@ class LauncherView(
                 is Removal.Widget -> removal.label
             }
             text("Remove $what from the home screen?") { size(18.px); weight(FontWeight.Medium) }
-            if (removal is Removal.App && !model.isFolder(removal.id)) {
+            if (removal is Removal.App && model.isPin(removal.id)) {
+                text("The shortcut is deleted; its app stays installed.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+            } else if (removal is Removal.App && !model.isFolder(removal.id)) {
                 text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
             }
             div {
@@ -483,15 +485,6 @@ class LauncherView(
                 dialogButton("removal-confirm", "Remove", primary = true) { model.confirmRemoval() }
             }
         }
-    }
-
-    private fun ParentElement.dialogButton(key: String, label: String, primary: Boolean, action: () -> Unit) = div {
-        id(key)
-        px(18.px); py(10.px); roundedFull(); cursorPointer()
-        bg(if (primary) rgb(0x8AB4F8) else Color.White.withAlpha(0.12f))
-        active { opacity(0.6f) }
-        onClick { action() }
-        text(label) { size(15.px); weight(FontWeight.Medium); color(if (primary) Color.Black else Color.White) }
     }
 
     // -----------------------------------------------------------------------------------------
