@@ -1427,7 +1427,7 @@ grid. Eighteen cases in `LayoutTest`, and the layout guide's address form in
 
 ### Input track (independent)
 
-- [ ] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
+- [x] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
 - [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
@@ -1447,6 +1447,18 @@ them.
   common API or after it instead of duplicating it.
 - Tests: `WindowTest` (moving between lines, selections across lines, wrapping), `ComponentsTest`
   for the styled component.
+- **Done.** `textArea` makes a `TextInput` with `isMultiLine`: the same caret, selection,
+  composition, touch handles and toolbar as a single line, so nothing is duplicated. Its text
+  is laid out at the area's width (or unbounded with `wrap(false)`) and is as tall as its lines,
+  `minLines` at least; the area is a scroll container like any other, so a height or maximum
+  height makes it scroll by wheel, finger and scrollbar, and the caret is kept in view through
+  I2's `scrollIntoView`. `TextLayout` gained `lineAt`, `lineStart`, `lineEnd`, `lineTop` and
+  `lineHeight` (common code in `ShapedTextLayout`, `StaticLayout` on old Androids). Enter breaks
+  the line and Ctrl+Enter submits; on Android the keyboard shows a line-break key. The goal
+  column is kept until something other than Up and Down moves the caret. The magnifier shows
+  the caret's line only. In `kpui-components`, `textArea` shares `textField`'s look and style
+  rules, then applies `textarea`'s. Tests: `TextAreaTest` (twelve cases, on the test shaper's
+  real lines) and `TextAreaComponentTest`.
 
 **I2 · Scrolling into view and scrollbar dragging.**
 - An element can ask its scroll containers to bring a rectangle into view. The window does so after

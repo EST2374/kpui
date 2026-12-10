@@ -8,7 +8,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** One font: 0.8 em above the baseline and 0.2 em below it, lines a tenth of an em thick. */
-private class FakeFonts : FontSystem {
+internal class FakeFonts : FontSystem {
     override fun font(family: String?, weight: FontWeight, italic: Boolean) = FontId(if (family == "tall") 1 else 0)
 
     override fun metrics(font: FontId, size: Float): FontMetrics {
@@ -40,7 +40,7 @@ private class FakeFonts : FontSystem {
  *
  * A line may break after a space and after a hyphen.
  */
-private class FakeShaper : TextShaper {
+internal class FakeShaper : TextShaper {
     var shaped = 0
 
     private fun isRtl(char: Char) = char in 'A'..'Z' || char == '#'

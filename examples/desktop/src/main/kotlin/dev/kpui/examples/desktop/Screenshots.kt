@@ -88,6 +88,20 @@ fun main(args: Array<String>) {
         window.window.keyDown(Keys.Home)
         repeat(6) { window.window.keyDown(Keys.Right, Modifiers(shift = true)) }
     }
+    shot("gallery-textarea", 1100, 760, ThemeMode.Light) { window ->
+        // Three paragraphs in the notes, the middle one long enough to wrap, then a selection
+        // from the middle of the first line down two lines on screen: across a line break and
+        // into the wrapped paragraph's second line.
+        window.clickText("Notes, as many lines as you like")
+        window.window.textInput("Shopping list")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("Milk, bread, apples, coffee beans and something for the weekend")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("Call the plumber")
+        window.window.keyDown(Keys.Home, Modifiers(control = true))
+        repeat(4) { window.window.keyDown(Keys.Right) }
+        repeat(2) { window.window.keyDown(Keys.Down, Modifiers(shift = true)) }
+    }
     shot("gallery-composition", 1100, 760, ThemeMode.Light) { window ->
         // An input method composing in the name field, after text that was committed: the
         // composition underlined, with the input method's caret after its second character.
@@ -595,6 +609,16 @@ private fun appShots(shot: Shot) {
         window.renderFrame()
         window.window.mouseDown(195f, 300f)
         for (k in 1..6) window.window.mouseMove(195f + 4f * k, 300f + 30f * k)
+    }
+    // G3: a video, paused at 0:12, with its controls between the picture and the bottom bar.
+    // The desktop has no player, so its thumbnail stands where the picture plays on a phone.
+    photo("photos-viewer-video") { model, window ->
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        val video = model.video!!
+        video.pause()
+        video.seek(12_000, dragging = false)
     }
     photo("photos-trash") { model, window ->
         repeat(5) {

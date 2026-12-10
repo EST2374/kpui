@@ -12,12 +12,32 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `maxW`, in its grid cell, or between the insets of an absolute box. `Style.margin` keeps an
   `auto` side as NaN.
 
+- `kpui-core`: on Android, `SystemAppearance.safeArea` follows the `KpuiView` in front. Every
+  activity of a process wrote its insets there, so one left behind with its keyboard open could
+  leave the keyboard's room in the safe area of the one in front: a launcher showed its dock in
+  the middle of the screen. A view now writes them only while it is in front, and again when
+  its window gets the focus back.
+
 - `kpui-core`: grid layout (roadmap L1). `grid()`, `gridCols(…)`, `gridRows(…)` and
   `gridAutoRows(…)` take tracks (`GridTrack`): lengths, `auto`, `Fr` (`1.fr`) and `MinMax`
   (`minmax(0.px, 1.fr)`); `gridCols(3)` makes three equal columns. Children are placed row by
   row, or with `colStart`, `rowStart`, `colSpan`, `rowSpan` and `colSpanFull`, and aligned in
   their cells with `items*`/`self*` and the new `justifyItems*`/`justifySelf*`. `Display` has
   `Grid`, `Style` the matching properties, and `Length` is now a `GridTrack`.
+
+- `kpui-core`: `textArea(value, onChange)`, a `TextInput` of several lines (roadmap I1). Enter
+  breaks the line, Ctrl+Enter (Cmd+Enter) calls `onSubmit`; Up and Down keep the caret's
+  column across shorter lines; Home and End act on the line on screen, Ctrl+Home and Ctrl+End
+  on the text; Page Up and Page Down move by the visible height. Lines wrap at its width unless
+  `wrap(false)`; it is `minLines(...)` tall and grows with its text up to a height or maximum
+  height, then scrolls and keeps the caret in view. Pasted and typed line breaks are kept, as
+  `\n`. On Android the soft keyboard offers a line break instead of "done". `TextLayout` gains
+  `lineAt`, `lineStart`, `lineEnd`, `lineTop` and `lineHeight`, with one-line defaults, and
+  `Window.acceptsMultiLineText` tells a host that the focused editor takes several lines.
+
+- `kpui-components`: `textArea(value, placeholder, minLines = 3, ...)`, a text area with the
+  look of `textField`; it follows the `textfield` style rules, then `textarea`
+  (`StyleSheetBuilder.textArea { }`).
 
 - `kpui-core`: an animated style (`animate`, `Window.animate`) whose target changes again within
   50 ms of its last change takes the new target at once, so a value driven continuously keeps

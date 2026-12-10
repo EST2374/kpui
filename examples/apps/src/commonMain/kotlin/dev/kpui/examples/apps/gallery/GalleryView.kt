@@ -43,7 +43,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
     private fun Div.library() {
-        navHost(model.nav, back = model::back) { screen ->
+        // A photo another app opened lies over its album, but back returns to that app: the
+        // stack below must not take it (the viewer takes it while it has details to close).
+        navHost(model.nav, back = model::back, takesBack = !(model.external && model.viewing != null)) { screen ->
             when (screen) {
                 GalleryScreen.Library -> tabsScreen()
                 is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }
@@ -698,6 +700,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         fun click(event: MouseEvent, item: MediaItem, stage: Size) {
             if (moved) return
             tapJob?.cancel()
+            if (event.clickCount >= 2 && item.video) {
+                // As the phone's gallery: a double tap on the left half goes back ten seconds,
+                // on the right half on. (A third tap is a single one again: touch counts no further than two.)
+                val video = model.video?.takeIf { it.item.id == item.id && it.ready } ?: return
+                val back = event.position.x - event.bounds.left < stage.width / 2
+                video.seek(video.position + if (back) -SKIP_MILLIS else SKIP_MILLIS, dragging = false)
+                return
+            }
             if (event.clickCount == 2) {
                 val z = zoomFor(item)
                 val fit = fitted(item.width, item.height, stage)
@@ -713,7 +723,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
 
         fun pinch(event: PinchEvent, item: MediaItem, stage: Size) {
-            if (event.phase != GesturePhase.Move || closing) return
+            if (event.phase != GesturePhase.Move || closing || item.video) return
             // Two fingers end whatever one finger was doing.
             drag = StageDrag.None
             moved = true
@@ -737,6 +747,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     Keys.Left -> model.previous()
                     Keys.Right -> model.next()
                     Keys.Escape -> model.back()
+                    Keys.Space -> model.video?.toggle() ?: event.propagate()
                     else -> event.propagate()
                 }
             }
@@ -805,8 +816,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     w((width * s).px); h((height * s).px)
                 }
                 val z = zoomFor(item)
-                val fit = fitted(item.width, item.height, stage)
-                val live = Rect((width - fit.width * z.scale) / 2 + z.x, (height - fit.height * z.scale) / 2 + z.y, fit.width * z.scale, fit.height * z.scale)
+                val live = box(item, stage, z)
                 // Where the photo comes from and goes back to, in the frame's own measure: its
                 // cell, if it opened from one and is still the photo shown; else a smaller
                 // version of itself, which fades.
@@ -835,13 +845,35 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
         // A neighbour beside the photo shown: fitted, ready for the swipe.
         fun Div.picture(item: MediaItem, stage: Size, z: PhotoZoom) {
-            val fit = fitted(item.width, item.height, stage)
+            val b = box(item, stage, z)
             div {
                 absolute()
-                left(((stage.width - fit.width * z.scale) / 2).px); top(((stage.height - fit.height * z.scale) / 2).px)
-                w((fit.width * z.scale).px); h((fit.height * z.scale).px)
+                left(b.x.px); top(b.y.px); w(b.width.px); h(b.height.px)
                 pictureLayers(item, false)
             }
+        }
+
+        // Where [item] shows on the stage at zoom [z]: a photo fitted to the whole screen, a
+        // video to [videoArea].
+        fun box(item: MediaItem, stage: Size, z: PhotoZoom): Rect {
+            if (item.video) {
+                val a = videoArea(stage)
+                val fit = fitted(item.width, item.height, Size(a.width, a.height))
+                return Rect(a.x + (a.width - fit.width) / 2, a.y + (a.height - fit.height) / 2, fit.width, fit.height)
+            }
+            val fit = fitted(item.width, item.height, stage)
+            return Rect((stage.width - fit.width * z.scale) / 2 + z.x, (stage.height - fit.height * z.scale) / 2 + z.y, fit.width * z.scale, fit.height * z.scale)
+        }
+
+        // Where a video shows (G3). Nothing kpui paints can lie over a platform view (K12): a
+        // bar over the video would hide it. So while the bars show, the video keeps between
+        // them, above its controls; with the bars hidden it has the whole screen.
+        fun videoArea(stage: Size): Rect {
+            if (!barsShown) return Rect(0f, 0f, stage.width, stage.height)
+            val safe = SystemAppearance.safeArea
+            val top = TOP_BAR + safe.top
+            val bottom = BOTTOM_BAR + VIDEO_CONTROLS + safe.bottom
+            return Rect(0f, top, stage.width, maxOf(0f, stage.height - top - bottom))
         }
 
         // The thumbnail the grid already loaded, at once, and the picture over it once it has
@@ -850,6 +882,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val picture = model.source.picture(item)
             img(model.source.thumbnail(item)) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
             if (picture.key in unreadable) {
+                // A video plays without its thumbnail.
+                if (item.video) {
+                    videoLayers(item)
+                    return
+                }
                 div {
                     absolute(); inset(0.px); center(); col(); gap(6.px); p(24.px)
                     bg(Black.withAlpha(0.6f))
@@ -862,12 +899,38 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // at the most; tiles of a 200 MP photo at the zoom's resolution are K9's.
             val request = CappedPicture(picture, if (zoomed) ZOOMED_PIXELS else Long.MAX_VALUE) { key -> unreadable = unreadable + key }
             img(request) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
-            if (item.video) {
-                // Videos play in G3; until then the mark says what it is.
-                div {
+            if (item.video) videoLayers(item)
+        }
+
+        // The video over its thumbnail (G3): the player's picture while it plays or pauses,
+        // the thumbnail with a play mark beside the page in front and once it ended, a message
+        // when it cannot be played. The native picture shows only where nothing covers it, so
+        // the play mark is never drawn over it.
+        fun Div.videoLayers(item: MediaItem) {
+            val video = model.video?.takeIf { it.item.id == item.id }
+            val key = video?.player?.key
+            when {
+                video != null && video.failed -> div {
+                    absolute(); inset(0.px); center(); col(); gap(6.px); p(24.px)
+                    bg(Black.withAlpha(0.6f))
+                    text("This video cannot be played") { size(15.px); color(White) }
+                    if (item.name.isNotEmpty()) text(item.name) { size(13.px); color(Dim); ellipsis() }
+                }
+                video != null && key != null && !video.ended -> platformView(key) {
+                    id("video-${item.id}")
+                    absolute(); inset(0.px)
+                }
+                else -> div {
                     absolute(); inset(0.px); center()
                     div {
+                        id("video-play-${item.id}")
                         size(64.px); roundedFull(); center(); bg(Black.withAlpha(0.5f))
+                        role(Role.Button); label("Play")
+                        // Beside the page in front it only says what it is; ended, it plays again.
+                        if (video != null) {
+                            cursorPointer()
+                            onClick { video.play() }
+                        }
                         icon(AppIcons.Play) { size(28.px); color(White) }
                     }
                 }
@@ -879,7 +942,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val safe = SystemAppearance.safeArea
             div {
                 absolute(); top(0.px); left(0.px); right(0.px)
-                row(); itemsCenter(); gap(12.px); h((64f + safe.top).px); pt(safe.top.px)
+                row(); itemsCenter(); gap(12.px); h((TOP_BAR + safe.top).px); pt(safe.top.px)
                 pl((12f + safe.left).px); pr((12f + safe.right).px)
                 bg(Black.withAlpha(0.35f))
                 roundButton("viewer-back", GalleryIcons.Back, "Back") { if (!model.back()) model.onLeave() }
@@ -908,7 +971,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 absolute(); bottom(0.px); left(0.px); right(0.px)
-                row(); justifyCenter(); itemsCenter(); h((80f + safe.bottom).px); pb(safe.bottom.px)
+                row(); justifyCenter(); itemsCenter(); h((BOTTOM_BAR + safe.bottom).px); pb(safe.bottom.px)
                 when {
                     model.trashOpen -> div {
                         // In the trash: back into the library, or gone for good.
@@ -928,6 +991,44 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                 }
             }
+            // The video's controls, above the bottom bar and below the picture: they cannot lie
+            // over it until K12.
+            val video = model.video?.takeIf { it.item.id == item.id && !it.failed }
+            if (video != null) {
+                div {
+                    id("video-controls")
+                    absolute(); left(0.px); right(0.px); bottom((BOTTOM_BAR + safe.bottom).px); h(VIDEO_CONTROLS.px)
+                    pl(safe.left.px); pr(safe.right.px)
+                    child(controlsFor(video))
+                }
+            }
+        }
+
+        // The controls of the video in front, a view of their own: the position moves several
+        // times a second while it plays, and only they render again for it.
+        private var controls: VideoControls? = null
+
+        fun controlsFor(video: VideoModel): VideoControls =
+            controls?.takeIf { it.video === video } ?: VideoControls(video).also { controls = it }
+    }
+
+    /** A video's play button, position, seek bar, length and sound (G3), in a row. */
+    private inner class VideoControls(val video: VideoModel) : View() {
+        override fun render(): Element = div {
+            row(); itemsCenter(); gap(10.px); hFull(); px(12.px)
+            roundButton("video-toggle", if (video.playing) AppIcons.Pause else AppIcons.Play, if (video.playing) "Pause" else "Play") { video.toggle() }
+            text(model.durationOf(video.position)) { size(13.px); color(White); flexNone() }
+            div {
+                // The exact frame once the finger lets go; the nearest key frame while it drags.
+                flex1(); minW(0.px)
+                onMouseUp { video.seekDone(); it.propagate() }
+                val length = maxOf(1L, video.duration).toFloat()
+                slider(video.position.toFloat().coerceIn(0f, length), range = 0f..length, enabled = video.ready, style = { wFull(); label("Position") }) {
+                    video.seek(it.toLong())
+                }
+            }
+            text(model.durationOf(video.duration)) { size(13.px); color(Dim); flexNone() }
+            roundButton("video-mute", if (video.muted) GalleryIcons.Muted else AppIcons.Volume, if (video.muted) "Sound on" else "Sound off") { video.toggleMute() }
         }
     }
 
@@ -1215,6 +1316,18 @@ private const val DETAILS_PULL = 0.08f
 /** How much a photo pulled down the whole height shrinks. */
 private const val PULL_SHRINK = 0.4f
 
+/** The viewer's top bar, under the status bar. */
+private const val TOP_BAR = 64f
+
+/** The viewer's bottom bar, over the navigation bar. */
+private const val BOTTOM_BAR = 80f
+
+/** The row of a video's controls, above the bottom bar (G3). */
+private const val VIDEO_CONTROLS = 56f
+
+/** How far a double tap on a video skips, back or on. */
+private const val SKIP_MILLIS = 10_000L
+
 /** How long a tap waits for a second one before it shows or hides the bars. */
 private const val DOUBLE_TAP_WAIT = 300L
 
@@ -1264,6 +1377,7 @@ private object GalleryIcons {
     const val More = "M12 5.5v.01M12 12v.01M12 18.5v.01"
     const val Restore = "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"
     const val Close = "M6 6l12 12M18 6 6 18"
+    const val Muted = "M4 9h4l5-4.5v15L8 15H4zM16 9.5l5 5M21 9.5l-5 5"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Undo = "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
     const val Redo = "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"
