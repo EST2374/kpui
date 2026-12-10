@@ -140,6 +140,112 @@ class NavTest {
     }
 
     @Test
+    fun theTopScreenFollowsTheBackGestureAndPopsFromWhereItIs() {
+        val (window, model) = open()
+        window.click("open-1")
+        window.slide()
+        window.window.backStarted(0f, BackEdge.Left)
+        window.window.backProgressed(0.5f, BackEdge.Left)
+        window.advance(0)
+        val moved = window.boundsOf("next").x
+        assertTrue(moved > 0f && moved < 390f * 0.5f, "the top screen moved with the finger: $moved")
+        assertTrue(window.find { it.key == "open-1" }.isNotEmpty(), "the screen below shows during the gesture")
+        assertTrue(window.boundsOf("open-1").x < 0f, "and comes in from the left")
+        assertEquals(Screen.Item(1), model.nav.top, "nothing popped yet")
+
+        assertTrue(window.window.back())
+        window.renderFrame()
+        window.advance(NAV_SLIDE_MILLIS / 4L)
+        val leaving = window.boundsOf("next").x
+        assertTrue(leaving > moved && leaving < 390f, "the pop goes on from where the gesture left the screen: $leaving")
+        window.slide()
+        assertFalse(window.shows("Item 1"))
+        assertEquals(0f, window.boundsOf("open-1").x)
+        assertEquals(null, model.nav.gesture)
+    }
+
+    @Test
+    fun aCancelledGestureGlidesBack() {
+        val (window, model) = open()
+        window.click("open-1")
+        window.slide()
+        window.window.backStarted(0.1f, BackEdge.Left)
+        window.window.backProgressed(0.8f, BackEdge.Left)
+        window.advance(0)
+        val moved = window.boundsOf("next").x
+        window.window.backCancelled()
+        // The glide starts with the first frame drawn after the change.
+        window.renderFrame()
+        window.advance(NAV_SLIDE_MILLIS / 2L)
+        val half = window.boundsOf("next").x
+        assertTrue(half > 0f && half < moved, "half way back: $half")
+        assertTrue(window.find { it.key == "open-1" }.isNotEmpty(), "the screen below stays drawn until the top one is in place")
+        window.slide()
+        assertEquals(0f, window.boundsOf("next").x)
+        assertTrue(window.find { it.key == "open-1" }.isEmpty())
+        assertEquals(Screen.Item(1), model.nav.top)
+    }
+
+    @Test
+    fun aGestureFromTheRightEdgeLeavesToTheLeft() {
+        val (window, model) = open()
+        window.click("open-1")
+        window.slide()
+        window.window.backStarted(0f, BackEdge.Right)
+        window.window.backProgressed(0.5f, BackEdge.Right)
+        window.advance(0)
+        assertTrue(window.boundsOf("next").x < 0f, "the screen moves away from the right edge")
+        assertTrue(window.boundsOf("open-1").x > 0f, "the one below shows on the right")
+        window.window.back()
+        window.renderFrame()
+        window.advance(NAV_SLIDE_MILLIS / 2L)
+        assertTrue(window.boundsOf("next").x < 0f, "and the popped screen leaves to the left")
+        window.slide()
+        assertEquals(Screen.Home, model.nav.top)
+        assertEquals(1f, model.nav.exitSign, "the next pop leaves to the right again")
+    }
+
+    @Test
+    fun aBackThatDoesNotPopEndsTheGesture() {
+        val model = Model()
+        var closed = 0
+        val view = object : View() {
+            override fun render(): Element = surface(Themes(light = Theme.light(), dark = Theme.dark())) {
+                col()
+                // A model whose back first closes something of its own, as the gallery's selection.
+                navHost(model.nav, back = { closed++; true }) { screen ->
+                    div { id(if (screen == Screen.Home) "home" else "item"); h(44.px); onClick { }; text(screen.toString()) }
+                }
+            }
+        }
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        host = window
+        model.nav.reset(listOf(Screen.Home, Screen.Item(1)))
+        // The gesture goes to the onBack of the frame painted last.
+        window.renderFrame()
+        window.window.backStarted(0f, BackEdge.Left)
+        window.window.backProgressed(0.6f, BackEdge.Left)
+        window.advance(0)
+        assertTrue(window.boundsOf("item").x > 0f)
+        assertTrue(window.window.back())
+        assertEquals(1, closed)
+        assertEquals(null, model.nav.gesture)
+        window.slide()
+        assertEquals(0f, window.boundsOf("item").x, "the screen glided back into place")
+        assertEquals(Screen.Item(1), model.nav.top)
+    }
+
+    @Test
+    fun noGestureAtTheFirstScreen() {
+        val (window, model) = open()
+        window.window.backStarted(0f, BackEdge.Left)
+        window.window.backProgressed(0.5f, BackEdge.Left)
+        window.advance(0)
+        assertEquals(null, model.nav.gesture, "back leaves the app there; the platform animates it")
+        assertEquals(0f, window.boundsOf("open-1").x)
+    }
+
+    @Test
     fun replaceAndResetDoNotSlide() {
         val (window, model) = open()
         model.nav.push(Screen.Item(1))
