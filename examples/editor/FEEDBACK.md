@@ -109,3 +109,23 @@ and what would have helped. When a framework change resolves a point, mark it *D
     editor (`IdeView.goToFile`), Up/Down and all. *Would help:* a `quickPick` in the components
     that the palette is one use of: entries of any kind, a fuzzy filter or the caller's own,
     marks on the matched letters.
+
+## Stage E3 (language support, part 1)
+
+22. **A popover at a place inside a scrolled element.** The hover card belongs under a word of
+    the code; `popover(at = ...)` takes a point in window coordinates, so the view works it out
+    from the last event's bounds, the scroll offset, the gutter and the line's layout. Text
+    inputs anchor theirs with `Popover.anchorAt`, which is internal. *Would help:* a public
+    anchor given as a rectangle that is asked for when the popover is painted.
+23. **Leaving for the popover counts as leaving.** The card should stay while the pointer moves
+    from the word onto it, but the code's `onHover(false)` comes as soon as the pointer is over
+    the card. Workaround: hiding after a short delay unless the card's own `onHover` says the
+    pointer is in it. `popoverOnHover` does this right for a whole element; *would help:* the
+    same for a popover opened from code.
+24. **Resting the pointer is a timer per move.** Hover starts a coroutine with `delay` on every
+    move to a new word and cancels the last. *Would help:* an event for a pointer that rested
+    some milliseconds at a point.
+25. **A text in a block cannot have an id.** `text("1 error") { id("errors") }` is refused by
+    the DSL scoping, since `id` resolves to the `Div` around it; the tests find the status by
+    its text instead.
+

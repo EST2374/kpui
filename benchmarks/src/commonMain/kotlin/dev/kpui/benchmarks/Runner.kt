@@ -12,6 +12,10 @@ import dev.kpui.VirtualClock
 import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.sortedForListing
+import dev.kpui.editor.model.lsp.Diagnostic
+import dev.kpui.editor.model.lsp.LspPosition
+import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.ui.IdeView
 import dev.kpui.editor.ui.NextTab
 import dev.kpui.editor.ui.SampleCode
@@ -129,7 +133,7 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "ideSwitch", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorProblems", "ideSwitch", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
@@ -138,6 +142,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "textHeavy" -> textHeavy()
         "editorScroll" -> editorScroll()
         "editorType" -> editorType()
+        "editorProblems" -> editorProblems()
         "ideSwitch" -> ideSwitch()
         "feed" -> feed()
         "idle" -> idle()
@@ -148,7 +153,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
-        "editorScroll", "editorType" -> "codeEditor"
+        "editorScroll", "editorType", "editorProblems" -> "codeEditor"
         "ideSwitch" -> "ide"
         "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
@@ -318,6 +323,43 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             listOf(
                 Measurement("type", "typing a character per frame in the middle of a file of ${config.editorFileLines} lines, a line break every $TYPE_LINE", type),
                 Measurement("caret", "moving the caret a line per frame there", move),
+            ),
+        )
+    }
+
+    // The editor of track E (roadmap E3) with a language server's problems marked: one every
+    // PROBLEM_EVERY lines of the same file, errors and warnings in turn. Scrolling draws their
+    // wavy lines; typing changes the text, so the problems are placed on lines again.
+    private fun editorProblems(): ScenarioResult {
+        val (target, editor) = openCodeEditor()
+        editor.show(EDITOR_FILE, editorFile)
+        val lines = editor.code.document.rope.lineCount
+        editor.code.diagnostics = (0 until lines step PROBLEM_EVERY).map { line ->
+            Diagnostic(
+                LspRange(LspPosition(line, 4), LspPosition(line, 12)),
+                if (line / PROBLEM_EVERY % 2 == 0) Severity.Error else Severity.Warning,
+                "Problem on line ${line + 1}",
+            )
+        }
+        val window = target.window
+        settle(target)
+        val x = CODE_WIDTH / 2f
+        val y = CODE_HEIGHT / 2f
+        val scroll = measure(target, scrolling(window, x, y, editor.code.lineHeight))
+        window.mouseDown(x, y)
+        window.mouseUp(x, y)
+        settle(target)
+        var typed = 0
+        val type = measure(target) {
+            if (++typed % TYPE_LINE == 0) window.keyDown(Keys.Enter) else window.textInput("a")
+        }
+        val count = editor.code.diagnostics.size
+        target.dispose()
+        return ScenarioResult(
+            "editorProblems",
+            listOf(
+                Measurement("scroll", "scrolling a file of ${config.editorFileLines} lines with $count problems marked, a line per frame", scroll),
+                Measurement("type", "typing a character per frame there, which places the problems again", type),
             ),
         )
     }
@@ -534,6 +576,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         const val CODE_HEIGHT = 800
         const val EDITOR_FILE = "Large.kt"
         const val TYPE_LINE = 30
+        const val PROBLEM_EVERY = 50
         const val PROJECT_ROOT = "/project"
     }
 }

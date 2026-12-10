@@ -6,6 +6,12 @@ import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.lsp.LanguageService
+import dev.kpui.editor.model.lsp.LspDocument
+import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.offsetsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,8 +21,12 @@ import kotlinx.coroutines.withContext
  * and where the caret is; a find bar (Ctrl+F, with replace on Ctrl+R) over the code. [open]
  * reads a file through [fs] and Ctrl+S writes it back; [show] puts text in directly, as tests
  * and benchmarks do. The IDE shell (E2) and the phone shell (EM2) will embed the same [code] view.
+ *
+ * With [languages] (stage E3), a file read from [fs] is connected to the language server for
+ * its kind: its problems are marked, hover shows what the server says, Ctrl+B goes to a
+ * declaration ([onNavigate] for one in another file).
  */
-class EditorView(private val fs: ProjectFs? = null) : View() {
+class EditorView(private val fs: ProjectFs? = null, private val languages: LanguageService? = null) : View() {
     /** The name of the file shown, or `null` before one was opened. */
     var fileName: String? by state(null)
         private set
@@ -74,22 +84,81 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
     /** The code view, with the text and how it is coloured. */
     val code = CodeView()
 
+    /** The file as its language server sees it, or `null` without one. */
+    var language: LspDocument? = null
+        private set
+
+    /** Opens a declaration in another file; see [CodeView.onNavigate]. */
+    var onNavigate: ((LspLocation) -> Boolean)?
+        get() = code.onNavigate
+        set(value) {
+            code.onNavigate = value
+        }
+
+    /** The path of the file shown, or `null` for text that was only [show]n. */
+    val path: String? get() = filePath
+
+    /** How many errors and warnings the language server reports for the file. */
+    fun problemCounts(): Pair<Int, Int> {
+        val all = code.diagnostics
+        return all.count { it.severity == Severity.Error } to all.count { it.severity == Severity.Warning }
+    }
+
     /** Shows [text] as the content of a file named [name]; its extension picks the highlighting. */
     fun show(name: String, text: String) = show(name, Rope.of(text), null)
 
     private var opened = 0
-    private var path: String? = null
+    private var filePath: String? = null
     private var saving by state(false)
+    private var revealOnOpen: LspRange? = null
 
     private fun show(name: String, rope: Rope, from: String?) {
         code.tokenizer = Tokenizer.forFile(name)
         code.rope = rope
         code.documentKey = ++opened
-        path = from
+        filePath = from
         fileName = name
         error = null
         loading = false
         closeFind()
+        connect(from)
+        revealOnOpen?.let { reveal(it) }
+        revealOnOpen = null
+    }
+
+    // Connects the text to the language server for its kind, after the text is in place: the
+    // server is sent the file as it is now.
+    private fun connect(from: String?) {
+        language?.detach()
+        language = null
+        code.language = null
+        code.diagnostics = emptyList()
+        val service = languages ?: return
+        val lsp = service.attach(from ?: return, code.document) ?: return
+        language = lsp
+        code.language = lsp
+        code.diagnostics = lsp.diagnostics
+        lsp.onDiagnostics = { code.diagnostics = it }
+    }
+
+    /** Stops telling the language server about this file, as closing its tab does. */
+    fun disconnect() {
+        language?.detach()
+        language = null
+        code.language = null
+    }
+
+    /**
+     * Puts the caret at the start of [range] and scrolls to it; a file still being read does
+     * it once it is shown.
+     */
+    fun reveal(range: LspRange) {
+        if (loading) {
+            revealOnOpen = range
+            return
+        }
+        code.document.setCaret(code.document.rope.offsetsOf(range).first)
+        code.refresh(reveal = true)
     }
 
     /** Reads the file at [path] through the [ProjectFs] this view was made with, and shows it. */
@@ -119,7 +188,7 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
      */
     fun save() {
         val files = fs ?: return
-        val target = path ?: return
+        val target = filePath ?: return
         val document = code.document
         val rope = document.rope
         saving = true
@@ -129,6 +198,7 @@ class EditorView(private val fs: ProjectFs? = null) : View() {
                 files.write(target, text)
                 // Only what was written counts as saved: typing while it was written stays modified.
                 if (document.rope === rope) document.markSaved()
+                language?.saved()
                 error = null
             } catch (cancelled: CancellationException) {
                 throw cancelled

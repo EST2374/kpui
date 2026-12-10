@@ -12,6 +12,14 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
+import dev.kpui.editor.model.lsp.Diagnostic
+import dev.kpui.editor.model.lsp.LspDocument
+import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.offsetsOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -39,7 +47,20 @@ class CodeColors(
     val bracket: Color = Color(0x3322764A),
     /** Behind a match of the find bar. */
     val match: Color = Color(0x40E0A030),
+    /** The wavy line under an error, and its line number. */
+    val error: Color = rgb(0xD1453B),
+    /** The same for a warning. */
+    val warning: Color = rgb(0xC98A12),
+    /** The same, straight and thin, for a piece of information. */
+    val information: Color = rgb(0x3B7FC4),
 ) {
+    /** The colour of a problem of [severity]. */
+    fun of(severity: Severity): Color = when (severity) {
+        Severity.Error -> error
+        Severity.Warning -> warning
+        Severity.Information, Severity.Hint -> information
+    }
+
     /** The colour of a token of [kind]. */
     fun of(kind: TokenKind): Color = when (kind) {
         TokenKind.Keyword -> keyword
@@ -69,7 +90,7 @@ class CodeColors(
             function = rgb(0x86C3E3), number = rgb(0x7CB9E8), string = rgb(0xD9A866), template = rgb(0xE88A7A),
             comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
-            match = Color(0x50D9A866),
+            match = Color(0x50D9A866), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -138,6 +159,29 @@ class CodeView : View() {
     private var focused by state(false)
 
     /**
+     * The file as a language server sees it (stage E3): hover asks it what the code under the
+     * pointer is, Ctrl+B and Ctrl+click where it is declared. `null` without a server.
+     */
+    var language: LspDocument? = null
+
+    /** The problems to mark in the text: a wavy line under each, and the colour of its line number. */
+    var diagnostics: List<Diagnostic> by state(emptyList())
+
+    /**
+     * Opens a declaration found in another file; returns whether it could. The IDE opens the
+     * file in a tab; without a handler, or when it returns false, a note says where it is.
+     */
+    var onNavigate: ((LspLocation) -> Boolean)? = null
+
+    // The card over the code with the problems and the server's hover text at a place, or a note.
+    private class HoverCard(val at: Point, val diagnostics: List<Diagnostic>, val text: String?)
+
+    private var hoverCard: HoverCard? by state(null)
+    private var hoverJob: Job? = null
+    private var hoverRange: IntRange? = null
+    private var pointerInCard = false
+
+    /**
      * Called when the code takes the focus, by a click or a key: the IDE makes the editor group
      * it is in the active one. A press inside the code does not reach the elements around it.
      */
@@ -151,7 +195,9 @@ class CodeView : View() {
     private val scroll = ScrollHandle()
 
     // What the last paint and event saw, for keeping the caret in view and placing the input
-    // method's window: the list's size, the gutter's width, the primary caret's x.
+    // method's window: the list's place and size, the gutter's width, the primary caret's x.
+    private var viewportX = 0f
+    private var viewportY = 0f
     private var viewportWidth = 0f
     private var viewportHeight = 0f
     private var gutterWidth = 0f
@@ -226,6 +272,8 @@ class CodeView : View() {
         val bracket = if (hasFocus && primary.isEmpty) Brackets.match(text, primary.head, lines, limit = BRACKET_SCAN) else null
         val found = searchMatches()
         val primaryLine = text.lineOf(primary.head)
+        val problems = diagnosticLines()
+        val card = hoverCard
 
         val box = Div()
         box.apply {
@@ -243,18 +291,255 @@ class CodeView : View() {
                 val content = lines.tokens(line, tokens)
                 val lineStart = text.lineStart(line)
                 val lineEnd = lineStart + content.length
-                val marks = LineMarks.collect(lineStart, lineEnd, content, tab, selections, primary, composition, bracket, found)
+                val lineProblems = if (problems.isEmpty()) null else problems[line]?.let { lineProblems(it, lineStart, content.length) }
+                val marks = LineMarks.collect(lineStart, lineEnd, content, tab, selections, primary, composition, bracket, found, lineProblems)
                 if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
+                // The worst problem of the line colours its number, as the gutter's marker.
+                val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
                 text("${line + 1}") {
                     w(gutter.px); shrink0(); pr(GUTTER_PADDING.px); textEnd()
-                    color(if (line == primaryLine && hasFocus) colors.text else colors.gutter)
+                    color(
+                        when {
+                            worst >= 0 -> colors.of(SEVERITIES[worst])
+                            line == primaryLine && hasFocus -> colors.text
+                            else -> colors.gutter
+                        },
+                    )
+                    if (worst == Severity.Error.ordinal) semibold()
                 }
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
                 if (!marks.isEmpty) code.add(marksCanvas(marks, expandLine(content, tab), colors, hasFocus, line == primaryLine))
                 addPieces(code, content, tokens, colors, tab, pieces)
             }
+            popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, at = card?.at, takesFocus = false, gap = 2f) {
+                if (card != null) hoverBox(this, card, colors)
+            }
         }
         return box
+    }
+
+    // The card: each problem in its colour, then what the server said, as code.
+    private fun hoverBox(box: Div, card: HoverCard, colors: CodeColors) {
+        val palette = theme.palette
+        box.apply {
+            id("hover")
+            col(); gap(6.px); p(8.px); maxW(640.px); maxH(320.px); overflowYScroll()
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            textSize(12.px); fontFamily("sans-serif")
+            onHover {
+                pointerInCard = it
+                if (!it) hideHoverSoon()
+            }
+            for (problem in card.diagnostics) {
+                div {
+                    row(); gap(6.px); itemsStart()
+                    text(problem.severity.name) { color(colors.of(problem.severity)); semibold(); shrink0() }
+                    text(problem.message) { textColor(palette.text) }
+                    val source = listOfNotNull(problem.source, problem.code).joinToString(" ")
+                    if (source.isNotEmpty()) text(source) { textColor(palette.textMuted); shrink0() }
+                }
+            }
+            val said = card.text
+            if (said != null) {
+                if (card.diagnostics.isNotEmpty()) div { h(1.px); bg(palette.border) }
+                div {
+                    col(); fontFamily(MONOSPACE); textColor(palette.text)
+                    for (line in said.lines().take(MAX_HOVER_LINES)) text(line.ifEmpty { " " })
+                }
+            }
+        }
+    }
+
+    /** The problems of [diagnostics] whose range covers [offset], or touches it when empty. */
+    fun diagnosticsAt(offset: Int): List<Diagnostic> {
+        val rope = document.rope
+        return diagnostics.filter {
+            val range = rope.offsetsOf(it.range)
+            offset in range.first..maxOf(range.first, range.last + 1)
+        }
+    }
+
+    // The problems per line, as triples of start character, end character (-1: to the line's
+    // end) and severity. Built from the protocol's lines once per list of problems, without the
+    // text: typing does not place them again, and they stay where the server saw them until it
+    // publishes new ones. A problem over many lines marks the first ones.
+    private var problemsFor: List<Diagnostic>? = null
+    private var problemLines: Map<Int, IntArray> = emptyMap()
+
+    private fun diagnosticLines(): Map<Int, IntArray> {
+        val list = diagnostics
+        if (problemsFor === list) return problemLines
+        val lines = HashMap<Int, IntArray>()
+        for (problem in list) {
+            if (problem.severity == Severity.Hint) continue
+            val start = problem.range.start
+            val end = problem.range.end
+            val last = minOf(end.line, start.line + MAX_PROBLEM_LINES)
+            for (line in start.line..last) {
+                val from = if (line == start.line) start.character else 0
+                val to = if (line == end.line) end.character else -1
+                // Lines after the first that the range only ends on, at their start, show nothing.
+                if (line != start.line && to == 0) continue
+                lines[line] = (lines[line] ?: IntArray(0)) + intArrayOf(from, to, problem.severity.ordinal)
+            }
+        }
+        problemsFor = list
+        problemLines = lines
+        return lines
+    }
+
+    // A line's problems from [diagnosticLines] in offsets of the text: clamped to the line, and
+    // an empty one, or one at the line's end, a character wide.
+    private fun lineProblems(triples: IntArray, lineStart: Int, length: Int): IntArray {
+        val out = IntArray(triples.size)
+        var i = 0
+        while (i < triples.size) {
+            val from = min(triples[i], length)
+            var to = if (triples[i + 1] < 0) length else min(triples[i + 1], length)
+            if (to <= from) to = from + 1
+            out[i] = lineStart + from
+            out[i + 1] = lineStart + to
+            out[i + 2] = triples[i + 2]
+            i += 3
+        }
+        return out
+    }
+
+    private fun worstSeverity(triples: IntArray): Int {
+        var worst = Int.MAX_VALUE
+        var i = 2
+        while (i < triples.size) {
+            worst = min(worst, triples[i])
+            i += 3
+        }
+        return worst
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Hover, go to declaration
+    // -----------------------------------------------------------------------------------------
+
+    // The pointer moved over the code: after a pause on a word, the card shows what is there.
+    private fun onPointerMove(event: MouseEvent) {
+        if (event.pointer == PointerKind.Touch || dragging) return
+        remember(event)
+        val offset = offsetUnderPointer(event)
+        val current = hoverRange
+        if (offset != null && current != null && offset in current) return
+        hideHover()
+        if (offset == null) return
+        val (from, to) = document.wordAt(offset)
+        val range = from until maxOf(to, from + 1)
+        hoverRange = range
+        val problems = diagnosticsAt(offset)
+        val blank = offset >= document.rope.length || document.rope[offset].let { it == ' ' || it == '\t' || it == '\n' }
+        if (problems.isEmpty() && (language == null || blank)) return
+        val at = pointAt(from, below = true)
+        hoverJob = launch {
+            delay(HOVER_MILLIS)
+            showHover(offset, at, range)
+        }
+    }
+
+    private suspend fun showHover(offset: Int, at: Point, range: IntRange?) {
+        val problems = diagnosticsAt(offset)
+        val said = try {
+            language?.hover(offset)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        }
+        if (range != null && hoverRange != range) return
+        if (problems.isEmpty() && said == null) return
+        hoverCard = HoverCard(at, problems, said?.text)
+    }
+
+    /** Shows the card for the code at the primary caret, as Ctrl+Q does. */
+    fun showHoverAtCaret() {
+        val head = document.primary.head
+        hideHover()
+        val at = pointAt(head, below = true)
+        hoverJob = launch { showHover(head, at, null) }
+    }
+
+    private fun note(text: String, offset: Int) {
+        hideHover()
+        hoverCard = HoverCard(pointAt(offset, below = true), emptyList(), text)
+    }
+
+    /** Hides the hover card, and stops waiting to show one. */
+    fun hideHover() {
+        hoverJob?.cancel()
+        hoverJob = null
+        hoverRange = null
+        if (hoverCard != null) hoverCard = null
+    }
+
+    // Leaving the code for the card keeps the card; leaving both hides it.
+    private fun hideHoverSoon() {
+        if (hoverCard == null) return
+        hoverJob?.cancel()
+        hoverJob = launch {
+            delay(LEAVE_MILLIS)
+            if (!pointerInCard) hideHover()
+        }
+    }
+
+    /**
+     * Goes to where the code at [offset] is declared, as Ctrl+B and Ctrl+click do: in this
+     * file the caret moves there, another file goes to [onNavigate].
+     */
+    fun goToDeclaration(offset: Int = document.primary.head) {
+        val lsp = language ?: return
+        hideHover()
+        launch {
+            val found = try {
+                lsp.definition(offset)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            val target = found.firstOrNull()
+            when {
+                target == null -> note("Cannot find a declaration to go to", offset)
+                target.uri == lsp.uri -> {
+                    document.setCaret(document.rope.offsetsOf(target.range).first)
+                    refresh(reveal = true)
+                }
+                onNavigate?.invoke(target) != true -> note("Declared in ${target.uri.substringAfterLast('/')}, outside the project", offset)
+            }
+        }
+    }
+
+    // The offset of the character under the pointer, or null where there is none (past a line's end).
+    private fun offsetUnderPointer(event: MouseEvent): Int? {
+        val rope = document.rope
+        val y = event.position.y - event.bounds.y + scroll.scrollY
+        val line = (y / lineHeight).toInt()
+        if (line !in 0 until rope.lineCount) return null
+        val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
+        if (x < 0f) return null
+        val expanded = expandLine(rope.line(line), tabSize)
+        val layout = event.window.text.layout(expanded, codeStyle())
+        if (x > layout.width) return null
+        // The character the pointer is on, not the gap nearest to it.
+        val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
+        return document.offsetAtColumn(line, column)
+    }
+
+    // Where the character at [offset] is, in window coordinates: its left edge at the bottom of
+    // its line with [below], else at the top.
+    private fun pointAt(offset: Int, below: Boolean): Point {
+        val rope = document.rope
+        val line = rope.lineOf(offset)
+        val content = rope.line(line)
+        val expanded = expandLine(content, tabSize)
+        val column = columnIn(content, offset - rope.lineStart(line), tabSize).coerceAtMost(expanded.length)
+        val x = lastWindow?.text?.layout(expanded, codeStyle())?.caretX(column) ?: (column * fontSize * DIGIT_WIDTH)
+        val top = line * lineHeight - scroll.scrollY
+        return Point(viewportX + gutterWidth + x - scroll.scrollX, viewportY + top + if (below) lineHeight else 0f)
     }
 
     // The list's own handlers: it takes focus, keys, typed text, the input method and the mouse.
@@ -284,7 +569,15 @@ class CodeView : View() {
                 Rect(gutterWidth + primaryCaretX - scroll.scrollX, line * lineHeight - scroll.scrollY, 2f, lineHeight)
             }
             onMouseDown { event -> onPress(event) }
-            onMouseMove { event -> if (event.isDragging) onDrag(event) else event.propagate() }
+            onMouseMove { event ->
+                if (event.isDragging) {
+                    onDrag(event)
+                } else {
+                    onPointerMove(event)
+                    event.propagate()
+                }
+            }
+            onHover { inside -> if (!inside) hideHoverSoon() }
             onMouseUp { event ->
                 dragging = false
                 event.propagate()
@@ -307,7 +600,15 @@ class CodeView : View() {
             return
         }
         remember(event)
+        hideHover()
         val offset = offsetAt(event)
+        if (event.modifiers.primary && event.clickCount == 1 && language != null) {
+            // Ctrl+click goes to the declaration, as in IntelliJ.
+            document.setCaret(offset)
+            refresh()
+            goToDeclaration(offset)
+            return
+        }
         when {
             event.clickCount >= 3 -> {
                 document.selectLine(document.rope.lineOf(offset))
@@ -368,6 +669,7 @@ class CodeView : View() {
         val doc = document
         val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
         val editable = !readOnly
+        hideHover()
         when {
             event.key == Keys.Left -> doc.move(if (word) Motion.WordLeft else Motion.Left, shift)
             event.key == Keys.Right -> doc.move(if (word) Motion.WordRight else Motion.Right, shift)
@@ -391,6 +693,14 @@ class CodeView : View() {
             m.primary && event.key == "z" && !shift && editable -> doc.undo()
             m.primary && (event.key == "y" || event.key == "z" && shift) && editable -> doc.redo()
             m.alt && event.key == "j" && !shift -> doc.selectNextOccurrence()
+            (m.primary && event.key == "b" && !shift || event.key == "f12") && language != null -> {
+                goToDeclaration()
+                return
+            }
+            m.primary && event.key == "q" && !shift -> {
+                showHoverAtCaret()
+                return
+            }
             else -> {
                 event.propagate()
                 return
@@ -401,6 +711,8 @@ class CodeView : View() {
 
     // Keeps the sizes an event saw, for scrolling the caret into view and for PageDown.
     private fun remember(event: InputEvent) {
+        viewportX = event.bounds.x
+        viewportY = event.bounds.y
         viewportWidth = event.bounds.width
         viewportHeight = event.bounds.height
         lastWindow = event.window
@@ -410,11 +722,15 @@ class CodeView : View() {
 
     /** Scrolls so that the primary caret is in view, with the window of the last event if [using] is null. */
     private fun revealPrimary(using: Window?) {
-        val cx = using ?: lastWindow ?: return
-        if (viewportHeight <= 0f) return
         val rope = document.rope
         val head = document.primary.head
         val line = rope.lineOf(head)
+        val cx = using ?: lastWindow
+        if (cx == null || viewportHeight <= 0f) {
+            // Not shown yet (a file opened to show a declaration): a few lines below the top.
+            scroll.scrollTo(0f, max(0f, (line - 5) * lineHeight))
+            return
+        }
         val top = line * lineHeight
         var y = scroll.scrollY
         if (top < y) y = top else if (top + lineHeight > y + viewportHeight) y = top + lineHeight - viewportHeight
@@ -463,6 +779,29 @@ class CodeView : View() {
             span(marks.selections, colors.selection, 0f, height)
             for (column in marks.brackets) span(intArrayOf(column, column + 1), colors.bracket, 2f, height - 2f)
             span(marks.composition, colors.text, height - 4f, height - 3f)
+            var p = 0
+            while (p < marks.problems.size) {
+                val left = x(marks.problems[p])
+                val right = max(left + 4f, x(marks.problems[p + 1]))
+                val severity = SEVERITIES[marks.problems[p + 2]]
+                val color = colors.of(severity)
+                val base = height - 2.5f
+                if (severity == Severity.Information) {
+                    line(Point(left, base), Point(right, base), color, 1f)
+                } else {
+                    // A wavy line, two pixels a wave.
+                    val wave = Path().moveTo(left, base)
+                    var wx = left
+                    var up = true
+                    while (wx < right) {
+                        wx = min(wx + 2f, right)
+                        wave.lineTo(wx, if (up) base - 2f else base)
+                        up = !up
+                    }
+                    path(wave, stroke = color, strokeWidth = 1f)
+                }
+                p += 3
+            }
             if (marks.caretPrimary >= 0 && isPrimaryLine) primaryCaretX = x(marks.caretPrimary)
             if (hasFocus) for (column in marks.carets) quad(Rect(x(column) - 0.75f, 2f, 1.5f, height - 4f), colors.caret)
         }
@@ -501,6 +840,11 @@ class CodeView : View() {
         const val DIGIT_WIDTH = 0.62f
         const val GUTTER_PADDING = 12f
         const val BRACKET_SCAN = 20_000
+        const val HOVER_MILLIS = 500L
+        const val LEAVE_MILLIS = 300L
+        const val MAX_HOVER_LINES = 40
+        const val MAX_PROBLEM_LINES = 200
+        val SEVERITIES = Severity.entries.toTypedArray()
         const val CHARACTER = 0
         const val WORD = 1
         const val LINE = 2
@@ -520,12 +864,14 @@ internal class LineMarks(
     val composition: IntArray,
     val brackets: IntArray,
     val matches: IntArray,
+    /** Start column, end column and severity ordinal of each problem on the line. */
+    val problems: IntArray = None,
 ) {
     val isEmpty: Boolean
-        get() = selections.isEmpty() && carets.isEmpty() && composition.isEmpty() && brackets.isEmpty() && matches.isEmpty()
+        get() = selections.isEmpty() && carets.isEmpty() && composition.isEmpty() && brackets.isEmpty() && matches.isEmpty() && problems.isEmpty()
 
     companion object {
-        private val None = IntArray(0)
+        internal val None = IntArray(0)
 
         fun collect(
             lineStart: Int,
@@ -537,6 +883,7 @@ internal class LineMarks(
             composition: IntArray?,
             bracket: Pair<Int, Int>?,
             matches: List<IntRange>,
+            problems: IntArray? = null,
         ): LineMarks {
             fun column(offset: Int) = columnIn(content, offset - lineStart, tab)
             val endColumn = column(lineEnd)
@@ -587,7 +934,19 @@ internal class LineMarks(
                     i++
                 }
             }
-            return LineMarks(selected, carets, caretPrimary, composed, brackets, found)
+            var marked = None
+            if (problems != null) {
+                marked = IntArray(problems.size)
+                var i = 0
+                while (i < problems.size) {
+                    marked[i] = column(problems[i])
+                    // A problem that ends past the line's last character marks one column after it.
+                    marked[i + 1] = if (problems[i + 1] > lineEnd) endColumn + 1 else column(problems[i + 1])
+                    marked[i + 2] = problems[i + 2]
+                    i += 3
+                }
+            }
+            return LineMarks(selected, carets, caretPrimary, composed, brackets, found, marked)
         }
     }
 }
