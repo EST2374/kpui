@@ -226,15 +226,15 @@ class WebPathRasterizer : PathRasterizer {
         strokeWidth: Float,
         into: GlyphBitmap,
     ): Boolean {
-        val p = path.points
-        if (p.isEmpty()) return false
+        fun p(i: Int) = path.coordinate(i)
+        if (path.coordinateCount == 0) return false
         var minX = Float.POSITIVE_INFINITY
         var minY = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY
         var maxY = Float.NEGATIVE_INFINITY
-        for (i in 0 until p.size / 2) {
-            val x = p[2 * i] * scaleX
-            val y = p[2 * i + 1] * scaleY
+        for (i in 0 until path.coordinateCount / 2) {
+            val x = p(2 * i) * scaleX
+            val y = p(2 * i + 1) * scaleY
             minX = min(minX, x); maxX = max(maxX, x)
             minY = min(minY, y); maxY = max(maxY, y)
         }
@@ -255,11 +255,11 @@ class WebPathRasterizer : PathRasterizer {
         val tolerance = FLATNESS / units
         shape = Polylines(tolerance)
         var i = 0
-        for (verb in path.verbs) when (verb) {
-            Path.Verb.Move -> { shape.moveTo(p[i], p[i + 1]); i += 2 }
-            Path.Verb.Line -> { shape.lineTo(p[i], p[i + 1]); i += 2 }
-            Path.Verb.Quad -> { shape.quadTo(p[i], p[i + 1], p[i + 2], p[i + 3]); i += 4 }
-            Path.Verb.Cubic -> { shape.cubicTo(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]); i += 6 }
+        for (k in 0 until path.verbCount) when (path.verb(k)) {
+            Path.Verb.Move -> { shape.moveTo(p(i), p(i + 1)); i += 2 }
+            Path.Verb.Line -> { shape.lineTo(p(i), p(i + 1)); i += 2 }
+            Path.Verb.Quad -> { shape.quadTo(p(i), p(i + 1), p(i + 2), p(i + 3)); i += 4 }
+            Path.Verb.Cubic -> { shape.cubicTo(p(i), p(i + 1), p(i + 2), p(i + 3), p(i + 4), p(i + 5)); i += 6 }
             Path.Verb.Close -> shape.close()
         }
         val filled = if (stroke) {

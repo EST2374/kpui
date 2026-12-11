@@ -251,10 +251,10 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
 
     private fun buildPath(source: Path): SkiaPath {
         val builder = PathBuilder()
-        val p = source.points
+        val p = source.coordinates
         var i = 0
-        for (verb in source.verbs) {
-            when (verb) {
+        for (k in 0 until source.verbCount) {
+            when (source.verb(k)) {
                 Path.Verb.Move -> { builder.moveTo(p[i], p[i + 1]); i += 2 }
                 Path.Verb.Line -> { builder.lineTo(p[i], p[i + 1]); i += 2 }
                 Path.Verb.Quad -> { builder.quadTo(p[i], p[i + 1], p[i + 2], p[i + 3]); i += 4 }

@@ -428,16 +428,17 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
          * and the pixel its smooth edge takes.
          */
         private fun pathVisible(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, outline: Float): Boolean {
-            val p = path.points
-            if (p.size < 2) return false
-            var x0 = p[0]
+            fun p(i: Int) = path.coordinate(i)
+            val count = path.coordinateCount
+            if (count < 2) return false
+            var x0 = p(0)
             var x1 = x0
-            var y0 = p[1]
+            var y0 = p(1)
             var y1 = y0
             var i = 2
-            while (i + 1 < p.size) {
-                val px = p[i]
-                val py = p[i + 1]
+            while (i + 1 < count) {
+                val px = p(i)
+                val py = p(i + 1)
                 if (px < x0) x0 = px else if (px > x1) x1 = px
                 if (py < y0) y0 = py else if (py > y1) y1 = py
                 i += 2
