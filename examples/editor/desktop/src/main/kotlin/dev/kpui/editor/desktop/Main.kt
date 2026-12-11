@@ -17,7 +17,7 @@ import kotlin.system.exitProcess
  * Ctrl+Shift+I shows kpui's inspector.
  *
  * Language servers (stage E3) are started for the files they handle when they are installed:
- * `kotlin-lsp` for Kotlin, `clangd` for C and C++. `--lsp=.kt,.kts=kotlin:kotlin-lsp --stdio`
+ * `kotlin-lsp` for Kotlin, `csharp-ls` for C#, `clangd` for C and C++. `--lsp=.kt,.kts=kotlin:kotlin-lsp --stdio`
  * replaces or adds one: the extensions, the protocol's language id, and the command. Their logs
  * go to standard error with `--lsp-log`.
  *

@@ -38,6 +38,18 @@ class PosixLspTransportTest {
     }
 
     @Test
+    fun theServerGetsItsOwnVariables() = runBlocking {
+        val script = "printf 'Content-Length: %d\\r\\n\\r\\n%s' \${#KPUI_TEST_VALUE} \"\$KPUI_TEST_VALUE\""
+        val environment = mapOf("KPUI_TEST_VALUE" to "with space; \$HOME")
+        val transport = PosixLspTransport(listOf("/bin/sh", "-c", script), "/tmp", environment)
+        withTimeout(5000) {
+            // Passed as it is: neither split at the space nor expanded by a shell.
+            assertEquals("with space; \$HOME", transport.receive())
+        }
+        transport.close()
+    }
+
+    @Test
     fun findLooksOnThePath() {
         assertNotNull(PosixLspTransport.find("sh"))
         assertNull(PosixLspTransport.find("kpui-no-such-language-server"))

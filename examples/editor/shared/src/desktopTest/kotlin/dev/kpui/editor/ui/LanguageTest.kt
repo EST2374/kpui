@@ -347,6 +347,54 @@ class LanguageTest {
     }
 
     @Test
+    fun csharpIsHighlighted() {
+        val program = """
+            |using System;
+            |using System.Collections.Generic;
+            |
+            |namespace Homework;
+            |
+            |/// <summary>Sums the even numbers of a list.</summary>
+            |public static class Program
+            |{
+            |    #region Helpers
+            |    static int SumEven(List<int> numbers)
+            |    {
+            |        var sum = 0;
+            |        foreach (var n in numbers)
+            |        {
+            |            if (n % 2 == 0) sum += n; // only even ones
+            |        }
+            |        return sum;
+            |    }
+            |    #endregion
+            |
+            |    public static void Main(string[] args)
+            |    {
+            |        var numbers = new List<int> { 1, 2, 3, 4, 10 };
+            |        Console.WriteLine(${'$'}"Sum: {SumEven(numbers)}\n");
+            |        string path = @"C:\temp\out.txt";
+            |        char c = 'x';
+            |        double ratio = 2.5e3d / 0x1F;
+            |    }
+            |}
+            |""".trimMargin()
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("editor-csharp" to Theme.light(), "editor-csharp-dark" to Theme.dark())) {
+            val ide = ide(installed = false)
+            val window = HeadlessWindow(1000, 640, scale = 2f, clock = clock) { Themed(theme, ide) }
+            host = window
+            settle(window)
+            ide.show("/work/kpui/Program.cs", program)
+            settle(window)
+            window.screenshot(File(out, "$name.png"))
+            assertTrue(window.shows("SumEven"))
+            window.dispose()
+            host = null
+        }
+    }
+
+    @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme) in listOf("ide-problems" to Theme.light(), "ide-problems-dark" to Theme.dark())) {

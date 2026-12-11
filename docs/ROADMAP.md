@@ -2077,6 +2077,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `editorSemantic` (200 000 tokens in the 100 000-line file: scrolling 2.8 ms a frame,
     typing 5.2 ms with 6.6 ms from key to frame, against 5.0 and 5.1 ms without them, on the
     JVM). What was hard is in `examples/editor/FEEDBACK.md`, points 26 to 29.
+  - [x] C#, for editing small .NET projects: `CSharpTokenizer` colours `.cs` files (verbatim,
+    raw and interpolated strings, preprocessor lines), and the editor starts `csharp-ls`
+    (`dotnet tool install --global csharp-ls`, found in `~/.dotnet/tools` too) with
+    `DOTNET_ROLL_FORWARD=Major`, so that it runs on a newer .NET than it was built for.
 
 **E4 · Native and polish.**
 - Runs as a Kotlin/Native binary with the GPU renderer; cold start, resident memory and frame
