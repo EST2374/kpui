@@ -917,7 +917,8 @@ class CodeView : View() {
         return Completion(list.at, list.start, list.all, list.incomplete, shown, 0)
     }
 
-    // After typing: the list follows the name, a trigger character (`.`) opens it.
+    // After typing: the list follows the name, a trigger character (`.`) opens it, and so does
+    // the first letter of a name, as in IntelliJ: `fu` lists `fun` without Ctrl+Space.
     private fun afterTyping(text: String) {
         val open = completion
         val triggers = language?.capabilities?.completionTriggers ?: emptySet()
@@ -930,9 +931,42 @@ class CodeView : View() {
                 closeCompletion()
                 showCompletion(explicit = false)
             }
+            open == null && startsName(text) -> showCompletion(explicit = false)
             open != null -> closeCompletion()
         }
     }
+
+    // Whether [text], just typed, is the first character of a name in code: not a digit (a
+    // number), not inside a comment or a string, and with one caret. Only the first, so that a
+    // list closed with Escape stays closed for the rest of the name.
+    private fun startsName(text: String): Boolean {
+        if (text.length != 1 || !(text[0].isLetter() || text[0] == '_')) return false
+        if (document.selections.size > 1) return false
+        val caret = document.primary.head
+        if (caret == 0 || nameStart(caret) != caret - 1) return false
+        return !inCommentOrString(caret - 1)
+    }
+
+    // The highlighter's tokens of the line say what [offset] is in; it follows every edit
+    // (`onTextChange`), so it knows the character just typed.
+    private fun inCommentOrString(offset: Int): Boolean {
+        if (highlighterFor !== tokenizer) return false
+        val rope = document.rope
+        if (highlighter.rope !== rope) return false
+        val line = rope.lineOf(offset)
+        val column = offset - rope.lineStart(line)
+        val tokens = typedTokens
+        highlighter.tokens(line, tokens)
+        for (i in 0 until tokens.count) {
+            if (column >= tokens.start(i) && column < tokens.end(i)) {
+                val kind = tokens.kind(i)
+                return kind == TokenKind.Comment || kind == TokenKind.String
+            }
+        }
+        return false
+    }
+
+    private val typedTokens = Tokens()
 
     /** Closes the completion list, and stops waiting for one. */
     fun closeCompletion() {
@@ -959,7 +993,32 @@ class CodeView : View() {
         }
         document.applyEdits(listOf(TextEdit(LspRange(rope.positionOf(from), rope.positionOf(to)), text)) + item.additionalEdits)
         document.setCaret(from + shift + text.length)
+        intoParentheses(item)
         refresh(reveal = true)
+        // The server's own step: `kotlin-lsp` edits nothing above (what was typed since the
+        // list was asked for is taken out, as the server expects) and inserts the name now.
+        val command = item.command ?: return
+        val lsp = language ?: return
+        launch {
+            val before = document.version
+            try {
+                lsp.executeCommand(command)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return@launch
+            }
+            if (document.version != before) intoParentheses(item)
+            refresh(reveal = true)
+        }
+    }
+
+    // A call that takes arguments ends with the caret between its parentheses, as in IntelliJ.
+    private fun intoParentheses(item: CompletionItem) {
+        if (!item.takesArguments || document.selections.size > 1) return
+        val caret = document.primary.head
+        val rope = document.rope
+        if (caret >= 2 && rope[caret - 2] == '(' && rope[caret - 1] == ')') document.setCaret(caret - 1)
     }
 
     /** Takes the selected proposal of the completion list, as Enter does; false when none is open. */

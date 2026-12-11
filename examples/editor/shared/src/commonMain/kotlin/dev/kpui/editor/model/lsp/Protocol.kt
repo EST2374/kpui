@@ -194,7 +194,18 @@ data class CompletionItem(
     val filterText: String,
     /** Edits elsewhere in the file that come with it, such as an import. */
     val additionalEdits: List<TextEdit> = emptyList(),
+    /**
+     * What to run on the server once the edits are made. `kotlin-lsp` sends an empty edit and
+     * makes the real one in answer to its command, through `workspace/applyEdit`.
+     */
+    val command: LspCommand? = null,
+    /** The parameters part of the label, `(message: Any?) (kotlin.io)`, where the server gives it. */
+    val labelDetail: String? = null,
 ) {
+    /** Whether this proposal is a call that takes arguments, so the caret goes between its parentheses. */
+    val takesArguments: Boolean
+        get() = labelDetail != null && labelDetail.startsWith("(") && !labelDetail.startsWith("()")
+
     internal companion object {
         fun from(json: Any?): CompletionItem? {
             val label = json["label"].asString() ?: return null
@@ -211,12 +222,24 @@ data class CompletionItem(
                 sortText = json["sortText"].asString() ?: label,
                 filterText = json["filterText"].asString() ?: label,
                 additionalEdits = json["additionalTextEdits"].asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList(),
+                command = LspCommand.from(json["command"]),
+                labelDetail = json["labelDetails"]["detail"].asString(),
             )
         }
 
         // `$1`, `${2:name}` and `$0` of a snippet: the names stay, the markers go.
         private fun stripSnippet(text: String): String =
             Regex("""\$\{\d+:([^}]*)}|\$\{\d+}|\$\d+""").replace(text) { it.groupValues[1] }
+    }
+}
+
+/** A command of the server's, run with `workspace/executeCommand`: its [title] to show, its name and [arguments]. */
+data class LspCommand(val title: String, val command: String, val arguments: List<Any?>) {
+    internal companion object {
+        fun from(json: Any?): LspCommand? {
+            val command = json["command"].asString() ?: return null
+            return LspCommand(json["title"].asString() ?: command, command, json["arguments"].asList() ?: emptyList())
+        }
     }
 }
 
