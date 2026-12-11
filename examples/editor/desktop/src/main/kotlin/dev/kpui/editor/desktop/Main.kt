@@ -3,6 +3,7 @@ package dev.kpui.editor.desktop
 import dev.kpui.*
 import dev.kpui.desktop.application
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.lsp.ProcessLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
 import dev.kpui.editor.ui.IdeView
@@ -12,9 +13,9 @@ import kotlin.system.exitProcess
 
 /**
  * The editor of roadmap track E in a window, as an IDE (stage E2): `kpui-editor path/to/project`
- * opens a folder in the tree, `kpui-editor path/to/File.kt` the folder it is in with that file
- * open; without an argument the folder it was started in. Ctrl+S saves, Ctrl+W closes a tab.
- * Ctrl+Shift+I shows kpui's inspector.
+ * opens a folder in the tree, `kpui-editor path/to/File.kt` its project with that file open (the
+ * folder of its build, see [projectRoot]); without an argument the folder it was started in.
+ * Ctrl+S saves, Ctrl+W closes a tab. Ctrl+Shift+I shows kpui's inspector.
  *
  * Language servers (stage E3) are started for the files they handle when they are installed:
  * `kotlin-lsp` for Kotlin, `csharp-ls` for C#, `clangd` for C and C++. `--lsp=.kt,.kts=kotlin:kotlin-lsp --stdio`
@@ -27,7 +28,7 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     val given = File(args.firstOrNull { !it.startsWith("--") } ?: ".").absoluteFile.normalize()
-    val folder = if (given.isDirectory) given else given.parentFile
+    val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.path) { File(it).exists() })
     val log: (String) -> Unit = if ("--lsp-log" in args) { line -> System.err.println("[lsp] $line") } else { _ -> }
     val commands = ServerCommand.fromArguments(args.toList()) { System.err.println("Ignored $it: expected --lsp=.ext,.ext=languageId:command args") }
     val servers = commands.map { ProcessLspTransport.spec(it, log) }
