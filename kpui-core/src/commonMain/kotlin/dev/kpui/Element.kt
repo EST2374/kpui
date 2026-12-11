@@ -406,6 +406,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var textInputHandler: ((String) -> Unit)? = null
     internal var compositionHandler: ((CompositionEvent) -> Unit)? = null
     internal var caretBoundsProvider: (() -> Rect?)? = null
+    internal var imeEditableValue: ImeEditable? = null
     internal var focusHandler: ((Boolean) -> Unit)? = null
     internal var backHandler: (() -> Unit)? = null
     internal var backProgressHandler: ((BackGestureEvent) -> Unit)? = null
@@ -517,6 +518,7 @@ open class Div : Element(), Styled, ParentElement {
             "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
+            "imeEditable" to imeEditableValue,
             "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
             "onContextMenu" to contextMenuHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
@@ -692,6 +694,13 @@ open class Div : Element(), Styled, ParentElement {
      * [provider] is asked when a host wants to know, see [Window.imeCursorRect].
      */
     fun caretBounds(provider: () -> Rect?): Div = apply { caretBoundsProvider = provider }
+
+    /**
+     * Lets input methods read and edit the element's text around the caret while it is
+     * focused, as Android's keyboards do for suggestions and corrections (see [ImeEditable]).
+     * Without it they only compose and commit through [onComposition], and delete with keys.
+     */
+    fun imeEditable(editable: ImeEditable): Div = apply { imeEditableValue = editable }
 
     fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 

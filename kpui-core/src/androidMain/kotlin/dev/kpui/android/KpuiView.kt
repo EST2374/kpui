@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -608,7 +609,10 @@ class KpuiView @JvmOverloads constructor(
         control = event.isCtrlPressed, shift = event.isShiftPressed, alt = event.isAltPressed, meta = event.isMetaPressed,
     )
 
-    private fun keyName(keyCode: Int): String? = when (keyCode) {
+    // kpui's name for a key, the one the desktop hosts give it: punctuation and other keys with
+    // a character are named by it without Shift, so that Ctrl+/ or Ctrl+] from a hardware
+    // keyboard reach shortcuts as they do on the desktop.
+    private fun keyName(keyCode: Int, event: KeyEvent): String? = when (keyCode) {
         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
         KeyEvent.KEYCODE_ESCAPE -> "escape"
         KeyEvent.KEYCODE_DEL -> "backspace"
@@ -626,7 +630,15 @@ class KpuiView @JvmOverloads constructor(
         in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> ('a' + (keyCode - KeyEvent.KEYCODE_A)).toString()
         in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (keyCode - KeyEvent.KEYCODE_0)).toString()
         in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> "f${keyCode - KeyEvent.KEYCODE_F1 + 1}"
-        else -> null
+        KeyEvent.KEYCODE_INSERT -> "insert"
+        else -> {
+            val char = event.getUnicodeChar(0)
+            if (char != 0 && char and KeyCharacterMap.COMBINING_ACCENT == 0 && !Character.isISOControl(char) && !Character.isWhitespace(char)) {
+                String(Character.toChars(char)).lowercase()
+            } else {
+                null
+            }
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -639,7 +651,7 @@ class KpuiView @JvmOverloads constructor(
             return true
         }
         var handled = false
-        keyName(keyCode)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
+        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
         val char = event.unicodeChar
         if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed && !Character.isISOControl(char)) {
             if (current.textInput(String(Character.toChars(char)))) handled = true
@@ -653,7 +665,7 @@ class KpuiView @JvmOverloads constructor(
         if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking && !event.isCanceled) {
             return current.back() || super.onKeyUp(keyCode, event)
         }
-        val handled = keyName(keyCode)?.let { current.keyUp(it, modifiers(event)) } ?: false
+        val handled = keyName(keyCode, event)?.let { current.keyUp(it, modifiers(event)) } ?: false
         inputConnection?.sync(external = false)
         return handled || super.onKeyUp(keyCode, event)
     }

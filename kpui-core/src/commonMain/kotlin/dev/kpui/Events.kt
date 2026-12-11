@@ -112,6 +112,9 @@ class CompositionEvent(
  * what is being composed in place, the selection, and where the composition is. Offsets count
  * UTF-16 code units, as Kotlin's strings and Android's input methods do. An input method uses
  * the words before the caret for suggestions and corrections, and the caps mode at the caret.
+ *
+ * A long text (a code editor's file) gives only the part around the selection: [text] then
+ * starts at [offset] in the whole, and the other offsets here are within [text].
  */
 data class ImeText(
     /** The field's text, including what the input method composes, where it shows. */
@@ -124,6 +127,8 @@ data class ImeText(
     val compositionStart: Int = -1,
     /** Where the composition ends in [text], `-1` when nothing is composed. */
     val compositionEnd: Int = -1,
+    /** Where [text] starts in the whole text: 0 when it is all of it. */
+    val offset: Int = 0,
 ) {
     /** [text] without what is composed, as input methods that keep the composition to themselves read it (AWT's). */
     val committedText: String

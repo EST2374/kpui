@@ -97,11 +97,12 @@ class Popover internal constructor(
     private var wrapperPlacement: Placement? = null
 
     /**
-     * Where the anchor is, in window coordinates, asked when the popover is painted: for an
-     * anchor inside its element that is known only once that has painted, such as a text
-     * field's caret. `null` from it hides the popover for that frame.
+     * Where the anchor is, in window coordinates, asked when the popover is painted with the
+     * bounds of the element it was added to: for an anchor inside that element that is known
+     * only once it has painted, such as a text field's caret. `null` from it hides the popover
+     * for that frame. See [anchorIn].
      */
-    internal var anchorAt: (() -> Rect?)? = null
+    internal var anchorAt: ((Rect) -> Rect?)? = null
 
     /** Whether the popover shows now; for [popoverOnHover], decided while it is painted. */
     internal var showing = false
@@ -109,6 +110,15 @@ class Popover internal constructor(
 
     /** Gives the popover a stable identity among its siblings, like [Div.id]. */
     fun id(key: Any): Popover = apply { this.key = key }
+
+    /**
+     * Anchors the popover to a rectangle inside the element it was added to, found each time
+     * it is painted: [rect] gets that element's bounds and returns the anchor's, both in window
+     * coordinates, or `null` to hide the popover in that frame. For anchors that move without
+     * the view rendering again, such as a caret in text that scrolls: the handles of a touch
+     * selection hang from it. It takes the place of the element's bounds and of `at`.
+     */
+    fun anchorIn(rect: (bounds: Rect) -> Rect?): Popover = apply { anchorAt = rect }
 
     override val kind: String get() = "popover"
 
@@ -144,7 +154,7 @@ class Popover internal constructor(
         if (!showing) return
         val dynamic = anchorAt
         if (dynamic != null) {
-            val rect = dynamic()
+            val rect = dynamic(anchor.anchorBounds)
             if (rect == null) showing = false else cx.deferPopover(this, rect)
             return
         }

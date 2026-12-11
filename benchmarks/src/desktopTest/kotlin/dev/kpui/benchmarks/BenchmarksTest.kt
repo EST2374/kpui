@@ -136,6 +136,19 @@ class BenchmarksTest {
     }
 
     @Test
+    fun editorTypePhoneTypesAndDeletesAsASoftKeyboardDoes() {
+        val result = runner.run("editorTypePhone")
+        assertEquals(listOf("type", "delete"), result.measurements.map { it.name })
+        for (measurement in result.measurements) {
+            assertEquals(small.measuredFrames, measurement.samples.size)
+            for (sample in measurement.samples) {
+                assertPlausible(sample)
+                assertTrue(sample.inputNanos >= 0L, "each frame comes from the keyboard's call")
+            }
+        }
+    }
+
+    @Test
     fun editorSemanticScrollsAndTypesWithAServersColouring() {
         val result = runner.run("editorSemantic")
         assertEquals(listOf("scroll", "type"), result.measurements.map { it.name })

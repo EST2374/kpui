@@ -607,6 +607,34 @@ private fun themedSelectableText(text: String, style: TextInput.() -> Unit): Tex
 fun ParentElement.selectableText(text: String, style: TextInput.() -> Unit = {}): TextInput =
     add(themedSelectableText(text, style))
 
+/**
+ * The toolbar a text field shows over a finger's selection, for an editor of its own that
+ * selects by touch as well (the code view of kpui's editor): the raised look of a menu, each
+ * of [actions] an entry in a row that keeps the focus where it is. Put it in a popover above
+ * the selection. Style rules: `textfield.toolbar`, `textfield.toolbar.item`.
+ *
+ * ```
+ * popover(open, onClose = { open = false }, placement = Placement.AboveCenter, takesFocus = false) {
+ *     textToolbar(listOf(TextAction("copy", "Copy") { copy() }))
+ * }
+ * ```
+ */
+fun textToolbar(actions: List<TextAction>, block: Div.() -> Unit = {}): Div {
+    val current = theme
+    val bar = Div()
+    bar.apply {
+        id("toolbar")
+        keepFocus()
+        textToolbar(current, actions)
+        block()
+    }
+    return bar
+}
+
+/** Adds a [textToolbar]. */
+fun ParentElement.textToolbar(actions: List<TextAction>, block: Div.() -> Unit = {}): Div =
+    add(dev.kpui.textToolbar(actions, block))
+
 /** The toolbar over a finger's selection: the raised look of a menu, its entries in a row. */
 private fun Div.textToolbar(current: Theme, actions: List<TextAction>) {
     val palette = current.palette

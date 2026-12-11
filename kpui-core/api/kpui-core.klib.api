@@ -296,6 +296,18 @@ final enum class dev.kpui/TextAlign : kotlin/Enum<dev.kpui/TextAlign> { // dev.k
     final fun values(): kotlin/Array<dev.kpui/TextAlign> // dev.kpui/TextAlign.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/TextKind : kotlin/Enum<dev.kpui/TextKind> { // dev.kpui/TextKind|null[0]
+    enum entry Code // dev.kpui/TextKind.Code|null[0]
+    enum entry Line // dev.kpui/TextKind.Line|null[0]
+    enum entry Prose // dev.kpui/TextKind.Prose|null[0]
+
+    final val entries // dev.kpui/TextKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/TextKind> // dev.kpui/TextKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/TextKind // dev.kpui/TextKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/TextKind> // dev.kpui/TextKind.values|values#static(){}[0]
+}
+
 abstract fun interface dev.kpui/BaselineFunction { // dev.kpui/BaselineFunction|null[0]
     abstract fun baseline(kotlin/Float, kotlin/Float): kotlin/Float // dev.kpui/BaselineFunction.baseline|baseline(kotlin.Float;kotlin.Float){}[0]
 }
@@ -342,6 +354,16 @@ abstract interface dev.kpui/FontSystem { // dev.kpui/FontSystem|null[0]
     abstract fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui/FontSystem.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
     abstract fun font(kotlin/String?, dev.kpui/FontWeight, kotlin/Boolean): dev.kpui/FontId // dev.kpui/FontSystem.font|font(kotlin.String?;dev.kpui.FontWeight;kotlin.Boolean){}[0]
     abstract fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui/FontSystem.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
+}
+
+abstract interface dev.kpui/ImeEditable { // dev.kpui/ImeEditable|null[0]
+    abstract val textKind // dev.kpui/ImeEditable.textKind|{}textKind[0]
+        abstract fun <get-textKind>(): dev.kpui/TextKind // dev.kpui/ImeEditable.textKind.<get-textKind>|<get-textKind>(){}[0]
+
+    abstract fun imeCompose(kotlin/Int, kotlin/Int): kotlin/String // dev.kpui/ImeEditable.imeCompose|imeCompose(kotlin.Int;kotlin.Int){}[0]
+    abstract fun imeDelete(kotlin/Int, kotlin/Int) // dev.kpui/ImeEditable.imeDelete|imeDelete(kotlin.Int;kotlin.Int){}[0]
+    abstract fun imeSelect(kotlin/Int, kotlin/Int) // dev.kpui/ImeEditable.imeSelect|imeSelect(kotlin.Int;kotlin.Int){}[0]
+    abstract fun imeText(): dev.kpui/ImeText // dev.kpui/ImeEditable.imeText|imeText(){}[0]
 }
 
 abstract interface dev.kpui/NotificationHost { // dev.kpui/NotificationHost|null[0]
@@ -1031,7 +1053,7 @@ final class dev.kpui/ImageLoader { // dev.kpui/ImageLoader|null[0]
 }
 
 final class dev.kpui/ImeText { // dev.kpui/ImeText|null[0]
-    constructor <init>(kotlin/String, kotlin/Int, kotlin/Int, kotlin/Int = ..., kotlin/Int = ...) // dev.kpui/ImeText.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/String, kotlin/Int, kotlin/Int, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kpui/ImeText.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
     final val committedText // dev.kpui/ImeText.committedText|{}committedText[0]
         final fun <get-committedText>(): kotlin/String // dev.kpui/ImeText.committedText.<get-committedText>|<get-committedText>(){}[0]
@@ -1039,6 +1061,8 @@ final class dev.kpui/ImeText { // dev.kpui/ImeText|null[0]
         final fun <get-compositionEnd>(): kotlin/Int // dev.kpui/ImeText.compositionEnd.<get-compositionEnd>|<get-compositionEnd>(){}[0]
     final val compositionStart // dev.kpui/ImeText.compositionStart|{}compositionStart[0]
         final fun <get-compositionStart>(): kotlin/Int // dev.kpui/ImeText.compositionStart.<get-compositionStart>|<get-compositionStart>(){}[0]
+    final val offset // dev.kpui/ImeText.offset|{}offset[0]
+        final fun <get-offset>(): kotlin/Int // dev.kpui/ImeText.offset.<get-offset>|<get-offset>(){}[0]
     final val selectionEnd // dev.kpui/ImeText.selectionEnd|{}selectionEnd[0]
         final fun <get-selectionEnd>(): kotlin/Int // dev.kpui/ImeText.selectionEnd.<get-selectionEnd>|<get-selectionEnd>(){}[0]
     final val selectionStart // dev.kpui/ImeText.selectionStart|{}selectionStart[0]
@@ -1051,7 +1075,8 @@ final class dev.kpui/ImeText { // dev.kpui/ImeText|null[0]
     final fun component3(): kotlin/Int // dev.kpui/ImeText.component3|component3(){}[0]
     final fun component4(): kotlin/Int // dev.kpui/ImeText.component4|component4(){}[0]
     final fun component5(): kotlin/Int // dev.kpui/ImeText.component5|component5(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): dev.kpui/ImeText // dev.kpui/ImeText.copy|copy(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun component6(): kotlin/Int // dev.kpui/ImeText.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): dev.kpui/ImeText // dev.kpui/ImeText.copy|copy(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/ImeText.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kpui/ImeText.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.kpui/ImeText.toString|toString(){}[0]
@@ -1583,6 +1608,7 @@ final class dev.kpui/Popover : dev.kpui/Element { // dev.kpui/Popover|null[0]
     final val placement // dev.kpui/Popover.placement|{}placement[0]
         final fun <get-placement>(): dev.kpui/Placement // dev.kpui/Popover.placement.<get-placement>|<get-placement>(){}[0]
 
+    final fun anchorIn(kotlin/Function1<dev.kpui/Rect, dev.kpui/Rect?>): dev.kpui/Popover // dev.kpui/Popover.anchorIn|anchorIn(kotlin.Function1<dev.kpui.Rect,dev.kpui.Rect?>){}[0]
     final fun id(kotlin/Any): dev.kpui/Popover // dev.kpui/Popover.id|id(kotlin.Any){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Popover.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
 }
@@ -2348,6 +2374,8 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
         final fun <get-acceptsTextInput>(): kotlin/Boolean // dev.kpui/Window.acceptsTextInput.<get-acceptsTextInput>|<get-acceptsTextInput>(){}[0]
     final val focusBehindPopovers // dev.kpui/Window.focusBehindPopovers|{}focusBehindPopovers[0]
         final fun <get-focusBehindPopovers>(): dev.kpui/ElementId? // dev.kpui/Window.focusBehindPopovers.<get-focusBehindPopovers>|<get-focusBehindPopovers>(){}[0]
+    final val focusedTextKind // dev.kpui/Window.focusedTextKind|{}focusedTextKind[0]
+        final fun <get-focusedTextKind>(): dev.kpui/TextKind? // dev.kpui/Window.focusedTextKind.<get-focusedTextKind>|<get-focusedTextKind>(){}[0]
     final val handlesBack // dev.kpui/Window.handlesBack|{}handlesBack[0]
         final fun <get-handlesBack>(): kotlin/Boolean // dev.kpui/Window.handlesBack.<get-handlesBack>|<get-handlesBack>(){}[0]
     final val hasOpenPopover // dev.kpui/Window.hasOpenPopover|{}hasOpenPopover[0]
@@ -2615,6 +2643,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun focusable(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.focusable|focusable(kotlin.Boolean){}[0]
     final fun hover(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.hover|hover(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun id(kotlin/Any): dev.kpui/Div // dev.kpui/Div.id|id(kotlin.Any){}[0]
+    final fun imeEditable(dev.kpui/ImeEditable): dev.kpui/Div // dev.kpui/Div.imeEditable|imeEditable(dev.kpui.ImeEditable){}[0]
     final fun keepFocus(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.keepFocus|keepFocus(kotlin.Boolean){}[0]
     final fun keyContext(kotlin/String): dev.kpui/Div // dev.kpui/Div.keyContext|keyContext(kotlin.String){}[0]
     final fun label(kotlin/String): dev.kpui/Div // dev.kpui/Div.label|label(kotlin.String){}[0]

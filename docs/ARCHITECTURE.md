@@ -838,8 +838,13 @@ element:
   for it), `deleteSurroundingText` and `finishComposition` are their edits. A composition over
   existing text is that text selected and composed in its place, so the value only changes
   when it is committed. An empty commit deletes the selection under it ("composing the word
-  away"). Only `TextInput` says what it holds; an element with `onComposition` or
-  `onTextInput` alone gets compositions, and Backspace and Delete keys for what is deleted.
+  away"). An element says what it holds with `imeEditable(ImeEditable)`, as `TextInput` does;
+  one with `onComposition` or `onTextInput` alone gets compositions, and Backspace and Delete
+  keys for what is deleted. Its `textKind` (`TextKind.Line`, `Prose` or `Code`) chooses the
+  keyboard: code gets neither corrections nor capital letters, and Enter a line break. A long
+  text is handed over as a slice around the caret (`ImeText.offset` says where it starts), as
+  the editor's code view does with a file of 100 000 lines; the window's calls keep offsets
+  into the whole text.
 - A press on an element that keeps focus (`keepFocus()`: a send button, a toolbar) ends the
   composition first, so that its handler finds the word in the field's value: soft keyboards
   compose every word while it is typed.
@@ -866,7 +871,9 @@ The hosts:
   a `CursorAnchorInfo` from `imeCursorRect`. The field is a normal text field
   (`TYPE_CLASS_TEXT` with `AUTO_CORRECT`, which keyboards want before they correct a single
   line, and `MULTI_LINE` and `CAP_SENTENCES` in a text area), so keyboards offer suggestions
-  and every language. Keyboards differ in how they use it: Samsung's composes every word and
+  and every language. Code is `MULTI_LINE` with the variation `WEB_EDIT_TEXT` and without
+  `AUTO_CORRECT`: keyboards still compose and suggest, swipe and switch language, but replace
+  no word on Space and start no line with a capital. Keyboards differ in how they use it: Samsung's composes every word and
   commits it on Space; current Gboard commits each letter at once and replaces words later
   (`replaceText`, `deleteSurroundingText`), and composes only for languages such as Japanese. Keyboards keep their own copy of the text and must hear of
   every change: after its own calls, a touch or a key the connection calls `updateSelection`;
@@ -909,6 +916,25 @@ On Android (Samsung Keyboard on a phone, Gboard on the emulator), in the compone
    stays in the item.
 6. Switch the keyboard to Japanese (Gboard: add the language), type `nihongo`, pick 日本語 from
    the candidates: it is inserted once, and the field showed にほんご underlined before.
+
+Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android.EditorActivity`,
+"Open" picks a file through the system's picker; a copy of a `.kt` file in Downloads will do):
+
+1. Tap into the code: the caret goes there with a handle under it, the keyboard opens, and the
+   row of extra keys sits on top of it. Tap the caret again: Paste and Select all appear.
+2. Type `val x = foo(`: no word is replaced on Space, the line starts small, and `(` gets its
+   `)`. Swipe a word: it is typed as it was swiped.
+3. Long-press a word: it is selected with two handles and Cut, Copy, Paste. Drag a handle over
+   the next line; the selection follows it.
+4. Tap Ctrl in the extra keys (it turns blue), then `a` on the keyboard: everything is
+   selected, nothing typed, and Ctrl is off again. Tab, Esc, the arrows, undo and redo do what
+   they say.
+5. Pinch: the font grows and shrinks, and the line under the fingers stays there.
+6. Connect a Bluetooth keyboard: Ctrl+Z, Ctrl+Shift+Z, Ctrl+F, the arrows with Shift, Home and
+   End work as on the desktop. Ctrl+S saves; "Save" in the bar does the same, and the file in
+   Downloads changed.
+7. Switch the keyboard to Japanese and type `nihongo` in a comment: にほんご is underlined
+   while composing, and 日本語 is inserted once.
 
 ## Scene and renderers
 

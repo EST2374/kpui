@@ -134,7 +134,7 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorProblems", "editorSemantic", "ideSwitch", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorTypePhone", "editorProblems", "editorSemantic", "ideSwitch", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
@@ -143,6 +143,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "textHeavy" -> textHeavy()
         "editorScroll" -> editorScroll()
         "editorType" -> editorType()
+        "editorTypePhone" -> editorTypePhone()
         "editorProblems" -> editorProblems()
         "editorSemantic" -> editorSemantic()
         "ideSwitch" -> ideSwitch()
@@ -156,6 +157,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
         "editorScroll", "editorType", "editorProblems", "editorSemantic" -> "codeEditor"
+        "editorTypePhone" -> "phoneEditor"
         "ideSwitch" -> "ide"
         "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
@@ -169,6 +171,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "list" -> openList(BigListView(config.listRows))
         "feed" -> instrument(host.open(LIST_WIDTH, LIST_HEIGHT) { FeedView(config.feedRows) })
         "codeEditor" -> openCodeEditor().let { (target, editor) -> editor.show(EDITOR_FILE, editorFile); target }
+        "phoneEditor" -> openPhoneEditor().first
         "ide" -> openIde().target
         else -> instrument(
             host.open(EDITOR_WIDTH, config.editorVisibleLines * LINE_HEIGHT) {
@@ -183,6 +186,26 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     private fun openCodeEditor(): Pair<BenchmarkWindow, CodeEditor> {
         val editor = CodeEditor()
         return instrument(host.open(CODE_WIDTH, CODE_HEIGHT) { editor }) to editor
+    }
+
+    // The same editor at a phone's size, focused by a finger, so that the extra keys show, and
+    // with the caret in the middle of the file.
+    private fun openPhoneEditor(): Pair<BenchmarkWindow, CodeEditor> {
+        val editor = CodeEditor()
+        val target = instrument(host.open(PHONE_WIDTH, PHONE_HEIGHT) { editor })
+        editor.show(EDITOR_FILE, editorFile)
+        settle(target)
+        val window = target.window
+        window.touchDown(0, PHONE_WIDTH / 2f, PHONE_HEIGHT / 3f, 0L)
+        window.touchUp(0, PHONE_WIDTH / 2f, PHONE_HEIGHT / 3f, 50L)
+        settle(target)
+        val document = editor.code.document
+        document.setCaret(document.rope.lineStart(document.rope.lineCount / 2))
+        editor.code.refresh(reveal = true)
+        window.keyDown(Keys.End)
+        settle(target)
+        check(editor.code.wantsExtraKeys) { "A finger's touch should have brought the extra keys" }
+        return target to editor
     }
 
     private fun openList(view: BigListView): BenchmarkWindow =
@@ -325,6 +348,45 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             listOf(
                 Measurement("type", "typing a character per frame in the middle of a file of ${config.editorFileLines} lines, a line break every $TYPE_LINE", type),
                 Measurement("caret", "moving the caret a line per frame there", move),
+            ),
+        )
+    }
+
+    // The editor on a phone (roadmap EM1): typing in the middle of the same file as a soft
+    // keyboard types, composing each word a letter per frame and committing it with a space,
+    // and deleting with the keyboard's backspace (deleteSurroundingText). After each call the
+    // input connection reads the text around the caret and where the caret is, as Android's
+    // does to tell the keyboard; that is part of the input's time.
+    private fun editorTypePhone(): ScenarioResult {
+        val (target, editor) = openPhoneEditor()
+        val window = target.window
+        var word = ""
+        var ime = 0
+        val type = measure(target) {
+            if (word.length < PHONE_WORD) {
+                word += ('a' + word.length)
+                window.setComposition(word)
+            } else {
+                window.commitComposition("$word ")
+                word = ""
+            }
+            ime += window.imeText?.text?.length ?: 0
+            window.imeCursorRect
+        }
+        if (word.isNotEmpty()) window.commitComposition(word)
+        val delete = measure(target) {
+            window.deleteSurroundingText(1, 0)
+            ime += window.imeText?.text?.length ?: 0
+            window.imeCursorRect
+        }
+        check(ime > 0) { "The code should tell the input method what it holds" }
+        check(editor.code.wantsExtraKeys) { "The extra keys should still show" }
+        target.dispose()
+        return ScenarioResult(
+            "editorTypePhone",
+            listOf(
+                Measurement("type", "a soft keyboard composing a letter per frame in the middle of a file of ${config.editorFileLines} lines, ${PHONE_WIDTH} × $PHONE_HEIGHT, a word committed every ${PHONE_WORD + 1} frames", type),
+                Measurement("delete", "its backspace deleting a character per frame there", delete),
             ),
         )
     }
@@ -618,6 +680,13 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         const val CODE_HEIGHT = 800
         const val EDITOR_FILE = "Large.kt"
         const val TYPE_LINE = 30
+
+        /** A phone's size in logical pixels, that of a Galaxy S24 Ultra in portrait. */
+        const val PHONE_WIDTH = 412
+        const val PHONE_HEIGHT = 892
+
+        /** How many letters a word of [editorTypePhone] has. */
+        const val PHONE_WORD = 5
         const val PROBLEM_EVERY = 50
         const val PROJECT_ROOT = "/project"
     }

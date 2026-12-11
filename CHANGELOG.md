@@ -34,6 +34,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   process starts); `RecordedNotifications` keeps them for tests. Other platforms post nothing yet.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- `kpui-core`: elements other than text fields can tell input methods what text they hold
+  (roadmap EM1, for the editor's code view): `Div.imeEditable(ImeEditable)` gives the text
+  around the caret, selects, composes a word again and deletes around the caret, and
+  `ImeText.offset` lets a long text give only the part near the caret; the window's calls take
+  offsets in the whole text. `TextKind` says what an element takes, and `Window.focusedTextKind`
+  tells hosts: on Android `TextKind.Code` asks the keyboard for no corrections and no capitals,
+  keeping suggestions and gesture typing. `Popover.anchorIn { bounds -> rect }` anchors a
+  popover to a place inside its element that is found each time it is painted, such as a caret
+  in text that scrolls. On Android, hardware keys with a character are named by it, as on the
+  desktop, so Ctrl+/ and the like reach shortcuts; Insert is named too.
+- `kpui-components`: `textToolbar(actions)`, the toolbar a text field shows over a finger's
+  selection, for editors of their own.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave
   XWayland windows unscaled (Hyprland with `xwayland:force_zero_scaling`, KDE's "apply scaling
   themselves"), where AWT reports 1; the scale comes from the compositor, fractional ones

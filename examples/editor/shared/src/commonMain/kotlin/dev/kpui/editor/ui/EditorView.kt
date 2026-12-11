@@ -313,7 +313,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     text(problem) { color(palette.danger) }
                 }
                 spacer()
-                text(status()) { color(palette.textMuted) }
+                // On a phone the bar is narrow: the status gives way on one line, the buttons stay.
+                text(status()) { color(palette.textMuted); ellipsis(); minW(0.px) }
+                // Where files come from a picker (a phone) there is no menu, and maybe no Ctrl+S.
+                if (pick != null && modified && filePath != null && fs != null) button("Save", ButtonVariant.Ghost) { h(28.px); onClick { save() } }
                 if (pick != null) button("Open", ButtonVariant.Ghost) { h(28.px); onClick { pick() } }
             }
             bar.popover(findOpen, onClose = { closeFind() }, placement = Placement.BelowEnd, takesFocus = true, dismissible = false, gap = 4f) {
@@ -329,6 +332,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 }
             } else {
                 child(code)
+                // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
+                if (code.wantsExtraKeys) extraKeys(code)
             }
         }
         return root

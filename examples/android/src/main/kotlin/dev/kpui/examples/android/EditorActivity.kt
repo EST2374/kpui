@@ -8,18 +8,18 @@ import dev.kpui.editor.model.SafProjectFs
 import dev.kpui.editor.ui.EditorView
 
 /**
- * The editor of roadmap track E on a phone: it opens a file through the system's file picker
- * and shows it read-only, scrolled by touch and flings. The editing of stage E1 stays off here
- * until EM1 brings touch editing and a real input connection, tested with the soft keyboard;
- * a tap still places the caret, for copying. The picker gives the
- * activity the right to read the file for as long as it lives, which is all a viewer needs;
- * the IDE of E2 and the phone shell of EM2 will keep folders across starts.
+ * The editor of roadmap track E on a phone (stage EM1): it opens a file through the system's
+ * file picker and edits it by touch and with the soft keyboard or a hardware one. A tap places
+ * the caret, a long press selects a word, handles and a toolbar edit the selection, two fingers
+ * change the font size, and a row of extra keys over the keyboard has Tab, Escape, a latching
+ * Ctrl, the arrows, undo and redo and the symbols of code. The picker gives the activity the
+ * right to read and write the file for as long as it lives; Save (or Ctrl+S) writes it back. The
+ * phone shell of EM2 will keep folders across starts and save when the activity pauses.
  */
 class EditorActivity : Activity() {
     private val editor by lazy {
         EditorView(SafProjectFs(contentResolver)).also {
             it.onOpenFile = ::pickFile
-            it.code.readOnly = true
         }
     }
 
@@ -36,6 +36,7 @@ class EditorActivity : Activity() {
             // Source files have no MIME type Android knows (a .kt file is often
             // application/octet-stream), so the picker shows everything.
             .setType("*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         startActivityForResult(intent, REQUEST_OPEN)
     }
 

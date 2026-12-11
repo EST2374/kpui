@@ -2130,6 +2130,26 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Acceptance: a file is edited with Gboard and with a Bluetooth keyboard on a phone, Japanese
   input included; documented manual test steps. An `editorTypePhone` scenario reports frame times
   while typing.
+- Progress:
+  - [x] The editing itself: in `EditorActivity` the code view edits and saves through the
+    Storage Access Framework. A tap places the caret with a handle, a long press selects a word
+    (moving on extends it by words), a double tap too; the handles are popovers anchored inside
+    the code (`Popover.anchorIn`, asked each time it is painted, so they follow scrolling) and
+    the toolbar is the components' `textToolbar`. Pinching changes the font between 8 and 40
+    px and keeps the line under the fingers. An element tells input methods what it holds with
+    `imeEditable(ImeEditable)`; the code view hands over 1024-character slices around the caret
+    (`ImeText.offset`) and says `TextKind.Code`, which Android gets as a multi-line field
+    without corrections or capitals (`WEB_EDIT_TEXT`, no `AUTO_CORRECT`). The extra keys (Esc,
+    Tab, a latched Ctrl, arrows, undo, redo, symbols) show above the keyboard while a finger
+    edits; `KpuiView` names every key with a character, and Insert. Checked on the Galaxy S24
+    Ultra with Samsung Keyboard: composing with suggestions and no correction, no capital at a
+    line's start, the handles and the toolbar, Ctrl from the row with the keyboard's `a`, and
+    Ctrl+Z and Ctrl+S sent as a hardware keyboard sends them (the file written back).
+    `editorTypePhone` composes at 1.48 ms a frame (95th percentile 1.91 ms) and deletes at
+    1.25 ms on the JVM. The manual test steps are in `docs/ARCHITECTURE.md`, "Input methods";
+    what was hard in `examples/editor/FEEDBACK.md`, points 37 to 41.
+  - [ ] By hand: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a keyboard), and
+    a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test).
 
 **EM2 · Phone shell.**
 - The editor in full screen, the project tree in a drawer that opens with a swipe from the edge,
