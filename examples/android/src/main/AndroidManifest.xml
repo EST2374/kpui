@@ -144,7 +144,6 @@
             android:name=".CallKeeper"
             android:foregroundServiceType="phoneCall"
             android:exported="false" />
-        <receiver android:name=".CallAction" android:exported="false" />
 
         <activity
             android:name=".MessagesActivity"
