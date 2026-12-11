@@ -177,7 +177,7 @@ class MessagesTest {
     @Test
     fun chatMessagesTheProvidersDoNotHaveAreNamed() {
         val now = dates.now()
-        val store = object : MessageStore {
+        val store = object : MessageStore by SampleMessages() {
             // The thread's last message was an RCS chat: later than any message here.
             override suspend fun conversations() = listOf(Conversation(7, listOf(Person("+43 664 1", "Lena")), "", now - 60_000L))
             override suspend fun messages(id: Long) =
@@ -194,7 +194,7 @@ class MessagesTest {
     @Test
     fun nothingIsReadBeforeTheAppMay() {
         var read = 0
-        val store = object : MessageStore {
+        val store = object : MessageStore by SampleMessages() {
             override suspend fun conversations(): List<Conversation> { read++; return emptyList() }
             override suspend fun messages(id: Long): List<Message> = emptyList()
         }

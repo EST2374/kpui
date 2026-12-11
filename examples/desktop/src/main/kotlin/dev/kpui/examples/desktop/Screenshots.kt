@@ -535,8 +535,13 @@ private fun appShots(shot: Shot) {
         canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
         return decodeImage(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
     }
-    fun messages(name: String, mode: ThemeMode, conversation: Long?) {
+    fun messages(name: String, mode: ThemeMode, conversation: Long?, becomeDefault: Boolean = false) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
+        // An MMS that the network announced (S2), in Anna's conversation.
+        store.receive(1, dev.kpui.examples.apps.messages.Message(
+            "notice", listOf(dev.kpui.examples.apps.messages.MessagePart.NotFetched(184_000L)),
+            dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 20 * 60_000L, outgoing = false, mms = true, read = false,
+        ))
         val model = MessagesModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
@@ -550,9 +555,16 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (becomeDefault) {
+                model.showBecomeDefault()
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
         }
     }
     messages("messages", ThemeMode.Light, null)
+    messages("messages-default", ThemeMode.Light, null, becomeDefault = true)
     messages("messages-thread-dark", ThemeMode.Dark, 1)
     messages("messages-group", ThemeMode.Light, 3)
 

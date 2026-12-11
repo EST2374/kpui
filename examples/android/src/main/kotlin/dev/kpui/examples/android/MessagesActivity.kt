@@ -1,22 +1,51 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.android.AndroidNotifications
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 
-/** The messages app of APPS-ROADMAP.md: reads the phone's SMS and MMS (S1). */
+/**
+ * The messages app of APPS-ROADMAP.md: reads the phone's SMS and MMS (S1) and, as the default
+ * SMS app, stores what arrives (S2, [SmsDeliverReceiver]). It answers `sms:` and `smsto:` links
+ * of other apps with the conversation, and the taps on its notifications.
+ */
+@OptIn(ExperimentalKpuiApi::class)
 class MessagesActivity : Activity() {
     private lateinit var view: KpuiView
+    private val messaging by lazy { Messaging.of(this) }
     private val model by lazy {
-        MessagesModel(AndroidAsker(this) { view }, AndroidMessages(this, AndroidContacts(this)), AndroidDates(this))
+        MessagesModel(AndroidAsker(this) { view }, messaging.store, AndroidDates(this), messaging.notifier)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { MessagesView(model) }
+        // Only a new start follows the intent: one made again (a theme change) keeps its screen.
+        if (savedInstanceState == null) follow(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        follow(intent)
+    }
+
+    private fun follow(intent: Intent?) {
+        // A tap on a notification goes to the notifier, which opens its conversation in the
+        // model: the model must exist first, to have told the notifier where to open.
+        val model = model
+        if (AndroidNotifications.handleIntent(intent)) return
+        val data = intent?.data ?: return
+        if (intent.action == Intent.ACTION_SENDTO || intent.action == Intent.ACTION_VIEW) {
+            addressOf(data)?.let { model.openAddress(it) }
+        }
     }
 
     // Each time it comes to the front, since the user may have changed what it may do in the
@@ -26,8 +55,18 @@ class MessagesActivity : Activity() {
         model.resume()
     }
 
+    override fun onPause() {
+        model.pause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         model.release()
         super.onDestroy()
+    }
+
+    companion object {
+        /** Opens the messages app, in its own task. */
+        fun intent(context: Context): Intent = Intent(context, MessagesActivity::class.java)
     }
 }

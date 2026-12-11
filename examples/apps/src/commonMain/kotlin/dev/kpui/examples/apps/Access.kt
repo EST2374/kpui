@@ -131,12 +131,15 @@ class RoleModel(val role: String, private val asker: PlatformAsker) : Entity() {
         launch { held = asker.ask(RoleRequest(role, ask = false)) }
     }
 
-    fun request() {
+    /** Asks for the role; [then] gets the answer, unless a request was on its way already. */
+    fun request(then: (Boolean) -> Unit = {}) {
         if (asking) return
         asking = true
         launch {
-            held = asker.ask(RoleRequest(role))
+            val answer = asker.ask(RoleRequest(role))
+            held = answer
             asking = false
+            then(answer)
         }
     }
 }

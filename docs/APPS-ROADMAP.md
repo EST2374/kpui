@@ -640,6 +640,31 @@ Then:
 - On the phone, with a second phone or SIM that sends test messages: become the default,
   receive while the app is closed, while it is open, and while the phone is locked; switch
   back to Samsung's app and find every message there.
+- Done, except the check on the S24: `MessageArrival` (store first, then notify) and
+  `MessageNotifier` (one K6 conversation notification per conversation with unread messages,
+  "Mark as read", a tap that opens the conversation; none for the conversation on screen,
+  which is marked read instead) in `messages/Arrival.kt`; `joinParts` for long SMS and a
+  reader of the network's MMS announcement (`MmsNotice`, `M-Notification.ind`, written from
+  OMA-TS-MMS_ENC) in `messages/Incoming.kt`. The store writes: `storeIncoming`,
+  `storeMmsNotice` (an MMS row of type notification, as AOSP's app keeps one until it is
+  fetched; the bubble says "Picture message · 180 KB, not fetched yet" until S4),
+  `markRead` and `conversationWith`. A page says what changes before the role is asked for,
+  reached from a bar on the list and from the conversation; after the role it asks for
+  notifications. On Android `SmsDeliverReceiver` and `MmsDeliverReceiver` store in a `goAsync`
+  block without the UI, `RespondViaMessageService` sends the quick replies of a declined call
+  through `SmsSending` (outbox first, then sent or failed by the radio's report, which S3
+  builds on), and `MessagesActivity` answers `sms:`/`smsto:`/`mms:`/`mmsto:` links with that
+  number's conversation. Ten cases in `MessagesDefaultAppTest`, a screenshot of the page.
+- Checked on the emulator (Android 17), which takes SMS from `adb emu sms send`: the system's
+  dialog offers kpui for the role; messages arrive with the list open (live), with the app in
+  the background, and with its process killed (the receiver starts it, stores and notifies);
+  a tap on the notification opens its conversation and marks it read, "Mark as read" works
+  without the app, an `smsto:` link opens an empty conversation. Not checked: an incoming MMS
+  (the emulator cannot send one; the reader is tested on a PDU built by hand) and the quick
+  reply (kpui's own call screen, the emulator's phone app, has none yet).
+- Left for the S24, with the maintainer, since taking the role turns RCS off there: become the
+  default, receive with a second phone while open, closed and locked, and switch back to
+  Google Messages and find every message there.
 
 ### S3 · Writing: the composer, sending, delivery
 

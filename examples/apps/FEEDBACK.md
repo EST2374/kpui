@@ -623,3 +623,26 @@ to press, and the `VirtualClock` let a test wait out the long press.
     took a list instead of the media to show the search's results by day; the apps' common
     code being JVM-only let the cache of positions be a `java.io.File` in common code, as the
     notes are.
+60. **A notification group without a summary opens the wrong activity.** S2 posted its
+    conversations with `group = "messages"`; K6 posts no group summary, so Android 17 made one
+    of its own, and a tap on the bundle opened the package's first launcher activity (the
+    home screen of the examples APK) and cancelled every notification in it. Android 17
+    bundles even two notifications of one app this way. Workaround: no `group`; the
+    conversations bundle as the system's own group, whose children open the right activity.
+    *Would help:* K6 posting the summary for a `group` (with the `open` of its host), or
+    `Notification.group`'s KDoc saying what happens without one.
+61. **57 again.** The conversation's "To reply, make kpui your messages app." wraps beside its
+    button, and `shows` with the whole sentence was false; the test checks its first words.
+62. **The role's answer had no way back.** `RoleModel.request()` launched and returned; S2
+    wants to ask for notifications once the role is granted, and the first version polled
+    `role.asking`. Fixed in the example: `request(then)` passes the answer on. *Would help:*
+    the same in K10's own docs, which show `window.ask` from a coroutine but not from a model
+    that has no window.
+63. **One APK, one name in the system's dialogs.** The role dialog asks "Set kpui Gallery as
+    your default SMS app?": Android names the package, not the activity that asked, and every
+    example app is in one APK. Not kpui's to fix; a separate APK for the everyday apps would
+    be, once one of them is someone's default.
+64. **What made S2 easy:** K6's conversation style and its responses by channel, which arrive
+    in a process a receiver started, with no activity; `RecordedNotifications`, which made the
+    whole store-then-notify path a plain test; and U4's `nav.reset`, which put a conversation
+    opened from a link or a notification over the list in one call.

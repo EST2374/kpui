@@ -56,11 +56,19 @@ sealed class MessagePart {
 
     /** Any other attachment (a vCard, an audio clip), shown by its kind. */
     data class File(val kind: String, val name: String = "") : MessagePart()
+
+    /**
+     * An MMS that the network announced but that is not fetched yet (S4 fetches it): its
+     * [size] in bytes where the announcement says, and until when the network keeps it
+     * ([expires], in milliseconds since 1970, `0` when not said).
+     */
+    data class NotFetched(val size: Long = 0, val expires: Long = 0) : MessagePart()
 }
 
 /**
  * One message of a conversation, an SMS or an MMS. [outgoing] ones carry their [delivery];
- * [from] is the sender of an incoming message in a group conversation.
+ * [from] is the sender of an incoming message in a group conversation. [read] is `false` for
+ * an incoming message the user has not seen yet.
  */
 data class Message(
     val id: String,
@@ -70,21 +78,48 @@ data class Message(
     val mms: Boolean = false,
     val delivery: Delivery = Delivery.Sent,
     val from: Person? = null,
+    val read: Boolean = true,
 ) {
     /** The text of the message, its text parts joined. */
     val text: String get() = parts.filterIsInstance<MessagePart.Text>().joinToString("\n") { it.text }
 }
 
 /**
- * Where the messages app reads the phone's messages (APPS-ROADMAP.md, S1). On Android it reads
- * `Telephony.Sms` and `Telephony.Mms`; the desktop, the tests and the screenshots use
- * [SampleMessages]. RCS chats are not in these providers, so no app but the system's shows them:
- * a conversation whose last message was one has a [Conversation.at] later than its last message
- * here, and an empty [Conversation.snippet].
+ * Where the messages app keeps the phone's messages (APPS-ROADMAP.md, S1 and S2). On Android it
+ * reads and writes `Telephony.Sms` and `Telephony.Mms`; the desktop, the tests and the
+ * screenshots use [SampleMessages]. RCS chats are not in these providers, so no app but the
+ * system's shows them: a conversation whose last message was one has a [Conversation.at] later
+ * than its last message here, and an empty [Conversation.snippet].
+ *
+ * Only the default SMS app may write (S2): Android ignores the writes of any other app.
  */
 interface MessageStore {
     /** Every conversation, the one with the latest message first. */
     suspend fun conversations(): List<Conversation>
+
+    /** The conversation [id], or `null` when there is none (or it holds no message yet). */
+    suspend fun conversation(id: Long): Conversation? = conversations().firstOrNull { it.id == id }
+
+    /**
+     * The conversation with [address], made when there is none yet (an empty one, which the
+     * list leaves out until it holds a message): where "send a message to this number" lands.
+     */
+    suspend fun conversationWith(address: String): Conversation
+
+    /**
+     * Stores [sms], which arrived at [receivedAt], as an unread message, and returns the
+     * conversation it went into. It throws when the message could not be stored.
+     */
+    suspend fun storeIncoming(sms: IncomingSms, receivedAt: Long): Long
+
+    /**
+     * Stores the network's announcement of an MMS ([notice]), which arrived at [receivedAt], as
+     * an unread message that is not fetched yet, and returns its conversation.
+     */
+    suspend fun storeMmsNotice(notice: MmsNotice, receivedAt: Long): Long
+
+    /** Marks every message of conversation [id] read. */
+    suspend fun markRead(id: Long)
 
     /** The messages of conversation [id], oldest first: the latest ones, as many as fit. */
     suspend fun messages(id: Long): List<Message>
@@ -101,7 +136,12 @@ class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
     private var listeners = emptyList<() -> Unit>()
     private val threads = LinkedHashMap<Long, MutableList<Message>>()
     private val people = HashMap<Long, List<Person>>()
-    private val unread = HashMap<Long, Int>()
+    private var nextId = 1000
+
+    private fun personOf(number: String) = Person(
+        number,
+        SampleContacts.defaults.firstOrNull { c -> c.numbers.any { PhoneNumbers.same(it.number, number) } }?.name,
+    )
 
     /** The pictures of the made-up MMS, by key. */
     val pictures = HashMap<String, Image>()
@@ -110,10 +150,7 @@ class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
         val minute = 60_000L
         val hour = 60 * minute
         val day = 24 * hour
-        fun person(number: String) = Person(
-            number,
-            SampleContacts.defaults.firstOrNull { c -> c.numbers.any { PhoneNumbers.same(it.number, number) } }?.name,
-        )
+        fun person(number: String) = personOf(number)
         fun text(t: String) = listOf(MessagePart.Text(t))
         var next = 0
         fun msg(parts: List<MessagePart>, ago: Long, outgoing: Boolean, mms: Boolean = false, delivery: Delivery = Delivery.Delivered, from: Person? = null) =
@@ -147,15 +184,54 @@ class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
     }
 
     private fun add(id: Long, who: List<Person>, unreadCount: Int, vararg messages: Message) {
-        threads[id] = messages.toMutableList()
+        // The last of them are the unread ones, as on a phone.
+        val incoming = messages.withIndex().filter { !it.value.outgoing }.map { it.index }.takeLast(unreadCount).toSet()
+        threads[id] = messages.mapIndexed { i, m -> if (i in incoming) m.copy(read = false) else m }.toMutableList()
         people[id] = who
-        unread[id] = unreadCount
     }
 
-    override suspend fun conversations(): List<Conversation> = threads.map { (id, messages) ->
+    override suspend fun conversations(): List<Conversation> = threads.filterValues { it.isNotEmpty() }.map { (id, messages) ->
         val last = messages.last()
-        Conversation(id, people.getValue(id), snippetOf(last), last.at, unread.getValue(id))
+        Conversation(id, people.getValue(id), snippetOf(last), last.at, messages.count { !it.read })
     }.sortedByDescending { it.at }
+
+    override suspend fun conversationWith(address: String): Conversation {
+        val id = threadOf(address)
+        val messages = threads.getValue(id)
+        val last = messages.lastOrNull()
+        return Conversation(id, people.getValue(id), last?.let(::snippetOf).orEmpty(), last?.at ?: 0L, messages.count { !it.read })
+    }
+
+    private fun threadOf(address: String): Long {
+        people.entries.firstOrNull { (_, who) -> who.size == 1 && PhoneNumbers.same(who[0].number, address) }?.let { return it.key }
+        val id = (threads.keys.maxOrNull() ?: 0L) + 1
+        threads[id] = ArrayList()
+        people[id] = listOf(personOf(address))
+        return id
+    }
+
+    override suspend fun storeIncoming(sms: IncomingSms, receivedAt: Long): Long {
+        val id = threadOf(sms.from)
+        receive(id, Message("s${nextId++}", listOf(MessagePart.Text(sms.body)), receivedAt, outgoing = false, read = false))
+        return id
+    }
+
+    override suspend fun storeMmsNotice(notice: MmsNotice, receivedAt: Long): Long {
+        val id = threadOf(notice.from)
+        val parts = listOfNotNull(
+            notice.subject?.let { MessagePart.Text(it) },
+            MessagePart.NotFetched(notice.size, notice.expiresAt(receivedAt)),
+        )
+        receive(id, Message("s${nextId++}", parts, receivedAt, outgoing = false, mms = true, read = false))
+        return id
+    }
+
+    override suspend fun markRead(id: Long) {
+        val messages = threads[id] ?: return
+        if (messages.none { !it.read }) return
+        for (i in messages.indices) if (!messages[i].read) messages[i] = messages[i].copy(read = true)
+        changed()
+    }
 
     override suspend fun messages(id: Long): List<Message> = threads[id].orEmpty().sortedBy { it.at }
 
@@ -166,10 +242,16 @@ class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
         return Subscription { listeners = listeners - onChange }
     }
 
-    /** Adds [message] to conversation [id] as one arriving would, and tells the observers. */
+    /**
+     * Adds [message] to conversation [id] as one arriving would, and tells the observers. An
+     * incoming one counts as unread unless it says otherwise.
+     */
     fun receive(id: Long, message: Message) {
         threads.getValue(id) += message
-        if (!message.outgoing) unread[id] = unread.getValue(id) + 1
+        changed()
+    }
+
+    private fun changed() {
         for (listener in listeners) listener()
     }
 }
@@ -181,6 +263,7 @@ fun snippetOf(message: Message): String {
     return when {
         text.isNotBlank() -> prefix + text.replace('\n', ' ')
         message.parts.any { it is MessagePart.Picture } -> prefix + "Picture"
+        message.parts.any { it is MessagePart.NotFetched } -> prefix + "Picture message"
         message.parts.any { it is MessagePart.File } -> prefix + "Attachment"
         else -> prefix + "Message"
     }
