@@ -2055,9 +2055,18 @@ class Window(private val host: WindowHost, private val root: View) {
         return true
     }
 
-    /** Replaces the text of the text field [id] of [semantics], as dictation does; whether it is one. */
+    /**
+     * Replaces the text of the text field [id] of [semantics], as dictation does: a [TextInput]'s,
+     * or that of an element with [Div.onAccessibilitySetText]; whether it is one.
+     */
     fun setTextFromAccessibility(id: Int, text: String): Boolean {
         val (_, element) = semanticElement(id) ?: return false
+        val own = element.semantics?.setText
+        if (own != null && element !is TextInput) {
+            if (!element.enabled) return false
+            own(text)
+            return true
+        }
         val input = element as? TextInput ?: return false
         if (!input.enabled || input.isReadOnly) return false
         input.replaceText(text)
@@ -2070,6 +2079,12 @@ class Window(private val host: WindowHost, private val root: View) {
      */
     fun setTextSelectionFromAccessibility(id: Int, anchor: Int, focus: Int): Boolean {
         val (_, element) = semanticElement(id) ?: return false
+        val own = element.semantics?.selectText
+        if (own != null && element !is TextInput) {
+            if (!element.enabled) return false
+            own(anchor, focus)
+            return true
+        }
         val input = element as? TextInput ?: return false
         if (!input.enabled) return false
         input.selectFromAccessibility(anchor, focus)

@@ -6,14 +6,19 @@ package dev.kpui.native
  *
  * A character is a code point, as [dev.kpui.TextInput]'s caret steps, so a surrogate pair is
  * one. AccessKit stores the word starts of a run as bytes, so a run holds at most
- * [MAX_RUN] characters; a longer text is cut before the last word that fits.
+ * [MAX_RUN] characters; a longer text is cut before the last word that fits. A text of several
+ * lines ([lineStarts], UTF-16 offsets) is cut at each line's start too: a run is on one line,
+ * and its last character is the line break, as AccessKit wants it.
  */
-internal class AccessKitTextRuns(val text: String) {
+internal class AccessKitTextRuns(val text: String, lineStarts: IntArray = SINGLE_LINE) {
     /** Where each character starts in [text] (UTF-16 units); one more at the end, the text's length. */
     val starts: IntArray
 
     /** The first character of each run; one more at the end, the number of characters. */
     val runFirsts: IntArray
+
+    /** The line each run is on: a run never goes past the end of a line, which ends after its line break. */
+    val runLines: IntArray
 
     init {
         val starts = ArrayList<Int>(text.length + 1)
@@ -26,17 +31,39 @@ internal class AccessKitTextRuns(val text: String) {
         this.starts = starts.toIntArray()
 
         val count = starts.size - 1
-        val firsts = arrayListOf(0)
-        var first = 0
-        while (count - first > MAX_RUN) {
-            var cut = first + MAX_RUN
-            while (cut > first + 1 && !isWordStart(cut)) cut--
-            if (cut == first + 1) cut = first + MAX_RUN
-            firsts.add(cut)
-            first = cut
+        val firsts = ArrayList<Int>()
+        val lines = ArrayList<Int>()
+        var character = 0
+        for (line in lineStarts.indices) {
+            // The characters of this line: up to where the next one starts.
+            val end = if (line + 1 < lineStarts.size) characterAt(lineStarts[line + 1]) else count
+            var first = character
+            firsts.add(first)
+            lines.add(line)
+            while (end - first > MAX_RUN) {
+                var cut = first + MAX_RUN
+                while (cut > first + 1 && !isWordStart(cut)) cut--
+                if (cut == first + 1) cut = first + MAX_RUN
+                firsts.add(cut)
+                lines.add(line)
+                first = cut
+            }
+            character = end
         }
         firsts.add(count)
         runFirsts = firsts.toIntArray()
+        runLines = lines.toIntArray()
+    }
+
+    // The character that starts at the UTF-16 offset [offset], or the next one.
+    private fun characterAt(offset: Int): Int {
+        var low = 0
+        var high = starts.size - 1
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (starts[mid] < offset) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     /** How many characters the text has. */
@@ -90,6 +117,8 @@ internal class AccessKitTextRuns(val text: String) {
     companion object {
         /** The most characters in one run: AccessKit keeps a run's word starts in bytes. */
         const val MAX_RUN = 255
+
+        private val SINGLE_LINE = intArrayOf(0)
     }
 }
 

@@ -10,6 +10,22 @@ public final class dev/kpui/AccessibilityAction : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/AccessibilityAction;
 }
 
+public final class dev/kpui/AccessibilityText {
+	public fun <init> (Ljava/lang/String;II[F[I[F)V
+	public final fun getCaretXs ()[F
+	public final fun getLineBoxes ()[F
+	public final fun getLineStarts ()[I
+	public final fun getSelectionAnchor ()I
+	public final fun getSelectionFocus ()I
+	public final fun getText ()Ljava/lang/String;
+}
+
+public final class dev/kpui/AccessibilityTextScope {
+	public final fun getHeight ()F
+	public final fun getWidth ()F
+	public final fun getWindow ()Ldev/kpui/Window;
+}
+
 public abstract interface class dev/kpui/Action {
 	public fun getLabel ()Ljava/lang/String;
 	public fun getName ()Ljava/lang/String;
@@ -227,6 +243,7 @@ public final class dev/kpui/Display : java/lang/Enum {
 
 public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/Styled {
 	public fun <init> ()V
+	public final fun accessibilityText (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun active (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
 	public final fun animate (FILdev/kpui/Easing;FLkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
@@ -239,6 +256,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun checked (Z)Ldev/kpui/Div;
 	protected final fun clearChildren ()V
 	public final fun enabled (Z)Ldev/kpui/Div;
+	public final fun expanded (Z)Ldev/kpui/Div;
 	public final fun focus (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusVisible (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusable (Z)Ldev/kpui/Div;
@@ -253,8 +271,11 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun label (Ljava/lang/String;)Ldev/kpui/Div;
+	public final fun level (I)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public final fun onAccessibilitySelect (Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public final fun onAccessibilitySetText (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onAction (Lkotlin/reflect/KClass;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun onBack (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onBackProgress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -280,6 +301,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun rangeValue (FLkotlin/ranges/ClosedFloatingPointRange;)Ldev/kpui/Div;
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Div;
 	public final fun scrollbars (Z)Ldev/kpui/Div;
+	public final fun selected (Z)Ldev/kpui/Div;
 	public final fun stickToBottom (Z)Ldev/kpui/Div;
 	public static synthetic fun stickToBottom$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
@@ -1495,8 +1517,11 @@ public final class dev/kpui/Role : java/lang/Enum {
 	public static final field Slider Ldev/kpui/Role;
 	public static final field Switch Ldev/kpui/Role;
 	public static final field Tab Ldev/kpui/Role;
+	public static final field TabList Ldev/kpui/Role;
 	public static final field Text Ldev/kpui/Role;
 	public static final field TextField Ldev/kpui/Role;
+	public static final field Tree Ldev/kpui/Role;
+	public static final field TreeItem Ldev/kpui/Role;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/Role;
 	public static fun values ()[Ldev/kpui/Role;
@@ -1588,13 +1613,16 @@ public final class dev/kpui/SemanticsNode {
 	public final fun getChildren ()Ljava/util/List;
 	public final fun getEditable ()Z
 	public final fun getEnabled ()Z
+	public final fun getExpanded ()Ljava/lang/Boolean;
 	public final fun getFocusable ()Z
 	public final fun getFocused ()Z
 	public final fun getId ()I
 	public final fun getLabel ()Ljava/lang/String;
+	public final fun getLevel ()I
 	public final fun getParent ()I
 	public final fun getRange ()Ldev/kpui/RangeValue;
 	public final fun getRole ()Ldev/kpui/Role;
+	public final fun getSelected ()Ljava/lang/Boolean;
 	public final fun getText ()Ldev/kpui/SemanticsText;
 	public final fun getValue ()Ljava/lang/String;
 	public final fun getVisibleBounds ()Ldev/kpui/Rect;
@@ -1605,11 +1633,16 @@ public final class dev/kpui/SemanticsText {
 	public final fun caretX (I)F
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getLine ()Ldev/kpui/Rect;
+	public final fun getLineCount ()I
 	public final fun getSelectionAnchor ()I
 	public final fun getSelectionEnd ()I
 	public final fun getSelectionFocus ()I
 	public final fun getSelectionStart ()I
 	public fun hashCode ()I
+	public final fun lineBounds (I)Ldev/kpui/Rect;
+	public final fun lineEnd (I)I
+	public final fun lineOf (I)I
+	public final fun lineStart (I)I
 	public fun toString ()Ljava/lang/String;
 }
 

@@ -780,6 +780,18 @@ widths and word starts, left to right; the field's selection points into the run
 from a screen reader the same way (`setTextSelectionFromAccessibility`). On Android the same
 selection becomes the node's text selection and `ACTION_SET_SELECTION`.
 
+A text can have lines (`SemanticsText.lineStarts`, each line with its own box). An element that
+draws its own text, as the editor's code view does, gives it with `accessibilityText`: a
+function called only when the tree is built, with the element's size, that returns the text, its
+selection and the caret's positions, relative to the element. It need not be the whole document,
+only what a screen reader should read now (the editor gives the lines in view and the caret's);
+`onAccessibilitySelect` and `onAccessibilitySetText` take offsets into that text back. AccessKit
+gets a run per line at least (so a run's characters lie on one line, and its line break ends it)
+and the role `MultilineTextInput`; AWT gets `MULTI_LINE` and lines through
+`AccessibleExtendedText`. A focused `List`, `Tree` or `TabList` passes the node's focus to its
+selected row that is not focusable itself, as ARIA's active descendant does: the keys go to the
+list, the screen reader reads the row.
+
 The JVM window speaks AWT's accessibility API, which the platform's bridge (Java Access Bridge,
 macOS's, Linux's ATK wrapper) turns into UIA, NSAccessibility or AT-SPI. The surface component
 returns the window's context (`DesktopSurface.accessibleContext`; Skiko's layer passes the

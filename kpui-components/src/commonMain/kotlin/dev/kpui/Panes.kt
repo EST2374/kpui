@@ -146,7 +146,7 @@ private fun buildTabBar(style: Div.() -> Unit, block: Div.() -> Unit): Div {
         row(); itemsEnd(); shrink0(); overflowXScroll()
         bg(current.palette.window)
         borderB(current.metrics.borderWidth); borderColor(current.palette.border)
-        role(Role.List)
+        role(Role.TabList)
         block()
         current.styles.apply(this, "tabbar")
         style()
@@ -191,7 +191,7 @@ private fun buildTab(
         borderB(2.px); borderColor(if (selected) palette.accent else Color.Transparent)
         textColor(if (selected) palette.text else palette.textMuted)
         cursorPointer()
-        role(Role.Tab); label(if (modified) "$label, modified" else label)
+        role(Role.Tab); label(if (modified) "$label, modified" else label); selected(selected)
         hover { bg(palette.surfaceHover); textColor(palette.text) }
         text(label) { maxLines(1) }
         if (modified) text("•") { textColor(palette.accent) }
@@ -303,7 +303,7 @@ private fun buildTree(
     }
     return uniformList(rows.size, rowHeight, block = {
         id("tree")
-        focusable(); trackScroll(scroll); role(Role.List)
+        focusable(); trackScroll(scroll); role(Role.Tree)
         onKeyDown { event ->
             val viewport = event.bounds.height
             val at = chosen
@@ -342,11 +342,16 @@ private fun buildTree(
         pl((6f + entry.depth * 16f).px); pr(8.px)
         textColor(palette.text)
         if (isSelected) bg(palette.selection) else hover { bg(palette.surfaceHover) }
-        role(Role.MenuItem)
+        // What the row is to a screen reader: its arrow is said as "expanded" or "collapsed", the
+        // selected row is where the tree's focus is.
+        role(Role.TreeItem); level(entry.depth + 1); selected(isSelected)
+        if (entry.expandable) expanded(entry.expanded)
         val arrow = Div()
         arrow.apply {
             w(16.px); h(16.px); center(); shrink0()
             textColor(palette.textMuted)
+            // Drawn for the eye only: an empty label keeps the arrow out of the row's name.
+            label("")
             if (entry.expandable) {
                 text(if (entry.expanded) "▾" else "▸")
                 onMouseDown { onSelect(entry); onToggle(entry) }

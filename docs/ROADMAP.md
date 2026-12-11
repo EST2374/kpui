@@ -1909,7 +1909,7 @@ Desktop:
 
 - [x] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
 - [x] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
-- [ ] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
+- [x] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
 
 Phone (Android):
 
@@ -2097,9 +2097,20 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it costs on the JVM with Skia, and between two fifths of it and as much with WebGPU there
     (`docs/PERFORMANCE.md`, "The editor, native and on the JVM"). What was hard is in
     `examples/editor/FEEDBACK.md`, points 30 to 33.
-  - [ ] Part 2, screen readers: the code, the project tree and the tabs exposed through M8's
-    semantics (AccessKit natively, AT-SPI through the JVM's window), checked with
-    `kpui-native/scripts/check-atspi.sh`.
+  - [x] Part 2, screen readers: the code, the project tree and the tabs exposed through M8's
+    semantics. The code view is a multi-line text field named after its file whose text is the
+    lines in view and the caret's line (an element that draws its own text gives it with
+    `accessibilityText`, line by line with a box per line), so a screen reader reads it by
+    line, word and character, moves the caret and selects (`onAccessibilitySelect`) without the
+    editor handing over a 100 000-line file each frame. `tree` and `tabBar` say `Tree`,
+    `TreeItem` with its level, folded or not and selected, `TabList` and `Tab` selected; a
+    focused list passes the screen reader's focus to its selected row, as ARIA's active
+    descendant does. Checked with `check-atspi.sh` on the native editor and with
+    `check-atspi-jvm.sh` (which now runs other programs too) on the JVM one: the tree, the
+    tabs, the code's lines with their boxes, and the caret set through AT-SPI. AccessKit 0.23.2
+    keeps a tree item's level and folding but does not pass them on to AT-SPI; the JVM window
+    tells folding, not the level. What was hard is in `examples/editor/FEEDBACK.md`, points
+    34 to 36.
 
 **EM1 · Touch editing.**
 - The code view on a phone: a tap places the caret, a long press selects a word, handles and the

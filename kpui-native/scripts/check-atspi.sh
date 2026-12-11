@@ -8,6 +8,11 @@
 #   kpui-native/scripts/check-atspi.sh examples/native/build/bin/linuxX64/debugExecutable/kpui-gallery.kexe \
 #       --press "+:button" --set "Steps:slider=9"
 #
+# The program's own arguments go in KPUI_ARGS, split at spaces; the native editor, say:
+#
+#   KPUI_ARGS=path/to/File.kt kpui-native/scripts/check-atspi.sh \
+#       examples/editor/native/build/bin/linuxX64/debugExecutable/kpui-editor.kexe --text "File.kt:text"
+#
 # Needs dbus-run-session, at-spi2-core and Python's GObject bindings for Atspi.
 set -eu
 program=$(realpath "$1")
@@ -24,7 +29,8 @@ exec dbus-run-session -- env GSETTINGS_BACKEND=memory SDL_VIDEO_DRIVER=offscreen
         "$2" >/dev/null 2>&1 &
         sleep 1
         busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true
-        "$3" >/dev/null 2>&1 &
+        # KPUI_ARGS is split at spaces on purpose: it holds the arguments of the program.
+        "$3" ${KPUI_ARGS:-} >/dev/null 2>&1 &
         program=$!
         sleep 3
         shift 4
