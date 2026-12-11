@@ -15,6 +15,7 @@ import dev.kpui.editor.model.sortedForListing
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LspPosition
 import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.ui.IdeView
 import dev.kpui.editor.ui.NextTab
@@ -133,7 +134,7 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorProblems", "ideSwitch", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorProblems", "editorSemantic", "ideSwitch", "feed", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
@@ -143,6 +144,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "editorScroll" -> editorScroll()
         "editorType" -> editorType()
         "editorProblems" -> editorProblems()
+        "editorSemantic" -> editorSemantic()
         "ideSwitch" -> ideSwitch()
         "feed" -> feed()
         "idle" -> idle()
@@ -153,7 +155,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     fun viewOf(scenario: String): String = when (scenario) {
         "bigList", "smallChange", "idle" -> "list"
         "textHeavy" -> "editor"
-        "editorScroll", "editorType", "editorProblems" -> "codeEditor"
+        "editorScroll", "editorType", "editorProblems", "editorSemantic" -> "codeEditor"
         "ideSwitch" -> "ide"
         "feed" -> "feed"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
@@ -360,6 +362,46 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             listOf(
                 Measurement("scroll", "scrolling a file of ${config.editorFileLines} lines with $count problems marked, a line per frame", scroll),
                 Measurement("type", "typing a character per frame there, which places the problems again", type),
+            ),
+        )
+    }
+
+    // The editor of track E (roadmap E3, part 2) with a language server's colouring laid over
+    // the tokenizer's: two tokens on every line of the same file, a property and a parameter.
+    // Scrolling lays them over each line in view; typing moves them along with every edit, as
+    // LspDocument does until the server answers again.
+    private fun editorSemantic(): ScenarioResult {
+        val (target, editor) = openCodeEditor()
+        editor.show(EDITOR_FILE, editorFile)
+        val code = editor.code
+        val lines = code.document.rope.lineCount
+        val data = ArrayList<Int>(lines * 10)
+        for (line in 0 until lines) {
+            // Line and start relative to the token before; length, type (1 property, 2 parameter), modifiers.
+            data += listOf(if (line == 0) 0 else 1, 4, 6, 1, 0)
+            data += listOf(0, 10, 4, 2, 0)
+        }
+        code.semanticTokens = SemanticTokens.decode(data, listOf("class", "property", "parameter"))
+        code.document.onEdit = { before, edits -> if (edits != null) code.semanticTokens = code.semanticTokens.shifted(before, edits) }
+        val window = target.window
+        settle(target)
+        val x = CODE_WIDTH / 2f
+        val y = CODE_HEIGHT / 2f
+        val scroll = measure(target, scrolling(window, x, y, code.lineHeight))
+        window.mouseDown(x, y)
+        window.mouseUp(x, y)
+        settle(target)
+        var typed = 0
+        val type = measure(target) {
+            if (++typed % TYPE_LINE == 0) window.keyDown(Keys.Enter) else window.textInput("a")
+        }
+        val count = code.semanticTokens.count
+        target.dispose()
+        return ScenarioResult(
+            "editorSemantic",
+            listOf(
+                Measurement("scroll", "scrolling a file of ${config.editorFileLines} lines with $count tokens of a server's colouring, a line per frame", scroll),
+                Measurement("type", "typing a character per frame there, which moves the colouring along", type),
             ),
         )
     }
