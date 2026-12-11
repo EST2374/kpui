@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calculator.Arithmetic
+import dev.kpui.examples.apps.calculator.Calculation
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.NumberSymbols
@@ -101,6 +102,28 @@ class CalculatorTest {
     }
 
     private fun CalculatorModel.type(vararg keys: String) = apply { for (key in keys) press(key) }
+
+    @Test
+    fun historyAndDegreesAreKeptInTheSettings() {
+        val settings = MemorySettings()
+        val model = CalculatorModel(settings)
+        model.type("1", "+", "2", "=", "C", "4", "×", "5", "=")
+        model.degrees = true
+        // The next start has the same history, newest first, and still reads degrees.
+        val again = CalculatorModel(settings)
+        assertEquals(listOf(Calculation("4×5", "20"), Calculation("1+2", "3")), again.history)
+        assertTrue(again.degrees)
+        again.type("sin", "9", "0", "=")
+        assertEquals("1", again.expression)
+        again.clearHistory()
+        again.degrees = false
+        assertEquals(emptyList(), CalculatorModel(settings).history)
+        assertFalse(CalculatorModel(settings).degrees)
+        // A line that is not "expression, tab, result" is skipped, not an error.
+        val damaged = CalculatorModel(MemorySettings(mapOf("history" to "2+2\t4\nbroken\n\t5")))
+        assertEquals(listOf(Calculation("2+2", "4")), damaged.history)
+        listOf(model, again, damaged).forEach { it.release() }
+    }
 
     @Test
     fun keysKeepTheExpressionWellFormed() {

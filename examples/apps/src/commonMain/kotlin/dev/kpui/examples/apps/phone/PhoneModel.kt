@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.MemorySettings
+import dev.kpui.examples.apps.SettingsStore
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.PhoneNumbers
@@ -18,6 +20,9 @@ object PhonePermissions {
     const val ReadCallLog = "android.permission.READ_CALL_LOG"
     const val CallPhone = "android.permission.CALL_PHONE"
 }
+
+/** The key of the page shown last, in the phone app's [SettingsStore]. */
+private const val TAB = "tab"
 
 /** The pages of the phone app, chosen in the bar at the bottom. */
 enum class PhoneTab { Keypad, Recents, Contacts }
@@ -33,6 +38,8 @@ class PhoneModel(
     private val line: PhoneLine = SampleLine(),
     callLog: CallSource = SampleCalls(),
     dates: Dates = SampleDates(),
+    /** What outlives the app (U2): the page it showed last. */
+    private val settings: SettingsStore = MemorySettings(),
 ) : Entity() {
     /** Contacts and calls, which the dial pad's suggestions and the call log read. */
     val access = AccessModel(Need(listOf(PhonePermissions.ReadContacts, PhonePermissions.ReadCallLog)), asker)
@@ -46,8 +53,15 @@ class PhoneModel(
     /** The dial pad, which suggests from [contacts]. */
     val dial = DialModel(line, contacts, asker)
 
-    /** The page shown. */
-    var tab: PhoneTab by state(PhoneTab.Keypad)
+    /** The page shown; the app opens on the one shown last, as the phone's own app does. */
+    var tab: PhoneTab
+        get() = shownTab
+        set(value) {
+            shownTab = value
+            settings[TAB] = value.name
+        }
+
+    private var shownTab: PhoneTab by state(PhoneTab.entries.firstOrNull { it.name == settings[TAB] } ?: PhoneTab.Keypad)
 
     /** The id of the contact whose page is open over the contacts (T7), or `null`. */
     var contactId: Long? by state(null)
