@@ -23,7 +23,7 @@ workaround in the example that hides the gap.
 Shared groundwork
 
 - [x] U1 Asking Android: permissions, roles and confirmations · Depends on: K10
-- [ ] U2 Settings that survive · Depends on: K7 (its plain half)
+- [x] U2 Settings that survive · Depends on: K7 (its plain half)
 - [x] U3 Contacts as a source · Depends on: U1
 - [x] U4 Navigation inside an app: screens, back stack, back gesture · Depends on: —
 
@@ -218,6 +218,21 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
 - Begun with W3: `SettingsStore` in `examples/apps` (a string by key; `PreferencesSettings` on
   Android, `MemorySettings` on the desktop and in the tests) keeps the notes' pins
   (FEEDBACK.md, apps 50). Left: the other apps' settings, the calculator's history among them.
+- **Done** (2026-12-11). `SettingsStore` has `lines` and `setLines` for the lists apps keep,
+  and `FileSettings`, a properties file per app in `~/.config/kpui-examples/` (or
+  `$XDG_CONFIG_HOME`), for the desktop programs, written beside itself and moved into place.
+  `PreferencesSettings` moved to a file of its own in the Android example and is used by every
+  app below. Kept across starts: the gallery's pinched columns (G7; the photo viewer opened
+  from other apps shares the gallery's file), the calculator's history and its choice of
+  degrees (W2), the phone's last page (as Samsung's phone app does), and the notes' pins (W3).
+  One case more each in `CalculatorTest` and `GalleryTest`, three in `SettingsTest`. The launcher
+  keeps its own text in `LauncherStore`: it is someone's home screen, and moving its saved
+  layout is not worth the risk. The messages' sort and swipe actions and the phone's default
+  SIM do not exist yet; S6 and T6 keep them here when they come. What is left belongs to K7:
+  the store in kpui itself, and saving a `state` without a getter and setter around it
+  (FEEDBACK.md, apps 50 and 55).
+  Checked on the Galaxy S24 (release build): `12+2` in the calculator, back out of it and
+  open it again, and the history shows `12+2 = 14`.
 
 ### U3 · Contacts as a source
 
@@ -502,8 +517,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   the thumb, and the release opens nothing. The pinch was checked in the tests only (adb has
   one finger).
 - Left for later: the grid scrolling by itself while a selecting finger rests at its edge, a
-  thumb that shows while the list is flung (the list tells nobody that it scrolled), the
-  columns kept across starts (U2), and month headers when zoomed out to seven.
+  thumb that shows while the list is flung (the list tells nobody that it scrolled), and
+  month headers when zoomed out to seven. The columns are kept across starts since U2.
 
 ### G8 · Search and places
 
@@ -810,8 +825,8 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   precedence, brackets closed at the end, `%` of what comes before after `+` and `−`, `^`, `!`,
   `π`, `e`, `sin cos tan ln log √` in radians or degrees, a value before a bracket multiplies),
   which the launcher's search now uses too; `CalculatorModel` keeps the expression well formed
-  key by key, previews its value, and keeps a history of the last hundred calculations (in
-  memory until U2); `CalculatorView` with the four columns upright and three more of
+  key by key, previews its value, and keeps a history of the last hundred calculations (kept
+  across starts since U2, with the choice of degrees); `CalculatorView` with the four columns upright and three more of
   scientific keys on its side, the history in place of the keys, numbers written as the
   phone's language writes them (a decimal comma in Austria), a caret placed by tapping into
   the expression (keys insert and delete there), and digits from a keyboard.

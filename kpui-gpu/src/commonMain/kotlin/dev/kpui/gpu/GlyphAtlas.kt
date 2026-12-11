@@ -266,7 +266,10 @@ class GlyphAtlas(
     private var freeCount = 0
 
     /** Call at the start of each frame; tiles asked for in it count as used. */
-    fun beginFrame() { frame++ }
+    fun beginFrame() {
+        frame++
+        if (emptyMasks.isNotEmpty() && frame % EMPTY_SWEEP_FRAMES == 0L) dropEmptyMasks()
+    }
 
     /** Forget what changed in the pages: the renderer has uploaded it. */
     fun markUploaded() {
@@ -296,7 +299,12 @@ class GlyphAtlas(
         val known = masks[key]
         if (known != null) {
             for (tile in known) pageList[tilePages[tile]].lastUsed = frame
-            return known.takeIf { it.isNotEmpty() }
+            return known
+        }
+        val empty = emptyMasks[key]
+        if (empty != null) {
+            empty.lastUsed = frame
+            return null
         }
         val drawn = rasterizer.rasterize(
             path, scaleX, scaleY, subpixelX / SUBPIXELS.toFloat(), subpixelY / SUBPIXELS.toFloat(),
@@ -304,7 +312,7 @@ class GlyphAtlas(
         )
         val stored = key.copy()
         if (!drawn || bitmap.width <= 0 || bitmap.height <= 0) {
-            masks[stored] = NO_TILES
+            emptyMasks[stored] = EmptyMask(frame)
             return null
         }
         // Cut into pieces that fit a page with their margin of one pixel.
@@ -380,6 +388,21 @@ class GlyphAtlas(
     // Looked up with one key that is filled in each time; a copy goes into the map.
     private val maskKey = MaskKey()
     private val masks = HashMap<MaskKey, IntArray>()
+
+    // Paths that cover no pixel as they are drawn, so that they are not drawn again in every
+    // frame. Apart from [masks], whose entries go when their page is emptied: these have no page,
+    // and a canvas that draws a new empty path in every frame would keep each of them for ever.
+    private val emptyMasks = HashMap<MaskKey, EmptyMask>()
+
+    private class EmptyMask(var lastUsed: Long)
+
+    /** Forgets the empty paths that were not asked for in the last [MASK_FRAMES] frames. */
+    private fun dropEmptyMasks() {
+        val iterator = emptyMasks.values.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next().lastUsed <= frame - MASK_FRAMES) iterator.remove()
+        }
+    }
 
     /**
      * The tile of [glyph] of [font] at [size] device pixels with its origin at subpixel
@@ -522,10 +545,12 @@ class GlyphAtlas(
 
     private companion object {
         const val NO_PIXELS = -1
-        val NO_TILES = IntArray(0)
 
         /** Frames after which a page of path masks that was not drawn from can be emptied. */
         const val MASK_FRAMES = 3
+
+        /** How often the empty paths are looked through, in frames. */
+        const val EMPTY_SWEEP_FRAMES = 16L
 
         /**
          * How many brightness steps glyphs are drawn in. Skia's own glyph cache has as many for

@@ -13,12 +13,62 @@ import kotlin.math.tan
  * A platform-independent vector path. Build one with the `moveTo`/`lineTo`/... calls or parse
  * SVG path data with [Path.svg]; renderers translate it to their native path type once and
  * keep the result in [platformPath].
+ *
+ * Read it with [verbCount] and [verb], and [coordinateCount] and [coordinate]: the points of
+ * the verbs one after another, each as its x and then its y. A [Verb.Move] and a [Verb.Line]
+ * have one point, a [Verb.Quad] two (control point, end), a [Verb.Cubic] three and a
+ * [Verb.Close] none. The coordinates are kept in a `FloatArray`, so that a path of thousands
+ * of points is not thousands of boxed numbers, and only the building calls change them, which
+ * is what tells renderers ([revision], [platformPath]) that it changed.
  */
 class Path {
     enum class Verb { Move, Line, Quad, Cubic, Close }
 
-    val verbs = ArrayList<Verb>()
-    val points = ArrayList<Float>()
+    private var verbArray = Array(8) { Verb.Close }
+    private var coordinateArray = FloatArray(16)
+
+    /** How many verbs the path has. */
+    var verbCount = 0
+        private set
+
+    /** How many coordinates the path has: two per point, see [coordinate]. */
+    var coordinateCount = 0
+        private set
+
+    /** The verb at [index], from 0 to [verbCount] - 1, in the order they were added. */
+    fun verb(index: Int): Verb {
+        if (index >= verbCount) throw IndexOutOfBoundsException("verb $index of $verbCount")
+        return verbArray[index]
+    }
+
+    /**
+     * The coordinate at [index], from 0 to [coordinateCount] - 1: the x of a point at an even
+     * index, its y at the odd one after it. The points come in the order of their verbs.
+     */
+    fun coordinate(index: Int): Float {
+        if (index >= coordinateCount) throw IndexOutOfBoundsException("coordinate $index of $coordinateCount")
+        return coordinateArray[index]
+    }
+
+    /** The coordinates themselves, for kpui's own loops over them; never changed from outside. */
+    internal val coordinates: FloatArray get() = coordinateArray
+
+    /** The verbs, read-only; boxes nothing, but [verb] needs no object at all. */
+    @Deprecated("Read the verbs with verbCount and verb(index)", ReplaceWith("List(verbCount) { verb(it) }"))
+    val verbs: List<Verb> = object : AbstractList<Verb>() {
+        override val size: Int get() = verbCount
+        override fun get(index: Int): Verb = verb(index)
+    }
+
+    /** The coordinates, read-only; each one read is boxed. */
+    @Deprecated(
+        "Read the coordinates with coordinateCount and coordinate(index), which box nothing",
+        ReplaceWith("List(coordinateCount) { coordinate(it) }"),
+    )
+    val points: List<Float> = object : AbstractList<Float>() {
+        override val size: Int get() = coordinateCount
+        override fun get(index: Int): Float = coordinate(index)
+    }
 
     /** Cache slot for the renderer's native path object. */
     var platformPath: Any? = null
@@ -36,39 +86,61 @@ class Path {
     private var startY = 0f
 
     fun moveTo(x: Float, y: Float): Path = apply {
-        verbs.add(Verb.Move); points.add(x); points.add(y)
+        add(Verb.Move, 2)
+        put(x, y)
         lastX = x; lastY = y; startX = x; startY = y
-        platformPath = null
-        revision++
     }
 
     fun lineTo(x: Float, y: Float): Path = apply {
-        verbs.add(Verb.Line); points.add(x); points.add(y)
+        add(Verb.Line, 2)
+        put(x, y)
         lastX = x; lastY = y
-        platformPath = null
-        revision++
     }
 
     fun quadTo(cx: Float, cy: Float, x: Float, y: Float): Path = apply {
-        verbs.add(Verb.Quad); points.add(cx); points.add(cy); points.add(x); points.add(y)
+        add(Verb.Quad, 4)
+        put(cx, cy)
+        put(x, y)
         lastX = x; lastY = y
-        platformPath = null
-        revision++
     }
 
     fun cubicTo(c1x: Float, c1y: Float, c2x: Float, c2y: Float, x: Float, y: Float): Path = apply {
-        verbs.add(Verb.Cubic)
-        points.add(c1x); points.add(c1y); points.add(c2x); points.add(c2y); points.add(x); points.add(y)
+        add(Verb.Cubic, 6)
+        put(c1x, c1y)
+        put(c2x, c2y)
+        put(x, y)
         lastX = x; lastY = y
+    }
+
+    fun close(): Path = apply {
+        add(Verb.Close, 0)
+        lastX = startX; lastY = startY
+    }
+
+    /** Appends [verb] and makes room for its [coordinates]; the path counts as changed. */
+    private fun add(verb: Verb, coordinates: Int) {
+        if (verbCount == verbArray.size) {
+            val old = verbArray
+            verbArray = Array(verbCount * 2) { if (it < old.size) old[it] else Verb.Close }
+        }
+        verbArray[verbCount++] = verb
+        val needed = coordinateCount + coordinates
+        if (needed > coordinateArray.size) coordinateArray = coordinateArray.copyOf(maxOf(needed, coordinateArray.size * 2))
         platformPath = null
         revision++
     }
 
-    fun close(): Path = apply {
-        verbs.add(Verb.Close)
-        lastX = startX; lastY = startY
-        platformPath = null
-        revision++
+    private fun put(x: Float, y: Float) {
+        coordinateArray[coordinateCount++] = x
+        coordinateArray[coordinateCount++] = y
+    }
+
+    /** A number that is the same for paths with the same verbs and coordinates. */
+    internal fun outlineHash(): Int {
+        var hash = verbCount
+        for (i in 0 until verbCount) hash = hash * 31 + verbArray[i].ordinal
+        for (i in 0 until coordinateCount) hash = hash * 31 + coordinateArray[i].toBits()
+        return hash
     }
 
     /** SVG elliptical arc from the current point, converted to cubic curves. */
@@ -115,14 +187,18 @@ class Path {
             val next = angle + step
             val cos2 = cos(next)
             val sin2 = sin(next)
-            fun map(px: Float, py: Float): Pair<Float, Float> = Pair(
-                cosPhi * radiusX * px - sinPhi * radiusY * py + cx,
-                sinPhi * radiusX * px + cosPhi * radiusY * py + cy,
+            // The unit circle's points onto the ellipse, without an object per point.
+            fun mapX(px: Float, py: Float): Float = cosPhi * radiusX * px - sinPhi * radiusY * py + cx
+            fun mapY(px: Float, py: Float): Float = sinPhi * radiusX * px + cosPhi * radiusY * py + cy
+            val c1px = cos1 - handle * sin1
+            val c1py = sin1 + handle * cos1
+            val c2px = cos2 + handle * sin2
+            val c2py = sin2 - handle * cos2
+            cubicTo(
+                mapX(c1px, c1py), mapY(c1px, c1py),
+                mapX(c2px, c2py), mapY(c2px, c2py),
+                mapX(cos2, sin2), mapY(cos2, sin2),
             )
-            val (c1x, c1y) = map(cos1 - handle * sin1, sin1 + handle * cos1)
-            val (c2x, c2y) = map(cos2 + handle * sin2, sin2 - handle * cos2)
-            val (ex, ey) = map(cos2, sin2)
-            cubicTo(c1x, c1y, c2x, c2y, ex, ey)
             angle = next
         }
         return this
@@ -192,6 +268,49 @@ class Path {
         }
     }
 }
+
+/**
+ * The paths a window parsed from SVG path data for `icon(svgPath)`, by their data. An icon's
+ * data is usually a constant, and `render` makes the icon anew every time it runs. A new path
+ * each time would be built again by the renderer, and drawn again into the GPU atlas, which
+ * knows paths by their identity. Two generations, as [ShapedTextSystem] keeps shaped text:
+ * when the newer one is full, the older one is dropped.
+ *
+ * One per window, used on the thread that draws it, so it needs no lock.
+ */
+internal class SvgPathCache {
+    private class Parsed(val path: Path, val revision: Int)
+
+    private var recent = HashMap<String, Parsed>()
+    private var older = HashMap<String, Parsed>()
+
+    /** The path [data] describes; the one made before, unless someone changed that one since. */
+    fun path(data: String): Path {
+        val known = recent[data]
+        if (known != null && known.path.revision == known.revision) return known.path
+        val kept = older[data]?.takeIf { it.path.revision == it.revision }
+        val parsed = kept ?: Path.svg(data).let { Parsed(it, it.revision) }
+        if (recent.size >= GENERATION) {
+            val dropped = older
+            older = recent
+            dropped.clear()
+            recent = dropped
+        }
+        recent[data] = parsed
+        return parsed.path
+    }
+
+    private companion object {
+        /** Distinct icons an app shows; a generation holds this many. */
+        const val GENERATION = 512
+    }
+}
+
+/**
+ * The path for `icon(svgPath)`: the window that is being drawn on this thread keeps it, so
+ * that the same data gives the same path in every render. Outside a frame, a new one.
+ */
+internal fun iconPath(data: String): Path = Kpui.windowDrawingHere()?.svgPaths?.path(data) ?: Path.svg(data)
 
 private class SvgTokenizer(private val data: String) {
     private var index = 0

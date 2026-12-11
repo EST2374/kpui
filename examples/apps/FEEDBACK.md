@@ -568,6 +568,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (get and set a string by key) in the examples, `SharedPreferences` on Android and a map
     on the desktop. *Would help:* K7's plain half in kpui, with the same three calls on every
     platform.
+    U2 (2026-12-11) uses it in four apps and adds `FileSettings` (a properties file) for the
+    desktop programs, which kept nothing before; the gap in kpui stays.
 51. **No caret for the app's code in a text field.** A notes editor turns the line under the
     caret into a checklist item, and Enter after an item starts the next one. A `TextInput`
     reports only its new text: where the caret is cannot be read, nor set, nor can an edit be
@@ -597,3 +599,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     ticking; `onBack` and U4's stack gave the editor and the trash their back for free; and
     the apps' common code being JVM-only let the note files be `java.io` in common code, one
     store for the desktop and Android.
+55. **A saved `state` needs a property around it.** U2 keeps the calculator's degrees and the
+    phone's page. Both were `var x by state(...)` that the view assigns; to save each change,
+    the value moved into a private `state` and the public property got a getter and a setter
+    that also write the settings. `state` has no way to say "and do this when it changes",
+    and `observe` works on entities, not on one property. Workaround: the getter and setter
+    pair, twice. *Would help:* `state(initial, onChange = { ... })`, or with K7 a
+    `saved(key, store, initial)` delegate that reads the store once and writes it on change.

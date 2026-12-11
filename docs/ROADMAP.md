@@ -2000,6 +2000,30 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Highlighting from LSP semantic tokens or tree-sitter; decide in the PR (new dependency, needs a
   reason), keeping in mind that EM3 highlights without a server on the phone. The Kotlin language
   server to use is also decided there.
+- Progress:
+  - [x] Part 1, the client and what the server tells about a place: `editor.model.lsp` holds
+    JSON (a reader and writer of its own, no new dependency), the protocol's framing, JSON-RPC
+    with messages sent in order and requests that can be cancelled, `LspClient` and
+    `LanguageService`, which starts a server when the first file of its kind opens and sends
+    every edit of a `Document` as an incremental change (`Document.onEdit`). `ProcessLspTransport`
+    runs a server as a process on the desktop; `examples/editor/desktop` looks for `kotlin-lsp`
+    and `clangd` and takes others with `--lsp`. In the IDE, problems are wavy lines and
+    coloured line numbers, counted in the status bar with the server's state; hover shows them
+    with the server's text; Ctrl+B, F12 and Ctrl+click go to a declaration, in another file
+    too; Ctrl+Q shows the card at the caret. Tests against a server in memory (`LspTest`,
+    `LanguageTest`) and against clangd where it is installed (`ClangdTest`); pictures
+    `ide-problems` and `ide-problems-dark`; benchmark scenario `editorProblems` (2000 problems
+    in the 100 000-line file: scrolling 2.9 ms, typing 4.4 ms a frame on the JVM, as without
+    them).
+  - Decided in part 1: highlighting stays with the editor's own incremental tokenizer, which
+    EM3 needs on the phone anyway; semantic tokens from the server may colour on top of it in
+    part 2. Tree-sitter would be a native library for every target (JNI on Android, a binding
+    on the JVM, cinterop natively, Wasm in the browser) plus a compiled grammar per language.
+    The Kotlin server is JetBrains' `kotlin-lsp` (github.com/Kotlin/kotlin-lsp, alpha; the
+    older fwcd server is no longer developed); the editor does not ship it, and starts it with
+    `--stdio`, which its README does not document, so `--lsp` can change the command.
+  - [ ] Part 2: completion (the client asks already), find usages in a tool window, rename,
+    a problems tool window, semantic tokens.
 
 **E4 · Native and polish.**
 - Runs as a Kotlin/Native binary with the GPU renderer; cold start, resident memory and frame

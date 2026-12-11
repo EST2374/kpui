@@ -119,6 +119,12 @@ child renders again only when its data differs.</p>
 <p>A keyed child lives while a window shows it. When a render leaves its key out, it is
 released: its coroutines end and its subscriptions are cancelled. A child that has to survive
 being hidden is kept in a field of the parent and embedded with <code>child(view)</code>.</p>
+<div class="note"><strong>Views are classes.</strong> Do not declare a child as
+<code>object : View()</code> inside a block such as <code>div { }</code>. The block's element is
+still an implicit receiver in the object's <code>render</code>, so its <code>div { }</code> and
+<code>text(…)</code> add to that outer element, and the window stops with an error rather than
+draw the child twice. A class, as <code>ItemRow</code> above, or an object made in a function
+outside the block, works.</div>
 
 <h2 id="events">Events between entities</h2>
 <p><code>emit(event)</code> sends a value to whoever subscribed for its type.

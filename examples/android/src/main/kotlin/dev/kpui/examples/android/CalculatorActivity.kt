@@ -11,7 +11,7 @@ import dev.kpui.examples.apps.calculator.CalculatorView
  * calculator tile and other apps' "open the calculator" land here.
  */
 class CalculatorActivity : Activity() {
-    private val model by lazy { CalculatorModel() }
+    private val model by lazy { CalculatorModel(PreferencesSettings(this, "calculator")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

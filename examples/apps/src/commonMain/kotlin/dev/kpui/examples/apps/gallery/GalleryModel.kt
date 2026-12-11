@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.MemorySettings
+import dev.kpui.examples.apps.SettingsStore
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 
@@ -30,6 +32,9 @@ private const val MIN_COLUMNS = 3
 
 /** The most columns a pinch gives the grid on a phone; a wide window may have more on its own. */
 private const val MAX_COLUMNS = 7
+
+/** The key of the columns the user pinched to, in the gallery's [SettingsStore]. */
+private const val COLUMNS = "columns"
 
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
@@ -56,6 +61,8 @@ class GalleryModel(
     val dates: Dates = SampleDates(),
     /** Where the editor works on pixels: a background thread, the test's thread in tests. */
     private val work: CoroutineContext = Dispatchers.Default,
+    /** What the user chose that outlives the app (U2): the grid's columns. */
+    private val settings: SettingsStore = MemorySettings(),
 ) : Entity() {
     /** The photos and videos, all of them or those the user picked. */
     val access = AccessModel(source.need, asker)
@@ -96,6 +103,7 @@ class GalleryModel(
         val next = (now + by).coerceIn(MIN_COLUMNS, maxOf(MAX_COLUMNS, auto))
         if (next == now) return false
         pinchedColumns = next
+        settings[COLUMNS] = next.toString()
         return true
     }
 
@@ -288,8 +296,9 @@ class GalleryModel(
     /** Whether the grid is selecting: a long press started it, back or the last unselected item ends it. */
     val selecting: Boolean get() = selected.isNotEmpty()
 
-    // The columns the user pinched to, or null for as many as the width gives.
-    private var pinchedColumns: Int? by state(null)
+    // The columns the user pinched to, or null for as many as the width gives; kept across
+    // starts, as a phone's gallery keeps them.
+    private var pinchedColumns: Int? by state(settings[COLUMNS]?.toIntOrNull())
 
     /** Whether the viewer's details sheet shows; [openDetails] opens it with the photo's own data. */
     var detailsOpen: Boolean by state(false)

@@ -67,6 +67,10 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.coroutines.android)
         }
+        // Named although kotlinx.coroutines brings it along: kpui uses its lock itself.
+        getByName("desktopNativeMain").dependencies {
+            implementation(libs.atomicfu)
+        }
     }
 }
 

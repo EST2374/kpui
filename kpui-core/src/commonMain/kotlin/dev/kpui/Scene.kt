@@ -516,7 +516,9 @@ class Scene {
                     left = f[at]; top = f[at + 1]; right = f[at] + f[at + 2]; bottom = f[at + 1] + f[at + 3]
                 }
                 VECTOR -> {
-                    val points = (objects[obj] as Path).points
+                    val path = objects[obj] as Path
+                    val points = path.coordinates
+                    val count = path.coordinateCount
                     paints = Color(ints[int]).alpha != 0 || Color(ints[int + 1]).alpha != 0
                     val scaleX = f[at + 2]
                     val scaleY = f[at + 3]
@@ -524,7 +526,7 @@ class Scene {
                     left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
                     right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
                     var j = 0
-                    while (j + 1 < points.size) {
+                    while (j + 1 < count) {
                         val x = f[at] + points[j] * scaleX
                         val y = f[at + 1] + points[j + 1] * scaleY
                         left = min(left, x - reach); right = max(right, x + reach)

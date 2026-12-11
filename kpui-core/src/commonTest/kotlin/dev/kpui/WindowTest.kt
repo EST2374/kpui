@@ -150,6 +150,57 @@ private class KeyedList : View() {
     }
 }
 
+/**
+ * Declares its rows as `object : View()` inside its block. [View] carries no `@KpuiDsl`, so the
+ * block's div stays an implicit receiver in the rows' `render`, and their `div { }` adds to it.
+ */
+private class AnonymousRows(initial: List<Int>) : View() {
+    var keys by state(initial)
+    var root: Div? = null
+
+    override fun render(): Element = div {
+        root = this
+        for (key in keys) {
+            child(key, {
+                object : View() {
+                    override fun render(): Element = div { h(2.px); text("$key") }
+                }
+            })
+        }
+    }
+}
+
+/** The rows of [AnonymousRows], made by a function outside the block, where no div is around. */
+private class FunctionRows(initial: List<Int>) : View() {
+    var keys by state(initial)
+
+    private fun row(key: Int): View = object : View() {
+        override fun render(): Element = div { h(2.px); text("$key") }
+    }
+
+    override fun render(): Element = div { for (key in keys) child(key, { row(key) }) }
+}
+
+/** [count] keyed rows that all read [shared]: one model with many readers in a window. */
+private class SharedReaders(count: Int) : View() {
+    val shared = Model()
+    var keys by state((0 until count).toList())
+    val rows = HashMap<Int, SharedReaderRow>()
+
+    override fun render(): Element = div {
+        for (key in keys) child(key, { SharedReaderRow(key, shared) }) { rows[key] = it }
+    }
+}
+
+private class SharedReaderRow(val key: Int, val shared: Model) : View() {
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        return div { h(2.px); text("$key:${shared.value}") }
+    }
+}
+
 /** Reads a plain field in `render`, the mistake the stale-read check is for. */
 private class PlainFieldView : View() {
     var label = "before"
@@ -1520,6 +1571,34 @@ class WindowTest {
     }
 
     @Test
+    fun iconsFromTheSameSvgDataShareTheirPathAcrossRenders() {
+        // The GPU atlas knows a path's mask by the path object: a new one in every render would be
+        // drawn into it again, and the renderers would build their own path again too.
+        val icons = ArrayList<Icon>()
+        val view = TestView {
+            div {
+                text("$count")
+                icons += icon("M0 0L10 0L10 10Z")
+                icons += icon("M0 0L10 0L10 10Z")
+            }
+        }
+        val window = Window(FakeHost(), view)
+        window.draw(100f, 100f)
+        view.count = 1
+        window.draw(100f, 100f)
+        assertEquals(4, icons.size)
+        assertTrue(icons.all { it.path === icons[0].path })
+        // Someone changed the path: the next render parses the data again.
+        icons[0].path.lineTo(5f, 5f)
+        view.count = 2
+        window.draw(100f, 100f)
+        assertTrue(icons[4].path !== icons[0].path)
+        assertEquals(4, icons[4].path.verbCount, "the data's outline, without the added line")
+        // Outside a frame there is no window to keep it.
+        assertTrue(icon("M0 0L1 1").path !== icon("M0 0L1 1").path)
+    }
+
+    @Test
     fun animatedStylesMoveTowardsTheirTarget() {
         val host = FakeHost()
         val view = TestView {
@@ -1688,13 +1767,68 @@ class WindowTest {
     }
 
     @Test
+    fun theThreadThatHoldsALockMayTakeItAgain() {
+        // A key's equals runs under KeyedViews' lock and may subscribe to something, which takes
+        // Kpui.exclusive: a thread must not wait for a lock it holds itself.
+        val lock = ThreadLock()
+        assertEquals(3, lock.locked { lock.locked { 1 } + Kpui.exclusive { Kpui.exclusive { 2 } } })
+        // Released as often as taken, so another round finds both free.
+        assertEquals(1, lock.locked { 1 })
+        // Cancelling twice removes the observer once, and only that one.
+        val model = Model()
+        var calls = 0
+        val first = model.observe { calls++ }
+        val second = model.observe { calls += 10 }
+        first.cancel()
+        first.cancel()
+        model.notify()
+        assertEquals(10, calls)
+        second.cancel()
+        model.notify()
+        assertEquals(10, calls)
+    }
+
+    @Test
     fun svgPathsParse() {
         val check = Path.svg("M20 6 9 17l-5-5")
-        assertEquals(listOf(Path.Verb.Move, Path.Verb.Line, Path.Verb.Line), check.verbs)
-        assertEquals(listOf(20f, 6f, 9f, 17f, 4f, 12f), check.points)
+        assertEquals(listOf(Path.Verb.Move, Path.Verb.Line, Path.Verb.Line), List(check.verbCount) { check.verb(it) })
+        assertEquals(listOf(20f, 6f, 9f, 17f, 4f, 12f), List(check.coordinateCount) { check.coordinate(it) })
         val circle = Path.svg("M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z")
-        assertEquals(Path.Verb.Close, circle.verbs.last())
-        assertTrue(circle.verbs.count { it == Path.Verb.Cubic } >= 4)
+        val verbs = List(circle.verbCount) { circle.verb(it) }
+        assertEquals(Path.Verb.Close, verbs.last())
+        assertTrue(verbs.count { it == Path.Verb.Cubic } >= 4)
+        // Two points per cubic, x and y each, after the move's one.
+        assertEquals(2 + 6 * verbs.count { it == Path.Verb.Cubic }, circle.coordinateCount)
+    }
+
+    @Test
+    fun aPathIsReadWithoutBoxingAndChangedOnlyByItsBuilders() {
+        val path = Path()
+        // More than the first arrays hold, so that they grow.
+        repeat(20) { path.lineTo(it.toFloat(), -it.toFloat()) }
+        path.close()
+        assertEquals(21, path.verbCount)
+        assertEquals(40, path.coordinateCount)
+        assertEquals(19f, path.coordinate(38))
+        assertEquals(-19f, path.coordinate(39))
+        assertEquals(Path.Verb.Close, path.verb(20))
+        assertFailsWith<IndexOutOfBoundsException> { path.coordinate(40) }
+        assertFailsWith<IndexOutOfBoundsException> { path.verb(21) }
+        assertEquals(21, path.revision)
+        // The lists of before stay readable for a version, and follow the path.
+        @Suppress("DEPRECATION")
+        val points = path.points
+        @Suppress("DEPRECATION")
+        assertEquals(21, path.verbs.size)
+        path.moveTo(1f, 2f)
+        assertEquals(42, points.size)
+        assertEquals(2f, points.last())
+        // Same outline, same hash for the stale-read check; another outline, most likely another.
+        val copy = Path()
+        repeat(20) { copy.lineTo(it.toFloat(), -it.toFloat()) }
+        copy.close().moveTo(1f, 2f)
+        assertEquals(path.outlineHash(), copy.outlineHash())
+        assertTrue(path.outlineHash() != copy.lineTo(0f, 0f).outlineHash())
     }
 
     @Test
@@ -2249,6 +2383,29 @@ class WindowTest {
         window.draw(200f, 1000f)
         assertEquals(listOf(2, 30), list.visited())
         assertEquals(listOf(2, 30), list.rows.indices.filter { list.rows[it].renders == 2 })
+        window.dispose()
+    }
+
+    @Test
+    fun aModelThatManyRowsReadReachesThoseThatStayAsRowsComeAndGo() {
+        val list = SharedReaders(300)
+        val window = Window(FakeHost(), list)
+        window.draw(200f, 1000f)
+
+        // Rows go from the middle, the start and the end, so that the readers left are moved about.
+        fun change(value: Int, keys: List<Int>) {
+            list.keys = keys
+            window.draw(200f, 1000f)
+            val before = list.rows.mapValues { it.value.renders }
+            list.shared.value = value
+            assertEquals(keys.map { "$it:$value" }, window.draw(200f, 1000f).texts())
+            assertEquals(keys.sorted(), list.rows.keys.filter { list.rows.getValue(it).renders != before[it] }.sorted())
+        }
+        change(1, (0 until 300).filter { it % 3 != 1 })
+        change(2, (0 until 300).filter { it % 3 == 0 && it > 30 && it < 270 })
+        change(3, listOf(150))
+        // A row that comes back is a new view, which reads the model as well.
+        change(4, listOf(150, 1, 299))
         window.dispose()
     }
 
@@ -3382,6 +3539,34 @@ class WindowTest {
         assertEquals(emptyList<String>(), reports.map { it.message })
         assertTrue("Count 1" in window.redraw().texts())
         window.dispose()
+    }
+
+    @Test
+    fun aViewDeclaredAsAnObjectInsideABlockFailsInsteadOfBeingDrawnTwice() {
+        // The rows' `div { }` is the adding builder of the parent's div: each root would be a
+        // child of that div as well as the root of its row, and was drawn twice.
+        val failure = assertFailsWith<IllegalStateException> {
+            Window(FakeHost(), AnonymousRows(listOf(0))).draw(200f, 1000f)
+        }
+        val message = failure.message.orEmpty()
+        assertTrue("drawn twice" in message && "object : View()" in message, message)
+
+        // The same with `child(view)` and a root made by `text(...)`, whose result goes there too.
+        val inline = CountingView { div { child(object : View() { override fun render(): Element = text("inline") }) } }
+        assertFailsWith<IllegalStateException> { Window(FakeHost(), inline).draw(200f, 200f) }
+
+        // Rows that turn up later fail as well, and leave the parent's elements as they were.
+        val later = AnonymousRows(emptyList())
+        val window = Window(FakeHost(), later)
+        window.draw(200f, 1000f)
+        later.keys = listOf(0)
+        assertFailsWith<IllegalStateException> { window.redraw() }
+        assertEquals(listOf("ViewElement"), later.root!!.children.map { it::class.simpleName })
+
+        // Made in a function outside the block, or as a class, the same rows are drawn once each.
+        assertEquals(listOf("0", "1"), Window(FakeHost(), FunctionRows(listOf(0, 1))).draw(200f, 1000f).texts())
+        val named = CountingView { div { for (key in 0..1) child(key, ::KeyedRow) { it.label = "$key" } } }
+        assertEquals(listOf("0", "1"), Window(FakeHost(), named).draw(200f, 1000f).texts())
     }
 
     // -----------------------------------------------------------------------------------------

@@ -80,4 +80,60 @@ class ThreadingTest {
         windows.forEach { it?.dispose() }
         shared.value = 2
     }
+
+    @Test
+    fun observersAndSubscribersAddedFromManyThreadsAreAllKept() {
+        val model = Counter()
+        val start = java.util.concurrent.CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val events = java.util.concurrent.atomic.AtomicInteger()
+        val kept = java.util.concurrent.ConcurrentLinkedQueue<Subscription>()
+        val threads = List(8) {
+            thread {
+                start.await()
+                repeat(200) {
+                    model.observe { calls.incrementAndGet() }
+                    // Every second one is cancelled at once, while the others add theirs.
+                    val gone = model.observe { calls.incrementAndGet() }
+                    gone.cancel()
+                    kept.add(model.subscribe(String::class) { events.incrementAndGet() })
+                }
+            }
+        }
+        start.countDown()
+        threads.forEach { it.join() }
+
+        model.notify()
+        model.emit("x")
+        // A list replaced by two threads at once loses one of their changes.
+        assertEquals(8 * 200, calls.get())
+        assertEquals(8 * 200, events.get())
+        kept.forEach { it.cancel() }
+        model.emit("y")
+        assertEquals(8 * 200, events.get())
+    }
+
+    @Test
+    fun aThreadThatWaitsForALockSleepsUntilItIsFree() {
+        val lock = ThreadLock()
+        val holding = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val holder = thread {
+            lock.locked {
+                holding.countDown()
+                release.await()
+            }
+        }
+        holding.await()
+        var took = false
+        val waiter = thread { lock.locked { took = true } }
+        // A spinning thread is RUNNABLE all the while; one that sleeps is WAITING.
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (waiter.state != Thread.State.WAITING && System.nanoTime() < deadline) Thread.sleep(1)
+        assertEquals(Thread.State.WAITING, waiter.state)
+        release.countDown()
+        holder.join()
+        waiter.join()
+        assertTrue(took)
+    }
 }
