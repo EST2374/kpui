@@ -1,6 +1,10 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.Entity
+import dev.kpui.examples.apps.MemorySettings
+import dev.kpui.examples.apps.SettingsStore
+import dev.kpui.examples.apps.lines
+import dev.kpui.examples.apps.setLines
 
 /** One line of the history: what was typed and what came out, both as [CalculatorModel.expression] is written. */
 data class Calculation(val expression: String, val result: String)
@@ -13,8 +17,11 @@ data class Calculation(val expression: String, val result: String)
  * grouping; [Arithmetic] reads it. Every key goes through [press], which keeps it well formed:
  * an operator after an operator replaces it, a second point in a number is ignored, a number
  * after `)` or `π` gets a `×` in between.
+ *
+ * The history and the choice of degrees are kept in [settings] (U2), so they are there after
+ * the app was closed.
  */
-class CalculatorModel : Entity() {
+class CalculatorModel(private val settings: SettingsStore = MemorySettings()) : Entity() {
     /** What is typed. */
     var expression: String by state("")
         private set
@@ -24,14 +31,21 @@ class CalculatorModel : Entity() {
         private set
 
     /** The calculations done with `=`, newest first. */
-    var history: List<Calculation> by state(emptyList())
+    var history: List<Calculation> by state(settings.lines(HISTORY).mapNotNull { readCalculation(it) })
         private set
 
     /** Whether the history shows instead of the keys. */
     var historyOpen: Boolean by state(false)
 
     /** Whether `sin`, `cos` and `tan` read degrees instead of radians. */
-    var degrees: Boolean by state(false)
+    var degrees: Boolean
+        get() = degreesState
+        set(value) {
+            degreesState = value
+            settings[DEGREES] = if (value) "true" else null
+        }
+
+    private var degreesState: Boolean by state(settings[DEGREES] == "true")
 
     /**
      * Where the next key goes, as an index into [expression], or `null` for its end. A tap into
@@ -133,6 +147,7 @@ class CalculatorModel : Entity() {
     /** Forgets every calculation of the history. */
     fun clearHistory() {
         history = emptyList()
+        settings[HISTORY] = null
     }
 
     // A value as the expression writes it: no grouping, a point, the calculator's minus.
@@ -166,6 +181,7 @@ class CalculatorModel : Entity() {
         val open = text.count { it == '(' } - text.count { it == ')' }
         val answer = written(value)
         history = (listOf(Calculation(text + ")".repeat(open.coerceAtLeast(0)), answer)) + history).take(HISTORY_SIZE)
+        settings.setLines(HISTORY, history.map { "${it.expression}\t${it.result}" })
         expression = answer
         evaluated = true
     }
@@ -304,5 +320,15 @@ class CalculatorModel : Entity() {
         val FUNCTIONS = listOf("sin", "cos", "tan", "ln", "log", "√")
         const val MAX_DIGITS = 15
         const val HISTORY_SIZE = 100
+        const val HISTORY = "history"
+        const val DEGREES = "degrees"
+
+        // A line of the saved history: the expression, a tab, the result. Neither holds a tab,
+        // since only the keys write them.
+        fun readCalculation(line: String): Calculation? {
+            val tab = line.indexOf('\t')
+            if (tab <= 0 || tab == line.length - 1) return null
+            return Calculation(line.substring(0, tab), line.substring(tab + 1))
+        }
     }
 }

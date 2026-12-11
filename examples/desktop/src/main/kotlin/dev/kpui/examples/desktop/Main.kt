@@ -4,6 +4,7 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.*
 import dev.kpui.desktop.application
+import dev.kpui.examples.apps.FileSettings
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.asker
 import dev.kpui.examples.apps.chat.ChatView
@@ -53,17 +54,18 @@ fun main(args: Array<String>) {
             val model = GalleryModel(object : PlatformAsker {
                 override suspend fun <A> ask(request: PlatformRequest<A>): A = asker.ask(request)
                 override suspend fun openSettings() {}
-            }, FolderMedia(File(folder)), SystemDates)
+            }, FolderMedia(File(folder)), SystemDates, settings = FileSettings.forApp("photos"))
             window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also { asker = it.window.asker() }
             model.resume()
         }
         "calculator" -> application {
-            val model = CalculatorModel()
+            val model = CalculatorModel(FileSettings.forApp("calculator"))
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
         }
         "notes" -> application {
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
-            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), dates = SystemDates) else NotesModel()
+            // A folder of the user's has its pins in the user's settings; the made-up notes keep theirs in memory.
+            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), FileSettings.forApp("notes"), SystemDates) else NotesModel()
             window(title = "Notes", width = 420, height = 780) { NotesView(model) }
             model.start()
         }

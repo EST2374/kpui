@@ -2,11 +2,9 @@ package dev.kpui.examples.android
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import dev.kpui.android.setKpuiContent
-import dev.kpui.examples.apps.SettingsStore
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
@@ -67,16 +65,5 @@ class NotesActivity : Activity() {
     override fun onDestroy() {
         model.release()
         super.onDestroy()
-    }
-}
-
-/** A [SettingsStore] in the `SharedPreferences` file [name] (APPS-ROADMAP.md, U2). */
-class PreferencesSettings(context: Context, name: String) : SettingsStore {
-    private val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
-
-    override fun get(key: String): String? = preferences.getString(key, null)
-
-    override fun set(key: String, value: String?) {
-        preferences.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
     }
 }

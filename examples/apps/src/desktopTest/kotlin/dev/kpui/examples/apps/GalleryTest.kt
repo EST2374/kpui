@@ -545,6 +545,25 @@ class GalleryTest {
     }
 
     @Test
+    fun pinchedColumnsAreKeptInTheSettings() {
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val settings = MemorySettings()
+        val model = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, settings)
+        assertTrue(model.pinchColumns(1, 390f, 110f))
+        assertEquals("5", settings["columns"])
+        // The next start has the columns the user pinched to.
+        val again = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, settings)
+        assertEquals(5, again.columnsFor(390f, 110f))
+        // A saved value the grid cannot have is brought into its range.
+        val odd = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, MemorySettings(mapOf("columns" to "40")))
+        assertEquals(7, odd.columnsFor(390f, 110f))
+        model.release(); again.release(); odd.release()
+    }
+
+    @Test
     fun theFastScrollerJumpsAndShowsTheMonth() {
         val (window, model) = open(editable())
         val strip = window.boundsOf("fast-scroller")
