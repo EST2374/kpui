@@ -36,7 +36,7 @@ Gallery (daily use first)
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [x] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
 - [x] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
-- [ ] G8 Search and places · Depends on: G4
+- [x] G8 Search and places · Depends on: G4
 - [x] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
 
 Messages
@@ -542,6 +542,11 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   complete. Nothing is read before the search first opens. Android's geocoder is the phone's
   (Google's on the S24), which asks its server with the coordinates of one photo per cell;
   nothing else leaves the phone. Ten cases in `GallerySearchTest`, four screenshots.
+- Checked on the S24 (release build): 3014 photos read for their positions in about four
+  seconds, none of which had one; two made-up pictures with GPS in their EXIF showed at once
+  as places, named by Google's geocoder in the town's own language ("Graz", "Lisboa"); the
+  search by place, year ("2025"), album ("camera") and month ("dec"); and after the process
+  was stopped, the places came back from the file without reading again.
 
 ### G9 · Simple edits
 
