@@ -150,6 +150,37 @@ private class KeyedList : View() {
     }
 }
 
+/**
+ * Declares its rows as `object : View()` inside its block. [View] carries no `@KpuiDsl`, so the
+ * block's div stays an implicit receiver in the rows' `render`, and their `div { }` adds to it.
+ */
+private class AnonymousRows(initial: List<Int>) : View() {
+    var keys by state(initial)
+    var root: Div? = null
+
+    override fun render(): Element = div {
+        root = this
+        for (key in keys) {
+            child(key, {
+                object : View() {
+                    override fun render(): Element = div { h(2.px); text("$key") }
+                }
+            })
+        }
+    }
+}
+
+/** The rows of [AnonymousRows], made by a function outside the block, where no div is around. */
+private class FunctionRows(initial: List<Int>) : View() {
+    var keys by state(initial)
+
+    private fun row(key: Int): View = object : View() {
+        override fun render(): Element = div { h(2.px); text("$key") }
+    }
+
+    override fun render(): Element = div { for (key in keys) child(key, { row(key) }) }
+}
+
 /** [count] keyed rows that all read [shared]: one model with many readers in a window. */
 private class SharedReaders(count: Int) : View() {
     val shared = Model()
@@ -3508,6 +3539,34 @@ class WindowTest {
         assertEquals(emptyList<String>(), reports.map { it.message })
         assertTrue("Count 1" in window.redraw().texts())
         window.dispose()
+    }
+
+    @Test
+    fun aViewDeclaredAsAnObjectInsideABlockFailsInsteadOfBeingDrawnTwice() {
+        // The rows' `div { }` is the adding builder of the parent's div: each root would be a
+        // child of that div as well as the root of its row, and was drawn twice.
+        val failure = assertFailsWith<IllegalStateException> {
+            Window(FakeHost(), AnonymousRows(listOf(0))).draw(200f, 1000f)
+        }
+        val message = failure.message.orEmpty()
+        assertTrue("drawn twice" in message && "object : View()" in message, message)
+
+        // The same with `child(view)` and a root made by `text(...)`, whose result goes there too.
+        val inline = CountingView { div { child(object : View() { override fun render(): Element = text("inline") }) } }
+        assertFailsWith<IllegalStateException> { Window(FakeHost(), inline).draw(200f, 200f) }
+
+        // Rows that turn up later fail as well, and leave the parent's elements as they were.
+        val later = AnonymousRows(emptyList())
+        val window = Window(FakeHost(), later)
+        window.draw(200f, 1000f)
+        later.keys = listOf(0)
+        assertFailsWith<IllegalStateException> { window.redraw() }
+        assertEquals(listOf("ViewElement"), later.root!!.children.map { it::class.simpleName })
+
+        // Made in a function outside the block, or as a class, the same rows are drawn once each.
+        assertEquals(listOf("0", "1"), Window(FakeHost(), FunctionRows(listOf(0, 1))).draw(200f, 1000f).texts())
+        val named = CountingView { div { for (key in 0..1) child(key, ::KeyedRow) { it.label = "$key" } } }
+        assertEquals(listOf("0", "1"), Window(FakeHost(), named).draw(200f, 1000f).texts())
     }
 
     // -----------------------------------------------------------------------------------------

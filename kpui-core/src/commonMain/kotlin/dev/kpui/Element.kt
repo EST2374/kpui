@@ -235,6 +235,13 @@ class ViewElement(val view: View) : Element() {
                         stats.viewsRendered++
                     }
                 }
+                val stray = rendered.parent
+                if (stray != null) {
+                    // Leave the tree it went into as its own render built it, then say why.
+                    stray.take(rendered)
+                    rendered.parent = null
+                    error(rootWithParent(view))
+                }
                 val laidOut = rendered.layout(cx)
                 fresh.content = rendered
                 fresh.node = laidOut
@@ -305,6 +312,26 @@ class ViewElement(val view: View) : Element() {
         }
         return false
     }
+}
+
+/**
+ * Why a view's root that is already a child of another element is refused: it would be in two
+ * trees and drawn twice. `add` moves an element that has a parent, so a root gets one only by
+ * being added before `render` returned it. Usually a builder did that, in a view declared as
+ * `object : View()` inside a block: [View] carries no [KpuiDsl] marker (it would hide a view's
+ * own members in its blocks), so the block's element stays an implicit receiver in the object's
+ * `render`, and `div { }` there is the adding builder of that element. The other way is an
+ * element kept from an earlier render, which [View.render] rules out by returning a fresh tree.
+ */
+private fun rootWithParent(view: View): String {
+    val name = view::class.simpleName?.takeIf { it.isNotEmpty() && !it.startsWith("<") }
+    val who = if (name != null) "The view $name" else "An anonymous view (object : View())"
+    return "$who returned from render() an element that is already a child of another element. " +
+        "render() must return a fresh element tree; this one would be in two trees and drawn " +
+        "twice. The usual cause is a view declared as `object : View()` inside a builder block: " +
+        "it still sees the block's element as an implicit receiver, so `div { }`, `text(...)` " +
+        "and the other builders in its render add what they make to that outer element. Declare " +
+        "the view as a class, or create the object in a function outside the block."
 }
 
 private class AnimatedStyle(
@@ -434,7 +461,7 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     /** Removes [element] from the children, if it still is one, and renumbers those after it. */
-    private fun take(element: Element) {
+    internal fun take(element: Element) {
         var at = children.size - 1
         while (at >= 0 && children[at] !== element) at--
         if (at < 0) return
