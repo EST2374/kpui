@@ -150,6 +150,26 @@ private class KeyedList : View() {
     }
 }
 
+/** [count] keyed rows that all read [shared]: one model with many readers in a window. */
+private class SharedReaders(count: Int) : View() {
+    val shared = Model()
+    var keys by state((0 until count).toList())
+    val rows = HashMap<Int, SharedReaderRow>()
+
+    override fun render(): Element = div {
+        for (key in keys) child(key, { SharedReaderRow(key, shared) }) { rows[key] = it }
+    }
+}
+
+private class SharedReaderRow(val key: Int, val shared: Model) : View() {
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        return div { h(2.px); text("$key:${shared.value}") }
+    }
+}
+
 /** Reads a plain field in `render`, the mistake the stale-read check is for. */
 private class PlainFieldView : View() {
     var label = "before"
@@ -2277,6 +2297,29 @@ class WindowTest {
         window.draw(200f, 1000f)
         assertEquals(listOf(2, 30), list.visited())
         assertEquals(listOf(2, 30), list.rows.indices.filter { list.rows[it].renders == 2 })
+        window.dispose()
+    }
+
+    @Test
+    fun aModelThatManyRowsReadReachesThoseThatStayAsRowsComeAndGo() {
+        val list = SharedReaders(300)
+        val window = Window(FakeHost(), list)
+        window.draw(200f, 1000f)
+
+        // Rows go from the middle, the start and the end, so that the readers left are moved about.
+        fun change(value: Int, keys: List<Int>) {
+            list.keys = keys
+            window.draw(200f, 1000f)
+            val before = list.rows.mapValues { it.value.renders }
+            list.shared.value = value
+            assertEquals(keys.map { "$it:$value" }, window.draw(200f, 1000f).texts())
+            assertEquals(keys.sorted(), list.rows.keys.filter { list.rows.getValue(it).renders != before[it] }.sorted())
+        }
+        change(1, (0 until 300).filter { it % 3 != 1 })
+        change(2, (0 until 300).filter { it % 3 == 0 && it > 30 && it < 270 })
+        change(3, listOf(150))
+        // A row that comes back is a new view, which reads the model as well.
+        change(4, listOf(150, 1, 299))
         window.dispose()
     }
 

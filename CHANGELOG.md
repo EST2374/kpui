@@ -12,6 +12,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Path`, which the window parsed once, instead of a new one in every render. The renderers
   build their own path, and the GPU atlas its mask, once per icon instead of after each render.
   An icon's path is therefore not to be changed; `icon(path)` takes a path of one's own.
+- `kpui-core`: a model that many views read (a selection all rows of a long list look at) costs
+  a window the same per view however many there are; adding and dropping such views searched
+  all of them, which with 50 000 rows took three to four times as long.
 - `kpui-gpu`: `GlyphAtlas` forgets paths that cover no pixel a few frames after they were last
   drawn; before, it kept each of them, and so every empty path a canvas made, for good.
 
