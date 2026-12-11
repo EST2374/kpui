@@ -64,7 +64,8 @@ in parallel on branches of their own.
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
 every build without anything running there; `-Pkpui.allNativeTargets` brings them back, and
-releases pass it.
+releases pass it. Between releases a nightly workflow runs the JVM tests and the native tests on
+GitHub's Windows and macOS runners ([WINDOWS-MACOS.md](WINDOWS-MACOS.md)).
 
 The launcher example has a roadmap of its own, [LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md):
 pages, drag and drop, folders, widgets and more, each a test of kpui on a real app. Most of it

@@ -1,0 +1,87 @@
+name: Windows and macOS
+
+# The JVM desktop and the Kotlin/Native libraries on Windows and macOS. Nothing else checks
+# them between releases: CI runs on Linux, and everyday builds leave out the Windows and macOS
+# targets (-Pkpui.allNativeTargets brings them back; roadmap M5b and M6 part 6 are deferred).
+# Nightly and on demand rather than on every pull request, so that CI stays as fast as it is.
+# A pull request that touches platform code can ask for it with the label "os:windows-macos".
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'os:windows-macos')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            native: MingwX64
+          # Apple silicon. macosX64 is only compiled, by releases on Linux.
+          - os: macos-latest
+            native: MacosArm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        # Git Bash on Windows, so the steps read the same on both and run the gradlew script,
+        # which also checks that it is checked out with LF (.gitattributes).
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 25 builds the desktop example; the last one is the default.
+          java-version: |
+            25
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The common tests and the component tests drive a HeadlessWindow drawn by Skia's CPU
+      # rasteriser with the system's fonts (Segoe UI, Helvetica Neue instead of Noto), so they
+      # check text and layout with fonts kpui is never tested with on Linux. The screenshots are
+      # for looking at; they are not compared with Linux's.
+      - name: JVM tests and screenshots
+        run: >-
+          ./gradlew --stacktrace --continue
+          :kpui-core:desktopTest :kpui-components:desktopTest :kpui-gpu:desktopTest
+          :examples:apps:desktopTest :examples:editor:shared:desktopTest
+          :examples:desktop:screenshots
+
+      # The common tests as a native program of this OS, and the libraries that have no tests
+      # compiled for it.
+      - name: Kotlin/Native tests
+        if: success() || failure()
+        run: >-
+          ./gradlew --stacktrace --continue -Pkpui.allNativeTargets
+          :kpui-core:${{ matrix.native }}Test :kpui-gpu:${{ matrix.native }}Test
+          :kpui-components:compileKotlin${{ matrix.native }} :examples:gallery:compileKotlin${{ matrix.native }}
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: screenshots/
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: "**/build/reports/tests/"
