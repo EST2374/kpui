@@ -135,6 +135,31 @@ interface MediaSource {
      * the place. Switches to a background thread itself; an empty [PhotoInfo] where it says nothing.
      */
     suspend fun info(item: MediaItem): PhotoInfo = PhotoInfo()
+
+    // G8: places.
+
+    /**
+     * Whether the app may read where photos were taken, asking the platform once where it must
+     * (Android redacts the positions without `ACCESS_MEDIA_LOCATION`).
+     */
+    suspend fun mayLocate(): Boolean = true
+
+    /**
+     * Where each of [items] was taken, from its own data, in their order; `null` for those that
+     * do not say. Switches to a background thread itself, and may read several at once.
+     */
+    suspend fun positions(items: List<MediaItem>): List<Position?> = items.map { item ->
+        val info = info(item)
+        val lat = info.latitude
+        val lon = info.longitude
+        if (lat != null && lon != null) Position(lat, lon) else null
+    }
+
+    /**
+     * The town at [position] in the phone's language ("Wien"), from the platform's geocoder, or
+     * `null` where there is none, it has no answer or cannot be reached.
+     */
+    suspend fun townAt(position: Position): String? = null
 }
 
 /**
@@ -371,13 +396,44 @@ class SampleMedia(
         return true
     }
 
-    // Every third photo has a place, in Vienna; all of them the same made-up camera.
-    override suspend fun info(item: MediaItem): PhotoInfo = if (item.video) PhotoInfo() else PhotoInfo(
-        camera = "Sample camera",
-        exposure = "f/1.8 · 1/120 s · ISO 100 · 6.3 mm",
-        latitude = if (item.id % 3 == 0L) 48.2082 else null,
-        longitude = if (item.id % 3 == 0L) 16.3738 else null,
-    )
+    // Every third photo has a place (see [samplePositionOf]); all of them the same made-up camera.
+    override suspend fun info(item: MediaItem): PhotoInfo {
+        if (item.video) return PhotoInfo()
+        val at = samplePositionOf(item)
+        return PhotoInfo(
+            camera = "Sample camera",
+            exposure = "f/1.8 · 1/120 s · ISO 100 · 6.3 mm",
+            latitude = at?.latitude,
+            longitude = at?.longitude,
+        )
+    }
+
+    /** Whether the made-up user lets the app read where photos were taken. */
+    var locates = true
+
+    /** Whether [townAt] names towns, as a phone with a geocoder does. */
+    var geocodes = true
+
+    /** How many positions [positions] read, and how many times [townAt] was asked. */
+    var positionReads = 0
+        private set
+    var townReads = 0
+        private set
+
+    override suspend fun mayLocate(): Boolean = locates
+
+    override suspend fun positions(items: List<MediaItem>): List<Position?> {
+        positionReads += items.size
+        return items.map { if (it.video) null else samplePositionOf(it) }
+    }
+
+    override suspend fun townAt(position: Position): String? {
+        townReads++
+        if (!geocodes) return null
+        return sampleTowns.firstOrNull { (_, at) ->
+            kotlin.math.abs(at.latitude - position.latitude) < 0.3 && kotlin.math.abs(at.longitude - position.longitude) < 0.3
+        }?.first
+    }
 
     override suspend fun openWith(item: MediaItem): Boolean {
         offered += "open:${item.id}"
@@ -492,6 +548,31 @@ class SampleMedia(
         override val key: Any = "$prefix${item.id}"
         override suspend fun load(width: Int, height: Int): Image? = picture?.invoke(item, width, height)
     }
+}
+
+/** The towns of [SampleMedia]'s made-up places, with where they are. */
+private val sampleTowns = listOf(
+    "Vienna" to Position(48.2082, 16.3738),
+    "Graz" to Position(47.0707, 15.4395),
+    "Salzburg" to Position(47.8095, 13.0550),
+    "Lisbon" to Position(38.7223, -9.1393),
+)
+
+/**
+ * Where [SampleMedia]'s photo [item] was taken: every third has a place, most of them in Vienna,
+ * some in Graz, a few in Salzburg and Lisbon, each a little apart from the others.
+ */
+fun samplePositionOf(item: MediaItem): Position? {
+    if (item.video || item.id % 3 != 0L) return null
+    val town = when ((item.id / 3 % 10).toInt()) {
+        0, 1, 2, 3, 4, 5 -> 0
+        6, 7 -> 1
+        8 -> 2
+        else -> 3
+    }
+    val at = sampleTowns[town].second
+    val spread = (item.id % 7) * 0.004
+    return Position(at.latitude + spread, at.longitude - spread)
 }
 
 // Milliseconds since the first call, from the platform's monotonic clock.
