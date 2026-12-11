@@ -151,6 +151,22 @@ class TouchSelectionTest {
     }
 
     @Test
+    fun aSoftKeyboardTypingThroughAnInputMethodHidesTheHandle() {
+        val (window, view) = window()
+        window.tap(x(5), 50f)
+        assertEquals("caretHandle", window.selection())
+        // Android's keyboards type by composing and committing, not with key events.
+        window.commitComposition("!")
+        window.after(16)
+        assertEquals("hello! brave world", view.text)
+        assertEquals("", window.selection(), "typing hides the handle")
+        window.tap(x(6), 50f)
+        window.setComposition("x")
+        window.after(16)
+        assertEquals("", window.selection())
+    }
+
+    @Test
     fun aMouseNeverShowsHandles() {
         val (window, _) = window()
         window.mouseDown(x(2), 50f)

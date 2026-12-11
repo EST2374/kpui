@@ -889,6 +889,9 @@ class TextInput internal constructor(
      * owner sees the text when it is committed, as typed text, and not every step before.
      */
     private fun compose(event: CompositionEvent) {
+        // A soft keyboard types through compositions and commits: the handles and the toolbar
+        // go until the next touch, as for a key.
+        if (edit.touch) endTouch()
         val text = typedText(event.text)
         if (event.isCommit) {
             edit.composition = ""

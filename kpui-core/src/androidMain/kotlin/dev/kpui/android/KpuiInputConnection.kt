@@ -59,9 +59,10 @@ internal class KpuiInputConnection(
 
     /** Fills in what the keyboard should offer for the focused field, and what it holds. */
     fun describe(outAttrs: EditorInfo) {
-        // A normal text field: suggestions, corrections, gesture typing and the keyboards of
-        // every language, which a password type would have turned off.
-        var type = InputType.TYPE_CLASS_TEXT
+        // A normal text field: suggestions, gesture typing and the keyboards of every language,
+        // which a password type would have turned off. Keyboards correct a single line only
+        // when asked to (Compose's fields ask by default too).
+        var type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         var options = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
         if (window.acceptsMultiLineText) {
             // A text area holds prose (a message, a note): sentences start with a capital, and
