@@ -719,6 +719,28 @@ private fun appShots(shot: Shot) {
         model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
         model.openAlbum(model.albums.first { it.name == "Camera" })
     }
+    // The search (G8): the places, and what a query finds.
+    fun photoSearch(name: String, mode: ThemeMode, query: String) {
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, SampleMedia(picture = ::swatch), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        shot(name, 390, 800, mode, { PhotosView(model, galleryThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            model.openSearch()
+            model.query = query
+            window.advance(600)
+            repeat(2) {
+                window.renderFrame()
+                window.advance(0)
+            }
+        }
+    }
+    photoSearch("photos-search", ThemeMode.Light, "")
+    photoSearch("photos-search-dark", ThemeMode.Dark, "")
+    photoSearch("photos-search-found", ThemeMode.Light, "nov")
+    photoSearch("photos-search-place", ThemeMode.Light, "vienna")
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()

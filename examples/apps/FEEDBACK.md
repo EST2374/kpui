@@ -606,3 +606,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and `observe` works on entities, not on one property. Workaround: the getter and setter
     pair, twice. *Would help:* `state(initial, onChange = { ... })`, or with K7 a
     `saved(key, store, initial)` delegate that reads the store once and writes it on change.
+56. **8 a third time.** `id("places-status")` inside the places' `text { }` (G8) failed to
+    compile with the same message; the test finds the line by what it says.
+57. **`shows` misses a sentence that wraps.** `Window.shows(text)` looks for `text` in one
+    visible line, so a status of two lines ("The app may not read where the photos were
+    taken. Allow it …") is not found whole, and the test checks its first words. Nothing
+    said why it was false. *Would help:* `shows` matching across the lines of one `Text`, or
+    its KDoc saying "line" more loudly than it does.
+58. **A pushed screen is not shown until it has slid in.** Right after `nav.push`, the
+    search screen is still outside the window, and `shows`/`click` find none of it; each
+    test advances its clock by 600 ms first. Each gallery test file has its own private
+    `settle()` for this. *Would help:* a shared `HeadlessWindow.settle()` that advances until
+    no animation runs.
+59. **What made G8 easy:** a place is an `Album` with a key of its own, so the album screen,
+    the viewer stepping through it, selection and back came for free; the photo grid's rows
+    took a list instead of the media to show the search's results by day; the apps' common
+    code being JVM-only let the cache of positions be a `java.io.File` in common code, as the
+    notes are.

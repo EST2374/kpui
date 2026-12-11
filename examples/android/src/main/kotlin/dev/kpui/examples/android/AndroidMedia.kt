@@ -14,6 +14,15 @@ import android.media.ExifInterface
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.examples.apps.gallery.PhotoInfo
+import dev.kpui.examples.apps.gallery.Position
+import android.location.Address
+import android.location.Geocoder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.Locale
+import kotlin.coroutines.resume
 import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.IntentSenderRequest
 import dev.kpui.examples.apps.PlatformAsker
@@ -344,6 +353,65 @@ class AndroidMedia(
                 PhotoInfo()
             }
         }
+    }
+
+    // G8: places. Only the original has the position (see [info]), and only with
+    // ACCESS_MEDIA_LOCATION; a file descriptor lets ExifInterface seek to the EXIF block instead
+    // of reading the photo through.
+
+    override suspend fun mayLocate(): Boolean = Build.VERSION.SDK_INT < 29 || mayReadLocation()
+
+    override suspend fun positions(items: List<MediaItem>): List<Position?> = withContext(Dispatchers.IO) {
+        // A few at a time: the storage answers faster to several reads than to one after another.
+        coroutineScope {
+            items.chunked(maxOf(1, (items.size + 3) / 4)).map { part ->
+                async { part.map(::positionOf) }
+            }.awaitAll().flatten()
+        }
+    }
+
+    private fun positionOf(item: MediaItem): Position? {
+        if (item.video || item.outside) return null
+        val plain = uri(item)
+        val source = if (Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(plain) else plain
+        return try {
+            resolver.openFileDescriptor(source, "r")?.use { fd ->
+                val at = FloatArray(2)
+                @Suppress("DEPRECATION") // getLatLong() with doubles is API 29+
+                if (!ExifInterface(fd.fileDescriptor).getLatLong(at)) return@use null
+                // Some cameras write 0, 0 when they had no fix.
+                if (at[0] == 0f && at[1] == 0f) null else Position(at[0].toDouble(), at[1].toDouble())
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // Android's geocoder where the phone has one (Google's on most phones, which asks its
+    // server); without one the places keep their coordinates.
+    private val geocoder: Geocoder? by lazy { if (Geocoder.isPresent()) Geocoder(context, Locale.getDefault()) else null }
+
+    override suspend fun townAt(position: Position): String? {
+        val coder = geocoder ?: return null
+        val address: Address? = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                suspendCancellableCoroutine { done ->
+                    coder.getFromLocation(position.latitude, position.longitude, 1, object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) = done.resume(addresses.firstOrNull())
+                        override fun onError(errorMessage: String?) = done.resume(null)
+                    })
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    @Suppress("DEPRECATION")
+                    coder.getFromLocation(position.latitude, position.longitude, 1)?.firstOrNull()
+                }
+            }
+        } catch (e: Exception) {
+            // No network, or the service refused.
+            null
+        }
+        return address?.let { it.locality ?: it.subAdminArea ?: it.adminArea ?: it.countryName }
     }
 
     private suspend fun mayReadLocation(): Boolean {

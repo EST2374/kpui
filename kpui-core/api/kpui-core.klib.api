@@ -152,6 +152,18 @@ final enum class dev.kpui/MouseButton : kotlin/Enum<dev.kpui/MouseButton> { // d
     final fun values(): kotlin/Array<dev.kpui/MouseButton> // dev.kpui/MouseButton.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/NotificationImportance : kotlin/Enum<dev.kpui/NotificationImportance> { // dev.kpui/NotificationImportance|null[0]
+    enum entry Default // dev.kpui/NotificationImportance.Default|null[0]
+    enum entry High // dev.kpui/NotificationImportance.High|null[0]
+    enum entry Low // dev.kpui/NotificationImportance.Low|null[0]
+
+    final val entries // dev.kpui/NotificationImportance.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/NotificationImportance> // dev.kpui/NotificationImportance.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/NotificationImportance // dev.kpui/NotificationImportance.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/NotificationImportance> // dev.kpui/NotificationImportance.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/ObjectFit : kotlin/Enum<dev.kpui/ObjectFit> { // dev.kpui/ObjectFit|null[0]
     enum entry Contain // dev.kpui/ObjectFit.Contain|null[0]
     enum entry Cover // dev.kpui/ObjectFit.Cover|null[0]
@@ -330,6 +342,14 @@ abstract interface dev.kpui/FontSystem { // dev.kpui/FontSystem|null[0]
     abstract fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui/FontSystem.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
     abstract fun font(kotlin/String?, dev.kpui/FontWeight, kotlin/Boolean): dev.kpui/FontId // dev.kpui/FontSystem.font|font(kotlin.String?;dev.kpui.FontWeight;kotlin.Boolean){}[0]
     abstract fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui/FontSystem.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
+}
+
+abstract interface dev.kpui/NotificationHost { // dev.kpui/NotificationHost|null[0]
+    open val permissions // dev.kpui/NotificationHost.permissions|{}permissions[0]
+        open fun <get-permissions>(): kotlin.collections/List<kotlin/String> // dev.kpui/NotificationHost.permissions.<get-permissions>|<get-permissions>(){}[0]
+
+    abstract fun cancel(kotlin/String) // dev.kpui/NotificationHost.cancel|cancel(kotlin.String){}[0]
+    abstract fun post(dev.kpui/Notification) // dev.kpui/NotificationHost.post|post(dev.kpui.Notification){}[0]
 }
 
 abstract interface dev.kpui/ParentElement { // dev.kpui/ParentElement|null[0]
@@ -1277,6 +1297,126 @@ final class dev.kpui/MouseEvent : dev.kpui/InputEvent { // dev.kpui/MouseEvent|n
         final fun <get-velocityY>(): kotlin/Float // dev.kpui/MouseEvent.velocityY.<get-velocityY>|<get-velocityY>(){}[0]
 }
 
+final class dev.kpui/Notification { // dev.kpui/Notification|null[0]
+    constructor <init>(kotlin/String, dev.kpui/NotificationChannel, kotlin/String, kotlin/String = ..., kotlin/String? = ..., kotlin.collections/List<dev.kpui/NotificationAction> = ..., dev.kpui/NotificationStyle = ..., kotlin/String? = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // dev.kpui/Notification.<init>|<init>(kotlin.String;dev.kpui.NotificationChannel;kotlin.String;kotlin.String;kotlin.String?;kotlin.collections.List<dev.kpui.NotificationAction>;dev.kpui.NotificationStyle;kotlin.String?;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val actions // dev.kpui/Notification.actions|{}actions[0]
+        final fun <get-actions>(): kotlin.collections/List<dev.kpui/NotificationAction> // dev.kpui/Notification.actions.<get-actions>|<get-actions>(){}[0]
+    final val alertOnce // dev.kpui/Notification.alertOnce|{}alertOnce[0]
+        final fun <get-alertOnce>(): kotlin/Boolean // dev.kpui/Notification.alertOnce.<get-alertOnce>|<get-alertOnce>(){}[0]
+    final val channel // dev.kpui/Notification.channel|{}channel[0]
+        final fun <get-channel>(): dev.kpui/NotificationChannel // dev.kpui/Notification.channel.<get-channel>|<get-channel>(){}[0]
+    final val fullScreen // dev.kpui/Notification.fullScreen|{}fullScreen[0]
+        final fun <get-fullScreen>(): kotlin/Boolean // dev.kpui/Notification.fullScreen.<get-fullScreen>|<get-fullScreen>(){}[0]
+    final val group // dev.kpui/Notification.group|{}group[0]
+        final fun <get-group>(): kotlin/String? // dev.kpui/Notification.group.<get-group>|<get-group>(){}[0]
+    final val id // dev.kpui/Notification.id|{}id[0]
+        final fun <get-id>(): kotlin/String // dev.kpui/Notification.id.<get-id>|<get-id>(){}[0]
+    final val ongoing // dev.kpui/Notification.ongoing|{}ongoing[0]
+        final fun <get-ongoing>(): kotlin/Boolean // dev.kpui/Notification.ongoing.<get-ongoing>|<get-ongoing>(){}[0]
+    final val style // dev.kpui/Notification.style|{}style[0]
+        final fun <get-style>(): dev.kpui/NotificationStyle // dev.kpui/Notification.style.<get-style>|<get-style>(){}[0]
+    final val target // dev.kpui/Notification.target|{}target[0]
+        final fun <get-target>(): kotlin/String? // dev.kpui/Notification.target.<get-target>|<get-target>(){}[0]
+    final val text // dev.kpui/Notification.text|{}text[0]
+        final fun <get-text>(): kotlin/String // dev.kpui/Notification.text.<get-text>|<get-text>(){}[0]
+    final val time // dev.kpui/Notification.time|{}time[0]
+        final fun <get-time>(): kotlin/Long // dev.kpui/Notification.time.<get-time>|<get-time>(){}[0]
+    final val title // dev.kpui/Notification.title|{}title[0]
+        final fun <get-title>(): kotlin/String // dev.kpui/Notification.title.<get-title>|<get-title>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/Notification.toString|toString(){}[0]
+}
+
+final class dev.kpui/NotificationAction { // dev.kpui/NotificationAction|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ...) // dev.kpui/NotificationAction.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?){}[0]
+
+    final val id // dev.kpui/NotificationAction.id|{}id[0]
+        final fun <get-id>(): kotlin/String // dev.kpui/NotificationAction.id.<get-id>|<get-id>(){}[0]
+    final val label // dev.kpui/NotificationAction.label|{}label[0]
+        final fun <get-label>(): kotlin/String // dev.kpui/NotificationAction.label.<get-label>|<get-label>(){}[0]
+    final val reply // dev.kpui/NotificationAction.reply|{}reply[0]
+        final fun <get-reply>(): kotlin/String? // dev.kpui/NotificationAction.reply.<get-reply>|<get-reply>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/NotificationAction.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/NotificationAction.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/NotificationAction.toString|toString(){}[0]
+}
+
+final class dev.kpui/NotificationChannel { // dev.kpui/NotificationChannel|null[0]
+    constructor <init>(kotlin/String, kotlin/String, dev.kpui/NotificationImportance = ..., kotlin/String = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // dev.kpui/NotificationChannel.<init>|<init>(kotlin.String;kotlin.String;dev.kpui.NotificationImportance;kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val description // dev.kpui/NotificationChannel.description|{}description[0]
+        final fun <get-description>(): kotlin/String // dev.kpui/NotificationChannel.description.<get-description>|<get-description>(){}[0]
+    final val id // dev.kpui/NotificationChannel.id|{}id[0]
+        final fun <get-id>(): kotlin/String // dev.kpui/NotificationChannel.id.<get-id>|<get-id>(){}[0]
+    final val importance // dev.kpui/NotificationChannel.importance|{}importance[0]
+        final fun <get-importance>(): dev.kpui/NotificationImportance // dev.kpui/NotificationChannel.importance.<get-importance>|<get-importance>(){}[0]
+    final val name // dev.kpui/NotificationChannel.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/NotificationChannel.name.<get-name>|<get-name>(){}[0]
+    final val sound // dev.kpui/NotificationChannel.sound|{}sound[0]
+        final fun <get-sound>(): kotlin/Boolean // dev.kpui/NotificationChannel.sound.<get-sound>|<get-sound>(){}[0]
+    final val vibrate // dev.kpui/NotificationChannel.vibrate|{}vibrate[0]
+        final fun <get-vibrate>(): kotlin/Boolean // dev.kpui/NotificationChannel.vibrate.<get-vibrate>|<get-vibrate>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/NotificationChannel.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/NotificationChannel.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/NotificationChannel.toString|toString(){}[0]
+}
+
+final class dev.kpui/NotificationMessage { // dev.kpui/NotificationMessage|null[0]
+    constructor <init>(kotlin/String, kotlin/Long, kotlin/String?) // dev.kpui/NotificationMessage.<init>|<init>(kotlin.String;kotlin.Long;kotlin.String?){}[0]
+
+    final val sender // dev.kpui/NotificationMessage.sender|{}sender[0]
+        final fun <get-sender>(): kotlin/String? // dev.kpui/NotificationMessage.sender.<get-sender>|<get-sender>(){}[0]
+    final val text // dev.kpui/NotificationMessage.text|{}text[0]
+        final fun <get-text>(): kotlin/String // dev.kpui/NotificationMessage.text.<get-text>|<get-text>(){}[0]
+    final val time // dev.kpui/NotificationMessage.time|{}time[0]
+        final fun <get-time>(): kotlin/Long // dev.kpui/NotificationMessage.time.<get-time>|<get-time>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/NotificationMessage.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/NotificationMessage.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/NotificationMessage.toString|toString(){}[0]
+}
+
+final class dev.kpui/NotificationResponse { // dev.kpui/NotificationResponse|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // dev.kpui/NotificationResponse.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+
+    final val action // dev.kpui/NotificationResponse.action|{}action[0]
+        final fun <get-action>(): kotlin/String? // dev.kpui/NotificationResponse.action.<get-action>|<get-action>(){}[0]
+    final val channel // dev.kpui/NotificationResponse.channel|{}channel[0]
+        final fun <get-channel>(): kotlin/String // dev.kpui/NotificationResponse.channel.<get-channel>|<get-channel>(){}[0]
+    final val id // dev.kpui/NotificationResponse.id|{}id[0]
+        final fun <get-id>(): kotlin/String // dev.kpui/NotificationResponse.id.<get-id>|<get-id>(){}[0]
+    final val reply // dev.kpui/NotificationResponse.reply|{}reply[0]
+        final fun <get-reply>(): kotlin/String? // dev.kpui/NotificationResponse.reply.<get-reply>|<get-reply>(){}[0]
+    final val target // dev.kpui/NotificationResponse.target|{}target[0]
+        final fun <get-target>(): kotlin/String? // dev.kpui/NotificationResponse.target.<get-target>|<get-target>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/NotificationResponse.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/NotificationResponse.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/NotificationResponse.toString|toString(){}[0]
+}
+
+final class dev.kpui/Notifications { // dev.kpui/Notifications|null[0]
+    final val permissions // dev.kpui/Notifications.permissions|{}permissions[0]
+        final fun <get-permissions>(): kotlin.collections/List<kotlin/String> // dev.kpui/Notifications.permissions.<get-permissions>|<get-permissions>(){}[0]
+
+    final var host // dev.kpui/Notifications.host|{}host[0]
+        final fun <get-host>(): dev.kpui/NotificationHost // dev.kpui/Notifications.host.<get-host>|<get-host>(){}[0]
+        final fun <set-host>(dev.kpui/NotificationHost) // dev.kpui/Notifications.host.<set-host>|<set-host>(dev.kpui.NotificationHost){}[0]
+
+    final fun cancel(kotlin/String) // dev.kpui/Notifications.cancel|cancel(kotlin.String){}[0]
+    final fun onResponse(kotlin/String, kotlin/Function1<dev.kpui/NotificationResponse, kotlin/Unit>?) // dev.kpui/Notifications.onResponse|onResponse(kotlin.String;kotlin.Function1<dev.kpui.NotificationResponse,kotlin.Unit>?){}[0]
+    final fun post(dev.kpui/Notification) // dev.kpui/Notifications.post|post(dev.kpui.Notification){}[0]
+    final fun respond(dev.kpui/NotificationResponse) // dev.kpui/Notifications.respond|respond(dev.kpui.NotificationResponse){}[0]
+
+    final object None : dev.kpui/NotificationHost { // dev.kpui/Notifications.None|null[0]
+        final fun cancel(kotlin/String) // dev.kpui/Notifications.None.cancel|cancel(kotlin.String){}[0]
+        final fun post(dev.kpui/Notification) // dev.kpui/Notifications.None.post|post(dev.kpui.Notification){}[0]
+    }
+}
+
 final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]
     final val height // dev.kpui/PaintScope.height|{}height[0]
         final fun <get-height>(): kotlin/Float // dev.kpui/PaintScope.height.<get-height>|<get-height>(){}[0]
@@ -1464,6 +1604,19 @@ final class dev.kpui/RangeValue { // dev.kpui/RangeValue|null[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/RangeValue.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kpui/RangeValue.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.kpui/RangeValue.toString|toString(){}[0]
+}
+
+final class dev.kpui/RecordedNotifications : dev.kpui/NotificationHost { // dev.kpui/RecordedNotifications|null[0]
+    constructor <init>() // dev.kpui/RecordedNotifications.<init>|<init>(){}[0]
+
+    final val posted // dev.kpui/RecordedNotifications.posted|{}posted[0]
+        final fun <get-posted>(): kotlin.collections/List<dev.kpui/Notification> // dev.kpui/RecordedNotifications.posted.<get-posted>|<get-posted>(){}[0]
+    final val shown // dev.kpui/RecordedNotifications.shown|{}shown[0]
+        final fun <get-shown>(): kotlin.collections/List<dev.kpui/Notification> // dev.kpui/RecordedNotifications.shown.<get-shown>|<get-shown>(){}[0]
+
+    final fun cancel(kotlin/String) // dev.kpui/RecordedNotifications.cancel|cancel(kotlin.String){}[0]
+    final fun get(kotlin/String): dev.kpui/Notification? // dev.kpui/RecordedNotifications.get|get(kotlin.String){}[0]
+    final fun post(dev.kpui/Notification) // dev.kpui/RecordedNotifications.post|post(dev.kpui.Notification){}[0]
 }
 
 final class dev.kpui/Rect { // dev.kpui/Rect|null[0]
@@ -2519,6 +2672,46 @@ open class dev.kpui/Entity { // dev.kpui/Entity|null[0]
     open fun release() // dev.kpui/Entity.release|release(){}[0]
 }
 
+sealed class dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle|null[0]
+    final class Call : dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle.Call|null[0]
+        constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Long? = ...) // dev.kpui/NotificationStyle.Call.<init>|<init>(kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Long?){}[0]
+
+        final val answer // dev.kpui/NotificationStyle.Call.answer|{}answer[0]
+            final fun <get-answer>(): kotlin/String? // dev.kpui/NotificationStyle.Call.answer.<get-answer>|<get-answer>(){}[0]
+        final val caller // dev.kpui/NotificationStyle.Call.caller|{}caller[0]
+            final fun <get-caller>(): kotlin/String // dev.kpui/NotificationStyle.Call.caller.<get-caller>|<get-caller>(){}[0]
+        final val decline // dev.kpui/NotificationStyle.Call.decline|{}decline[0]
+            final fun <get-decline>(): kotlin/String? // dev.kpui/NotificationStyle.Call.decline.<get-decline>|<get-decline>(){}[0]
+        final val hangUp // dev.kpui/NotificationStyle.Call.hangUp|{}hangUp[0]
+            final fun <get-hangUp>(): kotlin/String? // dev.kpui/NotificationStyle.Call.hangUp.<get-hangUp>|<get-hangUp>(){}[0]
+        final val incoming // dev.kpui/NotificationStyle.Call.incoming|{}incoming[0]
+            final fun <get-incoming>(): kotlin/Boolean // dev.kpui/NotificationStyle.Call.incoming.<get-incoming>|<get-incoming>(){}[0]
+        final val since // dev.kpui/NotificationStyle.Call.since|{}since[0]
+            final fun <get-since>(): kotlin/Long? // dev.kpui/NotificationStyle.Call.since.<get-since>|<get-since>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kpui/NotificationStyle.Call.toString|toString(){}[0]
+    }
+
+    final class Conversation : dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle.Conversation|null[0]
+        constructor <init>(kotlin.collections/List<dev.kpui/NotificationMessage>, kotlin/String = ..., kotlin/String? = ...) // dev.kpui/NotificationStyle.Conversation.<init>|<init>(kotlin.collections.List<dev.kpui.NotificationMessage>;kotlin.String;kotlin.String?){}[0]
+
+        final val conversationTitle // dev.kpui/NotificationStyle.Conversation.conversationTitle|{}conversationTitle[0]
+            final fun <get-conversationTitle>(): kotlin/String? // dev.kpui/NotificationStyle.Conversation.conversationTitle.<get-conversationTitle>|<get-conversationTitle>(){}[0]
+        final val me // dev.kpui/NotificationStyle.Conversation.me|{}me[0]
+            final fun <get-me>(): kotlin/String // dev.kpui/NotificationStyle.Conversation.me.<get-me>|<get-me>(){}[0]
+        final val messages // dev.kpui/NotificationStyle.Conversation.messages|{}messages[0]
+            final fun <get-messages>(): kotlin.collections/List<dev.kpui/NotificationMessage> // dev.kpui/NotificationStyle.Conversation.messages.<get-messages>|<get-messages>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kpui/NotificationStyle.Conversation.toString|toString(){}[0]
+    }
+
+    final object Text : dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle.Text|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/NotificationStyle.Text.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // dev.kpui/NotificationStyle.Text.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // dev.kpui/NotificationStyle.Text.toString|toString(){}[0]
+    }
+}
+
 final object dev.kpui/Auto : dev.kpui/Length { // dev.kpui/Auto|null[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/Auto.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kpui/Auto.hashCode|hashCode(){}[0]
@@ -2561,6 +2754,8 @@ final object dev.kpui/Kpui { // dev.kpui/Kpui|null[0]
         final fun <get-images>(): dev.kpui/ImageLoader // dev.kpui/Kpui.images.<get-images>|<get-images>(){}[0]
     final val keymap // dev.kpui/Kpui.keymap|{}keymap[0]
         final fun <get-keymap>(): dev.kpui/Keymap // dev.kpui/Kpui.keymap.<get-keymap>|<get-keymap>(){}[0]
+    final val notifications // dev.kpui/Kpui.notifications|{}notifications[0]
+        final fun <get-notifications>(): dev.kpui/Notifications // dev.kpui/Kpui.notifications.<get-notifications>|<get-notifications>(){}[0]
 
     final var breakpoints // dev.kpui/Kpui.breakpoints|{}breakpoints[0]
         final fun <get-breakpoints>(): dev.kpui/Breakpoints // dev.kpui/Kpui.breakpoints.<get-breakpoints>|<get-breakpoints>(){}[0]

@@ -26,6 +26,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `expanded` and `level` on elements and `SemanticsNode`; a focused list, tree or tab list
   passes the screen reader's focus to its selected row. `kpui-components`: `tree` and `tabBar`
   use them.
+- `kpui-core`: notifications in the system's status bar and shade (roadmap K6).
+  `Kpui.notifications.post(Notification(...))` with a `NotificationChannel`, buttons
+  (`NotificationAction`, with a text field for a reply), and a text, conversation or call
+  `NotificationStyle`; what the user does comes back to `Kpui.notifications.onResponse(channel)`.
+  On Android `AndroidNotifications` shows them (installed by `KpuiView`, or by the app where its
+  process starts); `RecordedNotifications` keeps them for tests. Other platforms post nothing yet.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave

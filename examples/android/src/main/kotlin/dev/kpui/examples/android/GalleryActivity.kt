@@ -12,7 +12,12 @@ class GalleryActivity : Activity() {
     private lateinit var view: KpuiView
     private val model by lazy {
         val asker = AndroidAsker(this) { view }
-        GalleryModel(asker, AndroidMedia(this, asker) { view }, AndroidDates(this), settings = PreferencesSettings(this, "gallery"))
+        GalleryModel(
+            asker, AndroidMedia(this, asker) { view }, AndroidDates(this),
+            settings = PreferencesSettings(this, "gallery"),
+            // Positions and towns found once (G8); out of backups, since they are found again.
+            placesFile = java.io.File(noBackupFilesDir, "gallery-places.txt"),
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -870,7 +870,8 @@ class GalleryTest {
         window.settle()
         assertTrue(model.detailsOpen)
         assertTrue(window.shows("Sample camera"))
-        assertTrue(window.shows("48.2082° N, 16.3738° E"))
+        val at = dev.kpui.examples.apps.gallery.samplePositionOf(item)!!
+        assertTrue(window.shows(dev.kpui.examples.apps.gallery.PlaceIndex.exact(at.latitude, at.longitude)))
         model.back()
         window.settle()
         // Pulled down a little, the photo comes back; further, it closes.

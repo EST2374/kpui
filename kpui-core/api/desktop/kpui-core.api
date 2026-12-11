@@ -901,6 +901,7 @@ public final class dev/kpui/Kpui {
 	public final fun getBreakpoints ()Ldev/kpui/Breakpoints;
 	public final fun getImages ()Ldev/kpui/ImageLoader;
 	public final fun getKeymap ()Ldev/kpui/Keymap;
+	public final fun getNotifications ()Ldev/kpui/Notifications;
 	public final fun getStaleReadCheck ()Lkotlin/jvm/functions/Function1;
 	public final fun getUiDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
 	public final fun invalidate ()V
@@ -1061,6 +1062,139 @@ public final class dev/kpui/MouseEvent : dev/kpui/InputEvent {
 	public final fun getVelocityX ()F
 	public final fun getVelocityY ()F
 	public final fun isDragging ()Z
+}
+
+public final class dev/kpui/Notification {
+	public fun <init> (Ljava/lang/String;Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ldev/kpui/NotificationStyle;Ljava/lang/String;JZZZ)V
+	public synthetic fun <init> (Ljava/lang/String;Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ldev/kpui/NotificationStyle;Ljava/lang/String;JZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getActions ()Ljava/util/List;
+	public final fun getAlertOnce ()Z
+	public final fun getChannel ()Ldev/kpui/NotificationChannel;
+	public final fun getFullScreen ()Z
+	public final fun getGroup ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getOngoing ()Z
+	public final fun getStyle ()Ldev/kpui/NotificationStyle;
+	public final fun getTarget ()Ljava/lang/String;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTime ()J
+	public final fun getTitle ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/NotificationAction {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getReply ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/NotificationChannel {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/kpui/NotificationImportance;Ljava/lang/String;ZZ)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/kpui/NotificationImportance;Ljava/lang/String;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getImportance ()Ldev/kpui/NotificationImportance;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSound ()Z
+	public final fun getVibrate ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class dev/kpui/NotificationHost {
+	public abstract fun cancel (Ljava/lang/String;)V
+	public fun getPermissions ()Ljava/util/List;
+	public abstract fun post (Ldev/kpui/Notification;)V
+}
+
+public final class dev/kpui/NotificationHost$DefaultImpls {
+	public static fun getPermissions (Ldev/kpui/NotificationHost;)Ljava/util/List;
+}
+
+public final class dev/kpui/NotificationImportance : java/lang/Enum {
+	public static final field Default Ldev/kpui/NotificationImportance;
+	public static final field High Ldev/kpui/NotificationImportance;
+	public static final field Low Ldev/kpui/NotificationImportance;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/NotificationImportance;
+	public static fun values ()[Ldev/kpui/NotificationImportance;
+}
+
+public final class dev/kpui/NotificationMessage {
+	public fun <init> (Ljava/lang/String;JLjava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSender ()Ljava/lang/String;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTime ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/NotificationResponse {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getChannel ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getReply ()Ljava/lang/String;
+	public final fun getTarget ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract class dev/kpui/NotificationStyle {
+}
+
+public final class dev/kpui/NotificationStyle$Call : dev/kpui/NotificationStyle {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAnswer ()Ljava/lang/String;
+	public final fun getCaller ()Ljava/lang/String;
+	public final fun getDecline ()Ljava/lang/String;
+	public final fun getHangUp ()Ljava/lang/String;
+	public final fun getIncoming ()Z
+	public final fun getSince ()Ljava/lang/Long;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/NotificationStyle$Conversation : dev/kpui/NotificationStyle {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getConversationTitle ()Ljava/lang/String;
+	public final fun getMe ()Ljava/lang/String;
+	public final fun getMessages ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/NotificationStyle$Text : dev/kpui/NotificationStyle {
+	public static final field INSTANCE Ldev/kpui/NotificationStyle$Text;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/Notifications {
+	public final fun cancel (Ljava/lang/String;)V
+	public final fun getHost ()Ldev/kpui/NotificationHost;
+	public final fun getPermissions ()Ljava/util/List;
+	public final fun onResponse (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public final fun post (Ldev/kpui/Notification;)V
+	public final fun respond (Ldev/kpui/NotificationResponse;)V
+	public final fun setHost (Ldev/kpui/NotificationHost;)V
+}
+
+public final class dev/kpui/Notifications$None : dev/kpui/NotificationHost {
+	public static final field INSTANCE Ldev/kpui/Notifications$None;
+	public fun cancel (Ljava/lang/String;)V
+	public fun getPermissions ()Ljava/util/List;
+	public fun post (Ldev/kpui/Notification;)V
 }
 
 public final class dev/kpui/ObjectFit : java/lang/Enum {
@@ -1319,6 +1453,16 @@ public final class dev/kpui/RangeValue {
 	public final fun getValue ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/RecordedNotifications : dev/kpui/NotificationHost {
+	public fun <init> ()V
+	public fun cancel (Ljava/lang/String;)V
+	public final fun get (Ljava/lang/String;)Ldev/kpui/Notification;
+	public fun getPermissions ()Ljava/util/List;
+	public final fun getPosted ()Ljava/util/List;
+	public final fun getShown ()Ljava/util/List;
+	public fun post (Ldev/kpui/Notification;)V
 }
 
 public final class dev/kpui/Rect {

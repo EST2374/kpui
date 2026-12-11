@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.MemorySettings
 import dev.kpui.examples.apps.SettingsStore
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A row of the photo grid: a day's header, or up to a row's worth of that day's media. */
 sealed class GridRow {
@@ -49,7 +50,13 @@ sealed interface GalleryScreen {
 
     /** The trash, over the albums. */
     data object Trash : GalleryScreen
+
+    /** The search (G8), over the tabs: the places, and what a query finds. */
+    data object Search : GalleryScreen
 }
+
+/** How many photos are read for their positions at a time, between two looks at the places. */
+private const val PLACES_BATCH = 100
 
 /**
  * The gallery of APPS-ROADMAP.md (track G). G1 shows the phone's photos and videos as a grid,
@@ -63,6 +70,8 @@ class GalleryModel(
     private val work: CoroutineContext = Dispatchers.Default,
     /** What the user chose that outlives the app (U2): the grid's columns. */
     private val settings: SettingsStore = MemorySettings(),
+    /** Where the photos' positions and the towns at them are kept between starts (G8); none in the tests. */
+    placesFile: java.io.File? = null,
 ) : Entity() {
     /** The photos and videos, all of them or those the user picked. */
     val access = AccessModel(source.need, asker)
@@ -381,26 +390,32 @@ class GalleryModel(
     fun rows(columns: Int): List<GridRow> {
         val today = dates.day(dates.now())
         if (rowsFor === media && rowsColumns == columns && rowsToday == today) return rows
-        val built = ArrayList<GridRow>()
-        var i = 0
         val all = media
-        while (i < all.size) {
-            val day = dates.day(all[i].taken)
-            var end = i
-            while (end < all.size && dates.day(all[end].taken) == day) end++
-            built += GridRow.Header(day, dayLabel(day, today))
-            var start = i
-            while (start < end) {
-                val stop = minOf(start + columns, end)
-                built += GridRow.Cells(day, start, all.subList(start, stop))
-                start = stop
-            }
-            i = end
-        }
+        val built = rowsOf(all, columns, today)
         rowsFor = all
         rowsColumns = columns
         rowsToday = today
         rows = built
+        return built
+    }
+
+    // [items] (newest first) as rows of [columns]: each day's header, then its media.
+    private fun rowsOf(items: List<MediaItem>, columns: Int, today: Long): List<GridRow> {
+        val built = ArrayList<GridRow>()
+        var i = 0
+        while (i < items.size) {
+            val day = dates.day(items[i].taken)
+            var end = i
+            while (end < items.size && dates.day(items[end].taken) == day) end++
+            built += GridRow.Header(day, dayLabel(day, today))
+            var start = i
+            while (start < end) {
+                val stop = minOf(start + columns, end)
+                built += GridRow.Cells(day, start, items.subList(start, stop))
+                start = stop
+            }
+            i = end
+        }
         return built
     }
 
@@ -423,7 +438,8 @@ class GalleryModel(
         get() = albumKey?.let(::albumOf)
 
     /** The album [key] as the media are now, or `null` when it is gone or empty. */
-    fun albumOf(key: String): Album? = albums.firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
+    fun albumOf(key: String): Album? =
+        (if (key.startsWith("place:")) places else albums).firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
 
     /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
     fun openAlbum(album: Album) {
@@ -503,7 +519,7 @@ class GalleryModel(
             return when {
                 v != null && v.outside -> listOf(v)
                 trashOpen -> trashed
-                else -> album?.items ?: media
+                else -> album?.items ?: if (searchOpen) found else media
             }
         }
 
@@ -654,6 +670,160 @@ class GalleryModel(
         launch { trashed = source.trashed() }
     }
 
+    // ---------------------------------------------------------------------------------------
+    // G8: search and places.
+
+    /** Whether the search shows (and not an album or a place opened from it). */
+    val searchOpen: Boolean get() = nav.top == GalleryScreen.Search
+
+    /** What the search looks for; empty shows the places. */
+    var query: String by state("")
+
+    /**
+     * The places the photos were taken at, each an [Album] of the photos there, the place with
+     * the most first. Filled while [placesState] is [PlacesState.Reading].
+     */
+    var places: List<Album> by state(emptyList())
+        private set
+
+    /** How far finding the places has got. */
+    var placesState: PlacesState by state(PlacesState.Idle)
+        private set
+
+    /** How many photos were read for their positions in this round, of [placesTotal]. */
+    var placesRead: Int by state(0)
+        private set
+
+    /** How many photos this round reads for their positions: those not read on an earlier start. */
+    var placesTotal: Int by state(0)
+        private set
+
+    private val placeIndex = PlaceIndex(placesFile)
+    private val search = MediaSearch(dates)
+    private var indexing = false
+    private var indexAgain = false
+
+    // The place of each photo by id, for the search; built with [places].
+    private var placeById: Map<Long, String> = emptyMap()
+
+    /** The name of the place [item] was taken at, once the places are found; else `null`. */
+    fun placeOf(item: MediaItem): String? = places.firstOrNull { place -> place.items.any { it.id == item.id } }?.name
+
+    /** Opens the search, empty, and starts finding the places of the photos. */
+    fun openSearch() {
+        query = ""
+        selected = emptySet()
+        nav.push(GalleryScreen.Search)
+        if (placesState == PlacesState.NotAllowed) placesState = PlacesState.Idle
+        findPlaces()
+    }
+
+    // The search's results for the last media, places and query.
+    private var foundFor: Triple<List<MediaItem>, List<Album>, String>? = null
+    private var foundList: List<MediaItem> = emptyList()
+
+    /** The media [query] finds, newest first; none for an empty query. */
+    val found: List<MediaItem>
+        get() {
+            val key = Triple(media, places, query)
+            val last = foundFor
+            if (last == null || last.first !== key.first || last.second !== key.second || last.third != key.third) {
+                foundList = search.find(media, query, places) { placeById[it.id] }
+                foundFor = key
+            }
+            return foundList
+        }
+
+    /** The albums and places whose names [query] names: "whats" finds WhatsApp Images. */
+    val foundAlbums: List<Album>
+        get() {
+            if (search.tokens(query).isEmpty()) return emptyList()
+            return (albums + places).filter { it.items.isNotEmpty() && search.names(it.name, query) }
+        }
+
+    // The search's grid rows for the last results and columns.
+    private var foundRowsFor: List<MediaItem>? = null
+    private var foundRowsColumns = 0
+    private var foundRowList: List<GridRow> = emptyList()
+
+    /** The rows of the search's results: each day's header, then its media. */
+    fun foundRows(columns: Int): List<GridRow> {
+        val items = found
+        if (foundRowsFor === items && foundRowsColumns == columns) return foundRowList
+        foundRowList = rowsOf(items, columns, dates.day(dates.now()))
+        foundRowsFor = items
+        foundRowsColumns = columns
+        return foundRowList
+    }
+
+    /**
+     * Reads where the photos not read before were taken, a batch at a time, and names the towns
+     * there; [places] grows after each batch. What was read is kept (see [PlaceIndex]), so a
+     * later start reads only the new photos. A call while it reads reads again afterwards.
+     */
+    fun findPlaces() {
+        if (indexing) {
+            indexAgain = true
+            return
+        }
+        if (!access.allowed) return
+        indexing = true
+        launch {
+            try {
+                if (!source.mayLocate()) {
+                    placesState = PlacesState.NotAllowed
+                    return@launch
+                }
+                withContext(work) { placeIndex.load() }
+                showPlaces()
+                val todo = media.filter { !it.video && !placeIndex.known(it) }
+                placesRead = 0
+                placesTotal = todo.size
+                if (todo.isNotEmpty()) placesState = PlacesState.Reading
+                val asked = HashSet<Long>()
+                for (batch in todo.chunked(PLACES_BATCH)) {
+                    val found = source.positions(batch)
+                    for (i in batch.indices) placeIndex.record(batch[i], found.getOrNull(i))
+                    nameTowns(found, asked)
+                    withContext(work) { placeIndex.flush() }
+                    placesRead += batch.size
+                    showPlaces()
+                }
+                // Cells the geocoder could not name before (no network then) get another try.
+                nameTowns(media.mapNotNull { if (it.video) null else placeIndex.positionOf(it) }, asked)
+                val all = media
+                withContext(work) { placeIndex.compact(all) }
+                placesState = PlacesState.Done
+                showPlaces()
+            } finally {
+                indexing = false
+            }
+            if (indexAgain) {
+                indexAgain = false
+                findPlaces()
+            }
+        }
+    }
+
+    // Asks the geocoder once per cell for the town at one of its positions.
+    private suspend fun nameTowns(positions: List<Position?>, asked: HashSet<Long>) {
+        for (p in positions) {
+            if (p == null) continue
+            val cell = PlaceIndex.cellOf(p)
+            if (placeIndex.townOf(cell) != null || !asked.add(cell)) continue
+            source.townAt(p)?.let { placeIndex.recordTown(cell, it) }
+        }
+    }
+
+    private fun showPlaces() {
+        val next = placeIndex.places(media)
+        if (next == places) return
+        val byId = HashMap<Long, String>()
+        for (place in next) for (item in place.items) byId[item.id] = place.name
+        placeById = byId
+        places = next
+    }
+
     /** Opens the editor on the photo shown. */
     fun edit() {
         val item = viewing ?: return
@@ -722,6 +892,8 @@ class GalleryModel(
                     }
                 }
                 loaded = true
+                // New photos have places too, once the places are looked for.
+                if (placesState == PlacesState.Reading || placesState == PlacesState.Done) findPlaces()
             } finally {
                 reading = false
             }

@@ -607,6 +607,31 @@ showing cancels the child's part. A child that calls `requestDisallowInterceptTo
 keeps the rest of the touch, and the window's part of it is cancelled. Screen readers find
 the shown native views as children of the view's node.
 
+### Notifications (roadmap K6)
+
+Notifications belong to the app, not to a window: `Kpui.notifications` posts them from common
+code, from any thread, also where no window exists (a `BroadcastReceiver` that stores an
+incoming SMS). A `Notification` is a value with an id; posting the id again replaces it. The
+`NotificationHost` (experimental) shows it: `AndroidNotifications` on Android, nothing where no
+host is set, `RecordedNotifications` in tests.
+
+What the user does comes back by channel, not by notification: `onResponse(channel) { }`
+registers one handler per `NotificationChannel` id. A handler is a function of the running
+process, so a reply that starts the process anew cannot reach one a window registered before
+the process died. `Notifications` therefore keeps a response until its channel has a handler,
+and the docs ask an app to register where its process starts.
+
+On Android, a button is a broadcast to `KpuiNotificationReceiver` (kpui-core's manifest, not
+exported), whose intent carries the notification's id, channel, target and the action's id;
+a reply's text arrives in it through `RemoteInput`, so that intent is mutable and explicit. A
+tap is a pending intent for an activity, which the app chooses per notification
+(`AndroidNotifications(open = { notification -> intent })`, the launcher activity by
+default), since Android 12 refuses an activity started from a receiver a notification called.
+The activity hands the tap on with `AndroidNotifications.handleIntent(intent)`. Channels are
+created the first time one of their notifications is built. Android's number for a
+notification is the hash of its id (`androidId`), which a foreground service passes to
+`startForeground` together with `build(notification)`.
+
 ### Actions and key bindings (roadmap A1)
 
 Commands are values, as in GPUI: `object Save : Action`, `data class GoToLine(val line: Int) :
