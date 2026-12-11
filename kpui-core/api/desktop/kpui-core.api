@@ -2286,6 +2286,10 @@ public final class dev/kpui/desktop/ApplicationScope {
 	public static synthetic fun window-CEF0BCc$default (Ldev/kpui/desktop/ApplicationScope;Ljava/lang/String;IIZILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/desktop/DesktopWindow;
 }
 
+public final class dev/kpui/desktop/DesktopScaleKt {
+	public static final fun desktopScale (Ljava/awt/Component;)F
+}
+
 public abstract interface class dev/kpui/desktop/DesktopSurface {
 	public abstract fun dispose ()V
 	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;

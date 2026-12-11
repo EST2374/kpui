@@ -101,6 +101,18 @@ class AwtInputMethodTest {
     }
 
     @Test
+    fun theCandidateWindowIsPlacedInAwtUnits() {
+        val scaled = AwtInputMethod(component, window, unitsPerPixel = { 2f })
+        send("にほん", caret = 1)
+        window.draw(200f, 100f)
+        val caret = window.imeCursorRect!!
+        val twice = scaled.getTextLocation(null)
+        assertEquals(16, twice.x) // 8.4 logical pixels in, 16.8 AWT units
+        assertEquals(kotlin.math.floor(caret.y * 2).toInt(), twice.y)
+        assertEquals(kotlin.math.ceil((caret.y + caret.height) * 2).toInt() - twice.y, twice.height)
+    }
+
+    @Test
     fun whatTheWindowInsertedWhenFocusMovedIsNotInsertedAgain() {
         send("かな", caret = 2)
         window.endComposition()

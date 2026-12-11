@@ -8,6 +8,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave
+  XWayland windows unscaled (Hyprland with `xwayland:force_zero_scaling`, KDE's "apply scaling
+  themselves"), where AWT reports 1; the scale comes from the compositor, fractional ones
+  included. `KPUI_SCALE` (or the property `kpui.scale`) sets a scale by hand, and
+  `desktopScale(component)` tells a `DesktopSurface` the scale to draw at.
 
 ## 0.1.0
 

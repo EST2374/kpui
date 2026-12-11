@@ -4,6 +4,7 @@ import dev.kpui.Color
 import dev.kpui.Window
 import dev.kpui.desktop.DesktopSurface
 import dev.kpui.desktop.DesktopSurfaceFactory
+import dev.kpui.desktop.desktopScale
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.SceneBatcher
@@ -111,9 +112,11 @@ class WgpuDesktopSurface internal constructor(
 
     private fun draw() {
         if (failed || !canvas.isShowing) return
-        val scale = canvas.graphicsConfiguration?.defaultTransform?.scaleX?.toFloat() ?: 1f
-        val width = (canvas.width * scale).roundToInt()
-        val height = (canvas.height * scale).roundToInt()
+        // The surface has AWT's pixels; kpui's scale can be larger (see desktopScale).
+        val pixels = canvas.graphicsConfiguration?.defaultTransform?.scaleX?.toFloat() ?: 1f
+        val scale = desktopScale(canvas)
+        val width = (canvas.width * pixels).roundToInt()
+        val height = (canvas.height * pixels).roundToInt()
         if (width <= 0 || height <= 0) return
         if (surface == MemorySegment.NULL && !createSurface()) return
         if (width != configuredWidth || height != configuredHeight) configure(width, height)

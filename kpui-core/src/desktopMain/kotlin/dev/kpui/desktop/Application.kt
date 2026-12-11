@@ -27,6 +27,7 @@ import javax.swing.JFrame
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.WindowConstants
+import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skiko.SkiaLayer
@@ -52,7 +53,8 @@ class ApplicationScope internal constructor() {
     private var openWindows = 0
 
     /**
-     * Opens a window showing the view created by [root]. Sizes are in logical pixels.
+     * Opens a window showing the view created by [root]. Sizes are in logical pixels, which
+     * [desktopScale] turns into the screen's.
      * [background] is what shows before the first frame and behind a transparent root.
      */
     fun window(
@@ -140,7 +142,8 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
             override fun onRender(canvas: Canvas, width: Int, height: Int, nanoTime: Long) {
-                val scale = layer.contentScale
+                // Skiko sizes the canvas by AWT's scale; kpui's can be larger (see desktopScale).
+                val scale = desktopScale(layer)
                 canvas.clear(background.argb)
                 canvas.save()
                 canvas.scale(scale, scale)
@@ -201,15 +204,19 @@ class DesktopWindow internal constructor(
 
     private var timer: Timer? = null
     private var timerDeadline = Long.MAX_VALUE
-    private val inputMethod = AwtInputMethod(layer, window)
+    private val inputMethod = AwtInputMethod(layer, window, ::unitsPerPixel)
+
+    /** AWT units per logical pixel: AWT's coordinates are divided by it, see [desktopScale]. */
+    private fun unitsPerPixel(): Float = awtUnitsPerPixel(layer)
 
     init {
         installInput()
-        surface.accessibleContext = AwtAccessibility(window, focusTarget(layer)).root
+        surface.accessibleContext = AwtAccessibility(window, focusTarget(layer), unitsPerPixel = ::unitsPerPixel).root
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
         frame.isResizable = resizable
-        frame.contentPane.preferredSize = Dimension(width, height)
+        val units = unitsPerPixel()
+        frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
         frame.contentPane.layout = java.awt.BorderLayout()
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
         frame.addWindowListener(object : WindowAdapter() {
@@ -300,7 +307,7 @@ class DesktopWindow internal constructor(
             override fun mousePressed(e: MouseEvent) {
                 layer.requestFocusInWindow()
                 val button = button(e) ?: return
-                window.mouseDown(e.x.toFloat(), e.y.toFloat(), button, modifiers(e), e.clickCount)
+                window.mouseDown(x(e), y(e), button, modifiers(e), e.clickCount)
             }
 
             override fun mouseReleased(e: MouseEvent) {
@@ -310,19 +317,19 @@ class DesktopWindow internal constructor(
                     if (e.button == BACK_BUTTON) window.back()
                     return
                 }
-                window.mouseUp(e.x.toFloat(), e.y.toFloat(), button, modifiers(e), e.clickCount)
+                window.mouseUp(x(e), y(e), button, modifiers(e), e.clickCount)
             }
 
             override fun mouseExited(e: MouseEvent) = window.mouseExit()
         })
         layer.addMouseMotionListener(object : MouseMotionAdapter() {
-            override fun mouseMoved(e: MouseEvent) = window.mouseMove(e.x.toFloat(), e.y.toFloat(), modifiers(e))
-            override fun mouseDragged(e: MouseEvent) = window.mouseMove(e.x.toFloat(), e.y.toFloat(), modifiers(e))
+            override fun mouseMoved(e: MouseEvent) = window.mouseMove(x(e), y(e), modifiers(e))
+            override fun mouseDragged(e: MouseEvent) = window.mouseMove(x(e), y(e), modifiers(e))
         })
         layer.addMouseWheelListener { e ->
             val amount = (e.preciseWheelRotation * WHEEL_STEP).toFloat()
-            if (e.isShiftDown) window.scroll(e.x.toFloat(), e.y.toFloat(), amount, 0f, modifiers(e))
-            else window.scroll(e.x.toFloat(), e.y.toFloat(), 0f, amount, modifiers(e))
+            if (e.isShiftDown) window.scroll(x(e), y(e), amount, 0f, modifiers(e))
+            else window.scroll(x(e), y(e), 0f, amount, modifiers(e))
         }
         layer.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
@@ -345,6 +352,9 @@ class DesktopWindow internal constructor(
             }
         })
     }
+
+    private fun x(e: MouseEvent): Float = e.x / unitsPerPixel()
+    private fun y(e: MouseEvent): Float = e.y / unitsPerPixel()
 
     /** The button of a press or a release; `null` for the side buttons, which are no clicks. */
     private fun button(e: MouseEvent): MouseButton? = when {

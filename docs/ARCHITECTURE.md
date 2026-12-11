@@ -954,6 +954,17 @@ native window behind a component, so it is read from AWT's internals, which take
 `--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED`. The atlas of a window and its device
 outlive frames; one device serves all windows.
 
+**Scale on the desktop.** A surface draws at `desktopScale(component)`, which is AWT's scale
+for the component's screen unless one of two things says otherwise: `KPUI_SCALE` (or
+`kpui.scale`), or a Wayland compositor that leaves XWayland windows unscaled. AWT has no
+Wayland backend and reports 1 there, so `WaylandOutputs.kt` asks the compositor over its
+socket for each output's mode and logical size (`zxdg_output_v1`), once per process, and a
+screen whose size in pixels is an output's mode takes that output's scale. Where the compositor
+scales XWayland itself, XWayland's screens are as large as the logical size, match no mode,
+and keep AWT's 1. When kpui's scale differs from AWT's, `DesktopWindow` divides AWT's event
+positions by the difference and multiplies the sizes it gives AWT (window, input method,
+accessibility) by it.
+
 Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), deferred to
 roadmap M5b, and letting go of images a window no longer shows.
 

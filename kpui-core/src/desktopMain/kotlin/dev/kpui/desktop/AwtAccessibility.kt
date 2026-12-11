@@ -59,6 +59,8 @@ internal class AwtAccessibility(
     private val window: Window,
     private val component: Component,
     private val onUiThread: () -> Boolean = SwingUtilities::isEventDispatchThread,
+    /** AWT units per logical pixel of the window, see [desktopScale]. */
+    private val unitsPerPixel: () -> Float = { 1f },
 ) {
     /** The context of the whole window, and of its surface component. */
     val root: AccessibleContext = RootContext()
@@ -217,7 +219,8 @@ internal class AwtAccessibility(
 
         override fun getAccessibleAt(p: Point): Accessible? = ui {
             val tree = tree()
-            nodeAt(tree, tree.roots, p.x.toFloat(), p.y.toFloat())?.let { context(it) }
+            val units = unitsPerPixel()
+            nodeAt(tree, tree.roots, p.x / units, p.y / units)?.let { context(it) }
         }
     }
 
@@ -326,7 +329,7 @@ internal class AwtAccessibility(
         /** The node's box relative to its parent's, in AWT's whole pixels. */
         private fun relative(node: SemanticsNode): Rectangle {
             val parent = if (node.parent < 0) null else tree().node(node.parent)
-            return awtRect(node.bounds, parent?.bounds?.x ?: 0f, parent?.bounds?.y ?: 0f)
+            return awtRect(node.bounds, parent?.bounds?.x ?: 0f, parent?.bounds?.y ?: 0f, unitsPerPixel())
         }
 
         override fun getBounds(): Rectangle? = ui { node?.let { relative(it) } }
@@ -337,14 +340,16 @@ internal class AwtAccessibility(
             val node = node ?: return@ui null
             if (!component.isShowing) return@ui null
             val origin = component.locationOnScreen
-            Point(origin.x + node.bounds.x.toInt(), origin.y + node.bounds.y.toInt())
+            val units = unitsPerPixel()
+            Point(origin.x + (node.bounds.x * units).toInt(), origin.y + (node.bounds.y * units).toInt())
         }
 
         override fun contains(p: Point): Boolean = getBounds()?.let { p.x >= 0 && p.y >= 0 && p.x < it.width && p.y < it.height } ?: false
 
         override fun getAccessibleAt(p: Point): Accessible? = ui {
             val node = node ?: return@ui null
-            nodeAt(tree(), node.children, node.bounds.x + p.x, node.bounds.y + p.y)?.let { context(it) }
+            val units = unitsPerPixel()
+            nodeAt(tree(), node.children, node.bounds.x + p.x / units, node.bounds.y + p.y / units)?.let { context(it) }
         }
 
         override fun isShowing(): Boolean = ui { node?.let { !it.visibleBounds.isEmpty } == true && component.isShowing }
@@ -426,8 +431,9 @@ internal class AwtAccessibility(
         override fun getIndexAtPoint(p: Point): Int = ui {
             val node = node ?: return@ui -1
             val text = node.text ?: return@ui -1
-            val x = node.bounds.x + p.x
-            val y = node.bounds.y + p.y
+            val units = unitsPerPixel()
+            val x = node.bounds.x + p.x / units
+            val y = node.bounds.y + p.y / units
             if (y < text.line.y || y >= text.line.bottom) return@ui -1
             val length = content.length
             for (i in 0 until length) {
@@ -445,7 +451,7 @@ internal class AwtAccessibility(
             val a = text.caretX(i)
             val b = text.caretX(i + 1)
             val box = Rect(minOf(a, b), text.line.y, kotlin.math.abs(b - a), text.line.height)
-            awtRect(box, node.bounds.x, node.bounds.y)
+            awtRect(box, node.bounds.x, node.bounds.y, unitsPerPixel())
         }
 
         override fun getAtIndex(part: Int, index: Int): String? = ui { textPart(content, part, index, 0) }
@@ -583,12 +589,15 @@ private fun stateSet(node: SemanticsNode?): AccessibleStateSet {
     return states
 }
 
-/** [rect], in window coordinates, relative to ([originX], [originY]) in whole pixels that cover it. */
-private fun awtRect(rect: Rect, originX: Float, originY: Float): Rectangle {
-    val left = kotlin.math.floor(rect.x - originX).toInt()
-    val top = kotlin.math.floor(rect.y - originY).toInt()
-    val right = kotlin.math.ceil(rect.right - originX).toInt()
-    val bottom = kotlin.math.ceil(rect.bottom - originY).toInt()
+/**
+ * [rect], in window coordinates, relative to ([originX], [originY]) in the whole AWT units that
+ * cover it, [units] of them to a logical pixel.
+ */
+private fun awtRect(rect: Rect, originX: Float, originY: Float, units: Float): Rectangle {
+    val left = kotlin.math.floor((rect.x - originX) * units).toInt()
+    val top = kotlin.math.floor((rect.y - originY) * units).toInt()
+    val right = kotlin.math.ceil((rect.right - originX) * units).toInt()
+    val bottom = kotlin.math.ceil((rect.bottom - originY) * units).toInt()
     return Rectangle(left, top, right - left, bottom - top)
 }
 
