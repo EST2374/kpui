@@ -329,6 +329,12 @@ object Kpui {
     val images = ImageLoader()
 
     /**
+     * The app's notifications in the system's status bar and shade ([Notifications]): post,
+     * replace and cancel them, and handle what the user does with them. Safe from any thread.
+     */
+    val notifications = Notifications()
+
+    /**
      * Where the window size classes begin, for every window ([windowSizeClass]). Assigning it
      * renders every view again.
      */

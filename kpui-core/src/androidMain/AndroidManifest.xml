@@ -9,5 +9,9 @@
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- The buttons of notifications posted through Kpui.notifications (K6). -->
+        <receiver
+            android:name="dev.kpui.android.KpuiNotificationReceiver"
+            android:exported="false" />
     </application>
 </manifest>
