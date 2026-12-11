@@ -107,6 +107,29 @@ class CompositionEvent(
     val isCommit: Boolean,
 ) : InputEvent()
 
+/**
+ * The focused text field as an input method reads it, from [Window.imeText]: its text with
+ * what is being composed in place, the selection, and where the composition is. Offsets count
+ * UTF-16 code units, as Kotlin's strings and Android's input methods do. An input method uses
+ * the words before the caret for suggestions and corrections, and the caps mode at the caret.
+ */
+data class ImeText(
+    /** The field's text, including what the input method composes, where it shows. */
+    val text: String,
+    /** Where the selection starts in [text]; the caret when nothing is selected. */
+    val selectionStart: Int,
+    /** Where the selection ends in [text], at least [selectionStart]. */
+    val selectionEnd: Int,
+    /** Where the composition starts in [text], `-1` when nothing is composed. */
+    val compositionStart: Int = -1,
+    /** Where the composition ends in [text], `-1` when nothing is composed. */
+    val compositionEnd: Int = -1,
+) {
+    /** [text] without what is composed, as input methods that keep the composition to themselves read it (AWT's). */
+    val committedText: String
+        get() = if (compositionStart < 0) text else text.substring(0, compositionStart) + text.substring(compositionEnd)
+}
+
 /** Where a back gesture is in its course, see [BackGestureEvent]. */
 enum class BackGesturePhase {
     /** The finger left the screen's edge: the gesture began, at [BackGestureEvent.progress]. */

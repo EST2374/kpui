@@ -793,6 +793,19 @@ element:
 - The candidate window goes next to `Window.imeCursorRect`, the focused element's caret in
   window coordinates. An element gives it relative to itself (`caretBounds { }`), so a cached
   view that has moved since it painted still answers right. Hosts ask after a frame.
+- Android's input methods also read the text around the caret and edit it, besides composing:
+  for suggestions, corrections, gesture typing and capital letters at the start of sentences.
+  `Window.imeText` is the focused text input as they see it (`ImeText`: the text with the
+  composition in place, the selection, the composition's range, in UTF-16 offsets), and
+  `setImeSelection`, `setCompositionRange` (composing a word of the text again, to offer others
+  for it), `deleteSurroundingText` and `finishComposition` are their edits. A composition over
+  existing text is that text selected and composed in its place, so the value only changes
+  when it is committed. An empty commit deletes the selection under it ("composing the word
+  away"). Only `TextInput` says what it holds; an element with `onComposition` or
+  `onTextInput` alone gets compositions, and Backspace and Delete keys for what is deleted.
+- A press on an element that keeps focus (`keepFocus()`: a send button, a toolbar) ends the
+  composition first, so that its handler finds the word in the field's value: soft keyboards
+  compose every word while it is typed.
 
 The hosts:
 
@@ -808,7 +821,20 @@ The hosts:
   composition; the commit comes as `SDL_EVENT_TEXT_INPUT`. SDL counts the caret in characters,
   not in UTF-16 units. After each frame the caret goes to `SDL_SetTextInputArea`, and a reset is
   `SDL_ClearComposition`.
-- **Android** still emulates composing with backspaces (M7's second part).
+- **Android.** `KpuiInputConnection` is the `InputConnection` of `KpuiView` and only
+  translates: `setComposingText`, `commitText`, `finishComposingText`, `setComposingRegion`,
+  `setSelection`, `deleteSurroundingText` and `replaceText` go to the window's calls above,
+  `getTextBeforeCursor`, `getTextAfterCursor`, `getSelectedText`, `getSurroundingText`,
+  `getExtractedText` and `getCursorCapsMode` read `imeText`, and `requestCursorUpdates` gets
+  a `CursorAnchorInfo` from `imeCursorRect`. The field is a normal text field
+  (`TYPE_CLASS_TEXT`, with `MULTI_LINE` and `CAP_SENTENCES` in a text area), so keyboards offer
+  suggestions and every language. Keyboards keep their own copy of the text and must hear of
+  every change: after its own calls, a touch or a key the connection calls `updateSelection`;
+  text that changed in a frame was replaced by the app (a composer cleared after sending), and
+  the keyboard starts over (`restartInput`), as after `EditText.setText`. A reset is a restart
+  too, and every restart makes a new connection, so calls that reach an older one are ignored.
+- **JVM reconversion.** `AwtInputMethod` answers `getCommittedText`, `getSelectedText` and
+  `getInsertPositionOffset` from `imeText`, without the composition.
 
 **Checking it by hand.** The tests send the events input methods send; whether a real one
 composes in place and puts its candidates next to the caret needs a person:
@@ -827,6 +853,22 @@ composes in place and puts its candidates next to the caret needs a person:
    the to-do field starts empty. The same with Tab instead of the click.
 6. Type `kana` and press Escape (or Backspace until it is empty): nothing is inserted.
 7. With Pinyin, type `nihao` and pick 你好 with Space or 1.
+
+On Android (Samsung Keyboard on a phone, Gboard on the emulator), in the component gallery
+(`dev.kpui.examples.android.MainActivity`) and in kpui Notes:
+
+1. Type a sentence word by word: the word being typed is underlined, the suggestion strip
+   follows it, and a suggestion tapped replaces it. A text area starts the sentence with a
+   capital letter.
+2. Type `teh ` (or a word misspelt in German): Space corrects it; Backspace right after it
+   offers the word as typed again.
+3. Swipe a word, then another: each appears, with a space between them.
+4. Tap into the middle of a word, then Backspace: the letter before the caret goes, and the
+   keyboard offers words for the one under the caret.
+5. In Notes, type a word in a checklist item and tap its tick without typing Space: the word
+   stays in the item.
+6. Switch the keyboard to Japanese (Gboard: add the language), type `nihongo`, pick 日本語 from
+   the candidates: it is inserted once, and the field showed にほんご underlined before.
 
 ## Scene and renderers
 

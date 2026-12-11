@@ -126,9 +126,10 @@ Items that already exist:
 - **I4 · Touch gestures** ([ROADMAP.md](ROADMAP.md), input track): long press on a photo or a
   message, fling in the viewer's pager, pinch to zoom and to change the grid's columns, a swipe
   down to close the viewer, swipe to answer a call.
-- **I1 · Multi-line text input** and **M7 part 2 · IME on Android**: the SMS composer. Today
-  composing on Android is emulated with backspaces, which suggestions and autocorrect of
-  Samsung's keyboard notice. S3 waits for both.
+- **I1 · Multi-line text input** and **M7 part 2 · IME on Android**: the SMS composer. Both have
+  landed: keyboards compose in the field and read the text around the caret, so suggestions,
+  autocorrection and swipe typing of Samsung's keyboard work, and a send button that keeps
+  focus (`keepFocus()`) finds the last word in the value.
 - **I5 · Touch text selection:** copying a part of a message or a number (S3 starts with "Copy"
   in the menu instead).
 - **K4 · Haptics** (launcher): the dial pad, a long press, answering a call.

@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
+  a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
+  typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the
+  field, they read the text around the caret and edit it, and their candidates go next to the
+  caret. The common calls for that are `Window.imeText` (`ImeText`), `setImeSelection`,
+  `setCompositionRange`, `deleteSurroundingText` and `finishComposition`. A press on an element
+  with `keepFocus()` inserts what is composed first, so a send button finds the last word in
+  the field's value; a commit of nothing deletes the selection it replaces. Text areas ask for
+  a capital letter at the start of sentences. On the JVM, input methods can read the committed
+  text for reconversion.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
 - `kpui-core`: `Entity.observe` and `subscribe`, and cancelling what they return, are safe from

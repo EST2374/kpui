@@ -26,8 +26,7 @@ issue, linked next to the item.
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
 Further gaps that the advantages depend on: input methods compose in place on the desktop
-(M7, part 1) but not yet on Android, where composing is emulated with backspaces in
-[KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt); screen
+and on Android (M7, parts 1 and 2), but not yet natively on Windows or macOS; screen
 readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
 on Windows or macOS.
 
@@ -947,11 +946,20 @@ and cancel behave as specified.
   `GalleryTest`. Manual steps are in [ARCHITECTURE.md](ARCHITECTURE.md) ("Input methods"); they
   have not been run with a real Japanese or Chinese input method yet, which the acceptance
   needs.
-- [ ] Part 2, Android: `setComposingText` and `finishComposingText` on the new API, a normal
-  text input type (the visible-password type used today keeps Japanese and Chinese keyboards
-  from appearing), the field's text and selection for `getTextBeforeCursor` and friends, and
-  `CursorAnchorInfo` from `imeCursorRect`. Input methods on the JVM would use the same text
-  for reconversion (`getCommittedText`, which answers nothing so far). ([#17](https://github.com/EST2374/kpui/issues/17))
+- [x] Part 2, Android. `KpuiInputConnection` replaces the backspace emulation:
+  `setComposingText`, `commitText` and `finishComposingText` go to the composition calls,
+  `setComposingRegion`, `setSelection`, `deleteSurroundingText` and `replaceText` to new ones
+  (`setCompositionRange`, `setImeSelection`, `deleteSurroundingText`, `finishComposition`), and
+  the text around the caret comes from `Window.imeText`, which `TextInput` (one line or a text
+  area) fills. The field is a normal text field, a text area with capitals at the start of
+  sentences; keyboards hear of every change (`updateSelection`) and start over when the app
+  replaced the text; `CursorAnchorInfo` comes from `imeCursorRect`. A press on an element that
+  keeps focus inserts the composition first, since soft keyboards compose every word: a send
+  button finds it in the value. On the JVM, `getCommittedText` and `getSelectedText` answer from
+  the same text, for reconversion. Tests: `WindowTest`, `AwtInputMethodTest`; checked by hand
+  on a Galaxy S24 with Samsung Keyboard and on the emulator with Gboard and Japanese (steps in
+  [ARCHITECTURE.md](ARCHITECTURE.md), "Input methods"). Elements other than `TextInput` (the
+  editor's code view) get compositions but do not say what text they hold yet. ([#17](https://github.com/EST2374/kpui/issues/17))
 - [ ] Native on macOS and Windows, with M6's part 6: SDL3 speaks TSF and `NSTextInputClient`
   there, so the SDL host should need no more than checking. ([#18](https://github.com/EST2374/kpui/issues/18))
 - Multi-line input did not come first. The composition is per element and knows no lines; a

@@ -8,7 +8,6 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
-import android.text.InputType
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyEvent
@@ -18,7 +17,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -110,6 +108,9 @@ class KpuiView @JvmOverloads constructor(
     private var touchTargetKey: Any? = null
     private var touchKeptByTarget = false
 
+    /** What the soft keyboard talks to while a text field has focus; a new one after each restart. */
+    private var inputConnection: KpuiInputConnection? = null
+
     init {
         // A view group draws only its children unless told otherwise.
         setWillNotDraw(false)
@@ -127,6 +128,8 @@ class KpuiView @JvmOverloads constructor(
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
+        inputConnection?.active = false
+        inputConnection = null
         val created = Window(this, root)
         // The window tells gestures apart (roadmap I4) with the system's own distances and times.
         val config = ViewConfiguration.get(context)
@@ -231,6 +234,8 @@ class KpuiView @JvmOverloads constructor(
         renderer.render(canvas, scene)
         canvas.restore()
         applySystemBars(current)
+        // The frame may have replaced the field's text, or moved its caret.
+        inputConnection?.sync(external = true)
     }
 
     /** Gives the system bars the colours the UI asks for. */
@@ -454,6 +459,14 @@ class KpuiView @JvmOverloads constructor(
         }
     }
 
+    /** The window inserted what the keyboard composed: it starts over with the field as it is now. */
+    override fun resetInputMethod() {
+        val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        inputConnection?.active = false
+        inputConnection = null
+        manager.restartInput(this)
+    }
+
     override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) = PlatformRequests.ask(context, request, answer)
 
     /**
@@ -580,6 +593,9 @@ class KpuiView @JvmOverloads constructor(
             MotionEvent.ACTION_UP -> current.touchUp(event.getPointerId(0), event.x / density, event.y / density, time)
             MotionEvent.ACTION_CANCEL -> current.touchCancel()
         }
+        // A touch moves the caret or edits (the toolbar's paste) as the user wants: the
+        // keyboard hears of it, without starting over.
+        inputConnection?.sync(external = false)
         return true
     }
 
@@ -627,6 +643,7 @@ class KpuiView @JvmOverloads constructor(
         if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed && !Character.isISOControl(char)) {
             if (current.textInput(String(Character.toChars(char)))) handled = true
         }
+        inputConnection?.sync(external = false)
         return handled || super.onKeyDown(keyCode, event)
     }
 
@@ -636,69 +653,23 @@ class KpuiView @JvmOverloads constructor(
             return current.back() || super.onKeyUp(keyCode, event)
         }
         val handled = keyName(keyCode)?.let { current.keyUp(it, modifiers(event)) } ?: false
+        inputConnection?.sync(external = false)
         return handled || super.onKeyUp(keyCode, event)
     }
 
     override fun onCheckIsTextEditor(): Boolean = window?.acceptsTextInput == true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        inputConnection?.active = false
+        inputConnection = null
         val current = window ?: return null
         if (!current.acceptsTextInput) return null
-        // kpui keeps the text itself, so the keyboard cannot read it back. Asking for a plain
-        // field without suggestions keeps keyboards from relying on that.
-        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-        outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_FLAG_NO_FULLSCREEN
-        if (current.acceptsMultiLineText) {
-            // A text area: the keyboard's Enter key breaks the line instead of finishing.
-            outAttrs.inputType = outAttrs.inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
-        }
-        return object : BaseInputConnection(this, false) {
-            // Length of text the keyboard is still composing; it is replaced on every update.
-            private var composing = 0
-
-            private fun removeComposing() {
-                repeat(composing) { current.keyDown("backspace") }
-                composing = 0
-            }
-
-            override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
-                removeComposing()
-                current.textInput(text.toString())
-                composing = text.length
-                return true
-            }
-
-            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-                removeComposing()
-                current.textInput(text.toString())
-                return true
-            }
-
-            override fun finishComposingText(): Boolean {
-                composing = 0
-                return true
-            }
-
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                repeat(beforeLength) { current.keyDown("backspace") }
-                repeat(afterLength) { current.keyDown("delete") }
-                return true
-            }
-
-            override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.action == KeyEvent.ACTION_DOWN) onKeyDown(event.keyCode, event)
-                else if (event.action == KeyEvent.ACTION_UP) onKeyUp(event.keyCode, event)
-                return true
-            }
-
-            override fun performEditorAction(actionCode: Int): Boolean {
-                current.keyDown("enter")
-                return true
-            }
-        }
+        // A real connection (roadmap M7, part 2): the keyboard composes in the field and reads
+        // the text around the caret, see KpuiInputConnection.
+        val connection = KpuiInputConnection(this, current, density)
+        connection.describe(outAttrs)
+        inputConnection = connection
+        return connection
     }
 }
 

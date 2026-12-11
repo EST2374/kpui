@@ -292,6 +292,62 @@ class TextInput internal constructor(
     /** Selects from [anchor] to [focus], as a screen reader moves the caret or selects. */
     internal fun selectFromAccessibility(anchor: Int, focus: Int) = select(anchor, focus)
 
+    // Input methods that read and edit the text around the caret (Android's), see Window.imeText.
+    // A composition shows in place of the selection, so around it the shown text is the value's.
+
+    /** The text as shown, with the selection, or the input method's caret inside the composition. */
+    internal fun imeText(): ImeText {
+        val v = value
+        val start = selectionStart.coerceIn(0, v.length)
+        val end = selectionEnd.coerceIn(start, v.length)
+        if (!composing) return ImeText(v, start, end)
+        val text = v.substring(0, start) + edit.composition + v.substring(end)
+        val caret = start + edit.compositionCursor
+        return ImeText(text, caret, caret, start, start + edit.composition.length)
+    }
+
+    /** Selects from [start] to [end] in the text, which composes nothing. */
+    internal fun imeSelect(start: Int, end: Int) = select(start, end)
+
+    /**
+     * Makes the text from [start] to [end] the composition, without changing the value, and
+     * returns it. The caret stays where it is if that is inside the range. Nothing is composed.
+     */
+    internal fun imeCompose(start: Int, end: Int): String {
+        val v = value
+        val from = min(start, end).coerceIn(0, v.length)
+        val to = max(start, end).coerceIn(0, v.length)
+        val caret = edit.cursor
+        select(from, to)
+        edit.composition = v.substring(from, to)
+        edit.compositionCursor = (caret - from).coerceIn(0, edit.composition.length)
+        return edit.composition
+    }
+
+    /**
+     * Deletes [before] characters before the selection and [after] after it; the selection,
+     * and a composition in its place, stay.
+     */
+    internal fun imeDelete(before: Int, after: Int) {
+        val v = value
+        val start = selectionStart.coerceIn(0, v.length)
+        val end = selectionEnd.coerceIn(start, v.length)
+        val from = (start - before).coerceIn(0, start)
+        val to = (end + after).coerceIn(end, v.length)
+        if (from == start && to == end) return
+        val updated = v.substring(0, from) + v.substring(start, end) + v.substring(to)
+        val shift = start - from
+        edit.cursor -= shift
+        edit.anchor -= shift
+        edit.upstream = true
+        edit.reveal = true
+        edit.goalX = Float.NaN
+        if (edit.touch) endTouch()
+        restartBlink()
+        edit.pending = updated
+        onChange(updated)
+    }
+
     /**
      * Selection and character edges for a screen reader, placed in [box], the field's bounds in
      * this frame: the text's place is kept relative to the field, which a reused view may have
@@ -836,7 +892,14 @@ class TextInput internal constructor(
         val text = typedText(event.text)
         if (event.isCommit) {
             edit.composition = ""
-            if (text.isNotEmpty()) insert(text) else restartBlink()
+            when {
+                text.isNotEmpty() -> insert(text)
+                // Nothing committed in place of a selection removes it, as Android's input
+                // methods mean when they compose a word away; a line break filtered from a
+                // single line does not.
+                event.text.isEmpty() && hasSelection -> replace(selectionStart, selectionEnd, "", upstream = false)
+                else -> restartBlink()
+            }
         } else {
             edit.composition = text
             edit.compositionCursor = event.cursor.coerceIn(0, text.length)

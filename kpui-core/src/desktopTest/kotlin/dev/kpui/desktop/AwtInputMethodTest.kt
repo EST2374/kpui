@@ -13,7 +13,9 @@ import dev.kpui.w
 import java.awt.Canvas
 import java.awt.event.InputMethodEvent
 import java.awt.font.TextHitInfo
+import java.text.AttributedCharacterIterator
 import java.text.AttributedString
+import java.text.CharacterIterator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -59,6 +61,27 @@ class AwtInputMethodTest {
         bridge.inputMethodTextChanged(
             InputMethodEvent(component, InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, iterator, committed, hit, hit),
         )
+    }
+
+    private fun AttributedCharacterIterator.string(): String {
+        val out = StringBuilder()
+        var c = first()
+        while (c != CharacterIterator.DONE) { out.append(c); c = next() }
+        return out.toString()
+    }
+
+    @Test
+    fun inputMethodsReadTheCommittedTextAroundTheComposition() {
+        window.textInput("ab cd")
+        window.setImeSelection(3, 5)
+        assertEquals("cd", bridge.getSelectedText(null).string())
+        send("x", caret = 1)
+        // The composition stands for the selection; around it is what is committed.
+        assertEquals(3, bridge.committedTextLength)
+        assertEquals("ab ", bridge.getCommittedText(0, 3, null).string())
+        assertEquals("b", bridge.getCommittedText(1, 2, null).string())
+        assertEquals(3, bridge.insertPositionOffset)
+        assertEquals("", bridge.getSelectedText(null).string())
     }
 
     @Test

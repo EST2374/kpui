@@ -3,6 +3,7 @@ package dev.kpui
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
@@ -2505,6 +2506,11 @@ class Window(private val host: WindowHost, private val root: View) {
                 focusPending = touch
                 pendingFocus = if (touch) target else null
                 if (!touch) setFocus(target, visible = false)
+            } else if (sharedWith == null && composition != null && chain.none { it.id == focused }) {
+                // A button that leaves focus in the field (send, a toolbar) acts on its value,
+                // which has what is composed only once it is inserted. Soft keyboards compose
+                // every word while it is typed.
+                endComposition()
             }
         }
         val kind = if (touch) PointerKind.Touch else pointerKind
@@ -3333,6 +3339,101 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Ends the composition without inserting anything, as an empty [setComposition] does. */
     fun cancelComposition(): Boolean = setComposition("")
+
+    /**
+     * Inserts what is composed, as [commitComposition] does, and does nothing when nothing is.
+     * Android's input methods say this (`finishComposingText`) whenever they let go of a word,
+     * also when they composed nothing.
+     */
+    fun finishComposition(): Boolean {
+        if (composition == null) return textTarget() != null
+        return commitComposition()
+    }
+
+    // The calls below edit the text of the focused field around the caret, as Android's input
+    // methods do besides composing. They need the field's text, which a text input gives
+    // ([imeText]); an element that only takes text gets keys instead, or nothing.
+
+    /** The focused text input that is not read-only, whose text input methods can read and edit. */
+    private fun imeTarget(): TextInput? = textTarget()?.element as? TextInput
+
+    /**
+     * The focused text field as an input method reads it: its text, with what is composed in
+     * place, the selection and the composition; `null` when the focused element takes no text
+     * or does not say what it holds. Hosts hand it to input methods that ask for the text
+     * around the caret, and tell them when it changes.
+     */
+    val imeText: ImeText?
+        get() = imeTarget()?.imeText()
+
+    /**
+     * Selects from [start] to [end] in [imeText]'s text, as an input method may ask. A caret
+     * inside the composition moves the input method's caret there; anywhere else, the
+     * composition is inserted first. Returns `false` if the focused element does not say what
+     * text it holds.
+     */
+    fun setImeSelection(start: Int, end: Int): Boolean {
+        val input = imeTarget() ?: return false
+        val composed = composition
+        if (composed != null) {
+            val state = input.imeText()
+            if (start == end && start in state.compositionStart..state.compositionEnd) {
+                return setComposition(composed, start - state.compositionStart)
+            }
+            // Inserting what is composed leaves the text as it showed, so the offsets still hold.
+            commitComposition()
+        }
+        input.imeSelect(start, end)
+        return true
+    }
+
+    /**
+     * Makes the text from [start] to [end] in [imeText]'s text what the input method composes,
+     * without changing it: Android's keyboards do this with the word at the caret, to offer
+     * other words for it. What was composed before is inserted first; an empty range only does
+     * that. Returns `false` if the focused element does not say what text it holds.
+     */
+    fun setCompositionRange(start: Int, end: Int): Boolean {
+        val input = imeTarget() ?: return false
+        if (composition != null) commitComposition()
+        echo = null
+        if (start == end) return true
+        composition = input.imeCompose(start, end).ifEmpty { null }
+        return true
+    }
+
+    /**
+     * Deletes [before] characters before the selection and [after] characters after it, or
+     * around the composition while there is one, which stays; Android's keyboards delete this
+     * way. Characters are UTF-16 code units, or whole code points when [codePoints] is set.
+     * An element that only takes typed text gets as many Backspace and Delete keys. Returns
+     * `false` if the focused element takes no text.
+     */
+    fun deleteSurroundingText(before: Int, after: Int, codePoints: Boolean = false): Boolean {
+        val input = imeTarget()
+        if (input == null) {
+            if (textTarget() == null) return false
+            repeat(before.coerceAtLeast(0)) { keyDown(Keys.Backspace) }
+            repeat(after.coerceAtLeast(0)) { keyDown(Keys.Delete) }
+            return true
+        }
+        echo = null
+        val state = input.imeText()
+        val start = if (state.compositionStart >= 0) min(state.compositionStart, state.selectionStart) else state.selectionStart
+        val end = if (state.compositionEnd >= 0) max(state.compositionEnd, state.selectionEnd) else state.selectionEnd
+        val text = state.text
+        var from = start
+        var to = end
+        if (codePoints) {
+            repeat(before.coerceAtLeast(0)) { if (from > 0) from -= if (from >= 2 && text[from - 1].isLowSurrogate() && text[from - 2].isHighSurrogate()) 2 else 1 }
+            repeat(after.coerceAtLeast(0)) { if (to < text.length) to += if (to + 1 < text.length && text[to].isHighSurrogate() && text[to + 1].isLowSurrogate()) 2 else 1 }
+        } else {
+            from = (start - before.coerceAtLeast(0)).coerceAtLeast(0)
+            to = (end + after.coerceAtLeast(0)).coerceAtMost(text.length)
+        }
+        input.imeDelete(start - from, to - end)
+        return true
+    }
 
     /**
      * Inserts what the input method is composing, ends the composition and has the host's input
