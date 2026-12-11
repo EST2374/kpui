@@ -531,13 +531,15 @@ internal class ViewCache(
                     include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
                 }
                 Scene.VECTOR -> {
-                    val points = (scene.objects[obj] as Path).points
+                    val path = scene.objects[obj] as Path
+                    val points = path.coordinates
+                    val count = path.coordinateCount
                     val scaleX = f[at + 2]
                     val scaleY = f[at + 3]
                     // The stroke may be absent; allowing for it anyway only errs on the safe side.
                     val reach = f[at + 4] * max(abs(scaleX), abs(scaleY)) + 1f
                     var j = 0
-                    while (j + 1 < points.size) {
+                    while (j + 1 < count) {
                         val x = f[at] + points[j] * scaleX
                         val y = f[at + 1] + points[j + 1] * scaleY
                         include(x - reach, y - reach, x + reach, y + reach)

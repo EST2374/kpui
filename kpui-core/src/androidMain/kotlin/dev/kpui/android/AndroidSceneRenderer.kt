@@ -292,10 +292,10 @@ class AndroidSceneRenderer : SceneVisitor {
 
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()
-        val p = source.points
+        val p = source.coordinates
         var i = 0
-        for (verb in source.verbs) {
-            when (verb) {
+        for (k in 0 until source.verbCount) {
+            when (source.verb(k)) {
                 Path.Verb.Move -> { result.moveTo(p[i], p[i + 1]); i += 2 }
                 Path.Verb.Line -> { result.lineTo(p[i], p[i + 1]); i += 2 }
                 Path.Verb.Quad -> { result.quadTo(p[i], p[i + 1], p[i + 2], p[i + 3]); i += 4 }

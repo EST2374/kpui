@@ -132,15 +132,15 @@ class FreeTypePathRasterizer : PathRasterizer {
         strokeWidth: Float,
         into: GlyphBitmap,
     ): Boolean {
-        val p = path.points
-        if (p.isEmpty()) return false
+        fun p(i: Int) = path.coordinate(i)
+        if (path.coordinateCount == 0) return false
         var minX = Float.POSITIVE_INFINITY
         var minY = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY
         var maxY = Float.NEGATIVE_INFINITY
-        for (i in 0 until p.size / 2) {
-            val x = p[2 * i] * scaleX
-            val y = p[2 * i + 1] * scaleY
+        for (i in 0 until path.coordinateCount / 2) {
+            val x = p(2 * i) * scaleX
+            val y = p(2 * i + 1) * scaleY
             minX = min(minX, x); maxX = max(maxX, x)
             minY = min(minY, y); maxY = max(maxY, y)
         }
@@ -188,7 +188,7 @@ class FreeTypePathRasterizer : PathRasterizer {
     private fun fillOutline(library: FT_Library, path: Path, outline: FT_Outline): Boolean {
         var points = 0
         var contours = 0
-        for (verb in path.verbs) when (verb) {
+        for (k in 0 until path.verbCount) when (path.verb(k)) {
             Path.Verb.Move -> { points++; contours++ }
             Path.Verb.Line -> points++
             Path.Verb.Quad -> points += 2
@@ -197,7 +197,7 @@ class FreeTypePathRasterizer : PathRasterizer {
         }
         if (points == 0 || contours == 0) return false
         if (FT_Outline_New(library, points.toUInt(), contours, outline.ptr) != 0) return false
-        val p = path.points
+        fun p(i: Int) = path.coordinate(i)
         var n = 0
         var c = 0
         var i = 0
@@ -207,15 +207,15 @@ class FreeTypePathRasterizer : PathRasterizer {
             outline.tags!![n] = tag.convert()
             n++
         }
-        for (verb in path.verbs) when (verb) {
+        for (k in 0 until path.verbCount) when (path.verb(k)) {
             Path.Verb.Move -> {
                 if (n > 0) outline.contours!![c++] = (n - 1).convert()
-                point(p[i], p[i + 1], ON); i += 2
+                point(p(i), p(i + 1), ON); i += 2
             }
-            Path.Verb.Line -> { point(p[i], p[i + 1], ON); i += 2 }
-            Path.Verb.Quad -> { point(p[i], p[i + 1], CONIC); point(p[i + 2], p[i + 3], ON); i += 4 }
+            Path.Verb.Line -> { point(p(i), p(i + 1), ON); i += 2 }
+            Path.Verb.Quad -> { point(p(i), p(i + 1), CONIC); point(p(i + 2), p(i + 3), ON); i += 4 }
             Path.Verb.Cubic -> {
-                point(p[i], p[i + 1], CUBIC); point(p[i + 2], p[i + 3], CUBIC); point(p[i + 4], p[i + 5], ON); i += 6
+                point(p(i), p(i + 1), CUBIC); point(p(i + 2), p(i + 3), CUBIC); point(p(i + 4), p(i + 5), ON); i += 6
             }
             Path.Verb.Close -> {}
         }
@@ -239,30 +239,29 @@ class FreeTypePathRasterizer : PathRasterizer {
             val c1 = alloc<FT_Vector>()
             val c2 = alloc<FT_Vector>()
             fun set(v: FT_Vector, x: Float, y: Float) { v.x = (x * FINE).toLong(); v.y = (y * FINE).toLong() }
-            val p = path.points
+            fun p(i: Int) = path.coordinate(i)
             var i = 0
             var open = false
             var verbIndex = 0
-            val verbs = path.verbs
-            while (verbIndex < verbs.size) {
-                when (verbs[verbIndex]) {
+            while (verbIndex < path.verbCount) {
+                when (path.verb(verbIndex)) {
                     Path.Verb.Move -> {
                         if (open) FT_Stroker_EndSubPath(stroker)
                         // Whether this subpath is closed decides its caps.
                         var k = verbIndex + 1
-                        while (k < verbs.size && verbs[k] != Path.Verb.Move && verbs[k] != Path.Verb.Close) k++
-                        val closed = k < verbs.size && verbs[k] == Path.Verb.Close
-                        set(to, p[i], p[i + 1]); i += 2
+                        while (k < path.verbCount && path.verb(k) != Path.Verb.Move && path.verb(k) != Path.Verb.Close) k++
+                        val closed = k < path.verbCount && path.verb(k) == Path.Verb.Close
+                        set(to, p(i), p(i + 1)); i += 2
                         FT_Stroker_BeginSubPath(stroker, to.ptr, if (closed) 0u else 1u)
                         open = true
                     }
-                    Path.Verb.Line -> { set(to, p[i], p[i + 1]); i += 2; FT_Stroker_LineTo(stroker, to.ptr) }
+                    Path.Verb.Line -> { set(to, p(i), p(i + 1)); i += 2; FT_Stroker_LineTo(stroker, to.ptr) }
                     Path.Verb.Quad -> {
-                        set(c1, p[i], p[i + 1]); set(to, p[i + 2], p[i + 3]); i += 4
+                        set(c1, p(i), p(i + 1)); set(to, p(i + 2), p(i + 3)); i += 4
                         FT_Stroker_ConicTo(stroker, c1.ptr, to.ptr)
                     }
                     Path.Verb.Cubic -> {
-                        set(c1, p[i], p[i + 1]); set(c2, p[i + 2], p[i + 3]); set(to, p[i + 4], p[i + 5]); i += 6
+                        set(c1, p(i), p(i + 1)); set(c2, p(i + 2), p(i + 3)); set(to, p(i + 4), p(i + 5)); i += 6
                         FT_Stroker_CubicTo(stroker, c1.ptr, c2.ptr, to.ptr)
                     }
                     Path.Verb.Close -> if (open) { FT_Stroker_EndSubPath(stroker); open = false }

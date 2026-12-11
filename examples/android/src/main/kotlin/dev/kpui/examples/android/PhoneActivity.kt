@@ -21,7 +21,7 @@ class PhoneActivity : Activity() {
     private lateinit var view: KpuiView
     private val line by lazy { AndroidLine(this) { view } }
     private val model by lazy {
-        PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this))
+        PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), PreferencesSettings(this, "phone"))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

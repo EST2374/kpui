@@ -1,0 +1,235 @@
+package dev.kpui.editor.model.lsp
+
+import dev.kpui.editor.model.Document
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The language server client of stage E3 against a server in memory. */
+class LspTest {
+    @Test
+    fun jsonReadsAndWritesWhatTheProtocolSends() {
+        val text = """{"a":[1,-2.5,true,false,null],"b":{"c":"x\"y\\z\n\u00e4"},"e":1e3,"empty":{},"none":[]}"""
+        val value = Json.parse(text)
+        assertEquals(listOf(1L, -2.5, true, false, null), value["a"])
+        assertEquals("x\"y\\z\nä", value["b"]["c"])
+        assertEquals(1000.0, value["e"])
+        assertEquals(value, Json.parse(Json.write(value)))
+        assertEquals("""{"s":"tab\there","n":3,"f":0.5}""", Json.write(mapOf("s" to "tab\there", "n" to 3, "f" to 0.5f)))
+        assertFailsWith<IllegalArgumentException> { Json.parse("{\"a\":1,}") }
+        assertFailsWith<IllegalArgumentException> { Json.parse("[1] 2") }
+    }
+
+    @Test
+    fun framingCountsBytesAndTakesMessagesInAnyPieces() {
+        val messages = listOf("""{"a":"äöü"}""", """{"b":"😀"}""", "{}")
+        val bytes = messages.map { ContentLengthFraming.frame(it) }.reduce { a, b -> a + b }
+        assertTrue(bytes.decodeToString().startsWith("Content-Length: 14\r\n\r\n"), "the length counts UTF-8 bytes")
+        // Byte by byte, then all at once: the same messages.
+        val decoder = ContentLengthFraming.Decoder()
+        val one = ArrayList<String>()
+        for (i in bytes.indices) one += decoder.feed(bytes, i, 1)
+        assertEquals(messages, one)
+        assertEquals(messages, ContentLengthFraming.Decoder().feed(bytes))
+    }
+
+    @Test
+    fun fileUrisEncodeWhatAUriMayNotHold() {
+        assertEquals("file:///home/me/my%20project/K%C3%A4se.kt", FileUris.uriOf("/home/me/my project/Käse.kt"))
+        assertEquals("/home/me/my project/Käse.kt", FileUris.pathOf("file:///home/me/my%20project/K%C3%A4se.kt"))
+        assertEquals("file:///C:/src/A.kt", FileUris.uriOf("C:\\src\\A.kt"))
+        assertEquals("C:\\src\\A.kt", FileUris.pathOf("file:///C:/src/A.kt"))
+        assertNull(FileUris.pathOf("jar:file:///x.jar!/A.class"))
+    }
+
+    private class Setup(val service: LanguageService, val server: FakeLanguageServer)
+
+    private fun TestScope.setup(capabilities: Map<String, Any?>? = null, installed: Boolean = true): Setup {
+        val (client, end) = MemoryTransport.pair()
+        val server = if (capabilities == null) FakeLanguageServer(end) else FakeLanguageServer(end, capabilities)
+        server.start(backgroundScope)
+        val spec = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) client else null }
+        return Setup(LanguageService("/work/app", listOf(spec)) { backgroundScope }, server)
+    }
+
+    @Test
+    fun theServerSeesEveryEditAsTheEditorMadeIt() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        val document = Document("fun main() {\n    println(1)\n}\n")
+        val lsp = service.attach("/work/app/Main.kt", document)!!
+        assertEquals(ServerState.Starting::class, service.stateFor("/work/app/Main.kt")!!::class)
+        runCurrent()
+        assertIs<ServerState.Running>(service.stateFor("/work/app/Main.kt"))
+        assertEquals(listOf("initialize", "initialized", "textDocument/didOpen"), server.methods)
+        val uri = "file:///work/app/Main.kt"
+        assertEquals(document.rope.toString(), server.texts[uri])
+
+        fun check(what: String) {
+            assertEquals(document.rope.toString(), server.texts[uri], "after $what")
+        }
+        // Typing, a line break with indentation, deleting, three carets, an input method, undo and redo.
+        document.setCaret(document.rope.toString().indexOf("1)"))
+        document.type("x + ")
+        runCurrent(); check("typing")
+        document.newline()
+        runCurrent(); check("Enter")
+        document.backspace(); document.backspace()
+        runCurrent(); check("Backspace")
+        document.setCaret(0); document.addCaretBelow(); document.addCaretBelow()
+        document.type("// ")
+        runCurrent(); check("three carets")
+        document.setComposition("に"); document.setComposition("日本"); document.commitComposition("日本語")
+        runCurrent(); check("composition")
+        document.setComposition("x"); document.cancelComposition()
+        runCurrent(); check("a cancelled composition")
+        document.undo(); document.undo()
+        runCurrent(); check("undo")
+        document.redo()
+        runCurrent(); check("redo")
+        assertTrue(server.versions[uri]!! > 5, "every change has a version of its own")
+        lsp.detach()
+        runCurrent()
+        assertEquals("textDocument/didClose", server.methods.last())
+    }
+
+    @Test
+    fun aServerThatWantsTheWholeTextGetsIt() = runTest {
+        val setup = setup(capabilities = mapOf("textDocumentSync" to 1))
+        val document = Document("a\nb\n")
+        setup.service.attach("/work/app/A.kt", document)
+        runCurrent()
+        document.setCaret(2)
+        document.type("x")
+        runCurrent()
+        val change = setup.server.messages.last()["params"]["contentChanges"].asList()!!.single()
+        assertNull(change["range"], "no range: the whole text")
+        assertEquals("a\nxb\n", change["text"])
+    }
+
+    @Test
+    fun diagnosticsReachTheirDocument() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        val document = Document("val x: Int = \"no\"\n")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        var heard = 0
+        lsp.onDiagnostics = { heard++ }
+        runCurrent()
+        server.publish("file:///work/app/A.kt",
+            mapOf("range" to FakeLanguageServer.range(0, 13, to = 17), "severity" to 1, "message" to "Type mismatch", "source" to "fake"),
+            mapOf("range" to FakeLanguageServer.range(0, 4, to = 5), "severity" to 2, "message" to "Unused variable"),
+        )
+        server.publish("file:///work/app/Other.kt", mapOf("range" to FakeLanguageServer.range(0, 0, to = 1), "message" to "elsewhere"))
+        runCurrent()
+        assertEquals(1, heard)
+        assertEquals(listOf(Severity.Error, Severity.Warning), lsp.diagnostics.map { it.severity })
+        assertEquals(listOf("Type mismatch"), lsp.diagnosticsAt(15).map { it.message })
+        assertEquals(listOf("Unused variable"), lsp.diagnosticsAt(4).map { it.message })
+        // A file opened after its diagnostics came gets them at once.
+        val other = service.attach("/work/app/Other.kt", Document("x"))!!
+        assertEquals(listOf("elsewhere"), other.diagnostics.map { it.message })
+    }
+
+    @Test
+    fun requestsGoByOffsetAndComeBackAsLocations() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        val document = Document("fun twice(x: Int) = 2 * x\nval y = twice(3)\n")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        runCurrent()
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/hover" -> mapOf("contents" to mapOf("kind" to "markdown", "value" to "```kotlin\nfun twice(x: Int): Int\n```"))
+                // A LocationLink, as servers with linkSupport answer.
+                "textDocument/definition" -> listOf(mapOf(
+                    "targetUri" to params["textDocument"]["uri"],
+                    "targetRange" to FakeLanguageServer.range(0, 0, to = 25),
+                    "targetSelectionRange" to FakeLanguageServer.range(0, 4, to = 9),
+                ))
+                "textDocument/references" -> listOf(
+                    mapOf("uri" to "file:///work/app/A.kt", "range" to FakeLanguageServer.range(0, 4, to = 9)),
+                    mapOf("uri" to "file:///work/app/A.kt", "range" to FakeLanguageServer.range(1, 8, to = 13)),
+                )
+                "textDocument/completion" -> mapOf("isIncomplete" to false, "items" to listOf(
+                    mapOf("label" to "twice", "kind" to 3, "detail" to "(x: Int): Int", "insertTextFormat" to 2, "insertText" to "twice(\${1:x})"),
+                ))
+                else -> null
+            }
+        }
+        val call = document.rope.toString().indexOf("twice(3)") + 2
+        val hover = async { lsp.hover(call) }
+        runCurrent()
+        assertEquals("fun twice(x: Int): Int", hover.await()?.text)
+        val asked = server.messages.last { it["method"] == "textDocument/hover" }
+        assertEquals(LspPosition(1, 10), LspPosition.from(asked["params"]["position"]))
+
+        val definition = async { lsp.definition(call) }
+        runCurrent()
+        assertEquals(listOf(LspLocation("file:///work/app/A.kt", LspRange(LspPosition(0, 4), LspPosition(0, 9)))), definition.await())
+        val usages = async { lsp.references(call) }
+        runCurrent()
+        assertEquals(2, usages.await().size)
+        val completion = async { lsp.completion(call) }
+        runCurrent()
+        assertEquals("twice(x)", completion.await().single().insertText, "a snippet's placeholders become their names")
+    }
+
+    @Test
+    fun aCancelledRequestIsCancelledAtTheServer() = runTest {
+        val setup = setup()
+        val lsp = setup.service.attach("/work/app/A.kt", Document("x"))!!
+        runCurrent()
+        setup.server.unanswered += "textDocument/definition"
+        val slow = async { lsp.definition(0) }
+        runCurrent()
+        assertEquals("textDocument/definition", setup.server.methods.last())
+        slow.cancel()
+        runCurrent()
+        assertEquals("$/cancelRequest", setup.server.methods.last())
+        assertEquals(setup.server.messages.last { it["method"] == "textDocument/definition" }["id"], setup.server.messages.last()["params"]["id"])
+    }
+
+    @Test
+    fun theClientAnswersWhatTheServerAsks() = runTest {
+        val setup = setup()
+        setup.service.attach("/work/app/A.kt", Document("x"))
+        runCurrent()
+        setup.server.request(77, "workspace/configuration", mapOf("items" to listOf(mapOf("section" to "kotlin"), mapOf("section" to "x"))))
+        setup.server.request(78, "unknown/method", null)
+        runCurrent()
+        val answers = setup.server.messages.filter { it["id"] != null && it["method"] == null }
+        assertEquals(listOf(null, null), answers.single { it["id"] == 77L }["result"])
+        assertEquals(LspException.METHOD_NOT_FOUND.toLong(), answers.single { it["id"] == 78L }["error"]["code"])
+    }
+
+    @Test
+    fun aServerThatIsNotThereSaysSo() = runTest {
+        val setup = setup(installed = false)
+        val lsp = setup.service.attach("/work/app/A.kt", Document("x"))!!
+        runCurrent()
+        val state = setup.service.stateFor("/work/app/A.kt")
+        assertIs<ServerState.Failed>(state)
+        assertEquals("Fake is not installed", state.reason)
+        assertNull(setup.service.attach("/work/app/README.md", Document("x")), "no server for Markdown")
+        val hover = async { lsp.hover(0) }
+        runCurrent()
+        assertNull(hover.await())
+    }
+
+    @Test
+    fun stoppingSaysGoodbye() = runTest {
+        val setup = setup()
+        setup.service.attach("/work/app/A.kt", Document("x"))
+        runCurrent()
+        val stop = async { setup.service.stop() }
+        runCurrent()
+        stop.await()
+        assertEquals(listOf("shutdown", "exit"), setup.server.methods.takeLast(2))
+        assertTrue(setup.server.exited)
+    }
+}

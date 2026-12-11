@@ -93,14 +93,14 @@ class SkiaPathRasterizer : PathRasterizer {
 
     private fun build(source: Path): SkiaPath {
         val builder = PathBuilder()
-        val p = source.points
+        fun p(i: Int) = source.coordinate(i)
         var i = 0
-        for (verb in source.verbs) {
-            when (verb) {
-                Path.Verb.Move -> { builder.moveTo(p[i], p[i + 1]); i += 2 }
-                Path.Verb.Line -> { builder.lineTo(p[i], p[i + 1]); i += 2 }
-                Path.Verb.Quad -> { builder.quadTo(p[i], p[i + 1], p[i + 2], p[i + 3]); i += 4 }
-                Path.Verb.Cubic -> { builder.cubicTo(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]); i += 6 }
+        for (k in 0 until source.verbCount) {
+            when (source.verb(k)) {
+                Path.Verb.Move -> { builder.moveTo(p(i), p(i + 1)); i += 2 }
+                Path.Verb.Line -> { builder.lineTo(p(i), p(i + 1)); i += 2 }
+                Path.Verb.Quad -> { builder.quadTo(p(i), p(i + 1), p(i + 2), p(i + 3)); i += 4 }
+                Path.Verb.Cubic -> { builder.cubicTo(p(i), p(i + 1), p(i + 2), p(i + 3), p(i + 4), p(i + 5)); i += 6 }
                 Path.Verb.Close -> builder.closePath()
             }
         }

@@ -1,0 +1,303 @@
+package dev.kpui.editor.model.lsp
+
+import dev.kpui.editor.model.Document
+import dev.kpui.editor.model.Edit
+import dev.kpui.editor.model.Rope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * A language server the editor starts for files whose name ends in one of the keys of
+ * [languages] (`".kt"`), each mapped to the protocol's language id for them (`"kotlin"`), with
+ * a [name] to show. [connect] starts the server (or connects to it) and returns the
+ * transport, or `null` when it is not there (not installed); it is called once, when the first
+ * such file opens.
+ */
+class LanguageServerSpec(
+    val name: String,
+    val languages: Map<String, String>,
+    val connect: (rootPath: String) -> LspTransport?,
+) {
+    /** Whether this server is for the file at [path]. */
+    fun handles(path: String): Boolean = languages.keys.any { path.endsWith(it) }
+
+    /** The language id of the file at [path]. */
+    fun languageIdOf(path: String): String = languages.entries.first { path.endsWith(it.key) }.value
+}
+
+/** Where a language server is: starting, ready, or not there and why. */
+sealed class ServerState {
+    object Starting : ServerState()
+    class Running(val name: String) : ServerState()
+    class Failed(val reason: String) : ServerState()
+}
+
+/**
+ * The language servers of one project: started when the first file of their language opens
+ * ([attach]), told about every change of the files open in the editor, and asked for hover,
+ * definitions and the rest through the [LspDocument] each file gets. Kept per project, as
+ * servers index a whole project.
+ *
+ * Paths are the [dev.kpui.editor.model.ProjectFs]'s; [uris] turns them into the protocol's
+ * URIs and back. [scope] gives the scope the connections run in, asked for when the first
+ * server starts (in the editor, the UI dispatcher's, which exists only once a window does).
+ */
+class LanguageService(
+    private val rootPath: String,
+    private val specs: List<LanguageServerSpec>,
+    private val uris: FileUris = FileUris,
+    private val scope: () -> CoroutineScope,
+) {
+    /** Called when the state of a server changes, on the scope's dispatcher. */
+    var onChange: () -> Unit = {}
+
+    private val servers = HashMap<LanguageServerSpec, Server>()
+    private var started: CoroutineScope? = null
+
+    /** The state of the server for files like [path], or `null` when there is none for them or it has not been asked for. */
+    fun stateFor(path: String): ServerState? = specs.firstOrNull { it.handles(path) }?.let { servers[it]?.state }
+
+    /** The URI of the file at [path]. */
+    fun uriOf(path: String): String = uris.uriOf(path)
+
+    /** The path of the file at [uri], or `null` if it is not a file this project's file system knows. */
+    fun pathOf(uri: String): String? = uris.pathOf(uri)
+
+    /**
+     * Connects [document], the open file at [path], to the server for its language, starting
+     * that server the first time; `null` when no server is for it. The document's changes go
+     * to the server until [LspDocument.detach].
+     */
+    fun attach(path: String, document: Document): LspDocument? {
+        val spec = specs.firstOrNull { it.handles(path) } ?: return null
+        val server = servers.getOrPut(spec) { Server(spec).also { it.start() } }
+        return LspDocument(server, path, uris.uriOf(path), spec.languageIdOf(path), document).also { server.add(it) }
+    }
+
+    /** Stops every server. */
+    suspend fun stop() {
+        for (server in servers.values.toList()) server.client?.stop()
+        servers.clear()
+    }
+
+    internal inner class Server(private val spec: LanguageServerSpec) {
+        var state: ServerState = ServerState.Starting
+            private set(value) {
+                field = value
+                onChange()
+            }
+
+        var client: LspClient? = null
+            private set
+        private val documents = ArrayList<LspDocument>()
+
+        // The last diagnostics per URI: a file opened later shows those the server published already.
+        private val diagnostics = HashMap<String, List<Diagnostic>>()
+
+        val capabilities: ServerCapabilities get() = client?.capabilities ?: ServerCapabilities(null)
+        val isReady: Boolean get() = state is ServerState.Running
+
+        fun start() {
+            val runIn = started ?: scope().also { started = it }
+            runIn.launch {
+                val transport = try {
+                    spec.connect(rootPath)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    state = ServerState.Failed("${spec.name}: ${failure.message ?: failure::class.simpleName}")
+                    return@launch
+                }
+                if (transport == null) {
+                    state = ServerState.Failed("${spec.name} is not installed")
+                    return@launch
+                }
+                val lsp = LspClient(transport, uris.uriOf(rootPath), rootPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
+                lsp.onDiagnostics = { uri, found ->
+                    diagnostics[uri] = found
+                    for (document in documents) if (document.uri == uri) document.publish(found)
+                }
+                lsp.onClose = {
+                    if (state !is ServerState.Failed) state = ServerState.Failed("${spec.name} stopped")
+                }
+                client = lsp
+                try {
+                    lsp.start(runIn)
+                    state = ServerState.Running(lsp.serverName ?: spec.name)
+                    for (document in documents) document.opened()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    lsp.close()
+                    state = ServerState.Failed("${spec.name}: ${failure.message ?: failure::class.simpleName}")
+                }
+            }
+        }
+
+        fun add(document: LspDocument) {
+            documents.add(document)
+            diagnostics[document.uri]?.let { document.publish(it) }
+            if (isReady) document.opened()
+        }
+
+        fun remove(document: LspDocument) {
+            documents.remove(document)
+            // The same file may be open twice (in both editor groups); the server hears of it once.
+            if (isReady && documents.none { it.uri == document.uri }) client?.didClose(document.uri)
+        }
+    }
+}
+
+/**
+ * One open file as a language server sees it: its changes are sent as they are made, and the
+ * editor asks about places in it by offset. [diagnostics] are the server's last ones for it;
+ * [onDiagnostics] hears of new ones.
+ */
+class LspDocument internal constructor(
+    private val server: LanguageService.Server,
+    /** The file's path in the project's file system. */
+    val path: String,
+    /** The file's URI as the server knows it. */
+    val uri: String,
+    /** The protocol's id of the file's language. */
+    val languageId: String,
+    /** The text the editor edits. */
+    val document: Document,
+) {
+    private var version = 0
+    private var isOpen = false
+    private var attached = true
+
+    /** The server's last diagnostics for this file, from before any change made since. */
+    var diagnostics: List<Diagnostic> = emptyList()
+        private set
+
+    /** Called with new [diagnostics], on the dispatcher the server runs on. */
+    var onDiagnostics: (List<Diagnostic>) -> Unit = {}
+
+    init {
+        document.onEdit = { before, edits -> changed(before, edits) }
+    }
+
+    /** Whether the server is running and has this file open, so that asking it makes sense. */
+    val isReady: Boolean get() = isOpen && server.isReady
+
+    /** What the server can do. */
+    val capabilities: ServerCapabilities get() = server.capabilities
+
+    internal fun publish(found: List<Diagnostic>) {
+        diagnostics = found
+        onDiagnostics(found)
+    }
+
+    internal fun opened() {
+        if (isOpen || !attached) return
+        isOpen = true
+        version = 1
+        server.client?.didOpen(uri, languageId, version, document.rope.toString())
+    }
+
+    private fun changed(before: Rope, edits: List<Edit>?) {
+        val client = server.client ?: return
+        if (!isOpen) return
+        val changes = when {
+            capabilities.sync == 0 -> return
+            capabilities.sync == 1 || edits == null -> listOf(ContentChange(null, document.rope.toString()))
+            // Last first: each change is then in the offsets of the text before all of them,
+            // as the protocol applies them one after the other.
+            else -> edits.asReversed().map { ContentChange(LspRange(before.positionOf(it.start), before.positionOf(it.end)), it.text) }
+        }
+        client.didChange(uri, ++version, changes)
+    }
+
+    /** Tells the server that the file was written. */
+    fun saved() {
+        if (!isReady) return
+        val text = document.rope
+        server.client?.didSave(uri) { text.toString() }
+    }
+
+    /** Stops telling the server about this file. */
+    fun detach() {
+        if (!attached) return
+        attached = false
+        if (document.onEdit != null) document.onEdit = null
+        server.remove(this)
+        isOpen = false
+    }
+
+    private fun position(offset: Int) = document.rope.positionOf(offset)
+
+    /** What the server says about the code at [offset], or `null`. */
+    suspend fun hover(offset: Int): HoverInfo? = if (!isReady) null else server.client?.hover(uri, position(offset))
+
+    /** Where what is at [offset] is declared. */
+    suspend fun definition(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.definition(uri, position(offset)) ?: emptyList()
+
+    /** Where what is at [offset] is used. */
+    suspend fun references(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.references(uri, position(offset)) ?: emptyList()
+
+    /** What could be typed at [offset]. */
+    suspend fun completion(offset: Int): List<CompletionItem> = if (!isReady) emptyList() else server.client?.completion(uri, position(offset)) ?: emptyList()
+
+    /** The diagnostics whose range covers [offset] (or touches it, for an empty range). */
+    fun diagnosticsAt(offset: Int): List<Diagnostic> {
+        val rope = document.rope
+        return diagnostics.filter {
+            val range = rope.offsetsOf(it.range)
+            offset in range.first..maxOf(range.first, range.last + 1)
+        }
+    }
+}
+
+/**
+ * Turns the paths of a local file system into `file:` URIs and back, percent-encoding what a
+ * URI may not hold. A Windows path (`C:\src\A.kt`) becomes `file:///C:/src/A.kt`.
+ */
+open class FileUris {
+    /** The URI of [path]. */
+    open fun uriOf(path: String): String {
+        val slashed = path.replace('\\', '/')
+        val absolute = if (slashed.startsWith("/")) slashed else "/$slashed"
+        val out = StringBuilder("file://")
+        for (byte in absolute.encodeToByteArray()) {
+            val c = (byte.toInt() and 0xFF).toChar()
+            if (c.isLetterOrDigit() && c.code < 128 || c in "-._~/:") {
+                out.append(c)
+            } else {
+                out.append('%')
+                out.append(HEX[c.code shr 4])
+                out.append(HEX[c.code and 15])
+            }
+        }
+        return out.toString()
+    }
+
+    /** The path of [uri], or `null` when it is not a `file:` URI. */
+    open fun pathOf(uri: String): String? {
+        if (!uri.startsWith("file:")) return null
+        var rest = uri.removePrefix("file:")
+        if (rest.startsWith("//")) rest = rest.substring(2).let { it.substring(it.indexOf('/').coerceAtLeast(0)) }
+        val bytes = ArrayList<Byte>(rest.length)
+        var i = 0
+        while (i < rest.length) {
+            val c = rest[i]
+            if (c == '%' && i + 2 < rest.length) {
+                bytes.add(rest.substring(i + 1, i + 3).toInt(16).toByte())
+                i += 3
+            } else {
+                for (b in c.toString().encodeToByteArray()) bytes.add(b)
+                i++
+            }
+        }
+        val path = bytes.toByteArray().decodeToString()
+        // file:///C:/src is the Windows path C:\src.
+        return if (path.length >= 3 && path[0] == '/' && path[2] == ':' && path[1].isLetter()) path.substring(1).replace('/', '\\') else path
+    }
+
+    /** The default, for local paths. */
+    companion object Default : FileUris() {
+        private const val HEX = "0123456789ABCDEF"
+    }
+}

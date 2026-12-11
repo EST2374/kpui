@@ -12,6 +12,26 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   element now fails with an error that names the cause, instead of being drawn twice. This
   happened to views declared as `object : View()` inside a builder block, whose `div { }`
   added to the block's element; declare such views as classes.
+- `kpui-core`: `Entity.observe` and `subscribe`, and cancelling what they return, are safe from
+  any thread; two threads at once could lose one's observer. Where threads wait for each other
+  inside kpui (entities shown by windows on several threads, changes reported from background
+  threads), a waiting thread sleeps instead of spinning, which on Android could keep a
+  background thread from finishing for as long as the UI thread waited for it.
+- `kpui-core`: `icon(svgPath)` in a frame gives every icon made from the same data the same
+  `Path`, which the window parsed once, instead of a new one in every render. The renderers
+  build their own path, and the GPU atlas its mask, once per icon instead of after each render.
+  An icon's path is therefore not to be changed; `icon(path)` takes a path of one's own.
+- `kpui-core`: a model that many views read (a selection all rows of a long list look at) costs
+  a window the same per view however many there are; adding and dropping such views searched
+  all of them, which with 50 000 rows took three to four times as long.
+- `kpui-gpu`: `GlyphAtlas` forgets paths that cover no pixel a few frames after they were last
+  drawn; before, it kept each of them, and so every empty path a canvas made, for good.
+- `kpui-core`: `Path` keeps its coordinates in a `FloatArray` instead of a list of boxed
+  numbers, and is read with `verbCount` and `verb(index)`, `coordinateCount` and
+  `coordinate(index)`. `verbs` and `points` are deprecated read-only views of them (they were
+  `ArrayList`s, whose changes bypassed `revision` and `platformPath`, so renderers kept drawing
+  the path as it was): code that added to them builds the path with `moveTo`, `lineTo` and the
+  others instead.
 
 ## 0.1.0
 

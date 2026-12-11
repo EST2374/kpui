@@ -12,7 +12,7 @@ class GalleryActivity : Activity() {
     private lateinit var view: KpuiView
     private val model by lazy {
         val asker = AndroidAsker(this) { view }
-        GalleryModel(asker, AndroidMedia(this, asker) { view }, AndroidDates(this))
+        GalleryModel(asker, AndroidMedia(this, asker) { view }, AndroidDates(this), settings = PreferencesSettings(this, "gallery"))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -18,7 +18,7 @@ class PhotoViewerActivity : Activity() {
     private lateinit var view: KpuiView
     private val model by lazy {
         val asker = AndroidAsker(this) { view }
-        GalleryModel(asker, AndroidMedia(this, asker) { view }, AndroidDates(this)).also { it.onLeave = ::finish }
+        GalleryModel(asker, AndroidMedia(this, asker) { view }, AndroidDates(this), settings = PreferencesSettings(this, "gallery")).also { it.onLeave = ::finish }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

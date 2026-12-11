@@ -9,7 +9,15 @@ import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectTree
+import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LanguageService
+import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.ServerState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * The IDE shell of stage E2: a stripe of tool windows on the left, the project's files in a
@@ -23,8 +31,12 @@ import kotlinx.coroutines.CancellationException
  * palette, Ctrl+W close a tab, Ctrl+Tab the next one, Alt+1 the project tree, Ctrl+\ split
  * right, Ctrl+= and Ctrl+- the font size, Ctrl+Alt+S the settings. A tab with changes is saved
  * when it is closed, as IntelliJ saves without asking.
+ *
+ * Stage E3: [servers] are the language servers to start for the project's files, each when the
+ * first file of its kind opens. Their problems are marked in the code and counted in the status
+ * bar, hover shows what they say, and Ctrl+B or Ctrl+click opens a declaration in its file.
  */
-class IdeView(private val fs: ProjectFs, val root: String) : View() {
+class IdeView(private val fs: ProjectFs, val root: String, servers: List<LanguageServerSpec> = emptyList()) : View() {
     /** The project's folders and the rows the tree shows. */
     val tree = ProjectTree(fs, root)
 
@@ -87,6 +99,16 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
     private val status = StatusBar()
     private var indexStale = true
 
+    // The language servers run in a scope of their own, made when the first one starts: by then
+    // the window has installed the UI dispatcher (FEEDBACK.md 15).
+    private var serverScope: CoroutineScope? = null
+    private var serversChanged by state(0)
+
+    /** The project's language servers. */
+    val languages = LanguageService(root, servers) {
+        CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { serverScope = it }
+    }
+
     /** The name the tree's header shows: the root folder's last part. */
     val rootName: String = root.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { root }
 
@@ -97,6 +119,7 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
             indexStale = true
             launch { reloadFolder(folder) }
         }
+        languages.onChange = { serversChanged++ }
     }
 
     private var loadStarted = false
@@ -135,6 +158,16 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
 
     override fun release() {
         tree.close()
+        // Asks the servers to stop, then lets go of their scope.
+        serverScope?.let { scope ->
+            scope.launch {
+                try {
+                    languages.stop()
+                } finally {
+                    scope.cancel()
+                }
+            }
+        }
         super.release()
     }
 
@@ -158,16 +191,30 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
             files.open(path)
         }
         editors.getOrPut(path) {
-            EditorView(fs).also { editor ->
+            EditorView(fs, languages).also { editor ->
                 editor.showsBar = false
                 // Focus in a file makes its group the active one, whichever way it came.
                 editor.code.onFocus = { focusedIn(path) }
+                editor.onNavigate = { navigate(it) }
                 apply(settings, editor)
                 editor.open(path)
             }
         }
         selected = path
         tabsChanged++
+    }
+
+    /**
+     * Opens the file of [location] and puts the caret at it, as going to a declaration in
+     * another file does; false when the location is not a file of this project.
+     */
+    fun navigate(location: LspLocation): Boolean {
+        val path = languages.pathOf(location.uri) ?: return false
+        val inProject = path.startsWith(root.trimEnd('/', '\\'))
+        if (!inProject) return false
+        open(path)
+        editors[path]?.reveal(location.range)
+        return true
     }
 
     private fun focusedIn(path: String) {
@@ -204,6 +251,7 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
         if (editor != null && editor.isModified) editor.save()
         files.close(index)
         editors.remove(path)
+        editor?.disconnect()
         // An empty group beside another one goes away.
         if (files.paths.isEmpty() && groupList.size > 1) {
             groupList.removeAt(group)
@@ -577,6 +625,8 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
             val relative = path?.removePrefix(root)?.trimStart('/', '\\')
             val failure = editor?.error
             val size = settings
+            serversChanged
+            val server = path?.let { languages.stateFor(it) }
             return div {
                 id("status")
                 row(); itemsCenter(); gap(12.px); px(12.px); h(26.px); shrink0()
@@ -586,6 +636,15 @@ class IdeView(private val fs: ProjectFs, val root: String) : View() {
                 if (failure != null) text(failure) { color(palette.danger); maxLines(1) }
                 spacer()
                 if (editor != null) {
+                    val (errors, warnings) = editor.problemCounts()
+                    if (errors > 0) text(if (errors == 1) "1 error" else "$errors errors") { color(CodeColors.forTheme(theme).error) }
+                    if (warnings > 0) text(if (warnings == 1) "1 warning" else "$warnings warnings") { color(CodeColors.forTheme(theme).warning) }
+                    when (server) {
+                        is ServerState.Starting -> text("Starting language server…")
+                        is ServerState.Running -> text(server.name)
+                        is ServerState.Failed -> text(server.reason) { maxLines(1) }
+                        null -> {}
+                    }
                     text(editor.status()) { maxLines(1) }
                     text("${size.tabSize} spaces")
                     text("UTF-8")

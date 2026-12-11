@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.MemorySettings
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.SettingsStore
+import dev.kpui.examples.apps.lines
+import dev.kpui.examples.apps.setLines
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -81,7 +83,7 @@ class NotesModel(
     private var savedText: String? = null
 
     init {
-        pinned = settings[PINNED]?.split('\n')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        pinned = settings.lines(PINNED).toSet()
     }
 
     /** The pinned notes that match [query], the last changed first. */
@@ -231,7 +233,7 @@ class NotesModel(
     /** Pins the note [name] at the top of the list, or takes it off when it is pinned. */
     fun togglePin(name: String) {
         pinned = if (name in pinned) pinned - name else pinned + name
-        settings[PINNED] = pinned.joinToString("\n").ifEmpty { null }
+        settings.setLines(PINNED, pinned)
     }
 
     /** Moves the note [name] to the trash; [undoTrash] brings it back for a few seconds. */

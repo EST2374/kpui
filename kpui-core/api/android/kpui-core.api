@@ -1063,15 +1063,19 @@ public final class dev/kpui/Path {
 	public fun <init> ()V
 	public final fun arcTo (FFFZZFF)Ldev/kpui/Path;
 	public final fun close ()Ldev/kpui/Path;
+	public final fun coordinate (I)F
 	public final fun cubicTo (FFFFFF)Ldev/kpui/Path;
+	public final fun getCoordinateCount ()I
 	public final fun getPlatformPath ()Ljava/lang/Object;
-	public final fun getPoints ()Ljava/util/ArrayList;
+	public final fun getPoints ()Ljava/util/List;
 	public final fun getRevision ()I
-	public final fun getVerbs ()Ljava/util/ArrayList;
+	public final fun getVerbCount ()I
+	public final fun getVerbs ()Ljava/util/List;
 	public final fun lineTo (FF)Ldev/kpui/Path;
 	public final fun moveTo (FF)Ldev/kpui/Path;
 	public final fun quadTo (FFFF)Ldev/kpui/Path;
 	public final fun setPlatformPath (Ljava/lang/Object;)V
+	public final fun verb (I)Ldev/kpui/Path$Verb;
 }
 
 public final class dev/kpui/Path$Companion {
