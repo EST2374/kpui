@@ -1571,6 +1571,150 @@ class WindowTest {
     }
 
     @Test
+    fun aButtonThatKeepsFocusInTheFieldGetsTheCompositionInItsValue() {
+        val (window, view, host) = window {
+            div {
+                col()
+                textInput(text, { text = it }) { w(150.px) }
+                div { id("send"); size(40.px); keepFocus(); onClick { log.add("send $text") } }
+            }
+        }
+        window.click(5f, 5f)
+        window.textInput("hello ")
+        window.setComposition("world")
+        window.redraw()
+        window.click("send")
+        assertEquals(listOf("send hello world"), view.log)
+        assertEquals(null, window.composition)
+        assertEquals(1, host.inputMethodResets)
+        assertEquals(ImeText("hello world", 11, 11), window.imeText, "the field kept focus")
+    }
+
+    @Test
+    fun anInputMethodReadsTheTextSelectionAndComposition() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        assertEquals(null, window.imeText, "nothing is focused")
+        window.click(5f, 5f)
+        window.textInput("hi there")
+        assertEquals(ImeText("hi there", 8, 8), window.imeText)
+        assertTrue(window.setImeSelection(3, 8))
+        assertEquals(ImeText("hi there", 3, 8), window.imeText)
+        // Composed in place of the selection: the text shows it, the caret is the input method's.
+        window.setComposition("you", cursor = 1)
+        assertEquals(ImeText("hi you", 4, 4, 3, 6), window.imeText)
+        assertEquals("hi ", window.imeText!!.committedText)
+        assertEquals("hi there", view.text)
+        // A caret inside the composition moves the input method's caret; outside it, the
+        // composition is inserted first and the offsets still mean the same text.
+        assertTrue(window.setImeSelection(6, 6))
+        assertEquals(ImeText("hi you", 6, 6, 3, 6), window.imeText)
+        assertEquals("you", window.composition)
+        assertTrue(window.setImeSelection(0, 2))
+        assertEquals(null, window.composition)
+        assertEquals("hi you", view.text)
+        assertEquals(ImeText("hi you", 0, 2), window.imeText)
+    }
+
+    @Test
+    fun anInputMethodComposesAWordAgainAndCorrectsIt() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        // How Android's keyboards type: a word composed letter by letter, corrected on Space.
+        window.setComposition("t")
+        window.setComposition("teh")
+        assertEquals("", view.text)
+        assertTrue(window.commitComposition("the "))
+        assertEquals("the ", view.text)
+        // Back to the word: the keyboard composes it again to offer others, without changing it.
+        window.deleteSurroundingText(1, 0)
+        assertEquals("the", view.text)
+        assertTrue(window.setCompositionRange(0, 3))
+        assertEquals("the", window.composition)
+        assertEquals("the", view.text)
+        assertEquals(ImeText("the", 3, 3, 0, 3), window.imeText)
+        assertTrue("the" in window.redraw().ops.filterIsInstance<DrawOp.Text>().map { it.layout.text })
+        window.setComposition("then")
+        assertEquals("the", view.text, "the owner sees the word once it is committed")
+        assertTrue(window.finishComposition())
+        assertEquals("then", view.text)
+        assertEquals(null, window.composition)
+        assertTrue(window.finishComposition(), "with nothing composed it changes nothing")
+        assertEquals("then", view.text)
+        // Composing a word away (an empty composition committed) deletes it.
+        window.setCompositionRange(0, 4)
+        window.commitComposition("")
+        assertEquals("", view.text)
+        assertEquals(0, host.inputMethodResets, "none of this is the window's doing")
+    }
+
+    @Test
+    fun anInputMethodDeletesAroundTheSelectionAndTheComposition() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("abcdef")
+        assertTrue(window.deleteSurroundingText(2, 0))
+        assertEquals("abcd", view.text)
+        window.setImeSelection(1, 1)
+        window.deleteSurroundingText(1, 1)
+        assertEquals("cd", view.text)
+        assertEquals(ImeText("cd", 0, 0), window.imeText)
+        // Around a composition the composition stays, and is inserted where it was.
+        window.setImeSelection(1, 1)
+        window.setComposition("X")
+        window.deleteSurroundingText(1, 1)
+        assertEquals("", view.text)
+        assertEquals(ImeText("X", 1, 1, 0, 1), window.imeText)
+        window.finishComposition()
+        assertEquals("X", view.text)
+        // More than there is deletes what there is.
+        window.deleteSurroundingText(5, 5)
+        assertEquals("", view.text)
+        // In code points, a character outside the Basic Multilingual Plane is one.
+        window.textInput("a😀b")
+        window.setImeSelection(3, 3)
+        window.deleteSurroundingText(1, 0, codePoints = true)
+        assertEquals("ab", view.text)
+        assertEquals(ImeText("ab", 1, 1), window.imeText)
+    }
+
+    @Test
+    fun anInputMethodEditsATextAreaAcrossLines() {
+        val (window, view, _) = window {
+            div { textArea(text, { text = it }) { w(150.px); h(60.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("one\ntwo")
+        assertEquals(ImeText("one\ntwo", 7, 7), window.imeText)
+        window.setCompositionRange(4, 7)
+        window.setComposition("three")
+        assertEquals(ImeText("one\nthree", 9, 9, 4, 9), window.imeText)
+        window.commitComposition("three\n")
+        assertEquals("one\nthree\n", view.text, "a line break committed into a text area stays")
+        window.deleteSurroundingText(5, 0)
+        assertEquals("one\nt", view.text)
+    }
+
+    @Test
+    fun anElementThatOnlyTakesTypedTextGetsKeysForWhatAnInputMethodDeletes() {
+        val (window, view, _) = window {
+            div { div { size(50.px); onTextInput { log.add(it) }; onKeyDown { log.add("key ${it.key}") } } }
+        }
+        assertFalse(window.deleteSurroundingText(1, 0), "nothing is focused")
+        window.click(5f, 5f)
+        assertEquals(null, window.imeText, "the element does not say what it holds")
+        assertFalse(window.setImeSelection(0, 0))
+        assertFalse(window.setCompositionRange(0, 1))
+        assertTrue(window.deleteSurroundingText(2, 1))
+        assertEquals(listOf("key ${Keys.Backspace}", "key ${Keys.Backspace}", "key ${Keys.Delete}"), view.log)
+    }
+
+    @Test
     fun iconsFromTheSameSvgDataShareTheirPathAcrossRenders() {
         // The GPU atlas knows a path's mask by the path object: a new one in every render would be
         // drawn into it again, and the renderers would build their own path again too.

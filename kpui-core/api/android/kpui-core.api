@@ -730,6 +730,27 @@ public final class dev/kpui/Image_androidKt {
 	public static final fun decodeImage ([B)Ldev/kpui/Image;
 }
 
+public final class dev/kpui/ImeText {
+	public fun <init> (Ljava/lang/String;IIII)V
+	public synthetic fun <init> (Ljava/lang/String;IIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun copy (Ljava/lang/String;IIII)Ldev/kpui/ImeText;
+	public static synthetic fun copy$default (Ldev/kpui/ImeText;Ljava/lang/String;IIIIILjava/lang/Object;)Ldev/kpui/ImeText;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCommittedText ()Ljava/lang/String;
+	public final fun getCompositionEnd ()I
+	public final fun getCompositionStart ()I
+	public final fun getSelectionEnd ()I
+	public final fun getSelectionStart ()I
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/Img : dev/kpui/Element, dev/kpui/Styled {
 	public fun <init> (Ldev/kpui/Image;)V
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/Img;
@@ -2145,12 +2166,15 @@ public final class dev/kpui/Window {
 	public final fun cancelPress ()V
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
+	public final fun deleteSurroundingText (IIZ)Z
+	public static synthetic fun deleteSurroundingText$default (Ldev/kpui/Window;IIZILjava/lang/Object;)Z
 	public final fun dispatch (Ldev/kpui/Action;)Z
 	public final fun dispatch (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
 	public final fun dispose ()V
 	public final fun draw (FFFJ)Ldev/kpui/Scene;
 	public static synthetic fun draw$default (Ldev/kpui/Window;FFFJILjava/lang/Object;)Ldev/kpui/Scene;
 	public final fun endComposition ()V
+	public final fun finishComposition ()Z
 	public final fun focus (Ldev/kpui/ElementId;)V
 	public final fun focusAccessibilityNode (I)Z
 	public final fun focusNext ()V
@@ -2170,6 +2194,7 @@ public final class dev/kpui/Window {
 	public final fun getHasOpenPopover ()Z
 	public final fun getHeight ()F
 	public final fun getImeCursorRect ()Ldev/kpui/Rect;
+	public final fun getImeText ()Ldev/kpui/ImeText;
 	public final fun getInfo ()Ldev/kpui/WindowInfo;
 	public final fun getInspecting ()Z
 	public final fun getKeymap ()Ldev/kpui/Keymap;
@@ -2229,7 +2254,9 @@ public final class dev/kpui/Window {
 	public final fun setClipboardText (Ljava/lang/String;)V
 	public final fun setComposition (Ljava/lang/String;I)Z
 	public static synthetic fun setComposition$default (Ldev/kpui/Window;Ljava/lang/String;IILjava/lang/Object;)Z
+	public final fun setCompositionRange (II)Z
 	public final fun setDefaultTextStyle (Ldev/kpui/TextStyle;)V
+	public final fun setImeSelection (II)Z
 	public final fun setInspecting (Z)V
 	public final fun setOnFrameStats (Lkotlin/jvm/functions/Function1;)V
 	public final fun setOnSemanticsChanged (Lkotlin/jvm/functions/Function1;)V

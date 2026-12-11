@@ -104,21 +104,33 @@ internal class AwtInputMethod(
     /** Clicks into the composition are not passed to the input method; a click ends it. */
     override fun getLocationOffset(x: Int, y: Int): TextHitInfo? = null
 
-    // The field's text is not handed out: input methods use it for reconversion and for
-    // suggestions from the words around the caret, neither of which kpui supports yet.
-    override fun getInsertPositionOffset(): Int = 0
+    // The field's text without the composition, from Window.imeText: input methods read it for
+    // reconversion (converting text again) and for suggestions from the words around the caret.
+
+    override fun getInsertPositionOffset(): Int {
+        val state = window.imeText ?: return 0
+        return if (state.compositionStart >= 0) state.compositionStart else state.selectionStart
+    }
 
     override fun getCommittedText(
         beginIndex: Int,
         endIndex: Int,
         attributes: Array<out AttributedCharacterIterator.Attribute>?,
-    ): AttributedCharacterIterator = EMPTY.iterator
+    ): AttributedCharacterIterator {
+        val text = window.imeText?.committedText ?: return EMPTY.iterator
+        val begin = beginIndex.coerceIn(0, text.length)
+        return AttributedString(text.substring(begin, endIndex.coerceIn(begin, text.length))).iterator
+    }
 
-    override fun getCommittedTextLength(): Int = 0
+    override fun getCommittedTextLength(): Int = window.imeText?.committedText?.length ?: 0
 
     override fun cancelLatestCommittedText(attributes: Array<out AttributedCharacterIterator.Attribute>?): AttributedCharacterIterator? = null
 
-    override fun getSelectedText(attributes: Array<out AttributedCharacterIterator.Attribute>?): AttributedCharacterIterator = EMPTY.iterator
+    override fun getSelectedText(attributes: Array<out AttributedCharacterIterator.Attribute>?): AttributedCharacterIterator {
+        val state = window.imeText ?: return EMPTY.iterator
+        if (state.compositionStart >= 0 || state.selectionStart == state.selectionEnd) return EMPTY.iterator
+        return AttributedString(state.text.substring(state.selectionStart, state.selectionEnd)).iterator
+    }
 
     private companion object {
         val EMPTY = AttributedString("")

@@ -1,0 +1,302 @@
+package dev.kpui.android
+
+import android.content.Context
+import android.graphics.Matrix
+import android.os.Build
+import android.text.InputType
+import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.CursorAnchorInfo
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.SurroundingText
+import android.view.inputmethod.TextAttribute
+import dev.kpui.ImeText
+import dev.kpui.Keys
+import dev.kpui.Modifiers
+import dev.kpui.Rect
+import dev.kpui.Window
+
+/**
+ * What Android's input methods talk to while a text field has focus (roadmap M7, part 2): they
+ * compose words, commit them, read the text around the caret and edit it. This only translates
+ * their calls to the window's ([Window.setComposition], [Window.imeText] and the calls after
+ * it), and tells them when the field changes: its selection after every edit, and a restart
+ * when the app replaced the text.
+ *
+ * A connection belongs to one [KpuiView.onCreateInputConnection]; Android makes a new one when
+ * input restarts, and calls that reach an older one are ignored.
+ */
+internal class KpuiInputConnection(
+    private val view: KpuiView,
+    private val window: Window,
+    private val density: Float,
+) : BaseInputConnection(view, false) {
+    /** Until Android makes the next connection or closes this one. */
+    var active = true
+
+    /** Nested batch edits: the input method is told of changes only after the outermost ends. */
+    private var batchDepth = 0
+
+    /** The field as the input method last heard of it. */
+    private var reported: ImeText = EMPTY
+
+    /** The token of an extracted-text request that asked to hear of changes, or -1. */
+    private var extractedToken = -1
+
+    /** Whether the input method asked to hear where the caret is after every change. */
+    private var monitorsCursor = false
+    private var reportedCursor: Rect? = null
+
+    private val manager: InputMethodManager
+        get() = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+    private val state: ImeText get() = window.imeText ?: EMPTY
+
+    /** Fills in what the keyboard should offer for the focused field, and what it holds. */
+    fun describe(outAttrs: EditorInfo) {
+        // A normal text field: suggestions, gesture typing and the keyboards of every language,
+        // which a password type would have turned off. Keyboards correct a single line only
+        // when asked to (Compose's fields ask by default too).
+        var type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        var options = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        if (window.acceptsMultiLineText) {
+            // A text area holds prose (a message, a note): sentences start with a capital, and
+            // the keyboard's Enter key breaks the line instead of finishing.
+            type = type or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            options = options or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        }
+        outAttrs.inputType = type
+        outAttrs.imeOptions = options
+        val current = state
+        outAttrs.initialSelStart = current.selectionStart
+        outAttrs.initialSelEnd = current.selectionEnd
+        outAttrs.initialCapsMode = capsMode(current, type)
+        if (Build.VERSION.SDK_INT >= 30) outAttrs.setInitialSurroundingText(current.text)
+        reported = current
+    }
+
+    /**
+     * Tells the input method what changed since it last heard: called after its own calls,
+     * after touches and keys ([external] false) and after every frame ([external] true). Text
+     * that changed in a frame was replaced by the app, as `EditText.setText` replaces it: the
+     * input method starts over with it, and what it composed is dropped.
+     */
+    fun sync(external: Boolean) {
+        if (!active || batchDepth > 0 || !window.acceptsTextInput) return
+        val current = state
+        val last = reported
+        if (current == last) {
+            if (monitorsCursor) sendCursor(current, force = false)
+            return
+        }
+        reported = current
+        if (external && current.text != last.text) {
+            if (window.composition != null) window.cancelComposition()
+            manager.restartInput(view)
+            return
+        }
+        manager.updateSelection(view, current.selectionStart, current.selectionEnd, current.compositionStart, current.compositionEnd)
+        if (extractedToken >= 0) manager.updateExtractedText(view, extractedToken, extracted(current))
+        if (monitorsCursor) sendCursor(current, force = true)
+    }
+
+    /** Runs one of the input method's calls, unless this connection is no longer the current one. */
+    private inline fun edit(block: () -> Boolean): Boolean {
+        if (!active) return false
+        val done = block()
+        sync(external = false)
+        return done
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Composing and committing
+    // -----------------------------------------------------------------------------------------
+
+    override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean = edit {
+        // Composing nothing removes what was composed, or the selection it stood for.
+        if (text.isEmpty()) window.commitComposition("")
+        else window.setComposition(text.toString(), cursorIn(text.length, newCursorPosition))
+    }
+
+    override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean = edit {
+        val before = state
+        val start = if (before.compositionStart >= 0) before.compositionStart else before.selectionStart
+        val done = window.commitComposition(text.toString())
+        // Rarely anywhere but after the text; where the input method wants it, it goes there.
+        if (done && newCursorPosition != 1) {
+            val inserted = state.text.length - (before.text.length - (maxOf(before.compositionEnd, before.selectionEnd) - start))
+            val caret = start + cursorIn(inserted, newCursorPosition)
+            val length = state.text.length
+            window.setImeSelection(caret.coerceIn(0, length), caret.coerceIn(0, length))
+        }
+        done
+    }
+
+    override fun finishComposingText(): Boolean = edit { window.finishComposition() }
+
+    override fun setComposingRegion(start: Int, end: Int): Boolean = edit { window.setCompositionRange(start, end) }
+
+    override fun setSelection(start: Int, end: Int): Boolean = edit { window.setImeSelection(start, end) }
+
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
+        edit { window.deleteSurroundingText(beforeLength, afterLength) }
+
+    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
+        edit { window.deleteSurroundingText(beforeLength, afterLength, codePoints = true) }
+
+    /** Android 14's way to replace any range at once, for corrections the keyboard offers later. */
+    override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
+        edit {
+            window.finishComposition()
+            window.setImeSelection(minOf(start, end), maxOf(start, end)) && window.commitComposition(text.toString())
+        }
+
+    override fun sendKeyEvent(event: KeyEvent): Boolean = edit {
+        if (event.action == KeyEvent.ACTION_DOWN) view.onKeyDown(event.keyCode, event)
+        else if (event.action == KeyEvent.ACTION_UP) view.onKeyUp(event.keyCode, event)
+        true
+    }
+
+    override fun performEditorAction(actionCode: Int): Boolean = edit {
+        window.keyDown(Keys.Enter)
+        window.keyUp(Keys.Enter)
+        true
+    }
+
+    /** The keyboard's own buttons for these, as in its clipboard bar: the field's shortcuts do them. */
+    override fun performContextMenuAction(id: Int): Boolean = edit {
+        val key = when (id) {
+            android.R.id.selectAll -> "a"
+            android.R.id.cut -> "x"
+            android.R.id.copy -> "c"
+            android.R.id.paste -> "v"
+            else -> null
+        }
+        key != null && window.keyDown(key, Modifiers(control = true))
+    }
+
+    override fun beginBatchEdit(): Boolean {
+        if (!active) return false
+        batchDepth++
+        return true
+    }
+
+    override fun endBatchEdit(): Boolean {
+        if (!active) return false
+        if (batchDepth > 0) batchDepth--
+        sync(external = false)
+        return batchDepth > 0
+    }
+
+    override fun closeConnection() {
+        if (active) {
+            active = false
+            // The keyboard went away while composing: what it showed stays in the field.
+            window.finishComposition()
+        }
+        super.closeConnection()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Reading the field
+    // -----------------------------------------------------------------------------------------
+
+    override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
+        if (!active) return null
+        val current = state
+        val end = current.selectionStart
+        return current.text.substring((end - n.coerceAtLeast(0)).coerceAtLeast(0), end)
+    }
+
+    override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? {
+        if (!active) return null
+        val current = state
+        val start = current.selectionEnd
+        return current.text.substring(start, (start + n.coerceAtLeast(0)).coerceAtMost(current.text.length))
+    }
+
+    override fun getSelectedText(flags: Int): CharSequence? {
+        if (!active) return null
+        val current = state
+        if (current.selectionStart == current.selectionEnd) return null
+        return current.text.substring(current.selectionStart, current.selectionEnd)
+    }
+
+    override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
+        if (!active) return null
+        val current = state
+        val from = (current.selectionStart - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
+        val to = (current.selectionEnd + afterLength.coerceAtLeast(0)).coerceAtMost(current.text.length)
+        return SurroundingText(current.text.substring(from, to), current.selectionStart - from, current.selectionEnd - from, from)
+    }
+
+    override fun getCursorCapsMode(reqModes: Int): Int = if (active) capsMode(state, reqModes) else 0
+
+    override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
+        if (!active) return null
+        if (flags and InputConnection.GET_EXTRACTED_TEXT_MONITOR != 0) extractedToken = request?.token ?: 0
+        return extracted(state)
+    }
+
+    private fun extracted(current: ImeText) = ExtractedText().apply {
+        text = current.text
+        startOffset = 0
+        partialStartOffset = -1
+        partialEndOffset = -1
+        selectionStart = current.selectionStart
+        selectionEnd = current.selectionEnd
+        flags = if (window.acceptsMultiLineText) 0 else ExtractedText.FLAG_SINGLE_LINE
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Where the caret is, for floating keyboards and candidate windows
+    // -----------------------------------------------------------------------------------------
+
+    override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
+        if (!active) return false
+        monitorsCursor = cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR != 0
+        if (cursorUpdateMode and InputConnection.CURSOR_UPDATE_IMMEDIATE != 0) sendCursor(state, force = true)
+        return true
+    }
+
+    /** Sends the caret's place, from [Window.imeCursorRect], when it moved or [force] says so. */
+    private fun sendCursor(current: ImeText, force: Boolean) {
+        val caret = window.imeCursorRect
+        if (!force && caret == reportedCursor) return
+        reportedCursor = caret
+        val info = CursorAnchorInfo.Builder()
+        info.setSelectionRange(current.selectionStart, current.selectionEnd)
+        if (current.compositionStart >= 0) {
+            info.setComposingText(current.compositionStart, current.text.substring(current.compositionStart, current.compositionEnd))
+        }
+        if (caret != null) {
+            val top = caret.y * density
+            val bottom = (caret.y + caret.height) * density
+            info.setInsertionMarkerLocation(caret.x * density, top, bottom, bottom, CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION)
+        }
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        info.setMatrix(Matrix().apply { setTranslate(location[0].toFloat(), location[1].toFloat()) })
+        manager.updateCursorAnchorInfo(view, info.build())
+    }
+
+    private companion object {
+        val EMPTY = ImeText("", 0, 0)
+
+        /**
+         * Where Android's `newCursorPosition` puts the caret, from the start of [length]
+         * characters: above zero counted from their end (1 is right after them), else from
+         * their start; kpui keeps it inside them.
+         */
+        fun cursorIn(length: Int, newCursorPosition: Int): Int =
+            (if (newCursorPosition > 0) length + newCursorPosition - 1 else newCursorPosition).coerceIn(0, length)
+
+        fun capsMode(current: ImeText, reqModes: Int): Int =
+            TextUtils.getCapsMode(current.text, current.selectionStart, reqModes)
+    }
+}
