@@ -827,8 +827,11 @@ The hosts:
   `getTextBeforeCursor`, `getTextAfterCursor`, `getSelectedText`, `getSurroundingText`,
   `getExtractedText` and `getCursorCapsMode` read `imeText`, and `requestCursorUpdates` gets
   a `CursorAnchorInfo` from `imeCursorRect`. The field is a normal text field
-  (`TYPE_CLASS_TEXT`, with `MULTI_LINE` and `CAP_SENTENCES` in a text area), so keyboards offer
-  suggestions and every language. Keyboards keep their own copy of the text and must hear of
+  (`TYPE_CLASS_TEXT` with `AUTO_CORRECT`, which keyboards want before they correct a single
+  line, and `MULTI_LINE` and `CAP_SENTENCES` in a text area), so keyboards offer suggestions
+  and every language. Keyboards differ in how they use it: Samsung's composes every word and
+  commits it on Space; current Gboard commits each letter at once and replaces words later
+  (`replaceText`, `deleteSurroundingText`), and composes only for languages such as Japanese. Keyboards keep their own copy of the text and must hear of
   every change: after its own calls, a touch or a key the connection calls `updateSelection`;
   text that changed in a frame was replaced by the app (a composer cleared after sending), and
   the keyboard starts over (`restartInput`), as after `EditText.setText`. A reset is a restart
