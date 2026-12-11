@@ -3274,7 +3274,18 @@ class Window(private val host: WindowHost, private val root: View) {
      * the line, so a soft keyboard should offer a line break, not "done" or "send".
      */
     val acceptsMultiLineText: Boolean
-        get() = chainOf(focused).any { (it.element as? TextInput)?.let { input -> input.isMultiLine && !input.isReadOnly } == true }
+        get() = focusedTextKind.let { it == TextKind.Prose || it == TextKind.Code }
+
+    /**
+     * What kind of text the focused element takes ([ImeEditable.textKind]), [TextKind.Line] for
+     * one that takes text but does not say, and `null` when it takes none. Hosts pick the soft
+     * keyboard's behaviour from it.
+     */
+    val focusedTextKind: TextKind?
+        get() {
+            val target = textTarget() ?: return null
+            return target.element.imeEditableValue?.textKind ?: TextKind.Line
+        }
 
     // -----------------------------------------------------------------------------------------
     // Input methods, called by the host (and by elements, to end a composition)
@@ -3366,11 +3377,12 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     // The calls below edit the text of the focused field around the caret, as Android's input
-    // methods do besides composing. They need the field's text, which a text input gives
-    // ([imeText]); an element that only takes text gets keys instead, or nothing.
+    // methods do besides composing. They need the field's text, which a text input or another
+    // element's [ImeEditable] gives ([imeText]); an element that only takes text gets keys
+    // instead, or nothing. Positions are in the whole text, as input methods know them.
 
-    /** The focused text input that is not read-only, whose text input methods can read and edit. */
-    private fun imeTarget(): TextInput? = textTarget()?.element as? TextInput
+    /** What the focused element that takes text says it holds, for input methods to read and edit. */
+    private fun imeTarget(): ImeEditable? = textTarget()?.element?.imeEditableValue
 
     /**
      * The focused text field as an input method reads it: its text, with what is composed in
@@ -3382,18 +3394,19 @@ class Window(private val host: WindowHost, private val root: View) {
         get() = imeTarget()?.imeText()
 
     /**
-     * Selects from [start] to [end] in [imeText]'s text, as an input method may ask. A caret
-     * inside the composition moves the input method's caret there; anywhere else, the
-     * composition is inserted first. Returns `false` if the focused element does not say what
-     * text it holds.
+     * Selects from [start] to [end] in the focused field's text (offsets in the whole of it, see
+     * [ImeText.offset]), as an input method may ask. A caret inside the composition moves the
+     * input method's caret there; anywhere else, the composition is inserted first. Returns
+     * `false` if the focused element does not say what text it holds.
      */
     fun setImeSelection(start: Int, end: Int): Boolean {
         val input = imeTarget() ?: return false
         val composed = composition
         if (composed != null) {
             val state = input.imeText()
-            if (start == end && start in state.compositionStart..state.compositionEnd) {
-                return setComposition(composed, start - state.compositionStart)
+            val at = start - state.offset
+            if (start == end && state.compositionStart >= 0 && at in state.compositionStart..state.compositionEnd) {
+                return setComposition(composed, at - state.compositionStart)
             }
             // Inserting what is composed leaves the text as it showed, so the offsets still hold.
             commitComposition()
@@ -3403,7 +3416,7 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Makes the text from [start] to [end] in [imeText]'s text what the input method composes,
+     * Makes the text from [start] to [end] in the focused field's text what the input method composes,
      * without changing it: Android's keyboards do this with the word at the caret, to offer
      * other words for it. What was composed before is inserted first; an empty range only does
      * that. Returns `false` if the focused element does not say what text it holds.

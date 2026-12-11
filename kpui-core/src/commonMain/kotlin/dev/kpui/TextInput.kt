@@ -195,6 +195,14 @@ class TextInput internal constructor(
             }
             onComposition { event -> compose(event) }
             caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
+            val input = this
+            imeEditable(object : ImeEditable {
+                override val textKind: TextKind get() = if (isMultiLine) TextKind.Prose else TextKind.Line
+                override fun imeText(): ImeText = input.imeText()
+                override fun imeSelect(start: Int, end: Int) = input.imeSelect(start, end)
+                override fun imeCompose(start: Int, end: Int): String = input.imeCompose(start, end)
+                override fun imeDelete(before: Int, after: Int) = input.imeDelete(before, after)
+            })
         }
         onKeyDown { event ->
             // Typing is not touching: the handles and the toolbar go until the next touch.
@@ -548,7 +556,7 @@ class TextInput internal constructor(
         }
         val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L)
         popover.id("kpui.handle$which")
-        popover.anchorAt = { handleAnchor(which) }
+        popover.anchorAt = { _ -> handleAnchor(which) }
         val box = popover.box
         // Stable names, for tests and style rules.
         box.id(when (which) { START_HANDLE -> "selectionStart"; END_HANDLE -> "selectionEnd"; else -> "caretHandle" }).keepFocus()
@@ -564,7 +572,7 @@ class TextInput internal constructor(
     private fun magnifierPopover(): Popover {
         val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L)
         popover.id("kpui.magnifier")
-        popover.anchorAt = { if (edit.dragging == NO_HANDLE) null else caretRect(edit.cursor, edit.upstream) }
+        popover.anchorAt = { _ -> if (edit.dragging == NO_HANDLE) null else caretRect(edit.cursor, edit.upstream) }
         val box = popover.box
         box.id("magnifier")
         val custom = magnifierStyle
@@ -577,7 +585,7 @@ class TextInput internal constructor(
     private fun toolbarPopover(actions: List<TextAction>): Popover {
         val popover = Popover(true, { edit.toolbar = false; restartBlink() }, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = true, gap = 8f, hoverDelayMillis = -1L)
         popover.id("kpui.toolbar")
-        popover.anchorAt = { if (hasSelection) selectionRect() else caretRect(edit.cursor, edit.upstream) }
+        popover.anchorAt = { _ -> if (hasSelection) selectionRect() else caretRect(edit.cursor, edit.upstream) }
         val box = popover.box
         box.id("toolbar").keepFocus()
         val custom = toolbarStyle

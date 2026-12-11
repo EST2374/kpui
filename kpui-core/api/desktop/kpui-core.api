@@ -267,6 +267,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun getStyle ()Ldev/kpui/Style;
 	public final fun hover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Div;
+	public final fun imeEditable (Ldev/kpui/ImeEditable;)Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
@@ -752,20 +753,30 @@ public final class dev/kpui/Image_desktopKt {
 	public static final fun decodeImage ([B)Ldev/kpui/Image;
 }
 
+public abstract interface class dev/kpui/ImeEditable {
+	public abstract fun getTextKind ()Ldev/kpui/TextKind;
+	public abstract fun imeCompose (II)Ljava/lang/String;
+	public abstract fun imeDelete (II)V
+	public abstract fun imeSelect (II)V
+	public abstract fun imeText ()Ldev/kpui/ImeText;
+}
+
 public final class dev/kpui/ImeText {
-	public fun <init> (Ljava/lang/String;IIII)V
-	public synthetic fun <init> (Ljava/lang/String;IIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;IIIII)V
+	public synthetic fun <init> (Ljava/lang/String;IIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()I
 	public final fun component5 ()I
-	public final fun copy (Ljava/lang/String;IIII)Ldev/kpui/ImeText;
-	public static synthetic fun copy$default (Ldev/kpui/ImeText;Ljava/lang/String;IIIIILjava/lang/Object;)Ldev/kpui/ImeText;
+	public final fun component6 ()I
+	public final fun copy (Ljava/lang/String;IIIII)Ldev/kpui/ImeText;
+	public static synthetic fun copy$default (Ldev/kpui/ImeText;Ljava/lang/String;IIIIIILjava/lang/Object;)Ldev/kpui/ImeText;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCommittedText ()Ljava/lang/String;
 	public final fun getCompositionEnd ()I
 	public final fun getCompositionStart ()I
+	public final fun getOffset ()I
 	public final fun getSelectionEnd ()I
 	public final fun getSelectionStart ()I
 	public final fun getText ()Ljava/lang/String;
@@ -1392,6 +1403,7 @@ public final class dev/kpui/PointerKind : java/lang/Enum {
 }
 
 public final class dev/kpui/Popover : dev/kpui/Element {
+	public final fun anchorIn (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public final fun getBox ()Ldev/kpui/Div;
 	public final fun getPlacement ()Ldev/kpui/Placement;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Popover;
@@ -2135,6 +2147,15 @@ public final class dev/kpui/TextInputKt {
 	public static synthetic fun textInput$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 }
 
+public final class dev/kpui/TextKind : java/lang/Enum {
+	public static final field Code Ldev/kpui/TextKind;
+	public static final field Line Ldev/kpui/TextKind;
+	public static final field Prose Ldev/kpui/TextKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/TextKind;
+	public static fun values ()[Ldev/kpui/TextKind;
+}
+
 public abstract interface class dev/kpui/TextLayout {
 	public fun caretAt (FF)Ldev/kpui/Caret;
 	public abstract fun caretX (I)F
@@ -2366,6 +2387,7 @@ public final class dev/kpui/Window {
 	public final fun getDefaultTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getFocusBehindPopovers ()Ldev/kpui/ElementId;
 	public final fun getFocused ()Ldev/kpui/ElementId;
+	public final fun getFocusedTextKind ()Ldev/kpui/TextKind;
 	public final fun getFrameTimeNanos ()J
 	public final fun getHandlesBack ()Z
 	public final fun getHasOpenPopover ()Z

@@ -19,6 +19,7 @@ import dev.kpui.ImeText
 import dev.kpui.Keys
 import dev.kpui.Modifiers
 import dev.kpui.Rect
+import dev.kpui.TextKind
 import dev.kpui.Window
 
 /**
@@ -30,6 +31,10 @@ import dev.kpui.Window
  *
  * A connection belongs to one [KpuiView.onCreateInputConnection]; Android makes a new one when
  * input restarts, and calls that reach an older one are ignored.
+ *
+ * Positions the input method sends and hears are in the whole text; a long text gives only the
+ * part around the selection ([ImeText.offset]), and the selection's offsets are turned into the
+ * whole text's here.
  */
 internal class KpuiInputConnection(
     private val view: KpuiView,
@@ -57,6 +62,9 @@ internal class KpuiInputConnection(
 
     private val state: ImeText get() = window.imeText ?: EMPTY
 
+    /** The kind of text the field holds, from when the input method started on it. */
+    private var kind = TextKind.Line
+
     /** Fills in what the keyboard should offer for the focused field, and what it holds. */
     fun describe(outAttrs: EditorInfo) {
         // A normal text field: suggestions, gesture typing and the keyboards of every language,
@@ -64,19 +72,31 @@ internal class KpuiInputConnection(
         // when asked to (Compose's fields ask by default too).
         var type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         var options = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
-        if (window.acceptsMultiLineText) {
+        kind = window.focusedTextKind ?: TextKind.Line
+        when (kind) {
+            TextKind.Line -> {}
             // A text area holds prose (a message, a note): sentences start with a capital, and
             // the keyboard's Enter key breaks the line instead of finishing.
-            type = type or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            options = options or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            TextKind.Prose -> {
+                type = type or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                options = options or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            }
+            // Code: no corrections and no capitals, but suggestions, gesture typing and
+            // composing stay, which NO_SUGGESTIONS or a password type would turn off. Keyboards
+            // built on AOSP's LatinIME correct a multi-line field unless it is web text without
+            // AUTO_CORRECT; that variation changes nothing else they do.
+            TextKind.Code -> {
+                type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+                options = options or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            }
         }
         outAttrs.inputType = type
         outAttrs.imeOptions = options
         val current = state
-        outAttrs.initialSelStart = current.selectionStart
-        outAttrs.initialSelEnd = current.selectionEnd
+        outAttrs.initialSelStart = current.offset + current.selectionStart
+        outAttrs.initialSelEnd = current.offset + current.selectionEnd
         outAttrs.initialCapsMode = capsMode(current, type)
-        if (Build.VERSION.SDK_INT >= 30) outAttrs.setInitialSurroundingText(current.text)
+        if (Build.VERSION.SDK_INT >= 30) outAttrs.setInitialSurroundingSubText(current.text, current.offset)
         reported = current
     }
 
@@ -95,12 +115,17 @@ internal class KpuiInputConnection(
             return
         }
         reported = current
-        if (external && current.text != last.text) {
+        if (external && (current.text != last.text || current.offset != last.offset)) {
             if (window.composition != null) window.cancelComposition()
             manager.restartInput(view)
             return
         }
-        manager.updateSelection(view, current.selectionStart, current.selectionEnd, current.compositionStart, current.compositionEnd)
+        val at = current.offset
+        manager.updateSelection(
+            view, at + current.selectionStart, at + current.selectionEnd,
+            if (current.compositionStart < 0) -1 else at + current.compositionStart,
+            if (current.compositionEnd < 0) -1 else at + current.compositionEnd,
+        )
         if (extractedToken >= 0) manager.updateExtractedText(view, extractedToken, extracted(current))
         if (monitorsCursor) sendCursor(current, force = true)
     }
@@ -129,10 +154,12 @@ internal class KpuiInputConnection(
         val done = window.commitComposition(text.toString())
         // Rarely anywhere but after the text; where the input method wants it, it goes there.
         if (done && newCursorPosition != 1) {
-            val inserted = state.text.length - (before.text.length - (maxOf(before.compositionEnd, before.selectionEnd) - start))
-            val caret = start + cursorIn(inserted, newCursorPosition)
-            val length = state.text.length
-            window.setImeSelection(caret.coerceIn(0, length), caret.coerceIn(0, length))
+            // What was inserted ends at the caret: fields may change it (a text field drops
+            // line breaks), so it is measured rather than taken from the input method's text.
+            val after = state
+            val inserted = (after.offset + after.selectionStart) - (before.offset + start)
+            val caret = (before.offset + start + cursorIn(inserted, newCursorPosition)).coerceIn(after.offset, after.offset + after.text.length)
+            window.setImeSelection(caret, caret)
         }
         done
     }
@@ -232,10 +259,11 @@ internal class KpuiInputConnection(
         val current = state
         val from = (current.selectionStart - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
         val to = (current.selectionEnd + afterLength.coerceAtLeast(0)).coerceAtMost(current.text.length)
-        return SurroundingText(current.text.substring(from, to), current.selectionStart - from, current.selectionEnd - from, from)
+        return SurroundingText(current.text.substring(from, to), current.selectionStart - from, current.selectionEnd - from, current.offset + from)
     }
 
-    override fun getCursorCapsMode(reqModes: Int): Int = if (active) capsMode(state, reqModes) else 0
+    // Code starts no word with a capital, wherever the caret is.
+    override fun getCursorCapsMode(reqModes: Int): Int = if (active && kind != TextKind.Code) capsMode(state, reqModes) else 0
 
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
         if (!active) return null
@@ -245,7 +273,7 @@ internal class KpuiInputConnection(
 
     private fun extracted(current: ImeText) = ExtractedText().apply {
         text = current.text
-        startOffset = 0
+        startOffset = current.offset
         partialStartOffset = -1
         partialEndOffset = -1
         selectionStart = current.selectionStart
@@ -270,9 +298,9 @@ internal class KpuiInputConnection(
         if (!force && caret == reportedCursor) return
         reportedCursor = caret
         val info = CursorAnchorInfo.Builder()
-        info.setSelectionRange(current.selectionStart, current.selectionEnd)
+        info.setSelectionRange(current.offset + current.selectionStart, current.offset + current.selectionEnd)
         if (current.compositionStart >= 0) {
-            info.setComposingText(current.compositionStart, current.text.substring(current.compositionStart, current.compositionEnd))
+            info.setComposingText(current.offset + current.compositionStart, current.text.substring(current.compositionStart, current.compositionEnd))
         }
         if (caret != null) {
             val top = caret.y * density

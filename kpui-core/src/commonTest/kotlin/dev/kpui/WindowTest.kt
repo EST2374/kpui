@@ -1714,6 +1714,87 @@ class WindowTest {
         assertEquals(listOf("key ${Keys.Backspace}", "key ${Keys.Backspace}", "key ${Keys.Delete}"), view.log)
     }
 
+    // A long text of its own, of which input methods see the part from 100 on: an editor's
+    // [ImeEditable], as kpui's code view gives one.
+    private class LongText : ImeEditable {
+        val text = StringBuilder("x".repeat(100) + "hello world")
+        var start = 106
+        var end = 106
+        var composed = -1..-1
+        override val textKind get() = TextKind.Code
+        override fun imeText(): ImeText =
+            if (composed.first < 0) ImeText(text.substring(100), start - 100, end - 100, offset = 100)
+            else ImeText(text.substring(100), start - 100, end - 100, composed.first - 100, composed.last - 100, offset = 100)
+        override fun imeSelect(start: Int, end: Int) {
+            this.start = start
+            this.end = end
+        }
+        override fun imeCompose(start: Int, end: Int): String {
+            composed = start..end
+            return text.substring(start, end)
+        }
+        override fun imeDelete(before: Int, after: Int) {
+            text.deleteRange(end, end + after)
+            text.deleteRange(start - before, start)
+            start -= before
+            end -= before
+        }
+    }
+
+    @Test
+    fun anElementOfItsOwnTellsInputMethodsWhatItHoldsByOffsetsInTheWholeText() {
+        val editable = LongText()
+        val (window, view, _) = window {
+            div { div { size(50.px); onComposition { log.add("${it.text} ${it.isCommit}") }; imeEditable(editable) } }
+        }
+        window.click(5f, 5f)
+        assertEquals(TextKind.Code, window.focusedTextKind)
+        assertTrue(window.acceptsMultiLineText, "code takes line breaks")
+        assertEquals(ImeText("hello world", 6, 6, offset = 100), window.imeText)
+        // Input methods select in the whole text.
+        assertTrue(window.setImeSelection(100, 105))
+        assertEquals(100 to 105, editable.start to editable.end)
+        // They pick a word to compose again by its place in the whole text too.
+        assertTrue(window.setCompositionRange(106, 111))
+        assertEquals("world", window.composition)
+        assertEquals(106..111, editable.composed)
+        // A caret inside the composition moves the input method's caret, by the whole text's offsets.
+        editable.start = 111
+        editable.end = 111
+        assertTrue(window.setImeSelection(108, 108))
+        assertEquals(listOf("world false"), view.log)
+        window.cancelComposition()
+        editable.composed = -1..-1
+        view.log.clear()
+        editable.start = 111
+        editable.end = 111
+        assertTrue(window.deleteSurroundingText(5, 0))
+        assertEquals("x".repeat(100) + "hello ", editable.text.toString())
+    }
+
+    @Test
+    fun aPopoverAnchoredInsideItsElementFollowsWhatTheAnchorSays() {
+        var caretX = 10f
+        val (window, view, _) = window {
+            div {
+                p(20.px); size(100.px)
+                text("$count")
+                popover(open = true, onClose = {}, takesFocus = false, placement = Placement.BelowStart, gap = 0f) { id("handle"); size(10.px) }
+                    .anchorIn { bounds -> if (caretX < 0f) null else Rect(bounds.x + caretX, bounds.y + 5f, 0f, 10f) }
+            }
+        }
+        assertEquals(Rect(10f, 15f, 10f, 10f), window.boundsOf("handle"), "below the anchor, from the element's corner")
+        // Painted again (here because the view changed; a scroll inside it would do as well).
+        caretX = 40f
+        view.count++
+        window.redraw()
+        assertEquals(40f, window.boundsOf("handle").x, "asked again when painted")
+        caretX = -1f
+        view.count++
+        window.redraw()
+        assertTrue(window.find { it.key == "handle" }.isEmpty(), "null hides it")
+    }
+
     @Test
     fun iconsFromTheSameSvgDataShareTheirPathAcrossRenders() {
         // The GPU atlas knows a path's mask by the path object: a new one in every render would be
