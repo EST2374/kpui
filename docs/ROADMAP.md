@@ -1917,7 +1917,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     model without importing kpui, so its common tests are fast on the JVM and on `linuxX64`.
     Package `dev.kpui.editor.ui` holds the code view and both shells.
   - `desktop/`, the JVM program (like `examples/desktop`); `android/`, a plain Android app without
-    the KMP plugin (like `examples/android`); `native/` from E4.
+    the KMP plugin (like `examples/android`); `native/`, the Kotlin/Native program (E4).
 - **The shell follows the window's width, not the platform**: below a breakpoint (about 600
   logical pixels) the phone shell, above it the IDE shell. So both shells are tested and
   screenshotted on the JVM with `HeadlessWindow`, and tablets and unfolded foldables get the IDE
@@ -2054,6 +2054,24 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Runs as a Kotlin/Native binary with the GPU renderer; cold start, resident memory and frame
   time against the JVM build in `docs/PERFORMANCE.md`.
 - Editor text, tree and tabs exposed to screen readers (M8).
+- Progress:
+  - [x] Part 1, the native program: `examples/editor/native` is the IDE as a Kotlin/Native
+    binary drawn with WebGPU (`kpui-editor`, 5 MB), with the JVM program's arguments.
+    `PosixProjectFs` (POSIX calls, folders watched with inotify) and `PosixLspTransport`
+    (a language server started with `posix_spawn`, its pipes read on threads of their own) are
+    in the shared module's `linuxMain`, with tests on `linuxX64`; the servers and the `--lsp=`
+    argument moved into common code (`ServerCommand`). Checked in a window on Hyprland with
+    clangd: problems, the server's colouring, a file added to the folder appearing in the
+    tree, and the server ending with the editor. Both programs end with `--startup` once the
+    file they were given is painted (`OpenedProbe`): natively that takes 243 ms and 115 MB at
+    most for the 100 000-line file, against 1652 ms and 243 MB on the JVM with Skia. A frame
+    of the editor's benchmark scenarios costs natively a third to a little over half of what
+    it costs on the JVM with Skia, and between two fifths of it and as much with WebGPU there
+    (`docs/PERFORMANCE.md`, "The editor, native and on the JVM"). What was hard is in
+    `examples/editor/FEEDBACK.md`, points 30 to 33.
+  - [ ] Part 2, screen readers: the code, the project tree and the tabs exposed through M8's
+    semantics (AccessKit natively, AT-SPI through the JVM's window), checked with
+    `kpui-native/scripts/check-atspi.sh`.
 
 **EM1 · Touch editing.**
 - The code view on a phone: a tap places the caret, a long press selects a word, handles and the

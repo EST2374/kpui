@@ -90,14 +90,11 @@ class ProcessLspTransport(command: List<String>, directory: File, private val lo
                 program?.let { ProcessLspTransport(listOf(it.path) + command.drop(1), File(root), log) }
             }
 
-        /**
-         * The servers the desktop editor looks for: JetBrains' Kotlin language server
-         * (`kotlin-lsp`, from github.com/Kotlin/kotlin-lsp) for Kotlin, clangd for C and C++.
-         * Each is used only when installed.
-         */
-        fun defaults(log: (String) -> Unit = {}): List<LanguageServerSpec> = listOf(
-            spec("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio"), log),
-            spec("clangd", mapOf(".c" to "c", ".h" to "c", ".cpp" to "cpp", ".cc" to "cpp", ".hpp" to "cpp"), listOf("clangd"), log),
-        )
+        /** [server] as a [LanguageServerSpec] that starts it as a process, when it is installed. */
+        fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
+            spec(server.name, server.languages, server.command, log)
+
+        /** The servers the editor looks for ([ServerCommand.defaults]), each used only when installed. */
+        fun defaults(log: (String) -> Unit = {}): List<LanguageServerSpec> = ServerCommand.defaults.map { spec(it, log) }
     }
 }

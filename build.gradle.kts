@@ -151,6 +151,7 @@ tasks.register("verifyLinuxArm64") {
     description = "Runs the linuxArm64 tests under qemu-aarch64 and links the native programs for 64-bit ARM."
     dependsOn(":kpui-core:linuxArm64Test", ":kpui-gpu:linuxArm64Test", ":kpui-native:linuxArm64Test")
     dependsOn(":examples:native:linkDebugExecutableLinuxArm64", ":benchmarks:linkReleaseExecutableLinuxArm64")
+    dependsOn(":examples:editor:native:linkDebugExecutableLinuxArm64")
     dependsOn(":kpui-components:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")
@@ -194,8 +195,8 @@ tasks.register("verify") {
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-native", ":kpui-wgpu")) {
         if (!allNativeTargets || module == ":kpui-native" || module == ":kpui-wgpu") dependsOn("$module:checkKotlinAbi")
     }
-    // The gallery as a native program with an SDL3 window.
-    dependsOn(":examples:native:linkDebugExecutableLinuxX64")
+    // The gallery and the editor (roadmap E4) as native programs with an SDL3 window.
+    dependsOn(":examples:native:linkDebugExecutableLinuxX64", ":examples:editor:native:linkDebugExecutableLinuxX64")
     // The browser (roadmap M10): the common tests in a headless Chrome, the gallery drawn with
     // kpui-web's text on the CPU and with WebGPU against the screenshots, the canvas host, and
     // the gallery's page compiled.

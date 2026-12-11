@@ -150,3 +150,26 @@ and what would have helped. When a framework change resolves a point, mark it *D
     its place; `tree` draws the label as one text and `row` only adds after it, so the rows
     have an empty label and draw everything in `row`. *Would help:* a `row` that replaces the
     label.
+
+## Stage E4 (native, part 1)
+
+30. **Files and processes are written again for each platform.** The model reaches files
+    through `ProjectFs` and servers through `LspTransport`, so that common code stays free of
+    them; natively both are POSIX by hand (`opendir`, `inotify`, `posix_spawn`, pipes, a thread
+    per pipe), about 400 lines that `java.nio` and `ProcessBuilder` give on the JVM. That is not
+    kpui's job, and kotlinx-io would cover reading and writing but neither listing, watching nor
+    processes. It is noted because every kpui app with files meets it on the native desktop.
+31. **`posix_spawn` cannot set the working directory.** A language server runs in the
+    project's folder; glibc has `posix_spawn_file_actions_addchdir_np` since 2.29, but
+    Kotlin/Native's sysroot is older and its bindings lack it. Workaround: `/bin/sh -c 'cd --
+    "$0" && exec "$@"'` with the folder and the command as arguments, never as shell code.
+32. **Which getters of a view are state is only in the source.** The start-up probe waits for
+    the file to be painted. `IdeView.editorOf(path)` reads a plain map, so a view that asked
+    it would never render again; `activeEditor` reads a state counter and does. Both look the
+    same from outside. *Would help:* KDoc saying when a getter is observed, or D1's stale-read
+    check telling about a read in `render` that nothing will invalidate.
+33. **"After the first frame" and "how much memory" are written by every example.** The
+    gallery's `FirstFrameProbe` is in `examples/gallery`, which the editor does not depend on,
+    so the editor has its own `OpenedProbe`; each program reads `/proc/self/status` itself.
+    *Would help:* a callback after the next frame on `Window` (`afterNextFrame { }`), and the
+    hosts' start-up and memory report behind one flag.
