@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.PinPad
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.WallpaperTone
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -91,6 +92,26 @@ class LauncherKidsTest {
         model.open(model.apps.first { it.label == "Phone" })
         assertEquals(listOf("sample.camera"), catalog.launched)
         window.screenshot(File("build/kids/kids-home.png"))
+    }
+
+    @Test
+    fun theKidsScreenKeepsOutOfTheBarsOnceAndReadsOnALightWallpaper() {
+        val (model, window) = open()
+        setUp(model, window)
+        val tilesTop = window.boundsOf("kids-tiles").y
+        // A phone's status bar and gesture bar: the surface keeps its flow out of them, and the
+        // kids screen must not add them a second time.
+        SystemAppearance.safeArea = Edges(48f, 0f, 34f, 0f)
+        try {
+            window.renderPng()
+            assertEquals(tilesTop + 48f, window.boundsOf("kids-tiles").y, 0.5f)
+            assertEquals(800f - 34f - 16f, window.boundsOf("kids-leave").bottom, 0.5f)
+            model.wallpaperTone = WallpaperTone.Light
+            window.renderPng()
+            window.screenshot(File("build/kids/kids-home-light.png"))
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
     }
 
     @Test
