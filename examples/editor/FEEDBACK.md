@@ -129,3 +129,24 @@ and what would have helped. When a framework change resolves a point, mark it *D
     the DSL scoping, since `id` resolves to the `Div` around it; the tests find the status by
     its text instead.
 
+
+## Stage E3 (language support, part 2)
+
+26. **A list whose selection moves while the focus stays elsewhere.** The completion list
+    belongs to the code: typing goes on into it while Up, Down, Enter and Escape move in the
+    list. The menus, the command palette and go-to-file move real focus between their rows, so
+    none of them fits; `CodeView.onKey` takes those keys itself while the list is open and the
+    list is drawn by hand. *Would help:* a list (the `quickPick` of point 21) with a selected
+    index that its owner controls, and a way to let it take some keys of the focused element.
+27. **A field cannot start with its text selected.** The rename field opens with the old name;
+    IntelliJ selects it, so typing replaces it. `TextInput` has no select-all that code can
+    call, so the caret starts at the end. *Would help:* `selectAll()` on a text input, or a
+    `selectOnFocus()` style.
+28. **A split pane fixes the first pane, never the second.** The tool window under the editors
+    should keep its height when the window grows, as IntelliJ's does, but `splitPane` sizes
+    the first pane and gives the rest to the second. The tool window has a divider of its own,
+    a dozen lines after `Panes.kt`. *Would help:* a parameter for which side keeps its size.
+29. **A tree row is one plain label.** A problem shows its severity in colour, its message and
+    its place; `tree` draws the label as one text and `row` only adds after it, so the rows
+    have an empty label and draw everything in `row`. *Would help:* a `row` that replaces the
+    label.

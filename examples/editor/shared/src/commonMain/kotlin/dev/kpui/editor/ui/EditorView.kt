@@ -10,6 +10,7 @@ import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.offsetsOf
 import kotlinx.coroutines.CancellationException
@@ -24,7 +25,8 @@ import kotlinx.coroutines.withContext
  *
  * With [languages] (stage E3), a file read from [fs] is connected to the language server for
  * its kind: its problems are marked, hover shows what the server says, Ctrl+B goes to a
- * declaration ([onNavigate] for one in another file).
+ * declaration ([onNavigate] for one in another file), Ctrl+Space completes, Shift+F6 renames,
+ * Alt+F7 finds usages, and the server's colouring is laid over the editor's own.
  */
 class EditorView(private val fs: ProjectFs? = null, private val languages: LanguageService? = null) : View() {
     /** The name of the file shown, or `null` before one was opened. */
@@ -133,12 +135,15 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         language = null
         code.language = null
         code.diagnostics = emptyList()
+        code.semanticTokens = SemanticTokens.Empty
         val service = languages ?: return
         val lsp = service.attach(from ?: return, code.document) ?: return
         language = lsp
         code.language = lsp
         code.diagnostics = lsp.diagnostics
         lsp.onDiagnostics = { code.diagnostics = it }
+        code.semanticTokens = lsp.semanticTokens
+        lsp.onSemanticTokens = { code.semanticTokens = it }
     }
 
     /** Stops telling the language server about this file, as closing its tab does. */
@@ -146,6 +151,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         language?.detach()
         language = null
         code.language = null
+        code.semanticTokens = SemanticTokens.Empty
     }
 
     /**
