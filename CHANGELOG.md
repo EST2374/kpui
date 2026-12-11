@@ -16,6 +16,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the field's value; a commit of nothing deletes the selection it replaces. Text areas ask for
   a capital letter at the start of sentences. On the JVM, input methods can read the committed
   text for reconversion.
+- `kpui-core`: notifications in the system's status bar and shade (roadmap K6).
+  `Kpui.notifications.post(Notification(...))` with a `NotificationChannel`, buttons
+  (`NotificationAction`, with a text field for a reply), and a text, conversation or call
+  `NotificationStyle`; what the user does comes back to `Kpui.notifications.onResponse(channel)`.
+  On Android `AndroidNotifications` shows them (installed by `KpuiView`, or by the app where its
+  process starts); `RecordedNotifications` keeps them for tests. Other platforms post nothing yet.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave

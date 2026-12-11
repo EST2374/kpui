@@ -135,8 +135,8 @@ Items that already exist:
 - **K4 · Haptics** (launcher): the dial pad, a long press, answering a call.
 - **K5 · Picking and sharing files** (messenger): sharing photos (G5), attaching them (S4), and
   receiving `ACTION_SEND` from other apps.
-- **K6 · System notifications** (messenger): new messages with a reply (S5), and for calls
-  `Notification.CallStyle` with a full-screen intent (T3, T4).
+- **K6 · System notifications** (messenger, done on Android, see ROADMAP.md): new messages
+  with a reply (S5), and for calls `Notification.CallStyle` with a full-screen intent (T3, T4).
 - **K7 · Secrets**, whose plain half is a key-value store for settings (FEEDBACK, launcher 7): U2.
 - **L1 · Grid layout** would help the dial pad and the details pages; rows of `flex1()` cells
   do until then.
@@ -750,7 +750,7 @@ Then:
   on Android `KpuiInCallService`, `CallActivity` (over the lock screen, dark at the ear),
   `CallNotifier` (`CallStyle` with a full-screen intent for ringing calls, so T4's lock screen
   part is in) and the `CallKeeper` foreground service of type `phoneCall`. `PhoneActivity`
-  takes `ACTION_DIAL` and `tel:` links. The notifications are built in the example until K6;
+  takes `ACTION_DIAL` and `tel:` links. The notifications went through K6 once it landed (`CallNotifier`);
   a phone with two SIMs and no default calls with the first one until T6. Samsung's InCallUI
   stays enabled as Telecom's fallback.
 

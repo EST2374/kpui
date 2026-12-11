@@ -1571,6 +1571,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
 - [x] K8 Loading images
 - [x] K10 Asking the platform and waiting for its answer
 
@@ -1621,6 +1622,33 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
   `ImageLoadingTest`. Not done: JPEG and the other formats on the native desktop (only PNG),
   the EXIF orientation on the desktop, a fade-in, and tiles of very large pictures (K9).
+
+**K6 · System notifications.**
+- Notifications in the system's status bar and shade, posted from common code, with buttons,
+  a reply that takes text, and a tap that opens the app at the place the notification names.
+  Android with channels and `RemoteInput`; the desktop with `org.freedesktop.Notifications`
+  on Linux and the tray elsewhere.
+- **Done on Android** (ARCHITECTURE.md, "Notifications"). `Kpui.notifications` (`Notifications`)
+  posts, replaces and cancels a `Notification` by its id; each has a `NotificationChannel`
+  (Android's channels, which the user mutes or changes on their own), `NotificationAction`s
+  (with `reply` for a text field) and a `NotificationStyle`: text, a conversation
+  (`MessagingStyle`) or a call (`CallStyle` from Android 12, plain buttons before). What the
+  user does comes back as a `NotificationResponse` to the handler of its channel
+  (`onResponse`); a response that comes before its handler waits, since a reply can start the
+  process anew without a window. The host is `NotificationHost` (experimental):
+  `AndroidNotifications` in `dev.kpui.android`, which `KpuiView` installs when none is set,
+  with `KpuiNotificationReceiver` in kpui-core's manifest for the buttons and the tap as an
+  activity's pending intent (Android 12 refuses activities started from a notification's
+  receiver; `AndroidNotifications.handleIntent` hands the tap on). Tests set a
+  `RecordedNotifications`; six cases in `NotificationsTest`. The phone app's call notification
+  (T3) moved onto it: checked on the emulator (Android 17) with incoming calls answered and
+  declined from the notification, and hung up from the ongoing one, beside a build of `main`.
+  The name of the roadmap's sketch, `Kpui.notify`, became `Kpui.notifications.post`, next to
+  `Kpui.images`, since `notify()` already redraws an entity.
+- Not done: the desktop (`org.freedesktop.Notifications` needs a D-Bus client on the JVM and
+  on Kotlin/Native; posting does nothing there so far), the browser (the Notifications API),
+  pictures (a sender's photo, a large icon), group summaries, and a reply tried on a device
+  (it comes with S5).
 
 **K10 · Asking the platform and waiting for its answer.**
 - Runtime permissions, roles, the system's confirmation dialogs and activities started for a

@@ -123,6 +123,7 @@ class KpuiView @JvmOverloads constructor(
         if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         updateAppearance(resources.configuration)
         ImageMemory.watch(context)
+        AndroidNotifications.installIfNone(context)
     }
 
     /** Sets the root view. Replaces whatever was shown before. */

@@ -1,13 +1,7 @@
 package dev.kpui.examples.android
 
 import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.app.Person
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -23,10 +17,19 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
+import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Kpui
+import dev.kpui.NotificationAction
+import dev.kpui.NotificationImportance
+import dev.kpui.NotificationResponse
+import dev.kpui.NotificationStyle
+import dev.kpui.android.AndroidNotifications
 import dev.kpui.examples.apps.phone.CallControl
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
 import java.util.Locale
+import dev.kpui.Notification as KpuiNotification
+import dev.kpui.NotificationChannel as KpuiChannel
 
 /**
  * The calls the phone has right now, shared by [KpuiInCallService], which Telecom tells about
@@ -151,6 +154,7 @@ class KpuiInCallService : InCallService() {
         super.onCreate()
         PhoneCalls.appContext = applicationContext
         PhoneCalls.service = this
+        CallNotifier.listen(this)
     }
 
     override fun onCallAdded(call: Call) {
@@ -196,19 +200,51 @@ class KpuiInCallService : InCallService() {
 }
 
 /**
- * The notification of a call (`Notification.CallStyle`, which K6 will offer to all apps): with
- * answer and decline while it rings, and with hang up while it goes on. It is the foreground
+ * The notification of a call, through kpui's notifications (K6) with a call style: with answer
+ * and decline while it rings, and with hang up while it goes on. It is the foreground
  * notification of [CallKeeper], so the process stays while the call screen is in the
- * background, and its full-screen intent opens the screen when the phone is locked.
+ * background, and its full screen opens the call screen when the phone is locked. It posts
+ * through a host of its own, whose tap opens the call screen rather than the app's launcher
+ * activity; the buttons come back through `Kpui.notifications` ([listen]).
  */
+@OptIn(ExperimentalKpuiApi::class)
 object CallNotifier {
-    private const val CHANNEL_RINGING = "calls-ringing"
-    private const val CHANNEL_ONGOING = "calls-ongoing"
-    const val ID = 1001
+    private val ringing = KpuiChannel(
+        "calls-ringing", "Incoming calls", NotificationImportance.High,
+        // Telecom rings and vibrates as the system's settings say; the channel stays quiet.
+        sound = false, vibrate = false,
+    )
+    private val ongoing = KpuiChannel("calls-ongoing", "Ongoing calls", sound = false)
+    private const val KEY = "call"
+    private const val ANSWER = "answer"
+    private const val DECLINE = "decline"
+    private const val HANG_UP = "hang-up"
+
+    /** The number Android knows the notification by, for `startForeground`. */
+    val ID: Int get() = AndroidNotifications.androidId(KEY)
     private var keeping = false
+    private var host: AndroidNotifications? = null
 
     /** Set by [CallKeeper] once it runs in the foreground: only then may a CallStyle be posted. */
     internal var foreground = false
+
+    /** Hands the notification's buttons to the call; [KpuiInCallService] calls it when it starts. */
+    fun listen(context: Context) {
+        val app = context.applicationContext
+        val handler: (NotificationResponse) -> Unit = { response ->
+            val model = PhoneCalls.model
+            when (response.action) {
+                ANSWER -> {
+                    model.answer()
+                    CallActivity.open(app)
+                }
+                DECLINE -> model.decline()
+                HANG_UP -> model.hangUp()
+            }
+        }
+        Kpui.notifications.onResponse(ringing.id, handler)
+        Kpui.notifications.onResponse(ongoing.id, handler)
+    }
 
     // A notification Android refuses must never take the call down with the process: Telecom
     // would give the call to the phone's own dialer. Hence every post here is guarded.
@@ -241,14 +277,10 @@ object CallNotifier {
     private const val SETTLE_MILLIS = 150L
     private val post = Runnable {
         if (!keeping || !foreground) return@Runnable
-        val context = PhoneCalls.appContext
         val model = PhoneCalls.model
         posted = "${model.phase}|${model.name}|${model.number}|${model.phase == CallPhase.Active}"
-        try {
-            context.getSystemService(NotificationManager::class.java).notify(ID, build(context))
-        } catch (e: RuntimeException) {
-            // Refused; the call screen still controls the call.
-        }
+        // The host catches what Android refuses; the call screen still controls the call.
+        hostFor(PhoneCalls.appContext).post(notification())
     }
 
     fun stop(context: Context) {
@@ -258,84 +290,40 @@ object CallNotifier {
         posted = null
         main.removeCallbacks(post)
         context.stopService(Intent(context, CallKeeper::class.java))
-        context.getSystemService(NotificationManager::class.java).cancel(ID)
+        hostFor(context).cancel(KEY)
     }
 
-    fun build(context: Context): Notification {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_RINGING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
-                    // Telecom rings and vibrates as the system's settings say; the channel stays quiet.
-                    setSound(null, null)
-                    enableVibration(false)
-                },
-            )
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ONGOING, "Ongoing calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                setSound(null, null)
-            })
-        }
+    /** The Android notification for [CallKeeper]'s `startForeground`. */
+    fun build(context: Context): android.app.Notification = hostFor(context).build(notification())
+
+    private fun hostFor(context: Context): AndroidNotifications = host ?: AndroidNotifications(
+        context, smallIcon = R.mipmap.ic_phone, open = { CallActivity.intent(context.applicationContext) },
+    ).also { host = it }
+
+    /** What the notification shows for the call on the screen. */
+    private fun notification(): KpuiNotification {
         val model = PhoneCalls.model
-        val ringing = model.phase == CallPhase.Ringing
-        val screen = PendingIntent.getActivity(context, 0, CallActivity.intent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val isRinging = model.phase == CallPhase.Ringing
         val who = model.name ?: model.number.ifEmpty { "Unknown number" }
-        val builder = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(context, if (ringing) CHANNEL_RINGING else CHANNEL_ONGOING)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(context)
-        }
-        builder.setSmallIcon(R.mipmap.ic_phone)
-            .setContentTitle(who)
-            .setContentText(model.status)
-            .setContentIntent(screen)
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_CALL)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-        if (ringing) builder.setFullScreenIntent(screen, true)
-        if (Build.VERSION.SDK_INT >= 31) {
-            val person = Person.Builder().setName(who).setImportant(true).build()
-            val style = if (ringing) {
-                Notification.CallStyle.forIncomingCall(person, action(context, CallAction.DECLINE), action(context, CallAction.ANSWER))
+        val connected = if (model.phase == CallPhase.Active && model.seconds >= 0) System.currentTimeMillis() - model.seconds * 1000L else null
+        return KpuiNotification(
+            id = KEY,
+            channel = if (isRinging) ringing else ongoing,
+            title = who,
+            text = model.status,
+            actions = if (isRinging) {
+                listOf(NotificationAction(DECLINE, "Decline"), NotificationAction(ANSWER, "Answer"))
             } else {
-                Notification.CallStyle.forOngoingCall(person, action(context, CallAction.HANG_UP))
-            }
-            builder.setStyle(style)
-            if (model.phase == CallPhase.Active && model.seconds >= 0) {
-                builder.setUsesChronometer(true).setWhen(System.currentTimeMillis() - model.seconds * 1000L)
-            }
-        } else if (ringing) {
-            builder.addAction(Notification.Action.Builder(null, "Decline", action(context, CallAction.DECLINE)).build())
-            builder.addAction(Notification.Action.Builder(null, "Answer", action(context, CallAction.ANSWER)).build())
-        } else {
-            builder.addAction(Notification.Action.Builder(null, "Hang up", action(context, CallAction.HANG_UP)).build())
-        }
-        return builder.build()
-    }
-
-    private fun action(context: Context, what: String): PendingIntent = PendingIntent.getBroadcast(
-        context, what.hashCode(), Intent(context, CallAction::class.java).setAction(what), PendingIntent.FLAG_IMMUTABLE,
-    )
-}
-
-/** The notification's buttons: answer, decline and hang up the call the screen shows. */
-class CallAction : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val model = PhoneCalls.model
-        when (intent.action) {
-            ANSWER -> {
-                model.answer()
-                CallActivity.open(context)
-            }
-            DECLINE -> model.decline()
-            HANG_UP -> model.hangUp()
-        }
-    }
-
-    companion object {
-        const val ANSWER = "dev.kpui.examples.call.ANSWER"
-        const val DECLINE = "dev.kpui.examples.call.DECLINE"
-        const val HANG_UP = "dev.kpui.examples.call.HANG_UP"
+                listOf(NotificationAction(HANG_UP, "Hang up"))
+            },
+            style = if (isRinging) {
+                NotificationStyle.Call(who, answer = ANSWER, decline = DECLINE)
+            } else {
+                NotificationStyle.Call(who, hangUp = HANG_UP, since = connected)
+            },
+            ongoing = true,
+            fullScreen = isRinging,
+        )
     }
 }
 

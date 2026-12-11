@@ -77,7 +77,8 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
   (`ACTION_OPEN_DOCUMENT`), the JVM AWT's or the portal's file dialog, and native SDL's dialog.
   An app also receives files shared to it (Android's `ACTION_SEND`) and can share files with
   other apps.
-- **K6 · System notifications.** `Kpui.notify(Notification(id, title, text, group, actions))`,
+- **K6 · System notifications** (done on Android as `Kpui.notifications`, see ROADMAP.md).
+  `Kpui.notify(Notification(id, title, text, group, actions))`,
   with a reply action that takes text. Android uses `NotificationManager` with channels and
   `RemoteInput`, the desktop uses `org.freedesktop.Notifications` on Linux and the tray
   elsewhere. A tap opens the app at the place the notification names.
