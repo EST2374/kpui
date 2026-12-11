@@ -11,7 +11,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 
 /** Handle returned by [Entity.observe] and [subscribe]; cancel it to stop receiving callbacks. */
 fun interface Subscription {
@@ -106,10 +105,11 @@ open class Entity {
         for (handler in eventHandlers) handler(event)
     }
 
-    /** Runs [onChange] every time this entity changes. */
+    /** Runs [onChange] every time this entity changes. Safe to call from any thread. */
     fun observe(onChange: () -> Unit): Subscription {
-        observers = observers + onChange
-        return Subscription { observers = observers - onChange }
+        // Under the lock: two threads that replace the list at once would lose one's change.
+        Kpui.exclusive { observers = observers + onChange }
+        return Subscription { Kpui.exclusive { observers = withoutFirst(observers, onChange) } }
     }
 
     /**
@@ -122,8 +122,8 @@ open class Entity {
     /** Prefer the reified [subscribe] extension. */
     fun subscribe(type: KClass<*>, handler: (Any) -> Unit): Subscription {
         val filtered: (Any) -> Unit = { if (type.isInstance(it)) handler(it) }
-        eventHandlers = eventHandlers + filtered
-        return Subscription { eventHandlers = eventHandlers - filtered }
+        Kpui.exclusive { eventHandlers = eventHandlers + filtered }
+        return Subscription { Kpui.exclusive { eventHandlers = withoutFirst(eventHandlers, filtered) } }
     }
 
     /** Ties [subscription] to this entity's lifetime. */
@@ -286,21 +286,14 @@ abstract class View : Entity() {
 /**
  * The views one view made with `child(key, ...)`. Behind a lock of their own rather than
  * [Kpui.exclusive]: looking a key up runs its `equals` and `hashCode`, which are the caller's
- * code and might read `state`, and a read takes `Kpui.exclusive` to record itself.
+ * code and might take a while, and every other thread would wait for them.
  */
 private class KeyedViews {
-    private val lock = Mutex()
+    // Two threads meet here only if two windows on them show the same view.
+    private val lock = ThreadLock()
     private val views = HashMap<Any, View>()
 
-    inline fun <T> locked(block: (HashMap<Any, View>) -> T): T {
-        // Two threads meet here only if two windows on them show the same view.
-        while (!lock.tryLock()) { /* held for a moment only */ }
-        try {
-            return block(views)
-        } finally {
-            lock.unlock()
-        }
-    }
+    inline fun <T> locked(block: (HashMap<Any, View>) -> T): T = lock.locked { block(views) }
 }
 
 /** Process-wide runtime: keeps track of open windows so state changes can redraw them. */
@@ -341,21 +334,14 @@ object Kpui {
      */
     var breakpoints: Breakpoints by globalState(Breakpoints())
 
-    internal val lock = Mutex()
+    internal val lock = ThreadLock()
 
     /**
      * Runs [block] while no other thread is inside one. For the few places that replace a
      * shared list by a changed copy, which loses a change when two threads do it at once.
-     * The blocks are a handful of instructions, so waiting means trying again.
+     * Keep the caller's code out of [block]: every thread that shows something waits for it.
      */
-    internal inline fun <T> exclusive(block: () -> T): T {
-        while (!lock.tryLock()) { /* held for a moment only */ }
-        try {
-            return block()
-        } finally {
-            lock.unlock()
-        }
-    }
+    internal inline fun <T> exclusive(block: () -> T): T = lock.locked(block)
 
     internal fun register(window: Window) = exclusive { windows = windows + window }
     internal fun unregister(window: Window) = exclusive { windows = windows - window }
@@ -429,3 +415,30 @@ internal expect fun currentThread(): Any
 
 /** The platform's own UI dispatcher, or null where the host has to provide [Kpui.uiDispatcher]. */
 internal expect fun platformUiDispatcher(): CoroutineDispatcher?
+
+/**
+ * A lock for the few places where threads meet. A thread that finds it taken sleeps until it is
+ * free rather than trying again in a loop: on Android a spinning UI thread can keep a background
+ * thread of lower priority, which holds the lock, from ever finishing. The thread that holds it
+ * may take it again. In the browser, which runs Kotlin on one thread, it does nothing.
+ */
+internal expect class ThreadLock() {
+    fun lock()
+    fun unlock()
+}
+
+/** Runs [block] holding this lock. */
+internal inline fun <T> ThreadLock.locked(block: () -> T): T {
+    lock()
+    try {
+        return block()
+    } finally {
+        unlock()
+    }
+}
+
+/** [list] without the first element that is [item] itself; `equals`, the caller's code, is not asked. */
+private fun <T> withoutFirst(list: List<T>, item: T): List<T> {
+    val index = list.indexOfFirst { it === item }
+    return if (index < 0) list else list.filterIndexed { i, _ -> i != index }
+}

@@ -1716,6 +1716,28 @@ class WindowTest {
     }
 
     @Test
+    fun theThreadThatHoldsALockMayTakeItAgain() {
+        // A key's equals runs under KeyedViews' lock and may subscribe to something, which takes
+        // Kpui.exclusive: a thread must not wait for a lock it holds itself.
+        val lock = ThreadLock()
+        assertEquals(3, lock.locked { lock.locked { 1 } + Kpui.exclusive { Kpui.exclusive { 2 } } })
+        // Released as often as taken, so another round finds both free.
+        assertEquals(1, lock.locked { 1 })
+        // Cancelling twice removes the observer once, and only that one.
+        val model = Model()
+        var calls = 0
+        val first = model.observe { calls++ }
+        val second = model.observe { calls += 10 }
+        first.cancel()
+        first.cancel()
+        model.notify()
+        assertEquals(10, calls)
+        second.cancel()
+        model.notify()
+        assertEquals(10, calls)
+    }
+
+    @Test
     fun svgPathsParse() {
         val check = Path.svg("M20 6 9 17l-5-5")
         assertEquals(listOf(Path.Verb.Move, Path.Verb.Line, Path.Verb.Line), List(check.verbCount) { check.verb(it) })
