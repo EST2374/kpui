@@ -561,3 +561,39 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Fine for thirty characters, not for a paragraph. *Would help:* the offset under the
     pointer on a `Text`'s events (`onClick { e -> e.textOffset }`), or a `textInput` that
     shows a caret and takes taps without asking for the soft keyboard.
+50. **No store for a few settings (K7).** The notes keep which notes are pinned; the gallery's
+    columns, the phone's default SIM and the calculator's history wait for the same thing
+    (U2). kpui has nothing to keep a value between runs, so each app would write its own
+    text format, as the launcher does (`LauncherStore`). Workaround: a small `SettingsStore`
+    (get and set a string by key) in the examples, `SharedPreferences` on Android and a map
+    on the desktop. *Would help:* K7's plain half in kpui, with the same three calls on every
+    platform.
+51. **No caret for the app's code in a text field.** A notes editor turns the line under the
+    caret into a checklist item, and Enter after an item starts the next one. A `TextInput`
+    reports only its new text: where the caret is cannot be read, nor set, nor can an edit be
+    changed on its way in (inserting `- [ ] ` after Enter leaves the caret in front of it).
+    Workaround: each checklist item is a field of its own; a line break in its new text means
+    Enter, splits it, and the new item takes the focus by `autoFocus()` when it first shows.
+    The "Checklist" button adds an item after the field that last had the focus
+    (`onFocusChange`), not at the caret. *Would help:* the selection on the value
+    (`TextFieldValue` in Compose's terms), or a handle with `selection` and
+    `replace(range, text)`.
+52. **A model that starts work in `init` runs it on the wrong clock.** `NotesModel` read its
+    files with `launch` in `init`; the tests build the model before the `HeadlessWindow`,
+    whose `VirtualClock` becomes `Kpui.uiDispatcher` only then, and the entity's scope had
+    already taken the dispatcher before it. The load never ran, nothing said why, and the list
+    stayed empty. Workaround: `start()`, called by the host once the window is up, as
+    `ContactsModel` does. *Would help:* an entity's scope that takes the dispatcher when a
+    coroutine is launched, or a warning when a launch goes to a dispatcher that no window
+    drives.
+53. **Styling a screen of `navHost` can undo its layer.** `relative()` on the notes list (for
+    its floating button) replaced the layer's `absolute()`: the screen shrank to its header,
+    the list got no height, and the button sat at the top. Nothing failed but the picture.
+    Workaround: none needed, the layer is a positioned box already, which `navHost`'s KDoc
+    does not say. *Would help:* the screen drawn in a box inside the layer, or the KDoc
+    saying which styles the layer owns.
+54. **What made W3 easy:** `autoFocus()` focusing only on first appearance is exactly what a
+    new checklist item needs; `keepFocus()` on the tick box keeps the soft keyboard up while
+    ticking; `onBack` and U4's stack gave the editor and the trash their back for free; and
+    the apps' common code being JVM-only let the note files be `java.io` in common code, one
+    store for the desktop and Android.

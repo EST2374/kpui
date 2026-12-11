@@ -215,6 +215,9 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   each app keeps a few settings. With K7's key-value store they stay out of every app's own
   text format; until it exists, the launcher's `LauncherStore` pattern is used and the gap is
   noted in FEEDBACK.md.
+- Begun with W3: `SettingsStore` in `examples/apps` (a string by key; `PreferencesSettings` on
+  Android, `MemorySettings` on the desktop and in the tests) keeps the notes' pins
+  (FEEDBACK.md, apps 50). Left: the other apps' settings, the calculator's history among them.
 
 ### U3 · Contacts as a source
 
@@ -822,6 +825,26 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   notes and a trash. Stored as plain files (Markdown) in the app's storage, exportable as such,
   so nothing is locked in.
 - Shares text to and from other apps (`ACTION_SEND`, K5).
+- First part in: `notes/` in `examples/apps`. Each note is a Markdown file (`# Title`, then the
+  text; checklist items as `- [ ]` and `- [x]`) in the app's storage (`files/notes`, the trash
+  in `.trash`), written a moment after the typing stops, when the note is closed and when the
+  app goes to the background; reading a note and writing it back changes nothing, and `.txt`
+  files put there by hand are notes too. The list has a search, the pinned notes on top
+  (kept with U2's `SettingsStore`), cards with the first lines and ticked items, and two
+  columns on a wide window. The editor has the title, the text and each checklist item in a
+  field of its own: Enter in an item starts the next, Enter in an empty one ends the list,
+  "Checklist" adds an item where the focus is, ticks keep the keyboard up, and the menu unticks
+  or removes ticked items. Moving to the trash can be undone for five seconds; the trash
+  restores, deletes and empties (with a question) and forgets notes after thirty days. A note
+  is shared as text, and text shared from another app (`ACTION_SEND`, `text/plain`) becomes a
+  note; `NotesActivity` is the only one of its task, so a share lands in the same list.
+  `runNotes` on the desktop (`--folder=` for real files); eleven cases in `NotesTest`, three
+  screenshots. Checked on the S24 (release build): writing with Samsung's keyboard, a
+  checklist by Enter, ticking with the keyboard up, a share from outside, the trash with undo
+  and emptying. Samsung Notes was not opened for comparison, since it shows the owner's own
+  notes. Left: export to a folder the user picks (the Storage Access Framework), Markdown
+  shown formatted (headings, bold, links), a list that continues on Enter inside a text,
+  which needs the caret (FEEDBACK.md, apps 51), and sorting by title.
 
 ### W4 · Files
 
