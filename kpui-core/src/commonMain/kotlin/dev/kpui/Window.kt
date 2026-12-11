@@ -347,7 +347,7 @@ class Window(private val host: WindowHost, private val root: View) {
     private var changedOverflow = false
 
     // The caches that read `state` of an entity, to find from a change what it affects: a
-    // ViewCache, or an ArrayList of them for an entity that several views read.
+    // ViewCache, or Readers for an entity that several views read.
     private val dependents = HashMap<Entity, Any>()
 
     // Views with more than one cache in this window; a change of one is looked for in all.
@@ -519,13 +519,9 @@ class Window(private val host: WindowHost, private val root: View) {
             known is ViewCache -> {
                 // A cache that another took the place of is about to go: the new one replaces it.
                 if (!known.registered) dependents[entity] = cache
-                else if (known !== cache) dependents[entity] = arrayListOf(known, cache)
+                else if (known !== cache) dependents[entity] = Readers(known, cache)
             }
-            else -> {
-                @Suppress("UNCHECKED_CAST")
-                val list = known as ArrayList<ViewCache>
-                if (cache !in list) list.add(cache)
-            }
+            else -> (known as Readers).add(cache)
         }
     }
 
@@ -533,9 +529,9 @@ class Window(private val host: WindowHost, private val root: View) {
         val known = dependents[entity] ?: return
         if (known === cache) {
             dependents.remove(entity)
-        } else if (known is ArrayList<*>) {
+        } else if (known is Readers) {
             known.remove(cache)
-            if (known.size == 1) dependents[entity] = known[0]!!
+            if (known.size == 1) dependents[entity] = known[0]
         }
     }
 
@@ -572,9 +568,8 @@ class Window(private val host: WindowHost, private val root: View) {
                 null -> {}
                 is ViewCache -> markPath(readers)
                 else -> {
-                    @Suppress("UNCHECKED_CAST")
-                    val list = readers as ArrayList<ViewCache>
-                    for (i in list.indices) markPath(list[i])
+                    val list = readers as Readers
+                    for (i in 0 until list.size) markPath(list[i])
                 }
             }
         }
@@ -3396,3 +3391,41 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 }
 
+
+/**
+ * The caches that read the `state` of an entity that several views read. A model that a thousand
+ * rows read gains and loses its readers one at a time, as rows come and go: [add] and [remove]
+ * take the same time however many there are, where a list would be searched each time, and the
+ * frame goes through them by index, without an iterator.
+ */
+private class Readers(first: ViewCache, second: ViewCache) {
+    private val caches = ArrayList<ViewCache>(4)
+
+    // Where each cache is in `caches`; a ViewCache is equal to itself only.
+    private val positions = HashMap<ViewCache, Int>()
+
+    init {
+        add(first)
+        add(second)
+    }
+
+    val size: Int get() = caches.size
+
+    operator fun get(index: Int): ViewCache = caches[index]
+
+    fun add(cache: ViewCache) {
+        if (cache in positions) return
+        positions[cache] = caches.size
+        caches.add(cache)
+    }
+
+    /** Takes [cache] out; the last one moves into its place, since their order means nothing. */
+    fun remove(cache: ViewCache) {
+        val at = positions.remove(cache) ?: return
+        val last = caches.removeAt(caches.size - 1)
+        if (last !== cache) {
+            caches[at] = last
+            positions[last] = at
+        }
+    }
+}
