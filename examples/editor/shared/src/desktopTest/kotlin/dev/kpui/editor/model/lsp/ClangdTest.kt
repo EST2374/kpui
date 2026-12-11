@@ -1,0 +1,65 @@
+package dev.kpui.editor.model.lsp
+
+import dev.kpui.editor.model.Document
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The client against a real server: clangd, over a process's standard input and output. A
+ * machine without clangd skips it (CI installs none); it is what shows that the framing, the
+ * handshake and the positions agree with a server written by someone else.
+ */
+class ClangdTest {
+    @Test
+    fun clangdReportsProblemsHoversAndFindsDeclarations() {
+        if (ProcessLspTransport.find("clangd") == null) {
+            println("clangd is not installed; skipped")
+            return
+        }
+        val folder = Files.createTempDirectory("kpui-lsp").toFile()
+        try {
+            val source = "int twice(int x) { return 2 * x; }\n\nint main(void) {\n    int y = twice(3);\n    return z;\n}\n"
+            File(folder, "main.c").writeText(source)
+            runBlocking {
+                val scope = CoroutineScope(coroutineContext + SupervisorJob())
+                val service = LanguageService(folder.path, ProcessLspTransport.defaults()) { scope }
+                val document = Document(source)
+                val lsp = service.attach(File(folder, "main.c").path, document)!!
+                withTimeout(30_000) {
+                    while (lsp.diagnostics.isEmpty()) delay(50)
+                }
+                val undeclared = lsp.diagnostics.single { it.severity == Severity.Error }
+                assertTrue("z" in undeclared.message, undeclared.message)
+                assertEquals(LspPosition(4, 11), undeclared.range.start)
+
+                val call = source.indexOf("twice(3)") + 1
+                val hover = lsp.hover(call)
+                assertTrue(hover != null && "twice" in hover.text, "hover: $hover")
+                val declaration = lsp.definition(call).single()
+                assertEquals(LspPosition(0, 4), declaration.range.start)
+                assertEquals(File(folder, "main.c").canonicalPath, File(service.pathOf(declaration.uri)!!).canonicalPath)
+
+                // Fixing the error by typing clears it.
+                document.setCaret(source.indexOf("return z") + 7)
+                document.deleteForward()
+                document.type("y")
+                withTimeout(30_000) {
+                    while (lsp.diagnostics.any { it.severity == Severity.Error }) delay(50)
+                }
+                service.stop()
+                scope.cancel()
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+}

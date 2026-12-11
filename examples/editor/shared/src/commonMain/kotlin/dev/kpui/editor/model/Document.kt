@@ -61,6 +61,14 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     var onTextChange: ((rope: Rope, fromLine: Int) -> Unit)? = null
 
+    /**
+     * Called with each change of the text, before [onTextChange]: the text [before] it, and the
+     * [edits] made in that text (sorted, not overlapping, in its offsets), or `null` when the
+     * whole text was put in place at once (opening, undo, redo). A language server is told
+     * about changes from it (see `LspDocument`).
+     */
+    var onEdit: ((before: Rope, edits: List<Edit>?) -> Unit)? = null
+
     private var saved: Rope = text
     private val undoStack = ArrayList<Transaction>()
     private val redoStack = ArrayList<Transaction>()
@@ -77,6 +85,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** Replaces the whole text, as opening a file does: the caret goes to the start and the history is cleared. */
     fun setText(text: Rope) {
         composing = null
+        val before = rope
         rope = text
         saved = text
         selections = listOf(Selection(0))
@@ -84,6 +93,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         undoStack.clear()
         redoStack.clear()
         version++
+        onEdit?.invoke(before, null)
         onTextChange?.invoke(rope, 0)
     }
 
@@ -549,10 +559,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     private fun restore(text: Rope, selections: List<Selection>, primary: Int, fromOffset: Int) {
+        val before = rope
         rope = text
         this.selections = selections
         primaryIndex = primary
         version++
+        onEdit?.invoke(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(fromOffset, rope.length)))
     }
 
@@ -610,10 +622,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             after.add(Selection(newStart + cursor.coerceIn(0, text.length)))
             delta += text.length - (end - start)
         }
+        val before = rope
         rope = applyEdits(rope, edits)
         selections = after
         composing = next
         version++
+        onEdit?.invoke(before, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
     }
 
@@ -627,10 +641,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     fun cancelComposition() {
         val ranges = composing ?: return
         composing = null
+        val before = rope
         rope = composeBefore
         selections = composeBeforeSelections
         primaryIndex = composeBeforePrimary
         version++
+        onEdit?.invoke(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(ranges[0], rope.length)))
     }
 
@@ -776,6 +792,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = applyEdits(rope, changes)
         setSelections(after, primary)
         record(before, beforeSelections, beforePrimary, group, changes[0].start)
+        onEdit?.invoke(before, changes)
         onTextChange?.invoke(rope, rope.lineOf(changes[0].start))
     }
 

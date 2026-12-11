@@ -1,0 +1,198 @@
+package dev.kpui.editor.model.lsp
+
+import dev.kpui.editor.model.Rope
+
+/**
+ * A place in a document as the protocol counts: a line and a character in it, both from 0.
+ * Characters are UTF-16 code units, the default encoding of the protocol and that of Kotlin's
+ * strings, so a column of the editor is a character here without converting.
+ */
+data class LspPosition(val line: Int, val character: Int) : Comparable<LspPosition> {
+    override fun compareTo(other: LspPosition): Int =
+        if (line != other.line) line.compareTo(other.line) else character.compareTo(other.character)
+
+    internal fun toJson(): Map<String, Any?> = mapOf("line" to line, "character" to character)
+
+    internal companion object {
+        fun from(json: Any?): LspPosition? {
+            val line = json["line"].asInt() ?: return null
+            val character = json["character"].asInt() ?: return null
+            return LspPosition(line, character)
+        }
+    }
+}
+
+/** A stretch of a document, from [start] up to [end], exclusive. */
+data class LspRange(val start: LspPosition, val end: LspPosition) {
+    internal fun toJson(): Map<String, Any?> = mapOf("start" to start.toJson(), "end" to end.toJson())
+
+    internal companion object {
+        fun from(json: Any?): LspRange? {
+            val start = LspPosition.from(json["start"]) ?: return null
+            val end = LspPosition.from(json["end"]) ?: return null
+            return LspRange(start, end)
+        }
+    }
+}
+
+/** A stretch of the document at [uri]: where a definition or a usage is. */
+data class LspLocation(val uri: String, val range: LspRange) {
+    internal companion object {
+        // A Location, or a LocationLink, whose target range is what an editor selects.
+        fun from(json: Any?): LspLocation? {
+            val uri = json["uri"].asString() ?: json["targetUri"].asString() ?: return null
+            val range = LspRange.from(json["range"]) ?: LspRange.from(json["targetSelectionRange"]) ?: LspRange.from(json["targetRange"])
+            return range?.let { LspLocation(uri, it) }
+        }
+
+        // What `definition` and `references` answer: one location, a list of them, or null.
+        fun list(json: Any?): List<LspLocation> = when (json) {
+            null -> emptyList()
+            is List<*> -> json.mapNotNull { from(it) }
+            else -> listOfNotNull(from(json))
+        }
+    }
+}
+
+/** How bad a [Diagnostic] is. */
+enum class Severity { Error, Warning, Information, Hint }
+
+/** A problem the server found: a [message] about a [range], with its [severity] and where it came from. */
+data class Diagnostic(
+    val range: LspRange,
+    val severity: Severity,
+    val message: String,
+    val source: String? = null,
+    val code: String? = null,
+) {
+    internal companion object {
+        fun from(json: Any?): Diagnostic? {
+            val range = LspRange.from(json["range"]) ?: return null
+            // A missing severity is up to the client; an error is the cautious reading.
+            val severity = when (json["severity"].asInt()) {
+                2 -> Severity.Warning
+                3 -> Severity.Information
+                4 -> Severity.Hint
+                else -> Severity.Error
+            }
+            val code = json["code"]?.let { if (it is Number) it.toLong().toString() else it.toString() }
+            return Diagnostic(range, severity, json["message"].asString() ?: "", json["source"].asString(), code)
+        }
+    }
+}
+
+/** What the server says about the code under the pointer: [text] to show, and the [range] it is about. */
+data class HoverInfo(val text: String, val range: LspRange?) {
+    internal companion object {
+        fun from(json: Any?): HoverInfo? {
+            if (json == null) return null
+            val text = contents(json["contents"]).trim()
+            return if (text.isEmpty()) null else HoverInfo(text, LspRange.from(json["range"]))
+        }
+
+        // MarkupContent, a MarkedString (a string or {language, value}), or a list of those;
+        // shown as plain text, with the fences of Markdown's code blocks taken out.
+        private fun contents(json: Any?): String = when (json) {
+            null -> ""
+            is String -> plain(json)
+            is List<*> -> json.map { contents(it) }.filter { it.isNotBlank() }.joinToString("\n\n")
+            else -> {
+                val value = json["value"].asString() ?: ""
+                if (json["kind"] == "markdown") plain(value) else value
+            }
+        }
+
+        private fun plain(markdown: String): String =
+            markdown.lineSequence().filterNot { it.trimStart().startsWith("```") }.joinToString("\n")
+    }
+}
+
+/** One replacement in a document: [range] becomes [newText]. */
+data class TextEdit(val range: LspRange, val newText: String) {
+    internal companion object {
+        fun from(json: Any?): TextEdit? {
+            val range = LspRange.from(json["range"]) ?: LspRange.from(json["replace"]) ?: return null
+            return TextEdit(range, json["newText"].asString() ?: return null)
+        }
+    }
+}
+
+/** A proposal of the server's completion: what the list shows ([label], [detail]) and what choosing it does. */
+data class CompletionItem(
+    val label: String,
+    val detail: String?,
+    /** The protocol's CompletionItemKind (3 a function, 6 a variable, 7 a class, 14 a keyword, ...), or 0. */
+    val kind: Int,
+    /** What to insert when there is no [edit]: replaces the word before the caret. */
+    val insertText: String,
+    /** The replacement to make, when the server gives one. */
+    val edit: TextEdit?,
+    val sortText: String,
+    val filterText: String,
+) {
+    internal companion object {
+        fun from(json: Any?): CompletionItem? {
+            val label = json["label"].asString() ?: return null
+            // Snippets are not asked for; a server that sends one anyway gets its placeholders dropped.
+            val snippet = json["insertTextFormat"].asInt() == 2
+            fun clean(text: String) = if (snippet) stripSnippet(text) else text
+            val edit = TextEdit.from(json["textEdit"])?.let { it.copy(newText = clean(it.newText)) }
+            return CompletionItem(
+                label = label,
+                detail = json["detail"].asString() ?: json["labelDetails"]["description"].asString(),
+                kind = json["kind"].asInt() ?: 0,
+                insertText = clean(json["insertText"].asString() ?: label),
+                edit = edit,
+                sortText = json["sortText"].asString() ?: label,
+                filterText = json["filterText"].asString() ?: label,
+            )
+        }
+
+        // `$1`, `${2:name}` and `$0` of a snippet: the names stay, the markers go.
+        private fun stripSnippet(text: String): String =
+            Regex("""\$\{\d+:([^}]*)}|\$\{\d+}|\$\d+""").replace(text) { it.groupValues[1] }
+    }
+}
+
+/** What a server said it can do in its answer to `initialize`; only what the editor uses. */
+class ServerCapabilities internal constructor(json: Any?) {
+    /** How the server wants changes: 0 not at all, 1 the whole text, 2 the changed ranges. */
+    val sync: Int = when (val sync = json["textDocumentSync"]) {
+        is Number -> sync.toInt()
+        null -> 0
+        else -> sync["change"].asInt() ?: 0
+    }
+
+    /** Whether the server wants `didSave`, and with the text. */
+    val saveWithText: Boolean = json["textDocumentSync"]["save"]["includeText"].asBoolean() ?: false
+
+    val hover: Boolean = enabled(json["hoverProvider"])
+    val definition: Boolean = enabled(json["definitionProvider"])
+    val references: Boolean = enabled(json["referencesProvider"])
+    val rename: Boolean = enabled(json["renameProvider"])
+    val completion: Boolean = json["completionProvider"] != null
+
+    /** Characters after which the server offers completion on its own, `.` for most languages. */
+    val completionTriggers: Set<Char> =
+        json["completionProvider"]["triggerCharacters"].asList()?.mapNotNull { it.asString()?.firstOrNull() }?.toSet() ?: emptySet()
+
+    private fun enabled(value: Any?): Boolean = value == true || value is Map<*, *>
+}
+
+/** The protocol's position of [offset] in this text. */
+fun Rope.positionOf(offset: Int): LspPosition {
+    val at = offset.coerceIn(0, length)
+    val line = lineOf(at)
+    return LspPosition(line, at - lineStart(line))
+}
+
+/** The offset of [position] in this text; a position past a line's end is that end, past the last line the text's end. */
+fun Rope.offsetOf(position: LspPosition): Int {
+    if (position.line < 0) return 0
+    if (position.line >= lineCount) return length
+    val start = lineStart(position.line)
+    return start + position.character.coerceIn(0, lineEnd(position.line) - start)
+}
+
+/** The offsets of [range] in this text. */
+fun Rope.offsetsOf(range: LspRange): IntRange = offsetOf(range.start) until offsetOf(range.end)
