@@ -959,10 +959,10 @@ and cancel behave as specified.
   the same text, for reconversion. Tests: `WindowTest`, `AwtInputMethodTest`,
   `TouchSelectionTest`. Checked by hand (steps in [ARCHITECTURE.md](ARCHITECTURE.md), "Input
   methods") on a Galaxy S24 with Samsung Keyboard in the gallery and in Notes: composing,
-  suggestions, autocorrection and taking it back, capitals in a text area, a word left composed
-  when a checklist item is ticked; and on the emulator with Gboard: suggestions, gesture typing,
-  a text area, Japanese (にほんご to 日本語). Gesture typing with Samsung Keyboard was not checked:
-  that phone's keyboard took a swipe for a tap (it seems switched off there). Elements other than `TextInput` (the
+  suggestions, autocorrection and taking it back, gesture typing in a field and a text area
+  with another suggestion picked afterwards, capitals in a text area, a word left composed when
+  a checklist item is ticked; and on the emulator with Gboard: suggestions, gesture typing, a
+  text area, Japanese (にほんご to 日本語). Elements other than `TextInput` (the
   editor's code view) get compositions but do not say what text they hold yet. ([#17](https://github.com/EST2374/kpui/issues/17))
 - [ ] Native on macOS and Windows, with M6's part 6: SDL3 speaks TSF and `NSTextInputClient`
   there, so the SDL host should need no more than checking. ([#18](https://github.com/EST2374/kpui/issues/18))
