@@ -8,6 +8,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- `kpui-core`: `icon(svgPath)` in a frame gives every icon made from the same data the same
+  `Path`, which the window parsed once, instead of a new one in every render. The renderers
+  build their own path, and the GPU atlas its mask, once per icon instead of after each render.
+  An icon's path is therefore not to be changed; `icon(path)` takes a path of one's own.
+- `kpui-gpu`: `GlyphAtlas` forgets paths that cover no pixel a few frames after they were last
+  drawn; before, it kept each of them, and so every empty path a canvas made, for good.
 
 ## 0.1.0
 

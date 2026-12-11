@@ -218,7 +218,7 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
     override val kind: String get() = "icon"
 
     override fun describe(into: MutableList<String>) {
-        // `icon(svg)` parses the path anew in every render: its outline is what counts.
+        // A path made in `render` is a new object each time it runs: its outline is what counts.
         into.add("path=${path.verbs.size} verbs #${path.verbs.hashCode() * 31 + path.points.hashCode()}")
         into.add("viewBox=$viewBox")
         into.add("style=$style")
@@ -444,13 +444,17 @@ fun img(image: Image, block: Img.() -> Unit = {}): Img = Img(image).apply(block)
 /** Adds an [Img] to this element. */
 fun ParentElement.img(image: Image, block: Img.() -> Unit = {}): Img = add(Img(image).apply(block))
 
-/** Creates a standalone vector icon from SVG path data (the `d` attribute of a `<path>`). */
+/**
+ * Creates a standalone vector icon from SVG path data (the `d` attribute of a `<path>`). In a
+ * frame, the window parses each piece of data once and hands every icon made from it the same
+ * [Path]: leave the icon's path as it is, or give `icon` a path of your own.
+ */
 fun icon(svgPath: String, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon =
-    Icon(Path.svg(svgPath), viewBox).apply(block)
+    Icon(iconPath(svgPath), viewBox).apply(block)
 
-/** Adds a vector icon from SVG path data (the `d` attribute of a `<path>`). */
+/** Adds a vector icon from SVG path data (the `d` attribute of a `<path>`); see the other [icon]. */
 fun ParentElement.icon(svgPath: String, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon =
-    add(Icon(Path.svg(svgPath), viewBox).apply(block))
+    add(Icon(iconPath(svgPath), viewBox).apply(block))
 
 /** Creates a standalone vector icon. */
 fun icon(path: Path, viewBox: Float = 24f, block: Icon.() -> Unit = {}): Icon = Icon(path, viewBox).apply(block)

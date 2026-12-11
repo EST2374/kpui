@@ -117,6 +117,34 @@ class AtlasTest {
     }
 
     @Test
+    fun anEmptyPathIsDrawnOnceWhileItIsAskedForAndForgottenAfterwards() {
+        // A path that covers no pixel has no tile, so no emptied page takes it along. Kept for
+        // ever, a canvas that makes such a path in every frame would keep every one of them.
+        var requests = 0
+        val nothing = object : PathRasterizer {
+            override fun rasterize(
+                path: Path, scaleX: Float, scaleY: Float, subpixelX: Float, subpixelY: Float,
+                stroke: Boolean, strokeWidth: Float, into: GlyphBitmap,
+            ): Boolean {
+                requests++
+                return false
+            }
+        }
+        val atlas = GlyphAtlas(BlockRasterizer(), pageSize = 16, paths = nothing)
+        val path = Path().moveTo(0f, 0f).lineTo(8f, 0f)
+        repeat(40) {
+            atlas.beginFrame()
+            assertEquals(null, atlas.mask(path, 1f, 1f, 0, 0, stroke = false, strokeWidth = 0f))
+        }
+        assertEquals(1, requests)
+        // Not asked for in a while: forgotten, and drawn again when it comes back.
+        repeat(40) { atlas.beginFrame() }
+        atlas.mask(path, 1f, 1f, 0, 0, stroke = false, strokeWidth = 0f)
+        assertEquals(2, requests)
+        assertEquals(0, atlas.pages.size)
+    }
+
+    @Test
     fun aPageOfSeveralMasksIsEmptiedInOneGo() {
         // On Kotlin/Native a map's entries do not outlive a removal from it: emptying a page of
         // several masks threw while the gallery scrolled (found with touch, roadmap M11).

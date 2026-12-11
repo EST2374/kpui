@@ -1520,6 +1520,34 @@ class WindowTest {
     }
 
     @Test
+    fun iconsFromTheSameSvgDataShareTheirPathAcrossRenders() {
+        // The GPU atlas knows a path's mask by the path object: a new one in every render would be
+        // drawn into it again, and the renderers would build their own path again too.
+        val icons = ArrayList<Icon>()
+        val view = TestView {
+            div {
+                text("$count")
+                icons += icon("M0 0L10 0L10 10Z")
+                icons += icon("M0 0L10 0L10 10Z")
+            }
+        }
+        val window = Window(FakeHost(), view)
+        window.draw(100f, 100f)
+        view.count = 1
+        window.draw(100f, 100f)
+        assertEquals(4, icons.size)
+        assertTrue(icons.all { it.path === icons[0].path })
+        // Someone changed the path: the next render parses the data again.
+        icons[0].path.lineTo(5f, 5f)
+        view.count = 2
+        window.draw(100f, 100f)
+        assertTrue(icons[4].path !== icons[0].path)
+        assertEquals(4, icons[4].path.verbs.size, "the data's outline, without the added line")
+        // Outside a frame there is no window to keep it.
+        assertTrue(icon("M0 0L1 1").path !== icon("M0 0L1 1").path)
+    }
+
+    @Test
     fun animatedStylesMoveTowardsTheirTarget() {
         val host = FakeHost()
         val view = TestView {
