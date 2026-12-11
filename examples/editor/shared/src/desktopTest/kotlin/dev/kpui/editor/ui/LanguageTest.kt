@@ -254,6 +254,40 @@ class LanguageTest {
     }
 
     @Test
+    fun completionOpensAtTheFirstLetterOfAName() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        // A letter that starts a name lists what could follow, without Ctrl+Space.
+        typeOnNewLine(window, "t")
+        settle(window, 150)
+        assertEquals(listOf("twice", "toString", "trimIndent"), code.completionLabels())
+        window.window.textInput("w")
+        settle(window)
+        assertEquals(listOf("twice"), code.completionLabels())
+
+        // Closed with Escape, it stays closed for the rest of the name.
+        window.window.keyDown(Keys.Escape)
+        window.window.textInput("i")
+        settle(window, 150)
+        assertFalse(code.completionOpen)
+
+        // Not in a comment or a string, and not for a number.
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("// t")
+        settle(window, 150)
+        assertFalse(code.completionOpen, "in a comment")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("\"t")
+        settle(window, 150)
+        assertFalse(code.completionOpen, "in a string")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("1f")
+        settle(window, 150)
+        assertFalse(code.completionOpen, "after a digit")
+    }
+
+    @Test
     fun renameChangesOpenAndClosedFiles() {
         val ide = ide()
         val window = open(ide)

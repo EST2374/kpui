@@ -2062,9 +2062,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     The Kotlin server is JetBrains' `kotlin-lsp` (github.com/Kotlin/kotlin-lsp, alpha; the
     older fwcd server is no longer developed); the editor does not ship it, and starts it with
     `--stdio`, which its README does not document, so `--lsp` can change the command.
-  - [x] Part 2, what the server does across the project: completion on Ctrl+Space and after
-    a trigger character (`.`), narrowed down as one types, with the server's text edits and the
-    imports that come with a proposal taken as one step for undo; Shift+F6 renames through
+  - [x] Part 2, what the server does across the project: completion on Ctrl+Space, after
+    a trigger character (`.`) and at the first letter of a name outside comments and strings
+    (`fu` lists `fun`; Escape keeps it closed for the rest of the name), narrowed down as one
+    types, with the server's text edits and the imports that come with a proposal taken as one
+    step for undo; Shift+F6 renames through
     `prepareRename` and `rename` in every file the server names (open files in their editor,
     the others on disk), as does an edit the server asks for itself (`workspace/applyEdit`);
     Alt+F7 lists the usages with their lines in a tool window under the editors, which also
