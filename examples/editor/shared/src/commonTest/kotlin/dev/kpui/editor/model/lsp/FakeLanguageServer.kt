@@ -44,6 +44,11 @@ class FakeLanguageServer(
         "definitionProvider" to true,
         "referencesProvider" to true,
         "completionProvider" to mapOf("triggerCharacters" to listOf(".")),
+        "renameProvider" to mapOf("prepareProvider" to true),
+        "semanticTokensProvider" to mapOf(
+            "legend" to mapOf("tokenTypes" to listOf("class", "property", "parameter", "function", "variable"), "tokenModifiers" to emptyList<String>()),
+            "full" to true,
+        ),
     ),
 ) {
     /** The text of each open document, by URI, after the changes sent so far. */
@@ -98,11 +103,16 @@ class FakeLanguageServer(
                 }
                 val id = message["id"] ?: continue
                 if (method in unanswered) continue
-                val result = when (method) {
-                    "initialize" -> mapOf("capabilities" to capabilities, "serverInfo" to mapOf("name" to "fake"))
-                    else -> answer(method, params)
+                val reply = try {
+                    val result = when (method) {
+                        "initialize" -> mapOf("capabilities" to capabilities, "serverInfo" to mapOf("name" to "fake"))
+                        else -> answer(method, params)
+                    }
+                    mapOf("jsonrpc" to "2.0", "id" to id, "result" to result)
+                } catch (refused: Refused) {
+                    mapOf("jsonrpc" to "2.0", "id" to id, "error" to mapOf("code" to refused.code, "message" to refused.message))
                 }
-                transport.send(Json.write(mapOf("jsonrpc" to "2.0", "id" to id, "result" to result)))
+                transport.send(Json.write(reply))
             }
         }
     }
@@ -121,6 +131,15 @@ class FakeLanguageServer(
     suspend fun publish(uri: String, vararg diagnostics: Map<String, Any?>) {
         notify("textDocument/publishDiagnostics", mapOf("uri" to uri, "diagnostics" to diagnostics.toList()))
     }
+
+    /** Thrown from [answer] to answer with an error instead of a result. */
+    class Refused(override val message: String, val code: Int = -32803) : Exception(message)
+
+    /** Asks the client to make [edit] (`workspace/applyEdit`), with [id]. */
+    suspend fun applyEdit(id: Int, edit: Map<String, Any?>) = request(id, "workspace/applyEdit", mapOf("edit" to edit))
+
+    /** Every reply the client sent to a request of the server's, by id. */
+    fun replyTo(id: Int): Any? = messages.lastOrNull { it["method"] == null && it["id"].asInt() == id }
 
     companion object {
         /** A range as the protocol writes it. */

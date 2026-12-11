@@ -5,6 +5,8 @@ import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Rope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -25,6 +27,9 @@ class LanguageServerSpec(
     /** The language id of the file at [path]. */
     fun languageIdOf(path: String): String = languages.entries.first { path.endsWith(it.key) }.value
 }
+
+/** The problems a server found in one file: its [uri], its [path] when the project's file system has it, and the [diagnostics]. */
+class FileProblems(val uri: String, val path: String?, val diagnostics: List<Diagnostic>)
 
 /** Where a language server is: starting, ready, or not there and why. */
 sealed class ServerState {
@@ -51,6 +56,31 @@ class LanguageService(
 ) {
     /** Called when the state of a server changes, on the scope's dispatcher. */
     var onChange: () -> Unit = {}
+
+    /** Called when a server publishes diagnostics, for any file, open or not; [problems] has them all. */
+    var onProblems: () -> Unit = {}
+
+    /**
+     * Makes edits a server asks for on its own (`workspace/applyEdit`); returns whether they
+     * were made. Refused until set.
+     */
+    var onApplyEdit: suspend (WorkspaceEdit) -> Boolean = { false }
+
+    /**
+     * How long after a change the editor waits before asking for a file's colouring again, so
+     * that typing does not ask once per key. Tests set it to 0.
+     */
+    var colourDelayMillis: Long = 250
+
+    /** The diagnostics of every file the servers published some for, files without any left out, ordered by path. */
+    fun problems(): List<FileProblems> {
+        val all = ArrayList<FileProblems>()
+        for (server in servers.values) {
+            for ((uri, found) in server.diagnostics) if (found.isNotEmpty()) all += FileProblems(uri, uris.pathOf(uri), found)
+        }
+        all.sortBy { it.path ?: it.uri }
+        return all
+    }
 
     private val servers = HashMap<LanguageServerSpec, Server>()
     private var started: CoroutineScope? = null
@@ -93,7 +123,11 @@ class LanguageService(
         private val documents = ArrayList<LspDocument>()
 
         // The last diagnostics per URI: a file opened later shows those the server published already.
-        private val diagnostics = HashMap<String, List<Diagnostic>>()
+        val diagnostics = HashMap<String, List<Diagnostic>>()
+
+        /** The scope the connection runs in, once it started. */
+        val scope: CoroutineScope? get() = started
+        val colourDelayMillis: Long get() = this@LanguageService.colourDelayMillis
 
         val capabilities: ServerCapabilities get() = client?.capabilities ?: ServerCapabilities(null)
         val isReady: Boolean get() = state is ServerState.Running
@@ -117,7 +151,10 @@ class LanguageService(
                 lsp.onDiagnostics = { uri, found ->
                     diagnostics[uri] = found
                     for (document in documents) if (document.uri == uri) document.publish(found)
+                    onProblems()
                 }
+                lsp.onApplyEdit = { edit -> onApplyEdit(edit) }
+                lsp.onSemanticTokensRefresh = { for (document in documents) document.colourSoon() }
                 lsp.onClose = {
                     if (state !is ServerState.Failed) state = ServerState.Failed("${spec.name} stopped")
                 }
@@ -168,6 +205,7 @@ class LspDocument internal constructor(
     private var version = 0
     private var isOpen = false
     private var attached = true
+    private var colouring: Job? = null
 
     /** The server's last diagnostics for this file, from before any change made since. */
     var diagnostics: List<Diagnostic> = emptyList()
@@ -175,6 +213,16 @@ class LspDocument internal constructor(
 
     /** Called with new [diagnostics], on the dispatcher the server runs on. */
     var onDiagnostics: (List<Diagnostic>) -> Unit = {}
+
+    /**
+     * The server's colouring of this file, moved along with the edits made since it came;
+     * empty when the server does not colour.
+     */
+    var semanticTokens: SemanticTokens = SemanticTokens.Empty
+        private set
+
+    /** Called when [semanticTokens] changes: a new answer of the server, or an edit that moved them. */
+    var onSemanticTokens: (SemanticTokens) -> Unit = {}
 
     init {
         document.onEdit = { before, edits -> changed(before, edits) }
@@ -196,11 +244,42 @@ class LspDocument internal constructor(
         isOpen = true
         version = 1
         server.client?.didOpen(uri, languageId, version, document.rope.toString())
+        colourSoon()
+    }
+
+    /** Asks the server for this file's colouring after [LanguageService.colourDelayMillis], instead of an answer still to come. */
+    internal fun colourSoon() {
+        colouring?.cancel()
+        colouring = null
+        if (!isReady || capabilities.semanticTokenTypes == null) return
+        val scope = server.scope ?: return
+        colouring = scope.launch {
+            val wait = server.colourDelayMillis
+            if (wait > 0) delay(wait)
+            val found = try {
+                server.client?.semanticTokens(uri)
+            } catch (failure: LspException) {
+                // Content modified, or the server cannot right now: the next change asks again.
+                null
+            } ?: return@launch
+            semanticTokens = found
+            onSemanticTokens(found)
+        }
     }
 
     private fun changed(before: Rope, edits: List<Edit>?) {
         val client = server.client ?: return
         if (!isOpen) return
+        if (semanticTokens.count > 0) {
+            // Undo and redo put a whole text in place: kept while the lines stay where they
+            // were, dropped when they moved, as tokens on the wrong lines would colour nonsense.
+            semanticTokens = when {
+                edits != null -> semanticTokens.shifted(before, edits)
+                before.lineCount == document.rope.lineCount -> semanticTokens
+                else -> SemanticTokens.Empty
+            }
+            onSemanticTokens(semanticTokens)
+        }
         val changes = when {
             capabilities.sync == 0 -> return
             capabilities.sync == 1 || edits == null -> listOf(ContentChange(null, document.rope.toString()))
@@ -209,6 +288,7 @@ class LspDocument internal constructor(
             else -> edits.asReversed().map { ContentChange(LspRange(before.positionOf(it.start), before.positionOf(it.end)), it.text) }
         }
         client.didChange(uri, ++version, changes)
+        colourSoon()
     }
 
     /** Tells the server that the file was written. */
@@ -223,6 +303,7 @@ class LspDocument internal constructor(
         if (!attached) return
         attached = false
         if (document.onEdit != null) document.onEdit = null
+        colouring?.cancel()
         server.remove(this)
         isOpen = false
     }
@@ -239,7 +320,26 @@ class LspDocument internal constructor(
     suspend fun references(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.references(uri, position(offset)) ?: emptyList()
 
     /** What could be typed at [offset]. */
-    suspend fun completion(offset: Int): List<CompletionItem> = if (!isReady) emptyList() else server.client?.completion(uri, position(offset)) ?: emptyList()
+    suspend fun completion(offset: Int): CompletionList =
+        (if (!isReady) null else server.client?.completion(uri, position(offset))) ?: CompletionList(emptyList(), false)
+
+    /**
+     * Whether what is at [offset] can be renamed: the offsets of the name to replace and the
+     * name to start from, or `null` when it cannot. A server that does not say beforehand gets
+     * the word at [offset]. Throws an [LspException] with the server's reason when it says why not.
+     */
+    suspend fun prepareRename(offset: Int): Pair<IntRange, String>? {
+        if (!isReady || !capabilities.rename) return null
+        val target = server.client?.prepareRename(uri, position(offset)) ?: return null
+        val rope = document.rope
+        val range = target.range?.let { rope.offsetsOf(it) } ?: document.wordAt(offset).let { (start, end) -> start until end }
+        if (range.isEmpty()) return null
+        return range to (target.placeholder ?: rope.substring(range.first, range.last + 1))
+    }
+
+    /** The edits that rename what is at [offset] to [newName], or `null` when the server cannot. */
+    suspend fun rename(offset: Int, newName: String): WorkspaceEdit? =
+        if (!isReady) null else server.client?.rename(uri, position(offset), newName)
 
     /** The diagnostics whose range covers [offset] (or touches it, for an empty range). */
     fun diagnosticsAt(offset: Int): List<Diagnostic> {

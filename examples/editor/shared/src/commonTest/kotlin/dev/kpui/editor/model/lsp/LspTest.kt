@@ -134,6 +134,8 @@ class LspTest {
         // A file opened after its diagnostics came gets them at once.
         val other = service.attach("/work/app/Other.kt", Document("x"))!!
         assertEquals(listOf("elsewhere"), other.diagnostics.map { it.message })
+        // The project's problems: every file, open or not, by path.
+        assertEquals(listOf("/work/app/A.kt" to 2, "/work/app/Other.kt" to 1), service.problems().map { it.path to it.diagnostics.size })
     }
 
     @Test
@@ -155,8 +157,11 @@ class LspTest {
                     mapOf("uri" to "file:///work/app/A.kt", "range" to FakeLanguageServer.range(0, 4, to = 9)),
                     mapOf("uri" to "file:///work/app/A.kt", "range" to FakeLanguageServer.range(1, 8, to = 13)),
                 )
-                "textDocument/completion" -> mapOf("isIncomplete" to false, "items" to listOf(
-                    mapOf("label" to "twice", "kind" to 3, "detail" to "(x: Int): Int", "insertTextFormat" to 2, "insertText" to "twice(\${1:x})"),
+                "textDocument/completion" -> mapOf("isIncomplete" to true, "items" to listOf(
+                    mapOf(
+                        "label" to "twice", "kind" to 3, "detail" to "(x: Int): Int", "insertTextFormat" to 2, "insertText" to "twice(\${1:x})",
+                        "additionalTextEdits" to listOf(mapOf("range" to FakeLanguageServer.range(0, 0, to = 0), "newText" to "import a.b\n")),
+                    ),
                 ))
                 else -> null
             }
@@ -176,7 +181,118 @@ class LspTest {
         assertEquals(2, usages.await().size)
         val completion = async { lsp.completion(call) }
         runCurrent()
-        assertEquals("twice(x)", completion.await().single().insertText, "a snippet's placeholders become their names")
+        val list = completion.await()
+        assertTrue(list.isIncomplete)
+        assertEquals("twice(x)", list.items.single().insertText, "a snippet's placeholders become their names")
+        assertEquals("import a.b\n", list.items.single().additionalEdits.single().newText)
+    }
+
+    @Test
+    fun renameAsksFirstAndEditsEveryFile() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        val document = Document("fun twice(x: Int) = 2 * x\nval y = twice(3)\n")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        runCurrent()
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/prepareRename" ->
+                    if (params["position"]["line"] == 0L) mapOf("range" to FakeLanguageServer.range(0, 4, to = 9), "placeholder" to "twice")
+                    else throw FakeLanguageServer.Refused("Cannot rename a number")
+                "textDocument/rename" -> mapOf("documentChanges" to listOf(
+                    mapOf("textDocument" to mapOf("uri" to "file:///work/app/A.kt", "version" to 1), "edits" to listOf(
+                        // Not in the order of the text: the editor sorts them.
+                        mapOf("range" to FakeLanguageServer.range(1, 8, to = 13), "newText" to params["newName"]),
+                        mapOf("range" to FakeLanguageServer.range(0, 4, to = 9), "newText" to params["newName"]),
+                    )),
+                    mapOf("textDocument" to mapOf("uri" to "file:///work/app/B.kt", "version" to null), "edits" to listOf(
+                        mapOf("range" to FakeLanguageServer.range(0, 8, to = 13), "newText" to params["newName"]),
+                    )),
+                    mapOf("kind" to "create", "uri" to "file:///work/app/C.kt"),
+                ))
+                else -> null
+            }
+        }
+        val prepared = async { lsp.prepareRename(6) }
+        runCurrent()
+        val (range, name) = prepared.await()!!
+        assertEquals(4 until 9, range)
+        assertEquals("twice", name)
+        val refused = async { runCatching { lsp.prepareRename(document.rope.toString().indexOf("3)")) } }
+        runCurrent()
+        assertEquals("Cannot rename a number", (refused.await().exceptionOrNull() as LspException).message)
+
+        val renamed = async { lsp.rename(6, "double") }
+        runCurrent()
+        val edit = renamed.await()!!
+        assertEquals(1, edit.skipped, "creating a file is not asked for")
+        document.applyEdits(edit.changes["file:///work/app/A.kt"]!!)
+        assertEquals("fun double(x: Int) = 2 * x\nval y = double(3)\n", document.rope.toString())
+        document.undo()
+        assertEquals("fun twice(x: Int) = 2 * x\nval y = twice(3)\n", document.rope.toString(), "one step for undo")
+        assertEquals("val z = double(2)\n", applyEdits("val z = twice(2)\n", edit.changes["file:///work/app/B.kt"]!!))
+    }
+
+    @Test
+    fun theClientMakesTheEditsAServerAsksFor() = runTest {
+        val setup = setup()
+        setup.service.attach("/work/app/A.kt", Document("x"))
+        var made: WorkspaceEdit? = null
+        setup.service.onApplyEdit = { made = it; true }
+        runCurrent()
+        setup.server.applyEdit(7, mapOf("changes" to mapOf("file:///work/app/A.kt" to listOf(
+            mapOf("range" to FakeLanguageServer.range(0, 0, to = 1), "newText" to "y"),
+        ))))
+        runCurrent()
+        assertEquals("y", made!!.changes.values.single().single().newText)
+        assertEquals(true, setup.server.replyTo(7)["result"]["applied"])
+    }
+
+    @Test
+    fun semanticTokensColourOverTheTokenizerAndMoveWithEdits() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        service.colourDelayMillis = 0
+        // Legend of the fake: class, property, parameter, function, variable.
+        var data = listOf(
+            0, 4, 5, 3, 0, // twice: function
+            0, 6, 1, 2, 0, // x: parameter
+            1, 4, 1, 1, 0, // y: property
+            0, 4, 5, 3, 0, // twice: function
+        )
+        server.answer = { method, _ -> if (method == "textDocument/semanticTokens/full") mapOf("data" to data) else null }
+        val document = Document("fun twice(x: Int) = 2 * x\nval y = twice(3)\n")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        var heard = 0
+        lsp.onSemanticTokens = { heard++ }
+        runCurrent()
+        assertEquals(1, heard)
+        assertEquals("[Function@4..9, Parameter@10..11]", lsp.semanticTokens.describe(0))
+        assertEquals("[Property@4..5, Function@8..13]", lsp.semanticTokens.describe(1))
+
+        // Laid over the tokenizer's tokens: the server's kind wins where it says one.
+        val base = dev.kpui.editor.model.Tokens()
+        base.add(0, 3, dev.kpui.editor.model.TokenKind.Keyword)
+        base.add(4, 5, dev.kpui.editor.model.TokenKind.Identifier)
+        base.add(5, 8, dev.kpui.editor.model.TokenKind.Whitespace)
+        base.add(8, 16, dev.kpui.editor.model.TokenKind.Identifier)
+        val out = dev.kpui.editor.model.Tokens()
+        lsp.semanticTokens.overlay(1, base, out)
+        assertEquals("[Keyword@0..3, Property@4..5, Whitespace@5..8, Function@8..13, Identifier@13..16]", out.toString())
+
+        // An edit moves what is after it; the server is asked again and its answer replaces them.
+        data = emptyList()
+        server.unanswered += "textDocument/semanticTokens/full"
+        document.setCaret(0)
+        document.type("\n")
+        assertEquals("[]", lsp.semanticTokens.describe(0))
+        assertEquals("[Function@4..9, Parameter@10..11]", lsp.semanticTokens.describe(1))
+        document.setCaret(document.rope.toString().indexOf("y ="))
+        document.type("yy")
+        assertEquals("[Property@6..7, Function@10..15]", lsp.semanticTokens.describe(2), "what is after the edit moves with it")
+        document.setCaret(document.rope.toString().indexOf("2 *"))
+        document.type("1")
+        assertEquals("[Function@4..9, Parameter@10..11]", lsp.semanticTokens.describe(1), "before the edit on its line, a token stays")
+        runCurrent()
+        assertEquals("textDocument/semanticTokens/full", server.methods.last())
     }
 
     @Test

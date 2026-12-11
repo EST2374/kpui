@@ -37,6 +37,10 @@ class CodeColors(
     val comment: Color,
     val annotation: Color,
     val punctuation: Color,
+    /** A property, from a language server's colouring. */
+    val property: Color = type,
+    /** A parameter, likewise. */
+    val parameter: Color = text,
     /** Behind selected text. */
     val selection: Color = Color(0x4022764A),
     /** The caret. */
@@ -72,6 +76,8 @@ class CodeColors(
         TokenKind.Comment -> comment
         TokenKind.Annotation -> annotation
         TokenKind.Operator, TokenKind.Punctuation -> punctuation
+        TokenKind.Property -> property
+        TokenKind.Parameter -> parameter
         TokenKind.Whitespace, TokenKind.Identifier -> text
     }
 
@@ -82,6 +88,7 @@ class CodeColors(
             text = rgb(0x1F2328), gutter = rgb(0x9AA0A6), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
             function = rgb(0x1D6382), number = rgb(0x0B6FA8), string = rgb(0x8A5A12), template = rgb(0xB0473A),
             comment = rgb(0x7E848C), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
+            property = rgb(0x7A4E9C), parameter = rgb(0x4B5A6A),
             selection = Color(0x3822764A), currentLine = Color(0x08000000), bracket = Color(0x3022764A),
             match = Color(0x45E0A030),
         )
@@ -89,6 +96,7 @@ class CodeColors(
             text = rgb(0xD8DCE0), gutter = rgb(0x5F656D), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
             function = rgb(0x86C3E3), number = rgb(0x7CB9E8), string = rgb(0xD9A866), template = rgb(0xE88A7A),
             comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
+            property = rgb(0xC6A2E0), parameter = rgb(0xB8C4CF),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
             match = Color(0x50D9A866), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
         )
