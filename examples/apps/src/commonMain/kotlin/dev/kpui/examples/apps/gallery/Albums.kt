@@ -2,7 +2,8 @@ package dev.kpui.examples.apps.gallery
 
 /**
  * An album of the gallery (APPS-ROADMAP.md, G4): all media, the favourites, or the media of one
- * folder ("Camera", "Screenshots", "Download"), newest first. [key] stays the same while the
+ * folder ("Camera", "Screenshots", "Download"), newest first. A place (G8) is one too: the
+ * photos taken in a town. [key] stays the same while the
  * album's media change, so an album that is open stays open when a new photo arrives.
  */
 data class Album(val key: String, val name: String, val items: List<MediaItem>) {
@@ -24,6 +25,9 @@ data class Album(val key: String, val name: String, val items: List<MediaItem>) 
 
         /** The key of the album of the folder [bucket]. */
         fun folder(bucket: String): String = "bucket:$bucket"
+
+        /** The key of the place [name] (G8): the photos taken in a town. */
+        fun place(name: String): String = "place:$name"
     }
 }
 

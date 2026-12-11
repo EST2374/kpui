@@ -36,7 +36,7 @@ Gallery (daily use first)
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [x] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
 - [x] G7 Selection, a fast scroller and pinch for columns · Depends on: G1, I4
-- [ ] G8 Search and places · Depends on: G4
+- [x] G8 Search and places · Depends on: G4
 - [x] G9 Simple edits: rotate, crop, save a copy · Depends on: G2
 
 Messages
@@ -526,6 +526,27 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Search by album, date ("2025", "July") and file name; places from the photos' positions
   grouped by town, with Android's `Geocoder` where the device offers it, and nothing sent
   anywhere else.
+- Built: a search button over the photos and the albums opens `GalleryScreen.Search`. A query
+  is words, and a photo is found when each starts a word of its album (a favourite is also in
+  "Favourites", a video in "videos"), of the month and day it was taken as the phone's
+  language writes them ("2026", "Nov", "4 Dec"), or of its place, or is part of its file name
+  (`MediaSearch` in `gallery/Places.kt`). The results show by day like the photos, with the
+  albums and places the query names as chips above them. With an empty query the search shows
+  the places: `PlaceIndex` reads each photo's position from its EXIF (on Android through a
+  file descriptor on the original, with `ACCESS_MEDIA_LOCATION`, four reads at a time), asks
+  `MediaSource.townAt` once per cell of about 2 km, and groups the photos by town, the town
+  with the most first; a place opens as an album. Without a geocoder, or without an answer,
+  a place is named by its coarse coordinates and asked again on the next start. Positions and
+  towns are appended to `gallery-places.txt` in the app's no-backup files, so a later start
+  reads only new photos; the file is rewritten without deleted photos once a read is
+  complete. Nothing is read before the search first opens. Android's geocoder is the phone's
+  (Google's on the S24), which asks its server with the coordinates of one photo per cell;
+  nothing else leaves the phone. Ten cases in `GallerySearchTest`, four screenshots.
+- Checked on the S24 (release build): 3014 photos read for their positions in about four
+  seconds, none of which had one; two made-up pictures with GPS in their EXIF showed at once
+  as places, named by Google's geocoder in the town's own language ("Graz", "Lisboa"); the
+  search by place, year ("2025"), album ("camera") and month ("dec"); and after the process
+  was stopped, the places came back from the file without reading again.
 
 ### G9 · Simple edits
 

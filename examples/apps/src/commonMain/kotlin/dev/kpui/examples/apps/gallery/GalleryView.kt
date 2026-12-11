@@ -50,6 +50,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 GalleryScreen.Library -> tabsScreen()
                 is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }
                 GalleryScreen.Trash -> trashScreen()
+                GalleryScreen.Search -> searchScreen()
             }
         }
     }
@@ -60,6 +61,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 row(); itemsCenter(); h(56.px); px(20.px); flexNone()
                 text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+                if (model.access.allowed) {
+                    div {
+                        id("open-search")
+                        size(44.px); center(); flexNone(); cursorPointer()
+                        role(Role.Button); label("Search")
+                        onClick { model.openSearch() }
+                        icon(AppIcons.Search) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                    }
+                }
                 // The trash is under the albums, as the phone's gallery keeps it in its menu.
                 if (model.tab == GalleryTab.Albums && model.canChange) {
                     div {
@@ -261,6 +271,94 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (model.selecting) selectionActions()
     }
 
+    // -----------------------------------------------------------------------------------------
+    // The search (G8): the places while the query is empty, else what it finds.
+
+    private fun Div.searchScreen() {
+        id("search")
+        val palette = theme.palette
+        if (model.selecting) selectionBar() else div {
+            row(); itemsCenter(); gap(4.px); h(64.px); pl(8.px); pr(16.px); flexNone()
+            div {
+                id("search-back")
+                size(44.px); center(); flexNone(); cursorPointer()
+                role(Role.Button); label("Back")
+                onClick { model.back() }
+                icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
+            }
+            textField(model.query, placeholder = "Search", style = {
+                id("search-field"); flex1(); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
+                border(0.px, Color.Transparent)
+                autoFocus()
+            }) { model.query = it }
+        }
+        if (model.query.isBlank()) {
+            placesList()
+            return
+        }
+        val found = model.found
+        val albums = model.foundAlbums
+        if (albums.isNotEmpty()) {
+            div {
+                id("search-albums")
+                row(); gap(8.px); px(16.px); pb(10.px); flexNone(); overflowXScroll()
+                for (album in albums) {
+                    div {
+                        id("search-album-${album.key}")
+                        row(); itemsCenter(); gap(6.px); h(36.px); px(14.px); flexNone(); cursorPointer()
+                        drop(palette.surface, 18f)
+                        role(Role.Button); label("${album.name}, ${albumCount(album)}")
+                        onClick { model.openAlbum(album) }
+                        icon(if (album.key.startsWith("place:")) GalleryIcons.Place else GalleryIcons.Albums) {
+                            size(16.px); stroke(1.8f); color(palette.textMuted)
+                        }
+                        text(album.name) { size(14.px); weight(FontWeight.Medium) }
+                        text("${album.items.size}") { size(12.px); color(palette.textMuted) }
+                    }
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            div {
+                col(); flex1(); center(); gap(10.px); px(32.px)
+                icon(AppIcons.Search) { size(40.px); stroke(1.4f); color(palette.textMuted) }
+                text("Nothing found for \"${model.query.trim()}\".") { color(palette.textMuted); textCenter() }
+            }
+            return
+        }
+        text(albumCount(Album("found", "Found", found))) { px(16.px); pb(6.px); size(12.px); color(palette.textMuted); flexNone() }
+        mediaGrid("search-grid", searchGridList) { model.foundRows(it) }
+        if (model.selecting) selectionActions()
+    }
+
+    // The places as cards, as the albums are, under a line on how far finding them has got.
+    private fun Div.placesList() {
+        val palette = theme.palette
+        val places = model.places
+        val status = when (model.placesState) {
+            PlacesState.NotAllowed -> "The app may not read where the photos were taken. Allow it in the app's settings to see the places."
+            PlacesState.Done -> if (places.isEmpty()) "None of the photos says where it was taken." else null
+            else -> if (model.placesTotal > 0) "Finding places: ${model.placesRead} of ${model.placesTotal} photos read." else null
+        }
+        val width = windowSize().width
+        val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
+        val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
+        val rows = (places.size + columns - 1) / columns
+        list(count = rows + 1, key = { if (it == 0) "places-head" else "places$it" }, estimatedHeight = (side + 56f).px,
+            block = { id("places"); flex1() }) { index ->
+            if (index == 0) {
+                col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
+                text("Search by album, month, year, place or file name.") { size(13.px); color(palette.textMuted) }
+                if (places.isNotEmpty() || status != null) text("Places") { pt(14.px); size(17.px); weight(FontWeight.SemiBold) }
+                if (status != null) text(status) { size(13.px); color(palette.textMuted) }
+                return@list
+            }
+            row(); gap(ALBUM_GAP.px); px(ALBUM_PAD.px); pb(18.px)
+            val r = index - 1
+            for (i in r * columns until minOf(places.size, (r + 1) * columns)) albumCard(places[i], side)
+        }
+    }
+
     private fun Div.grid() {
         if (model.loaded && model.media.isEmpty()) {
             div {
@@ -275,6 +373,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The grids' lists, kept across renders: the fast scroller and a pinch move them.
     private val gridList = ListHandle()
     private val albumGridList = ListHandle()
+    private val searchGridList = ListHandle()
 
     /**
      * A grid of media rows ([rowsFor] builds them for a column count): selecting by long press
@@ -1073,17 +1172,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (info != null) {
             if (info.camera.isNotEmpty()) line("Camera", info.camera)
             if (info.exposure.isNotEmpty()) line("Exposure", info.exposure)
-            if (info.latitude != null && info.longitude != null) line("Place", placeOf(info.latitude, info.longitude))
+            if (info.latitude != null && info.longitude != null) {
+                val exact = PlaceIndex.exact(info.latitude, info.longitude)
+                line("Place", model.placeOf(item)?.let { "$it ($exact)" } ?: exact)
+            }
         }
-    }
-
-    // A place as degrees, rounded to about 10 m: "48.2082° N, 16.3738° E".
-    private fun placeOf(latitude: Double, longitude: Double): String {
-        fun deg(v: Double, plus: String, minus: String): String {
-            val r = kotlin.math.round(kotlin.math.abs(v) * 10_000) / 10_000
-            return "$r° ${if (v >= 0) plus else minus}"
-        }
-        return "${deg(latitude, "N", "S")}, ${deg(longitude, "E", "W")}"
     }
 
     private fun Div.pill(key: String, path: String, label: String, onTap: () -> Unit) {
@@ -1377,6 +1470,7 @@ private object GalleryIcons {
     const val More = "M12 5.5v.01M12 12v.01M12 18.5v.01"
     const val Restore = "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"
     const val Close = "M6 6l12 12M18 6 6 18"
+    const val Place = "M12 21s-6.5-6.2-6.5-11.5a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"
     const val Muted = "M4 9h4l5-4.5v15L8 15H4zM16 9.5l5 5M21 9.5l-5 5"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Undo = "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
