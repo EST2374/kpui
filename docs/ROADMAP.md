@@ -1868,7 +1868,7 @@ Shared stages:
 Desktop:
 
 - [x] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
-- [ ] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
+- [x] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
 - [ ] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
 
 Phone (Android):
@@ -2022,8 +2022,21 @@ renderer. It is where the input track and M7's Android part get their acceptance
     The Kotlin server is JetBrains' `kotlin-lsp` (github.com/Kotlin/kotlin-lsp, alpha; the
     older fwcd server is no longer developed); the editor does not ship it, and starts it with
     `--stdio`, which its README does not document, so `--lsp` can change the command.
-  - [ ] Part 2: completion (the client asks already), find usages in a tool window, rename,
-    a problems tool window, semantic tokens.
+  - [x] Part 2, what the server does across the project: completion on Ctrl+Space and after
+    a trigger character (`.`), narrowed down as one types, with the server's text edits and the
+    imports that come with a proposal taken as one step for undo; Shift+F6 renames through
+    `prepareRename` and `rename` in every file the server names (open files in their editor,
+    the others on disk), as does an edit the server asks for itself (`workspace/applyEdit`);
+    Alt+F7 lists the usages with their lines in a tool window under the editors, which also
+    lists the problems of the whole project (Alt+6, or a click on the counts in the status
+    bar), files that are not open included; and the server's semantic tokens are laid over the
+    tokenizer's colours (properties and parameters get colours of their own), moved along with
+    each edit until the server answers again (`SemanticTokens`). Tests against the server in
+    memory (`LspTest`, `LanguageTest`) and against clangd (`ClangdTest`); pictures
+    `ide-completion`, `ide-problems-tool`, `ide-usages` and `ide-rename`; benchmark scenario
+    `editorSemantic` (200 000 tokens in the 100 000-line file: scrolling 2.8 ms a frame,
+    typing 5.2 ms with 6.6 ms from key to frame, against 5.0 and 5.1 ms without them, on the
+    JVM). What was hard is in `examples/editor/FEEDBACK.md`, points 26 to 29.
 
 **E4 · Native and polish.**
 - Runs as a Kotlin/Native binary with the GPU renderer; cold start, resident memory and frame
