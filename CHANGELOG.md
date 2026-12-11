@@ -16,6 +16,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the field's value; a commit of nothing deletes the selection it replaces. Text areas ask for
   a capital letter at the start of sentences. On the JVM, input methods can read the committed
   text for reconversion.
+- `kpui-core`: screen readers read texts an element draws itself, with lines (roadmap E4,
+  part 2): `Div.accessibilityText { }` gives the text, selection, caret positions and line boxes
+  (`AccessibilityText`, built with the element's size in `AccessibilityTextScope`), and
+  `onAccessibilitySelect` and `onAccessibilitySetText` take back what a screen reader sends.
+  `SemanticsText` has lines (`lineCount`, `lineStart`, `lineEnd`, `lineOf`, `lineBounds`);
+  AccessKit gets a multi-line text input with a run per line, AWT `MULTI_LINE` and
+  `AccessibleExtendedText`. New roles `Tree`, `TreeItem` and `TabList`, and `selected`,
+  `expanded` and `level` on elements and `SemanticsNode`; a focused list, tree or tab list
+  passes the screen reader's focus to its selected row. `kpui-components`: `tree` and `tabBar`
+  use them.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave

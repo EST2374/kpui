@@ -164,6 +164,9 @@ class CodeView : View() {
     /** Whether keys and the clipboard leave the text alone; carets still move and text can be copied. */
     var readOnly: Boolean by state(false)
 
+    /** What a screen reader calls the code, as the name of the file shown; the editor sets it. */
+    var accessibilityName: String by state("Code")
+
     /** What the find bar looks for; its matches are marked. */
     var search: SearchQuery? by state(null)
 
@@ -893,6 +896,11 @@ class CodeView : View() {
                     refresh(reveal = true)
                 }
             }
+            // For a screen reader the code is a text field of the lines in view (stage E4).
+            role(Role.TextField); label(accessibilityName)
+            accessibilityText { linesInView(window, height) }
+            onAccessibilitySelect { anchor, focus -> selectFromAccessibility(anchor, focus) }
+            if (!readOnly) onAccessibilitySetText { text -> replaceFromAccessibility(text) }
             caretBounds {
                 val line = document.rope.lineOf(document.primary.head)
                 Rect(gutterWidth + primaryCaretX - scroll.scrollX, line * lineHeight - scroll.scrollY, 2f, lineHeight)
@@ -1113,6 +1121,80 @@ class CodeView : View() {
         if (caret - gutterWidth < x) x = max(0f, caret - gutterWidth - margin)
         else if (caret + 2f > x + viewportWidth) x = caret + 2f + margin - viewportWidth
         if (x != scroll.scrollX || y != scroll.scrollY) scroll.scrollTo(x, y)
+    }
+
+    // What a screen reader is given of the code, see [Div.accessibilityText]: a file of 100 000
+    // lines is too much to hand over on every frame, so it gets the lines in view, as editors
+    // made for screen readers do, and they follow the caret as it scrolls them along. The line
+    // of the primary caret is always among them, so that it can be read where it is.
+    private var shownLines = 0 until 0
+
+    private fun linesInView(window: Window, height: Float): AccessibilityText {
+        val rope = document.rope
+        val tab = tabSize
+        val rowHeight = lineHeight
+        val caretLine = rope.lineOf(document.primary.head)
+        var first = (scroll.scrollY / rowHeight).toInt().coerceIn(0, rope.lineCount - 1)
+        var last = ((scroll.scrollY + height) / rowHeight).toInt().coerceIn(first, rope.lineCount - 1)
+        if (caretLine < first) first = caretLine
+        if (caretLine > last) last = caretLine
+        shownLines = first..last
+        val text = StringBuilder()
+        val starts = IntArray(last - first + 1)
+        val boxes = FloatArray(starts.size * 2)
+        var size = 0
+        for (line in first..last) size += rope.lineEnd(line) - rope.lineStart(line) + 1
+        // One x for each offset, the text's end included: a line's last is before its line break.
+        val xs = FloatArray(size)
+        var at = 0
+        val style = codeStyle()
+        for (line in first..last) {
+            val index = line - first
+            val content = rope.line(line)
+            starts[index] = text.length
+            boxes[index * 2] = line * rowHeight - scroll.scrollY
+            boxes[index * 2 + 1] = rowHeight
+            val expanded = expandLine(content, tab)
+            val layout = window.text.layout(expanded, style)
+            val left = gutterWidth - scroll.scrollX
+            // A caret before each character, then one before the line break (or the end).
+            for (i in 0..content.length) xs[at++] = left + layout.caretX(columnIn(content, i, tab).coerceAtMost(expanded.length))
+            text.append(content)
+            if (line < last) text.append('\n')
+        }
+        fun place(offset: Int): Int {
+            val line = rope.lineOf(offset).coerceIn(first, last)
+            return starts[line - first] + (offset - rope.lineStart(line)).coerceIn(0, rope.line(line).length)
+        }
+        val primary = document.primary
+        return AccessibilityText(text.toString(), place(primary.anchor), place(primary.head), xs, starts, boxes)
+    }
+
+    // An offset into the lines a screen reader was given, as an offset into the document.
+    private fun fromShown(offset: Int): Int {
+        val rope = document.rope
+        var rest = offset
+        for (line in shownLines) {
+            val length = rope.line(line).length
+            if (rest <= length) return rope.lineStart(line) + rest
+            rest -= length + 1
+        }
+        return if (shownLines.isEmpty()) 0 else rope.lineEnd(shownLines.last)
+    }
+
+    private fun selectFromAccessibility(anchor: Int, focus: Int) {
+        document.select(fromShown(anchor), fromShown(focus))
+        refresh(reveal = true)
+    }
+
+    // Dictation or a screen reader's editing replaces the lines it was given.
+    private fun replaceFromAccessibility(text: String) {
+        if (shownLines.isEmpty()) return
+        val rope = document.rope
+        val from = rope.lineStart(shownLines.first)
+        val to = rope.lineEnd(shownLines.last)
+        document.replaceRanges(listOf(from until to), listOf(text))
+        refresh(reveal = true)
     }
 
     // The offset under the pointer: the row from the height, the column from the line's layout.

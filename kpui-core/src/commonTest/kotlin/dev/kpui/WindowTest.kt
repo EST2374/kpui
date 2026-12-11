@@ -2701,6 +2701,76 @@ class WindowTest {
     }
 
     @Test
+    fun anElementThatDrawsItsOwnTextGivesItLineByLine() {
+        val chosen = ArrayList<Pair<Int, Int>>()
+        val typed = ArrayList<String>()
+        val (window, _, _) = window {
+            div {
+                p(10.px)
+                div {
+                    h(40.px); w(100.px); focusable(); label("Code")
+                    // Two lines of 8 px wide characters, 20 px apart, the caret after "c".
+                    accessibilityText {
+                        AccessibilityText(
+                            "ab\ncd", 4, 4,
+                            floatArrayOf(0f, 8f, 16f, 0f, 8f, 16f), intArrayOf(0, 3), floatArrayOf(0f, 20f, 20f, 20f),
+                        )
+                    }
+                    onAccessibilitySelect { anchor, focus -> chosen.add(anchor to focus) }
+                    onAccessibilitySetText { typed.add(it) }
+                }
+            }
+        }
+        val code = window.semantics().find("Code")!!
+        assertEquals(Role.TextField, code.role, "a drawn text is a text field")
+        assertEquals("ab\ncd", code.value)
+        assertTrue(code.editable)
+        val text = code.text!!
+        assertEquals(2, text.lineCount)
+        assertEquals(3, text.lineStart(1))
+        assertEquals(3, text.lineEnd(0), "a line ends after its line break")
+        assertEquals(1, text.lineOf(4))
+        assertEquals(0, text.lineOf(2))
+        // Placed in the element's box, which the padding moved.
+        assertEquals(Rect(10f, 30f, 16f, 20f), text.lineBounds(1))
+        assertEquals(18f, text.caretX(4))
+        assertEquals(Rect(10f, 10f, 16f, 40f), text.line)
+
+        assertTrue(window.setTextSelectionFromAccessibility(code.id, 3, 5))
+        assertEquals(listOf(3 to 5), chosen)
+        assertTrue(window.setTextFromAccessibility(code.id, "xy"))
+        assertEquals(listOf("xy"), typed)
+    }
+
+    @Test
+    fun aFocusedListLendsItsFocusToTheSelectedRow() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    id("tree"); focusable(); role(Role.Tree)
+                    div { h(20.px); role(Role.TreeItem); level(1); expanded(true); text("src") }
+                    div { h(20.px); role(Role.TreeItem); level(2); selected(true); text("Main.kt") }
+                }
+            }
+        }
+        assertEquals(
+            """
+            Tree
+              TreeItem "src" expanded level=1
+              TreeItem "Main.kt" selected level=2
+            """.trimIndent() + "\n",
+            window.semantics().dump(),
+        )
+        window.click("tree")
+        window.redraw()
+        val tree = window.semantics()
+        assertFalse(tree.nodes.first { it.role == Role.Tree }.focused, "the keys go to the tree, the screen reader to its row")
+        assertTrue(tree.find("Main.kt")!!.focused)
+        assertFalse(tree.find("src")!!.focused)
+    }
+
+    @Test
     fun aScreenReaderScrollsALooseTextIntoView() {
         val (window, _, _) = window {
             div {

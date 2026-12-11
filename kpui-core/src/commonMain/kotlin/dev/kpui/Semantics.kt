@@ -31,12 +31,18 @@ enum class Role {
     ScrollView,
     /** A run of text, as a loose `text(...)` becomes. */
     Text,
+    /** A tree of [TreeItem]s, as a project's files. */
+    Tree,
+    /** A row of a [Tree]; [Div.expanded] says whether its children show, [Div.level] how deep it is. */
+    TreeItem,
+    /** The row of [Tab]s of a tab bar. */
+    TabList,
     ;
 
     /** Whether an element in this role is read as one thing, its texts making its label. */
     internal val merges: Boolean
         get() = when (this) {
-            None, Menu, Dialog, List, ScrollView -> false
+            None, Menu, Dialog, List, ScrollView, Tree, TabList -> false
             else -> true
         }
 }
@@ -67,6 +73,12 @@ internal class SemanticsProps {
     var valueText: String? = null
     var range: RangeValue? = null
     var checked: Boolean? = null
+    var selected: Boolean? = null
+    var expanded: Boolean? = null
+    var level: Int = 0
+    var text: (AccessibilityTextScope.() -> AccessibilityText?)? = null
+    var selectText: ((anchor: Int, focus: Int) -> Unit)? = null
+    var setText: ((String) -> Unit)? = null
     var actions: ArrayList<Pair<AccessibilityAction, () -> Unit>>? = null
 
     fun handler(action: AccessibilityAction): (() -> Unit)? = actions?.lastOrNull { it.first == action }?.second
@@ -91,7 +103,7 @@ class SemanticsNode internal constructor(
     val range: RangeValue?,
     val enabled: Boolean,
     val focusable: Boolean,
-    val focused: Boolean,
+    focused: Boolean,
     /** The element's box. */
     val bounds: Rect,
     /** The part of [bounds] that is visible; empty when it is scrolled or clipped away. */
@@ -102,7 +114,21 @@ class SemanticsNode internal constructor(
     val editable: Boolean,
     /** For a text field: its selection and where its characters are; the text is [value]. */
     val text: SemanticsText? = null,
+    /** For a tab, a tree item or a list row: whether it is the chosen one; `null` where that means nothing. */
+    val selected: Boolean? = null,
+    /** For a tree item that has children: whether they show; `null` for one without. */
+    val expanded: Boolean? = null,
+    /** For a tree item: how deep it is, 1 for the top; 0 where that means nothing. */
+    val level: Int = 0,
 ) {
+    /**
+     * Whether the node has the keyboard focus. In a focused list, tree or tab list whose rows are
+     * not focusable themselves, the selected row has it in the container's place, as ARIA's
+     * active descendant: that is where a screen reader's attention goes.
+     */
+    var focused: Boolean = focused
+        internal set
+
     /** The nodes inside this one, in reading order. */
     val children: List<Int> get() = childIds
 
@@ -112,13 +138,17 @@ class SemanticsNode internal constructor(
     internal fun sameContentAs(other: SemanticsNode): Boolean =
         role == other.role && label == other.label && value == other.value && checked == other.checked && range == other.range &&
             enabled == other.enabled && focused == other.focused && actions == other.actions &&
-            editable == other.editable && focusable == other.focusable && text == other.text
+            editable == other.editable && focusable == other.focusable && text == other.text &&
+            selected == other.selected && expanded == other.expanded && level == other.level
 
     override fun toString(): String = buildString {
         append(role.name)
         if (label.isNotEmpty()) append(" \"").append(label).append('"')
         if (value != null) append(" value=\"").append(value).append('"')
         if (checked != null) append(if (checked) " checked" else " unchecked")
+        if (selected == true) append(" selected")
+        if (expanded != null) append(if (expanded) " expanded" else " collapsed")
+        if (level > 0) append(" level=").append(level)
         if (!enabled) append(" disabled")
         if (focused) append(" focused")
     }
@@ -126,9 +156,10 @@ class SemanticsNode internal constructor(
 
 /**
  * Where a text field's caret and selection are and where each of its characters lies, so that a
- * screen reader can read by character and word, follow the caret and say what is selected (AT-SPI's
- * Text interface, Android's text traversal). Offsets count UTF-16 units of the field's text, as
- * [TextInput] does.
+ * screen reader can read by character, word and line, follow the caret and say what is selected
+ * (AT-SPI's Text interface, Android's text traversal). Offsets count UTF-16 units of the field's
+ * text, as [TextInput] does. A text of several lines (a code view's, see [Div.accessibilityText])
+ * says where each line starts and lies.
  */
 class SemanticsText internal constructor(
     /** Where the selection began; the same as [selectionFocus] when there is only a caret. */
@@ -136,8 +167,11 @@ class SemanticsText internal constructor(
     /** Where the caret is: the end of the selection that moves. */
     val selectionFocus: Int,
     private val edges: FloatArray,
-    /** The line the text is on, in window coordinates; as wide as the whole text, scrolled with it. */
+    /** The box around all lines, in window coordinates; as wide as the widest, scrolled with the text. */
     val line: Rect,
+    private val lineStarts: IntArray = SINGLE_LINE,
+    // The top and height of each line, two floats per line; empty for one line, which is [line].
+    private val lineBoxes: FloatArray = NO_BOXES,
 ) {
     /** The start of the selection. */
     val selectionStart: Int get() = minOf(selectionAnchor, selectionFocus)
@@ -145,16 +179,95 @@ class SemanticsText internal constructor(
     /** The end of the selection. */
     val selectionEnd: Int get() = maxOf(selectionAnchor, selectionFocus)
 
+    /** How many lines the text has; at least one. */
+    val lineCount: Int get() = lineStarts.size
+
+    /** The offset where the line [index] starts; the first starts at 0. */
+    fun lineStart(index: Int): Int = lineStarts[index]
+
+    /** The offset where the line [index] ends: where the next one starts (after its line break), or the text's end. */
+    fun lineEnd(index: Int): Int = if (index + 1 < lineStarts.size) lineStarts[index + 1] else edges.size - 1
+
+    /** The line the character at [offset] is on. */
+    fun lineOf(offset: Int): Int {
+        var low = 0
+        var high = lineStarts.size - 1
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (lineStarts[mid] <= offset) low = mid else high = mid - 1
+        }
+        return low
+    }
+
+    /** The box of the line [index], in window coordinates, as wide as [line]. */
+    fun lineBounds(index: Int): Rect =
+        if (lineBoxes.isEmpty()) line else Rect(line.x, lineBoxes[index * 2], line.width, lineBoxes[index * 2 + 1])
+
     /** The x of a caret before the character at [offset] (0 up to the text's length), in window coordinates. */
     fun caretX(offset: Int): Float = edges[offset.coerceIn(0, edges.size - 1)]
 
     override fun equals(other: Any?): Boolean =
         other is SemanticsText && selectionAnchor == other.selectionAnchor && selectionFocus == other.selectionFocus &&
-            line == other.line && edges.contentEquals(other.edges)
+            line == other.line && edges.contentEquals(other.edges) && lineStarts.contentEquals(other.lineStarts) &&
+            lineBoxes.contentEquals(other.lineBoxes)
 
     override fun hashCode(): Int = (selectionAnchor * 31 + selectionFocus) * 31 + edges.contentHashCode()
 
-    override fun toString(): String = "SemanticsText($selectionAnchor..$selectionFocus)"
+    override fun toString(): String = "SemanticsText($selectionAnchor..$selectionFocus, $lineCount lines)"
+
+    private companion object {
+        val SINGLE_LINE = intArrayOf(0)
+        val NO_BOXES = FloatArray(0)
+    }
+}
+
+/**
+ * What [Div.accessibilityText]'s provider runs in: the [window] that asks, whose text system lays
+ * out lines as they were painted, and the element's size now.
+ */
+class AccessibilityTextScope internal constructor(val window: Window, val width: Float, val height: Float)
+
+/**
+ * The text an element draws itself shows, for a screen reader: a code view's lines, say, which
+ * are no [TextInput]. Given by [Div.accessibilityText] when a screen reader asks; positions are
+ * relative to the element's box, so a reused view that moved stays right. An element whose text
+ * is too long to hand over whole (a file of 100 000 lines) gives the part around the caret, as
+ * the lines in view, and its offsets count from that part's start.
+ */
+class AccessibilityText(
+    /** The text, lines separated by `\n`. */
+    val text: String,
+    /** Where the selection began, an offset into [text]. */
+    val selectionAnchor: Int,
+    /** Where the caret is. */
+    val selectionFocus: Int,
+    /** For each offset from 0 to the text's length, the x of a caret before it, relative to the element's box. */
+    val caretXs: FloatArray,
+    /** The offset where each line starts, in order; the first is 0. */
+    val lineStarts: IntArray,
+    /** Each line's top and height, relative to the element's box: two numbers per line. */
+    val lineBoxes: FloatArray,
+) {
+    init {
+        require(caretXs.size == text.length + 1) { "caretXs needs one x for each offset from 0 to ${text.length}" }
+        require(lineStarts.isNotEmpty() && lineStarts[0] == 0) { "lineStarts begins with 0" }
+        require(lineBoxes.size == lineStarts.size * 2) { "lineBoxes needs a top and a height for each line" }
+    }
+
+    /** As [SemanticsText] in window coordinates, for an element whose box is [box]. */
+    internal fun placedIn(box: Rect): SemanticsText {
+        val edges = FloatArray(caretXs.size) { box.x + caretXs[it] }
+        var right = 0f
+        for (x in caretXs) right = maxOf(right, x)
+        val boxes = FloatArray(lineBoxes.size) { if (it % 2 == 0) box.y + lineBoxes[it] else lineBoxes[it] }
+        val top = boxes[0]
+        val bottom = boxes[boxes.size - 2] + boxes[boxes.size - 1]
+        val length = text.length
+        return SemanticsText(
+            selectionAnchor.coerceIn(0, length), selectionFocus.coerceIn(0, length), edges,
+            Rect(box.x, top, right, bottom - top), lineStarts.copyOf(), boxes,
+        )
+    }
 }
 
 /** The semantics of a window's last painted frame, see [Window.semantics]. */
@@ -309,13 +422,14 @@ internal class SemanticsBuilder(private val window: Window) {
         }
         val text = props?.label ?: (if (merges) label.toString() else "")
         val input = element as? TextInput
+        val drawn = if (input == null) props?.text?.invoke(AccessibilityTextScope(window, box.width, box.height)) else null
         val node = SemanticsNode(
             id = window.semanticsId(elementId),
             parent = parent?.id ?: -1,
             role = role,
             // Text that only shows is read as its text, not as a field's value.
             label = text.ifEmpty { if (input?.isReadOnly == true) input.currentText else input?.placeholderText ?: "" },
-            value = props?.valueText ?: input?.currentText?.takeIf { !input.isReadOnly },
+            value = props?.valueText ?: drawn?.text ?: input?.currentText?.takeIf { !input.isReadOnly },
             checked = props?.checked,
             range = props?.range,
             enabled = element.enabled,
@@ -324,12 +438,29 @@ internal class SemanticsBuilder(private val window: Window) {
             bounds = box,
             visibleBounds = visible,
             actions = actions,
-            editable = input != null && !input.isReadOnly,
-            text = input?.accessibilityText(box),
+            editable = (input != null && !input.isReadOnly) || (drawn != null && props?.setText != null),
+            text = input?.semanticsText(box) ?: drawn?.placedIn(box),
+            selected = props?.selected,
+            expanded = props?.expanded,
+            level = props?.level ?: 0,
         )
         attach(node, parent)
         if (!merges) {
             for (child in element.children) walk(child, childX, childY, node, merging = false, visible = visible)
+            if (node.focused && (role == Role.List || role == Role.Tree || role == Role.TabList)) passFocusToSelected(node)
+        }
+    }
+
+    // A focused list's selected row takes its focus for a screen reader, when the row cannot
+    // have the focus itself: the keys go to the list, but what they move is the row.
+    private fun passFocusToSelected(list: SemanticsNode) {
+        for (child in list.childIds) {
+            val row = nodes[child] ?: continue
+            if (row.selected == true && !row.focusable) {
+                row.focused = true
+                list.focused = false
+                return
+            }
         }
     }
 }

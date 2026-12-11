@@ -353,7 +353,7 @@ class TextInput internal constructor(
      * this frame: the text's place is kept relative to the field, which a reused view may have
      * moved since it was painted. Null before the field was painted.
      */
-    internal fun accessibilityText(box: Rect): SemanticsText? {
+    internal fun semanticsText(box: Rect): SemanticsText? {
         val cx = window ?: return null
         if (edit.lineBottom == 0f) return null
         val text = value

@@ -43,6 +43,10 @@ enum {
     KPUI_AK_ROLE_LIST = ACCESSKIT_ROLE_LIST,
     KPUI_AK_ROLE_SCROLL_VIEW = ACCESSKIT_ROLE_SCROLL_VIEW,
     KPUI_AK_ROLE_TEXT_RUN = ACCESSKIT_ROLE_TEXT_RUN,
+    KPUI_AK_ROLE_MULTILINE_TEXT_INPUT = ACCESSKIT_ROLE_MULTILINE_TEXT_INPUT,
+    KPUI_AK_ROLE_TREE = ACCESSKIT_ROLE_TREE,
+    KPUI_AK_ROLE_TREE_ITEM = ACCESSKIT_ROLE_TREE_ITEM,
+    KPUI_AK_ROLE_TAB_LIST = ACCESSKIT_ROLE_TAB_LIST,
 
     KPUI_AK_ACTION_CLICK = ACCESSKIT_ACTION_CLICK,
     KPUI_AK_ACTION_FOCUS = ACCESSKIT_ACTION_FOCUS,
@@ -88,6 +92,9 @@ static struct {
     __typeof__(accesskit_node_set_max_numeric_value) *node_set_max_numeric_value;
     __typeof__(accesskit_node_set_disabled) *node_set_disabled;
     __typeof__(accesskit_node_set_read_only) *node_set_read_only;
+    __typeof__(accesskit_node_set_selected) *node_set_selected;
+    __typeof__(accesskit_node_set_expanded) *node_set_expanded;
+    __typeof__(accesskit_node_set_level) *node_set_level;
     __typeof__(accesskit_node_set_clips_children) *node_set_clips_children;
     __typeof__(accesskit_node_set_character_lengths) *node_set_character_lengths;
     __typeof__(accesskit_node_set_character_positions) *node_set_character_positions;
@@ -135,6 +142,9 @@ static int kpui_ak_load(void) {
         KPUI_AK_FIND(node_set_max_numeric_value, accesskit_node_set_max_numeric_value)
         KPUI_AK_FIND(node_set_disabled, accesskit_node_set_disabled)
         KPUI_AK_FIND(node_set_read_only, accesskit_node_set_read_only)
+        KPUI_AK_FIND(node_set_selected, accesskit_node_set_selected)
+        KPUI_AK_FIND(node_set_expanded, accesskit_node_set_expanded)
+        KPUI_AK_FIND(node_set_level, accesskit_node_set_level)
         KPUI_AK_FIND(node_set_clips_children, accesskit_node_set_clips_children)
         KPUI_AK_FIND(node_set_character_lengths, accesskit_node_set_character_lengths)
         KPUI_AK_FIND(node_set_character_positions, accesskit_node_set_character_positions)
@@ -182,6 +192,9 @@ static void kpui_ak_node_set_range(void *node, double value, double min, double 
 }
 static void kpui_ak_node_set_disabled(void *node) { kpui_ak.node_set_disabled(node); }
 static void kpui_ak_node_set_read_only(void *node) { kpui_ak.node_set_read_only(node); }
+static void kpui_ak_node_set_selected(void *node, int selected) { kpui_ak.node_set_selected(node, selected != 0); }
+static void kpui_ak_node_set_expanded(void *node, int expanded) { kpui_ak.node_set_expanded(node, expanded != 0); }
+static void kpui_ak_node_set_level(void *node, int level) { kpui_ak.node_set_level(node, (size_t)level); }
 static void kpui_ak_node_set_clips_children(void *node) { kpui_ak.node_set_clips_children(node); }
 
 /*

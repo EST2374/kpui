@@ -622,7 +622,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         box.div {
             id("bottomTab:$name")
             row(); itemsCenter(); h(24.px); px(8.px); rounded(4.px); cursorPointer(); keepFocus()
-            role(Role.Tab); label(name)
+            role(Role.Tab); label(name); selected(on)
             if (on) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
             textColor(if (on) palette.text else palette.textMuted)
             text(name) { medium() }

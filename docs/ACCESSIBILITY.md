@@ -40,7 +40,18 @@ div {
 
 // A text read as a heading.
 text("Settings") { role(Role.Heading) }
+
+// A text the element draws itself, line by line: what is in view, with the caret.
+div {
+    focusable(); label("Notes")
+    accessibilityText { AccessibilityText(shown, caret, caret, caretXs, lineStarts, lineBoxes) }
+    onAccessibilitySelect { anchor, focus -> select(anchor, focus) }
+}
 ```
+
+`tree` and `tabBar` say what they are by themselves: tree items with their level, folded or
+not, and selected; tabs selected. A row of your own list says so with `selected(true)`; a
+focused list (`role(Role.List)`, `Tree`, `TabList`) hands the screen reader's focus to it.
 
 Tests read the tree as text: `window.semantics().dump()` gives one line per node
 (`Button "Save"`, `Checkbox "Agree" checked`), and `window.performAccessibilityAction(...)`
@@ -117,6 +128,21 @@ moves one step towards the number. On 2026-12-09, the same way: a text field's t
 character boxes through AT-SPI's Text interface, text typed through EditableText, and the caret
 and selection set and read back, also with a non-ASCII letter and an emoji in the text.
 
+The editor (track E) is checked the same way; `KPUI_ARGS` holds a program's arguments:
+
+```bash
+./gradlew :examples:editor:native:linkDebugExecutableLinuxX64
+KPUI_ARGS=path/to/App.kt kpui-native/scripts/check-atspi.sh \
+    examples/editor/native/build/bin/linuxX64/debugExecutable/kpui-editor.kexe \
+    --select "App.kt:entry=17..17" --text "App.kt:entry"
+```
+
+It prints the project tree (tree items, the open file selected), the tabs, and the code as a
+multi-line entry named after the file, then its lines with the box of each line's first
+character and the caret where it was set. Checked on 2026-12-11 that way, natively and on the
+JVM. AccessKit 0.23.2 does not pass a tree item's level and folding on to AT-SPI, though kpui
+gives them; the JVM window says "collapsed" for a folded folder, but no level.
+
 ## The JVM window (Orca, NVDA, VoiceOver)
 
 A desktop window on the JVM (`dev.kpui.desktop.application`) gives its semantics to AWT, which
@@ -164,5 +190,7 @@ checked.
   untested, and on macOS Skiko may need `initializeCAccessible` for VoiceOver to find it. The
   native hosts on macOS and Windows come with M6's part 6.
 - Tab follows the order of painting, not the semantics tree (the same for the components).
+- A tree item's level and folding reach AT-SPI from the JVM window only in part (folding) and
+  natively not at all, until AccessKit passes them on; Android has no level either.
 
 See the roadmap, M8.

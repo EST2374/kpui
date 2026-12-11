@@ -161,6 +161,11 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
             info.isChecked = node.checked == true
         }
         if (node.role == Role.Heading && Build.VERSION.SDK_INT >= 28) info.isHeading = true
+        if (node.selected != null) info.isSelected = node.selected == true
+        // A tree item that folds says so in words, as TalkBack has no state for it.
+        if (node.expanded != null && Build.VERSION.SDK_INT >= 30 && node.value == null) {
+            info.stateDescription = if (node.expanded == true) "expanded" else "collapsed"
+        }
         info.isEnabled = node.enabled
         info.isFocusable = node.focusable
         info.isFocused = node.focused
@@ -315,7 +320,7 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
     }
 
     private fun classNameOf(role: Role): String = when (role) {
-        Role.Button, Role.MenuItem, Role.Tab -> "android.widget.Button"
+        Role.Button, Role.MenuItem, Role.Tab, Role.TreeItem -> "android.widget.Button"
         Role.Checkbox -> "android.widget.CheckBox"
         Role.Switch -> "android.widget.Switch"
         Role.RadioButton -> "android.widget.RadioButton"
@@ -324,7 +329,8 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
         Role.TextField -> "android.widget.EditText"
         Role.Image -> "android.widget.ImageView"
         Role.ScrollView -> "android.widget.ScrollView"
-        Role.List -> "android.widget.ListView"
+        Role.List, Role.Tree -> "android.widget.ListView"
+        Role.TabList -> "android.widget.TabWidget"
         Role.Text, Role.Heading -> "android.widget.TextView"
         else -> "android.view.View"
     }

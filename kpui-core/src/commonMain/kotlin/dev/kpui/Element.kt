@@ -755,6 +755,35 @@ open class Div : Element(), Styled, ParentElement {
     /** Whether a checkbox, switch or radio button is on, for a screen reader. */
     fun checked(value: Boolean): Div = apply { semanticsProps().checked = value }
 
+    /** Whether a tab, a tree item or a list row is the chosen one, for a screen reader. */
+    fun selected(value: Boolean): Div = apply { semanticsProps().selected = value }
+
+    /** Whether a tree item's children show, for a screen reader; leave it out for an item without children. */
+    fun expanded(value: Boolean): Div = apply { semanticsProps().expanded = value }
+
+    /** How deep a tree item is, 1 for the top, for a screen reader. */
+    fun level(value: Int): Div = apply { semanticsProps().level = value }
+
+    /**
+     * The text an element that draws it itself shows, for a screen reader, as a [TextInput]'s
+     * is told: the element becomes a text field whose characters, words and lines can be read
+     * and whose caret is followed. [provider] runs only when a screen reader asks, after a
+     * frame; see [AccessibilityText] for a text too long to give whole. With
+     * [onAccessibilitySelect] the screen reader can move the caret, with
+     * [onAccessibilitySetText] change the text.
+     */
+    fun accessibilityText(provider: AccessibilityTextScope.() -> AccessibilityText?): Div = apply {
+        val props = semanticsProps()
+        props.text = provider
+        if (props.role == null) props.role = Role.TextField
+    }
+
+    /** Moves the caret or selects in the text of [accessibilityText], as a screen reader asks (offsets into that text). */
+    fun onAccessibilitySelect(handler: (anchor: Int, focus: Int) -> Unit): Div = apply { semanticsProps().selectText = handler }
+
+    /** Replaces the text of [accessibilityText] with what a screen reader gives, as dictation does. */
+    fun onAccessibilitySetText(handler: (text: String) -> Unit): Div = apply { semanticsProps().setText = handler }
+
     /**
      * Runs [handler] when an assistive technology asks for [action], e.g. [AccessibilityAction.Increment]
      * on a slider. [AccessibilityAction.Default] defaults to the element's click handler.

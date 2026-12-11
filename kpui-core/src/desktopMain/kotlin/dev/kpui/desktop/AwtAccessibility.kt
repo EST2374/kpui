@@ -4,6 +4,7 @@ import dev.kpui.AccessibilityAction
 import dev.kpui.Rect
 import dev.kpui.Role
 import dev.kpui.SemanticsNode
+import dev.kpui.SemanticsText
 import dev.kpui.SemanticsTree
 import dev.kpui.SemanticsUpdate
 import dev.kpui.Window
@@ -27,6 +28,8 @@ import javax.accessibility.AccessibleAction
 import javax.accessibility.AccessibleComponent
 import javax.accessibility.AccessibleContext
 import javax.accessibility.AccessibleEditableText
+import javax.accessibility.AccessibleExtendedText
+import javax.accessibility.AccessibleTextSequence
 import javax.accessibility.AccessibleRole
 import javax.accessibility.AccessibleState
 import javax.accessibility.AccessibleStateSet
@@ -243,7 +246,8 @@ internal class AwtAccessibility(
      * always tells the last frame; a node that left the tree answers with nothing.
      */
     private inner class NodeContext(val id: Int) :
-        AccessibleContext(), Accessible, AccessibleComponent, AccessibleAction, AccessibleValue, AccessibleEditableText {
+        AccessibleContext(), Accessible, AccessibleComponent, AccessibleAction, AccessibleValue, AccessibleEditableText,
+        AccessibleExtendedText {
 
         private val node: SemanticsNode? get() = tree().node(id)
 
@@ -435,11 +439,14 @@ internal class AwtAccessibility(
             val x = node.bounds.x + p.x / units
             val y = node.bounds.y + p.y / units
             if (y < text.line.y || y >= text.line.bottom) return@ui -1
-            val length = content.length
-            for (i in 0 until length) {
-                val a = text.caretX(i)
-                val b = text.caretX(i + 1)
-                if (x >= minOf(a, b) && x < maxOf(a, b)) return@ui i
+            for (index in 0 until text.lineCount) {
+                val line = text.lineBounds(index)
+                if (y < line.y || y >= line.bottom) continue
+                for (i in text.lineStart(index) until minOf(text.lineEnd(index), content.length)) {
+                    val a = text.caretX(i)
+                    val b = text.caretX(i + 1)
+                    if (x >= minOf(a, b) && x < maxOf(a, b)) return@ui i
+                }
             }
             -1
         }
@@ -450,13 +457,42 @@ internal class AwtAccessibility(
             if (i < 0 || i >= content.length) return@ui null
             val a = text.caretX(i)
             val b = text.caretX(i + 1)
-            val box = Rect(minOf(a, b), text.line.y, kotlin.math.abs(b - a), text.line.height)
+            val line = text.lineBounds(text.lineOf(i))
+            // A line break has no width of its own: it is told as a caret's width at the line's end.
+            val box = Rect(minOf(a, b), line.y, maxOf(kotlin.math.abs(b - a), if (content[i] == '\n') 1f else 0f), line.height)
             awtRect(box, node.bounds.x, node.bounds.y, unitsPerPixel())
         }
 
         override fun getAtIndex(part: Int, index: Int): String? = ui { textPart(content, part, index, 0) }
         override fun getAfterIndex(part: Int, index: Int): String? = ui { textPart(content, part, index, 1) }
         override fun getBeforeIndex(part: Int, index: Int): String? = ui { textPart(content, part, index, -1) }
+
+        // AccessibleExtendedText: lines, which the ATK wrapper asks for by line boundaries.
+        override fun getTextSequenceAt(part: Int, index: Int): AccessibleTextSequence? = ui { sequence(part, index, 0) }
+        override fun getTextSequenceAfter(part: Int, index: Int): AccessibleTextSequence? = ui { sequence(part, index, 1) }
+        override fun getTextSequenceBefore(part: Int, index: Int): AccessibleTextSequence? = ui { sequence(part, index, -1) }
+
+        override fun getTextBounds(start: Int, end: Int): Rectangle? = ui {
+            val node = node ?: return@ui null
+            val text = node.text ?: return@ui null
+            if (start < 0 || end > content.length || start >= end) return@ui null
+            var box: Rect? = null
+            for (i in start until end) {
+                val a = text.caretX(i)
+                val b = text.caretX(i + 1)
+                val line = text.lineBounds(text.lineOf(i))
+                val char = Rect(minOf(a, b), line.y, kotlin.math.abs(b - a), line.height)
+                box = box?.let { Rect.ltrb(minOf(it.x, char.x), minOf(it.y, char.y), maxOf(it.right, char.right), maxOf(it.bottom, char.bottom)) } ?: char
+            }
+            box?.let { awtRect(it, node.bounds.x, node.bounds.y, unitsPerPixel()) }
+        }
+
+        private fun sequence(part: Int, index: Int, step: Int): AccessibleTextSequence? {
+            val text = node?.text
+            val range = if (part == AccessibleExtendedText.LINE && text != null) lineRange(text, content.length, index, step)
+            else textRange(content, part, index, step)
+            return range?.let { AccessibleTextSequence(it.first, it.last + 1, content.substring(it.first, it.last + 1)) }
+        }
 
         override fun getCharacterAttribute(i: Int): AttributeSet = SimpleAttributeSet.EMPTY
 
@@ -567,6 +603,10 @@ private fun awtRole(role: Role): AccessibleRole = when (role) {
     Role.List -> AccessibleRole.LIST
     Role.ScrollView -> AccessibleRole.SCROLL_PANE
     Role.Text -> AccessibleRole.LABEL
+    Role.Tree -> AccessibleRole.TREE
+    // AWT has no role for a tree's row; Swing's JTree rows are labels too.
+    Role.TreeItem -> AccessibleRole.LABEL
+    Role.TabList -> AccessibleRole.PAGE_TAB_LIST
 }
 
 /** The states of [node]; an empty set for a node that left the tree. */
@@ -581,9 +621,15 @@ private fun stateSet(node: SemanticsNode?): AccessibleStateSet {
         states.add(AccessibleState.SHOWING)
     }
     if (node.checked == true) states.add(AccessibleState.CHECKED)
-    if (node.editable) {
-        states.add(AccessibleState.EDITABLE)
-        states.add(AccessibleState.SINGLE_LINE)
+    if (node.selected != null) states.add(AccessibleState.SELECTABLE)
+    if (node.selected == true) states.add(AccessibleState.SELECTED)
+    if (node.expanded != null) {
+        states.add(AccessibleState.EXPANDABLE)
+        states.add(if (node.expanded) AccessibleState.EXPANDED else AccessibleState.COLLAPSED)
+    }
+    if (node.editable) states.add(AccessibleState.EDITABLE)
+    if (node.editable || node.text != null) {
+        states.add(if ((node.text?.lineCount ?: 1) > 1) AccessibleState.MULTI_LINE else AccessibleState.SINGLE_LINE)
     }
     if (node.role == Role.Slider) states.add(AccessibleState.HORIZONTAL)
     return states
@@ -605,11 +651,25 @@ private fun awtRect(rect: Rect, originX: Float, originY: Float, units: Float): R
  * The character, word or sentence of [text] at [index] ([step] 0), the one after it (1) or
  * the one before it (-1), as [AccessibleText] asks; `null` past either end.
  */
-internal fun textPart(text: String, part: Int, index: Int, step: Int): String? {
+internal fun textPart(text: String, part: Int, index: Int, step: Int): String? =
+    textRange(text, part, index, step)?.let { text.substring(it.first, it.last + 1) }
+
+/** The line of [text] (of [length] UTF-16 units) at [index] ([step] 0), after it (1) or before it (-1), with its line break. */
+internal fun lineRange(text: SemanticsText, length: Int, index: Int, step: Int): IntRange? {
+    if (index < 0 || index > length) return null
+    val line = text.lineOf(index) + step
+    if (line !in 0 until text.lineCount) return null
+    val start = text.lineStart(line)
+    val end = minOf(text.lineEnd(line), length)
+    return if (start < end) start until end else null
+}
+
+/** Where the part [textPart] gives lies in [text]: its first and last UTF-16 unit. */
+internal fun textRange(text: String, part: Int, index: Int, step: Int): IntRange? {
     if (text.isEmpty()) return null
     if (part == AccessibleText.CHARACTER) {
         val at = index + step
-        return if (at in text.indices) text.substring(at, at + 1) else null
+        return if (at in text.indices) at..at else null
     }
     val breaks = when (part) {
         AccessibleText.WORD -> BreakIterator.getWordInstance()
@@ -632,5 +692,5 @@ internal fun textPart(text: String, part: Int, index: Int, step: Int): String? {
         }
     }
     if (start == BreakIterator.DONE || end == BreakIterator.DONE || start >= end) return null
-    return text.substring(start, end)
+    return start until end
 }

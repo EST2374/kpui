@@ -134,4 +134,28 @@ class PanesTest {
         key(Keys.Left)
         assertEquals(284f, view.width)
     }
+
+    @Test
+    fun aScreenReaderHearsTheTreesLevelsFoldsAndTheChosenTab() {
+        view.expanded = setOf("src")
+        view.selected = "src/A.kt"
+        host.renderFrame()
+        assertEquals(
+            """
+            Tree
+              TreeItem "src" expanded level=1
+              TreeItem "A.kt" selected level=2
+              TreeItem "B.kt" level=2
+              TreeItem "README" level=1
+            Slider "Resize"
+            TabList
+              Tab "a.kt" selected
+              Tab "b.kt, modified"
+              Tab "c.kt"
+            """.trimIndent() + "\n",
+            window.semantics().dump(),
+        )
+        assertTrue(window.semantics().find("a.kt")!!.selected == true)
+        assertTrue(window.semantics().find("c.kt")!!.selected == false)
+    }
 }

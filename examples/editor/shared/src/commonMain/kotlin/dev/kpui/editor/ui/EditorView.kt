@@ -120,6 +120,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.documentKey = ++opened
         filePath = from
         fileName = name
+        code.accessibilityName = name
         error = null
         loading = false
         closeFind()

@@ -114,8 +114,10 @@ internal class NativeAccessibility private constructor(
      */
     private fun select(target: ULong, anchorNode: ULong, anchorIndex: Int, focusNode: ULong, focusIndex: Int) {
         val field = (target and 0xFFFF_FFFFuL).toInt()
-        val text = host.window.semantics().node(field)?.value ?: return
-        val runs = AccessKitTextRuns(text)
+        val node = host.window.semantics().node(field) ?: return
+        val text = node.value ?: return
+        // The runs as they were sent: cut at the same lines.
+        val runs = AccessKitTextRuns(text, node.text?.let { t -> IntArray(t.lineCount) { t.lineStart(it) } } ?: intArrayOf(0))
         fun offset(node: ULong, index: Int): Int {
             val run = accessKitRunOf(node)
             return if (run < 0) 0 else runs.offset(run, index)
@@ -199,7 +201,7 @@ private fun pushNode(update: COpaquePointer, node: SemanticsNode) {
         kpui_ak_update_push(update, node.id.toULong(), made)
         return
     }
-    val runs = AccessKitTextRuns(value)
+    val runs = AccessKitTextRuns(value, IntArray(text.lineCount) { text.lineStart(it) })
     for (run in 0 until runs.runCount) kpui_ak_node_push_child(made, accessKitRunId(node.id, run))
     val anchor = runs.position(text.selectionAnchor)
     val focus = runs.position(text.selectionFocus)
@@ -215,7 +217,7 @@ private fun pushNode(update: COpaquePointer, node: SemanticsNode) {
 
 /**
  * The [run]th run of a text field as AccessKit's `TextRun`: its text, and where its characters
- * are, from the caret positions the field gave; as wide as its characters, on the field's line.
+ * are, from the caret positions the field gave; as wide as its characters, on its line.
  */
 private fun textRunNode(runs: AccessKitTextRuns, run: Int, text: SemanticsText): COpaquePointer = memScoped {
     val made = kpui_ak_node_new(KPUI_AK_ROLE_TEXT_RUN.toInt()) ?: error("AccessKit could not make a node")
@@ -243,7 +245,7 @@ private fun textRunNode(runs: AccessKitTextRuns, run: Int, text: SemanticsText):
         widths[i] = kotlin.math.abs(b - a)
         if (runs.isWordStart(first + i)) words[wordCount++] = i.toUByte()
     }
-    val line = text.line
+    val line = text.lineBounds(runs.runLines[run])
     kpui_ak_node_set_bounds(made, left.toDouble(), line.y.toDouble(), right.toDouble(), (line.y + line.height).toDouble())
     kpui_ak_node_set_value(made, runs.runText(run))
     kpui_ak_node_set_text_run(made, count.convert(), lengths, positions, widths, wordCount.convert(), words)
@@ -251,7 +253,9 @@ private fun textRunNode(runs: AccessKitTextRuns, run: Int, text: SemanticsText):
 }
 
 private fun accessKitNode(node: SemanticsNode): COpaquePointer {
-    val made = kpui_ak_node_new(accessKitRole(node.role).toInt()) ?: error("AccessKit could not make a node")
+    // A text of several lines is a multi-line input, so that a screen reader reads it by lines.
+    val role = if (node.role == Role.TextField && (node.text?.lineCount ?: 1) > 1) KPUI_AK_ROLE_MULTILINE_TEXT_INPUT else accessKitRole(node.role)
+    val made = kpui_ak_node_new(role.toInt()) ?: error("AccessKit could not make a node")
     val bounds = node.bounds
     kpui_ak_node_set_bounds(
         made, bounds.x.toDouble(), bounds.y.toDouble(),
@@ -265,6 +269,9 @@ private fun accessKitNode(node: SemanticsNode): COpaquePointer {
     node.value?.let { kpui_ak_node_set_value(made, it) }
     node.range?.let { kpui_ak_node_set_range(made, it.value.toDouble(), it.min.toDouble(), it.max.toDouble()) }
     node.checked?.let { kpui_ak_node_set_toggled(made, (if (it) KPUI_AK_TOGGLED_TRUE else KPUI_AK_TOGGLED_FALSE).toInt()) }
+    node.selected?.let { kpui_ak_node_set_selected(made, if (it) 1 else 0) }
+    node.expanded?.let { kpui_ak_node_set_expanded(made, if (it) 1 else 0) }
+    if (node.level > 0) kpui_ak_node_set_level(made, node.level)
     if (!node.enabled) kpui_ak_node_set_disabled(made)
     if (node.role == Role.TextField && !node.editable) kpui_ak_node_set_read_only(made)
     if (node.role == Role.ScrollView) kpui_ak_node_set_clips_children(made)
@@ -298,6 +305,9 @@ private fun accessKitRole(role: Role): UInt = when (role) {
     Role.TextField -> KPUI_AK_ROLE_TEXT_INPUT
     Role.Heading -> KPUI_AK_ROLE_HEADING
     Role.Image -> KPUI_AK_ROLE_IMAGE
+    Role.Tree -> KPUI_AK_ROLE_TREE
+    Role.TreeItem -> KPUI_AK_ROLE_TREE_ITEM
+    Role.TabList -> KPUI_AK_ROLE_TAB_LIST
     Role.Tab -> KPUI_AK_ROLE_TAB
     Role.MenuItem -> KPUI_AK_ROLE_MENU_ITEM
     Role.Menu -> KPUI_AK_ROLE_MENU

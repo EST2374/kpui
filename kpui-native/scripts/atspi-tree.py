@@ -12,7 +12,7 @@ starts the program on a bus of its own. Arguments:
   --select NAME:ROLE=A..B
                      select in a text field through AT-SPI's Text interface (A..A moves the caret)
   --text NAME:ROLE   print what AT-SPI's Text interface reads of an element: text, caret,
-                     selection, the words and the first character's box
+                     selection, the words, the first character's box and the lines
 Roles are AT-SPI's names: "button", "check box", "radio button", "slider", ...
 """
 import argparse
@@ -40,9 +40,15 @@ def application(name):
 def describe(node):
     parts = [node.get_role_name(), repr(node.get_name())]
     states = node.get_state_set()
-    for state in (Atspi.StateType.CHECKED, Atspi.StateType.FOCUSED, Atspi.StateType.FOCUSABLE):
+    for state in (Atspi.StateType.CHECKED, Atspi.StateType.SELECTED, Atspi.StateType.EXPANDED,
+                  Atspi.StateType.FOCUSED, Atspi.StateType.FOCUSABLE, Atspi.StateType.MULTI_LINE):
         if states.contains(state):
             parts.append(state.value_nick)
+    if states.contains(Atspi.StateType.EXPANDABLE) and not states.contains(Atspi.StateType.EXPANDED):
+        parts.append("collapsed")
+    level = (node.get_attributes() or {}).get("level")
+    if level:
+        parts.append("level=" + level)
     if not states.contains(Atspi.StateType.SENSITIVE):
         parts.append("disabled")
     value = node.get_value_iface()
@@ -156,6 +162,17 @@ def print_text(node):
     if count > 0:
         box = text.get_character_extents(node, 0, Atspi.CoordType.WINDOW)
         print("  first character @%d,%d %dx%d" % (box.x, box.y, box.width, box.height))
+    # Lines, as Orca reads them with the arrow keys, each with the box of its first character.
+    offset = 0
+    lines = 0
+    while offset < count and lines < 8:
+        line = text.get_string_at_offset(node, offset, Atspi.TextGranularity.LINE)
+        if line.end_offset <= offset:
+            break
+        box = text.get_character_extents(node, line.start_offset, Atspi.CoordType.WINDOW)
+        print("  line %d..%d @%d,%d %r" % (line.start_offset, line.end_offset, box.x, box.y, line.content))
+        offset = line.end_offset
+        lines += 1
 
 
 main()

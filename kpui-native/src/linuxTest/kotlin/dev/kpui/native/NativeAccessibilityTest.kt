@@ -1,6 +1,7 @@
 package dev.kpui.native
 
 import dev.kpui.AccessibilityAction
+import dev.kpui.AccessibilityText
 import dev.kpui.Element
 import dev.kpui.Role
 import dev.kpui.View
@@ -35,6 +36,8 @@ class NativeAccessibilityTest {
         var count by state(0)
         var name by state("")
         var volume by state(4)
+        var lines by state(false)
+        var selection = 0 to 0
         val log = ArrayList<String>()
 
         override fun render(): Element = div {
@@ -53,6 +56,23 @@ class NativeAccessibilityTest {
                 for (i in 0 until 5) div { h(20.px); onClick {}; text("Row $i") }
             }
             textInput(name, { name = it }) { w(80.px); placeholder("Name") }
+            if (lines) {
+                // A text the element draws itself, of two lines, as a code view gives it (E4).
+                div {
+                    h(40.px); w(100.px); focusable(); label("Code")
+                    accessibilityText {
+                        AccessibilityText(
+                            "ab\ncd", selection.first, selection.second,
+                            floatArrayOf(0f, 8f, 16f, 0f, 8f, 16f), intArrayOf(0, 3), floatArrayOf(0f, 20f, 20f, 20f),
+                        )
+                    }
+                    onAccessibilitySelect { anchor, focus -> selection = anchor to focus; log.add("select $anchor $focus") }
+                }
+                div {
+                    role(Role.Tree)
+                    div { h(20.px); role(Role.TreeItem); level(1); expanded(true); selected(true); text("src") }
+                }
+            }
         }
     }
 
@@ -210,5 +230,58 @@ class NativeAccessibilityTest {
         assertEquals(300, long.offset(1, 45))
         assertEquals(1, accessKitRunOf(accessKitRunId(7, 1)))
         assertEquals(-1, accessKitRunOf(7uL))
+    }
+
+    @Test
+    fun aTextOfSeveralLinesIsCutAtItsLines() {
+        if (!accessKitHere()) return
+        // Lines start at 0, 4 and 5: "one\n", "\n" and "three"; a run ends with its line break.
+        val runs = AccessKitTextRuns("one\n\nthree", intArrayOf(0, 4, 5))
+        assertEquals(3, runs.runCount)
+        assertEquals(listOf("one\n", "\n", "three"), (0 until runs.runCount).map { runs.runText(it) })
+        assertEquals(listOf(0, 1, 2), runs.runLines.toList())
+        // The caret before the line break is in the first run, after it at the start of the next.
+        assertEquals(3L, runs.position(3))
+        assertEquals(1L shl 32, runs.position(4))
+        assertEquals((2L shl 32) or 2L, runs.position(7))
+        assertEquals(7, runs.offset(2, 2))
+        // A text that ends with a line break has an empty last line, where a caret can be.
+        val trailing = AccessKitTextRuns("a\n", intArrayOf(0, 2))
+        assertEquals(2, trailing.runCount)
+        assertEquals("", trailing.runText(1))
+        assertEquals(1L shl 32, trailing.position(2))
+    }
+
+    @Test
+    fun aDrawnTextOfSeveralLinesIsAMultiLineInputWithARunPerLine() {
+        if (!accessKitHere()) return
+        form.selection = 4 to 4
+        form.lines = true
+        loop.step(0)
+        val code = idOf("Code")
+        val tree = printed(changed = null)
+        val first = accessKitRunId(code, 0)
+        val second = accessKitRunId(code, 1)
+        assertContains(tree, "(#$code, Node { role: MultilineTextInput")
+        assertContains(tree, "(#$first, Node { role: TextRun, value: \"ab\\n\"")
+        assertContains(tree, "(#$second, Node { role: TextRun, value: \"cd\"")
+        assertContains(tree, "focus: TextPosition { node: #$second, character_index: 1 }")
+        // Each run lies on its own line.
+        val y = host.window.semantics().node(code)!!.bounds.y
+        assertContains(tree, "y0: ${y + 20f}")
+        host.accessibility!!.simulateSelection(code, second, 0, second, 2)
+        loop.step(0)
+        loop.step(0)
+        assertEquals(3 to 5, form.selection)
+    }
+
+    @Test
+    fun aTreeItemSaysItsLevelAndWhetherItIsExpandedAndSelected() {
+        if (!accessKitHere()) return
+        form.lines = true
+        loop.step(0)
+        val tree = printed(changed = null)
+        assertContains(tree, "Node { role: Tree,")
+        assertContains(tree, "Node { role: TreeItem, actions: [ScrollIntoView], label: \"src\", level: 1, is_expanded: true, is_selected: true")
     }
 }

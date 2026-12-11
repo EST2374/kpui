@@ -173,3 +173,25 @@ and what would have helped. When a framework change resolves a point, mark it *D
     so the editor has its own `OpenedProbe`; each program reads `/proc/self/status` itself.
     *Would help:* a callback after the next frame on `Window` (`afterNextFrame { }`), and the
     hosts' start-up and memory report behind one flag.
+
+## Stage E4 (screen readers, part 2)
+
+34. **An element that draws its own text was a button of its numbers.** The code view paints
+    lines itself (gutter, highlights, the caret) and takes keys as a focusable `div`, so M8's
+    tree made it a `Button` named after all the texts inside it: "1 # kpui 2". Text fields had
+    caret and characters for a screen reader, but only `TextInput` could give them, and in one
+    line. kpui now has `accessibilityText { }` for such elements, with lines, and
+    `onAccessibilitySelect`/`onAccessibilitySetText` for what a screen reader sends back.
+    What it should give is a choice: the whole document every frame is too much for 100 000
+    lines, so the editor gives the lines in view and the caret's, and maps offsets.
+35. **Lists say nothing about their rows.** `tree` was a `List` of `MenuItem`s whose names began
+    with the arrow ("▾ src"), and the tab bar a `List` of `Tab`s with no word of which one is
+    open. There was no way to say selected, expanded or a level, and keyboard focus stays on the
+    list, so a screen reader heard the list and never the row. Now `selected`, `expanded` and
+    `level` exist, and a focused list hands the screen reader's focus to its selected row.
+    *Would help:* nothing more; noted because every custom list met it.
+36. **The AT-SPI scripts ran one program only.** Both check scripts started the gallery and
+    had no way to pass arguments. They now take `KPUI_ARGS` (and on the JVM the program, its
+    main class and its window's title), which is how the editor was checked. AccessKit 0.23.2
+    keeps a tree item's level and folding but does not pass them to AT-SPI; that waits for a
+    newer AccessKit.
