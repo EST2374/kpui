@@ -195,3 +195,32 @@ and what would have helped. When a framework change resolves a point, mark it *D
     main class and its window's title), which is how the editor was checked. AccessKit 0.23.2
     keeps a tree item's level and folding but does not pass them to AT-SPI; that waits for a
     newer AccessKit.
+
+## Stage EM1 (touch editing)
+
+37. **Only a text field could talk to a soft keyboard.** Android's keyboards read the words
+    before the caret and edit around it; `Window.imeText` and the calls after it knew
+    `TextInput` only, so the code view got compositions but keyboards saw an empty field and
+    could not correct or delete a word. *Done in kpui:* `Div.imeEditable(ImeEditable)` and
+    `TextKind`; `ImeText.offset` lets a file of 100 000 lines give the part around the caret
+    instead of all of it for every key.
+38. **A popover could hang only from an element or a fixed point.** A selection handle hangs
+    from a caret that moves with every scroll, which does not render the view again, so a
+    point computed in `render` stays behind. `TextInput` had an internal anchor for it.
+    *Done in kpui:* `Popover.anchorIn { bounds -> rect }`, asked each time it is painted.
+39. **Touch selection is built into `TextInput`.** Handles, a long press that extends by words,
+    dragging a handle with the finger off the caret, the toolbar and when each shows are about
+    250 lines in `TextInput`, and the code view has the same again around its own offsets.
+    *Would help:* a touch-selection helper that takes the two directions between offsets and
+    points (`offsetAt(x, y)`, `caretRect(offset)`) and the selection, and gives handles,
+    toolbar and gestures. Only the look is shared now (`textToolbar`).
+40. **A toolbar that flips below covers the handles.** `Placement.AboveCenter` goes below the
+    anchor when there is no room above, right where the handles hang; the code view makes its
+    anchor taller by a handle so the flip clears them. *Would help:* a placement that says how
+    much room to keep below the anchor when it flips.
+41. **A latched Ctrl has to fight the keyboard's composition.** Soft keyboards compose every
+    letter, so Ctrl then `a` arrives as a composition of "a", not a key. The code view takes it
+    as Ctrl+A, then has to end the composition so that the keyboard forgets it, without the
+    letter landing in the text: it ignores the commit that `endComposition` sends back.
+    *Would help:* a way for an element to drop what is composed and reset the keyboard in one
+    call (a public `cancelComposition` that also tells the host).

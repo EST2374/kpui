@@ -315,6 +315,36 @@ class DocumentTest {
     }
 
     @Test
+    fun aKeyboardComposesAWordAgainAndDeletesAroundTheCaret() {
+        // The word at the caret becomes the composition without changing, then another replaces it.
+        val document = doc("val gre|eting = 1")
+        assertEquals("greeting", document.composeRange(4, 12))
+        assertEquals("val gre|eting = 1", document.marked(), "the caret stays inside")
+        assertEquals(listOf(4, 12), document.compositionRanges!!.toList())
+        document.commitComposition("message")
+        assertEquals("val message| = 1", document.marked())
+        document.undo()
+        assertEquals("val gre|eting = 1", document.marked(), "one step")
+        assertEquals("", document.composeRange(3, 3), "an empty range composes nothing")
+        assertFalse(document.isComposing)
+
+        // Deleting around: at every caret, a step of the history; the selection stays.
+        check("ab|cd\nef|gh", "a|d\ne|h") { deleteAround(1, 1) }
+        check("ab«cd|ef", "a«cd|f") { deleteAround(1, 1) }
+        check("|ab", "|b") { deleteAround(5, 1) }
+        check("a|b|c", "|") { deleteAround(1, 1) }
+
+        // Around a composition, which stays and goes on.
+        val composing = doc("ab|")
+        composing.setComposition("xy")
+        composing.deleteAround(1, 0)
+        assertEquals("axy|", composing.marked())
+        assertEquals(listOf(1, 3), composing.compositionRanges!!.toList())
+        composing.commitComposition("z")
+        assertEquals("az|", composing.marked())
+    }
+
+    @Test
     fun columnsCountTabsToTheirStop() {
         val document = doc("\tab|")
         assertEquals(6, document.columnOf(document.primary.head))

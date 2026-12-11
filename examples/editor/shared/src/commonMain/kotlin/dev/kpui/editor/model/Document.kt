@@ -650,6 +650,65 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         onTextChange?.invoke(rope, rope.lineOf(min(ranges[0], rope.length)))
     }
 
+    /**
+     * Makes the text from [start] to [end] what is composed, without changing it, as Android's
+     * keyboards do with the word at the caret to offer others for it; returns that text. Only
+     * one caret stays: the primary's if it is inside the range, else one at its end. An empty
+     * range only ends what was composed.
+     */
+    fun composeRange(start: Int, end: Int): String {
+        finishComposition()
+        val from = min(start, end).coerceIn(0, rope.length)
+        val to = max(start, end).coerceIn(0, rope.length)
+        if (from == to) return ""
+        val caret = primary.head
+        setSelections(listOf(Selection(if (caret in from..to) caret else to)), 0)
+        composeBefore = rope
+        composeBeforeSelections = selections
+        composeBeforePrimary = primaryIndex
+        composing = intArrayOf(from, to)
+        return rope.substring(from, to)
+    }
+
+    /**
+     * Deletes [before] characters before each selection and [after] after it, or around what is
+     * composed there while an input method composes; the selections and the composition stay.
+     * Android's keyboards delete this way (`deleteSurroundingText`). Outside a composition it is
+     * a step of deleting in the history.
+     */
+    fun deleteAround(before: Int, after: Int) {
+        val ranges = composing
+        val edits = ArrayList<Edit>(selections.size * 2)
+        var lastEnd = 0
+        for (i in selections.indices) {
+            val start = if (ranges != null && 2 * i + 1 < ranges.size) ranges[2 * i] else selections[i].start
+            val end = if (ranges != null && 2 * i + 1 < ranges.size) ranges[2 * i + 1] else selections[i].end
+            val nextStart = if (i + 1 < selections.size) {
+                if (ranges != null && 2 * i + 3 < ranges.size) ranges[2 * i + 2] else selections[i + 1].start
+            } else {
+                rope.length
+            }
+            val from = max(lastEnd, start - before.coerceAtLeast(0))
+            val to = min(nextStart, end + after.coerceAtLeast(0))
+            if (from < start) edits.add(Edit(from, start, ""))
+            if (to > end) edits.add(Edit(end, to, ""))
+            lastEnd = max(end, to)
+        }
+        if (edits.isEmpty()) return
+        val moved = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
+        if (ranges == null) {
+            commit(edits, moved, primaryIndex, Group.Deleting)
+            return
+        }
+        val beforeRope = rope
+        rope = applyEdits(rope, edits)
+        composing = IntArray(ranges.size) { mapThrough(ranges[it], edits) }
+        selections = moved
+        version++
+        onEdit?.invoke(beforeRope, edits)
+        onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
+    }
+
     // Keeps what was composed, as a step of the history; every other operation starts with it.
     private fun finishComposition() {
         val ranges = composing ?: return

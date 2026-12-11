@@ -29,6 +29,7 @@ import dev.kpui.editor.model.lsp.positionOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -268,6 +269,97 @@ class CodeView : View() {
     private var matchesFor: Pair<Rope, SearchQuery>? = null
     private var matches: List<IntRange> = emptyList()
 
+    // Touch editing (EM1). A finger that placed the caret or selected gives it handles, and a
+    // long press, a double tap or a tap on the caret the toolbar; a mouse or a key ends that.
+    private var touchHandles by state(false)
+    private var toolbarOpen by state(false)
+
+    // Whether the last press in the code was a finger's: the extra keys show then.
+    private var touchedLast by state(false)
+
+    // The word a long press selected, which the finger then extends by words; where it was.
+    private var wordStart = -1
+    private var wordEnd = -1
+    private var longPressX = 0f
+    private var longPressY = 0f
+    private var wordDragMoved = false
+
+    // The handle a finger drags, the selection's end that stays, and how far the finger is from
+    // the caret it moves, so that the caret does not jump under the finger.
+    private var draggedHandle = NO_HANDLE
+    private var dragAnchor = 0
+    private var grabDX = 0f
+    private var grabDY = 0f
+
+    // Where the code area was painted last, in window coordinates, for dragging handles.
+    private var areaX = 0f
+    private var areaY = 0f
+
+    // The next text typed is the key a latched Ctrl took already (see onKey).
+    private var swallowText: String? = null
+
+    // Composing the letter a latched Ctrl takes: what the input method composes is not text.
+    private var swallowComposition = false
+
+    /**
+     * Whether Ctrl is latched, as the extra keys' Ctrl button latches it: the next key, letter
+     * typed or extra key comes with Ctrl, and the latch lets go.
+     */
+    var controlLatched: Boolean by state(false)
+
+    /**
+     * Whether a row of extra keys should show under the code: it has the focus, takes text, and
+     * a finger touched it last, so that a soft keyboard is likely up.
+     */
+    val wantsExtraKeys: Boolean get() = focused && touchedLast && !readOnly
+
+    /** Whether a finger's selection handles show; for tests. */
+    val showsTouchHandles: Boolean get() = touchHandles && focused
+
+    /** Whether the toolbar over a finger's selection shows; for tests. */
+    val showsTouchToolbar: Boolean get() = toolbarOpen && touchHandles && focused
+
+    /**
+     * Presses [key] in the code, a [Keys] name or a letter, with Ctrl when it is latched, as the
+     * extra keys do; keys the code does not take go on to the elements around it.
+     */
+    fun pressKey(key: String) {
+        val window = lastWindow ?: return
+        val control = controlLatched
+        if (control) controlLatched = false
+        window.keyDown(key, Modifiers(control = control))
+        window.keyUp(key, Modifiers(control = control))
+    }
+
+    /** Types [text] at every caret, as the extra keys' symbols do; with Ctrl latched, a letter is a shortcut. */
+    fun typeText(text: String) {
+        if (readOnly) return
+        if (controlLatched && text.length == 1) {
+            pressKey(text.lowercase())
+            return
+        }
+        endTouchToolbar()
+        document.type(text)
+        refresh(reveal = true)
+        afterTyping(text)
+    }
+
+    /** Takes back the last step, as Ctrl+Z does. */
+    fun undo() {
+        if (readOnly) return
+        closeCompletion()
+        document.undo()
+        refresh(reveal = true)
+    }
+
+    /** Makes the step taken back again, as Ctrl+Y does. */
+    fun redo() {
+        if (readOnly) return
+        closeCompletion()
+        document.redo()
+        refresh(reveal = true)
+    }
+
     init {
         document.onTextChange = { rope, fromLine -> highlighter.edited(rope, fromLine) }
     }
@@ -381,8 +473,184 @@ class CodeView : View() {
             popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, at = rename?.at, takesFocus = true, gap = 2f) {
                 if (rename != null) renameBox(this, rename)
             }
+            if (touchHandles && hasFocus && composition == null) touchPopovers(this, primary)
         }
         return box
+    }
+
+    // The handles of a finger's selection, or of its caret, and the toolbar over them. They
+    // hang from the caret as it is painted, so they follow the text when it scrolls.
+    private fun touchPopovers(box: Div, primary: dev.kpui.editor.model.Selection) {
+        val accent = theme.palette.accent
+        box.apply {
+            if (!primary.isEmpty) {
+                handle(this, START_HANDLE, accent)
+                handle(this, END_HANDLE, accent)
+            } else if (!readOnly) {
+                handle(this, CARET_HANDLE, accent)
+            }
+            if (toolbarOpen && draggedHandle == NO_HANDLE) {
+                popover(true, onClose = { toolbarOpen = false }, placement = Placement.AboveCenter, takesFocus = false, gap = 8f) {
+                    id("code-toolbar")
+                    textToolbar(touchActions())
+                }.id("kpui.code-toolbar").anchorIn { bounds ->
+                    val sel = document.primary
+                    val rect = (if (sel.isEmpty) caretRect(sel.head, bounds) else selectionRect(sel.start, sel.end, bounds))
+                    // With no room above, the toolbar goes below the handles, not over them.
+                    rect?.let { Rect(it.x, it.y, it.width, it.height + HANDLE_SIZE) }
+                }
+            }
+        }
+    }
+
+    private fun handle(box: Div, which: Int, color: Color) {
+        val placement = when (which) {
+            START_HANDLE -> Placement.BelowEnd
+            END_HANDLE -> Placement.BelowStart
+            else -> Placement.BelowCenter
+        }
+        box.popover(true, onClose = {}, placement = placement, takesFocus = false, dismissible = false, gap = 0f) {
+            id(HANDLE_IDS[which])
+            keepFocus()
+            w(HANDLE_SIZE.px); h(HANDLE_SIZE.px); bg(color)
+            // A drop whose point touches the caret.
+            val r = (HANDLE_SIZE / 2).px
+            when (which) {
+                START_HANDLE -> rounded(r, 0.px, r, r)
+                else -> rounded(0.px, r, r, r)
+            }
+            onMouseDown { event -> grabHandle(which, event) }
+            onMouseMove { event -> if (event.isDragging) dragHandle(event) else event.propagate() }
+            onMouseUp { releaseHandle() }
+        }.id("kpui.${HANDLE_IDS[which]}").anchorIn { bounds ->
+            val sel = document.primary
+            caretRect(if (which == START_HANDLE) sel.start else sel.end, bounds)
+        }
+    }
+
+    // What the toolbar offers now, in Android's order.
+    private fun touchActions(): List<TextAction> {
+        val window = lastWindow
+        val sel = document.primary
+        val actions = ArrayList<TextAction>(4)
+        if (!sel.isEmpty && !readOnly) {
+            actions.add(TextAction("cut", "Cut") {
+                window?.clipboardText = document.cut()
+                toolbarOpen = false
+                refresh(reveal = true)
+            })
+        }
+        if (!sel.isEmpty) {
+            actions.add(TextAction("copy", "Copy") {
+                window?.clipboardText = document.copy()
+                // Copied, the selection has done its work: the caret goes to its end.
+                document.setCaret(document.primary.end)
+                toolbarOpen = false
+                refresh()
+            })
+        }
+        if (!readOnly && !window?.clipboardText.isNullOrEmpty()) {
+            actions.add(TextAction("paste", "Paste") {
+                window?.clipboardText?.let { document.paste(it) }
+                toolbarOpen = false
+                refresh(reveal = true)
+            })
+        }
+        if (document.rope.length > 0 && (sel.start > 0 || sel.end < document.rope.length)) {
+            actions.add(TextAction("selectAll", "Select all") {
+                document.selectAll()
+                toolbarOpen = true
+                refresh()
+            })
+        }
+        return actions
+    }
+
+    // The caret at [offset] in window coordinates, a line tall, inside the code area's [bounds];
+    // null when it is scrolled out of them.
+    private fun caretRect(offset: Int, bounds: Rect): Rect? {
+        val window = lastWindow ?: return null
+        areaX = bounds.x
+        areaY = bounds.y
+        val rope = document.rope
+        val at = offset.coerceIn(0, rope.length)
+        val line = rope.lineOf(at)
+        val content = rope.line(line)
+        val expanded = expandLine(content, tabSize)
+        val column = columnIn(content, at - rope.lineStart(line), tabSize).coerceAtMost(expanded.length)
+        val x = bounds.x + gutterWidth + window.text.layout(expanded, codeStyle()).caretX(column) - scroll.scrollX
+        val y = bounds.y + line * lineHeight - scroll.scrollY
+        if (y + lineHeight <= bounds.y || y >= bounds.y + bounds.height) return null
+        if (x < bounds.x + gutterWidth - 1f || x > bounds.x + bounds.width + 1f) return null
+        return Rect(x, y, 0f, lineHeight)
+    }
+
+    // The part of the selection from [start] to [end] that shows, for the toolbar to stand over.
+    private fun selectionRect(start: Int, end: Int, bounds: Rect): Rect? {
+        val first = caretRect(start, bounds)
+        val last = caretRect(end, bounds)
+        if (first == null && last == null) return null
+        if (first == null || last == null) return first ?: last
+        if (first.y == last.y) return Rect(first.x, first.y, last.x - first.x, lineHeight)
+        // Over several lines: centred on the area, from the first line shown.
+        val left = bounds.x + gutterWidth
+        return Rect(left, first.y, bounds.x + bounds.width - left, last.y + lineHeight - first.y)
+    }
+
+    private fun grabHandle(which: Int, event: MouseEvent) {
+        val sel = document.primary
+        // The handle was painted, so its caret is in view: no need to clip to the area here.
+        val caret = caretRect(if (which == START_HANDLE) sel.start else sel.end, Rect(areaX, areaY, Float.MAX_VALUE, Float.MAX_VALUE)) ?: return
+        draggedHandle = which
+        // The finger drags the handle, also over code that could scroll.
+        event.window.holdPress()
+        dragAnchor = when (which) {
+            START_HANDLE -> sel.end
+            END_HANDLE -> sel.start
+            else -> sel.head
+        }
+        grabDX = caret.x - event.position.x
+        grabDY = caret.y + lineHeight / 2f - event.position.y
+        toolbarOpen = false
+    }
+
+    private fun dragHandle(event: MouseEvent) {
+        if (draggedHandle == NO_HANDLE) return
+        val offset = offsetAtPoint(event.window, event.position.x + grabDX, event.position.y + grabDY)
+        when (draggedHandle) {
+            CARET_HANDLE -> if (offset != document.primary.head) document.setCaret(offset)
+            // A selection keeps at least one character: its handles turn into the caret's only on a tap.
+            else -> if (offset != dragAnchor) {
+                val sel = document.primary
+                if (sel.anchor != dragAnchor || sel.head != offset) document.select(dragAnchor, offset)
+            }
+        }
+        refresh(reveal = true)
+    }
+
+    private fun releaseHandle() {
+        if (draggedHandle == NO_HANDLE) return
+        val wasCaret = draggedHandle == CARET_HANDLE
+        draggedHandle = NO_HANDLE
+        // Let go of a selection's handle, the toolbar comes back for it; a moved caret needs none.
+        toolbarOpen = !wasCaret && !document.primary.isEmpty
+        refresh()
+    }
+
+    // The offset nearest to a point in window coordinates, in the area painted last.
+    private fun offsetAtPoint(window: Window, x: Float, y: Float): Int {
+        val rope = document.rope
+        val line = ((y - areaY + scroll.scrollY) / lineHeight).toInt().coerceIn(0, rope.lineCount - 1)
+        val inLine = x - areaX + scroll.scrollX - gutterWidth
+        val expanded = expandLine(rope.line(line), tabSize)
+        val column = window.text.layout(expanded, codeStyle()).offsetAt(max(0f, inLine), 0f)
+        return document.offsetAtColumn(line, column)
+    }
+
+    // Hides the toolbar; typing and keys do, and the handles go with it until the next touch.
+    private fun endTouchToolbar() {
+        if (toolbarOpen) toolbarOpen = false
+        if (touchHandles) touchHandles = false
     }
 
     // The card: each problem in its colour, then what the server said, as code.
@@ -886,28 +1154,28 @@ class CodeView : View() {
             onKeyDown { event -> onKey(event) }
             // Read-only, it takes no text, so that a phone opens no keyboard for it.
             if (!readOnly) {
-                onTextInput { text ->
-                    document.type(text)
-                    refresh(reveal = true)
-                    afterTyping(text)
-                }
-                onComposition { event ->
-                    if (event.isCommit) document.commitComposition(event.text) else document.setComposition(event.text, event.cursor)
-                    refresh(reveal = true)
-                }
+                onTextInput { text -> typed(text) }
+                onComposition { event -> composed(event) }
+                // Android's keyboards read the words before the caret and edit around it.
+                imeEditable(imeEditable)
             }
             // For a screen reader the code is a text field of the lines in view (stage E4).
             role(Role.TextField); label(accessibilityName)
             accessibilityText { linesInView(window, height) }
             onAccessibilitySelect { anchor, focus -> selectFromAccessibility(anchor, focus) }
             if (!readOnly) onAccessibilitySetText { text -> replaceFromAccessibility(text) }
+            onLongPress { event -> touchSelectWord(event, toolbar = false) }
+            onDoubleTap { event -> touchSelectWord(event, toolbar = true) }
+            onPinch { event -> pinch(event) }
             caretBounds {
                 val line = document.rope.lineOf(document.primary.head)
                 Rect(gutterWidth + primaryCaretX - scroll.scrollX, line * lineHeight - scroll.scrollY, 2f, lineHeight)
             }
             onMouseDown { event -> onPress(event) }
             onMouseMove { event ->
-                if (event.isDragging) {
+                if (event.isDragging && event.pointer == PointerKind.Touch && wordStart >= 0) {
+                    extendByWords(event)
+                } else if (event.isDragging) {
                     onDrag(event)
                 } else {
                     onPointerMove(event)
@@ -917,26 +1185,38 @@ class CodeView : View() {
             onHover { inside -> if (!inside) hideHoverSoon() }
             onMouseUp { event ->
                 dragging = false
+                if (event.pointer == PointerKind.Touch && wordStart >= 0) {
+                    // The end of a long press, extended or not: the toolbar shows for what it chose.
+                    wordStart = -1
+                    toolbarOpen = true
+                    return@onMouseUp
+                }
                 event.propagate()
             }
             onClick { event ->
-                // A finger places the caret where it lifts; dragging it scrolls instead (EM1 adds selecting).
-                if (event.pointer == PointerKind.Touch) {
-                    document.setCaret(offsetAt(event))
-                    refresh()
-                } else {
-                    event.propagate()
-                }
+                // A finger places the caret where it lifts; dragging it scrolls instead.
+                if (event.pointer == PointerKind.Touch) touchTap(event) else event.propagate()
             }
         }
     }
 
     private fun onPress(event: MouseEvent) {
-        if (event.pointer == PointerKind.Touch || event.button != MouseButton.Left) {
+        if (event.pointer == PointerKind.Touch) {
+            // A finger acts when it lifts, is held or taps twice: the press may still scroll.
+            remember(event)
+            wordStart = -1
+            if (!touchedLast) touchedLast = true
+            return
+        }
+        if (event.button != MouseButton.Left) {
             event.propagate()
             return
         }
         remember(event)
+        if (touchedLast) touchedLast = false
+        endTouchToolbar()
+        // A click ends what an input method composes where it was composed, then moves the caret.
+        if (document.isComposing) event.window.endComposition()
         hideHover()
         closeCompletion()
         val offset = offsetAt(event)
@@ -999,8 +1279,190 @@ class CodeView : View() {
         refresh(reveal = true)
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Text from keyboards and input methods
+    // -----------------------------------------------------------------------------------------
+
+    private fun typed(text: String) {
+        val swallowed = swallowText
+        swallowText = null
+        if (swallowed != null && text.lowercase() == swallowed) return
+        if (controlLatched && text.length == 1 && text[0].isLetterOrDigit()) {
+            pressKey(text.lowercase())
+            return
+        }
+        endTouchToolbar()
+        if (text == "\n" || text == "\r") document.newline() else document.type(text)
+        refresh(reveal = true)
+        afterTyping(text)
+    }
+
+    private fun composed(event: CompositionEvent) {
+        if (swallowComposition) {
+            if (event.isCommit) swallowComposition = false
+            return
+        }
+        // A soft keyboard composes every word, so a letter after a latched Ctrl comes this way:
+        // it is the shortcut, and the keyboard is told to forget it.
+        if (controlLatched && !document.isComposing && event.text.length == 1 && event.text[0].isLetterOrDigit()) {
+            val key = event.text.lowercase()
+            swallowComposition = true
+            event.window.endComposition()
+            swallowComposition = false
+            pressKey(key)
+            return
+        }
+        endTouchToolbar()
+        when {
+            event.isCommit && !document.isComposing -> {
+                // Committed without composing, as keyboards send punctuation and Enter: typed,
+                // so that brackets close and a line break indents.
+                if (event.text.isNotEmpty()) typed(event.text)
+                return
+            }
+            event.isCommit -> document.commitComposition(event.text)
+            else -> document.setComposition(event.text, event.cursor)
+        }
+        refresh(reveal = true)
+        if (event.isCommit) afterTyping(event.text)
+    }
+
+    // The text around the primary caret, as an input method reads it: whole blocks of
+    // IME_BLOCK characters, so that the part it sees stays the same while the caret moves a
+    // little, and a long file is not copied for every key.
+    private val imeEditable = object : ImeEditable {
+        override val textKind: TextKind get() = TextKind.Code
+
+        override fun imeText(): ImeText {
+            val doc = document
+            val rope = doc.rope
+            val sel = doc.primary
+            var low = sel.start
+            var high = sel.end
+            val ranges = doc.compositionRanges
+            val composed = ranges != null && 2 * doc.primaryIndex + 1 < ranges.size
+            if (composed) {
+                low = min(low, ranges!![2 * doc.primaryIndex])
+                high = max(high, ranges[2 * doc.primaryIndex + 1])
+            }
+            val from = ((low - IME_BLOCK).coerceAtLeast(0) / IME_BLOCK) * IME_BLOCK
+            val to = min(rope.length, ((high + IME_BLOCK) / IME_BLOCK + 1) * IME_BLOCK)
+            val text = rope.substring(from, to)
+            return if (composed) {
+                ImeText(text, sel.start - from, sel.end - from, ranges!![2 * doc.primaryIndex] - from, ranges[2 * doc.primaryIndex + 1] - from, from)
+            } else {
+                ImeText(text, sel.start - from, sel.end - from, offset = from)
+            }
+        }
+
+        override fun imeSelect(start: Int, end: Int) {
+            val sel = document.primary
+            // Keyboards set the selection they were told of after their own edits: several
+            // carets stay then, which another selection would merge into one.
+            if (min(start, end) == sel.start && max(start, end) == sel.end) return
+            document.select(start, end)
+            refresh(reveal = true)
+        }
+
+        override fun imeCompose(start: Int, end: Int): String {
+            val text = document.composeRange(start, end)
+            refresh()
+            return text
+        }
+
+        override fun imeDelete(before: Int, after: Int) {
+            endTouchToolbar()
+            document.deleteAround(before, after)
+            completion?.let { completion = filtered(it) }
+            refresh(reveal = true)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Touch
+    // -----------------------------------------------------------------------------------------
+
+    // A tap places the caret, with its handle; a tap on the caret asks for the toolbar (paste).
+    private fun touchTap(event: MouseEvent) {
+        remember(event)
+        hideHover()
+        closeCompletion()
+        if (document.isComposing) event.window.endComposition()
+        val offset = offsetAt(event)
+        val again = touchHandles && document.primary.isEmpty && document.selections.size == 1 && offset == document.primary.head
+        document.setCaret(offset)
+        touchHandles = true
+        toolbarOpen = again && !toolbarOpen
+        refresh()
+    }
+
+    // A long press or a double tap selects the word under the finger; a long press goes on to
+    // extend it by words as the finger moves, and shows the toolbar when it lifts.
+    private fun touchSelectWord(event: MouseEvent, toolbar: Boolean) {
+        remember(event)
+        hideHover()
+        closeCompletion()
+        if (document.isComposing) event.window.endComposition()
+        val offset = offsetAt(event)
+        document.selectWord(offset)
+        val sel = document.primary
+        touchHandles = true
+        touchedLast = true
+        toolbarOpen = toolbar
+        if (!toolbar) {
+            // The window holds a long press: the finger's moves extend the word, never scroll.
+            wordStart = sel.start
+            wordEnd = sel.end
+            longPressX = event.position.x
+            longPressY = event.position.y
+            wordDragMoved = false
+        }
+        refresh()
+    }
+
+    private fun extendByWords(event: MouseEvent) {
+        // The lift's own small move must not change what the long press chose.
+        if (!wordDragMoved) {
+            val slop = event.window.touchSettings.slop
+            if (abs(event.position.x - longPressX) <= slop && abs(event.position.y - longPressY) <= slop) return
+            wordDragMoved = true
+        }
+        val (from, to) = document.wordAt(offsetAt(event))
+        if (from < wordStart) document.select(wordEnd, from) else document.select(wordStart, max(to, wordEnd))
+        refresh(reveal = true)
+    }
+
+    // Two fingers change the font size and pan; the line between them stays under them.
+    private fun pinch(event: PinchEvent) {
+        remember(event)
+        if (event.phase != GesturePhase.Move) return
+        val oldHeight = lineHeight
+        val size = (fontSize * event.scale).coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE)
+        val y = event.position.y - event.bounds.y
+        val x = event.position.x - event.bounds.x
+        val docY = (y + scroll.scrollY) / oldHeight
+        val ratio = size / fontSize
+        val docX = (x + scroll.scrollX - gutterWidth).coerceAtLeast(0f)
+        if (size != fontSize) fontSize = size
+        val newHeight = lineHeight
+        scroll.scrollTo(
+            max(0f, docX * ratio + gutterWidth - x - event.panX),
+            max(0f, docY * newHeight - y - event.panY),
+        )
+    }
+
     private fun onKey(event: KeyEvent) {
         remember(event)
+        // A latched Ctrl takes the next key: a letter typed on a keyboard that sends keys comes
+        // as the shortcut, and the text that follows the key is not typed.
+        if (controlLatched && !event.modifiers.control && !event.modifiers.meta) {
+            controlLatched = false
+            if (event.key.length == 1) swallowText = event.key
+            event.window.keyDown(event.key, Modifiers(control = true, shift = event.modifiers.shift, alt = event.modifiers.alt))
+            return
+        }
+        // Typing is not touching: the handles and the toolbar go until the next touch.
+        endTouchToolbar()
         val m = event.modifiers
         val shift = m.shift
         val word = m.primary
@@ -1317,6 +1779,17 @@ class CodeView : View() {
         const val CHARACTER = 0
         const val WORD = 1
         const val LINE = 2
+        const val NO_HANDLE = 0
+        const val CARET_HANDLE = 1
+        const val START_HANDLE = 2
+        const val END_HANDLE = 3
+        val HANDLE_IDS = arrayOf("", "caretHandle", "selectionStart", "selectionEnd")
+        const val HANDLE_SIZE = 22f
+
+        /** How many characters a block of the text an input method reads has. */
+        const val IME_BLOCK = 1024
+        const val MIN_FONT_SIZE = 8f
+        const val MAX_FONT_SIZE = 40f
     }
 }
 
