@@ -138,7 +138,10 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 - **Events.** A handler consumes its event unless it calls `event.propagate()`.
 - **`@KpuiDsl` scoping.** Inside a nested builder lambda you cannot implicitly reach an outer
   DSL receiver. In framework code, build elements into a local (`val box = Div(); box.apply { }`)
-  and copy outer values into locals first.
+  and copy outer values into locals first. `View` carries no marker (it would hide a view's own
+  members inside its blocks), so a view declared as `object : View()` inside a block still sees
+  the block's element: its `div { }` adds to that element, and the window fails with an error
+  that says so. Declare views as classes, or make the object in a function outside any block.
 - **Platform code stays thin.** If logic can live in `commonMain`, it must. Platform source sets
   only translate: text shaping, drawing a `Scene`, window/input plumbing. For text that means a
   platform finds fonts (`FontSystem`) and turns characters into glyphs (`TextShaper`); lines,

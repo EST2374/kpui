@@ -1026,6 +1026,25 @@ Three things make the second one work, and none of them is a second API:
   `child` takes the button out again and nothing is in the tree twice. That is the only cost
   of a chain in a block, and it is paid when a view renders, not per frame.
 
+Which builder a call finds depends on the implicit receivers around it, and `@KpuiDsl` keeps
+the outer ones out of reach: `Styled` and `ParentElement` carry the marker, so in a nested
+block only the nearest element is a receiver, and `text(...)` inside `hover { }` fails to
+compile rather than adding to the element around it. The lambdas that the framework calls
+later, such as the rows of `uniformList`, have a `Div` receiver, which hides the outer ones
+in the same way.
+
+`View` carries no marker, since a view's own members would then be out of reach in its blocks:
+`div { onClick { count++ } }` reads `count` through the view, an outer receiver of the block.
+The price is a trap. A view declared as `object : View()` inside a block sees the block's
+element in its `render` as well, and as the nearest receiver with a marker it is reachable, so
+`div { }` there is that element's adding builder: the view's root becomes a child of the outer
+element too, an element in two trees. `add` moves an element that has a parent, so a view's
+root is the one element that can be in two trees, and the window refuses it: a root that
+`render` returns with a parent fails with an error that names the cause, rather than being
+drawn twice.
+Views are classes, as everywhere in these docs; an object made in a function outside any block
+works as well.
+
 Whole numbers are steps of a spacing scale: `gap(2)` is twice `theme.metrics.spacingUnit`, 8 px
 by default, while `gap(8.px)` is 8 px with any theme. These overloads are in `kpui-components`
 (`Spacing.kt`), where the theme is; kpui-core only knows lengths.

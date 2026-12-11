@@ -8,6 +8,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- `kpui-core`: a view whose `render` returns an element that is already a child of another
+  element now fails with an error that names the cause, instead of being drawn twice. This
+  happened to views declared as `object : View()` inside a builder block, whose `div { }`
+  added to the block's element; declare such views as classes.
 
 ## 0.1.0
 
