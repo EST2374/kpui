@@ -2,18 +2,24 @@ package dev.kpui.examples.apps.messages
 
 import dev.kpui.Entity
 import dev.kpui.Image
+import dev.kpui.Kpui
+import dev.kpui.PermissionRequest
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.SampleDates
 
 /** The platform names of what the messages app asks for. */
 object MessagePermissions {
     const val ReadSms = "android.permission.READ_SMS"
     const val ReadContacts = "android.permission.READ_CONTACTS"
+
+    /** The role of the default SMS app (S2). */
+    const val SmsRole = "android.app.role.SMS"
 }
 
 /** The screens of the messages app (U4): the conversations, and one of them open. */
@@ -23,19 +29,31 @@ sealed interface MessagesScreen {
 
     /** The conversation [id], over the list. */
     data class Thread(val id: Long) : MessagesScreen
+
+    /** What changes when kpui becomes the default SMS app, with the button that asks (S2). */
+    data object BecomeDefault : MessagesScreen
 }
 
 /**
  * The messages app of APPS-ROADMAP.md (track S). S1 reads: the conversations, and the messages
- * of the one that is open. Writing needs the default SMS app's role (S2, S3).
+ * of the one that is open. As the default SMS app (S2) it marks what the user opened read;
+ * messages arrive through [MessageArrival] and show in [notifier]'s notifications, which tell
+ * the model where the user wants to go.
  */
 class MessagesModel(
-    asker: PlatformAsker,
+    private val asker: PlatformAsker,
     private val store: MessageStore = SampleMessages(),
     val dates: Dates = SampleDates(),
+    private val notifier: MessageNotifier? = null,
 ) : Entity() {
     /** The messages, and the contacts for the names. */
     val access = AccessModel(Need(listOf(MessagePermissions.ReadSms, MessagePermissions.ReadContacts)), asker)
+
+    /** Whether kpui is the default SMS app, which alone may store and mark messages. */
+    val role = RoleModel(MessagePermissions.SmsRole, asker)
+
+    // Whether the app is on screen: only then is the open conversation one the user sees.
+    private var resumed = false
 
     var conversations: List<Conversation> by state(emptyList())
         private set
@@ -79,16 +97,83 @@ class MessagesModel(
 
     init {
         observe(access) { if (it.allowed) start() }
+        observe(nav) { seen() }
+        observe(role) { seen() }
+        val opener: (Long) -> Unit = { openConversation(it) }
+        notifier?.onOpen = opener
+        // A model released after the next one took over (an activity made again) leaves it be.
+        own(Subscription {
+            if (notifier?.onOpen === opener) {
+                notifier.onOpen = null
+                notifier.visible = null
+            }
+        })
     }
 
     /** Looks at what is allowed: when the app starts and each time it comes to the front. */
-    fun resume() = access.check()
+    fun resume() {
+        resumed = true
+        access.check()
+        role.check()
+        seen()
+    }
+
+    /** The app went to the background: new messages notify again. */
+    fun pause() {
+        resumed = false
+        seen()
+    }
+
+    /**
+     * Asks Android to make kpui the default SMS app, and then for the notifications of new
+     * messages, which the default app posts itself.
+     */
+    fun becomeDefault() {
+        role.request { held ->
+            if (held) {
+                launch {
+                    val needed = Kpui.notifications.permissions
+                    if (needed.isNotEmpty()) asker.ask(PermissionRequest(needed))
+                    if (nav.top == MessagesScreen.BecomeDefault) nav.pop()
+                }
+            }
+        }
+    }
+
+    /** Shows what changes when kpui becomes the default SMS app. */
+    fun showBecomeDefault() {
+        if (nav.top != MessagesScreen.BecomeDefault) nav.push(MessagesScreen.BecomeDefault)
+    }
 
     /** Opens conversation [conversation] and loads its messages. */
     fun openConversation(conversation: Conversation) {
         opened = conversation
         show(conversation.id)
         nav.push(MessagesScreen.Thread(conversation.id))
+    }
+
+    /**
+     * Opens the conversation with [address], an empty one if there is none yet: where another
+     * app's "send a message to" lands (`sms:` and `smsto:` links).
+     */
+    fun openAddress(address: String) {
+        launch {
+            val conversation = store.conversationWith(address)
+            opened = conversation
+            show(conversation.id)
+            nav.reset(listOf(MessagesScreen.Conversations, MessagesScreen.Thread(conversation.id)))
+        }
+    }
+
+    // The open conversation is the one the user sees while the app is in front: it is marked
+    // read, and its notification goes, as new messages for it come.
+    private fun seen() {
+        val thread = (nav.top as? MessagesScreen.Thread)?.id?.takeIf { resumed }
+        notifier?.visible = thread
+        if (thread != null && role.held == true && conversationOf(thread)?.let { it.unread > 0 } != false) {
+            notifier?.clear(thread)
+            launch { store.markRead(thread) }
+        }
     }
 
     /**

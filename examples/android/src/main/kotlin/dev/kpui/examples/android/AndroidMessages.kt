@@ -1,5 +1,6 @@
 package dev.kpui.examples.android
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.BitmapFactory
@@ -12,9 +13,11 @@ import dev.kpui.Subscription
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.messages.Conversation
 import dev.kpui.examples.apps.messages.Delivery
+import dev.kpui.examples.apps.messages.IncomingSms
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
+import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.Person
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +27,13 @@ import kotlinx.coroutines.withContext
  * The phone's SMS and MMS from `Telephony` (needs `READ_SMS`): the conversations from the
  * threads table, each person's name and photo from [contacts], and a conversation's messages,
  * SMS and MMS merged by time. RCS chats are not in these providers.
+ *
+ * Writing (S2) works only while kpui is the default SMS app; Android drops the writes of any
+ * other app without an error.
  */
 class AndroidMessages(context: Context, private val contacts: AndroidContacts) : MessageStore {
-    private val resolver = context.applicationContext.contentResolver
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
 
     // The contact of each address, looked up once, "none" included.
     private class Known(val contact: Contact?)
@@ -68,7 +75,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun messages(id: Long): List<Message> = withContext(Dispatchers.IO) {
         val out = ArrayList<Message>()
-        val sms = arrayOf("_id", "body", "date", "type", "status")
+        val sms = arrayOf("_id", "body", "date", "type", "status", "read")
         resolver.query(Telephony.Sms.CONTENT_URI, sms, "thread_id = ?", arrayOf(id.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(3)
@@ -80,7 +87,10 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     c.getInt(4) == Telephony.Sms.STATUS_COMPLETE -> Delivery.Delivered
                     else -> Delivery.Sent
                 }
-                out += Message("sms-${c.getLong(0)}", listOf(MessagePart.Text(c.getString(1).orEmpty())), c.getLong(2), outgoing, delivery = delivery)
+                out += Message(
+                    "sms-${c.getLong(0)}", listOf(MessagePart.Text(c.getString(1).orEmpty())), c.getLong(2), outgoing,
+                    delivery = delivery, read = outgoing || c.getInt(5) != 0,
+                )
             }
         }
         out += mms(id)
@@ -89,12 +99,18 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     }
 
     private suspend fun mms(thread: Long): List<Message> {
-        class Found(val id: Long, val at: Long, val box: Int)
+        val subjects = HashMap<Long, String>()
+        class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?)
         val found = ArrayList<Found>()
-        val projection = arrayOf("_id", "date", "msg_box")
+        val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub")
         resolver.query(Telephony.Mms.CONTENT_URI, projection, "thread_id = ?", arrayOf(thread.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
-            // An MMS's date is in seconds, an SMS's in milliseconds.
-            while (c.moveToNext()) found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2))
+            while (c.moveToNext()) {
+                // An announcement that is not fetched yet has no parts, only its size and expiry.
+                val notice = if (c.getInt(4) == M_NOTIFICATION_IND) MessagePart.NotFetched(c.getLong(5), c.getLong(6) * 1000) else null
+                // An MMS's date is in seconds, an SMS's in milliseconds.
+                found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2), c.getInt(3) != 0, notice)
+                if (notice != null) c.getString(7)?.takeIf { it.isNotBlank() }?.let { subjects[c.getLong(0)] = it }
+            }
         }
         if (found.isEmpty()) return emptyList()
         val parts = HashMap<Long, MutableList<MessagePart>>()
@@ -119,9 +135,10 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 Telephony.Mms.MESSAGE_BOX_OUTBOX -> Delivery.Sending
                 else -> Delivery.Sent
             }
+            val content = mms.notice?.let { listOfNotNull(subjects[mms.id]?.let { MessagePart.Text(it) }, it) } ?: parts[mms.id].orEmpty()
             Message(
-                "mms-${mms.id}", parts[mms.id].orEmpty(), mms.at, outgoing, mms = true, delivery = delivery,
-                from = if (outgoing) null else sender(mms.id),
+                "mms-${mms.id}", content, mms.at, outgoing, mms = true, delivery = delivery,
+                from = if (outgoing) null else sender(mms.id), read = outgoing || mms.read,
             )
         }
     }
@@ -156,6 +173,75 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             null
         }
     }
+
+    override suspend fun conversationWith(address: String): Conversation = withContext(Dispatchers.IO) {
+        val id = Telephony.Threads.getOrCreateThreadId(app, address)
+        conversations().firstOrNull { it.id == id }
+            ?: Conversation(id, listOf(person(address)), "", 0L, photo = contactOf(address)?.photo)
+    }
+
+    override suspend fun storeIncoming(sms: IncomingSms, receivedAt: Long): Long = withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, sms.from)
+            put(Telephony.Sms.BODY, sms.body)
+            put(Telephony.Sms.DATE, receivedAt)
+            put(Telephony.Sms.DATE_SENT, sms.sentAt)
+            put(Telephony.Sms.READ, 0)
+            put(Telephony.Sms.SEEN, 0)
+            if (sms.subscription >= 0) put(Telephony.Sms.SUBSCRIPTION_ID, sms.subscription)
+        }
+        val uri = resolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
+            ?: error("The SMS provider did not store the message (is kpui the default SMS app?)")
+        threadOfRow(uri) ?: Telephony.Threads.getOrCreateThreadId(app, sms.from)
+    }
+
+    override suspend fun storeMmsNotice(notice: MmsNotice, receivedAt: Long): Long = withContext(Dispatchers.IO) {
+        val thread = Telephony.Threads.getOrCreateThreadId(app, notice.from.ifEmpty { "Unknown" })
+        val values = ContentValues().apply {
+            put(Telephony.Mms.THREAD_ID, thread)
+            put(Telephony.Mms.DATE, receivedAt / 1000)
+            put(Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_BOX_INBOX)
+            put(Telephony.Mms.MESSAGE_TYPE, M_NOTIFICATION_IND)
+            put(Telephony.Mms.READ, 0)
+            put(Telephony.Mms.SEEN, 0)
+            put(Telephony.Mms.CONTENT_LOCATION, notice.contentLocation)
+            put(Telephony.Mms.TRANSACTION_ID, notice.transactionId)
+            put(Telephony.Mms.MESSAGE_SIZE, notice.size)
+            put(Telephony.Mms.EXPIRY, notice.expiresAt(receivedAt) / 1000)
+            put(Telephony.Mms.MESSAGE_CLASS, notice.messageClass)
+            if (notice.version > 0) put(Telephony.Mms.MMS_VERSION, notice.version)
+            notice.subject?.let {
+                put(Telephony.Mms.SUBJECT, it)
+                put(Telephony.Mms.SUBJECT_CHARSET, UTF_8)
+            }
+        }
+        val uri = resolver.insert(Telephony.Mms.Inbox.CONTENT_URI, values)
+            ?: error("The MMS provider did not store the notice (is kpui the default SMS app?)")
+        if (notice.from.isNotEmpty()) {
+            val address = ContentValues().apply {
+                put(Telephony.Mms.Addr.ADDRESS, notice.from)
+                put(Telephony.Mms.Addr.TYPE, PDU_FROM)
+                put(Telephony.Mms.Addr.CHARSET, UTF_8)
+            }
+            resolver.insert(Uri.parse("content://mms/${uri.lastPathSegment}/addr"), address)
+        }
+        thread
+    }
+
+    override suspend fun markRead(id: Long) {
+        withContext(Dispatchers.IO) {
+            val read = ContentValues().apply {
+                put("read", 1)
+                put("seen", 1)
+            }
+            val where = "thread_id = ? AND (read = 0 OR seen = 0)"
+            resolver.update(Telephony.Sms.CONTENT_URI, read, where, arrayOf(id.toString()))
+            resolver.update(Telephony.Mms.CONTENT_URI, read, where, arrayOf(id.toString()))
+        }
+    }
+
+    private fun threadOfRow(uri: Uri): Long? =
+        resolver.query(uri, arrayOf("thread_id"), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
 
     override fun observe(onChange: () -> Unit): Subscription {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -193,5 +279,11 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */
         const val PDU_FROM = 137
+
+        /** `PduHeaders.MESSAGE_TYPE_NOTIFICATION_IND`: an MMS announced but not fetched. */
+        const val M_NOTIFICATION_IND = 130
+
+        /** The IANA number of UTF-8, as the MMS tables keep charsets. */
+        const val UTF_8 = 106
     }
 }

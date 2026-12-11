@@ -30,6 +30,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             when (screen) {
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
+                MessagesScreen.BecomeDefault -> becomeDefaultScreen()
             }
         }
     }
@@ -50,6 +51,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 "Nothing leaves the phone.",
             icon = AppIcons.Chat,
         ) {
+            if (model.role.held == false) {
+                div {
+                    id("not-default")
+                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); bg(theme.palette.surface)
+                    text("New messages go to another app.") { flex1(); size(13.px); color(theme.palette.textMuted) }
+                    button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
+                }
+            }
             conversationList()
         }
     }
@@ -177,10 +186,76 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
+        replyBar()
+    }
+
+    // Writing comes with S3; until then the bar says where the app stands.
+    private fun Div.replyBar() {
+        val palette = theme.palette
         div {
-            row(); center(); px(20.px); py(14.px); flexNone(); borderT(1.px); borderColor(palette.border)
-            text("Replying comes once kpui can be your messages app.") {
-                size(13.px); color(palette.textMuted); textCenter()
+            id("reply-bar")
+            row(); itemsCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); borderT(1.px); borderColor(palette.border)
+            if (model.role.held == true) {
+                text("Writing messages comes in the next version.") {
+                    flex1(); size(13.px); color(palette.textMuted); textCenter()
+                }
+            } else {
+                text("To reply, make kpui your messages app.") { flex1(); size(13.px); color(palette.textMuted) }
+                button("Learn more", ButtonVariant.Ghost) { id("become-default-more"); onClick { model.showBecomeDefault() } }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Becoming the default SMS app
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.becomeDefaultScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+        }
+        div {
+            id("become-default"); col(); flex1(); minH(0.px); overflowYScroll(); gap(18.px); px(24.px); pb(24.px)
+            div {
+                size(64.px); roundedFull(); row(); center(); bg(palette.accent.withAlpha(0.14f)); flexNone()
+                icon(AppIcons.Chat) { size(30.px); stroke(); color(palette.accent) }
+            }
+            text("Make kpui your messages app") { size(24.px); weight(FontWeight.SemiBold) }
+            val held = model.role.held == true
+            for ((title, body) in listOf(
+                "New messages come here" to
+                    "kpui receives your SMS and MMS and stores them on the phone, where every messages app finds them.",
+                "Chat messages (RCS) stop" to
+                    "Only the phone's own messages app can use chat. While kpui is the default, the phone sends and " +
+                    "receives SMS and MMS, and people who wrote to you in chat get SMS from you.",
+                "Not everything is there yet" to
+                    "Picture messages are announced but not fetched yet, and writing comes in the next version.",
+                "You can switch back" to
+                    "In the phone's settings, under default apps, choose another SMS app. Your messages stay where they are.",
+            )) {
+                div {
+                    col(); gap(4.px)
+                    text(title) { size(16.px); weight(FontWeight.SemiBold) }
+                    text(body) { size(14.px); color(palette.textMuted) }
+                }
+            }
+            if (held) {
+                div {
+                    id("default-held"); row(); itemsCenter(); gap(10.px); mt(6.px)
+                    icon(AppIcons.Check) { size(20.px); stroke(2f); color(palette.accent) }
+                    text("kpui is your messages app.") { size(15.px) }
+                }
+            } else {
+                button("Make default", ButtonVariant.Primary, enabled = !model.role.asking) {
+                    id("become-default-button"); mt(6.px); selfStart(); onClick { model.becomeDefault() }
+                }
             }
         }
     }
@@ -219,6 +294,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                         if (message.outgoing) color(palette.onAccent)
                     }
                     is MessagePart.Picture -> picture(part)
+                    is MessagePart.NotFetched -> notFetched(part, message.outgoing)
                     is MessagePart.File -> div {
                         row(); itemsCenter(); gap(8.px)
                         icon(AppIcons.Attach) { size(18.px); stroke(2f) }
@@ -237,6 +313,20 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             text(status) {
                 size(11.px); pt(3.px); px(6.px)
                 color(if (message.delivery == Delivery.Failed) palette.danger else palette.textMuted)
+            }
+        }
+    }
+
+    /** An MMS the network announced: what it is and how big, until S4 fetches it. */
+    private fun ParentElement.notFetched(part: MessagePart.NotFetched, outgoing: Boolean) {
+        div {
+            row(); itemsCenter(); gap(10.px); p(8.px, 10.px)
+            icon(AppIcons.Photo) { size(22.px); stroke(2f); flexNone(); if (outgoing) color(theme.palette.onAccent) }
+            div {
+                col(); gap(2.px)
+                val size = if (part.size > 0) " · ${(part.size + 1023) / 1024} KB" else ""
+                text("Picture message$size") { size(15.px); if (outgoing) color(theme.palette.onAccent) }
+                text("Not fetched yet") { size(12.px); color(theme.palette.textMuted) }
             }
         }
     }

@@ -1,0 +1,145 @@
+package dev.kpui.examples.apps.messages
+
+import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Kpui
+import dev.kpui.Notification
+import dev.kpui.NotificationAction
+import dev.kpui.NotificationChannel
+import dev.kpui.NotificationHost
+import dev.kpui.NotificationImportance
+import dev.kpui.NotificationMessage
+import dev.kpui.NotificationResponse
+import dev.kpui.NotificationStyle
+import kotlin.concurrent.Volatile
+
+/**
+ * What the default SMS app does when a message arrives (APPS-ROADMAP.md, S2): store it first,
+ * then tell the user. Android's receivers call it without any activity running; a message that
+ * [store] cannot keep is lost, so storing comes before anything that could fail.
+ */
+class MessageArrival(
+    private val store: MessageStore,
+    private val notifier: MessageNotifier,
+    private val now: () -> Long,
+) {
+    /** Stores the messages that [parts] make up and updates their conversations' notifications. */
+    suspend fun sms(parts: List<SmsPart>) {
+        val threads = LinkedHashSet<Long>()
+        for (sms in joinParts(parts)) threads += store.storeIncoming(sms, now())
+        for (thread in threads) notifier.update(thread)
+    }
+
+    /**
+     * Stores the announcement of an MMS from its PDU and tells the user; returns whether [pdu]
+     * was one. Anything else that comes as a WAP push (delivery and read reports) is not kept.
+     */
+    suspend fun mms(pdu: ByteArray): Boolean {
+        val notice = MmsNotice.parse(pdu) ?: return false
+        notifier.update(store.storeMmsNotice(notice, now()))
+        return true
+    }
+}
+
+/**
+ * The notifications of the messages app: one per conversation with unread messages (K6's
+ * conversation style), which a tap opens and "Mark as read" clears. A conversation the user
+ * has on screen gets none; its messages are marked read instead.
+ *
+ * They are posted through [notifications], a host of their own with the app's icon and
+ * activity; what the user does with them comes back through [Kpui.notifications] for
+ * [channel], where the app hands it to [respond].
+ */
+@OptIn(ExperimentalKpuiApi::class)
+class MessageNotifier(
+    private val store: MessageStore,
+    private val notifications: NotificationHost,
+) {
+    /** The conversation the user has on screen, set by the app's model; `null` when none is. */
+    @Volatile
+    var visible: Long? = null
+
+    /** Where a tap on a notification opens a conversation: the app's model, while it is there. */
+    @Volatile
+    var onOpen: ((Long) -> Unit)? = null
+
+    /** Shows what conversation [thread] has unread, or takes its notification away when nothing. */
+    suspend fun update(thread: Long) {
+        if (visible == thread) {
+            store.markRead(thread)
+            notifications.cancel(idOf(thread))
+            return
+        }
+        val conversation = store.conversation(thread)
+        val unread = if (conversation == null || conversation.unread == 0) emptyList()
+        else store.messages(thread).filter { !it.outgoing && !it.read }
+        if (conversation == null || unread.isEmpty()) {
+            notifications.cancel(idOf(thread))
+            return
+        }
+        notifications.post(notificationOf(conversation, unread.takeLast(SHOWN)))
+    }
+
+    /** Takes away the notification of conversation [thread]: the user opened it. */
+    fun clear(thread: Long) = notifications.cancel(idOf(thread))
+
+    /**
+     * Acts on what the user did with a notification: a tap opens the conversation ([onOpen]),
+     * "Mark as read" marks it read. Register it for the channel where the process starts.
+     */
+    suspend fun respond(response: NotificationResponse) {
+        val thread = threadOf(response) ?: return
+        when (response.action) {
+            null -> onOpen?.invoke(thread)
+            READ -> {
+                store.markRead(thread)
+                clear(thread)
+            }
+        }
+    }
+
+    /** The conversation a notification or its [target][Notification.target] belongs to. */
+    fun threadOf(response: NotificationResponse): Long? =
+        response.target?.removePrefix(TARGET)?.toLongOrNull() ?: response.id.removePrefix(ID).toLongOrNull()
+
+    /** The notification for [conversation] with its [unread] messages, oldest first. */
+    fun notificationOf(conversation: Conversation, unread: List<Message>): Notification {
+        val last = unread.last()
+        val messages = unread.map { m ->
+            NotificationMessage(textOf(m), m.at, (m.from ?: conversation.people.singleOrNull())?.shown ?: conversation.title)
+        }
+        return Notification(
+            id = idOf(conversation.id),
+            channel = channel,
+            title = conversation.title,
+            text = textOf(last),
+            target = TARGET + conversation.id,
+            actions = listOf(NotificationAction(READ, "Mark as read")),
+            style = NotificationStyle.Conversation(messages, conversationTitle = if (conversation.group) conversation.title else null),
+            // No group: K6 posts no group summary, and Android 17 then makes one of its own
+            // whose tap opens the package's first launcher activity (FEEDBACK.md).
+            time = last.at,
+        )
+    }
+
+    private fun textOf(message: Message): String = snippetOf(message)
+
+    companion object {
+        /** The channel of new messages. */
+        val channel = NotificationChannel(
+            "messages", "Messages", NotificationImportance.High,
+            description = "New text and picture messages",
+        )
+
+        /** The action that marks a conversation read. */
+        const val READ = "read"
+
+        private const val ID = "conversation-"
+        private const val TARGET = "conversation/"
+
+        /** At most this many messages show in one notification, the latest. */
+        const val SHOWN = 6
+
+        /** The notification id of conversation [thread]. */
+        fun idOf(thread: Long): String = ID + thread
+    }
+}
