@@ -44,6 +44,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   popover to a place inside its element that is found each time it is painted, such as a caret
   in text that scrolls. On Android, hardware keys with a character are named by it, as on the
   desktop, so Ctrl+/ and the like reach shortcuts; Insert is named too.
+- `kpui-components`: `textToolbar(actions)`, the toolbar a text field shows over a finger's
+  selection, for editors of their own.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave
   XWayland windows unscaled (Hyprland with `xwayland:force_zero_scaling`, KDE's "apply scaling
   themselves"), where AWT reports 1; the scale comes from the compositor, fractional ones
