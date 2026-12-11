@@ -15,9 +15,9 @@ import dev.kpui.editor.model.Tokens
  * each line's first token, so that drawing a line looks its tokens up without allocating.
  * Edits made before the server's next answer move the tokens with the text ([shifted]).
  */
-class SemanticTokens private constructor(private val spans: IntArray, val count: Int) {
+class SemanticTokens private constructor(private val spans: IntArray, val count: Int, known: IntArray? = null) {
     // lineFirst[l] is the index of the first token on line l or after it.
-    private val lineFirst: IntArray = run {
+    private val lineFirst: IntArray = known ?: run {
         val lines = if (count == 0) 0 else spans[4 * (count - 1)] + 1
         val first = IntArray(lines + 1)
         var token = 0
@@ -71,6 +71,12 @@ class SemanticTokens private constructor(private val spans: IntArray, val count:
      * dropped until the server colours them again.
      */
     fun shifted(before: Rope, edits: List<Edit>): SemanticTokens {
+        if (edits.size == 1) {
+            val e = edits[0]
+            val from = before.positionOf(e.start)
+            val to = before.positionOf(e.end)
+            if (from.line == to.line && '\n' !in e.text) return shiftedOnLine(from.line, from.character, to.character, e.text.length)
+        }
         var current = spans
         var size = count
         // Last edit first: the earlier ones are still in the offsets of `before` then.
@@ -106,6 +112,39 @@ class SemanticTokens private constructor(private val spans: IntArray, val count:
             size = n
         }
         return SemanticTokens(current, size)
+    }
+
+    // Typing within a line, the common case: only that line's tokens change, the rest of the
+    // arrays is copied as blocks, which keeps a keystroke cheap in a file of many tokens.
+    private fun shiftedOnLine(line: Int, from: Int, to: Int, inserted: Int): SemanticTokens {
+        if (line + 1 >= lineFirst.size) return this
+        val first = lineFirst[line]
+        val end = lineFirst[line + 1]
+        if (first == end) return this
+        val next = IntArray(4 * count)
+        spans.copyInto(next, 0, 0, 4 * first)
+        var n = first
+        for (i in first until end) {
+            val start = spans[4 * i + 1]
+            val stop = spans[4 * i + 2]
+            val moved = when {
+                stop <= from -> 0
+                start >= to -> inserted - (to - from)
+                else -> continue
+            }
+            next[4 * n] = line
+            next[4 * n + 1] = start + moved
+            next[4 * n + 2] = stop + moved
+            next[4 * n + 3] = spans[4 * i + 3]
+            n++
+        }
+        val dropped = end - n
+        spans.copyInto(next, 4 * n, 4 * end, 4 * count)
+        val firsts = if (dropped == 0) lineFirst else IntArray(lineFirst.size).also {
+            lineFirst.copyInto(it, 0, 0, line + 1)
+            for (l in line + 1 until lineFirst.size) it[l] = lineFirst[l] - dropped
+        }
+        return SemanticTokens(next, count - dropped, firsts)
     }
 
     companion object {

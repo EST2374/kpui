@@ -291,6 +291,12 @@ class LspTest {
         document.setCaret(document.rope.toString().indexOf("2 *"))
         document.type("1")
         assertEquals("[Function@4..9, Parameter@10..11]", lsp.semanticTokens.describe(1), "before the edit on its line, a token stays")
+        // Typing into a name drops its token until the server answers; the lines after keep theirs.
+        document.setCaret(document.rope.toString().indexOf("wice("))
+        document.type("w")
+        assertEquals("[Parameter@11..12]", lsp.semanticTokens.describe(1))
+        assertEquals("[Property@6..7, Function@10..15]", lsp.semanticTokens.describe(2))
+        assertEquals(3, lsp.semanticTokens.count)
         runCurrent()
         assertEquals("textDocument/semanticTokens/full", server.methods.last())
     }
