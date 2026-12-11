@@ -2,6 +2,7 @@ package dev.kpui.editor.native
 
 import dev.kpui.*
 import dev.kpui.editor.model.PosixProjectFs
+import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
 import dev.kpui.editor.ui.IdeView
@@ -14,7 +15,9 @@ import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
+import platform.posix.F_OK
 import platform.posix.PATH_MAX
+import platform.posix.access
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
 import platform.posix.fclose
@@ -25,8 +28,8 @@ import platform.posix.stat
 
 /**
  * The editor of roadmap track E as a native program (stage E4), the same IDE as the JVM's
- * `kpui-editor`: a folder opens in the tree, a file opens with its folder, nothing opens the
- * folder it was started in. Language servers are found and chosen as there (`--lsp=`,
+ * `kpui-editor`: a folder opens in the tree, a file opens with its project ([projectRoot]),
+ * nothing opens the folder it was started in. Language servers are found and chosen as there (`--lsp=`,
  * `--lsp-log`). With `--startup` it ends once the file it was given is painted and prints the
  * memory it held then.
  */
@@ -34,7 +37,7 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     val given = absolute(args.firstOrNull { !it.startsWith("--") } ?: ".")
     val isFolder = isDirectory(given)
-    val folder = if (isFolder) given else given.substringBeforeLast('/').ifEmpty { "/" }
+    val folder = if (isFolder) given else projectRoot(given.substringBeforeLast('/').ifEmpty { "/" }) { access(it, F_OK) == 0 }
     val log: (String) -> Unit = if ("--lsp-log" in args) { line -> println("[lsp] $line") } else { _ -> }
     val commands = ServerCommand.fromArguments(args.toList()) { println("Ignored $it: expected --lsp=.ext,.ext=languageId:command args") }
     val servers = commands.map { PosixLspTransport.spec(it, log) }
