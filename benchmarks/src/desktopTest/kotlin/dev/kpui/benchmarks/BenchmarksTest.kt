@@ -136,6 +136,16 @@ class BenchmarksTest {
     }
 
     @Test
+    fun editorSemanticScrollsAndTypesWithAServersColouring() {
+        val result = runner.run("editorSemantic")
+        assertEquals(listOf("scroll", "type"), result.measurements.map { it.name })
+        for (measurement in result.measurements) {
+            assertEquals(small.measuredFrames, measurement.samples.size)
+            for (sample in measurement.samples) assertPlausible(sample)
+        }
+    }
+
+    @Test
     fun ideSwitchGoesThroughTabsAndSearchesFiles() {
         val result = runner.run("ideSwitch")
         assertEquals(listOf("tabs", "goToFile"), result.measurements.map { it.name })

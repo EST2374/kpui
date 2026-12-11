@@ -62,6 +62,21 @@ object ReloadProject : Action {
     override val label: String get() = "Reload from disk"
 }
 
+/** Shows or hides the problems the language servers found, in the tool window under the editors. */
+object ToggleProblems : Action {
+    override val label: String get() = "Problems tool window"
+}
+
+/** Lists where the name at the caret is used, in the tool window under the editors. */
+object FindUsages : Action {
+    override val label: String get() = "Find usages"
+}
+
+/** Renames the name at the caret, wherever the language server finds it. */
+object RenameSymbol : Action {
+    override val label: String get() = "Rename"
+}
+
 /**
  * The IDE's keys, in the key context `"ide"` that [IdeView] sets, so they apply only inside it.
  * Bound once into [Kpui.keymap]; the command palette lists these actions with their keys.
@@ -92,6 +107,9 @@ object IdeKeys {
             bind("primary-=", ZoomIn)
             bind("primary--", ZoomOut)
             bind("primary-\\", SplitRight)
+            bind("alt-6", ToggleProblems)
+            bind("alt-f7", FindUsages)
+            bind("shift-f6", RenameSymbol)
         }
     }
 }

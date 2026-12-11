@@ -12,11 +12,20 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
+import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LspDocument
+import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.TextEdit
+import dev.kpui.editor.model.lsp.WorkspaceEdit
+import dev.kpui.editor.model.lsp.applyEdits
+import dev.kpui.editor.model.lsp.offsetOf
 import dev.kpui.editor.model.lsp.offsetsOf
+import dev.kpui.editor.model.lsp.positionOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +46,10 @@ class CodeColors(
     val comment: Color,
     val annotation: Color,
     val punctuation: Color,
+    /** A property, from a language server's colouring. */
+    val property: Color = type,
+    /** A parameter, likewise. */
+    val parameter: Color = text,
     /** Behind selected text. */
     val selection: Color = Color(0x4022764A),
     /** The caret. */
@@ -72,6 +85,8 @@ class CodeColors(
         TokenKind.Comment -> comment
         TokenKind.Annotation -> annotation
         TokenKind.Operator, TokenKind.Punctuation -> punctuation
+        TokenKind.Property -> property
+        TokenKind.Parameter -> parameter
         TokenKind.Whitespace, TokenKind.Identifier -> text
     }
 
@@ -82,6 +97,7 @@ class CodeColors(
             text = rgb(0x1F2328), gutter = rgb(0x9AA0A6), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
             function = rgb(0x1D6382), number = rgb(0x0B6FA8), string = rgb(0x8A5A12), template = rgb(0xB0473A),
             comment = rgb(0x7E848C), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
+            property = rgb(0x7A4E9C), parameter = rgb(0x4B5A6A),
             selection = Color(0x3822764A), currentLine = Color(0x08000000), bracket = Color(0x3022764A),
             match = Color(0x45E0A030),
         )
@@ -89,6 +105,7 @@ class CodeColors(
             text = rgb(0xD8DCE0), gutter = rgb(0x5F656D), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
             function = rgb(0x86C3E3), number = rgb(0x7CB9E8), string = rgb(0xD9A866), template = rgb(0xE88A7A),
             comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
+            property = rgb(0xC6A2E0), parameter = rgb(0xB8C4CF),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
             match = Color(0x50D9A866), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
         )
@@ -167,6 +184,21 @@ class CodeView : View() {
     /** The problems to mark in the text: a wavy line under each, and the colour of its line number. */
     var diagnostics: List<Diagnostic> by state(emptyList())
 
+    /** The language server's colouring, laid over the tokenizer's where it says more. */
+    var semanticTokens: SemanticTokens by state(SemanticTokens.Empty)
+
+    /**
+     * Shows the usages Alt+F7 found, as the IDE does in a tool window. Without a handler the
+     * usages in this file are selected, each with a caret of its own.
+     */
+    var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
+
+    /**
+     * Makes the edits of a rename, which may reach into other files; returns whether it could.
+     * Without a handler only the edits of this file are made.
+     */
+    var onRename: (suspend (WorkspaceEdit) -> Boolean)? = null
+
     /**
      * Opens a declaration found in another file; returns whether it could. The IDE opens the
      * file in a tab; without a handler, or when it returns false, a note says where it is.
@@ -177,6 +209,26 @@ class CodeView : View() {
     private class HoverCard(val at: Point, val diagnostics: List<Diagnostic>, val text: String?)
 
     private var hoverCard: HoverCard? by state(null)
+
+    // The completion list at the caret: everything the server proposed for the name starting
+    // at [start], those that match what was typed since ([shown]), and the one Enter takes.
+    private class Completion(
+        val at: Point,
+        val start: Int,
+        val all: List<CompletionItem>,
+        val incomplete: Boolean,
+        val shown: List<CompletionItem>,
+        val selected: Int,
+    )
+
+    private var completion: Completion? by state(null)
+    private var completionJob: Job? = null
+
+    // The rename field: the name's range and where it was asked for.
+    private class Renaming(val at: Point, val offset: Int, val range: IntRange, val old: String)
+
+    private var renaming: Renaming? by state(null)
+    private var newName by state("")
     private var hoverJob: Job? = null
     private var hoverRange: IntRange? = null
     private var pointerInCard = false
@@ -274,6 +326,10 @@ class CodeView : View() {
         val primaryLine = text.lineOf(primary.head)
         val problems = diagnosticLines()
         val card = hoverCard
+        val proposals = completion
+        val rename = renaming
+        val semantic = semanticTokens
+        val overlaid = Tokens()
 
         val box = Div()
         box.apply {
@@ -289,6 +345,7 @@ class CodeView : View() {
                 // At least as wide as the list, so that the current line's colour spans it.
                 row(); itemsCenter(); h(rowHeight.px); minW(full)
                 val content = lines.tokens(line, tokens)
+                val coloured = if (semantic.count == 0) tokens else overlaid.also { semantic.overlay(line, tokens, it) }
                 val lineStart = text.lineStart(line)
                 val lineEnd = lineStart + content.length
                 val lineProblems = if (problems.isEmpty()) null else problems[line]?.let { lineProblems(it, lineStart, content.length) }
@@ -309,10 +366,17 @@ class CodeView : View() {
                 }
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
                 if (!marks.isEmpty) code.add(marksCanvas(marks, expandLine(content, tab), colors, hasFocus, line == primaryLine))
-                addPieces(code, content, tokens, colors, tab, pieces)
+                addPieces(code, content, coloured, colors, tab, pieces)
             }
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, at = card?.at, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
+            }
+            // Focus stays in the code, which takes the list's keys itself (see onKey).
+            popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, at = proposals?.at, takesFocus = false, gap = 2f) {
+                if (proposals != null) completionBox(this, proposals, colors)
+            }
+            popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, at = rename?.at, takesFocus = true, gap = 2f) {
+                if (rename != null) renameBox(this, rename)
             }
         }
         return box
@@ -346,6 +410,56 @@ class CodeView : View() {
                     col(); fontFamily(MONOSPACE); textColor(palette.text)
                     for (line in said.lines().take(MAX_HOVER_LINES)) text(line.ifEmpty { " " })
                 }
+            }
+        }
+    }
+
+    // The list of proposals: a window of rows around the selected one, each with its kind,
+    // its label and what the server says about it.
+    private fun completionBox(box: Div, list: Completion, colors: CodeColors) {
+        val palette = theme.palette
+        val first = (list.selected - MAX_COMPLETION_ROWS + 1).coerceAtLeast(0)
+        val last = minOf(list.shown.size, first + MAX_COMPLETION_ROWS)
+        box.apply {
+            id("completion")
+            col(); p(4.px); minW(280.px); maxW(600.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            role(Role.List); label("Completion")
+            for (i in first until last) {
+                val item = list.shown[i]
+                div {
+                    row(); itemsCenter(); gap(8.px); h(24.px); px(6.px); rounded(4.px); cursorPointer(); keepFocus()
+                    role(Role.MenuItem); label(item.label)
+                    if (i == list.selected) bg(palette.selection) else hover { bg(palette.surfaceHover) }
+                    val (glyph, kind) = kindOf(item.kind)
+                    text(glyph) { w(14.px); shrink0(); textCenter(); color(colors.of(kind)); semibold() }
+                    text(item.label) { textColor(palette.text); maxLines(1); shrink0() }
+                    spacer()
+                    item.detail?.let { text(it) { textColor(palette.textMuted); textSize(11.px); maxLines(1); ml(16.px) } }
+                    onClick { accept(item, list) }
+                }
+            }
+            if (list.shown.size > MAX_COMPLETION_ROWS) {
+                text("${list.selected + 1} of ${list.shown.size}") { px(6.px); pt(2.px); textSize(11.px); textColor(palette.textMuted); fontFamily("sans-serif") }
+            }
+        }
+    }
+
+    // The field for the new name: Enter renames, Escape leaves it.
+    private fun renameBox(box: Div, rename: Renaming) {
+        val palette = theme.palette
+        box.apply {
+            id("rename")
+            row(); itemsCenter(); gap(8.px); p(6.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            fontFamily("sans-serif"); textSize(12.px)
+            onKeyDown { event ->
+                if (event.key == Keys.Escape) renaming = null else event.propagate()
+            }
+            text("Rename ${rename.old} to") { textColor(palette.textMuted); shrink0() }
+            textInput(newName, { newName = it }) {
+                id("rename-text"); w(220.px); fontFamily(MONOSPACE)
+                onSubmit { finishRename() }
             }
         }
     }
@@ -468,6 +582,220 @@ class CodeView : View() {
         hoverCard = HoverCard(pointAt(offset, below = true), emptyList(), text)
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Completion, rename, usages
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the completion list is open. */
+    val completionOpen: Boolean get() = completion != null
+
+    /** The labels of the proposals the completion list shows, best first. */
+    fun completionLabels(): List<String> = completion?.shown?.map { it.label } ?: emptyList()
+
+    // Where the name being typed at [offset] starts.
+    private fun nameStart(offset: Int): Int {
+        val rope = document.rope
+        val lineStart = rope.lineStart(rope.lineOf(offset))
+        var start = offset
+        while (start > lineStart && isNamePart(rope[start - 1])) start--
+        return start
+    }
+
+    private fun isNamePart(c: Char) = c.isLetterOrDigit() || c == '_' || c == '$'
+
+    /**
+     * Asks the server what could be typed at the primary caret and lists it, as Ctrl+Space
+     * does; when it has nothing, a note says so if [explicit] (asked for, not opened by `.`).
+     */
+    fun showCompletion(explicit: Boolean = true) {
+        val lsp = language ?: return
+        if (readOnly) return
+        hideHover()
+        val caret = document.primary.head
+        val start = nameStart(caret)
+        completionJob?.cancel()
+        completionJob = launch {
+            val list = try {
+                lsp.completion(caret)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            // Sorted as the server asks; the sort is stable, so equal texts keep its order.
+            val items = list?.items?.sortedBy { it.sortText } ?: emptyList()
+            val next = filtered(Completion(pointAt(start, below = true), start, items, list?.isIncomplete ?: false, emptyList(), 0))
+            completion = next
+            if (next == null && explicit && items.isEmpty()) note("No suggestions", caret)
+        }
+    }
+
+    // [list] with the proposals that match what was typed since its start, those starting with
+    // it first; null once the caret left the name, or nothing matches.
+    private fun filtered(list: Completion): Completion? {
+        val rope = document.rope
+        val caret = document.primary.head
+        if (document.selections.size > 1 || caret < list.start || nameStart(caret) != list.start) return null
+        val prefix = rope.substring(list.start, caret)
+        val starting = list.all.filter { it.filterText.startsWith(prefix, ignoreCase = true) }
+        val containing = if (prefix.isEmpty()) emptyList() else list.all.filter {
+            !it.filterText.startsWith(prefix, ignoreCase = true) && it.filterText.contains(prefix, ignoreCase = true)
+        }
+        val shown = starting + containing
+        if (shown.isEmpty()) return null
+        return Completion(list.at, list.start, list.all, list.incomplete, shown, 0)
+    }
+
+    // After typing: the list follows the name, a trigger character (`.`) opens it.
+    private fun afterTyping(text: String) {
+        val open = completion
+        val triggers = language?.capabilities?.completionTriggers ?: emptySet()
+        when {
+            open != null && text.all { isNamePart(it) } -> {
+                completion = filtered(open)
+                if (open.incomplete && completion != null) showCompletion(explicit = false)
+            }
+            text.length == 1 && text[0] in triggers -> {
+                closeCompletion()
+                showCompletion(explicit = false)
+            }
+            open != null -> closeCompletion()
+        }
+    }
+
+    /** Closes the completion list, and stops waiting for one. */
+    fun closeCompletion() {
+        completionJob?.cancel()
+        completionJob = null
+        if (completion != null) completion = null
+    }
+
+    // Takes [item]: its edit (stretched to the caret, over what was typed since it was asked
+    // for) or its text in place of the name, and its other edits (an import), as one step.
+    private fun accept(item: CompletionItem, list: Completion) {
+        closeCompletion()
+        val rope = document.rope
+        val caret = document.primary.head
+        val edit = item.edit
+        val from = if (edit != null) rope.offsetOf(edit.range.start) else list.start
+        val to = maxOf(caret, if (edit != null) rope.offsetOf(edit.range.end) else caret)
+        val text = edit?.newText ?: item.insertText
+        // What the other edits add before the name moves where the caret ends.
+        var shift = 0
+        for (other in item.additionalEdits) {
+            val range = rope.offsetsOf(other.range)
+            if (range.last < from) shift += other.newText.length - (range.last + 1 - range.first)
+        }
+        document.applyEdits(listOf(TextEdit(LspRange(rope.positionOf(from), rope.positionOf(to)), text)) + item.additionalEdits)
+        document.setCaret(from + shift + text.length)
+        refresh(reveal = true)
+    }
+
+    /** Takes the selected proposal of the completion list, as Enter does; false when none is open. */
+    fun acceptCompletion(): Boolean {
+        val list = completion ?: return false
+        accept(list.shown[list.selected], list)
+        return true
+    }
+
+    /**
+     * Asks the server whether the name at [offset] can be renamed and opens a field for the new
+     * name there, as Shift+F6 does; a note says why when it cannot.
+     */
+    fun startRename(offset: Int = document.primary.head) {
+        val lsp = language ?: return
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        launch {
+            val target = try {
+                lsp.prepareRename(offset)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refused: LspException) {
+                note(refused.message ?: "Cannot rename this", offset)
+                return@launch
+            } catch (failure: Exception) {
+                null
+            }
+            if (target == null) {
+                note("Cannot rename this", offset)
+                return@launch
+            }
+            val (range, name) = target
+            newName = name
+            renaming = Renaming(pointAt(range.first, below = true), offset, range, document.rope.substring(range.first, range.last + 1))
+        }
+    }
+
+    /** Whether the rename field is open. */
+    val renameOpen: Boolean get() = renaming != null
+
+    /** Types [name] into the rename field, as a test or a person does. */
+    fun typeNewName(name: String) {
+        newName = name
+    }
+
+    /** Renames to what the field holds, as Enter in it does: the server's edits, in every file it names. */
+    fun finishRename() {
+        val rename = renaming ?: return
+        val lsp = language ?: return
+        val name = newName.trim()
+        renaming = null
+        if (name.isEmpty() || name == rename.old) return
+        launch {
+            val edit = try {
+                lsp.rename(rename.offset, name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refused: LspException) {
+                note(refused.message ?: "Cannot rename to $name", rename.offset)
+                return@launch
+            } catch (failure: Exception) {
+                null
+            }
+            if (edit == null || edit.isEmpty) {
+                note("Nothing to rename", rename.offset)
+                return@launch
+            }
+            val apply = onRename
+            if (apply != null) {
+                if (!apply(edit)) note("Could not rename everywhere", rename.offset)
+            } else {
+                edit.changes[lsp.uri]?.let { document.applyEdits(it) }
+            }
+            refresh(reveal = true)
+        }
+    }
+
+    /** Asks the server where the name at [offset] is used, as Alt+F7 does; see [onUsages]. */
+    fun findUsages(offset: Int = document.primary.head) {
+        val lsp = language ?: return
+        hideHover()
+        closeCompletion()
+        val (start, end) = document.wordAt(offset)
+        val name = document.rope.substring(start, end)
+        launch {
+            val found = try {
+                lsp.references(offset)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            val show = onUsages
+            when {
+                found.isEmpty() -> note("No usages of $name found", offset)
+                show != null -> show(name, found)
+                else -> {
+                    val rope = document.rope
+                    document.selectRanges(found.filter { it.uri == lsp.uri }.map { rope.offsetsOf(it.range) }.sortedBy { it.first })
+                    refresh(reveal = true)
+                }
+            }
+        }
+    }
+
     /** Hides the hover card, and stops waiting to show one. */
     fun hideHover() {
         hoverJob?.cancel()
@@ -558,6 +886,7 @@ class CodeView : View() {
                 onTextInput { text ->
                     document.type(text)
                     refresh(reveal = true)
+                    afterTyping(text)
                 }
                 onComposition { event ->
                     if (event.isCommit) document.commitComposition(event.text) else document.setComposition(event.text, event.cursor)
@@ -601,6 +930,7 @@ class CodeView : View() {
         }
         remember(event)
         hideHover()
+        closeCompletion()
         val offset = offsetAt(event)
         if (event.modifiers.primary && event.clickCount == 1 && language != null) {
             // Ctrl+click goes to the declaration, as in IntelliJ.
@@ -670,6 +1000,30 @@ class CodeView : View() {
         val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
         val editable = !readOnly
         hideHover()
+        // While the completion list is open, it takes the keys that move in it and choose.
+        val open = completion
+        if (open != null) {
+            when {
+                event.key == Keys.Up && !word && !shift -> {
+                    completion = Completion(open.at, open.start, open.all, open.incomplete, open.shown, (open.selected - 1 + open.shown.size) % open.shown.size)
+                    return
+                }
+                event.key == Keys.Down && !word && !shift -> {
+                    completion = Completion(open.at, open.start, open.all, open.incomplete, open.shown, (open.selected + 1) % open.shown.size)
+                    return
+                }
+                (event.key == Keys.Enter || event.key == Keys.Tab) && !word && !shift -> {
+                    accept(open.shown[open.selected], open)
+                    return
+                }
+                event.key == Keys.Escape -> {
+                    closeCompletion()
+                    return
+                }
+                event.key == Keys.Backspace && !word -> {}
+                event.key in CLOSING_KEYS || word || m.alt -> closeCompletion()
+            }
+        }
         when {
             event.key == Keys.Left -> doc.move(if (word) Motion.WordLeft else Motion.Left, shift)
             event.key == Keys.Right -> doc.move(if (word) Motion.WordRight else Motion.Right, shift)
@@ -682,7 +1036,10 @@ class CodeView : View() {
             event.key == Keys.PageUp -> doc.move(Motion.PageUp, shift, page)
             event.key == Keys.PageDown -> doc.move(Motion.PageDown, shift, page)
             event.key == Keys.Escape && doc.selections.size > 1 -> doc.singleSelection()
-            event.key == Keys.Backspace && editable -> if (word) doc.deleteWordLeft() else doc.backspace()
+            event.key == Keys.Backspace && editable -> {
+                if (word) doc.deleteWordLeft() else doc.backspace()
+                completion?.let { completion = filtered(it) }
+            }
             event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
             event.key == Keys.Enter && editable && !word -> doc.newline()
             event.key == Keys.Tab && editable && !word -> if (shift) doc.outdent() else doc.indent()
@@ -699,6 +1056,19 @@ class CodeView : View() {
             }
             m.primary && event.key == "q" && !shift -> {
                 showHoverAtCaret()
+                return
+            }
+            // Ctrl+Space on a Mac too, as IntelliJ has it; Cmd+Space belongs to the system there.
+            m.control && event.key == Keys.Space && !shift && editable && language != null -> {
+                showCompletion()
+                return
+            }
+            shift && event.key == "f6" && !m.primary && !m.alt && editable && language != null -> {
+                startRename()
+                return
+            }
+            m.alt && event.key == "f7" && !shift && !m.primary && language != null -> {
+                findUsages()
                 return
             }
             else -> {
@@ -844,6 +1214,23 @@ class CodeView : View() {
         const val LEAVE_MILLIS = 300L
         const val MAX_HOVER_LINES = 40
         const val MAX_PROBLEM_LINES = 200
+        const val MAX_COMPLETION_ROWS = 10
+        val CLOSING_KEYS = setOf(Keys.Left, Keys.Right, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Up, Keys.Down, Keys.Enter, Keys.Tab, Keys.Delete)
+
+        // A letter for the protocol's kind of a proposal, and the token kind whose colour it takes.
+        fun kindOf(kind: Int): Pair<String, TokenKind> = when (kind) {
+            2, 3, 4 -> "f" to TokenKind.Function
+            5, 10, 20 -> "p" to TokenKind.Property
+            6, 21 -> "v" to TokenKind.Identifier
+            7, 22 -> "C" to TokenKind.Type
+            8 -> "I" to TokenKind.Type
+            13 -> "E" to TokenKind.Type
+            25 -> "T" to TokenKind.Type
+            9 -> "m" to TokenKind.Identifier
+            14 -> "k" to TokenKind.Keyword
+            15 -> "s" to TokenKind.String
+            else -> "·" to TokenKind.Punctuation
+        }
         val SEVERITIES = Severity.entries.toTypedArray()
         const val CHARACTER = 0
         const val WORD = 1

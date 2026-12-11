@@ -25,6 +25,7 @@ class LanguageTest {
     private val clock = VirtualClock()
     private val serverScope = CoroutineScope(SupervisorJob() + clock)
     private lateinit var server: FakeLanguageServer
+    private lateinit var fs: MemoryFs
     private val app = "file:///work/kpui/src/main/App.kt"
     private val util = "file:///work/kpui/src/main/Util.kt"
 
@@ -44,6 +45,25 @@ class LanguageTest {
                 "textDocument/definition" ->
                     if (params["position"]["line"] == 1L) listOf(mapOf("uri" to util, "range" to FakeLanguageServer.range(0, 4, to = 9)))
                     else listOf(mapOf("uri" to app, "range" to FakeLanguageServer.range(0, 4, to = 8)))
+                "textDocument/completion" -> mapOf("isIncomplete" to false, "items" to listOf(
+                    mapOf("label" to "twice", "kind" to 3, "detail" to "(x: Int): Int", "sortText" to "1"),
+                    mapOf("label" to "toString", "kind" to 2, "detail" to "(): String", "sortText" to "2"),
+                    mapOf(
+                        "label" to "trimIndent", "kind" to 3, "detail" to "kotlin.text", "sortText" to "3",
+                        "additionalTextEdits" to listOf(mapOf("range" to FakeLanguageServer.range(0, 0, to = 0), "newText" to "import kotlin.text.trimIndent\n")),
+                    ),
+                ))
+                "textDocument/prepareRename" -> mapOf("range" to FakeLanguageServer.range(1, 12, to = 17), "placeholder" to "twice")
+                "textDocument/rename" -> mapOf("changes" to mapOf(
+                    app to listOf(mapOf("range" to FakeLanguageServer.range(1, 12, to = 17), "newText" to params["newName"])),
+                    util to listOf(mapOf("range" to FakeLanguageServer.range(0, 4, to = 9), "newText" to params["newName"])),
+                ))
+                "textDocument/references" -> listOf(
+                    mapOf("uri" to app, "range" to FakeLanguageServer.range(1, 12, to = 17)),
+                    mapOf("uri" to util, "range" to FakeLanguageServer.range(0, 4, to = 9)),
+                )
+                // "unknown" is a property, which the tokenizer cannot tell.
+                "textDocument/semanticTokens/full" -> mapOf("data" to listOf(1, 23, 7, 1, 0))
                 else -> null
             }
         }
@@ -65,10 +85,13 @@ class LanguageTest {
 
     private fun ide(installed: Boolean = true): IdeView {
         val transport = newServer()
-        return IdeView(project(), "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) transport else null }))
+        fs = project()
+        return IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) transport else null }))
     }
 
     private fun open(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f): HeadlessWindow {
+        // The colouring is asked for at once, not after a pause in typing.
+        ide.languages.colourDelayMillis = 0
         val window = HeadlessWindow(1000, 560, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         settle(window)
@@ -178,6 +201,145 @@ class LanguageTest {
         assertEquals(4, ide.activeEditor!!.code.document.primary.head)
     }
 
+    private fun HeadlessWindow.doubleClickText(text: String) {
+        val row = find { it.text == text }.first().bounds
+        window.mouseDown(row.x + 2f, row.y + row.height / 2, clickCount = 2)
+        window.mouseUp(row.x + 2f, row.y + row.height / 2, clickCount = 2)
+    }
+
+    // A new line under `println`, with [typed] on it and the caret after that.
+    private fun typeOnNewLine(window: HeadlessWindow, typed: String) {
+        val at = window.pointIn("println", 0)
+        window.window.click(at.x, at.y)
+        window.window.keyDown(Keys.End)
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput(typed)
+        settle(window)
+    }
+
+    @Test
+    fun completionListsFiltersAndTakesAProposal() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        typeOnNewLine(window, "t")
+        window.window.keyDown(Keys.Space, Modifiers(control = true))
+        settle(window, 150)
+        assertEquals(listOf("twice", "toString", "trimIndent"), code.completionLabels())
+        assertTrue(window.shows("(x: Int): Int"), "with what the server says about each")
+        // Typing narrows it down: those that start with it, then those that contain it.
+        window.window.textInput("r")
+        settle(window)
+        assertEquals(listOf("trimIndent", "toString"), code.completionLabels())
+        window.window.keyDown(Keys.Down)
+        window.window.keyDown(Keys.Up)
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        assertFalse(code.completionOpen)
+        val text = code.document.rope.toString()
+        assertEquals("import kotlin.text.trimIndent\nfun main() {\n    println(twice(2) + unknown)\n    trimIndent\n}\n", text, "with the import that comes with it")
+        assertEquals(text.indexOf("trimIndent\n}") + "trimIndent".length, code.document.primary.head)
+        assertEquals(text, server.texts[app])
+        window.window.keyDown("z", Modifiers(control = true))
+        settle(window)
+        assertTrue(code.document.rope.toString().endsWith("\n    tr\n}\n") && "import" !in code.document.rope.toString(), "one step for undo")
+
+        // A dot opens the list by itself; Escape closes it.
+        window.window.textInput(".")
+        settle(window, 150)
+        assertTrue(code.completionOpen)
+        window.window.keyDown(Keys.Escape)
+        settle(window)
+        assertFalse(code.completionOpen)
+    }
+
+    @Test
+    fun renameChangesOpenAndClosedFiles() {
+        val ide = ide()
+        val window = open(ide)
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("f6", Modifiers(shift = true))
+        settle(window, 150)
+        val code = ide.activeEditor!!.code
+        assertTrue(code.renameOpen)
+        assertTrue(window.shows("Rename twice to"))
+        code.typeNewName("double")
+        settle(window)
+        // Enter goes to the field, which has the focus, and not to the code.
+        window.window.keyDown(Keys.Enter)
+        settle(window, 150)
+        assertFalse(code.renameOpen)
+        assertEquals("fun main() {\n    println(double(2) + unknown)\n}\n", code.document.rope.toString())
+        assertEquals("fun double(x: Int) = 2 * x\n", kotlinx.coroutines.runBlocking { fs.read("/work/kpui/src/main/Util.kt") }, "a file that is not open is written")
+        window.window.keyDown("z", Modifiers(control = true))
+        settle(window)
+        assertTrue("twice(2)" in code.document.rope.toString())
+    }
+
+    @Test
+    fun theProblemsToolWindowListsEveryFile() {
+        val ide = ide()
+        val window = open(ide)
+        publishProblems(window)
+        kotlinx.coroutines.runBlocking {
+            server.publish(util, mapOf("range" to FakeLanguageServer.range(0, 10, to = 11), "severity" to 2, "message" to "Parameter 'x' could be named better"))
+        }
+        settle(window)
+        val start = window.pointIn("fun main", 0)
+        window.window.click(start.x, start.y)
+        window.window.keyDown("6", Modifiers(alt = true))
+        settle(window)
+        assertEquals(BottomTool.Problems, ide.bottomTool)
+        assertTrue(window.shows("1 error, 2 warnings in 2 files"))
+        assertTrue(window.shows("Parameter 'x' could be named better"), "a file that is not open has its problems listed")
+        window.doubleClickText("Parameter 'x' could be named better")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        assertEquals(10, ide.activeEditor!!.code.document.primary.head)
+        window.window.keyDown("6", Modifiers(alt = true))
+        settle(window)
+        assertEquals(null, ide.bottomTool)
+        // The counts in the status bar open it too.
+        ide.activate(0)
+        settle(window)
+        window.click("problemCounts")
+        settle(window)
+        assertEquals(BottomTool.Problems, ide.bottomTool)
+    }
+
+    @Test
+    fun findUsagesListsThemWithTheirLines() {
+        val ide = ide()
+        val window = open(ide)
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("f7", Modifiers(alt = true))
+        settle(window, 150)
+        assertEquals(BottomTool.Usages, ide.bottomTool)
+        assertEquals("twice", ide.usages?.name)
+        assertTrue(window.shows("2 usages in 2 files"))
+        assertTrue(window.shows("fun twice(x: Int) = 2 * x"), "the line of a file that is not open, read from disk")
+        window.doubleClickText("fun twice(x: Int) = 2 * x")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        assertEquals(4, ide.activeEditor!!.code.document.primary.head)
+    }
+
+    @Test
+    fun theServersColouringIsLaidOverTheTokenizers() {
+        val ide = ide()
+        val window = open(ide)
+        settle(window, 150)
+        val code = ide.activeEditor!!.code
+        assertEquals("[Property@23..30]", code.semanticTokens.describe(1))
+        // Typing before it on its line moves it along.
+        val at = window.pointIn("println", 0)
+        window.window.click(at.x, at.y)
+        window.window.textInput("x")
+        assertEquals("[Property@24..31]", code.semanticTokens.describe(1))
+    }
+
     @Test
     fun aServerThatIsNotInstalledIsNamedInTheStatusBar() {
         val window = open(ide(installed = false))
@@ -199,5 +361,43 @@ class LanguageTest {
             host = null
         }
         assertTrue(File(out, "ide-problems.png").length() > 0)
+
+        for ((name, theme) in listOf("ide-completion" to Theme.light(), "ide-completion-dark" to Theme.dark())) {
+            val ide = ide()
+            val window = open(ide, theme, scale = 2f)
+            typeOnNewLine(window, "t")
+            window.window.keyDown(Keys.Space, Modifiers(control = true))
+            settle(window, 150)
+            window.screenshot(File(out, "$name.png"))
+            window.dispose()
+            host = null
+        }
+        for ((name, theme) in listOf("ide-problems-tool" to Theme.light(), "ide-problems-tool-dark" to Theme.dark())) {
+            val ide = ide()
+            val window = open(ide, theme, scale = 2f)
+            publishProblems(window)
+            kotlinx.coroutines.runBlocking {
+                server.publish(util, mapOf("range" to FakeLanguageServer.range(0, 10, to = 11), "severity" to 2, "message" to "Parameter 'x' could be named better"))
+            }
+            ide.bottomTool = BottomTool.Problems
+            settle(window, 150)
+            window.screenshot(File(out, "$name.png"))
+            window.dispose()
+            host = null
+        }
+        run {
+            val ide = ide()
+            val window = open(ide, Theme.light(), scale = 2f)
+            val at = window.pointIn("twice", 2)
+            window.window.click(at.x, at.y)
+            window.window.keyDown("f7", Modifiers(alt = true))
+            settle(window, 150)
+            window.screenshot(File(out, "ide-usages.png"))
+            window.window.keyDown("f6", Modifiers(shift = true))
+            settle(window, 150)
+            window.screenshot(File(out, "ide-rename.png"))
+            window.dispose()
+            host = null
+        }
     }
 }

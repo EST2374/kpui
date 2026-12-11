@@ -62,4 +62,47 @@ class ClangdTest {
             folder.deleteRecursively()
         }
     }
+
+    @Test
+    fun clangdCompletesFindsUsagesRenamesAndColours() {
+        if (ProcessLspTransport.find("clangd") == null) {
+            println("clangd is not installed; skipped")
+            return
+        }
+        val folder = Files.createTempDirectory("kpui-lsp").toFile()
+        try {
+            val source = "int twice(int x) { return 2 * x; }\n\nint main(void) {\n    int y = twi;\n    return twice(y);\n}\n"
+            File(folder, "main.c").writeText(source)
+            runBlocking {
+                val scope = CoroutineScope(coroutineContext + SupervisorJob())
+                val service = LanguageService(folder.path, ProcessLspTransport.defaults()) { scope }
+                val document = Document(source)
+                val lsp = service.attach(File(folder, "main.c").path, document)!!
+                withTimeout(30_000) {
+                    while (lsp.diagnostics.isEmpty() || lsp.semanticTokens.count == 0) delay(50)
+                }
+                // clangd colours the declaration's name as a function and its parameter as one.
+                val line = lsp.semanticTokens.describe(0)
+                assertTrue("Function@4..9" in line && "Parameter@14..15" in line, line)
+
+                val completion = lsp.completion(source.indexOf("twi;") + 3)
+                assertTrue(completion.items.any { it.filterText == "twice" }, completion.items.take(5).toString())
+
+                val call = source.indexOf("twice(y)") + 1
+                assertEquals(listOf(0, 4), lsp.references(call).map { it.range.start.line }.sorted())
+
+                val (range, name) = lsp.prepareRename(call)!!
+                assertEquals("twice", name)
+                assertEquals(source.indexOf("twice(y)"), range.first)
+                val edit = lsp.rename(call, "double_it")!!
+                document.applyEdits(edit.changes.values.single())
+                val renamed = document.rope.toString()
+                assertTrue("int double_it(int x)" in renamed && "return double_it(y)" in renamed, renamed)
+                service.stop()
+                scope.cancel()
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
 }

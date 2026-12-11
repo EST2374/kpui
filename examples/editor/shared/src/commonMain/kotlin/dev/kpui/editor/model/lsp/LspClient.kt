@@ -9,7 +9,7 @@ class ContentChange(val range: LspRange?, val text: String) {
 
 /**
  * A client of the language server protocol: one server, the documents open in it, and the
- * requests the editor makes (hover, definition, references, completion). Everything goes
+ * requests the editor makes (hover, definition, references, completion, rename, colouring). Everything goes
  * through an [LspTransport], so the server may be a local process or on another machine (EM4).
  *
  * [start] connects and says hello (`initialize`, then `initialized`); [capabilities] says what
@@ -33,6 +33,15 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
 
     /** Called with what the server logs or shows (`window/logMessage`, `window/showMessage`). */
     var onMessage: (text: String) -> Unit = {}
+
+    /**
+     * Makes edits the server asks for on its own (`workspace/applyEdit`, after a command of
+     * its); returns whether they were made. Refused until set.
+     */
+    var onApplyEdit: suspend (edit: WorkspaceEdit) -> Boolean = { false }
+
+    /** Called when the server asks for its semantic tokens to be fetched again (`workspace/semanticTokens/refresh`). */
+    var onSemanticTokensRefresh: () -> Unit = {}
 
     /** Called once when the connection ends, whether the server stopped or [stop] was called. */
     var onClose: () -> Unit
@@ -60,6 +69,14 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                 "workspace/configuration" -> params["items"].asList()?.map { null } ?: emptyList<Any?>()
                 "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create" -> null
                 "workspace/workspaceFolders" -> listOf(mapOf("uri" to rootUri, "name" to rootName))
+                "workspace/applyEdit" -> {
+                    val edit = WorkspaceEdit.from(params["edit"])
+                    mapOf("applied" to (edit != null && onApplyEdit(edit)))
+                }
+                "workspace/semanticTokens/refresh" -> {
+                    onSemanticTokensRefresh()
+                    null
+                }
                 else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unhandled method $method")
             }
         }
@@ -132,11 +149,34 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     }
 
     /** What could be typed at [position], in the server's order. */
-    suspend fun completion(uri: String, position: LspPosition): List<CompletionItem> {
-        if (!capabilities.completion) return emptyList()
-        val result = rpc.request("textDocument/completion", at(uri, position))
-        val items = if (result is List<*>) result else result["items"].asList() ?: emptyList()
-        return items.mapNotNull { CompletionItem.from(it) }
+    suspend fun completion(uri: String, position: LspPosition): CompletionList {
+        if (!capabilities.completion) return CompletionList(emptyList(), false)
+        return CompletionList.from(rpc.request("textDocument/completion", at(uri, position)))
+    }
+
+    /**
+     * Whether what is at [position] can be renamed, and which stretch the new name replaces:
+     * `null` when it cannot. A server that does not say beforehand leaves it to the editor
+     * ([RenameTarget] without a range). A server that says why not answers with an error,
+     * which is thrown as an [LspException] with its message.
+     */
+    suspend fun prepareRename(uri: String, position: LspPosition): RenameTarget? {
+        if (!capabilities.rename) return null
+        if (!capabilities.prepareRename) return RenameTarget(null, null)
+        return RenameTarget.from(rpc.request("textDocument/prepareRename", at(uri, position)))
+    }
+
+    /** The edits that rename what is at [position] to [newName], in every file the server knows. */
+    suspend fun rename(uri: String, position: LspPosition, newName: String): WorkspaceEdit? {
+        if (!capabilities.rename) return null
+        return WorkspaceEdit.from(rpc.request("textDocument/rename", at(uri, position) + ("newName" to newName)))
+    }
+
+    /** The server's colouring of the whole document at [uri], or `null` when it does not colour. */
+    suspend fun semanticTokens(uri: String): SemanticTokens? {
+        val types = capabilities.semanticTokenTypes ?: return null
+        val result = rpc.request("textDocument/semanticTokens/full", mapOf("textDocument" to mapOf("uri" to uri))) ?: return null
+        return SemanticTokens.decode(result["data"].asList() ?: emptyList(), types)
     }
 
     /**
@@ -160,7 +200,13 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     private companion object {
         val CLIENT_CAPABILITIES = mapOf(
             "general" to mapOf("positionEncodings" to listOf("utf-16")),
-            "workspace" to mapOf("workspaceFolders" to true, "configuration" to true),
+            "workspace" to mapOf(
+                "workspaceFolders" to true,
+                "configuration" to true,
+                "applyEdit" to true,
+                "workspaceEdit" to mapOf("documentChanges" to true),
+                "semanticTokens" to mapOf("refreshSupport" to true),
+            ),
             "textDocument" to mapOf(
                 "synchronization" to mapOf("didSave" to true, "dynamicRegistration" to false),
                 "hover" to mapOf("contentFormat" to listOf("plaintext", "markdown")),
@@ -169,6 +215,15 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                 "completion" to mapOf(
                     "completionItem" to mapOf("snippetSupport" to false, "labelDetailsSupport" to true),
                     "contextSupport" to false,
+                ),
+                "rename" to mapOf("prepareSupport" to true),
+                "semanticTokens" to mapOf(
+                    "requests" to mapOf("full" to true),
+                    "tokenTypes" to SemanticTokens.TYPES,
+                    "tokenModifiers" to emptyList<String>(),
+                    "formats" to listOf("relative"),
+                    "overlappingTokenSupport" to false,
+                    "multilineTokenSupport" to false,
                 ),
                 "publishDiagnostics" to mapOf("relatedInformation" to false),
             ),

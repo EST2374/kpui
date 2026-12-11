@@ -9,10 +9,15 @@ import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectTree
+import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.ServerState
+import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.WorkspaceEdit
+import dev.kpui.editor.model.lsp.applyEdits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +40,8 @@ import kotlinx.coroutines.launch
  * Stage E3: [servers] are the language servers to start for the project's files, each when the
  * first file of its kind opens. Their problems are marked in the code and counted in the status
  * bar, hover shows what they say, and Ctrl+B or Ctrl+click opens a declaration in its file.
+ * Under the editors a tool window lists the problems of the whole project (Alt+6) or the usages
+ * Alt+F7 found; Shift+F6 renames in every file the server names, open or not.
  */
 class IdeView(private val fs: ProjectFs, val root: String, servers: List<LanguageServerSpec> = emptyList()) : View() {
     /** The project's folders and the rows the tree shows. */
@@ -86,6 +93,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var settingsOpen: Boolean by state(false)
         private set
 
+    /** The tool window under the editors, or `null` when none shows. */
+    var bottomTool: BottomTool? by state(null)
+
+    /** How tall the tool window under the editors is; its divider changes it. */
+    var bottomHeight: Float by state(220f)
+
+    /** What Find usages found last, or `null`. */
+    var usages: Usages? by state(null)
+        private set
+
+    private var problemsChanged by state(0)
+    private var bottomSelected: Any? by state(null)
+    private var foldedChanged by state(0)
+    private val folded = HashSet<String>()
+
     // The model classes do not know about state: a change to them is followed by one of these.
     private var rows by state(emptyList<ProjectTree.Row>())
     private var tabsChanged by state(0)
@@ -120,6 +142,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             launch { reloadFolder(folder) }
         }
         languages.onChange = { serversChanged++ }
+        languages.onProblems = { problemsChanged++ }
+        languages.onApplyEdit = { applyEdit(it) }
     }
 
     private var loadStarted = false
@@ -196,6 +220,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 // Focus in a file makes its group the active one, whichever way it came.
                 editor.code.onFocus = { focusedIn(path) }
                 editor.onNavigate = { navigate(it) }
+                editor.code.onUsages = { name, found -> showUsages(name, found) }
+                editor.code.onRename = { applyEdit(it) }
                 apply(settings, editor)
                 editor.open(path)
             }
@@ -215,6 +241,66 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         open(path)
         editors[path]?.reveal(location.range)
         return true
+    }
+
+    /**
+     * Makes [edit], a language server's edits of several files (a rename): in the editor of a
+     * file that is open, as one step for its undo; in one that is not, on disk. Returns whether
+     * every file could be edited.
+     */
+    suspend fun applyEdit(edit: WorkspaceEdit): Boolean {
+        var all = edit.skipped == 0
+        for ((uri, edits) in edit.changes) {
+            if (edits.isEmpty()) continue
+            val path = languages.pathOf(uri)
+            if (path == null) {
+                all = false
+                continue
+            }
+            val editor = editors[path]
+            try {
+                if (editor != null && editor.path == path && !editor.loading) {
+                    editor.code.document.applyEdits(edits)
+                    editor.code.refresh()
+                } else {
+                    fs.write(path, applyEdits(fs.read(path), edits))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                all = false
+            }
+        }
+        tabsChanged++
+        return all
+    }
+
+    /**
+     * Lists [found], the usages of [name], in the tool window under the editors, each with its
+     * line of code: from the editor where the file is open, else read from disk.
+     */
+    fun showUsages(name: String, found: List<LspLocation>) {
+        launch {
+            val lines = HashMap<LspLocation, String>()
+            for ((uri, here) in found.groupBy { it.uri }) {
+                val path = languages.pathOf(uri) ?: continue
+                val open = editors[path]?.takeIf { it.path == path && !it.loading }
+                val text = open?.code?.document?.rope ?: try {
+                    Rope.of(fs.read(path))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    null
+                }
+                if (text != null) for (location in here) {
+                    val line = location.range.start.line
+                    if (line < text.lineCount) lines[location] = text.line(line).trim()
+                }
+            }
+            usages = Usages(name, found, lines)
+            bottomSelected = null
+            bottomTool = BottomTool.Usages
+        }
     }
 
     private fun focusedIn(path: String) {
@@ -382,6 +468,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 indexStale = true
                 listing(this@IdeView.root) { tree.reload() }
             }
+            onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
+            onAction<FindUsages> { activeEditor?.code?.findUsages() }
+            onAction<RenameSymbol> { activeEditor?.code?.startRename() }
+            val bottom = bottomTool
             div {
                 row(); flex1(); minH(0.px)
                 toolStripe(this, toolOpen)
@@ -389,10 +479,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     splitPane(width, { sidebarWidth = it }, minSize = 160f, maxSize = 640f, first = {
                         projectTool(this, shown, chosen, listingProblem)
                     }, second = {
-                        editorArea(this)
+                        mainArea(this, bottom)
                     })
                 } else {
-                    div { col(); flex1(); minW(0.px); editorArea(this) }
+                    div { col(); flex1(); minW(0.px); mainArea(this, bottom) }
                 }
             }
             child(status)
@@ -414,6 +504,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             bg(palette.window); borderR(1.px); borderColor(palette.border)
             stripeButton(this, "P", "Project (Alt+1)", projectOpen) { projectToolOpen = !projectToolOpen }
             spacer()
+            stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
+                bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
+            }
+            if (usages != null) {
+                stripeButton(this, "U", "Usages (Alt+F7)", bottomTool == BottomTool.Usages) {
+                    bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
+                }
+            }
             stripeButton(this, "S", "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
         }
     }
@@ -454,6 +552,177 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 )
             }
         }
+    }
+
+    // The editors, with the tool window under them when one shows.
+    private fun mainArea(box: Div, bottom: BottomTool?) {
+        box.div {
+            col(); flex1(); minW(0.px); minH(0.px)
+            div { col(); flex1(); minW(0.px); minH(0.px); editorArea(this) }
+            if (bottom != null) bottomPanel(this, bottom)
+        }
+    }
+
+    /** The tool window under the editors: a divider that drags, a header, and its tree. */
+    private fun bottomPanel(box: Div, tool: BottomTool) {
+        val palette = theme.palette
+        val height = bottomHeight
+        val found = usages
+        val files = if (tool == BottomTool.Problems) problemFiles() else emptyList()
+        box.div {
+            id("bottom")
+            col(); h(height.px); shrink0(); minH(0.px); bg(palette.window)
+            div {
+                id("bottomDivider")
+                h(5.px); shrink0(); col(); justifyCenter(); cursor(Cursor.ResizeVertical)
+                role(Role.Slider); label("Resize tool window")
+                div { h(1.px); bg(palette.border) }
+                hover { bg(palette.surfaceHover) }
+                // Measured from the divider's middle in the layout of this height, as splitPane does.
+                onMouseMove { event ->
+                    if (!event.isDragging) {
+                        event.propagate()
+                    } else {
+                        val middle = event.bounds.y + event.bounds.height / 2f
+                        bottomHeight = (height - (event.position.y - middle)).coerceIn(80f, 900f)
+                    }
+                }
+            }
+            div {
+                row(); itemsCenter(); gap(4.px); h(30.px); px(8.px); shrink0()
+                textSize(12.px)
+                bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
+                if (found != null) bottomTab(this, "Usages of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
+                spacer()
+                val summary = when (tool) {
+                    BottomTool.Problems -> {
+                        val all = files.flatMap { it.second }
+                        val errors = all.count { it.severity == Severity.Error }
+                        val warnings = all.count { it.severity == Severity.Warning }
+                        if (all.isEmpty()) "" else "${count(errors, "error")}, ${count(warnings, "warning")} in ${count(files.size, "file")}"
+                    }
+                    BottomTool.Usages -> found?.let { u ->
+                        "${count(u.locations.size, "usage")} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
+                    } ?: ""
+                }
+                text(summary) { textColor(palette.textMuted) }
+                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { bottomTool = null } }
+            }
+            when (tool) {
+                BottomTool.Problems -> problemsTree(this, files)
+                BottomTool.Usages -> usagesTree(this, found)
+            }
+        }
+    }
+
+    private fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${thing}s"
+
+    private fun bottomTab(box: Div, name: String, on: Boolean, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id("bottomTab:$name")
+            row(); itemsCenter(); h(24.px); px(8.px); rounded(4.px); cursorPointer(); keepFocus()
+            role(Role.Tab); label(name)
+            if (on) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
+            textColor(if (on) palette.text else palette.textMuted)
+            text(name) { medium() }
+            onClick { press() }
+        }
+    }
+
+    // The files with problems, each with its problems in the order of the text.
+    private fun problemFiles(): List<Pair<String, List<Diagnostic>>> {
+        problemsChanged
+        return languages.problems().map { file ->
+            file.uri to file.diagnostics.sortedWith(compareBy({ it.range.start.line }, { it.range.start.character }))
+        }
+    }
+
+    private fun relativeName(uri: String): Pair<String, String> {
+        val path = languages.pathOf(uri) ?: return uri.substringAfterLast('/') to ""
+        val relative = path.removePrefix(root.trimEnd('/', '\\')).trimStart('/', '\\')
+        val name = relative.substringAfterLast('/').substringAfterLast('\\')
+        return name to relative.dropLast(name.length).trimEnd('/', '\\')
+    }
+
+    private fun problemsTree(box: Div, files: List<Pair<String, List<Diagnostic>>>) {
+        foldedChanged
+        val palette = theme.palette
+        val colors = CodeColors.forTheme(theme)
+        if (files.isEmpty()) {
+            box.div { p(12.px); text("No problems found") { textColor(palette.textMuted) } }
+            return
+        }
+        val rows = ArrayList<TreeRow>()
+        for ((uri, found) in files) {
+            val open = uri !in folded
+            rows += TreeRow(FileRow(uri, found.size), "", 0, expandable = true, expanded = open)
+            if (open) for (problem in found) rows += TreeRow(ProblemRow(uri, problem), "", 1)
+        }
+        box.tree(
+            rows, bottomSelected,
+            onSelect = { bottomSelected = it.key },
+            onToggle = { toggleFolded((it.key as FileRow).uri) },
+            onOpen = { row -> (row.key as? ProblemRow)?.let { navigate(LspLocation(it.uri, it.problem.range)) } },
+            rowHeight = 24.px,
+            style = { flex1(); textSize(12.px) },
+        ) { row ->
+            when (val key = row.key) {
+                is FileRow -> {
+                    val (name, folder) = relativeName(key.uri)
+                    text(name) { medium(); shrink0() }
+                    if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); maxLines(1) }
+                    text(count(key.count, "problem")) { textColor(palette.textMuted); shrink0() }
+                }
+                is ProblemRow -> {
+                    val problem = key.problem
+                    text("●") { color(colors.of(problem.severity)); shrink0() }
+                    text(problem.message.lineSequence().first()) { maxLines(1) }
+                    text("${problem.range.start.line + 1}:${problem.range.start.character + 1}") { textColor(palette.textMuted); shrink0() }
+                }
+            }
+        }
+    }
+
+    private fun usagesTree(box: Div, found: Usages?) {
+        foldedChanged
+        val palette = theme.palette
+        if (found == null) return
+        val rows = ArrayList<TreeRow>()
+        for ((uri, here) in found.locations.groupBy { it.uri }) {
+            val open = uri !in folded
+            rows += TreeRow(FileRow(uri, here.size), "", 0, expandable = true, expanded = open)
+            if (open) for (location in here.sortedWith(compareBy({ it.range.start.line }, { it.range.start.character }))) {
+                rows += TreeRow(UsageRow(location), "", 1)
+            }
+        }
+        box.tree(
+            rows, bottomSelected,
+            onSelect = { bottomSelected = it.key },
+            onToggle = { toggleFolded((it.key as FileRow).uri) },
+            onOpen = { row -> (row.key as? UsageRow)?.let { navigate(it.location) } },
+            rowHeight = 24.px,
+            style = { flex1(); textSize(12.px) },
+        ) { row ->
+            when (val key = row.key) {
+                is FileRow -> {
+                    val (name, folder) = relativeName(key.uri)
+                    text(name) { medium(); shrink0() }
+                    if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); maxLines(1) }
+                    text(count(key.count, "usage")) { textColor(palette.textMuted); shrink0() }
+                }
+                is UsageRow -> {
+                    val start = key.location.range.start
+                    text("${start.line + 1}:${start.character + 1}") { textColor(palette.textMuted); w(56.px); shrink0() }
+                    found.lines[key.location]?.let { text(it) { fontFamily("monospace"); maxLines(1) } }
+                }
+            }
+        }
+    }
+
+    private fun toggleFolded(uri: String) {
+        if (!folded.remove(uri)) folded.add(uri)
+        foldedChanged++
     }
 
     private fun editorArea(box: Div) {
@@ -637,8 +906,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 spacer()
                 if (editor != null) {
                     val (errors, warnings) = editor.problemCounts()
-                    if (errors > 0) text(if (errors == 1) "1 error" else "$errors errors") { color(CodeColors.forTheme(theme).error) }
-                    if (warnings > 0) text(if (warnings == 1) "1 warning" else "$warnings warnings") { color(CodeColors.forTheme(theme).warning) }
+                    // A click on the counts opens the project's problems, as IntelliJ's widget does.
+                    if (errors > 0 || warnings > 0) div {
+                        id("problemCounts")
+                        row(); gap(8.px); cursorPointer(); keepFocus()
+                        role(Role.Button); label("Show problems")
+                        if (errors > 0) text(if (errors == 1) "1 error" else "$errors errors") { color(CodeColors.forTheme(theme).error) }
+                        if (warnings > 0) text(if (warnings == 1) "1 warning" else "$warnings warnings") { color(CodeColors.forTheme(theme).warning) }
+                        onClick { bottomTool = BottomTool.Problems }
+                    }
                     when (server) {
                         is ServerState.Starting -> text("Starting language server…")
                         is ServerState.Running -> text(server.name)
@@ -653,3 +929,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 }
+
+/** A tool window under the editors of the [IdeView]. */
+enum class BottomTool { Problems, Usages }
+
+/** What Find usages found: the [name] looked for, its [locations], and the line of code at each, where it could be read. */
+class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap())
+
+// The keys of the rows of the tool windows' trees.
+private data class FileRow(val uri: String, val count: Int)
+
+private data class ProblemRow(val uri: String, val problem: Diagnostic)
+
+private data class UsageRow(val location: LspLocation)

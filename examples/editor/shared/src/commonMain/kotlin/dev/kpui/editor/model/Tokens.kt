@@ -21,6 +21,12 @@ enum class TokenKind {
     Annotation,
     Operator,
     Punctuation,
+
+    /** A property or a constant of an enum; only a language server tells these apart (semantic tokens). */
+    Property,
+
+    /** A function's parameter, from a language server like [Property]. */
+    Parameter,
 }
 
 /**

@@ -117,6 +117,69 @@ data class TextEdit(val range: LspRange, val newText: String) {
     }
 }
 
+/**
+ * Edits of several files at once, as a rename gives them: the [TextEdit]s of each file, by URI,
+ * in the protocol's order. Creating, renaming and deleting files is not asked for; a server
+ * that sends such operations anyway has them counted in [skipped].
+ */
+data class WorkspaceEdit(val changes: Map<String, List<TextEdit>>, val skipped: Int = 0) {
+    /** Whether nothing is to change. */
+    val isEmpty: Boolean get() = changes.values.all { it.isEmpty() }
+
+    internal companion object {
+        fun from(json: Any?): WorkspaceEdit? {
+            if (json == null) return null
+            val changes = LinkedHashMap<String, MutableList<TextEdit>>()
+            var skipped = 0
+            // `documentChanges` wins over `changes` when a server sends both.
+            val documentChanges = json["documentChanges"].asList()
+            if (documentChanges != null) {
+                for (change in documentChanges) {
+                    val uri = change["textDocument"]["uri"].asString()
+                    if (uri == null || change["kind"] != null) {
+                        skipped++
+                        continue
+                    }
+                    changes.getOrPut(uri) { ArrayList() } += change["edits"].asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList()
+                }
+            } else {
+                val byUri = json["changes"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
+                for ((uri, edits) in byUri) {
+                    if (uri !is String) continue
+                    changes.getOrPut(uri) { ArrayList() } += edits.asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList()
+                }
+            }
+            return WorkspaceEdit(changes, skipped)
+        }
+    }
+}
+
+/**
+ * Where a rename may happen, as the server's `prepareRename` says: the [range] of the name, and
+ * a [placeholder] to start the new name from. Both are `null` when the server leaves it to the
+ * editor (the word at the caret).
+ */
+data class RenameTarget(val range: LspRange?, val placeholder: String?) {
+    internal companion object {
+        // A Range, {range, placeholder}, or {defaultBehavior}.
+        fun from(json: Any?): RenameTarget? {
+            if (json == null) return null
+            LspRange.from(json)?.let { return RenameTarget(it, null) }
+            return RenameTarget(LspRange.from(json["range"]), json["placeholder"].asString())
+        }
+    }
+}
+
+/** What the server proposes at a place: its [items], and whether typing on should ask again ([isIncomplete]). */
+data class CompletionList(val items: List<CompletionItem>, val isIncomplete: Boolean) {
+    internal companion object {
+        fun from(json: Any?): CompletionList {
+            val items = if (json is List<*>) json else json["items"].asList() ?: emptyList()
+            return CompletionList(items.mapNotNull { CompletionItem.from(it) }, json["isIncomplete"].asBoolean() ?: false)
+        }
+    }
+}
+
 /** A proposal of the server's completion: what the list shows ([label], [detail]) and what choosing it does. */
 data class CompletionItem(
     val label: String,
@@ -129,6 +192,8 @@ data class CompletionItem(
     val edit: TextEdit?,
     val sortText: String,
     val filterText: String,
+    /** Edits elsewhere in the file that come with it, such as an import. */
+    val additionalEdits: List<TextEdit> = emptyList(),
 ) {
     internal companion object {
         fun from(json: Any?): CompletionItem? {
@@ -145,6 +210,7 @@ data class CompletionItem(
                 edit = edit,
                 sortText = json["sortText"].asString() ?: label,
                 filterText = json["filterText"].asString() ?: label,
+                additionalEdits = json["additionalTextEdits"].asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList(),
             )
         }
 
@@ -170,11 +236,23 @@ class ServerCapabilities internal constructor(json: Any?) {
     val definition: Boolean = enabled(json["definitionProvider"])
     val references: Boolean = enabled(json["referencesProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
+
+    /** Whether the server says before a rename what may be renamed (`prepareRename`). */
+    val prepareRename: Boolean = json["renameProvider"]["prepareProvider"].asBoolean() ?: false
     val completion: Boolean = json["completionProvider"] != null
 
     /** Characters after which the server offers completion on its own, `.` for most languages. */
     val completionTriggers: Set<Char> =
         json["completionProvider"]["triggerCharacters"].asList()?.mapNotNull { it.asString()?.firstOrNull() }?.toSet() ?: emptySet()
+
+    /**
+     * The names of the server's semantic token types, by index, when it colours whole
+     * documents (`semanticTokens/full`); `null` when it does not.
+     */
+    val semanticTokenTypes: List<String>? = json["semanticTokensProvider"].let { provider ->
+        val full = provider["full"]
+        if (full == true || full is Map<*, *>) provider["legend"]["tokenTypes"].asList()?.map { it.asString() ?: "" } else null
+    }
 
     private fun enabled(value: Any?): Boolean = value == true || value is Map<*, *>
 }
