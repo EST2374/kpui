@@ -38,6 +38,7 @@ new contributors.
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
+| The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
 | API reference with Dokka (HTML in `build/dokka/html/`, published under `/api/` on the site) | `./gradlew :dokkaGenerate` |
@@ -79,7 +80,8 @@ examples/android/  plain Android app (no KMP plugin) hosting the gallery, the ch
                    and the launcher
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
-examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program);
+examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
+                   native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md, RELEASING.md,

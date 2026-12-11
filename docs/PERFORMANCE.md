@@ -138,6 +138,55 @@ noise. Start-up and memory, from M6 (warm starts, median of five):
 | JVM, Skia | 1123 ms | 211 MB |
 | JVM, WebGPU (`KPUI_RENDERER=gpu`) | 1409 ms | 232 MB |
 
+## The editor, native and on the JVM (E4)
+
+The editor of track E as a Kotlin/Native program (`examples/editor/native`) against the JVM
+program (`examples/editor/desktop`), on the machine above. Start-up: from starting the program
+to the end of the first frame with the file it was given read, coloured and painted, which is
+where both end with `--startup`; wall time measured from outside, warm starts, median of six,
+with the language server switched off (`--lsp=.kt=kotlin:/nonexistent`) so that only the
+editor is measured. Memory is the peak resident set (`VmHWM`) at that frame.
+
+| Editor | 12-line C file | Peak memory | 100 000-line Kotlin file (4.4 MB) | Peak memory |
+| --- | --- | --- | --- | --- |
+| Native, WebGPU | 216 ms | 98 MB | 243 ms | 115 MB |
+| JVM, Skia | 1604 ms | 209 MB | 1652 ms | 243 MB |
+| JVM, WebGPU (`KPUI_RENDERER=gpu`) | 1889 ms | 220 MB | 1992 ms | 249 MB |
+
+```bash
+./gradlew :examples:editor:native:linkReleaseExecutableLinuxX64 :examples:editor:desktop:installDist
+examples/editor/native/build/bin/linuxX64/releaseExecutable/kpui-editor.kexe File.kt --startup
+examples/editor/desktop/build/install/desktop/bin/desktop File.kt --startup
+```
+
+(The native program needs `LD_LIBRARY_PATH` naming `build/wgpu-native/*/lib` and
+`build/accesskit/*/lib` when run from the build; the JVM program needs Java 22 or later.)
+The release program is 5 MB, with its symbols.
+
+Frames of the editor's scenarios (`-Pscenarios=editorScroll,editorType,editorProblems,editorSemantic,ideSwitch`),
+median frame in milliseconds, pinned to the performance cores and run without a daemon, the
+better of two runs each: other builds ran on the machine at the same time, which moved single
+runs by up to half.
+
+| Scenario | Native | JVM, WebGPU | JVM, Skia |
+| --- | --- | --- | --- |
+| `editorScroll` / open | 6.9 | 16.7 | 16.1 |
+| `editorScroll` / scroll | 1.2 | 1.8 | 3.8 |
+| `editorScroll` / jump | 2.7 | 3.2 | 4.9 |
+| `editorType` / type | 2.7 | 2.6 | 6.4 |
+| `editorType` / caret | 2.1 | 2.1 | 4.9 |
+| `editorProblems` / scroll | 1.2 | 1.7 | 3.0 |
+| `editorProblems` / type | 2.7 | 3.6 | 5.1 |
+| `editorSemantic` / scroll | 1.3 | 1.5 | 2.9 |
+| `editorSemantic` / type | 3.7 | 4.2 | 6.7 |
+| `ideSwitch` / tabs | 3.1 | 3.8 | 7.1 |
+| `ideSwitch` / goToFile | 4.4 | 4.5 | 8.3 |
+
+Natively a frame costs between two fifths of what it costs on the JVM with WebGPU (opening the
+file, where the JVM still compiles) and as much (typing); against Skia's CPU replay a third to
+a little over half. Start-up is where the native program differs most: it is on screen with the
+file before the JVM has loaded its classes, in under half the memory.
+
 ## The web gallery
 
 The gallery on the project's site (`/gallery/`, roadmap M10 part 4) is `examples/web` built

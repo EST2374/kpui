@@ -58,6 +58,7 @@ include(":examples:desktop")
 include(":examples:native")
 include(":examples:web")
 include(":examples:android")
-// The editor of roadmap track E: the shared model and views, and the desktop program.
+// The editor of roadmap track E: the shared model and views, the desktop program and the native one (E4).
 include(":examples:editor:shared")
 include(":examples:editor:desktop")
+include(":examples:editor:native")
