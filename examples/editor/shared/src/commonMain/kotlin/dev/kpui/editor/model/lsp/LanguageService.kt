@@ -323,6 +323,9 @@ class LspDocument internal constructor(
     suspend fun completion(offset: Int): CompletionList =
         (if (!isReady) null else server.client?.completion(uri, position(offset))) ?: CompletionList(emptyList(), false)
 
+    /** Runs [command] on the server; what it edits arrives through [onApplyEdit]. */
+    suspend fun executeCommand(command: LspCommand): Any? = if (!isReady) null else server.client?.executeCommand(command)
+
     /**
      * Whether what is at [offset] can be renamed: the offsets of the name to replace and the
      * name to start from, or `null` when it cannot. A server that does not say beforehand gets

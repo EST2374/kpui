@@ -725,7 +725,32 @@ class CodeView : View() {
         }
         document.applyEdits(listOf(TextEdit(LspRange(rope.positionOf(from), rope.positionOf(to)), text)) + item.additionalEdits)
         document.setCaret(from + shift + text.length)
+        intoParentheses(item)
         refresh(reveal = true)
+        // The server's own step: `kotlin-lsp` edits nothing above (what was typed since the
+        // list was asked for is taken out, as the server expects) and inserts the name now.
+        val command = item.command ?: return
+        val lsp = language ?: return
+        launch {
+            val before = document.version
+            try {
+                lsp.executeCommand(command)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return@launch
+            }
+            if (document.version != before) intoParentheses(item)
+            refresh(reveal = true)
+        }
+    }
+
+    // A call that takes arguments ends with the caret between its parentheses, as in IntelliJ.
+    private fun intoParentheses(item: CompletionItem) {
+        if (!item.takesArguments || document.selections.size > 1) return
+        val caret = document.primary.head
+        val rope = document.rope
+        if (caret >= 2 && rope[caret - 2] == '(' && rope[caret - 1] == ')') document.setCaret(caret - 1)
     }
 
     /** Takes the selected proposal of the completion list, as Enter does; false when none is open. */

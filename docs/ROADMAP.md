@@ -2066,7 +2066,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     a trigger character (`.`) and at the first letter of a name outside comments and strings
     (`fu` lists `fun`; Escape keeps it closed for the rest of the name), narrowed down as one
     types, with the server's text edits and the imports that come with a proposal taken as one
-    step for undo; Shift+F6 renames through
+    step for undo, and a proposal's command run on the server afterwards (`kotlin-lsp` sends an
+    empty edit and makes the real one that way, from the text as it was when the list was
+    asked for: what was typed since is taken out first; a call that takes arguments leaves the
+    caret between its parentheses); Shift+F6 renames through
     `prepareRename` and `rename` in every file the server names (open files in their editor,
     the others on disk), as does an edit the server asks for itself (`workspace/applyEdit`);
     Alt+F7 lists the usages with their lines in a tool window under the editors, which also

@@ -6,10 +6,12 @@ import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.MemoryTransport
+import dev.kpui.editor.model.lsp.asInt
 import dev.kpui.editor.model.lsp.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -285,6 +287,74 @@ class LanguageTest {
         window.window.textInput("1f")
         settle(window, 150)
         assertFalse(code.completionOpen, "after a digit")
+    }
+
+    @Test
+    fun completionRunsTheCommandOfAProposalAsKotlinLspWants() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        // As kotlin-lsp answers: an empty edit at the place it was asked for, and a command that
+        // makes the real edit through workspace/applyEdit, computed from the text as it was then.
+        val plain = server.answer
+        var asked = 0
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/completion" -> {
+                    asked = params["position"]["line"].asInt()!!
+                    mapOf("isIncomplete" to true, "items" to listOf(
+                        mapOf(
+                            "label" to "twice", "kind" to 3, "sortText" to "1",
+                            "labelDetails" to mapOf("detail" to "(x: Int)", "description" to "Int"),
+                            "textEdit" to mapOf(
+                                "newText" to "",
+                                "insert" to FakeLanguageServer.range(asked, 5, to = 5),
+                                "replace" to FakeLanguageServer.range(asked, 5, to = 5),
+                            ),
+                            "command" to mapOf("title" to "Apply Completion", "command" to "jetbrains.kotlin.completion.apply", "arguments" to listOf(1)),
+                        ),
+                    ))
+                }
+                "workspace/executeCommand" -> {
+                    val line = server.texts[app]!!.lines()[asked]
+                    // Only right when what was typed after asking was taken out first.
+                    val newText = if (line == "    t") "wice()" else "<$line>"
+                    // Before the answer, as kotlin-lsp sends it (the channel never makes this wait).
+                    runBlocking {
+                        server.applyEdit(7, mapOf("documentChanges" to listOf(mapOf(
+                            "textDocument" to mapOf("uri" to app, "version" to server.versions[app]),
+                            "edits" to listOf(mapOf("range" to FakeLanguageServer.range(asked, 5, to = 5), "newText" to newText)),
+                        ))))
+                    }
+                    true
+                }
+                else -> plain(method, params)
+            }
+        }
+        typeOnNewLine(window, "t")
+        settle(window, 150)
+        window.window.textInput("w")
+        settle(window, 150)
+        assertEquals(listOf("twice"), code.completionLabels())
+        window.window.keyDown(Keys.Enter)
+        settle(window, 150)
+        assertFalse(code.completionOpen)
+        assertTrue("jetbrains.kotlin.completion.apply" in server.messages.mapNotNull { it["params"]["command"] }, "the command ran")
+        val text = code.document.rope.toString()
+        assertEquals("fun main() {\n    println(twice(2) + unknown)\n    twice()\n}\n", text)
+        assertEquals(text.indexOf("twice()\n") + "twice(".length, code.document.primary.head, "between the parentheses")
+        assertEquals(text, server.texts[app])
+
+        // Tab takes a proposal as Enter does.
+        window.window.keyDown(Keys.End)
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("t")
+        settle(window, 150)
+        assertTrue(code.completionOpen)
+        window.window.keyDown(Keys.Tab)
+        settle(window, 150)
+        assertFalse(code.completionOpen)
+        assertEquals("fun main() {\n    println(twice(2) + unknown)\n    twice()\n    twice()\n}\n", code.document.rope.toString())
     }
 
     @Test

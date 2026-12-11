@@ -155,6 +155,13 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     }
 
     /**
+     * Runs [command] on the server, as a completion proposal asks; the edits it makes come back
+     * as `workspace/applyEdit` before the answer (see [onApplyEdit]).
+     */
+    suspend fun executeCommand(command: LspCommand): Any? =
+        rpc.request("workspace/executeCommand", mapOf("command" to command.command, "arguments" to command.arguments))
+
+    /**
      * Whether what is at [position] can be renamed, and which stretch the new name replaces:
      * `null` when it cannot. A server that does not say beforehand leaves it to the editor
      * ([RenameTarget] without a range). A server that says why not answers with an error,
