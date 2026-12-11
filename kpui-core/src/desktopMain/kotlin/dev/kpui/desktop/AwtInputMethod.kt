@@ -26,7 +26,11 @@ import kotlin.math.max
  * hands this object to the surface's component for that. Without it, input methods still work,
  * but compose in their own window and commit as typed characters.
  */
-internal class AwtInputMethod(private val component: Component, private val window: Window) : InputMethodListener, InputMethodRequests {
+internal class AwtInputMethod(
+    private val component: Component,
+    private val window: Window,
+    private val unitsPerPixel: () -> Float = { 1f },
+) : InputMethodListener, InputMethodRequests {
     /** What AWT's input method composes, as it last said. */
     private var composing: String? = null
 
@@ -79,7 +83,7 @@ internal class AwtInputMethod(private val component: Component, private val wind
 
     /**
      * Where the input method's candidate window goes: under the caret of the focused field, in
-     * screen coordinates. AWT's coordinates are logical pixels, as the window's are.
+     * screen coordinates. AWT's units are the window's logical pixels times [unitsPerPixel].
      */
     override fun getTextLocation(offset: TextHitInfo?): Rectangle {
         val origin = try {
@@ -88,11 +92,12 @@ internal class AwtInputMethod(private val component: Component, private val wind
             Point(0, 0) // not on screen (yet)
         }
         val caret = window.imeCursorRect ?: return Rectangle(origin.x, origin.y, 0, 0)
-        val left = floor(caret.x).toInt()
-        val top = floor(caret.y).toInt()
+        val units = unitsPerPixel()
+        val left = floor(caret.x * units).toInt()
+        val top = floor(caret.y * units).toInt()
         return Rectangle(
             origin.x + left, origin.y + top,
-            max(1, ceil(caret.x + caret.width).toInt() - left), ceil(caret.y + caret.height).toInt() - top,
+            max(1, ceil((caret.x + caret.width) * units).toInt() - left), ceil((caret.y + caret.height) * units).toInt() - top,
         )
     }
 

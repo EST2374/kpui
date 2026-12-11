@@ -102,6 +102,18 @@ class AwtAccessibilityTest {
     }
 
     @Test
+    fun boundsAndPointsAreInAwtUnitsWhenKpuiDrawsLargerThanAwt() {
+        frame()
+        // As on XWayland unscaled by the compositor: AWT's units are pixels, kpui's scale is 2.
+        val scaled = AwtAccessibility(window, Canvas(), onUiThread = { true }, unitsPerPixel = { 2f }).root
+        val save = named("Save").accessibleComponent.bounds
+        val twice = named("Save", scaled).accessibleComponent.bounds
+        assertEquals(java.awt.Rectangle(save.x * 2, save.y * 2, save.width * 2, save.height * 2), twice)
+        val hit = scaled.accessibleComponent.getAccessibleAt(Point(twice.x + 4, twice.y + 4))
+        assertEquals("Save", hit?.accessibleContext?.accessibleName)
+    }
+
+    @Test
     fun actionsPressStepAndSetValues() {
         frame()
         val save = named("Save").accessibleAction!!

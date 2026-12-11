@@ -56,6 +56,8 @@ fun main() = application {
 Windows draw with Skia. With `kpui-wgpu` on the class path (Java 22 or later) and
 `KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland), see
 [the roadmap](docs/ROADMAP.md) (M5, and M5b for macOS and Windows).
+Windows follow the screen's scale, on Wayland desktops too, where AWT runs under XWayland;
+`KPUI_SCALE=1.5` sets one by hand.
 
 Android, in any `Activity`:
 
