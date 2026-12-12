@@ -209,10 +209,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return IdeSession(root, paths, files.activePath, carets)
     }
 
-    /** Opens the files of [session] again with their carets, the one that was in front last. */
-    fun restore(session: IdeSession) {
+    /** The undo histories of the open files that have one, by path, to [restore] after a restart. */
+    fun histories(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for ((path, editor) in editors) editor.history()?.let { out[path] = it }
+        return out
+    }
+
+    /**
+     * Opens the files of [session] again with their carets, the one that was in front last,
+     * and their undo [histories] where the files are still as they were.
+     */
+    fun restore(session: IdeSession, histories: Map<String, String> = emptyMap()) {
         for (path in session.files) {
             open(path)
+            histories[path]?.let { editors[path]?.restoreHistory(it) }
             val caret = session.carets[path] ?: continue
             val at = LspPosition(caret.line, caret.column)
             editors[path]?.reveal(LspRange(at, at))

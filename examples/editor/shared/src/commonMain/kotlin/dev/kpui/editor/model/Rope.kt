@@ -115,6 +115,52 @@ class Rope private constructor(private val root: Node) {
         return Rope(join(before, after))
     }
 
+    /** A rope with the characters from [start] up to [end] replaced by [text]. */
+    fun replace(start: Int, end: Int, text: String): Rope = delete(start, end).insert(start, text)
+
+    /**
+     * How many characters this rope and [other] share at their start, and how many after that
+     * at their end, as two halves of a [Long]. Leaves the two ropes share are skipped without
+     * reading them, so for two versions of one text (as undo keeps them) it costs the number of
+     * leaves and the few characters around the change.
+     */
+    internal fun sharedEnds(other: Rope): Long {
+        val mine = leaves()
+        val theirs = other.leaves()
+        val most = minOf(length, other.length)
+        var prefix = 0
+        var i = 0
+        while (i < mine.size && i < theirs.size && mine[i] === theirs[i]) prefix += mine[i++].length
+        prefix = minOf(prefix, most)
+        while (prefix < most && this[prefix] == other[prefix]) prefix++
+        var suffix = 0
+        var a = mine.size - 1
+        var b = theirs.size - 1
+        while (a >= i && b >= i && mine[a] === theirs[b]) {
+            suffix += mine[a].length
+            a--
+            b--
+        }
+        suffix = minOf(suffix, most - prefix)
+        while (suffix < most - prefix && this[length - 1 - suffix] == other[other.length - 1 - suffix]) suffix++
+        return (prefix.toLong() shl 32) or suffix.toLong()
+    }
+
+    private fun leaves(): List<Leaf> {
+        val out = ArrayList<Leaf>()
+        fun walk(node: Node) {
+            when (node) {
+                is Leaf -> if (node.length > 0) out.add(node)
+                is Branch -> {
+                    walk(node.left)
+                    walk(node.right)
+                }
+            }
+        }
+        walk(root)
+        return out
+    }
+
     /** Height of the tree; a test checks that edits keep it logarithmic. */
     internal val depth: Int get() = root.depth
 

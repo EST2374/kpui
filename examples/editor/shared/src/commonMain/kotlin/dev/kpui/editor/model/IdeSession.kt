@@ -49,5 +49,34 @@ data class IdeSession(
             }
             return IdeSession(root ?: return null, files, front?.takeIf { it in files }, carets)
         }
+
+        /**
+         * Undo histories by path (see `IdeView.histories`) as one text, each part preceded by
+         * its length, since a history holds any character; [decodeHistories] reads it back.
+         */
+        fun encodeHistories(histories: Map<String, String>): String = buildString {
+            for ((path, history) in histories) {
+                append(path.length).append(':').append(path)
+                append(history.length).append(':').append(history)
+            }
+        }
+
+        /** Reads what [encodeHistories] wrote; what cannot be read is left out. */
+        fun decodeHistories(text: String): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            var at = 0
+            fun part(): String? {
+                val colon = text.indexOf(':', at)
+                val length = if (colon > at) text.substring(at, colon).toIntOrNull() else null
+                if (length == null || length < 0 || colon + 1 + length > text.length) return null
+                return text.substring(colon + 1, colon + 1 + length).also { at = colon + 1 + length }
+            }
+            while (at < text.length) {
+                val path = part() ?: break
+                val history = part() ?: break
+                out[path] = history
+            }
+            return out
+        }
     }
 }

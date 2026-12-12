@@ -1915,7 +1915,7 @@ Desktop:
 Phone (Android):
 
 - [ ] EM1 Touch editing · Depends on: E1, I2, I4, I5, M7 (Android part) ([#35](https://github.com/EST2374/kpui/issues/35))
-- [ ] EM2 Phone shell · Depends on: EM1, I3 ([#36](https://github.com/EST2374/kpui/issues/36))
+- [x] EM2 Phone shell · Depends on: EM1, I3 ([#36](https://github.com/EST2374/kpui/issues/36))
 - [x] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting ([#37](https://github.com/EST2374/kpui/issues/37))
 - [ ] EM4 Remote projects · Depends on: EM2, E3 ([#38](https://github.com/EST2374/kpui/issues/38))
 
@@ -2182,8 +2182,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the drawer by tapping, edited with Samsung Keyboard and saved when the editor went to the
     background; the open files came back in a new activity. With 3 buttons the whole edge
     opens the drawer; with gesture navigation the middle 200 dp do and the rest goes back.
-  - [ ] Undo history across the process being killed (the files are saved, so nothing is lost,
-    but Ctrl+Z starts empty).
+  - [x] Undo history across the process being killed: on pause `EditorActivity` writes every
+    open file's history (`Document.encodeHistory`, each step as the one stretch of text it
+    changed, before and after, found from the ropes' shared leaves, never the whole text) into
+    a file outside the backup, and a restart puts it back where the file is still as it was.
+    Checked on the S24: typed, the editor went to the background, the process was stopped, and
+    after a new start undo took back what was typed before.
 
 **EM3 · Offline language support.**
 - What works without a server: highlighting and an outline (the E0 tokenizer, or tree-sitter if E3

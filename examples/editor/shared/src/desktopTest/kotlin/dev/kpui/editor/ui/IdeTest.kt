@@ -442,6 +442,8 @@ class IdeTest {
         window.after(100)
         assertEquals("// fun twice(x: Int) = 2 * x\n", fs.contents.getValue("/work/kpui/src/main/Util.kt"))
         val session = ide.session()
+        val histories = IdeSession.decodeHistories(IdeSession.encodeHistories(ide.histories()))
+        assertEquals(setOf("/work/kpui/src/main/Util.kt"), histories.keys)
         assertEquals(listOf("/work/kpui/src/main/App.kt", "/work/kpui/README.md", "/work/kpui/src/main/Util.kt"), session.files)
         assertEquals("/work/kpui/src/main/App.kt", session.front)
         assertEquals(IdeSession.Caret(1, 7), session.carets["/work/kpui/src/main/App.kt"])
@@ -450,8 +452,13 @@ class IdeTest {
         // The process was killed: a new view opens them again.
         val again = IdeView(fs, "/work/kpui")
         val window2 = phone(again)
-        again.restore(IdeSession.decode(session.encode())!!)
+        again.restore(IdeSession.decode(session.encode())!!, histories)
         window2.after(200)
+        // Undo goes on where it stopped, though the process was gone.
+        val util = again.editorOf("/work/kpui/src/main/Util.kt")!!.code.document
+        assertTrue(util.canUndo)
+        util.undo()
+        assertEquals("fun twice(x: Int) = 2 * x\n", util.rope.toString())
         assertEquals(session.files, again.files.paths)
         assertEquals("/work/kpui/src/main/App.kt", again.files.activePath)
         assertEquals(20, again.editorOf("/work/kpui/src/main/App.kt")!!.code.document.primary.head)

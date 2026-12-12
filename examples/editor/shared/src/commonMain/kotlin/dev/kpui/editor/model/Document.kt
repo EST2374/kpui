@@ -574,6 +574,161 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         redoStack.clear()
     }
 
+    /**
+     * What undo and redo can do, as text that [restoreHistory] reads back: for keeping it while
+     * the process is gone, as Android ends a program in the background. Each step is kept as
+     * the one stretch of text it changed, before and after, so the text is not in it; the
+     * steps nearest the present are kept up to two million characters of changed text. Ends a
+     * composition, as saving does.
+     */
+    fun encodeHistory(): String {
+        finishComposition()
+        // The steps as a chain of texts: undo's from the oldest up to now, then redo's.
+        val back = ArrayList<Transaction>()
+        var at = rope
+        for (i in undoStack.indices.reversed()) {
+            val step = undoStack[i]
+            if (step.after !== at) break
+            back.add(step)
+            at = step.before
+        }
+        val forward = ArrayList<Transaction>()
+        at = rope
+        for (i in redoStack.indices.reversed()) {
+            val step = redoStack[i]
+            if (step.before !== at) break
+            forward.add(step)
+            at = step.after
+        }
+        val out = HistoryWriter()
+        val kept = ArrayList<String>()
+        var budget = HISTORY_CHARACTERS
+        fun take(steps: List<Transaction>): Int {
+            var count = 0
+            for (step in steps) {
+                val ends = step.before.sharedEnds(step.after)
+                val start = (ends ushr 32).toInt()
+                val suffix = ends.toInt()
+                val removed = step.before.substring(start, step.before.length - suffix)
+                val inserted = step.after.substring(start, step.after.length - suffix)
+                budget -= removed.length + inserted.length
+                if (budget < 0) break
+                val one = HistoryWriter()
+                one.number(step.group.ordinal).number(step.fromOffset).number(start).text(removed).text(inserted)
+                one.selections(step.beforeSelections, step.beforePrimary).selections(step.afterSelections, step.afterPrimary)
+                kept.add(one.toString())
+                count++
+            }
+            return count
+        }
+        val undoCount = take(back)
+        val redoCount = take(forward)
+        out.text(HISTORY_FORMAT).number(rope.length).number(rope.toString().hashCode()).number(undoCount).number(redoCount)
+        val builder = StringBuilder(out.toString())
+        for (step in kept) builder.append(step)
+        return builder.toString()
+    }
+
+    /**
+     * Puts back the history that [encodeHistory] wrote, if it was written for the text as it is
+     * now; returns whether it did. Text that changed meanwhile (the file was edited elsewhere)
+     * leaves the history as it is.
+     */
+    fun restoreHistory(encoded: String): Boolean {
+        val read = HistoryReader(encoded)
+        val steps = try {
+            if (read.text() != HISTORY_FORMAT) return false
+            if (read.number() != rope.length || read.number() != rope.toString().hashCode()) return false
+            val undoCount = read.number()
+            val redoCount = read.number()
+            val back = ArrayList<Transaction>(undoCount)
+            var at = rope
+            repeat(undoCount) {
+                val step = read.step(after = at, forward = false) ?: return false
+                back.add(step)
+                at = step.before
+            }
+            val forward = ArrayList<Transaction>(redoCount)
+            at = rope
+            repeat(redoCount) {
+                val step = read.step(before = at, forward = true) ?: return false
+                forward.add(step)
+                at = step.after
+            }
+            back to forward
+        } catch (malformed: IllegalArgumentException) {
+            return false
+        } catch (malformed: IndexOutOfBoundsException) {
+            return false
+        }
+        finishComposition()
+        undoStack.clear()
+        redoStack.clear()
+        undoStack.addAll(steps.first.asReversed())
+        redoStack.addAll(steps.second.asReversed())
+        version++
+        return true
+    }
+
+    private class HistoryWriter {
+        private val out = StringBuilder()
+
+        fun number(value: Int) = apply { out.append(value).append(' ') }
+
+        fun text(value: String) = apply { out.append(value.length).append(':').append(value) }
+
+        fun selections(list: List<Selection>, primary: Int) = apply {
+            number(primary).number(list.size)
+            for (sel in list) number(sel.anchor).number(sel.head)
+        }
+
+        override fun toString(): String = out.toString()
+    }
+
+    private inner class HistoryReader(private val text: String) {
+        private var at = 0
+
+        fun number(): Int {
+            val end = text.indexOf(' ', at)
+            require(end > at) { "No number at $at" }
+            return text.substring(at, end).toInt().also { at = end + 1 }
+        }
+
+        fun text(): String {
+            val colon = text.indexOf(':', at)
+            require(colon > at) { "No text at $at" }
+            val length = text.substring(at, colon).toInt()
+            return text.substring(colon + 1, colon + 1 + length).also { at = colon + 1 + length }
+        }
+
+        private fun selections(length: Int): Pair<List<Selection>, Int> {
+            val primary = number()
+            val count = number()
+            require(count in 1..1_000_000) { "$count selections" }
+            val list = List(count) { Selection(number().coerceIn(0, length), number().coerceIn(0, length)) }
+            return list to primary.coerceIn(0, count - 1)
+        }
+
+        // One step, made from the text on its known side ([after] going back, [before] going
+        // forward); `null` if the text there is not what the step says it changed.
+        fun step(before: Rope? = null, after: Rope? = null, forward: Boolean): Transaction? {
+            val group = Group.entries.getOrNull(number()) ?: return null
+            val from = number()
+            val start = number()
+            val removed = text()
+            val inserted = text()
+            val known = if (forward) before!! else after!!
+            val there = if (forward) removed else inserted
+            if (start < 0 || start + there.length > known.length || known.substring(start, start + there.length) != there) return null
+            val old = if (forward) known else known.replace(start, start + inserted.length, removed)
+            val new = if (forward) known.replace(start, start + removed.length, inserted) else known
+            val (beforeSelections, beforePrimary) = selections(old.length)
+            val (afterSelections, afterPrimary) = selections(new.length)
+            // Long ago, so that typing after a restart starts a step of its own.
+            return Transaction(old, beforeSelections, beforePrimary, new, afterSelections, afterPrimary, group, Long.MIN_VALUE / 2, from)
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // Input method composition
     // -----------------------------------------------------------------------------------------
@@ -916,6 +1071,8 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
 
     private companion object {
         const val MAX_HISTORY = 1000
+        const val HISTORY_FORMAT = "kpui-history-1"
+        const val HISTORY_CHARACTERS = 2_000_000
         const val SPACE = 0
         const val PUNCTUATION = 1
         const val WORD = 2

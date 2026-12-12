@@ -408,4 +408,79 @@ class DocumentTest {
         assertEquals(2, Search.selectAll(all, SearchQuery("a")))
         assertEquals("«a| b «a|", all.marked())
     }
+
+    @Test
+    fun theHistoryOutlivesTheDocument() {
+        val document = doc("fun main() {|}")
+        document.type("\n")
+        now += 5000
+        document.type("println(1)")
+        now += 5000
+        document.selectAll()
+        document.type("gone")
+        now += 5000
+        document.undo()
+        val encoded = document.encodeHistory()
+        assertFalse("println" in encoded.substringBefore("println(1)"), "the text itself is not in it")
+
+        // The process ended; the file is read again as it was saved.
+        val again = doc("|" + document.rope.toString())
+        assertTrue(again.restoreHistory(encoded))
+        assertTrue(again.canUndo && again.canRedo)
+        again.redo()
+        assertEquals("gone|", again.marked())
+        again.undo()
+        assertEquals("«fun main() {\nprintln(1)}|", again.marked(), "the selection comes back too")
+        again.undo()
+        assertEquals("fun main() {\n|}", again.marked())
+        again.undo()
+        assertEquals("fun main() {|}", again.marked())
+        assertFalse(again.canUndo)
+        // Typing after the restart is a step of its own, not a part of the last one restored.
+        again.redo()
+        again.type("x")
+        again.undo()
+        assertEquals("fun main() {\n|}", again.marked())
+    }
+
+    @Test
+    fun aHistoryForAnotherTextIsLeftOut() {
+        val document = doc("a|")
+        document.type("b")
+        val encoded = document.encodeHistory()
+        val changed = doc("abc|")
+        assertFalse(changed.restoreHistory(encoded), "the file was changed elsewhere")
+        assertFalse(changed.canUndo)
+        assertFalse(doc("ab|").restoreHistory("kpui-history-1" + "garbage"))
+        assertFalse(doc("ab|").restoreHistory(encoded.dropLast(3)))
+    }
+
+    @Test
+    fun aHistoryOfSeveralCaretsComesBackWithThem() {
+        val document = doc("one|\ntwo|\nthree|")
+        document.type("!")
+        val again = doc("|" + document.rope.toString())
+        assertTrue(again.restoreHistory(document.encodeHistory()))
+        again.undo()
+        assertEquals("one|\ntwo|\nthree|", again.marked())
+        again.redo()
+        assertEquals("one!|\ntwo!|\nthree!|", again.marked())
+    }
+
+    @Test
+    fun aLargeTextKeepsItsHistoryWithoutWritingTheText() {
+        val text = (1..20_000).joinToString("\n") { "val line$it = $it" }
+        val document = Document(Rope.of(text), clock = { now })
+        for (i in 0 until 300) {
+            document.setCaret(i * 300)
+            document.type("x")
+            now += 5000
+        }
+        val encoded = document.encodeHistory()
+        assertTrue(encoded.length < 30_000, "${encoded.length} characters")
+        val again = Document(Rope.of(document.rope.toString()), clock = { now })
+        assertTrue(again.restoreHistory(encoded))
+        repeat(300) { again.undo() }
+        assertEquals(text, again.rope.toString())
+    }
 }
