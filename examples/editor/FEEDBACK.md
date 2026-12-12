@@ -257,3 +257,15 @@ and what would have helped. When a framework change resolves a point, mark it *D
     trap as `boundsOf`. A lookup of every element with an id would read
     better in tests.
 
+## After EM3 (offline language support)
+
+47. **A soft keyboard's composition is easy to forget, twice.** The completion list opened on
+    typed text only, and Android's keyboards compose every word, so on the phone the list
+    never opened until a space; the launcher's search had the same trap with `TextInput`
+    (fixed there with `includeComposition()`). In the code view the composed text is in the
+    document already, so it only needed the same trigger. *Done:* ARCHITECTURE.md's "Input
+    methods" says that anything reacting to typing must react to compositions too, and end the
+    composition (`Window.endComposition`) before it replaces the word.
+48. **Kotlin's `object` keeps state for all windows.** The cache of other files' names lives
+    in the `Words` object, the simplest place; it is fine on one UI thread, but a framework
+    place for per-window caches, as `ElementState` is for elements, would be clearer.

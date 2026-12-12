@@ -38,6 +38,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   process starts); `RecordedNotifications` keeps them for tests. Other platforms post nothing yet.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- The editor example completes names without a language server (roadmap EM3): the names of
+  the open files and the language's keywords, also while a soft keyboard composes a word. It
+  lists a file's declarations (Ctrl+F12) and jumps between brackets (Ctrl+Shift+M).
 - `kpui-core`: a drawer and system gestures (roadmap EM2). `Placement.Start` lays a popover
   along the window's left edge, as tall as the window; it slides in, and when it is modal and
   dismissible a drag to the left closes it, as a sheet's drag down does. `Div.systemGestureExclusion()`
