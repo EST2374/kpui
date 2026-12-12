@@ -224,3 +224,12 @@ and what would have helped. When a framework change resolves a point, mark it *D
     letter landing in the text: it ignores the commit that `endComposition` sends back.
     *Would help:* a way for an element to drop what is composed and reset the keyboard in one
     call (a public `cancelComposition` that also tells the host).
+
+## After E3 (caret and completion on the desktop)
+
+42. **Texts in a row drift.** A `Text` rounds its width up to a whole pixel, so that it never
+    wraps at the width it asked for. A line of code is a row of texts, one per token, and each
+    of them pushed the rest of the line a fraction of a pixel to the right; the caret and the
+    selection come from one layout of the whole line, so after a few brackets they stood almost
+    a character to the left of the text. *Done:* `Text.singleLine()`, one line at its exact
+    width. Styled runs in one text (point 1) would make the row unnecessary.

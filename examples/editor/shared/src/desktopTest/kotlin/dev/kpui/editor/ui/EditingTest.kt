@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.ProjectFs
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -236,6 +237,21 @@ class EditingTest {
         window.type("!")
         val piece = window.find { it.text?.endsWith("x!") == true }.single().bounds
         assertTrue(piece.right in code.x..code.right, "line ends at ${piece.right}, code ${code.x}..${code.right}")
+    }
+
+    @Test
+    fun theCaretStaysAtTheTextOfALineOfManyTokens() {
+        // Brackets are tokens of their own: a line of them is many pieces of text in a row.
+        val line = "if (a) { f(b[c]) } else { g({ h(i) }, [j]) } // {} () []"
+        val editor = EditorView()
+        editor.show("Main.kt", line)
+        val window = open(editor, width = 1200)
+        val at = window.pointIn("if", 0)
+        window.click(at.x, at.y)
+        window.key(Keys.End)
+        val caret = assertNotNull(window.window.imeCursorRect)
+        val last = window.find { it.text?.endsWith("[]") == true }.single().bounds
+        assertTrue(abs(caret.x - last.right) <= 1f, "caret at ${caret.x}, the line's text ends at ${last.right}")
     }
 
     @Test

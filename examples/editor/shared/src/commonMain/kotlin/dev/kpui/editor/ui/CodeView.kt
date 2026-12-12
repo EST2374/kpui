@@ -1800,6 +1800,9 @@ class CodeView : View() {
                 index++
             }
             val piece = Text(scratch.toString())
+            // Exactly as wide as its characters: rounded up, every piece would push the rest of
+            // the line a little to the right of where the caret and the selection are drawn.
+            piece.singleLine()
             piece.shrink0()
             if (kind == TokenKind.Comment) piece.italic()
             piece.color(colors.of(kind))
