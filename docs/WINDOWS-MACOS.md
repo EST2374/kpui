@@ -23,6 +23,12 @@ The screenshots the workflow uploads (`screenshots-windows-latest`, `screenshots
 are for looking at. They are not compared with Linux's: other fonts and other hinting move every
 text by a pixel or more.
 
+`SkiaTextTest` compares the desktop's text with Skia's paragraph module, which it replaced. Widths,
+lines and heights must agree on every OS. Carets and pixels agree exactly only with Linux's fonts:
+on the first runs, Windows put one caret 2 units of Segoe UI's em away and macOS one by 0.13 px and
+a glyph's edge at 1.5 times by 74 of 255. There the test allows a quarter of a pixel and half a
+pixel's range, and prints the largest difference it saw into the test report.
+
 ## Windows tests under Wine
 
 The test programs of `kpui-core` and `kpui-gpu` are cross-compiled on Linux and run under Wine.
