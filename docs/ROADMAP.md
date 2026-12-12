@@ -77,7 +77,7 @@ K5 (picking files), K6 (notifications) and K7 (secrets).
 The phone's everyday apps follow in [APPS-ROADMAP.md](APPS-ROADMAP.md): a gallery first, then
 SMS, then the phone app, each with the Android roles it needs and acceptance on a Galaxy S24.
 Besides I1, I4 and M7's Android part, it adds K8 (loading images) to K13 (a window over the lock
-screen).
+screen), and K15 (a view in an input method's window) for its own keyboard (W10).
 
 For later (noted 2026-12-08): a universal feedback button that every kpui app (the launcher,
 the messenger, the everyday apps, the gallery) can include in one line. Users write wishes,
@@ -1568,7 +1568,7 @@ them.
 
 The launcher's roadmap ([LAUNCHER-ROADMAP.md](LAUNCHER-ROADMAP.md)) lists framework items K1
 to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7 and
-[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13; each moves here when it starts.
+[APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
 
 - [x] K2 Platform views
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
@@ -2229,7 +2229,7 @@ day and the kpui app or open service that takes its place: launcher, phone, mess
 gallery, camera, clock and alarms, calculator, notes, weather, a PDF reader, calendar, files,
 keyboard, browser shell, maps (on OpenStreetMap), a settings page, notifications without
 Firebase (UnifiedPush), backup, and sync of contacts and calendar (CalDAV and CardDAV). The apps
-themselves are built in APPS-ROADMAP.md (W1 to W9, with U4's navigation inside an app); this
+themselves are built in APPS-ROADMAP.md (W1 to W10, with U4's navigation inside an app); this
 item makes the list and the switch. Each entry says what it can do and what it cannot yet, and
 each app can become the phone's default (the roles in U1). Data stays where it is: a kpui app
 reads the phone's own stores (contacts, media, call log, SMS), so switching back is always
