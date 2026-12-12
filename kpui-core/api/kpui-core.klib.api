@@ -2196,6 +2196,7 @@ final class dev.kpui/TextInput : dev.kpui/Div { // dev.kpui/TextInput|null[0]
 
     final fun actionLabels(kotlin/Array<out kotlin/Pair<kotlin/String, kotlin/String>>...): dev.kpui/TextInput // dev.kpui/TextInput.actionLabels|actionLabels(kotlin.Array<out|kotlin.Pair<kotlin.String,kotlin.String>>...){}[0]
     final fun caretColor(dev.kpui/Color): dev.kpui/TextInput // dev.kpui/TextInput.caretColor|caretColor(dev.kpui.Color){}[0]
+    final fun includeComposition(): dev.kpui/TextInput // dev.kpui/TextInput.includeComposition|includeComposition(){}[0]
     final fun magnifier(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.magnifier|magnifier(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun minLines(kotlin/Int): dev.kpui/TextInput // dev.kpui/TextInput.minLines|minLines(kotlin.Int){}[0]
     final fun onSubmit(kotlin/Function0<kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.onSubmit|onSubmit(kotlin.Function0<kotlin.Unit>){}[0]

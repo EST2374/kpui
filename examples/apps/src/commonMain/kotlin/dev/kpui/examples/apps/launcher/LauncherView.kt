@@ -1199,7 +1199,7 @@ class LauncherView(
         control()
         onKey("enter") { model.launchFirstMatch() }
         textField(model.query, placeholder = "Search apps", style = {
-            flex1(); h(44.px); px(18.px); roundedFull()
+            includeComposition(); flex1(); h(44.px); px(18.px); roundedFull()
             bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
             textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
         }) { model.search(it) }

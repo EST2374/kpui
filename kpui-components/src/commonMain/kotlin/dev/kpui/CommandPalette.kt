@@ -74,7 +74,7 @@ fun commandPalette(
             else -> event.propagate()
         }
     }
-    textField(query, placeholder, style = { onSubmit { matches.firstOrNull()?.let(run) } }) { onQueryChange(it) }
+    textField(query, placeholder, style = { includeComposition(); onSubmit { matches.firstOrNull()?.let(run) } }) { onQueryChange(it) }
     val list = Div()
     list.apply {
         col(); maxH(360.px); overflowYScroll()

@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `TextInput.includeComposition()` reports what an input method is still composing
+  through `onChange` too. Android's keyboards compose every word until a space commits it, so a
+  search field that filters as one types needs it; the command palette uses it, and the example
+  apps' and the editor's search fields do.
 - `kpui-core`: `Text.singleLine()` keeps a text on one line and makes it exactly as wide as its
   characters, where other texts round their width up to a whole pixel. A row of such texts puts
   each character where one text of them all would: the editor's code, coloured token by token,

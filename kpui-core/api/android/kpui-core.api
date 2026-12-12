@@ -2120,6 +2120,7 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun actionLabels ([Lkotlin/Pair;)Ldev/kpui/TextInput;
 	public final fun caretColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun includeComposition ()Ldev/kpui/TextInput;
 	public final fun isMultiLine ()Z
 	public final fun isReadOnly ()Z
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;

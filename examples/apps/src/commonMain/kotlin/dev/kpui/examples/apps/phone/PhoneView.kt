@@ -211,7 +211,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         div {
             row(); px(16.px); pb(8.px)
             textField(contacts.query, placeholder = "Search contacts", style = {
-                id("contact-search"); flex1(); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
+                includeComposition(); id("contact-search"); flex1(); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
             }) { contacts.query = it }
         }
         val shown = contacts.shown

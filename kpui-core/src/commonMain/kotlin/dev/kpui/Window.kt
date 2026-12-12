@@ -3476,6 +3476,16 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
+     * Ends the composition without inserting it and has the host's input method forget it: the
+     * element's owner put other text in place of what was composed.
+     */
+    internal fun dropComposition() {
+        if (composition == null) return
+        composition = null
+        host.resetInputMethod()
+    }
+
+    /**
      * Where the caret of the focused element is, in window coordinates, so that a host can put
      * an input method's candidate window next to it; `null` when the focused element does not
      * say (see [Div.caretBounds]). Asked after a frame, it describes that frame.

@@ -785,7 +785,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     else -> event.propagate()
                 }
             }
-            textField(query, "File name", style = { id("goToQuery"); onSubmit { matches.firstOrNull()?.let(pick) } }) { goToQuery = it }
+            textField(query, "File name", style = { includeComposition(); id("goToQuery"); onSubmit { matches.firstOrNull()?.let(pick) } }) { goToQuery = it }
             div {
                 col(); maxH(400.px); overflowYScroll()
                 if (matches.isEmpty()) {

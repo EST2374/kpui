@@ -27,6 +27,17 @@ private class EditState {
     var composition = ""
     var compositionCursor = 0
 
+    /**
+     * With [TextInput.includeComposition]: the text last reported to the owner with the
+     * composition in it, and the value it stands for, which has the selection the composition
+     * replaces. Null while the owner holds the value itself.
+     */
+    var liveShown: String? = null
+    var liveValue: String? = null
+
+    /** What `onChange` was last called with since the last frame. */
+    var sent: String? = null
+
     /** The caret as last painted, relative to the element, for input methods; see [Div.caretBounds]. */
     var caretX = 0f
     var caretY = 0f
@@ -130,7 +141,10 @@ class TextInput internal constructor(
      * Several key events can arrive between two frames. Each must build on the previous edit,
      * not on the text this element was created with, or fast typing would drop characters.
      */
-    private val value: String get() = edit.pending ?: boundValue
+    private val value: String
+        get() = edit.pending ?: edit.liveValue?.takeIf { boundValue == edit.liveShown } ?: boundValue
+
+    private var includesComposition = false
 
     private val composing: Boolean get() = edit.composition.isNotEmpty()
 
@@ -192,6 +206,7 @@ class TextInput internal constructor(
                 edit.composition = ""
                 if (edit.touch) endTouch()
                 insert(typedText(typed))
+                reportComposition()
             }
             onComposition { event -> compose(event) }
             caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
@@ -295,7 +310,7 @@ class TextInput internal constructor(
     internal val currentText: String get() = value
 
     /** Replaces the text, as an assistive technology asks to: the caller's `onChange` decides. */
-    internal fun replaceText(text: String) = onChange(text)
+    internal fun replaceText(text: String) = change(text)
 
     /** Selects from [anchor] to [focus], as a screen reader moves the caret or selects. */
     internal fun selectFromAccessibility(anchor: Int, focus: Int) = select(anchor, focus)
@@ -329,6 +344,7 @@ class TextInput internal constructor(
         select(from, to)
         edit.composition = v.substring(from, to)
         edit.compositionCursor = (caret - from).coerceIn(0, edit.composition.length)
+        reportComposition()
         return edit.composition
     }
 
@@ -353,7 +369,7 @@ class TextInput internal constructor(
         if (edit.touch) endTouch()
         restartBlink()
         edit.pending = updated
-        onChange(updated)
+        change(updated)
     }
 
     /**
@@ -404,6 +420,15 @@ class TextInput internal constructor(
     /** Replaces the toolbar's labels, by [TextAction.name]: `actionLabels("copy" to "Kopieren")`. */
     fun actionLabels(vararg labels: Pair<String, String>): TextInput = apply { actionLabels = labels.toMap() }
 
+    /**
+     * Reports what an input method is still composing through `onChange` too, with the text as
+     * shown, so that a search filters while a soft keyboard composes a word (Android's keyboards
+     * compose every word until a space or a suggestion commits it). Without it, the value only
+     * changes when the composition is committed, as desktop input methods for Chinese or
+     * Japanese want. The owner keeps the text it gets; one that changes it ends the composition.
+     */
+    fun includeComposition(): TextInput = apply { includesComposition = true }
+
     /** Called when Enter is pressed; in a text area, where Enter breaks the line, Ctrl+Enter (Cmd+Enter on a Mac). */
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
@@ -443,6 +468,7 @@ class TextInput internal constructor(
         into.add("selectionColor=$selectionColor")
         if (caretColor != null) into.add("caretColor=$caretColor")
         if (submitHandler != null) into.add("onSubmit")
+        if (includesComposition) into.add("includeComposition")
         super.describe(into)
     }
 
@@ -450,6 +476,18 @@ class TextInput internal constructor(
         window = cx
         edit = cx.state(elementId).slot("kpui.edit") { EditState() }
         edit.pending = null
+        edit.sent = null
+        val live = edit.liveShown
+        if (live != null && (!composing || boundValue != live)) {
+            // The owner put other text in place of the composed one, or the composition ended
+            // without this field reporting it: its value counts, and nothing is composed in it.
+            edit.liveShown = null
+            edit.liveValue = null
+            if (composing) {
+                edit.composition = ""
+                cx.dropComposition()
+            }
+        }
         if (!edit.initialised) {
             edit.initialised = true
             edit.cursor = value.length
@@ -870,7 +908,7 @@ class TextInput internal constructor(
         restartBlink()
         if (updated != value) {
             edit.pending = updated
-            onChange(updated)
+            change(updated)
         }
     }
 
@@ -918,6 +956,35 @@ class TextInput internal constructor(
             edit.reveal = true
             restartBlink()
         }
+        reportComposition()
+    }
+
+    /** Reports [text] to the owner, who decides what the value becomes. */
+    private fun change(text: String) {
+        // A committed composition is what the owner already got while it was composed.
+        if (includesComposition && text == (edit.sent ?: boundValue)) return
+        edit.sent = text
+        onChange(text)
+    }
+
+    /**
+     * With [includeComposition], tells the owner the text as shown once what is composed
+     * changed, and remembers which value that text stands for until the composition ends.
+     */
+    private fun reportComposition() {
+        if (!includesComposition) return
+        val v = value
+        val s = shown
+        if (composing) {
+            edit.liveValue = v
+            edit.liveShown = s
+        } else {
+            edit.liveValue = null
+            edit.liveShown = null
+        }
+        // Until the owner renders again, the value is known here and not from it.
+        edit.pending = v
+        if (s != (edit.sent ?: boundValue)) change(s)
     }
 
     private fun caretAt(event: MouseEvent): Caret {
