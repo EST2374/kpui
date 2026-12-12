@@ -8,6 +8,9 @@ interface Tokenizer {
     /** Tokenizes [line], which starts in [state], into [out]; returns the state it ends in. */
     fun tokenize(line: CharSequence, state: Int, out: Tokens): Int
 
+    /** The language's keywords, which completion without a server proposes as well. */
+    val keywords: Set<String> get() = emptySet()
+
     companion object {
         /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, C# for `.cs` and `.csx`, else plain text. */
         fun forFile(name: String): Tokenizer = when {
