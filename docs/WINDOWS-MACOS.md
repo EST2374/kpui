@@ -24,11 +24,14 @@ are for looking at. They are not compared with Linux's: other fonts and other hi
 text by a pixel or more.
 
 `SkiaTextTest` compares the desktop's text with Skia's paragraph module, which it replaced. Widths,
-lines and heights must agree on every OS. Carets and pixels agree exactly only with Linux's fonts:
-on the first runs, Windows put one caret 2 units of Segoe UI's em away and macOS one by 0.13 px and
-a glyph's edge at 1.5 times by 74 of 255, and later both a caret inside a kerned pair ("AV") by a
-third of a pixel. There the test allows carets 4 % of the font size apart and half a pixel's
-range, and prints the largest difference it saw into the test report.
+lines and heights must agree on every OS. Carets and pixels agree exactly only with Linux's fonts.
+Segoe UI and Apple's fonts kern with the old `kern` table, for which HarfBuzz puts half of a pair's
+kerning on each of its two glyphs; kpui's caret between them follows the advances, the paragraph's
+lies half the kerning away ("AVA|T" at 14 px on macOS: 0.64 px, "T|o" at 22 px on Windows:
+0.99 px). There the test allows a caret the kerning of the pair it stands in, as kpui's shaper
+measures it, plus 1 % of the font size (Windows once put a caret 2 units of Segoe UI's em away), and
+pixels half a pixel's range (macOS put a glyph's edge at 1.5 times 74 of 255 off). It prints the
+largest differences it saw into the test report.
 
 ## Windows tests under Wine
 

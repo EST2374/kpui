@@ -113,13 +113,18 @@ class SkiaTextTest {
 
     /**
      * Whether the fonts are those the comparisons were made with: fontconfig's on Linux, which
-     * CI and the M4 work used. On Windows and macOS the paragraph module puts single carets and
-     * glyph edges a fraction of a pixel away from where the same shaper's runs put them (a
-     * caret by 2 units of Segoe UI's em, one inside a kerned pair by a third of a pixel, the edge
-     * of a glyph at 1.5 times), while every width and line still agrees. There carets may be
-     * 4 % of the font size apart and pixels half the scale of a pixel, which a wrong font or a
-     * glyph a pixel away still exceed (the widths, checked as tightly as on Linux, catch a
-     * lost kerning pair), and the tests print the largest difference they saw.
+     * CI and the M4 work used. On Windows and macOS every width, line and height still agrees,
+     * but carets inside a kerned pair and glyph edges do not quite: Segoe UI and Apple's fonts
+     * kern with the old `kern` table, for which HarfBuzz puts half of a pair's kerning on each
+     * glyph's advance (and shifts the second glyph back by its half), where GPOS kerning, as in
+     * the Linux fonts, puts all of it on the first. kpui's caret between the two follows the
+     * advances; the paragraph's lies elsewhere in the pair, half the kerning away ("AVA|T" at
+     * 14 px: 0.64 px, "T|o" at 22 px: 0.99 px). So there a caret may be off by the kerning of the
+     * pair it stands in, measured with kpui's own shaper, plus 1 % of the font size (a caret 2
+     * units of Segoe UI's em away), and a pixel by half the scale (a glyph's edge at 1.5 times by
+     * 74 of 255). Carets outside kerned pairs stay within a fifth of a pixel, and the widths,
+     * checked as tightly as on Linux, catch a lost kerning pair or a wrong font. The tests print
+     * the largest difference they saw.
      */
     private val referenceFonts = System.getProperty("os.name").startsWith("Linux")
 
@@ -181,10 +186,12 @@ class SkiaTextTest {
             if ('\n' in text) continue
             val old = reference(text, style, Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
             val new = shaped(text, style)
-            // Off Linux, about one kerning pair: there the paragraph splits a pair's kerning
-            // between its two carets differently (0.32 px between "A" and "V" at 14 px).
-            val within = if (referenceFonts) 0.02f else 0.04f * style.fontSize
+            var widestKerning = 0f
             for (offset in 0..text.length) {
+                // Off Linux the paragraph puts a caret inside a kerned pair elsewhere, see [referenceFonts].
+                val kerning = if (referenceFonts) 0f else kerning(text, offset, style)
+                if (kerning > widestKerning) widestKerning = kerning
+                val within = if (referenceFonts) 0.02f else 0.01f * style.fontSize + kerning
                 // How the text field found the caret before: the right edge of all that precedes it.
                 var right = 0f
                 if (offset > 0) {
@@ -198,12 +205,15 @@ class SkiaTextTest {
                     largest = difference
                     where = what
                 }
-                assertClose(right, new.caretX(offset), "$what (largest so far $largest px at $where)", within)
+                assertClose(right, new.caretX(offset), "$what, allowed $within (largest so far $largest px at $where)", within)
             }
             var x = -3f
             while (x < new.width + 6f) {
                 // Not where a hair decides: in the very middle of a glyph.
-                if (new.offsetAt(x - 0.05f, 2f) == new.offsetAt(x + 0.05f, 2f)) {
+                // Off Linux the paragraph's glyphs end where its carets are, so a kerned pair
+                // moves that middle too.
+                val margin = 0.05f + widestKerning / 2f
+                if (new.offsetAt(x - margin, 2f) == new.offsetAt(x + margin, 2f)) {
                     assertEquals(
                         old.getGlyphPositionAtCoordinate(x, 2f).position.coerceIn(0, text.length), new.offsetAt(x, 2f),
                         "offset at $x of '$text' at ${style.fontSize} px",
@@ -213,6 +223,18 @@ class SkiaTextTest {
             }
         }
         if (!referenceFonts) println("SkiaTextTest: carets differ by up to $largest px ($where)")
+    }
+
+    /**
+     * How much the font kerns the two characters on either side of [offset] in [text]: the
+     * difference between the pair's width and the widths of each alone; 0 at either end.
+     */
+    private fun kerning(text: String, offset: Int, style: TextStyle): Float {
+        if (offset <= 0 || offset >= text.length) return 0f
+        val pair = shaped(text.substring(offset - 1, offset + 1), style).maxIntrinsicWidth
+        val first = shaped(text.substring(offset - 1, offset), style).maxIntrinsicWidth
+        val second = shaped(text.substring(offset, offset + 1), style).maxIntrinsicWidth
+        return abs(pair - first - second)
     }
 
     private fun pixels(width: Int, height: Int, scale: Float, draw: (org.jetbrains.skia.Canvas) -> Unit): ByteArray {
