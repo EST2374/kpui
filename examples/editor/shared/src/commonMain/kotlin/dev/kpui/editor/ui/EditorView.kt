@@ -113,6 +113,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var filePath: String? = null
     private var saving by state(false)
     private var revealOnOpen: LspRange? = null
+    private var historyOnOpen: String? = null
 
     private fun show(name: String, rope: Rope, from: String?) {
         code.tokenizer = Tokenizer.forFile(name)
@@ -125,6 +126,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         loading = false
         closeFind()
         connect(from)
+        historyOnOpen?.let { code.document.restoreHistory(it) }
+        historyOnOpen = null
         revealOnOpen?.let { reveal(it) }
         revealOnOpen = null
     }
@@ -166,6 +169,28 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
         code.document.setCaret(code.document.rope.offsetsOf(range).first)
         code.refresh(reveal = true)
+    }
+
+    /**
+     * The file's undo and redo history as text, for [restoreHistory] after the process was
+     * gone; `null` while it is being read or when there is nothing to undo or redo.
+     */
+    fun history(): String? {
+        val document = code.document
+        if (loading || !(document.canUndo || document.canRedo)) return null
+        return document.encodeHistory()
+    }
+
+    /**
+     * Puts back a history that [history] gave, once the file is shown; it is dropped if the
+     * file changed meanwhile.
+     */
+    fun restoreHistory(encoded: String) {
+        if (loading) {
+            historyOnOpen = encoded
+            return
+        }
+        code.document.restoreHistory(encoded)
     }
 
     /** Reads the file at [path] through the [ProjectFs] this view was made with, and shows it. */

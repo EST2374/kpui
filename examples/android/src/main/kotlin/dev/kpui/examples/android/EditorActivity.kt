@@ -10,6 +10,7 @@ import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.SafProjectFs
 import dev.kpui.editor.ui.EditorView
 import dev.kpui.editor.ui.IdeView
+import java.io.File
 
 /**
  * The editor of roadmap track E on a phone (stages EM1 and EM2). It opens a folder through the
@@ -37,7 +38,10 @@ class EditorActivity : Activity() {
             return
         }
         val session = preferences.getString(SESSION, null)?.let(IdeSession::decode)
-        if (session != null && holdsPermission(Uri.parse(session.root))) show(session.root, session)
+        if (session != null && holdsPermission(Uri.parse(session.root))) {
+            val histories = runCatching { IdeSession.decodeHistories(historyFile.readText()) }.getOrDefault(emptyMap())
+            show(session.root, session, histories)
+        }
     }
 
     override fun onPause() {
@@ -45,12 +49,17 @@ class EditorActivity : Activity() {
         val current = ide ?: return
         current.saveAll()
         preferences.edit().putString(SESSION, current.session().encode()).apply()
+        // Undo outlives the process too; in a file of its own, since it can be large. Not in
+        // a backup: it belongs to the files as they are on this phone.
+        runCatching { historyFile.writeText(IdeSession.encodeHistories(current.histories())) }
     }
 
-    private fun show(root: String, session: IdeSession? = null) {
+    private val historyFile get() = File(noBackupFilesDir, "editor-history")
+
+    private fun show(root: String, session: IdeSession? = null, histories: Map<String, String> = emptyMap()) {
         val view = IdeView(SafProjectFs(contentResolver), root)
         view.onOpenFolder = ::pickFolder
-        session?.let(view::restore)
+        session?.let { view.restore(it, histories) }
         ide = view
         home.content = view
     }
