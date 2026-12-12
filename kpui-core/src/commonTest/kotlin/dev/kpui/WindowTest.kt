@@ -3973,6 +3973,29 @@ class WindowTest {
     }
 
     @Test
+    fun aKeyedListAtItsTopShowsItemsInsertedAbove() {
+        // An inbox: a conversation that gets a message moves to the top.
+        val items = ArrayList((0 until 100).map { "Item $it" })
+        val (window, view, _) = window {
+            div {
+                count
+                val source = items.toList()
+                list(count = source.size, key = { source[it] }, block = { h(100.px) }) { index ->
+                    h(mixedHeight(index).px)
+                    text(source[index])
+                }
+            }
+        }
+        assertEquals(0f, window.redraw().textTops()["Item 0"])
+        items.add(0, items.removeAt(40))
+        view.count++
+        window.redraw()
+        val tops = window.redraw().textTops()
+        assertEquals(0f, tops["Item 40"], "what moved up is in view")
+        assertTrue(tops.getValue("Item 0") > 0f)
+    }
+
+    @Test
     fun aListThatSticksToTheBottomStartsThereAndFollowsNewItems() {
         val messages = ArrayList((0 until 50).map { "Message $it" })
         val (window, view, _) = window {
