@@ -246,7 +246,8 @@ class TreeRow(
 /**
  * A tree of [rows], as a project's files: only the rows in view become elements. A click
  * selects a row ([onSelect]) and a double click opens it ([onOpen]), or folds it when it is
- * [TreeRow.expandable] ([onToggle]), as a click on its arrow does. The keys work as in a file
+ * [TreeRow.expandable] ([onToggle]), as a click on its arrow does; a finger's tap opens or folds
+ * at once, as on a phone. The keys work as in a file
  * manager: Up and Down move the selection, Right unfolds or goes to the first child, Left folds
  * or goes to the parent, Enter opens or folds, Home and End go to the ends. Style rules: `tree`,
  * `tree.row`, `tree.row.selected`; [row] adds to a row's look, after its label.
@@ -354,18 +355,27 @@ private fun buildTree(
             label("")
             if (entry.expandable) {
                 text(if (entry.expanded) "▾" else "▸")
-                onMouseDown { onSelect(entry); onToggle(entry) }
+                // A finger's tap folds the row when it lifts, wherever it lands (below).
+                onMouseDown { event ->
+                    if (event.pointer == PointerKind.Touch) event.propagate() else { onSelect(entry); onToggle(entry) }
+                }
             }
         }
         add(arrow)
         text(entry.label) { maxLines(1) }
         onMouseDown { event ->
             onSelect(entry)
-            if (event.clickCount == 2) {
+            if (event.clickCount == 2 && event.pointer != PointerKind.Touch) {
                 if (entry.expandable) onToggle(entry) else onOpen(entry)
             }
             // The press goes on to the list, which takes the focus and with it the keys.
             event.propagate()
+        }
+        // A finger opens or folds with one tap, as a phone's file manager does; on lifting, so a
+        // press that becomes a scroll does neither.
+        onClick { event ->
+            if (event.pointer != PointerKind.Touch) event.propagate()
+            else if (entry.expandable) onToggle(entry) else onOpen(entry)
         }
         row?.invoke(this, entry)
         current.styles.apply(this, "tree.row")

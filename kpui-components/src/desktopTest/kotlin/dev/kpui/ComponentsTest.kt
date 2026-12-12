@@ -229,6 +229,18 @@ private class Chained : View() {
         .child(progressBar(0.5f).w(50))
 }
 
+/** A phone screen with a drawer that a swipe from the left edge opens. */
+private class DrawerScreen : View() {
+    var open by state(false)
+
+    override fun render(): Element = surface {
+        relative(); sizeFull(); p(16.px)
+        text("Code")
+        edgeSwipe { open = true }
+        drawer(open, onClose = { open = false }) { text("Files") }
+    }
+}
+
 class ComponentsTest {
     private val view = Form()
     private val host = HeadlessWindow(320, 320) { view }
@@ -981,5 +993,46 @@ class TextAreaComponentTest {
         assertEquals(0f, area.radii.topLeft)
         assertEquals(Color.Black, area.fill)
         assertEquals(Color.White, field.fill)
+    }
+
+    @Test
+    fun aSwipeFromTheLeftEdgeOpensTheDrawerAndADragClosesIt() {
+        val screen = DrawerScreen()
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { screen }
+        try {
+            var time = 0L
+            fun after(millis: Long) {
+                time += millis
+                phone.advance(millis)
+                phone.renderFrame()
+            }
+            phone.renderFrame()
+            val w = phone.window
+            // A tap on the edge and a drag up it open nothing.
+            w.touchDown(0, 4f, 200f, time); after(16); w.touchUp(0, 4f, 200f, time); after(300)
+            w.touchDown(0, 4f, 200f, time); w.touchMove(0, 10f, 300f, time + 16); after(16); w.touchUp(0, 10f, 300f, time); after(300)
+            assertFalse(screen.open)
+            // From the edge to the right: it opens and slides in.
+            w.touchDown(0, 4f, 200f, time)
+            w.touchMove(0, 20f, 202f, time + 16); after(16)
+            assertFalse(screen.open, "within the slop")
+            w.touchMove(0, 60f, 204f, time + 16); after(16)
+            w.touchUp(0, 60f, 204f, time)
+            after(300)
+            assertTrue(screen.open)
+            assertTrue(phone.shows("Files"))
+            assertEquals(0f, phone.boundsOf("box").x)
+            assertEquals(480f, phone.boundsOf("box").height)
+            // Dragged to the left past a quarter of its width, it closes.
+            val box = phone.boundsOf("box")
+            w.touchDown(0, box.right - 20f, 200f, time)
+            w.touchMove(0, box.right - 60f, 200f, time + 16); after(16)
+            w.touchMove(0, box.right - 160f, 200f, time + 16); after(16)
+            w.touchUp(0, box.right - 160f, 200f, time)
+            after(16)
+            assertFalse(screen.open)
+        } finally {
+            phone.dispose()
+        }
     }
 }

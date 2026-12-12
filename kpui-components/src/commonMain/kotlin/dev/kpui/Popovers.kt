@@ -1,7 +1,9 @@
 package dev.kpui
 
+import kotlin.math.abs
+
 // ---------------------------------------------------------------------------------------------
-// Popovers: menu, context menu, tooltip, dialog, sheet
+// Popovers: menu, context menu, tooltip, dialog, sheet, drawer
 // ---------------------------------------------------------------------------------------------
 //
 // All are popovers of kpui-core: painted above the page, placed against the element they are
@@ -319,6 +321,97 @@ fun ParentElement.sheet(
     style: Div.() -> Unit = {},
     content: Div.() -> Unit,
 ): Popover = add(dev.kpui.sheet(open, onClose, dismissible, style, content))
+
+/**
+ * A drawer along the left edge of the window, as tall as the window, over a scrim: the phone's
+ * place for navigation, such as a project's files. 320 pixels wide, at most 85 % of the
+ * window. It slides in when it opens and behaves like a [sheet]: a press on the scrim or Escape
+ * asks to close it, and when [dismissible] a finger (or the mouse) drags it to the left; past a
+ * quarter of its width, or flicked, it asks to close. It keeps clear of the status bar and a
+ * cutout ([SystemAppearance.safeArea]). Open it with a button, or with [edgeSwipe] from the
+ * window's left edge.
+ *
+ * Style rule: `drawer` for the box.
+ */
+fun drawer(
+    open: Boolean,
+    onClose: () -> Unit,
+    dismissible: Boolean = true,
+    style: Div.() -> Unit = {},
+    content: Div.() -> Unit,
+): Popover = popover(
+    open, onClose, Placement.Start, modal = true, scrimColor = scrimColor(), dismissible = dismissible,
+) {
+    val current = theme
+    val safe = SystemAppearance.safeArea
+    col(); gap(8.px); w(320.px); maxW(85.percent)
+    pt((12f + safe.top).px); pb((12f + safe.bottom).px); pl((12f + safe.left).px); pr(12.px)
+    role(Role.Dialog)
+    val corner = (current.metrics.radius.value * 3f).px
+    raised(corner.value)
+    // Square where it meets the window's edge.
+    rounded(0.px, corner, corner, 0.px)
+    current.styles.apply(this, "drawer")
+    style()
+    content()
+}
+
+/** Adds a [drawer] to this element. */
+fun ParentElement.drawer(
+    open: Boolean,
+    onClose: () -> Unit,
+    dismissible: Boolean = true,
+    style: Div.() -> Unit = {},
+    content: Div.() -> Unit,
+): Popover = add(dev.kpui.drawer(open, onClose, dismissible, style, content))
+
+/**
+ * A strip along the left edge of the element it is added to, which should be positioned
+ * (`relative()`) and as tall as the window: a finger that lands on it and moves to the right calls [onSwipe], as a
+ * drawer opens from the edge of a phone app. The strip is [width] wide and invisible, lies
+ * above the content, and a tap on it does nothing.
+ *
+ * With Android's gesture navigation a swipe from the edge means "back". An app may take at most
+ * 200 dp of each edge from the system ([Div.systemGestureExclusion]), so the middle 200 dp of the
+ * strip open the drawer there and the rest of the edge still goes back.
+ */
+fun edgeSwipe(width: Px = 16.px, onSwipe: () -> Unit): Div {
+    val strip = Div()
+    // Where the finger landed, and whether this press has opened the drawer already.
+    var downX = 0f
+    var downY = 0f
+    var done = false
+    strip.apply {
+        id("edgeSwipe")
+        absolute(); left(0.px); top(0.px); bottom(0.px); w(width)
+        col(); justifyCenter()
+        div { w(width); h(EDGE_SWIPE_EXCLUSION); maxH(100.percent); systemGestureExclusion() }
+        onMouseDown { event ->
+            downX = event.position.x
+            downY = event.position.y
+            done = false
+        }
+        onMouseMove { event ->
+            if (!event.isDragging || done) return@onMouseMove
+            val dx = event.position.x - downX
+            if (dx > EDGE_SWIPE_SLOP && dx > abs(event.position.y - downY)) {
+                done = true
+                event.window.holdPress()
+                onSwipe()
+            }
+        }
+    }
+    return strip
+}
+
+/** Adds an [edgeSwipe] strip to this element. */
+fun ParentElement.edgeSwipe(width: Px = 16.px, onSwipe: () -> Unit): Div = add(dev.kpui.edgeSwipe(width, onSwipe))
+
+/** How far a finger moves to the right from the edge before [edgeSwipe] calls its action. */
+private const val EDGE_SWIPE_SLOP = 24f
+
+/** How much of an edge Android lets an app keep from its back gesture. */
+private val EDGE_SWIPE_EXCLUSION = 200.px
 
 /**
  * What a [menuBar]'s block adds menus to. It is a [ParentElement] too, so anything else can go
