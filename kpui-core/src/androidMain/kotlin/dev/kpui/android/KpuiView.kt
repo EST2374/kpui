@@ -33,6 +33,7 @@ import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
+import dev.kpui.Rect
 import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
@@ -486,6 +487,18 @@ class KpuiView @JvmOverloads constructor(
     override fun setHandlesBack(handles: Boolean) {
         takesBack = handles
         updateBackCallback()
+    }
+
+    // From Android 10 on, gesture navigation takes swipes from the left and right edge as back;
+    // these boxes keep it off (a drawer's edge strip). The system honours 200 dp of each edge.
+    override fun setSystemGestureExclusion(areas: List<Rect>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        systemGestureExclusionRects = areas.map {
+            android.graphics.Rect(
+                (it.x * density).roundToInt(), (it.y * density).roundToInt(),
+                (it.right * density).roundToInt(), (it.bottom * density).roundToInt(),
+            )
+        }
     }
 
     /**

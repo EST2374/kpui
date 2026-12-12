@@ -48,6 +48,10 @@ internal class HitboxList {
     var backHandlers = 0
         private set
 
+    /** How many of the elements keep the system's gestures off ([Div.systemGestureExclusion]). */
+    var gestureExclusions = 0
+        private set
+
     fun clear() {
         // References must go, or the list would keep elements of old frames alive.
         ids.fill(null, 0, size)
@@ -55,6 +59,7 @@ internal class HitboxList {
         size = 0
         hasOwnClips = false
         backHandlers = 0
+        gestureExclusions = 0
     }
 
     private fun reserve(count: Int) {
@@ -78,6 +83,7 @@ internal class HitboxList {
         parents[index] = parent
         clipDepths[index] = clipDepth
         if (element.backHandler != null) backHandlers++
+        if (element.excludesSystemGestures) gestureExclusions++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
@@ -163,7 +169,8 @@ internal class HitboxList {
             clipDepths[i] = depth
             if (depth > 0) hasOwnClips = true
         }
-        backHandlers = source.backHandlersFrom(first)
+        backHandlers = if (source.backHandlers == 0) 0 else source.countFrom(first) { it.backHandler != null }
+        gestureExclusions = if (source.gestureExclusions == 0) 0 else source.countFrom(first) { it.excludesSystemGestures }
         size = count
     }
 
@@ -205,6 +212,7 @@ internal class HitboxList {
         }
         size = first + count
         backHandlers += view.backHandlers
+        gestureExclusions += view.gestureExclusions
     }
 
     /**
@@ -251,6 +259,9 @@ internal class HitboxList {
         if (view.backHandlers > 0) {
             for (i in first until size) if (toElements[i]!!.backHandler != null) backHandlers++
         }
+        if (view.gestureExclusions > 0) {
+            for (i in first until size) if (toElements[i]!!.excludesSystemGestures) gestureExclusions++
+        }
     }
 
     /** Turns an index into one list into an index into another. */
@@ -258,12 +269,23 @@ internal class HitboxList {
         fun map(index: Int): Int
     }
 
-    /** How many of the hitboxes from [first] on take the back action. */
-    private fun backHandlersFrom(first: Int): Int {
-        if (backHandlers == 0) return 0
+    /** How many of the hitboxes from [first] on belong to elements that [match]. */
+    private inline fun countFrom(first: Int, match: (Div) -> Boolean): Int {
         var count = 0
-        for (i in first until size) if (elements[i]!!.backHandler != null) count++
+        for (i in first until size) if (match(elements[i]!!)) count++
         return count
+    }
+
+    /** The visible parts of the boxes of elements with [Div.systemGestureExclusion], in paint order. */
+    fun gestureExclusionAreas(): List<Rect> {
+        if (gestureExclusions == 0) return emptyList()
+        val areas = ArrayList<Rect>(gestureExclusions)
+        for (i in 0 until size) {
+            if (!elements[i]!!.excludesSystemGestures) continue
+            val area = visibleBounds(i)
+            if (area.width > 0f && area.height > 0f) areas.add(area)
+        }
+        return areas
     }
 
     /** Moves every box by ([dx], [dy]) and works out again what [clip] leaves visible of it. */

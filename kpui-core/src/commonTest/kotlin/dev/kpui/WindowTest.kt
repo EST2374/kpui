@@ -58,6 +58,14 @@ internal class FakeHost : WindowHost {
     override fun resetInputMethod() { inputMethodResets++ }
     override fun setHandlesBack(handles: Boolean) { backTaken = handles }
 
+    /** What the window last said to keep the system's gestures off, and how often it said so. */
+    var gestureExclusions: List<Rect> = emptyList()
+    var gestureExclusionReports = 0
+    override fun setSystemGestureExclusion(areas: List<Rect>) {
+        gestureExclusions = areas
+        gestureExclusionReports++
+    }
+
     /** What placePlatformViews said last, and how often it was called. */
     var platformViews: List<PlatformViewBox> = emptyList()
     var placements = 0
@@ -1175,6 +1183,75 @@ class WindowTest {
     }
 
     @Test
+    fun aDrawerSlidesInFromTheLeftAndADragToTheLeftClosesIt() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                popover(open = count == 1, onClose = { count = 0 }, placement = Placement.Start, modal = true) {
+                    w(80.px)
+                    div { id("action"); h(40.px); onClick { log.add("action") } }
+                }
+            }
+        }
+        var now = 1_000_000_000L
+        fun frame() = window.draw(200f, 200f, timeNanos = now)
+        frame()
+        view.count = 1
+        frame()
+        assertTrue(window.boundsOf("box").x <= -79f, "it starts left of the window: ${window.boundsOf("box")}")
+        now += 300_000_000L
+        frame()
+        // Along the left edge, as tall as the window.
+        assertEquals(Rect(0f, 0f, 80f, 200f), window.boundsOf("box"))
+        // A drag to the left that starts on a button: it follows, and short of a quarter glides back.
+        val start = window.boundsOf("action").center
+        window.mouseDown(start.x, start.y)
+        window.mouseMove(start.x - 4f, start.y)
+        frame()
+        assertEquals(0f, window.boundsOf("box").x, "within the slop it stays")
+        window.mouseMove(start.x - 18f, start.y)
+        frame()
+        assertEquals(-10f, window.boundsOf("box").x)
+        window.mouseUp(start.x - 18f, start.y)
+        assertEquals(emptyList<String>(), view.log, "the button under the finger was not tapped")
+        assertEquals(1, view.count)
+        frame()
+        now += 300_000_000L
+        frame()
+        assertEquals(0f, window.boundsOf("box").x)
+        // A drag up and down is not the drawer's.
+        window.mouseDown(40f, 100f)
+        window.mouseMove(40f, 160f)
+        frame()
+        assertEquals(0f, window.boundsOf("box").x)
+        window.mouseUp(40f, 160f)
+        // Past a quarter of its width, it closes.
+        window.mouseDown(60f, 100f)
+        window.mouseMove(40f, 100f)
+        window.mouseMove(20f, 100f)
+        frame()
+        window.mouseUp(20f, 100f)
+        assertEquals(0, view.count)
+    }
+
+    @Test
+    fun theSystemIsToldWhereToLeaveGesturesToTheApp() {
+        val (window, view, host) = window {
+            div {
+                sizeFull(); relative()
+                if (count == 0) div { id("edge"); absolute(); left(0.px); top(0.px); bottom(0.px); w(16.px); systemGestureExclusion() }
+            }
+        }
+        assertEquals(listOf(Rect(0f, 0f, 16f, 200f)), host.gestureExclusions)
+        window.redraw()
+        assertEquals(1, host.gestureExclusionReports, "told again only when it changes")
+        view.count = 1
+        window.redraw()
+        assertEquals(emptyList(), host.gestureExclusions)
+        assertEquals(2, host.gestureExclusionReports)
+    }
+
+    @Test
     fun aSheetSlidesUpWhenItOpensAndItsScrimFadesIn() {
         val (window, view, _) = window {
             div {
@@ -1229,6 +1306,12 @@ class WindowTest {
         assertEquals(Rect(96f, 10f, 50f, 40f), place(Placement.RightStart, Rect(150f, 10f, 30f, 20f), 50f, 40f))
         assertEquals(Rect(75f, 80f, 50f, 40f), place(Placement.Center, Rect.Zero, 50f, 40f))
         assertEquals(Rect(0f, 140f, 200f, 60f), place(Placement.Bottom, Rect.Zero, 200f, 60f))
+        // A palette below the top by a tenth of the room; one too tall for that moves up, at most to the top.
+        assertEquals(Rect(75f, 26.4f, 50f, 40f), place(Placement.Top, Rect.Zero, 50f, 40f))
+        assertEquals(Rect(75f, 12f, 50f, 180f), place(Placement.Top, Rect.Zero, 50f, 180f))
+        assertEquals(Rect(75f, 8f, 50f, 184f), place(Placement.Top, Rect.Zero, 50f, 300f))
+        // A drawer along the left edge, as tall as the window.
+        assertEquals(Rect(0f, 0f, 80f, 200f), place(Placement.Start, Rect.Zero, 80f, 50f))
     }
 
     @Test

@@ -415,6 +415,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
     internal var pinchHandler: ((PinchEvent) -> Unit)? = null
     internal var showsPopoverOnHover = false
+    internal var excludesSystemGestures = false
 
     /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
     internal var provided: InheritedValues? = null
@@ -524,6 +525,7 @@ open class Div : Element(), Styled, ParentElement {
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
+        if (excludesSystemGestures) into.add("systemGestureExclusion")
     }
 
     private fun describeRefinement(name: String, block: (StyleScope.() -> Unit)?, into: MutableList<String>) {
@@ -715,6 +717,15 @@ open class Div : Element(), Styled, ParentElement {
     fun onBack(handler: () -> Unit): Div = apply { backHandler = handler }
 
     /**
+     * Asks the platform to leave touches on the element to the app instead of taking them for
+     * its own gestures: on Android, the back swipe from the left or right edge of the screen
+     * under gesture navigation. For a strip along the edge that opens a drawer, or a slider that
+     * reaches the edge. Android grants it for at most 200 dp of each edge's height; elsewhere
+     * it changes nothing. See [WindowHost.setSystemGestureExclusion].
+     */
+    fun systemGestureExclusion(): Div = apply { excludesSystemGestures = true }
+
+    /**
      * Follows the system's back gesture while the user performs it (Android 14's predictive
      * back), so that the screen can move with the finger and show what is below before back
      * happens: [BackGesturePhase.Started], then [BackGesturePhase.Moved] as the finger goes,
@@ -879,7 +890,7 @@ open class Div : Element(), Styled, ParentElement {
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
-            longPressHandler != null || doubleTapHandler != null || pinchHandler != null ||
+            longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||
