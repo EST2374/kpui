@@ -70,6 +70,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W7 PDF reader (maybe) · Depends on: W4, K9, K11
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
+- [ ] W10 Keyboard · Depends on: U2, I4, K4, K15
 
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
@@ -78,7 +79,9 @@ correctly. The phone app follows the same rule after the messages. U3 is shared 
 T1, T2 and T7 can be built before the role, since they need none. The W apps come after the
 phone app, from the simplest (clock, calculator, notes) to the ones that need the most from
 the framework (camera, PDF reader, maps); U4 comes before the first of them, since every one
-has more than one screen.
+has more than one screen. The keyboard (W10) can start whenever K15 is in, as it shares no
+code with the others; it becomes the phone's keyboard only after weeks of typing with it
+beside Samsung's.
 
 ## Where the code goes
 
@@ -187,6 +190,18 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   and that the proximity wake lock (`PROXIMITY_SCREEN_OFF_WAKE_LOCK`) turns off and on, must
   keep drawing and keep its input right. The item is to check this, fix what breaks in
   `KpuiView`, and say in its KDoc what an app sets.
+- **K15 · A view in an input method's window** (for W10, added 2026-12-12). A keyboard is an
+  `InputMethodService`, not an activity: its view comes from `onCreateInputView`, lives in the
+  system's input method window at the bottom of whatever app has focus, and stays alive across
+  apps for hours. `KpuiView` must work there: never take focus or ask for a keyboard itself
+  (it would ask for its own), report the height it wants and the part that covers the app
+  (`onComputeInsets`, so that a key preview above the top row does not push the app up), follow
+  the system's light or dark mode and its insets (the navigation bar under the keys), hold
+  several fingers at once (the next key goes down before the last one is up, which I4's
+  gestures must not mistake for a pinch), and get a touch to `commitText` within the frame it
+  came in. Its memory stays small, since the system kills a keyboard that grows. Tests drive
+  a window of keyboard size with a fake `InputConnection`; the PR measures touch-to-commit on
+  the phone.
 
 ## Shared groundwork
 
@@ -986,6 +1001,48 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shown with its state where Android lets an app read it and opening the system's page
   (`Settings.ACTION_*`, `Settings.Panel`) to change it. Also the place for the kpui apps' own
   settings (U2) and roles (U1), in one list.
+
+### W10 · Keyboard
+
+Added on 2026-12-12 at the maintainer's wish: the soft keyboard itself drawn with kpui, so that
+the last piece of the phone that every app shows is kpui as well. ROADMAP.md's X2 lists it
+among what replaces Samsung's apps; this builds it.
+
+- An input method (`KeyboardService` in `examples/android`, model and views in
+  `examples/apps/keyboard/`, so the layout, the dictionary and the suggestions run and are tested
+  on the desktop too): German QWERTZ with ä, ö, ü and a number row, English QWERTY, a layer of
+  symbols and one of numbers, shift and caps lock, accents and `ß`, `€` on a long press (I4), a
+  backspace that repeats and deletes whole words when held, and a slide on the space bar that
+  moves the caret.
+- It follows what the field asks for (`EditorInfo`): numbers, a phone number, an e-mail address
+  or a URL get their own layout, the action key says Send, Search, Next or Done
+  (`imeOptions`), capitals at a sentence's start come from `getCursorCapsMode`, and a password
+  field gets no suggestions and learns nothing, nor does a field that says
+  `IME_FLAG_NO_PERSONALIZED_LEARNING`.
+- Typing goes through the `InputConnection` as Samsung's keyboard does it to kpui's fields
+  today (M7 part 2, seen from the other side): the word being typed is composed
+  (`setComposingText`), a space or a suggestion commits it, and a correction recomposes the
+  word before the caret (`setComposingRegion`). So suggestions and autocorrection work in every
+  app, kpui's and others'.
+- Suggestions and autocorrection from word lists per language under an open licence (the PR
+  names them, for example the dictionaries of AOSP's LatinIME or Hunspell's), corrections by
+  the keys' neighbourhood on the layout, and words the user types often learned on the phone
+  only. In kpui's editor (EM1), which says `TextKind.Code`, it shows a row of Tab, Esc, Ctrl,
+  arrows and brackets and corrects nothing.
+- Privacy as a rule, not a setting: the keyboard asks for no network permission at all (its
+  manifest has no `INTERNET`), so nothing typed can leave the phone, and it writes nothing
+  typed to the log.
+- The look is kpui's (light and dark from the system, the drop corners), with a key preview
+  above the finger, haptics on each key (K4), a height that can be changed, and the layout
+  switched by a key or a swipe on the space bar.
+- Later, maybe: swipe typing (a path over the keys becomes a word; the hardest part, after
+  everything above is used daily), emoji with search, a clipboard row, and voice input handed
+  to Android's `SpeechRecognizer`.
+- Checked on the S24: typing in kpui's Messages, Notes and editor and in other apps, a password
+  field, a URL bar, numbers, and the lock screen's PIN field (which uses the chosen keyboard).
+  The maintainer turns the keyboard on in Android's settings and switches to it; Samsung's
+  keyboard stays installed and on, so that a broken build never leaves the phone without one.
+  Touch-to-commit and the keyboard's memory are measured beside Samsung's.
 
 ## Not planned
 
