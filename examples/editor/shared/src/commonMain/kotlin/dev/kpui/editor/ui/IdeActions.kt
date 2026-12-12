@@ -19,6 +19,16 @@ object GoToFile : Action {
     override val label: String get() = "Go to file"
 }
 
+/** Lists the declarations of the file in front, to go to one (stage EM3). */
+object FileStructure : Action {
+    override val label: String get() = "File structure"
+}
+
+/** Moves the caret to the partner of the bracket at it, or to the start of its block. */
+object GoToBracket : Action {
+    override val label: String get() = "Go to matching bracket"
+}
+
 /** Shows or hides the project tree. */
 object ToggleProjectTool : Action {
     override val label: String get() = "Project tool window"
@@ -110,6 +120,8 @@ object IdeKeys {
             bind("alt-6", ToggleProblems)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
+            bind("primary-f12", FileStructure)
+            bind("primary-shift-m", GoToBracket)
         }
     }
 }
