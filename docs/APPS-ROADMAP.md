@@ -43,7 +43,7 @@ Messages
 
 - [x] S1 Reading the phone's messages · Depends on: U1, U3
 - [x] S2 Becoming the default SMS app · Depends on: S1, K6
-- [ ] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
+- [x] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
 - [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
 - [ ] S5 Notifications with reply · Depends on: S2, K6
 - [ ] S6 Two SIMs, blocking, spam, search · Depends on: S3
@@ -682,7 +682,7 @@ Then:
   text waits for I5.
 - Drafts stay per conversation (`Telephony.Sms.Draft`).
 - On the phone: send, airplane mode, a failed message, retry, delivered report.
-- Done, except the check on the S24: the composer is a `textArea` of one line that grows to
+- Done: the composer is a `textArea` of one line that grows to
   140 px, with a send button that keeps the focus (and the keyboard) in it; from 20 characters
   left, `SmsLength` (`messages/Outgoing.kt`, GSM 7-bit with its extension table, or UCS-2)
   shows what is left and in how many parts it goes. The store got `send`, `retry`, `delete`,
@@ -694,15 +694,22 @@ Then:
   conversation, whose composer gets the text), delete (after a question; only as the default
   app) and details. The draft is kept when the user leaves the conversation or the app, not on
   each key, and the list shows it as "Draft: …". Only the default app writes; a group
-  conversation waits for MMS (S4). Eleven cases in `MessagesWritingTest`, two screenshots.
+  conversation waits for MMS (S4). Eleven cases in `MessagesWritingTest`, three screenshots.
 - Checked on the emulator (Android 17), which delivers SMS to its own number with a delivery
   report: a message went from outbox to sent and showed "Delivered"; in airplane mode it showed
   "Not sent · Tap to retry", and a tap after the network came back sent it; 173 characters
   showed "133 / 2" and went as one message in two parts; a draft stayed in the list and in the
   composer after the app was closed; a long press deleted a message from the provider, after
   the question. The keyboard (Gboard) stayed open after sending.
-- Left for the S24, with the maintainer: sending to a real number, its delivery report from
-  the network, and Samsung's keyboard with suggestions in the composer.
+- Checked on the S24 with the maintainer, kpui the default SMS app for the test and Google
+  Messages again after it: three SMS to the maintainer's second phone, typed with Samsung's
+  keyboard (its suggestions and composing worked, the keyboard stayed open after sending). A
+  short one and one of 173 characters ("116 / 2", sent in two parts, one row) showed
+  "Delivered" from the network's report within seconds; one sent in airplane mode showed "Not
+  sent · Tap to retry", and a tap once the network was back sent and delivered it. All three
+  arrived on the second phone, the long one as one message. The field
+  showed its line at the top while it was taller than the line; it now gets its height from
+  its padding (FEEDBACK.md 69).
 
 ### S4 · MMS: pictures and group chats
 

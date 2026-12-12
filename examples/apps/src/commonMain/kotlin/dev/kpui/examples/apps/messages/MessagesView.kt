@@ -228,7 +228,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("composer-bar")
             row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone(); borderT(1.px); borderColor(palette.border)
             textArea(draft, placeholder = "Text message", minLines = 1, style = {
-                id("composer"); flex1(); minH(44.px); maxH(140.px); rounded(22.px); px(16.px)
+                id("composer"); flex1(); maxH(140.px); rounded(22.px); px(16.px)
+                // As tall as the send button for one line, with the line in the middle.
+                py(12.px)
             }) { model.editDraft(it) }
             div {
                 col(); itemsCenter(); gap(2.px); flexNone()

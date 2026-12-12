@@ -542,6 +542,7 @@ private fun appShots(shot: Shot) {
         becomeDefault: Boolean = false,
         writing: Boolean = false,
         chosen: Boolean = false,
+        isDefault: Boolean = writing || chosen,
     ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
         // An MMS that the network announced (S2), in Anna's conversation.
@@ -553,7 +554,7 @@ private fun appShots(shot: Shot) {
             // Writing (S3) needs kpui as the default SMS app.
             @Suppress("UNCHECKED_CAST")
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
-                if ((writing || chosen) && request is RoleRequest) true as A else request.fallback
+                if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
         }, store)
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
@@ -596,6 +597,7 @@ private fun appShots(shot: Shot) {
     messages("messages-group", ThemeMode.Light, 3)
     messages("messages-writing", ThemeMode.Light, 2, writing = true)
     messages("messages-sheet-dark", ThemeMode.Dark, 2, chosen = true)
+    messages("messages-reply-dark", ThemeMode.Dark, 1, isDefault = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

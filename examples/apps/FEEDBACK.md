@@ -666,3 +666,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     composer; `keepFocus()` on the send button kept the keyboard and the word being typed;
     `sheet` gave the long-press actions with dragging and the scrim; `onLongPress` beside
     `onContextMenu` made the same sheet work with a finger and a mouse.
+69. **A text area taller than its line keeps the line at the top.** `minH(44.px)` on the
+    composer, to match the send button, left "Text message" at the top of the field on the
+    S24. `textArea` takes its padding from `controlHeight` and has no way to put one line in
+    the middle of a taller box. Workaround: `py(12.px)` instead, so that one line and the
+    padding make the 44. *Would help:* a text area that centres a single line, or a word in
+    its KDoc that the padding sets its height.
