@@ -50,6 +50,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   desktop, so Ctrl+/ and the like reach shortcuts; Insert is named too.
 - `kpui-components`: `textToolbar(actions)`, the toolbar a text field shows over a finger's
   selection, for editors of their own.
+- `kpui-core`: a keyed `list` scrolled to its very top stays there when items are inserted
+  above, and shows them, as an inbox or a feed does; before, it kept its first item at the
+  top edge and what came in was out of view. Lists that start at their end or stick to the
+  bottom keep their item as before, since what comes above there is older.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave
   XWayland windows unscaled (Hyprland with `xwayland:force_zero_scaling`, KDE's "apply scaling
   themselves"), where AWT reports 1; the scale comes from the compositor, fractional ones

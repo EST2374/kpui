@@ -174,7 +174,9 @@ internal class ListMemory {
  * mean height of those that were (at first [estimatedHeight]).
  *
  * The position is kept as an item and an offset in it, not in pixels: rows above the view that
- * change height, or items inserted above it (with a [key]), do not move what is shown. The
+ * change height, or items inserted above it (with a [key]), do not move what is shown. A list
+ * scrolled to its very top stays there and shows the items inserted above, as a feed or an
+ * inbox does (not one that starts at its end, whose items above are older ones). The
  * scrollbar is drawn from the estimates, so it can shift a little while new rows are measured.
  * `stickToBottom()` starts the list at its end and keeps it there while items are added, as a
  * chat needs; [startAtEnd] only starts there. A [ListHandle] scrolls to an item from code.
@@ -318,11 +320,17 @@ class VirtualList internal constructor(
         return row
     }
 
-    /** After the items changed: finds the anchor's item again by its key, so that the view stays on it. */
+    /**
+     * After the items changed: finds the anchor's item again by its key, so that the view stays
+     * on it. A list shown from its very top stays at its top instead, and shows what came above
+     * (a conversation that moved up, a new photo), unless it is one that starts at its end: there
+     * items above are older ones loaded while scrolling up, and the view must stay on its item.
+     */
     private fun follow(mem: ListMemory, n: Int) {
         val key = mem.anchorKey
         val index = mem.anchorIndex
         if (key == null || keyOf == null || (index < n && keyAt(index) == key)) return
+        if (index == 0 && mem.anchorOffset <= 0f && !startsAtEnd && !sticksToBottom) return
         var distance = 1
         while (index + distance < n || index - distance >= 0) {
             val down = index + distance
