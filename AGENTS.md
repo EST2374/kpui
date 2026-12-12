@@ -24,6 +24,7 @@ new contributors.
 | What a native gallery frame costs, on the CPU and with WebGPU | `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` |
 | The same in the browser (opens a Chrome window, which gets the machine's GPU; JSON in `kpui-web/build/results/`) | `./gradlew :kpui-web:bench` |
 | `kpui-web`'s tests, or its bench, in Firefox (Nightly has WebGPU on Linux) | `FIREFOX_BIN=... ./gradlew :kpui-web:wasmJsBrowserTest -Pkpui.webBrowser=firefox` |
+| The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
@@ -85,7 +86,7 @@ examples/editor/   the code editor of track E: shared/ (model and views, KMP), d
                    on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md, RELEASING.md,
-                   GPUI-REFERENCE.md, api/ (module pages for Dokka), README images
+                   WINDOWS-MACOS.md, GPUI-REFERENCE.md, api/ (module pages for Dokka), README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 

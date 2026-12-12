@@ -290,6 +290,7 @@ class WebFonts : FontSystem {
         val skiaUnderline = -(underlinePosition + underlineThickness / 2) * scale
         val hasOs2 = os2.size >= 30 && os2.u16(0) != 0xFFFF
         val strikeout: Float? = if (hasOs2) -os2.s16(28) * scale else null
+        val strikeoutSize = if (hasOs2) os2.s16(26) * scale else 0f
         val xHeight = if (hasOs2 && os2.u16(0) >= 2 && os2.s16(86) > 0) os2.s16(86) * scale else size * 0.5f
         // What a font does not say about its lines, Skia's paragraphs derive like this (as on the JVM).
         val thickness = skiaThickness.takeIf { it > 0f } ?: (size / 14f)
@@ -300,6 +301,7 @@ class WebFonts : FontSystem {
             underlineOffset = skiaUnderline.takeIf { it > 0f } ?: thickness,
             strikeoutOffset = -(strikeout ?: (xHeight / -2f)),
             lineThickness = thickness,
+            strikeoutThickness = strikeoutSize.takeIf { it > 0f } ?: thickness,
         )
     }
 

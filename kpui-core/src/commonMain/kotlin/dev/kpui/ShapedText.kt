@@ -46,6 +46,8 @@ class TextLine internal constructor(
      * underline goes under, as in a Skia paragraph.
      */
     internal val visibleWidth: Float,
+    /** The leading this line counted a second time above its text ([ShapedTextSystem]'s `leading`). */
+    internal val leading: Float,
 )
 
 /**
@@ -351,7 +353,13 @@ class ShapedTextLayout internal constructor(
             val thickness = metrics.lineThickness
             val top = y + line.exactBaseline - thickness / 2f
             if (underline) scene.fill(x + line.left, top + metrics.underlineOffset, width, thickness, fill)
-            if (strikethrough) scene.fill(x + line.left, top - metrics.strikeoutOffset, width, thickness, fill)
+            if (strikethrough) {
+                val strike = metrics.strikeoutThickness
+                // Where the leading counts twice, Skia's paragraphs draw it half the leading
+                // higher; measured against them with Liberation Sans (see `leading`).
+                val middle = y + line.exactBaseline - metrics.strikeoutOffset - line.leading / 2f
+                scene.fill(x + line.left, middle - strike / 2f, width, strike, fill)
+            }
         }
     }
 }
@@ -652,6 +660,8 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         // Without glyphs a line is as tall as one in the font the text starts with.
         var ascent = if (runs.isEmpty()) ascent(metrics, style) else 0f
         var descent = if (runs.isEmpty()) descent(metrics, style) else 0f
+        // Of the font the text starts with only: a fallback's (Samsung's has one) leaves lines alone.
+        val leading = leading(metrics, style)
         val runX = FloatArray(runs.size)
         var x = 0f
         for (i in runs.indices) {
@@ -681,7 +691,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             wrapped || visibleEnd == to -> visible
             else -> max(visible, min(paragraph.widthBefore(to) - paragraph.widthBefore(from), maxWidth))
         }
-        val height = floor(ascent + descent + 0.5f)
+        val height = floor(ascent + descent + leading + 0.5f)
         return TextLine(
             start = from,
             end = to,
@@ -689,7 +699,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             // Whole pixels, as Skia's paragraphs have them, which is what the layouts of the
             // other platform look like too: text stays as sharp on the second line as on the first.
             height = height,
-            baseline = top + floor(ascent + 0.5f),
+            baseline = top + floor(ascent + leading + 0.5f),
             left = left,
             width = width,
             runs = runs,
@@ -697,6 +707,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             caretEnd = if (wrapped) visibleEnd else to,
             exactBaseline = top + height - descent,
             visibleWidth = visible,
+            leading = leading,
         )
     }
 
@@ -705,6 +716,14 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         val natural = metrics.ascent + metrics.leading / 2f
         return natural * heightScale(metrics, style)
     }
+
+    /**
+     * What a line gets on top of [ascent] and [descent]: the leading once more, as Skia's
+     * paragraphs count it, above the text. Most UI fonts have none (Noto, Inter, Segoe UI,
+     * Roboto); Helvetica Neue and Arial have some, and there lines were a pixel shorter than
+     * Skia's. A line height given in the style replaces the font's leading.
+     */
+    private fun leading(metrics: FontMetrics, style: TextStyle): Float = if (style.lineHeight == null) metrics.leading else 0f
 
     private fun descent(metrics: FontMetrics, style: TextStyle): Float {
         val natural = metrics.descent + metrics.leading / 2f

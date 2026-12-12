@@ -23,8 +23,13 @@ class FontMetrics(
     val leading: Float,
     val underlineOffset: Float,
     val strikeoutOffset: Float,
-    /** Thickness of underline and strikethrough. */
+    /** Thickness of the underline, and of the strikethrough unless [strikeoutThickness] differs. */
     val lineThickness: Float,
+    /**
+     * Thickness of the strikethrough. Many fonts make it thinner than the underline (Arial,
+     * Segoe UI); where a font says nothing, the underline's.
+     */
+    val strikeoutThickness: Float = lineThickness,
 )
 
 /** Finds fonts. The first of the three layers of a text system, below [TextShaper]. */

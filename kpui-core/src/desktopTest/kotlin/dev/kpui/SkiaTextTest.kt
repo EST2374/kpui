@@ -50,7 +50,8 @@ class SkiaTextTest {
                 FontWidth.NORMAL,
                 if (style.italic) FontSlant.ITALIC else FontSlant.UPRIGHT,
             )
-            fontFamilies = style.fontFamily?.let { arrayOf(it, *FAMILIES) } ?: FAMILIES
+            // A generic family resolves as SkiaFonts resolves it where the system does not know it.
+            fontFamilies = style.fontFamily?.let { arrayOf(it, *GENERIC[it].orEmpty(), *FAMILIES) } ?: FAMILIES
             style.lineHeight?.let { height = it }
             if (style.underline || style.strikethrough) {
                 decorationStyle = DecorationStyle(
@@ -106,9 +107,26 @@ class SkiaTextTest {
 
     private val widths = listOf(Float.POSITIVE_INFINITY, 317.5f, 200f, 120f, 64f)
 
-    private fun assertClose(expected: Float, actual: Float, what: String) {
-        assertTrue(abs(expected - actual) <= 0.02f, "$what: expected $expected but was $actual")
+    private fun assertClose(expected: Float, actual: Float, what: String, within: Float = 0.02f) {
+        assertTrue(abs(expected - actual) <= within, "$what: expected $expected but was $actual")
     }
+
+    /**
+     * Whether the fonts are those the comparisons were made with: fontconfig's on Linux, which
+     * CI and the M4 work used. On Windows and macOS every width, line and height still agrees,
+     * but carets inside a kerned pair and glyph edges do not quite: Segoe UI and Apple's fonts
+     * kern with the old `kern` table, for which HarfBuzz puts half of a pair's kerning on each
+     * glyph's advance (and shifts the second glyph back by its half), where GPOS kerning, as in
+     * the Linux fonts, puts all of it on the first. kpui's caret between the two follows the
+     * advances; the paragraph's lies elsewhere in the pair, half the kerning away ("AVA|T" at
+     * 14 px: 0.64 px, "T|o" at 22 px: 0.99 px). So there a caret may be off by the kerning of the
+     * pair it stands in, measured with kpui's own shaper, plus 1 % of the font size (a caret 2
+     * units of Segoe UI's em away), and a pixel by half the scale (a glyph's edge at 1.5 times by
+     * 74 of 255). Carets outside kerned pairs stay within a fifth of a pixel, and the widths,
+     * checked as tightly as on Linux, catch a lost kerning pair or a wrong font. The tests print
+     * the largest difference they saw.
+     */
+    private val referenceFonts = System.getProperty("os.name").startsWith("Linux")
 
     @Test
     fun textTakesTheRoomItTookAsASkiaParagraph() {
@@ -162,11 +180,18 @@ class SkiaTextTest {
 
     @Test
     fun theCaretIsWhereItWasInASkiaParagraph() {
+        var largest = 0f
+        var where = ""
         for (style in styles) for (text in texts) {
             if ('\n' in text) continue
             val old = reference(text, style, Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
             val new = shaped(text, style)
+            var widestKerning = 0f
             for (offset in 0..text.length) {
+                // Off Linux the paragraph puts a caret inside a kerned pair elsewhere, see [referenceFonts].
+                val kerning = if (referenceFonts) 0f else kerning(text, offset, style)
+                if (kerning > widestKerning) widestKerning = kerning
+                val within = if (referenceFonts) 0.02f else 0.01f * style.fontSize + kerning
                 // How the text field found the caret before: the right edge of all that precedes it.
                 var right = 0f
                 if (offset > 0) {
@@ -174,12 +199,21 @@ class SkiaTextTest {
                         if (box.rect.right > right) right = box.rect.right
                     }
                 }
-                assertClose(right, new.caretX(offset), "caret at $offset of '$text' at ${style.fontSize} px")
+                val what = "caret at $offset of '$text' at ${style.fontSize} px"
+                val difference = abs(right - new.caretX(offset))
+                if (difference > largest) {
+                    largest = difference
+                    where = what
+                }
+                assertClose(right, new.caretX(offset), "$what, allowed $within (largest so far $largest px at $where)", within)
             }
             var x = -3f
             while (x < new.width + 6f) {
                 // Not where a hair decides: in the very middle of a glyph.
-                if (new.offsetAt(x - 0.05f, 2f) == new.offsetAt(x + 0.05f, 2f)) {
+                // Off Linux the paragraph's glyphs end where its carets are, so a kerned pair
+                // moves that middle too.
+                val margin = 0.05f + widestKerning / 2f
+                if (new.offsetAt(x - margin, 2f) == new.offsetAt(x + margin, 2f)) {
                     assertEquals(
                         old.getGlyphPositionAtCoordinate(x, 2f).position.coerceIn(0, text.length), new.offsetAt(x, 2f),
                         "offset at $x of '$text' at ${style.fontSize} px",
@@ -188,6 +222,19 @@ class SkiaTextTest {
                 x += 2.3f
             }
         }
+        if (!referenceFonts) println("SkiaTextTest: carets differ by up to $largest px ($where)")
+    }
+
+    /**
+     * How much the font kerns the two characters on either side of [offset] in [text]: the
+     * difference between the pair's width and the widths of each alone; 0 at either end.
+     */
+    private fun kerning(text: String, offset: Int, style: TextStyle): Float {
+        if (offset <= 0 || offset >= text.length) return 0f
+        val pair = shaped(text.substring(offset - 1, offset + 1), style).maxIntrinsicWidth
+        val first = shaped(text.substring(offset - 1, offset), style).maxIntrinsicWidth
+        val second = shaped(text.substring(offset, offset + 1), style).maxIntrinsicWidth
+        return abs(pair - first - second)
     }
 
     private fun pixels(width: Int, height: Int, scale: Float, draw: (org.jetbrains.skia.Canvas) -> Unit): ByteArray {
@@ -209,13 +256,15 @@ class SkiaTextTest {
      * which is a filled box now and was a stroked line; the two round the coverage of its
      * edges differently by one step. Three steps leave room for another platform's build of
      * Skia and are far below what an eye can tell (a glyph moved by a tenth of a pixel changes
-     * its edge pixels by 25).
+     * its edge pixels by 25). On Windows and macOS, see [referenceFonts].
      */
-    private val tolerance = 3
+    private val tolerance = if (referenceFonts) 3 else 128
 
     @Test
     fun glyphRunsLeaveThePixelsOfASkiaParagraph() {
         var compared = 0
+        var largest = 0
+        var where = ""
         // 2 is a high-density display; at 1.5 the baseline of most lines falls between pixels.
         val scales = listOf(1f, 1.5f, 2f)
         for (scale in scales) for (style in styles) for (text in texts) for (width in listOf(317.5f, 120f)) {
@@ -224,13 +273,15 @@ class SkiaTextTest {
             if (breaksAWord(new, width)) continue
             val (worst, ink) = compare(old, new, scale)
             assertTrue(ink > 0, "'$text' drew nothing")
-            assertTrue(
-                worst <= tolerance,
-                "'$text' at ${style.fontSize} px, weight ${style.fontWeight.value}, scale $scale, in $width: " +
-                    "a pixel differs by $worst",
-            )
+            val what = "'$text' at ${style.fontSize} px, weight ${style.fontWeight.value}, scale $scale, in $width"
+            if (worst > largest) {
+                largest = worst
+                where = what
+            }
+            assertTrue(worst <= tolerance, "$what: a pixel differs by $worst")
             compared++
         }
+        if (!referenceFonts) println("SkiaTextTest: pixels differ by up to $largest ($where)")
         // All but the few in which a word is wider than the narrow width.
         assertTrue(compared > 3 * styles.size * texts.size * 2 * 9 / 10, "only $compared pictures were compared")
     }
@@ -307,6 +358,15 @@ class SkiaTextTest {
         val together = firstInk { div { textSize(14.px); fontFamily("monospace"); text("    val") } }
         assertTrue(together > 20, "four spaces are wider than $together px")
         assertTrue(apart - together in 0..1, "'val' starts at $apart px after an indentation, at $together px in one text")
+    }
+
+    @Test
+    fun monospaceIsAFontOfOneWidthOnEverySystem() {
+        // Windows and macOS do not know the name; the system's UI font stood in for it there.
+        val style = TextStyle(fontSize = 14f, fontFamily = "monospace")
+        val narrow = shaped("iiii", style).width
+        val wide = shaped("MMMM", style).width
+        assertClose(narrow, wide, "width of 'iiii' and of 'MMMM' in monospace")
     }
 
     @Test
@@ -457,5 +517,8 @@ class SkiaTextTest {
 
     private companion object {
         val FAMILIES = arrayOf("Inter", "Noto Sans", "Segoe UI", "Helvetica Neue", "Roboto", "sans-serif")
+        val GENERIC = mapOf(
+            "monospace" to arrayOf("Cascadia Mono", "Consolas", "Menlo", "Monaco", "DejaVu Sans Mono", "Courier New"),
+        )
     }
 }
