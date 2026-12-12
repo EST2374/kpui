@@ -682,6 +682,27 @@ Then:
   text waits for I5.
 - Drafts stay per conversation (`Telephony.Sms.Draft`).
 - On the phone: send, airplane mode, a failed message, retry, delivered report.
+- Done, except the check on the S24: the composer is a `textArea` of one line that grows to
+  140 px, with a send button that keeps the focus (and the keyboard) in it; from 20 characters
+  left, `SmsLength` (`messages/Outgoing.kt`, GSM 7-bit with its extension table, or UCS-2)
+  shows what is left and in how many parts it goes. The store got `send`, `retry`, `delete`,
+  `draft` and `saveDraft`; on Android `SmsSending` writes the outbox row, sends the parts of
+  `divideMessage` with a sent and a delivery report each, `SmsSentReceiver` moves the row to
+  sent or failed and `SmsDeliveredReceiver` writes the network's status (GSM's TP-Status,
+  CDMA's error class). The bubble says "Sending…", "Delivered" or "Not sent · Tap to retry".
+  A long press (or a right click) opens a sheet with copy, forward (the list asks which
+  conversation, whose composer gets the text), delete (after a question; only as the default
+  app) and details. The draft is kept when the user leaves the conversation or the app, not on
+  each key, and the list shows it as "Draft: …". Only the default app writes; a group
+  conversation waits for MMS (S4). Eleven cases in `MessagesWritingTest`, two screenshots.
+- Checked on the emulator (Android 17), which delivers SMS to its own number with a delivery
+  report: a message went from outbox to sent and showed "Delivered"; in airplane mode it showed
+  "Not sent · Tap to retry", and a tap after the network came back sent it; 173 characters
+  showed "133 / 2" and went as one message in two parts; a draft stayed in the list and in the
+  composer after the app was closed; a long press deleted a message from the provider, after
+  the question. The keyboard (Gboard) stayed open after sending.
+- Left for the S24, with the maintainer: sending to a real number, its delivery report from
+  the network, and Samsung's keyboard with suggestions in the composer.
 
 ### S4 · MMS: pictures and group chats
 
