@@ -646,3 +646,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     in a process a receiver started, with no activity; `RecordedNotifications`, which made the
     whole store-then-notify path a plain test; and U4's `nav.reset`, which put a conversation
     opened from a link or a notification over the list in one call.
+65. **A list at its top does not stay there.** On the S24 a message moved its conversation to
+    the top of the list while the list showed its first row; the list kept that row (now the
+    second) at its top edge, so the conversation that came in was above it, out of view.
+    `list` keeps the item at its top edge by key (V2), which is right in the middle of a list,
+    but a list at its very top should show what arrives above, as Google's and Samsung's
+    apps do. Workaround: none in the example. *Would help:* the list staying at its top when
+    it was there, the counterpart of `stickToBottom`.

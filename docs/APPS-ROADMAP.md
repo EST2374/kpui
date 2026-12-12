@@ -42,7 +42,7 @@ Gallery (daily use first)
 Messages
 
 - [x] S1 Reading the phone's messages · Depends on: U1, U3
-- [ ] S2 Becoming the default SMS app · Depends on: S1, K6
+- [x] S2 Becoming the default SMS app · Depends on: S1, K6
 - [ ] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
 - [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
 - [ ] S5 Notifications with reply · Depends on: S2, K6
@@ -640,7 +640,7 @@ Then:
 - On the phone, with a second phone or SIM that sends test messages: become the default,
   receive while the app is closed, while it is open, and while the phone is locked; switch
   back to Samsung's app and find every message there.
-- Done, except the check on the S24: `MessageArrival` (store first, then notify) and
+- Done: `MessageArrival` (store first, then notify) and
   `MessageNotifier` (one K6 conversation notification per conversation with unread messages,
   "Mark as read", a tap that opens the conversation; none for the conversation on screen,
   which is marked read instead) in `messages/Arrival.kt`; `joinParts` for long SMS and a
@@ -662,9 +662,12 @@ Then:
   without the app, an `smsto:` link opens an empty conversation. Not checked: an incoming MMS
   (the emulator cannot send one; the reader is tested on a PDU built by hand) and the quick
   reply (kpui's own call screen, the emulator's phone app, has none yet).
-- Left for the S24, with the maintainer, since taking the role turns RCS off there: become the
-  default, receive with a second phone while open, closed and locked, and switch back to
-  Google Messages and find every message there.
+- Checked on the S24 with the maintainer, who sent SMS from a second phone (RCS turned off
+  there for it): Samsung's role dialog offered kpui; messages arrived with the list open, with
+  the app closed and with the phone locked, each stored and in one conversation notification;
+  a tap opened the conversation and marked its messages read in the provider. Then the role
+  went back to Google Messages, which showed every message. The list kept its first row on
+  screen when the conversation that came in moved above it (FEEDBACK.md 65).
 
 ### S3 · Writing: the composer, sending, delivery
 
