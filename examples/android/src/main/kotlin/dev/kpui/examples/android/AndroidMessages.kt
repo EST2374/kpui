@@ -53,6 +53,11 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         countUnread(Telephony.Sms.CONTENT_URI, "read = 0")
         countUnread(Telephony.Mms.CONTENT_URI, "read = 0 AND msg_box = ${Telephony.Mms.MESSAGE_BOX_INBOX}")
 
+        val drafts = HashMap<Long, String>()
+        resolver.query(Telephony.Sms.Draft.CONTENT_URI, arrayOf("thread_id", "body"), null, null, "date ASC")?.use { c ->
+            while (c.moveToNext()) drafts[c.getLong(0)] = c.getString(1).orEmpty()
+        }
+
         val out = ArrayList<Conversation>()
         val projection = arrayOf("_id", "date", "recipient_ids", "snippet", "has_attachment", "message_count")
         resolver.query(THREADS, projection, null, null, "date DESC")?.use { c ->
@@ -67,7 +72,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     if (c.getInt(4) != 0) "Attachment" else ""
                 }
                 val photo = if (who.size == 1) contactOf(who.first().number)?.photo else null
-                out += Conversation(id, who, snippet, c.getLong(1), unread[id] ?: 0, photo)
+                out += Conversation(id, who, snippet, c.getLong(1), unread[id] ?: 0, photo, drafts[id].orEmpty())
             }
         }
         out
@@ -82,7 +87,8 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 if (type == Telephony.Sms.MESSAGE_TYPE_DRAFT) continue
                 val outgoing = type != Telephony.Sms.MESSAGE_TYPE_INBOX
                 val delivery = when {
-                    type == Telephony.Sms.MESSAGE_TYPE_FAILED -> Delivery.Failed
+                    // Failed to send, or the network reported that it will not arrive.
+                    type == Telephony.Sms.MESSAGE_TYPE_FAILED || c.getInt(4) >= Telephony.Sms.STATUS_FAILED -> Delivery.Failed
                     type == Telephony.Sms.MESSAGE_TYPE_OUTBOX || type == Telephony.Sms.MESSAGE_TYPE_QUEUED -> Delivery.Sending
                     c.getInt(4) == Telephony.Sms.STATUS_COMPLETE -> Delivery.Delivered
                     else -> Delivery.Sent
@@ -238,6 +244,54 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             resolver.update(Telephony.Sms.CONTENT_URI, read, where, arrayOf(id.toString()))
             resolver.update(Telephony.Mms.CONTENT_URI, read, where, arrayOf(id.toString()))
         }
+    }
+
+    override suspend fun send(thread: Long, to: String, text: String) {
+        withContext(Dispatchers.IO) {
+            SmsSending.send(app, to, text)
+            deleteDraft(thread)
+        }
+    }
+
+    override suspend fun retry(id: String) {
+        // Only SMS are sent so far (S3); MMS come with S4.
+        val row = id.removePrefix("sms-").toLongOrNull()?.takeIf { id.startsWith("sms-") } ?: return
+        withContext(Dispatchers.IO) { SmsSending.retry(app, Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, row.toString())) }
+    }
+
+    override suspend fun delete(id: String) {
+        val uri = when {
+            id.startsWith("sms-") -> Telephony.Sms.CONTENT_URI
+            id.startsWith("mms-") -> Telephony.Mms.CONTENT_URI
+            else -> return
+        }
+        val row = id.substringAfter('-').toLongOrNull() ?: return
+        withContext(Dispatchers.IO) { resolver.delete(Uri.withAppendedPath(uri, row.toString()), null, null) }
+    }
+
+    override suspend fun draft(thread: Long): String = withContext(Dispatchers.IO) {
+        resolver.query(Telephony.Sms.Draft.CONTENT_URI, arrayOf(Telephony.Sms.BODY), "thread_id = ?", arrayOf(thread.toString()), "date DESC")
+            ?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() else "" }.orEmpty()
+    }
+
+    override suspend fun saveDraft(thread: Long, text: String) {
+        withContext(Dispatchers.IO) {
+            deleteDraft(thread)
+            if (text.isNotEmpty()) {
+                val values = ContentValues().apply {
+                    put(Telephony.Sms.THREAD_ID, thread)
+                    put(Telephony.Sms.BODY, text)
+                    put(Telephony.Sms.DATE, System.currentTimeMillis())
+                    put(Telephony.Sms.READ, 1)
+                    put(Telephony.Sms.SEEN, 1)
+                }
+                resolver.insert(Telephony.Sms.Draft.CONTENT_URI, values)
+            }
+        }
+    }
+
+    private fun deleteDraft(thread: Long) {
+        resolver.delete(Telephony.Sms.CONTENT_URI, "thread_id = ? AND type = ${Telephony.Sms.MESSAGE_TYPE_DRAFT}", arrayOf(thread.toString()))
     }
 
     private fun threadOfRow(uri: Uri): Long? =

@@ -22,6 +22,9 @@ object MessagePermissions {
     const val SmsRole = "android.app.role.SMS"
 }
 
+/** What the sheet of a long-pressed message shows. */
+enum class ChosenView { Actions, Details, ConfirmDelete }
+
 /** The screens of the messages app (U4): the conversations, and one of them open. */
 sealed interface MessagesScreen {
     /** The list of conversations, the first screen. */
@@ -87,6 +90,130 @@ class MessagesModel(
     var messages: List<Message> by state(emptyList())
         private set
 
+    /**
+     * What is typed into the open conversation's composer (S3). It is kept in the store as the
+     * conversation's draft when the user leaves the conversation or the app, not on each key.
+     */
+    var draft: String by state("")
+        private set
+
+    // Whose draft [draft] is, and whether it changed since it was read or kept.
+    private var draftOf = Long.MIN_VALUE
+    private var draftChanged = false
+
+    /** The composer's text changed. */
+    fun editDraft(text: String) {
+        draft = text
+        draftChanged = true
+    }
+
+    /**
+     * Whether the user can write in [conversation]: only the default SMS app sends, and a group
+     * conversation needs MMS (S4).
+     */
+    fun canWrite(conversation: Conversation): Boolean = role.held == true && conversation.people.size == 1
+
+    /** Sends the draft to the open conversation and empties the composer. */
+    fun send() {
+        val conversation = (nav.top as? MessagesScreen.Thread)?.id?.let(::conversationOf) ?: return
+        val text = draft.trim()
+        if (text.isEmpty() || !canWrite(conversation)) return
+        draft = ""
+        draftChanged = false
+        launch { store.send(conversation.id, conversation.people.first().number, text) }
+    }
+
+    /** Sends the failed [message] again. */
+    fun retry(message: Message) {
+        if (!message.outgoing || message.delivery != Delivery.Failed || role.held != true) return
+        launch { store.retry(message.id) }
+    }
+
+    /** The message a long press chose (I4): the sheet with what can be done with it shows. */
+    var chosen: Message? by state(null)
+        private set
+
+    /** What the sheet of [chosen] shows: its actions, its details, or the question before deleting. */
+    var chosenView: ChosenView by state(ChosenView.Actions)
+        private set
+
+    /** The text being forwarded: the list asks which conversation it goes to. */
+    var forwarding: String? by state(null)
+        private set
+
+    /** A long press on [message]. */
+    fun choose(message: Message) {
+        chosen = message
+        chosenView = ChosenView.Actions
+    }
+
+    /** Shows [view] in the chosen message's sheet. */
+    fun showChosen(view: ChosenView) {
+        if (view == ChosenView.ConfirmDelete && role.held != true) return
+        chosenView = view
+    }
+
+    /** Closes the chosen message's sheet. */
+    fun dismissChosen() {
+        chosen = null
+    }
+
+    /** Deletes the chosen message, which the user confirmed. Only the default app deletes. */
+    fun deleteChosen() {
+        val message = chosen ?: return
+        chosen = null
+        if (role.held != true) return
+        messages = messages.filter { it.id != message.id }
+        launch { store.delete(message.id) }
+    }
+
+    /** Takes the chosen message's text to the list, where the user picks a conversation for it. */
+    fun forwardChosen() {
+        val text = chosen?.text?.takeIf { it.isNotBlank() } ?: return
+        chosen = null
+        forwarding = text
+        close()
+    }
+
+    /** Leaves forwarding without sending anything. */
+    fun cancelForwarding() {
+        forwarding = null
+    }
+
+    /**
+     * Whether a conversation was picked for the text being forwarded: then it opens with the text
+     * in its composer, to be read and sent.
+     */
+    private fun takeForwarded(id: Long) {
+        val text = forwarding ?: return
+        forwarding = null
+        draft = text
+        draftChanged = true
+        draftOf = id
+    }
+
+    // Keeps the draft of the conversation the user left; loads the one of [id] when it opens.
+    private fun switchDraft(id: Long) {
+        if (draftOf == id) return
+        keepDraft()
+        draftOf = id
+        draft = ""
+        draftChanged = false
+        launch {
+            val found = store.draft(id)
+            if (draftOf == id && !draftChanged) draft = found
+        }
+    }
+
+    private fun keepDraft() {
+        if (!draftChanged || draftOf == Long.MIN_VALUE) return
+        draftChanged = false
+        val thread = draftOf
+        val text = draft
+        // Only the default app may write drafts into the phone's messages.
+        if (role.held == true) launch { store.saveDraft(thread, text.trimEnd()) }
+    }
+
     /** The pictures loaded so far, by key; a picture that is not here yet shows a placeholder. */
     var pictures: Map<String, Image> by state(emptyMap())
         private set
@@ -121,6 +248,7 @@ class MessagesModel(
     /** The app went to the background: new messages notify again. */
     fun pause() {
         resumed = false
+        keepDraft()
         seen()
     }
 
@@ -149,6 +277,7 @@ class MessagesModel(
     fun openConversation(conversation: Conversation) {
         opened = conversation
         show(conversation.id)
+        takeForwarded(conversation.id)
         nav.push(MessagesScreen.Thread(conversation.id))
     }
 
@@ -168,6 +297,7 @@ class MessagesModel(
     // The open conversation is the one the user sees while the app is in front: it is marked
     // read, and its notification goes, as new messages for it come.
     private fun seen() {
+        if ((nav.top as? MessagesScreen.Thread)?.id != draftOf) keepDraft()
         val thread = (nav.top as? MessagesScreen.Thread)?.id?.takeIf { resumed }
         notifier?.visible = thread
         if (thread != null && role.held == true && conversationOf(thread)?.let { it.unread > 0 } != false) {
@@ -192,6 +322,7 @@ class MessagesModel(
     }
 
     private fun show(id: Long) {
+        switchDraft(id)
         if (messagesOf != id) {
             messagesOf = id
             messages = emptyList()

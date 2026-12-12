@@ -519,8 +519,8 @@ private fun appShots(shot: Shot) {
     recents("phone-recents", ThemeMode.Light, openFirst = false)
     recents("phone-recents-dark", ThemeMode.Dark, openFirst = true)
 
-    // The messages app (APPS-ROADMAP.md, S1): the conversations, a thread with an MMS picture,
-    // and a group conversation.
+    // The messages app (APPS-ROADMAP.md, S1-S3): the conversations, a thread with an MMS picture,
+    // a group conversation, and writing as the default app.
     fun lake(): Image {
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
         val canvas = surface.canvas
@@ -535,7 +535,14 @@ private fun appShots(shot: Shot) {
         canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
         return decodeImage(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
     }
-    fun messages(name: String, mode: ThemeMode, conversation: Long?, becomeDefault: Boolean = false) {
+    fun messages(
+        name: String,
+        mode: ThemeMode,
+        conversation: Long?,
+        becomeDefault: Boolean = false,
+        writing: Boolean = false,
+        chosen: Boolean = false,
+    ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
         // An MMS that the network announced (S2), in Anna's conversation.
         store.receive(1, dev.kpui.examples.apps.messages.Message(
@@ -543,7 +550,10 @@ private fun appShots(shot: Shot) {
             dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 20 * 60_000L, outgoing = false, mms = true, read = false,
         ))
         val model = MessagesModel(object : PlatformAsker {
-            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            // Writing (S3) needs kpui as the default SMS app.
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A =
+                if ((writing || chosen) && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
         }, store)
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
@@ -552,6 +562,23 @@ private fun appShots(shot: Shot) {
             if (conversation != null) {
                 window.click("conversation-$conversation")
                 window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (writing) {
+                model.editDraft("On my way, 10 minutes")
+                model.send()
+                model.editDraft(
+                    "Could you also bring the blue folder from the shelf in the hall? It has the papers " +
+                        "for Monday in it, and I left mine at the office this morning, sorry",
+                )
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (chosen) {
+                model.choose(model.messages.first { it.outgoing })
+                window.advance(400)
                 window.renderFrame()
                 window.advance(0)
             }
@@ -567,6 +594,8 @@ private fun appShots(shot: Shot) {
     messages("messages-default", ThemeMode.Light, null, becomeDefault = true)
     messages("messages-thread-dark", ThemeMode.Dark, 1)
     messages("messages-group", ThemeMode.Light, 3)
+    messages("messages-writing", ThemeMode.Light, 2, writing = true)
+    messages("messages-sheet-dark", ThemeMode.Dark, 2, chosen = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
