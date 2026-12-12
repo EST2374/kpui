@@ -560,12 +560,14 @@ public final class dev/kpui/FontId {
 }
 
 public final class dev/kpui/FontMetrics {
-	public fun <init> (FFFFFF)V
+	public fun <init> (FFFFFFF)V
+	public synthetic fun <init> (FFFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAscent ()F
 	public final fun getDescent ()F
 	public final fun getLeading ()F
 	public final fun getLineThickness ()F
 	public final fun getStrikeoutOffset ()F
+	public final fun getStrikeoutThickness ()F
 	public final fun getUnderlineOffset ()F
 }
 

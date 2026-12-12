@@ -61,11 +61,28 @@ object SkiaFonts : FontSystem {
     /** Tried in this order when a style names no family, or one that is not installed. */
     private val defaultFamilies = arrayOf("Inter", "Noto Sans", "Segoe UI", "Helvetica Neue", "Roboto", "sans-serif")
 
+    /**
+     * The families CSS calls generic, for systems that do not know them by those names. Linux's
+     * fontconfig does, and answers first; Windows and macOS do not, and without these a code
+     * editor's `monospace` became the proportional UI font there.
+     */
+    private val genericFamilies = mapOf(
+        "monospace" to arrayOf("Cascadia Mono", "Consolas", "Menlo", "Monaco", "DejaVu Sans Mono", "Courier New"),
+        "serif" to arrayOf("Times New Roman", "Times", "Georgia", "Noto Serif", "DejaVu Serif"),
+        "sans-serif" to arrayOf("Segoe UI", "Helvetica Neue", "Arial", "Noto Sans", "DejaVu Sans"),
+    )
+
     @Synchronized
     override fun font(family: String?, weight: FontWeight, italic: Boolean): FontId =
         requested.getOrPut(Request(family, weight.value, italic)) {
             val style = FontStyle(weight.value, FontWidth.NORMAL, if (italic) FontSlant.ITALIC else FontSlant.UPRIGHT)
             var typeface: Typeface? = family?.let { match(it, style) }
+            if (typeface == null && family != null) {
+                for (name in genericFamilies[family.lowercase()].orEmpty()) {
+                    typeface = match(name, style)
+                    if (typeface != null) break
+                }
+            }
             for (name in defaultFamilies) {
                 if (typeface != null) break
                 typeface = match(name, style)
@@ -150,6 +167,7 @@ object SkiaFonts : FontSystem {
             underlineOffset = skia.underlinePosition?.takeIf { it > 0f } ?: thickness,
             strikeoutOffset = -(skia.strikeoutPosition ?: (skia.xHeight / -2f)),
             lineThickness = thickness,
+            strikeoutThickness = skia.strikeoutThickness?.takeIf { it > 0f } ?: thickness,
         )
     }
 

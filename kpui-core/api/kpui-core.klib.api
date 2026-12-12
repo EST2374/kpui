@@ -889,7 +889,7 @@ final class dev.kpui/ElementState { // dev.kpui/ElementState|null[0]
 }
 
 final class dev.kpui/FontMetrics { // dev.kpui/FontMetrics|null[0]
-    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/FontMetrics.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...) // dev.kpui/FontMetrics.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 
     final val ascent // dev.kpui/FontMetrics.ascent|{}ascent[0]
         final fun <get-ascent>(): kotlin/Float // dev.kpui/FontMetrics.ascent.<get-ascent>|<get-ascent>(){}[0]
@@ -901,6 +901,8 @@ final class dev.kpui/FontMetrics { // dev.kpui/FontMetrics|null[0]
         final fun <get-lineThickness>(): kotlin/Float // dev.kpui/FontMetrics.lineThickness.<get-lineThickness>|<get-lineThickness>(){}[0]
     final val strikeoutOffset // dev.kpui/FontMetrics.strikeoutOffset|{}strikeoutOffset[0]
         final fun <get-strikeoutOffset>(): kotlin/Float // dev.kpui/FontMetrics.strikeoutOffset.<get-strikeoutOffset>|<get-strikeoutOffset>(){}[0]
+    final val strikeoutThickness // dev.kpui/FontMetrics.strikeoutThickness|{}strikeoutThickness[0]
+        final fun <get-strikeoutThickness>(): kotlin/Float // dev.kpui/FontMetrics.strikeoutThickness.<get-strikeoutThickness>|<get-strikeoutThickness>(){}[0]
     final val underlineOffset // dev.kpui/FontMetrics.underlineOffset|{}underlineOffset[0]
         final fun <get-underlineOffset>(): kotlin/Float // dev.kpui/FontMetrics.underlineOffset.<get-underlineOffset>|<get-underlineOffset>(){}[0]
 }

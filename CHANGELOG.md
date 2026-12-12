@@ -20,6 +20,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the field's value; a commit of nothing deletes the selection it replaces. Text areas ask for
   a capital letter at the start of sentences. On the JVM, input methods can read the committed
   text for reconversion.
+- `kpui-core`: text on Windows and macOS. `fontFamily("monospace")` (and `serif`,
+  `sans-serif`) finds the system's fixed-width font there (Cascadia Mono, Consolas, Menlo)
+  instead of falling back to the proportional UI font, which put the editor's caret and
+  clicks in the wrong column. A strikethrough is as thick as the font says
+  (`FontMetrics.strikeoutThickness`, new), no longer as thick as its underline: Segoe UI's
+  and Arial's are thinner. Found by the new Windows and macOS workflow.
 - `kpui-core`: screen readers read texts an element draws itself, with lines (roadmap E4,
   part 2): `Div.accessibilityText { }` gives the text, selection, caret positions and line boxes
   (`AccessibilityText`, built with the element's size in `AccessibilityTextScope`), and

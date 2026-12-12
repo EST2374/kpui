@@ -351,7 +351,10 @@ class ShapedTextLayout internal constructor(
             val thickness = metrics.lineThickness
             val top = y + line.exactBaseline - thickness / 2f
             if (underline) scene.fill(x + line.left, top + metrics.underlineOffset, width, thickness, fill)
-            if (strikethrough) scene.fill(x + line.left, top - metrics.strikeoutOffset, width, thickness, fill)
+            if (strikethrough) {
+                val strike = metrics.strikeoutThickness
+                scene.fill(x + line.left, y + line.exactBaseline - strike / 2f - metrics.strikeoutOffset, width, strike, fill)
+            }
         }
     }
 }

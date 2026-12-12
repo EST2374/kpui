@@ -50,7 +50,8 @@ class SkiaTextTest {
                 FontWidth.NORMAL,
                 if (style.italic) FontSlant.ITALIC else FontSlant.UPRIGHT,
             )
-            fontFamilies = style.fontFamily?.let { arrayOf(it, *FAMILIES) } ?: FAMILIES
+            // A generic family resolves as SkiaFonts resolves it where the system does not know it.
+            fontFamilies = style.fontFamily?.let { arrayOf(it, *GENERIC[it].orEmpty(), *FAMILIES) } ?: FAMILIES
             style.lineHeight?.let { height = it }
             if (style.underline || style.strikethrough) {
                 decorationStyle = DecorationStyle(
@@ -310,6 +311,15 @@ class SkiaTextTest {
     }
 
     @Test
+    fun monospaceIsAFontOfOneWidthOnEverySystem() {
+        // Windows and macOS do not know the name; the system's UI font stood in for it there.
+        val style = TextStyle(fontSize = 14f, fontFamily = "monospace")
+        val narrow = shaped("iiii", style).width
+        val wide = shaped("MMMM", style).width
+        assertClose(narrow, wide, "width of 'iiii' and of 'MMMM' in monospace")
+    }
+
+    @Test
     fun aTextShadowDarkensAroundWhiteTextInPixels() {
         // White text on white: without a shadow nothing shows, with one a blurred grey
         // spreads beyond the glyphs, darkest under them and fading out.
@@ -457,5 +467,8 @@ class SkiaTextTest {
 
     private companion object {
         val FAMILIES = arrayOf("Inter", "Noto Sans", "Segoe UI", "Helvetica Neue", "Roboto", "sans-serif")
+        val GENERIC = mapOf(
+            "monospace" to arrayOf("Cascadia Mono", "Consolas", "Menlo", "Monaco", "DejaVu Sans Mono", "Courier New"),
+        )
     }
 }

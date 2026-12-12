@@ -239,6 +239,7 @@ object FreeTypeFonts : FontSystem {
         val skiaUnderline = -(face.underline_position + face.underline_thickness / 2) * scale
         val os2 = FT_Get_Sfnt_Table(faces[font.value].face, FT_Sfnt_Tag.FT_SFNT_OS2)?.reinterpret<TT_OS2>()?.pointed
         val strikeout: Float? = if (os2 != null && os2.version.toInt() != 0xFFFF) -os2.yStrikeoutPosition * scale else null
+        val strikeoutSize = if (os2 != null && os2.version.toInt() != 0xFFFF) os2.yStrikeoutSize * scale else 0f
         val xHeight = if (os2 != null && os2.version >= 2u && os2.sxHeight > 0) os2.sxHeight * scale else size * 0.5f
         // What a font does not say about its lines, Skia's paragraphs derive like this (as on the JVM).
         val thickness = skiaThickness.takeIf { it > 0f } ?: (size / 14f)
@@ -249,6 +250,7 @@ object FreeTypeFonts : FontSystem {
             underlineOffset = skiaUnderline.takeIf { it > 0f } ?: thickness,
             strikeoutOffset = -(strikeout ?: (xHeight / -2f)),
             lineThickness = thickness,
+            strikeoutThickness = strikeoutSize.takeIf { it > 0f } ?: thickness,
         )
     }
 
