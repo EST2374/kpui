@@ -8,9 +8,12 @@ import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.OpenFiles
+import dev.kpui.editor.model.Outline
+import dev.kpui.editor.model.OutlineSymbol
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectTree
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
@@ -92,6 +95,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var paletteOpen: Boolean by state(false)
         private set
 
+    /** Whether the declarations of the file in front are listed, to go to one (EM3). */
+    var structureOpen: Boolean by state(false)
+        private set
+
     /** Whether the settings dialog is open. */
     var settingsOpen: Boolean by state(false)
         private set
@@ -125,6 +132,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var indexed by state(0)
     private var goToQuery by state("")
     private var paletteQuery by state("")
+    private var structureQuery by state("")
 
     private val groupList = arrayListOf(OpenFiles())
     private val tabViews = arrayListOf(Tabs(0), Tabs(1))
@@ -293,6 +301,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.onNavigate = { navigate(it) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onRename = { applyEdit(it) }
+                editor.code.otherFiles = { otherTexts(editor) }
                 apply(settings, editor)
                 editor.open(path)
             }
@@ -393,6 +402,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val editor = EditorView()
             editor.showsBar = false
             editor.code.onFocus = { focusedIn(path) }
+            editor.code.otherFiles = { otherTexts(editor) }
             apply(settings, editor)
             editor.show(path.substringAfterLast('/').substringAfterLast('\\'), text)
             editors[path] = editor
@@ -465,6 +475,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun apply(settings: EditorSettings, editor: EditorView) {
         editor.code.fontSize = settings.fontSize
         editor.code.tabSize = settings.tabSize
+    }
+
+    /** Lists the declarations of the file in front, as Ctrl+F12 does; nothing without a file. */
+    fun openStructure() {
+        if (activeEditor == null) return
+        structureQuery = ""
+        structureOpen = true
+        goToFileOpen = false
+        paletteOpen = false
     }
 
     /** Opens the go-to-file search, listing the project the first time and after changes. */
@@ -547,6 +566,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(Unsplit, ReloadProject))
             goToFile(this)
+            fileStructure(this)
             settingsDialog(this)
         }
         return root
@@ -561,6 +581,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<NextTab> { files.cycle(); activate(files.active) }
             onAction<PreviousTab> { files.cycle(forward = false); activate(files.active) }
             onAction<GoToFile> { openGoToFile() }
+            onAction<FileStructure> { openStructure() }
+            onAction<GoToBracket> { activeEditor?.code?.jumpToBracket() }
             onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
             onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
             onAction<OpenSettings> { settingsOpen = true }
@@ -622,6 +644,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(ReloadProject))
             goToFile(this)
+            fileStructure(this)
             settingsSheet(this)
         }
         return root
@@ -1096,6 +1119,84 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    // The texts of the open files but [editor]'s, whose names its completion proposes.
+    private fun otherTexts(editor: EditorView): List<Rope> =
+        editors.values.mapNotNull { if (it === editor || it.loading) null else it.code.document.rope }
+
+    // The declarations of the file in front that match [query]: all of them in the order of
+    // the file, or those whose name contains it, those starting with it first.
+    private fun structureMatches(query: String): List<OutlineSymbol> {
+        val code = activeEditor?.code ?: return emptyList()
+        val all = Outline.of(code.document.rope, code.tokenizer)
+        val q = query.trim()
+        if (q.isEmpty()) return all
+        val starting = all.filter { it.name.startsWith(q, ignoreCase = true) }
+        return starting + all.filter { !it.name.startsWith(q, ignoreCase = true) && it.name.contains(q, ignoreCase = true) }
+    }
+
+    /**
+     * The declarations of the file in front in a popup, as IntelliJ's file structure shows
+     * them: indented by the classes they are in, narrowed by typing; a pick puts the caret on
+     * the name. Full screen above the keyboard on a phone, like go-to-file.
+     */
+    private fun fileStructure(box: Div) {
+        val open = structureOpen
+        val query = structureQuery
+        box.popover(open, onClose = { structureOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            val editor = activeEditor
+            val matches = if (open) structureMatches(query) else emptyList()
+            val pick = { symbol: OutlineSymbol ->
+                structureOpen = false
+                editor?.code?.showOffset(symbol.offset)
+            }
+            id("fileStructure")
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(560f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label("File structure")
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Down -> event.window.focusNext()
+                    Keys.Up -> event.window.focusPrevious()
+                    else -> event.propagate()
+                }
+            }
+            textField(query, "Declaration", style = {
+                id("structureQuery"); onSubmit { matches.firstOrNull()?.let(pick) }
+            }) { structureQuery = it }
+            div {
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(400.px)
+                if (matches.isEmpty()) {
+                    val empty = if (query.isBlank()) "No declarations in this file" else "No matching declaration"
+                    text(empty) { px(10.px); py(8.px); textColor(palette.textMuted) }
+                }
+                val indent = query.isBlank()
+                for ((i, symbol) in matches.withIndex()) {
+                    div {
+                        id("symbol-${symbol.offset}")
+                        row(); itemsCenter(); gap(10.px); h(if (phone) 44.px else 28.px); rounded(4.px)
+                        pl((10f + if (indent) symbol.depth * 16f else 0f).px); pr(10.px)
+                        cursorPointer(); focusable(); role(Role.MenuItem); label(symbol.name)
+                        if (i == 0) bg(palette.surfaceHover)
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.surfaceHover) }
+                        val type = symbol.kind != SymbolKind.Function && symbol.kind != SymbolKind.Property
+                        text(SYMBOL_MARKS.getValue(symbol.kind)) {
+                            w(14.px); shrink0(); textCenter(); textSize(12.px); medium()
+                            textColor(if (type) palette.accent else palette.textMuted)
+                        }
+                        text(symbol.name) { maxLines(1) }
+                        onClick { pick(symbol) }
+                    }
+                }
+            }
+        }
+    }
+
     /** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
     private fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
         val hit = BooleanArray(text.length)
@@ -1251,3 +1352,9 @@ private data class FileRow(val uri: String, val count: Int)
 private data class ProblemRow(val uri: String, val problem: Diagnostic)
 
 private data class UsageRow(val location: LspLocation)
+
+// The marks of the file structure's rows, as IntelliJ marks them with icons.
+private val SYMBOL_MARKS = mapOf(
+    SymbolKind.Namespace to "N", SymbolKind.Class to "C", SymbolKind.Interface to "I", SymbolKind.Object to "O",
+    SymbolKind.Enum to "E", SymbolKind.Function to "f", SymbolKind.Property to "p",
+)

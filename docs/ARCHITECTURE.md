@@ -821,6 +821,11 @@ element:
   method's caret in it, and keeps it out of its value: `onChange` sees committed text, as if it
   had been typed, and never the kana before it. Keys that reach it while it composes do not
   edit.
+- Android's keyboards compose every word, Latin ones too, until a space or a suggestion
+  commits it. So whatever reacts to typing (a search that filters, a completion list that opens
+  at the first letter of a name) must react to compositions as well, and whatever replaces the
+  word being composed ends the composition first (`endComposition`), or the keyboard puts its
+  word back over the replacement. The editor's code view does both.
 - Input methods end their compositions themselves, except when focus moves on or a click lands
   in the field that composes. Then the window does it (`endComposition`): it inserts what was
   composed, as browsers and native fields do, and has the host's input method forget it

@@ -12,6 +12,7 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
+import dev.kpui.editor.model.Words
 import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LspDocument
@@ -184,6 +185,12 @@ class CodeView : View() {
      * pointer is, Ctrl+B and Ctrl+click where it is declared. `null` without a server.
      */
     var language: LspDocument? = null
+
+    /**
+     * The texts of the other open files, whose names completion proposes when there is no
+     * language server (stage EM3), after the names of this file.
+     */
+    var otherFiles: () -> List<Rope> = { emptyList() }
 
     /** The problems to mark in the text: a wavy line under each, and the colour of its line number. */
     var diagnostics: List<Diagnostic> by state(emptyList())
@@ -900,11 +907,21 @@ class CodeView : View() {
      * does; when it has nothing, a note says so if [explicit] (asked for, not opened by `.`).
      */
     fun showCompletion(explicit: Boolean = true) {
-        val lsp = language ?: return
         if (readOnly) return
-        hideHover()
         val caret = document.primary.head
         val start = nameStart(caret)
+        val lsp = language
+        if (lsp == null) {
+            // Without a server, the names of the open files (EM3). Plain text gets them only
+            // when asked for: prose would have a list open at every word.
+            if (!explicit && tokenizer === PlainTokenizer) return
+            hideHover()
+            completionJob?.cancel()
+            completionJob = null
+            present(wordProposals(start, caret), incomplete = false, start, caret, explicit)
+            return
+        }
+        hideHover()
         completionJob?.cancel()
         completionJob = launch {
             val list = try {
@@ -914,22 +931,58 @@ class CodeView : View() {
             } catch (failure: Exception) {
                 null
             }
-            val items = list?.items ?: emptyList()
-            val incomplete = list?.isIncomplete ?: false
-            // A list open for the same name keeps its width and the proposal chosen in it:
-            // an incomplete one is asked for again at every letter, and answers come late.
-            val open = completion?.takeIf { it.start == start }
-            val width = max(open?.width ?: 0f, completionWidth(items))
-            var next = filtered(Completion(pointAt(start, below = true), start, items, incomplete, emptyList(), 0, 0, width))
-            val chosen = open?.shown?.getOrNull(open.selected)?.label
-            if (next != null && open != null && open.selected > 0 && chosen != null) {
-                val index = next.shown.indexOfFirst { it.label == chosen }
-                if (index >= 0) next = next.select(index)
-            }
-            completion = next
-            askAgainAt = if (next == null && incomplete) start else -1
-            if (next == null && explicit && items.isEmpty()) note("No suggestions", caret)
+            present(list?.items ?: emptyList(), list?.isIncomplete ?: false, start, caret, explicit)
         }
+    }
+
+    // Opens the list of [items] for the name starting at [start].
+    private fun present(items: List<CompletionItem>, incomplete: Boolean, start: Int, caret: Int, explicit: Boolean) {
+        // A list open for the same name keeps its width and the proposal chosen in it: an
+        // incomplete one is asked for again at every letter, and answers come late.
+        val open = completion?.takeIf { it.start == start }
+        val width = max(open?.width ?: 0f, completionWidth(items))
+        var next = filtered(Completion(pointAt(start, below = true), start, items, incomplete, emptyList(), 0, 0, width))
+        val chosen = open?.shown?.getOrNull(open.selected)?.label
+        if (next != null && open != null && open.selected > 0 && chosen != null) {
+            val index = next.shown.indexOfFirst { it.label == chosen }
+            if (index >= 0) next = next.select(index)
+        }
+        completion = next
+        askAgainAt = if (next == null && incomplete) start else -1
+        if (next == null && explicit && items.isEmpty()) note("No suggestions", caret)
+    }
+
+    // The names of this file and the other open ones, and the language's keywords, that start
+    // with what is typed of the name from [start] to [caret].
+    private fun wordProposals(start: Int, caret: Int): List<CompletionItem> {
+        val rope = document.rope
+        val keywords = tokenizer.keywords
+        val words = Words.complete(rope.substring(start, caret), rope, start, otherFiles(), keywords)
+        return words.map { word ->
+            CompletionItem(word, null, if (word in keywords) KEYWORD_KIND else TEXT_KIND, word, null, word, word)
+        }
+    }
+
+    /**
+     * Moves the caret past the partner of the bracket at it, or back before it, or to the
+     * bracket that opens the block around it, as Ctrl+Shift+M does; false when there is none.
+     */
+    fun jumpToBracket(): Boolean {
+        val doc = document
+        val rope = doc.rope
+        val lines = if (highlighterFor === tokenizer && highlighter.rope === rope) highlighter else null
+        val target = Brackets.jump(rope, doc.primary.head, lines) ?: return false
+        closeCompletion()
+        doc.setCaret(target)
+        refresh(reveal = true)
+        return true
+    }
+
+    /** Puts the caret at [offset] and scrolls it into view, as a pick in the file structure does. */
+    fun showOffset(offset: Int) {
+        closeCompletion()
+        document.setCaret(offset.coerceIn(0, document.rope.length))
+        refresh(reveal = true)
     }
 
     // How wide the list of [items] wants to be: the font is monospace, so the longest label and
@@ -955,7 +1008,9 @@ class CodeView : View() {
             !it.filterText.startsWith(prefix, ignoreCase = true) && it.filterText.contains(prefix, ignoreCase = true)
         }
         val shown = starting + containing
-        if (shown.isEmpty()) return null
+        // Nothing but what is typed already, as a name written before is once it is typed in
+        // full: Enter then breaks the line instead of choosing it again, as in IntelliJ.
+        if (shown.isEmpty() || shown.all { it.filterText == prefix }) return null
         return Completion(list.at, list.start, list.all, list.incomplete, shown, 0, 0, list.width)
     }
 
@@ -1028,6 +1083,9 @@ class CodeView : View() {
     // Takes [item]: its edit (stretched to the caret, over what was typed since it was asked
     // for) or its text in place of the name, and its other edits (an import), as one step.
     private fun accept(item: CompletionItem, list: Completion) {
+        // What the keyboard composes becomes text first, and the keyboard forgets it, so that
+        // it does not put the word back over the proposal.
+        if (document.isComposing) lastWindow?.endComposition()
         closeCompletion()
         val rope = document.rope
         val caret = document.primary.head
@@ -1433,7 +1491,21 @@ class CodeView : View() {
             else -> document.setComposition(event.text, event.cursor)
         }
         refresh(reveal = true)
-        if (event.isCommit) afterTyping(event.text)
+        if (event.isCommit) afterTyping(event.text) else afterComposing(event.text)
+    }
+
+    // While a soft keyboard composes a word, which it does with every word: the list follows
+    // the composed text as it follows typed text, and its first letter opens it.
+    private fun afterComposing(text: String) {
+        val open = completion
+        if (open != null) {
+            completion = filtered(open)
+            return
+        }
+        if (text.isEmpty() || !(text[0].isLetter() || text[0] == '_') || !text.all { isNamePart(it) }) return
+        val ranges = document.compositionRanges ?: return
+        if (ranges.size != 2 || nameStart(ranges[1]) != ranges[0] || inCommentOrString(ranges[0])) return
+        showCompletion(explicit = false)
     }
 
     // The text around the primary caret, as an input method reads it: whole blocks of
@@ -1629,6 +1701,10 @@ class CodeView : View() {
             m.primary && event.key == "z" && !shift && editable -> doc.undo()
             m.primary && (event.key == "y" || event.key == "z" && shift) && editable -> doc.redo()
             m.alt && event.key == "j" && !shift -> doc.selectNextOccurrence()
+            m.primary && shift && event.key == "m" && !m.alt -> {
+                jumpToBracket()
+                return
+            }
             (m.primary && event.key == "b" && !shift || event.key == "f12") && language != null -> {
                 goToDeclaration()
                 return
@@ -1638,7 +1714,7 @@ class CodeView : View() {
                 return
             }
             // Ctrl+Space on a Mac too, as IntelliJ has it; Cmd+Space belongs to the system there.
-            m.control && event.key == Keys.Space && !shift && editable && language != null -> {
+            m.control && event.key == Keys.Space && !shift && editable -> {
                 showCompletion()
                 return
             }
@@ -1877,6 +1953,7 @@ class CodeView : View() {
 
         // A letter for the protocol's kind of a proposal, and the token kind whose colour it takes.
         fun kindOf(kind: Int): Pair<String, TokenKind> = when (kind) {
+            1 -> "t" to TokenKind.Identifier
             2, 3, 4 -> "f" to TokenKind.Function
             5, 10, 20 -> "p" to TokenKind.Property
             6, 21 -> "v" to TokenKind.Identifier
@@ -1889,6 +1966,9 @@ class CodeView : View() {
             15 -> "s" to TokenKind.String
             else -> "·" to TokenKind.Punctuation
         }
+        // The protocol's kinds of a completion proposal for a word of the text and a keyword.
+        const val TEXT_KIND = 1
+        const val KEYWORD_KIND = 14
         val SEVERITIES = Severity.entries.toTypedArray()
         const val CHARACTER = 0
         const val WORD = 1

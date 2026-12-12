@@ -265,6 +265,8 @@ object KotlinTokenizer : Tokenizer {
         "in", "is", "as", "do", "else", "try", "fun", "init", "by", "where",
     )
 
+    override val keywords: Set<String> get() = KEYWORDS
+
     // Kotlin's hard keywords, the soft ones that read as keywords and the modifiers. Soft
     // keywords that are also common names (value, field, get, set, file) stay identifiers.
     private val KEYWORDS = hashSetOf(

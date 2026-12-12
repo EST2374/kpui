@@ -29,6 +29,37 @@ object Brackets {
         return null
     }
 
+    /**
+     * Where Ctrl+Shift+M takes the caret from [caret]: past the partner of the bracket there
+     * when it lies ahead, before it when it lies behind, so that a second press comes back;
+     * away from any bracket, before the bracket that opens the block around it. `null` when
+     * there is none.
+     */
+    fun jump(rope: Rope, caret: Int, highlighter: Highlighter? = null, limit: Int = 100_000): Int? {
+        val pair = match(rope, caret, highlighter, limit)
+        if (pair != null) {
+            val (at, partner) = pair
+            return if (partner > at) partner + 1 else partner
+        }
+        return enclosing(rope, caret, highlighter, limit)
+    }
+
+    /** The offset of the bracket that opens the block around [caret], or `null` at the top. */
+    fun enclosing(rope: Rope, caret: Int, highlighter: Highlighter? = null, limit: Int = 100_000): Int? {
+        val code = CodeChars(rope, highlighter)
+        var depth = 0
+        var at = minOf(caret, rope.length) - 1
+        var budget = limit
+        while (at >= 0 && budget-- > 0) {
+            val c = rope[at]
+            if ((c in OPEN || c in CLOSE) && code.isCode(at)) {
+                if (c in CLOSE) depth++ else if (depth == 0) return at else depth--
+            }
+            at--
+        }
+        return null
+    }
+
     private fun scan(rope: Rope, from: Int, step: Int, same: Char, other: Char, code: CodeChars, limit: Int): Int {
         var depth = 0
         var at = from

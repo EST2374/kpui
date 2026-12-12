@@ -324,6 +324,8 @@ object CSharpTokenizer : Tokenizer {
     private const val PUNCTUATION = "(){}[],;"
     private const val OPERATORS = "+-*/%=<>!&|^~?:."
 
+    override val keywords: Set<String> get() = KEYWORDS
+
     // C#'s keywords, the built-in types among them, and the contextual keywords that read as
     // keywords where they are used. `value` and `nameof`-like words that are common names stay out.
     private val KEYWORDS = hashSetOf(
