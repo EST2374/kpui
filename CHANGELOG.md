@@ -25,7 +25,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   instead of falling back to the proportional UI font, which put the editor's caret and
   clicks in the wrong column. A strikethrough is as thick as the font says
   (`FontMetrics.strikeoutThickness`, new), no longer as thick as its underline: Segoe UI's
-  and Arial's are thinner. Found by the new Windows and macOS workflow.
+  and Arial's are thinner. In fonts with a leading (Helvetica Neue, Arial) a line is as tall
+  as in a Skia paragraph, a pixel taller than before. Found by the new Windows and macOS
+  workflow.
 - `kpui-core`: screen readers read texts an element draws itself, with lines (roadmap E4,
   part 2): `Div.accessibilityText { }` gives the text, selection, caret positions and line boxes
   (`AccessibilityText`, built with the element's size in `AccessibilityTextScope`), and
