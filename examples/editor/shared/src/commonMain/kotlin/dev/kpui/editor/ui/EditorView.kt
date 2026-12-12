@@ -369,7 +369,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             div {
                 row(); itemsCenter(); gap(4.px)
                 textInput(findText, { findText = it; updateSearch() }) {
-                    id("find-text"); w(200.px); placeholder("Find")
+                    includeComposition(); id("find-text"); w(200.px); placeholder("Find")
                     onSubmit { findNext() }
                 }
                 toggle(".*", regex) { regex = !regex; updateSearch() }

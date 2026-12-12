@@ -74,7 +74,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
         div {
             px(16.px); pb(8.px); flexNone()
             textField(model.query, placeholder = "Search notes", style = {
-                id("note-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
+                includeComposition(); id("note-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
                 border(0.px, Color.Transparent)
             }) { model.query = it }
         }

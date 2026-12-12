@@ -92,7 +92,7 @@ class ChatView(
         div {
             row(); itemsCenter(); h(SEARCH_HEIGHT.px); p(0.px, 12.px); flexNone()
             textField(model.search, placeholder = "Search or start a new chat", style = {
-                flex1(); h(36.px); roundedFull(); bg(colors.bar); borderColor(Color.Transparent)
+                includeComposition(); flex1(); h(36.px); roundedFull(); bg(colors.bar); borderColor(Color.Transparent)
             }) { model.search = it }
         }
         div {

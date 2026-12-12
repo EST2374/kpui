@@ -1580,6 +1580,58 @@ class WindowTest {
     }
 
     @Test
+    fun includeCompositionReportsWhatIsComposedAsItIsTyped() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it; log.add(it) }) { w(150.px); includeComposition() } }
+        }
+        window.click(5f, 5f)
+        window.textInput("a ")
+        // Android's keyboards compose every word; a search must see it at once, also when two
+        // steps come before the next frame.
+        window.setComposition("c")
+        window.setComposition("cl")
+        assertEquals("a cl", view.text)
+        window.setComposition("cla")
+        window.redraw()
+        assertEquals("a cla", view.text)
+        val shown = window.redraw().ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+        assertTrue("a cla" in shown, "the composition is shown once, not on top of the owner's copy: $shown")
+        assertEquals(ImeText("a cla", 5, 5, 2, 5), window.imeText)
+        // Committed, the text stays as the owner has it; nothing is reported twice.
+        assertTrue(window.commitComposition())
+        window.redraw()
+        assertEquals("a cla", view.text)
+        assertEquals(listOf("a ", "a c", "a cl", "a cla"), view.log)
+        window.textInput("y")
+        assertEquals("a clay", view.text)
+
+        // A keyboard composes a committed word again (on Backspace into it): nothing changes.
+        assertTrue(window.setCompositionRange(2, 6))
+        window.redraw()
+        assertEquals("a clay", view.text)
+        assertEquals(ImeText("a clay", 6, 6, 2, 6), window.imeText)
+        window.setComposition("cla")
+        window.redraw()
+        assertEquals("a cla", view.text)
+        // Cancelled, what was there before the composition is back.
+        window.cancelComposition()
+        window.redraw()
+        assertEquals("a clay", view.text)
+
+        // An owner that puts other text in place ends the composition.
+        window.keyDown(Keys.End)
+        window.setComposition("x", cursor = 1)
+        window.redraw()
+        assertEquals("a clayx", view.text)
+        view.text = ""
+        window.redraw()
+        assertEquals(null, window.composition)
+        assertEquals(1, host.inputMethodResets)
+        window.textInput("z")
+        assertEquals("z", view.text)
+    }
+
+    @Test
     fun aCompositionTakesThePlaceOfTheSelection() {
         val (window, view, _) = window {
             div { textInput(text, { text = it }) { w(150.px) } }

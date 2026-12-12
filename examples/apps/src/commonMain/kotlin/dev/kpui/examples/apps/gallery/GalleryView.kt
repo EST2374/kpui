@@ -287,7 +287,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
             }
             textField(model.query, placeholder = "Search", style = {
-                id("search-field"); flex1(); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
+                includeComposition(); id("search-field"); flex1(); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
                 border(0.px, Color.Transparent)
                 autoFocus()
             }) { model.query = it }

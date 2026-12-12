@@ -234,7 +234,7 @@ class MusicView(
         col(); gap(20.px); p(if (compact) 16.px else 24.px)
         text("Search") { size(if (compact) 24.px else 30.px); weight(FontWeight.Bold) }
         textField(model.search, placeholder = "What do you want to play?", style = {
-            h(44.px); roundedFull(); px(18.px); maxW(420.px); bg(colors.tile)
+            includeComposition(); h(44.px); roundedFull(); px(18.px); maxW(420.px); bg(colors.tile)
         }) { model.search = it }
         val query = model.search.trim()
         if (query.isEmpty()) {
