@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryFs
 import java.io.File
 import kotlin.test.AfterTest
@@ -301,5 +302,191 @@ class IdeTest {
             host = null
         }
         assertTrue(File(out, "ide-dark.png").length() > 0)
+    }
+
+    // A phone: the size of a Galaxy S24's screen in logical pixels, and its fingers.
+    private var time = 0L
+
+    private fun HeadlessWindow.after(millis: Long) {
+        repeat((millis / 16).toInt().coerceAtLeast(1)) {
+            time += 16
+            advance(16)
+            renderFrame()
+            Thread.sleep(1)
+        }
+    }
+
+    private fun HeadlessWindow.tap(point: Point) {
+        window.touchDown(0, point.x, point.y, time)
+        after(50)
+        window.touchUp(0, point.x, point.y, time)
+        after(400)
+    }
+
+    private fun HeadlessWindow.tap(key: Any) = tap(boundsOf(key).center)
+
+    private fun HeadlessWindow.tapText(text: String) = tap(window.find { it.text == text }.first().bounds.center)
+
+    private fun phone(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f): HeadlessWindow {
+        val window = open(ide, 412, 892, theme, scale)
+        window.after(100)
+        return window
+    }
+
+    @Test
+    fun onAPhoneOneFileFillsTheScreenAndTheProjectIsInADrawer() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = phone(ide)
+        assertTrue(window.find { it.id?.key == "Project" }.isNotEmpty(), "a bar instead of the IDE's stripes")
+        assertTrue(window.find { it.id?.key == "Project (Alt+1)" }.isEmpty(), "no tool windows")
+        assertTrue(window.shows("No file open"))
+        // The bar's button opens the project; one tap unfolds a folder and opens a file.
+        window.tap("Project")
+        assertTrue(ide.drawerOpen)
+        assertEquals(0f, window.boundsOf("projectDrawer").x)
+        window.tapText("src")
+        window.tapText("main")
+        window.tapText("App.kt")
+        assertFalse(ide.drawerOpen, "opening a file closes the drawer")
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath)
+        assertTrue(window.shows("App.kt"), "the bar names the file")
+        assertTrue(window.find { it.id?.key == "tab:/work/kpui/src/main/App.kt" }.isEmpty(), "no tabs on a phone")
+        assertFalse(window.shows("UTF-8"), "no status bar")
+        // A swipe from the left edge opens the drawer again; a drag to the left closes it.
+        window.window.touchDown(0, 4f, 400f, time)
+        window.after(16)
+        window.window.touchMove(0, 40f, 402f, time)
+        window.after(16)
+        window.window.touchMove(0, 120f, 404f, time)
+        window.after(16)
+        window.window.touchUp(0, 120f, 404f, time)
+        window.after(400)
+        assertTrue(ide.drawerOpen)
+        val drawer = window.boundsOf("projectDrawer")
+        window.window.touchDown(0, drawer.right - 20f, 600f, time)
+        window.after(16)
+        window.window.touchMove(0, drawer.right - 80f, 600f, time)
+        window.after(16)
+        window.window.touchMove(0, drawer.right - 200f, 600f, time)
+        window.after(16)
+        window.window.touchUp(0, drawer.right - 200f, 600f, time)
+        window.after(400)
+        assertFalse(ide.drawerOpen)
+    }
+
+    @Test
+    fun onAPhoneTheOpenFilesSwitchInASheet() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = phone(ide)
+        ide.open("/work/kpui/build.gradle.kts")
+        ide.open("/work/kpui/README.md")
+        ide.open("/work/kpui/src/main/App.kt")
+        window.after(100)
+        window.tap("switch")
+        assertTrue(ide.switcherOpen)
+        assertTrue(window.shows("build.gradle.kts") && window.shows("README.md"))
+        assertTrue(window.shows("src/main"), "a file's folder is shown under its name")
+        // Its cross closes a file and leaves the sheet open; a tap on another brings it to the front.
+        window.tap("close:/work/kpui/README.md")
+        assertEquals(listOf("/work/kpui/build.gradle.kts", "/work/kpui/src/main/App.kt"), ide.files.paths)
+        assertTrue(ide.switcherOpen)
+        window.tap("open:/work/kpui/build.gradle.kts")
+        assertFalse(ide.switcherOpen)
+        assertEquals("/work/kpui/build.gradle.kts", ide.files.activePath)
+    }
+
+    @Test
+    fun onAPhoneTheSettingsAreASheetAndThePaletteHasNoSplits() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = phone(ide)
+        ide.open("/work/kpui/src/main/App.kt")
+        window.after(100)
+        window.tap("Project")
+        window.tapText("Settings")
+        assertTrue(ide.settingsOpen)
+        assertFalse(ide.drawerOpen)
+        val sheet = window.boundsOf("settings")
+        assertEquals(412f, sheet.width, "a sheet as wide as the phone")
+        assertEquals(892f, sheet.bottom, 1f)
+        window.tap("Font size more")
+        assertEquals(14f, ide.settings.fontSize)
+        window.window.keyDown(Keys.Escape)
+        window.after(400)
+        assertFalse(ide.settingsOpen)
+        // The command palette fills the phone and offers no split, which a phone does not have.
+        window.tap("Commands")
+        assertTrue(ide.paletteOpen)
+        assertTrue(window.shows("Go to file"))
+        assertFalse(window.shows("Split right"))
+        val box = window.find { it.id?.key == "box" }.single().bounds
+        assertEquals(892f - 16f, box.height, 1f, "the palette fills the phone: $box")
+    }
+
+    @Test
+    fun theOpenFilesAndTheirCaretsComeBackAfterARestartAndChangesAreSaved() {
+        val fs = project()
+        val ide = IdeView(fs, "/work/kpui")
+        val window = phone(ide)
+        ide.open("/work/kpui/src/main/App.kt")
+        ide.open("/work/kpui/README.md")
+        ide.open("/work/kpui/src/main/Util.kt")
+        window.after(100)
+        ide.editorOf("/work/kpui/src/main/App.kt")!!.code.document.setCaret(20)
+        ide.activate(0)
+        val editor = ide.editorOf("/work/kpui/src/main/Util.kt")!!
+        editor.code.document.setCaret(0)
+        editor.code.document.type("// ")
+        window.after(100)
+        // What the Android editor does when it goes to the background.
+        ide.saveAll()
+        window.after(100)
+        assertEquals("// fun twice(x: Int) = 2 * x\n", fs.contents.getValue("/work/kpui/src/main/Util.kt"))
+        val session = ide.session()
+        assertEquals(listOf("/work/kpui/src/main/App.kt", "/work/kpui/README.md", "/work/kpui/src/main/Util.kt"), session.files)
+        assertEquals("/work/kpui/src/main/App.kt", session.front)
+        assertEquals(IdeSession.Caret(1, 7), session.carets["/work/kpui/src/main/App.kt"])
+        window.dispose()
+        host = null
+        // The process was killed: a new view opens them again.
+        val again = IdeView(fs, "/work/kpui")
+        val window2 = phone(again)
+        again.restore(IdeSession.decode(session.encode())!!)
+        window2.after(200)
+        assertEquals(session.files, again.files.paths)
+        assertEquals("/work/kpui/src/main/App.kt", again.files.activePath)
+        assertEquals(20, again.editorOf("/work/kpui/src/main/App.kt")!!.code.document.primary.head)
+        assertTrue(window2.shows("App.kt"))
+    }
+
+    @Test
+    fun phonePictures() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf(
+            "phone-light" to Theme.light(), "phone-dark" to Theme.dark(), "phone-drawer" to Theme.light(),
+            "phone-switcher" to Theme.dark(), "phone-go-to-file" to Theme.light(),
+        )) {
+            val ide = IdeView(project(), "/work/kpui")
+            val window = phone(ide, theme, scale = 2f)
+            ide.toggle("/work/kpui/src")
+            window.after(50)
+            ide.toggle("/work/kpui/src/main")
+            window.after(50)
+            ide.open("/work/kpui/build.gradle.kts")
+            ide.open("/work/kpui/src/main/App.kt")
+            window.after(100)
+            when (name) {
+                "phone-drawer" -> window.tap("Project")
+                "phone-switcher" -> window.tap("switch")
+                "phone-go-to-file" -> {
+                    window.tap("Go to file")
+                    ide.searchFile("apt")
+                    window.after(100)
+                }
+            }
+            window.screenshot(File(out, "$name.png"))
+            window.dispose()
+            host = null
+        }
+        assertTrue(File(out, "phone-dark.png").length() > 0)
     }
 }
