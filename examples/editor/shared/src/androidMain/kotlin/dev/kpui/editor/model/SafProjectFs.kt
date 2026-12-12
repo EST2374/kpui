@@ -16,9 +16,12 @@ import kotlinx.coroutines.withContext
 class SafProjectFs(private val resolver: ContentResolver) : ProjectFs {
     override suspend fun list(path: String): List<FsEntry> = withContext(Dispatchers.IO) {
         val uri = Uri.parse(path)
-        // A tree URI from the picker names the folder chosen; a document URI built from it names
-        // a folder below. Both carry the tree, which the children are asked through.
-        val parent = if (DocumentsContract.isDocumentUri(null, uri)) DocumentsContract.getDocumentId(uri)
+        // A tree URI from the picker (`/tree/<id>`) names the folder chosen; a document URI built
+        // from it (`/tree/<id>/document/<id>`) names a folder below. Both carry the tree, which
+        // the children are asked through. (`DocumentsContract.isDocumentUri` would tell them
+        // apart too, but needs a Context for tree URIs and throws without one.)
+        val segments = uri.pathSegments
+        val parent = if (segments.size >= 4 && segments[2] == "document") DocumentsContract.getDocumentId(uri)
         else DocumentsContract.getTreeDocumentId(uri)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, parent)
         val columns = arrayOf(

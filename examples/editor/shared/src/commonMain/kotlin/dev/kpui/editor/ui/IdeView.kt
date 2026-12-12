@@ -218,7 +218,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     private fun relativeOf(path: String): String? {
         val base = root.trimEnd('/', '\\')
-        if (path.startsWith(base) && path.length > base.length && path[base.length] in "/\\") {
+        // A document URI of Android's starts with its tree's URI too, but what follows is no path.
+        if ("://" !in path && path.startsWith(base) && path.length > base.length && path[base.length] in "/\\") {
             return path.substring(base.length + 1)
         }
         indexed

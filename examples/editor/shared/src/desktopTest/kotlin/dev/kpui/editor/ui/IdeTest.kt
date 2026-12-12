@@ -459,6 +459,24 @@ class IdeTest {
     }
 
     @Test
+    fun underAStatusBarTheCodeStartsRightBelowTheBar() {
+        // On a phone the IDE's surface keeps clear of the status bar; the editor inside must not do it again.
+        SystemAppearance.safeArea = Edges(40f, 0f, 30f, 0f)
+        try {
+            val ide = IdeView(project(), "/work/kpui")
+            val window = phone(ide)
+            ide.open("/work/kpui/src/main/App.kt")
+            window.after(100)
+            val bar = window.boundsOf("Project")
+            assertEquals(40f + 4f, bar.y, "the bar sits below the status bar")
+            val code = window.boundsOf("code")
+            assertTrue(code.y < bar.bottom + 8f, "the code follows the bar: $code under $bar")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
+
+    @Test
     fun phonePictures() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme) in listOf(

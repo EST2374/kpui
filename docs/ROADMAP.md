@@ -2177,8 +2177,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     persistable permission and opens it again on the next start; on pause it saves every
     changed file and writes the open files with their carets (`IdeSession`), which come back
     after the process was killed.
+  - [x] Checked on the Galaxy S24 Ultra: a folder opened through the picker, a file opened from
+    the drawer by tapping, edited with Samsung Keyboard and saved when the editor went to the
+    background; the open files came back in a new activity. With 3 buttons the whole edge
+    opens the drawer; with gesture navigation the middle 200 dp do and the rest goes back.
   - [ ] Undo history across the process being killed (the files are saved, so nothing is lost,
-    but Ctrl+Z starts empty), and a check on the Galaxy S24 Ultra in both navigation modes.
+    but Ctrl+Z starts empty).
 
 **EM3 · Offline language support.**
 - What works without a server: highlighting and an outline (the E0 tokenizer, or tree-sitter if E3

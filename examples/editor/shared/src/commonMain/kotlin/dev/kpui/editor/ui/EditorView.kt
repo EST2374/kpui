@@ -291,9 +291,11 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val modified = isModified
         val withBar = showsBar
         // A surface keeps the bar and the code clear of a phone's status and navigation bars.
+        // Without its bar the view is part of the IDE, whose own surface does that already.
         val root = surface()
         root.apply {
             col()
+            if (!withBar) p(0.px)
             onKeyDown { event ->
                 val m = event.modifiers
                 when {
