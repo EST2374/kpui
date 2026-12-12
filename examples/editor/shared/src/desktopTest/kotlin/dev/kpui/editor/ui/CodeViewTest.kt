@@ -126,7 +126,14 @@ class CodeViewTest {
         val clock = VirtualClock()
         val window = HeadlessWindow(600, 400, clock = clock) { Themed(Theme.light(), editor) }.also { host = it }
         editor.open("/nowhere/Missing.kt")
-        repeat(5) { clock.advance(10); window.renderFrame() }
+        // The file is read on another thread: wait for it, as long as a slow machine needs.
+        repeat(200) {
+            if (!window.shows("No such file: /nowhere/Missing.kt")) {
+                clock.advance(10)
+                window.renderFrame()
+                Thread.sleep(2)
+            }
+        }
         assertTrue(window.shows("Missing.kt"))
         assertTrue(window.shows("No such file: /nowhere/Missing.kt"))
     }

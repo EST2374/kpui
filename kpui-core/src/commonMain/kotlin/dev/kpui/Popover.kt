@@ -11,13 +11,16 @@ import kotlin.math.min
  * axis it is shifted to stay inside the window. [Center], [Top] and [Bottom] ignore the
  * anchor: they are for dialogs, for a command palette or a search near the window's top edge
  * (centred, a little below it), and for sheets that slide up from a phone's bottom edge (full
- * width).
+ * width). [Start] ignores it too: a drawer along the window's left edge, the whole height.
  */
 enum class Placement {
     BelowStart, BelowCenter, BelowEnd,
     AboveStart, AboveCenter, AboveEnd,
     RightStart, LeftStart,
     Center, Top, Bottom,
+
+    /** Along the window's left edge, as tall as the window: a drawer that slides in from it. */
+    Start,
 }
 
 /**
@@ -68,10 +71,15 @@ class Popover internal constructor(
 
     init {
         // A sheet follows a finger that drags it down and closes past a part of its height, as
-        // the phone's sheets do; let go before, it glides back. Only a sheet that may be closed.
-        if (placement == Placement.Bottom && modal && dismissible) {
+        // the phone's sheets do; let go before, it glides back. A drawer the same way, to the
+        // left. Only one that may be closed.
+        if (slides && modal && dismissible) {
             box.onMouseDown { event ->
-                pullOf(event.window)?.let { it.downY = event.position.y; it.dragging = false }
+                pullOf(event.window)?.let {
+                    it.downY = event.position.y
+                    it.downX = event.position.x
+                    it.dragging = false
+                }
                 event.propagate()
             }
             box.onMouseMove { event -> dragSheet(event) }
@@ -82,6 +90,10 @@ class Popover internal constructor(
     internal var id: ElementId? = null
         private set
     private var key: Any? = null
+
+    // A sheet slides along the vertical axis, a drawer along the horizontal one.
+    private val slides: Boolean get() = placement == Placement.Bottom || placement == Placement.Start
+    private val sideways: Boolean get() = placement == Placement.Start
 
     /** The text style where the popover was added, which its content inherits. */
     internal var inheritedText = TextStyle()
@@ -183,8 +195,13 @@ class Popover internal constructor(
         var root = wrapper
         if (root == null || wrapped !== boxNode || wrapperPlacement != placement) {
             val style = Style(display = Display.Flex, direction = FlexDirection.Column)
-            // A sheet spans the window; everything else is as wide as its content.
-            style.alignItems = if (placement == Placement.Bottom) Align.Stretch else Align.Start
+            // A sheet spans the window's width and a drawer its height; everything else is as
+            // large as its content.
+            if (sideways) {
+                style.direction = FlexDirection.Row
+                style.height = Fraction(1f)
+            }
+            style.alignItems = if (placement == Placement.Bottom || sideways) Align.Stretch else Align.Start
             root = LayoutNode(style, listOf(boxNode))
             wrapper = root
             wrapped = boxNode
@@ -208,14 +225,16 @@ class Popover internal constructor(
         val id = box.idOrNull
         val pull = pullOf(event.window)
         if (!event.isDragging || id == null || pull == null) return event.propagate()
+        // How far towards its edge: down for a sheet, left for a drawer.
+        val moved = if (sideways) pull.downX - event.position.x else event.position.y - pull.downY
         if (!pull.dragging) {
-            if (event.position.y - pull.downY < SHEET_SLOP) return event.propagate()
+            if (moved < SHEET_SLOP) return event.propagate()
             // From here the press is the sheet's: no list inside scrolls, no button clicks.
             pull.dragging = true
-            pull.downY += SHEET_SLOP
+            if (sideways) pull.downX -= SHEET_SLOP else pull.downY += SHEET_SLOP
             event.window.claimPress()
         }
-        pull.offset = max(0f, event.position.y - pull.downY)
+        pull.offset = max(0f, if (sideways) pull.downX - event.position.x else event.position.y - pull.downY)
         pull.settleStart = -1L
         event.window.invalidate(id)
     }
@@ -225,7 +244,9 @@ class Popover internal constructor(
         val pull = pullOf(event.window)
         if (id == null || pull == null || !pull.dragging) return event.propagate()
         pull.dragging = false
-        if (pull.offset > event.bounds.height * SHEET_CLOSE || event.velocityY > SHEET_FLING) {
+        val size = if (sideways) event.bounds.width else event.bounds.height
+        val flung = if (sideways) -event.velocityX > SHEET_FLING else event.velocityY > SHEET_FLING
+        if (pull.offset > size * SHEET_CLOSE || flung) {
             pull.offset = 0f
             onClose()
         } else {
@@ -237,11 +258,11 @@ class Popover internal constructor(
     }
 
     /**
-     * How far down a sheet is pulled in this frame: where the finger has it, or on its glide
-     * back. 0 for anything else.
+     * How far a sheet is pulled down (a drawer left) in this frame: where the finger has it, or
+     * on its glide back. 0 for anything else.
      */
     internal fun sheetOffset(cx: Window): Float {
-        if (placement != Placement.Bottom) return 0f
+        if (!slides) return 0f
         val id = box.idOrNull ?: return 0f
         val pull = cx.state(id).slots["kpui.sheetPull"] as? SheetPull ?: return 0f
         if (pull.settleStart < 0L) return pull.offset
@@ -257,23 +278,30 @@ class Popover internal constructor(
     }
 
     /**
-     * How far below its place a sheet is in this frame because it is still sliding up after it
-     * opened, for a box [height] tall. 0 for anything else, and once it is in place.
+     * How far from its place a sheet (or a drawer) is in this frame because it is still sliding
+     * in after it opened, for a box [size] tall (wide). 0 for anything else, and once it is in
+     * place.
      */
-    internal fun sheetEntering(cx: Window, height: Float): Float {
-        if (placement != Placement.Bottom || !modal) return 0f
+    internal fun sheetEntering(cx: Window, size: Float): Float {
+        if (!slides || !modal) return 0f
         val id = box.idOrNull ?: return 0f
         val shown = cx.animate(id, "kpui.sheetIn", 1f, SHEET_IN_MILLIS, Easing.EaseOut, from = 0f)
-        return (1f - shown) * height
+        return (1f - shown) * size
     }
 
+    /** The size along which the box slides, for [sheetEntering] and [fadeScrim]. */
+    internal fun slideSize(node: LayoutNode): Float = if (sideways) node.width else node.height
+
+    /** Where the box is painted when it is [pulled] by that much towards its edge. */
+    internal fun pulledBy(pulled: Float): Point = if (sideways) Point(-pulled, 0f) else Point(0f, pulled)
+
     /**
-     * Shows the scrim fainter while the sheet, [height] tall, is [pulled] down below its place,
-     * by a finger or as it slides in; gone when the sheet is.
+     * Shows the scrim fainter while the sheet, [size] tall (a drawer wide), is [pulled] away
+     * from its place, by a finger or as it slides in; gone when the sheet is.
      */
-    internal fun fadeScrim(pulled: Float, height: Float) {
+    internal fun fadeScrim(pulled: Float, size: Float) {
         val scrim = scrim ?: return
-        scrim.style.opacity = if (pulled > 0f && height > 0f) (1f - pulled / height).coerceIn(0f, 1f) else 1f
+        scrim.style.opacity = if (pulled > 0f && size > 0f) (1f - pulled / size).coerceIn(0f, 1f) else 1f
     }
 
     internal fun layoutScrim(cx: Window, engine: LayoutEngine): Div? {
@@ -427,8 +455,9 @@ internal fun placePopover(
             Rect(clampX(area.x + (area.width - width) / 2f), clampY(area.y + (area.height - h) / 2f, h), width, h)
         }
         Placement.Top -> {
-            // Below the top edge by a tenth of the room, as editors place their palettes.
-            val top = area.y + min(POPOVER_TOP_OFFSET, area.height / 10f)
+            // Below the top edge by a tenth of the room, as editors place their palettes; a box
+            // too tall for that (a phone's full-screen search) moves up as far as it must.
+            val top = max(area.y, min(area.y + min(POPOVER_TOP_OFFSET, area.height / 10f), area.bottom - height))
             val h = min(height, area.bottom - top)
             Rect(clampX(area.x + (area.width - width) / 2f), top, width, h)
         }
@@ -436,6 +465,7 @@ internal fun placePopover(
             val h = min(height, window.bottom - area.top)
             Rect(window.x, window.bottom - h, width, h)
         }
+        Placement.Start -> Rect(window.x, window.y, min(width, window.width), window.height)
         Placement.RightStart, Placement.LeftStart -> {
             val right = area.right - (anchor.right + gap)
             val left = (anchor.left - gap) - area.left
@@ -471,9 +501,10 @@ private fun chooseSide(size: Float, preferred: Float, other: Float): Boolean =
 /** How far below the window's top edge [Placement.Top] puts a popover at most, in logical pixels. */
 private const val POPOVER_TOP_OFFSET = 80f
 
-/** A sheet's drag down, kept in its box's [ElementState] across frames. */
+/** A sheet's drag down (a drawer's to the left), kept in its box's [ElementState] across frames. */
 internal class SheetPull {
     var downY = 0f
+    var downX = 0f
     var dragging = false
     var offset = 0f
     // The glide back after a release short of closing: from where, and since when (−1 none,
@@ -482,7 +513,7 @@ internal class SheetPull {
     var settleStart = -1L
 }
 
-/** How far a finger moves down on a sheet before the sheet follows it. */
+/** How far a finger moves down on a sheet (left on a drawer) before the sheet follows it. */
 private const val SHEET_SLOP = 8f
 
 /** The part of its height a sheet must be pulled down to close when the finger lifts. */

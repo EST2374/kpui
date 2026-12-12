@@ -195,6 +195,14 @@ public final class dev/kpui/PopoversKt {
 	public static final fun dialog (ZLkotlin/jvm/functions/Function0;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun dialog$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static synthetic fun dialog$default (ZLkotlin/jvm/functions/Function0;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static final fun drawer (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static final fun drawer (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static synthetic fun drawer$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static synthetic fun drawer$default (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static final fun edgeSwipe-2j8TMag (Ldev/kpui/ParentElement;FLkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun edgeSwipe-2j8TMag$default (Ldev/kpui/ParentElement;FLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun edgeSwipe-rroiwQU (FLkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun edgeSwipe-rroiwQU$default (FLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun menu (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static final fun menu (ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun menu$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
@@ -259,6 +267,7 @@ public final class dev/kpui/StyleSheetBuilder {
 	public final fun card (Lkotlin/jvm/functions/Function1;)V
 	public final fun checkbox (Lkotlin/jvm/functions/Function1;)V
 	public final fun dialog (Lkotlin/jvm/functions/Function1;)V
+	public final fun drawer (Lkotlin/jvm/functions/Function1;)V
 	public final fun menu (Lkotlin/jvm/functions/Function1;)V
 	public final fun menuItem (Lkotlin/jvm/functions/Function1;)V
 	public final fun radio (Lkotlin/jvm/functions/Function1;)V

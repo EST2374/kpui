@@ -40,6 +40,9 @@ object ToggleCommandPalette : Action {
  * Controlled like an input: [query] is the text in the field, [onQueryChange] asks to change
  * it, [onClose] to close the palette (Escape, a press outside, a command that ran).
  *
+ * On a phone (a [SizeClass.Compact] window) it fills the window above the soft keyboard, as a
+ * phone's search does.
+ *
  * Style rules: `palette` for the box, `palette.item` for an entry.
  */
 fun commandPalette(
@@ -63,7 +66,10 @@ fun commandPalette(
         Unit
     }
     // 520 wide, or the window's width on a phone; the window keeps a margin of 8 on each side.
-    col(); gap(4.px); p(6.px); w(minOf(520f, windowSize().width - 16f).coerceAtLeast(0f).px)
+    val size = windowSize()
+    val phone = windowSizeClass() == SizeClass.Compact
+    col(); gap(4.px); p(6.px); w(minOf(520f, size.width - 16f).coerceAtLeast(0f).px)
+    if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
     raised(current.metrics.radius.value + 2f)
     role(Role.Dialog)
     label("Command palette")
@@ -77,7 +83,8 @@ fun commandPalette(
     textField(query, placeholder, style = { onSubmit { matches.firstOrNull()?.let(run) } }) { onQueryChange(it) }
     val list = Div()
     list.apply {
-        col(); maxH(360.px); overflowYScroll()
+        col(); overflowYScroll()
+        if (phone) { flex1(); minH(0.px) } else maxH(360.px)
         if (matches.isEmpty()) {
             text("No matching command") {
                 px(10.px); py(8.px)

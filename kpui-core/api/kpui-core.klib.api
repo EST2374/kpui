@@ -211,6 +211,7 @@ final enum class dev.kpui/Placement : kotlin/Enum<dev.kpui/Placement> { // dev.k
     enum entry Center // dev.kpui/Placement.Center|null[0]
     enum entry LeftStart // dev.kpui/Placement.LeftStart|null[0]
     enum entry RightStart // dev.kpui/Placement.RightStart|null[0]
+    enum entry Start // dev.kpui/Placement.Start|null[0]
     enum entry Top // dev.kpui/Placement.Top|null[0]
 
     final val entries // dev.kpui/Placement.entries|#static{}entries[0]
@@ -456,6 +457,7 @@ abstract interface dev.kpui/WindowHost { // dev.kpui/WindowHost|null[0]
     open fun placePlatformViews(kotlin.collections/List<dev.kpui/PlatformViewBox>) // dev.kpui/WindowHost.placePlatformViews|placePlatformViews(kotlin.collections.List<dev.kpui.PlatformViewBox>){}[0]
     open fun resetInputMethod() // dev.kpui/WindowHost.resetInputMethod|resetInputMethod(){}[0]
     open fun setHandlesBack(kotlin/Boolean) // dev.kpui/WindowHost.setHandlesBack|setHandlesBack(kotlin.Boolean){}[0]
+    open fun setSystemGestureExclusion(kotlin.collections/List<dev.kpui/Rect>) // dev.kpui/WindowHost.setSystemGestureExclusion|setSystemGestureExclusion(kotlin.collections.List<dev.kpui.Rect>){}[0]
     open fun takePlatformPress(kotlin/Any) // dev.kpui/WindowHost.takePlatformPress|takePlatformPress(kotlin.Any){}[0]
 }
 
@@ -2676,6 +2678,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun scrollbars(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.scrollbars|scrollbars(kotlin.Boolean){}[0]
     final fun selected(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.selected|selected(kotlin.Boolean){}[0]
     final fun stickToBottom(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.stickToBottom|stickToBottom(kotlin.Boolean){}[0]
+    final fun systemGestureExclusion(): dev.kpui/Div // dev.kpui/Div.systemGestureExclusion|systemGestureExclusion(){}[0]
     final fun trackScroll(dev.kpui/ScrollHandle): dev.kpui/Div // dev.kpui/Div.trackScroll|trackScroll(dev.kpui.ScrollHandle){}[0]
     final fun valueText(kotlin/String): dev.kpui/Div // dev.kpui/Div.valueText|valueText(kotlin.String){}[0]
     final fun whenDisabled(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.whenDisabled|whenDisabled(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]

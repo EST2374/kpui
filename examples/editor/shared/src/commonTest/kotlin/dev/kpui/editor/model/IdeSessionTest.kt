@@ -1,0 +1,25 @@
+package dev.kpui.editor.model
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class IdeSessionTest {
+    @Test
+    fun aSessionReadsBackWhatItWrote() {
+        val root = "content://com.android.externalstorage.documents/tree/primary%3AWork%2Fkpui"
+        val app = "$root/document/primary%3AWork%2Fkpui%2FApp.kt"
+        val readme = "$root/document/primary%3AWork%2Fkpui%2FREADME.md"
+        val session = IdeSession(root, listOf(app, readme), front = app, carets = mapOf(app to IdeSession.Caret(12, 4)))
+        assertEquals(session, IdeSession.decode(session.encode()))
+        assertEquals(IdeSession("/p", emptyList(), null), IdeSession.decode(IdeSession("/p", emptyList(), null).encode()))
+    }
+
+    @Test
+    fun brokenTextGivesNoSessionOrLeavesOutWhatIsBroken() {
+        assertNull(IdeSession.decode(""))
+        assertNull(IdeSession.decode("file\t/p/a.kt\n"))
+        val session = IdeSession.decode("root\t/p\nfile\t/p/a.kt\tx\t1\nfront\t/p/gone.kt\nmore\tstuff\n")
+        assertEquals(IdeSession("/p", listOf("/p/a.kt"), front = null), session)
+    }
+}

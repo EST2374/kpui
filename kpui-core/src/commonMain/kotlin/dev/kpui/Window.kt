@@ -43,6 +43,14 @@ interface WindowHost {
     fun setHandlesBack(handles: Boolean) {}
 
     /**
+     * Where the system should leave touches to the app instead of taking them for its own
+     * gestures, in logical pixels: the visible boxes of the elements with
+     * [Div.systemGestureExclusion], after a frame that changed them. Android excludes them from
+     * its back gesture; the desktop and the tests have no such gestures and ignore it.
+     */
+    fun setSystemGestureExclusion(areas: List<Rect>) {}
+
+    /**
      * Where the [PlatformView]s are, after a frame that moved, showed or hid one, in paint order
      * (see [Window.platformViews]). A host with native views places each at its box, clipped to
      * [PlatformViewBox.visible], and hides those that are not [PlatformViewBox.shown] or not
@@ -308,8 +316,9 @@ class Window(private val host: WindowHost, private val root: View) {
     private var revealId: ElementId? = null
     private var revealRect: Rect? = null
 
-    // What the host was last told by setHandlesBack.
+    // What the host was last told by setHandlesBack and setSystemGestureExclusion.
     private var reportedBack = false
+    private var reportedExclusions: List<Rect> = emptyList()
 
     // The platform views of the frame painted last, and what the host was last told of them.
     private var placedViews: List<PlatformViewBox> = emptyList()
@@ -667,6 +676,14 @@ class Window(private val host: WindowHost, private val root: View) {
             if (handles != reportedBack) {
                 reportedBack = handles
                 host.setHandlesBack(handles)
+            }
+            // Looked for only while there are such elements: a frame without them costs nothing.
+            if (hitboxes.gestureExclusions > 0 || reportedExclusions.isNotEmpty()) {
+                val areas = hitboxes.gestureExclusionAreas()
+                if (areas != reportedExclusions) {
+                    reportedExclusions = areas
+                    host.setSystemGestureExclusion(areas)
+                }
             }
             if (placedViews != reportedViews) {
                 reportedViews = placedViews
@@ -1770,23 +1787,30 @@ class Window(private val host: WindowHost, private val root: View) {
             pushTextStyle(popover.inheritedText)
             inherited = popover.inheritedValues
             try {
-                val area = if (popover.placement == Placement.Bottom) sheet else anchored
+                val area = when (popover.placement) {
+                    Placement.Bottom -> sheet
+                    Placement.Start -> window
+                    else -> anchored
+                }
                 var node = popover.layoutBox(this, area, layoutEngine, area.height)
                 var placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 if (placed.height < node.height - 0.5f) {
                     node = popover.layoutBox(this, area, layoutEngine, placed.height)
                     placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
-                // A sheet slides up as it opens and moves with a finger that pulls it down; its
-                // scrim fades with it. Laid out first, so that its height is known.
-                val pulled = popover.sheetOffset(this) + popover.sheetEntering(this, node.height)
-                popover.fadeScrim(pulled, node.height)
+                // A sheet slides up as it opens and moves with a finger that pulls it down (a
+                // drawer from and to the left); its scrim fades with it. Laid out first, so that
+                // its size is known.
+                val slide = popover.slideSize(node)
+                val pulled = popover.sheetOffset(this) + popover.sheetEntering(this, slide)
+                popover.fadeScrim(pulled, slide)
+                val shift = popover.pulledBy(pulled)
                 // The scrim belongs to nothing below it: hovering it hovers nothing there.
                 currentHitbox = -1
                 popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
                 currentHitbox = entry.parentHitbox
                 val boxFirst = hitboxes.size
-                popover.box.paint(Point(placed.x - node.x, placed.y - node.y + pulled), this)
+                popover.box.paint(Point(placed.x - node.x + shift.x, placed.y - node.y + shift.y), this)
                 val boxId = popover.box.idOrNull ?: continue
                 val anchorId = popover.parent?.idOrNull?.takeIf { hitboxes.indexOf(it) in 0 until boxFirst }
                 open.add(OpenPopover(id, popover, boxId, anchorId, boxFirst, hitboxes.size, restoreFocus = null))

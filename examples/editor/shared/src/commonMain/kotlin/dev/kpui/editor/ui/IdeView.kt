@@ -6,6 +6,7 @@ import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
+import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectTree
@@ -14,6 +15,8 @@ import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.LspPosition
+import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.ServerState
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.WorkspaceEdit
@@ -93,6 +96,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var settingsOpen: Boolean by state(false)
         private set
 
+    /** Whether the project shows in its drawer, on a phone. */
+    var drawerOpen: Boolean by state(false)
+        private set
+
+    /** Whether the sheet of open files shows, on a phone. */
+    var switcherOpen: Boolean by state(false)
+        private set
+
     /** The tool window under the editors, or `null` when none shows. */
     var bottomTool: BottomTool? by state(null)
 
@@ -131,8 +142,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         CoroutineScope(SupervisorJob() + Kpui.uiDispatcher).also { serverScope = it }
     }
 
-    /** The name the tree's header shows: the root folder's last part. */
-    val rootName: String = root.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { root }
+    /**
+     * The name the tree's header shows: the root folder's last part, then what the [ProjectFs]
+     * calls it (a folder chosen on Android has a URI, whose last part is no name).
+     */
+    var rootName: String by state(root.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { root })
+        private set
+
+    /** Asks for another project, as the Android editor's folder picker does; `null` hides the drawer's button. */
+    var onOpenFolder: (() -> Unit)? by state(null)
 
     init {
         IdeKeys.install()
@@ -153,6 +171,59 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (loadStarted) return
         loadStarted = true
         listing(root) { tree.load() }
+        launch {
+            try {
+                rootName = fs.displayName(root).ifEmpty { rootName }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The folder's last part stays the name.
+            }
+        }
+    }
+
+    /** Writes every open file that has changes, as a phone does when the editor goes to the background. */
+    fun saveAll() {
+        for (editor in editors.values) if (editor.isModified) editor.save()
+    }
+
+    /** The open files, the one in front and their carets, to [restore] after a restart. */
+    fun session(): IdeSession {
+        val paths = groupList.flatMap { it.paths }
+        val carets = HashMap<String, IdeSession.Caret>()
+        for (path in paths) {
+            val code = editors[path]?.code ?: continue
+            val rope = code.document.rope
+            val head = code.document.primary.head
+            val line = rope.lineOf(head)
+            carets[path] = IdeSession.Caret(line, head - rope.lineStart(line))
+        }
+        return IdeSession(root, paths, files.activePath, carets)
+    }
+
+    /** Opens the files of [session] again with their carets, the one that was in front last. */
+    fun restore(session: IdeSession) {
+        for (path in session.files) {
+            open(path)
+            val caret = session.carets[path] ?: continue
+            val at = LspPosition(caret.line, caret.column)
+            editors[path]?.reveal(LspRange(at, at))
+        }
+        session.front?.let { open(it) }
+    }
+
+    /**
+     * Where [path] is in the project, as "src/main/App.kt": from the root's path, or from the
+     * project's index where paths are URIs that do not nest (Android's folders).
+     */
+    private fun relativeOf(path: String): String? {
+        val base = root.trimEnd('/', '\\')
+        // A document URI of Android's starts with its tree's URI too, but what follows is no path.
+        if ("://" !in path && path.startsWith(base) && path.length > base.length && path[base.length] in "/\\") {
+            return path.substring(base.length + 1)
+        }
+        indexed
+        return index.files.firstOrNull { it.path == path }?.relative
     }
 
     private fun listing(folder: String, work: suspend () -> Unit) {
@@ -401,6 +472,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         goToQuery = ""
         goToFileOpen = true
         paletteOpen = false
+        indexProject()
+    }
+
+    // Lists every file of the project, the first time and after changes, for go-to-file and
+    // for the folders the phone's switcher shows.
+    private fun indexProject() {
         if (indexStale) {
             indexStale = false
             launch {
@@ -440,6 +517,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     private fun shell(): Div {
+        if (windowSizeClass() == SizeClass.Compact) return phoneShell()
         val shown = rows
         val chosen = selected
         val listingProblem = problem
@@ -450,27 +528,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         root.apply {
             col()
             keyContext(IdeKeys.CONTEXT)
-            onAction<SaveFile> { activeEditor?.save() }
-            onAction<CloseTab> { close(files.active) }
-            onAction<NextTab> { files.cycle(); activate(files.active) }
-            onAction<PreviousTab> { files.cycle(forward = false); activate(files.active) }
-            onAction<GoToFile> { openGoToFile() }
-            onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
-            onAction<ToggleProjectTool> { projectToolOpen = !projectToolOpen }
-            onAction<OpenSettings> { settingsOpen = true }
-            onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
-            onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
-            onAction<FindInFile> { activeEditor?.openFind() }
-            onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
-            onAction<SplitRight> { splitRight() }
-            onAction<Unsplit> { unsplit() }
-            onAction<ReloadProject> {
-                indexStale = true
-                listing(this@IdeView.root) { tree.reload() }
-            }
-            onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
-            onAction<FindUsages> { activeEditor?.code?.findUsages() }
-            onAction<RenameSymbol> { activeEditor?.code?.startRename() }
+            handleActions(this, phone = false)
             val bottom = bottomTool
             div {
                 row(); flex1(); minH(0.px)
@@ -492,6 +550,229 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             settingsDialog(this)
         }
         return root
+    }
+
+    // The commands of both layouts. A phone has no splits and no tool windows, so it leaves
+    // those out, and the command palette does not offer them there.
+    private fun handleActions(root: Div, phone: Boolean) {
+        root.apply {
+            onAction<SaveFile> { activeEditor?.save() }
+            onAction<CloseTab> { close(files.active) }
+            onAction<NextTab> { files.cycle(); activate(files.active) }
+            onAction<PreviousTab> { files.cycle(forward = false); activate(files.active) }
+            onAction<GoToFile> { openGoToFile() }
+            onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
+            onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
+            onAction<OpenSettings> { settingsOpen = true }
+            onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
+            onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
+            onAction<FindInFile> { activeEditor?.openFind() }
+            onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
+            onAction<ReloadProject> {
+                indexStale = true
+                listing(this@IdeView.root) { tree.reload() }
+            }
+            onAction<RenameSymbol> { activeEditor?.code?.startRename() }
+            if (!phone) {
+                onAction<SplitRight> { splitRight() }
+                onAction<Unsplit> { unsplit() }
+                onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
+                onAction<FindUsages> { activeEditor?.code?.findUsages() }
+            }
+        }
+    }
+
+    /**
+     * The layout of a phone (EM2): one file in full screen under a bar; the project in a drawer
+     * that the bar's button or a swipe from the left edge opens; the open files in a sheet that
+     * the file's name opens; settings in a sheet. No tool windows and no splits.
+     */
+    private fun phoneShell(): Div {
+        val shown = rows
+        val chosen = selected
+        val listingProblem = problem
+        tabsChanged
+        val path = files.activePath
+        val editor = path?.let { editors[it] }
+        val root = surface()
+        root.apply {
+            col(); relative()
+            keyContext(IdeKeys.CONTEXT)
+            handleActions(this, phone = true)
+            phoneBar(this, editor, path)
+            div {
+                id("phoneEditor")
+                col(); flex1(); minW(0.px); minH(0.px)
+                if (editor != null) {
+                    child(editor)
+                } else {
+                    val palette = theme.palette
+                    div {
+                        col(); flex1(); center(); gap(6.px); px(24.px)
+                        text("No file open") { color(palette.textMuted) }
+                        text("Swipe from the left edge for the project, or search a file by its name") {
+                            color(palette.textMuted); textSize(12.px); textCenter()
+                        }
+                    }
+                }
+            }
+            edgeSwipe { drawerOpen = true }
+            drawer(drawerOpen, onClose = { drawerOpen = false }) { projectDrawer(this, shown, chosen, listingProblem) }
+            switcher(this)
+            commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
+                commands = listOf(ReloadProject))
+            goToFile(this)
+            settingsSheet(this)
+        }
+        return root
+    }
+
+    /** The bar over a phone's editor: the project, the file in front (which switches files), search and commands. */
+    private fun phoneBar(box: Div, editor: EditorView?, path: String?) {
+        val palette = theme.palette
+        val name = editor?.fileName ?: path?.substringAfterLast('/')?.substringAfterLast('\\')
+        val modified = editor?.isModified == true
+        val count = groupList.sumOf { it.paths.size }
+        box.div {
+            id("phoneBar")
+            row(); itemsCenter(); gap(2.px); h(52.px); px(4.px); shrink0()
+            bg(palette.window); borderB(1.px); borderColor(palette.border)
+            barButton(this, "Project", MENU_ICON) { drawerOpen = true }
+            div {
+                id("switch")
+                row(); itemsCenter(); gap(6.px); flex1(); minW(0.px); h(44.px); px(8.px); rounded(8.px)
+                cursorPointer(); keepFocus()
+                role(Role.Button); label("Open files")
+                active { bg(palette.surfacePressed) }
+                text(name ?: rootName) { medium(); textSize(16.px); maxLines(1); ellipsis(); minW(0.px) }
+                if (modified) div { id("modified"); w(7.px); h(7.px); shrink0(); roundedFull(); bg(palette.accent) }
+                if (count > 1) text("$count") { textColor(palette.textMuted); textSize(12.px) }
+                icon(Icons.ChevronDown) { size(16.px); stroke(2f); color(palette.textMuted) }
+                onClick {
+                    switcherOpen = true
+                    indexProject()
+                }
+            }
+            barButton(this, "Go to file", SEARCH_ICON) { openGoToFile() }
+            barButton(this, "Commands", COMMANDS_ICON) { paletteQuery = ""; paletteOpen = true; goToFileOpen = false }
+        }
+    }
+
+    // A button of the phone's bar: large enough for a finger, and it leaves the focus (and with
+    // it the keyboard and what the command palette acts on) in the code.
+    private fun barButton(box: Div, name: String, path: String, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id(name)
+            w(44.px); h(44.px); center(); shrink0(); rounded(22.px); cursorPointer(); keepFocus()
+            role(Role.Button); label(name)
+            hover { bg(palette.surfaceHover) }
+            active { bg(palette.surfacePressed) }
+            icon(path) { size(22.px); stroke(1.75f); color(palette.text) }
+            onClick { press() }
+        }
+    }
+
+    /** The project in the phone's drawer: its name, the tree with rows for a finger, and the settings. */
+    private fun projectDrawer(box: Div, shown: List<ProjectTree.Row>, chosen: String?, listingProblem: String?) {
+        val palette = theme.palette
+        box.apply {
+            id("projectDrawer")
+            label("Project")
+            div {
+                col(); gap(2.px); px(8.px); pt(4.px); shrink0()
+                text(rootName) { semibold(); textSize(18.px); maxLines(1) }
+                text("Project") { textColor(palette.textMuted); textSize(12.px) }
+            }
+            if (listingProblem != null) {
+                div { p(8.px); text(listingProblem) { color(palette.danger) } }
+            } else {
+                val treeRows = shown.map { TreeRow(it.entry.path, it.entry.name, it.depth, it.entry.isDirectory, it.expanded) }
+                tree(
+                    treeRows, chosen,
+                    onSelect = { select(it.key as String) },
+                    onToggle = { toggle(it.key as String) },
+                    onOpen = {
+                        open(it.key as String)
+                        drawerOpen = false
+                    },
+                    rowHeight = 40.px,
+                    style = { flex1(); minH(0.px) },
+                )
+            }
+            div {
+                row(); gap(4.px); shrink0()
+                onOpenFolder?.let { openFolder ->
+                    button("Open folder", ButtonVariant.Ghost) {
+                        onClick {
+                            drawerOpen = false
+                            openFolder()
+                        }
+                    }
+                }
+                button("Settings", ButtonVariant.Ghost) {
+                    onClick {
+                        drawerOpen = false
+                        settingsOpen = true
+                    }
+                }
+            }
+        }
+    }
+
+    /** The open files of a phone, in a sheet: a tap brings one to the front, its cross closes it. */
+    private fun switcher(box: Div) {
+        val open = switcherOpen
+        val front = files.activePath
+        val entries = ArrayList<Triple<Int, Int, String>>()
+        for ((group, files) in groupList.withIndex()) {
+            for ((index, path) in files.paths.withIndex()) entries.add(Triple(group, index, path))
+        }
+        box.sheet(open, onClose = { switcherOpen = false }) {
+            val palette = theme.palette
+            id("switcher")
+            label("Open files")
+            text("Open files") { semibold(); textSize(16.px) }
+            if (entries.isEmpty()) text("No file open") { textColor(palette.textMuted) }
+            div {
+                col(); maxH((windowSize().height * 0.6f).px); overflowYScroll()
+                for ((group, index, path) in entries) {
+                    val editor = editors[path]
+                    val name = editor?.fileName ?: path.substringAfterLast('/').substringAfterLast('\\')
+                    val folder = relativeOf(path)?.replace('\\', '/')?.substringBeforeLast('/', "") ?: ""
+                    div {
+                        id("open:$path")
+                        row(); itemsCenter(); gap(8.px); h(52.px); pl(12.px); rounded(8.px); cursorPointer()
+                        role(Role.MenuItem); label(name)
+                        if (path == front) bg(palette.selection) else active { bg(palette.surfacePressed) }
+                        div {
+                            col(); flex1(); minW(0.px)
+                            text(name) { maxLines(1); ellipsis() }
+                            if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis() }
+                        }
+                        if (editor?.isModified == true) div { w(7.px); h(7.px); shrink0(); roundedFull(); bg(palette.accent) }
+                        div {
+                            id("close:$path")
+                            w(44.px); h(44.px); center(); shrink0(); rounded(22.px)
+                            role(Role.Button); label("Close $name")
+                            active { bg(palette.surfacePressed) }
+                            icon(Icons.Close) { size(18.px); stroke(2f); color(palette.textMuted) }
+                            onClick { close(index, group) }
+                        }
+                        onClick {
+                            activate(index, group)
+                            switcherOpen = false
+                        }
+                    }
+                }
+            }
+            button("Go to file") {
+                onClick {
+                    switcherOpen = false
+                    openGoToFile()
+                }
+            }
+        }
     }
 
     /** The narrow stripe on the left with a button per tool window, as IntelliJ's new UI has. */
@@ -775,7 +1056,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 open(match.file.path)
             }
             id("goToFile")
-            col(); gap(4.px); p(6.px); w(minOf(560f, windowSize().width - 16f).coerceAtLeast(0f).px)
+            // On a phone it fills the window above the keyboard, as the command palette does.
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(560f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
             bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
             role(Role.Dialog); label("Go to file")
             onKeyDown { event ->
@@ -787,14 +1072,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             textField(query, "File name", style = { id("goToQuery"); onSubmit { matches.firstOrNull()?.let(pick) } }) { goToQuery = it }
             div {
-                col(); maxH(400.px); overflowYScroll()
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(400.px)
                 if (matches.isEmpty()) {
                     text(if (!listed) "Listing the project…" else "No matching file") { px(10.px); py(8.px); textColor(palette.textMuted) }
                 }
                 for ((i, match) in matches.withIndex()) {
                     div {
                         id(match.file.path)
-                        row(); itemsCenter(); gap(12.px); h(30.px); px(10.px); rounded(4.px)
+                        row(); itemsCenter(); gap(12.px); h(if (phone) 44.px else 30.px); px(10.px); rounded(4.px)
                         cursorPointer(); focusable(); role(Role.MenuItem); label(match.file.relative)
                         if (i == 0) bg(palette.surfaceHover)
                         hover { bg(palette.surfaceHover) }
@@ -824,13 +1110,35 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** The settings: the look, the code's font size and the tab size, for every file. */
+    /** The settings in a dialog, on a desktop. */
     private fun settingsDialog(box: Div) {
-        val now = settings
         box.dialog(settingsOpen, onClose = { settingsOpen = false }, title = "Settings") {
-            val palette = theme.palette
             id("settings")
             col(); gap(14.px); minW(320.px)
+            settingsContent(this)
+            div {
+                row(); justifyEnd()
+                button("Done", ButtonVariant.Primary) { onClick { settingsOpen = false } }
+            }
+        }
+    }
+
+    /** The settings in a sheet, on a phone: dragged down or a tap above it closes them. */
+    private fun settingsSheet(box: Div) {
+        box.sheet(settingsOpen, onClose = { settingsOpen = false }) {
+            id("settings")
+            label("Settings")
+            gap(14.px)
+            text("Settings") { semibold(); textSize(16.px) }
+            settingsContent(this)
+        }
+    }
+
+    /** The settings: the look, the code's font size and the tab size, for every file. */
+    private fun settingsContent(box: Div) {
+        val now = settings
+        box.apply {
+            val palette = theme.palette
             text("Appearance") { medium() }
             div {
                 row(); gap(16.px)
@@ -843,10 +1151,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 { if (now.tabSize > 1) changeSettings(now.copy(tabSize = now.tabSize - 1)) },
                 { if (now.tabSize < 16) changeSettings(now.copy(tabSize = now.tabSize + 1)) })
             text("For every open file; not kept after the editor closes yet.") { textColor(palette.textMuted); textSize(12.px) }
-            div {
-                row(); justifyEnd()
-                button("Done", ButtonVariant.Primary) { onClick { settingsOpen = false } }
-            }
         }
     }
 
@@ -929,6 +1233,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 }
+
+// The phone bar's icons, 24×24 outlines like the components' [Icons].
+private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
+private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
+private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
 enum class BottomTool { Problems, Usages }

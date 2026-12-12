@@ -2164,6 +2164,25 @@ renderer. It is where the input track and M7's Android part get their acceptance
   the activity pauses; open files, carets and undo history survive the process being killed.
 - Screenshots of the phone shell in light and dark at phone width, taken on the JVM like the
   gallery's.
+- Progress:
+  - [x] The shell: on a compact window `IdeView` shows one file under a bar (the project, the
+    file's name, which opens the open files in a sheet, go-to-file and the command palette);
+    the project is in a `drawer` (`Placement.Start`) that the bar's button or an `edgeSwipe`
+    from the left edge opens, and a finger's tap opens a file or folds a folder. Go-to-file and
+    the palette fill the window above the keyboard, the settings are a sheet; the palette
+    offers no splits and no tool windows there. With gesture navigation the middle 200 dp of
+    the edge open the drawer (`systemGestureExclusion`, the most Android allows) and the rest
+    of the edge goes back. Pictures in `examples/editor/shared/build/editor/phone-*.png`.
+  - [x] Folders: `EditorActivity` asks for one with `ACTION_OPEN_DOCUMENT_TREE`, keeps a
+    persistable permission and opens it again on the next start; on pause it saves every
+    changed file and writes the open files with their carets (`IdeSession`), which come back
+    after the process was killed.
+  - [x] Checked on the Galaxy S24 Ultra: a folder opened through the picker, a file opened from
+    the drawer by tapping, edited with Samsung Keyboard and saved when the editor went to the
+    background; the open files came back in a new activity. With 3 buttons the whole edge
+    opens the drawer; with gesture navigation the middle 200 dp do and the rest goes back.
+  - [ ] Undo history across the process being killed (the files are saved, so nothing is lost,
+    but Ctrl+Z starts empty).
 
 **EM3 · Offline language support.**
 - What works without a server: highlighting and an outline (the E0 tokenizer, or tree-sitter if E3

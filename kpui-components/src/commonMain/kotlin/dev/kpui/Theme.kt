@@ -193,6 +193,7 @@ class StyleSheetBuilder internal constructor() {
     fun tooltip(style: Div.() -> Unit) = rule("tooltip", style)
     fun dialog(style: Div.() -> Unit) = rule("dialog", style)
     fun sheet(style: Div.() -> Unit) = rule("sheet", style)
+    fun drawer(style: Div.() -> Unit) = rule("drawer", style)
 }
 
 /** Which theme of a [Themes] applies: the one the operating system's setting asks for, or one of the two. */

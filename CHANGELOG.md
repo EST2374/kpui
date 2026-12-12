@@ -38,6 +38,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   process starts); `RecordedNotifications` keeps them for tests. Other platforms post nothing yet.
 - `kpui-wgpu`: the jar carries the licenses of the wgpu-native library it bundles, under
   `META-INF/licenses/wgpu-native/`.
+- `kpui-core`: a drawer and system gestures (roadmap EM2). `Placement.Start` lays a popover
+  along the window's left edge, as tall as the window; it slides in, and when it is modal and
+  dismissible a drag to the left closes it, as a sheet's drag down does. `Div.systemGestureExclusion()`
+  keeps the system's own edge gestures (Android's back swipe) off an element, so the app gets
+  the touch there; the window tells hosts through `WindowHost.setSystemGestureExclusion`, and
+  `KpuiView` passes it to Android. A `Placement.Top` popover that is too tall to fit below its
+  offset moves up. `kpui-components`: `drawer` (style rule `drawer`) and `edgeSwipe`, a strip
+  that opens one with a swipe from the left edge. A finger's tap now opens or folds a `tree`
+  row at once, and on a phone the `commandPalette` fills the window above the keyboard.
 - `kpui-core`: elements other than text fields can tell input methods what text they hold
   (roadmap EM1, for the editor's code view): `Div.imeEditable(ImeEditable)` gives the text
   around the caret, selects, composes a word again and deletes around the caret, and

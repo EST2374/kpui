@@ -239,3 +239,21 @@ and what would have helped. When a framework change resolves a point, mark it *D
     (12 ms for 1500 proposals, warm). The editor now parses large messages and sorts large lists
     on `Dispatchers.Default`. *Would help:* a word in ARCHITECTURE.md about where work that is
     not drawing belongs, next to `Kpui.uiDispatcher`.
+
+## After EM2 (the phone shell)
+
+44. **A drawer was missing, and Android's back swipe takes the left edge.** Popovers had a sheet
+    from below but nothing from the side, and with gesture navigation a swipe from the edge
+    goes back before the app sees it. *Done:* `Placement.Start` with `drawer`, and
+    `systemGestureExclusion()`, which `edgeSwipe` uses for the 200 dp Android allows; Compose
+    has the same modifier.
+45. **A full-height popover could not be had.** A palette at the top sits below a tenth of the
+    window, so a box as tall as the window was cut off at its bottom, and the palette's list
+    had a fixed largest height. *Done:* a `Placement.Top` box that is too tall moves up, and the
+    palette fills a phone's window. A popover that knows the room it has (a `fill` for the
+    area) would make the arithmetic with `SystemAppearance.safeArea` in the editor unnecessary.
+46. **`find` sees only elements with handlers.** Checking that the phone has no tool stripe
+    needed an id of a button, since a plain `div { id("stripe") }` is not found; the same
+    trap as `boundsOf`. A lookup of every element with an id would read
+    better in tests.
+
