@@ -1,6 +1,8 @@
 package dev.kpui.editor.model.lsp
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** One change of a document for `didChange`: [range] replaced by [text], or the whole text when [range] is `null`. */
 class ContentChange(val range: LspRange?, val text: String) {
@@ -148,10 +150,17 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
         return LspLocation.list(rpc.request("textDocument/references", params))
     }
 
-    /** What could be typed at [position], in the server's order. */
+    /** What could be typed at [position], in the server's order (its `sortText`). */
     suspend fun completion(uri: String, position: LspPosition): CompletionList {
         if (!capabilities.completion) return CompletionList(emptyList(), false)
-        return CompletionList.from(rpc.request("textDocument/completion", at(uri, position)))
+        val answer = rpc.request("textDocument/completion", at(uri, position))
+        fun sorted(): CompletionList {
+            val list = CompletionList.from(answer)
+            return CompletionList(list.items.sortedBy { it.sortText }, list.isIncomplete)
+        }
+        // Thousands of proposals are read and sorted away from the thread that draws.
+        val items = (answer as? Map<*, *>)?.get("items") ?: answer
+        return if (items is List<*> && items.size > MANY_PROPOSALS) withContext(Dispatchers.Default) { sorted() } else sorted()
     }
 
     /**
@@ -237,3 +246,6 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
         )
     }
 }
+
+// From this many proposals a completion list is read on another thread.
+private const val MANY_PROPOSALS = 200

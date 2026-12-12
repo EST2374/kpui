@@ -233,3 +233,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     selection come from one layout of the whole line, so after a few brackets they stood almost
     a character to the left of the text. *Done:* `Text.singleLine()`, one line at its exact
     width. Styled runs in one text (point 1) would make the row unnecessary.
+43. **A view's coroutines run on the UI thread, parsing included.** The language server's
+    connection lives in a scope on `Kpui.uiDispatcher`, so every answer was parsed as JSON there:
+    kotlin-lsp answers every letter with a completion list that can be hundreds of kilobytes
+    (12 ms for 1500 proposals, warm). The editor now parses large messages and sorts large lists
+    on `Dispatchers.Default`. *Would help:* a word in ARCHITECTURE.md about where work that is
+    not drawing belongs, next to `Kpui.uiDispatcher`.
