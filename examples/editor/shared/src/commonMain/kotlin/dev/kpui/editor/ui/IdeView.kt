@@ -160,6 +160,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Asks for another project, as the Android editor's folder picker does; `null` hides the drawer's button. */
     var onOpenFolder: (() -> Unit)? by state(null)
 
+    /** Asks for a project on a computer (EM4), as the Android editor's form does; `null` hides the drawer's button. */
+    var onConnect: (() -> Unit)? by state(null)
+
     init {
         IdeKeys.install()
         // Reported on the watcher's thread; the listing happens on the UI thread.
@@ -741,6 +744,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         onClick {
                             drawerOpen = false
                             openFolder()
+                        }
+                    }
+                }
+                onConnect?.let { connect ->
+                    button("Computer", ButtonVariant.Ghost) {
+                        onClick {
+                            drawerOpen = false
+                            connect()
                         }
                     }
                 }

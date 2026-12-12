@@ -7,10 +7,20 @@ import android.os.Bundle
 import dev.kpui.*
 import dev.kpui.android.setKpuiContent
 import dev.kpui.editor.model.IdeSession
+import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.SafProjectFs
+import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.remote.RemoteProject
+import dev.kpui.editor.model.remote.RemoteProtocol
+import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.ui.ConnectView
 import dev.kpui.editor.ui.EditorView
 import dev.kpui.editor.ui.IdeView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.io.File
+import java.security.SecureRandom
 
 /**
  * The editor of roadmap track E on a phone (stages EM1 and EM2). It opens a folder through the
@@ -25,8 +35,10 @@ import java.io.File
  */
 class EditorActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("editor", MODE_PRIVATE) }
-    private val home by lazy { EditorHome(::pickFolder) }
+    private val home by lazy { EditorHome(::pickFolder, ::askForComputer) }
     private var ide: IdeView? = null
+    private var remote: RemoteProject? = null
+    private val scope by lazy { CoroutineScope(Kpui.uiDispatcher + SupervisorJob()) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,31 +49,93 @@ class EditorActivity : Activity() {
             home.content = EditorView(SafProjectFs(contentResolver)).also { it.open(handed.toString()) }
             return
         }
+        if (preferences.getString(REMOTE, null) != null) {
+            // The computer of last time, again: the form shows while it connects, and stays if that fails.
+            askForComputer()
+            (home.content as? ConnectView)?.connectNow()
+            return
+        }
+        openFolder()
+    }
+
+    // The folder of last time with its files, or else the last folder this app may still open.
+    private fun openFolder() {
         val session = preferences.getString(SESSION, null)?.let(IdeSession::decode)
         if (session != null && holdsPermission(Uri.parse(session.root))) {
-            val histories = runCatching { IdeSession.decodeHistories(historyFile.readText()) }.getOrDefault(emptyMap())
-            show(session.root, session, histories)
+            show(session.root, session, histories(remote = false))
+            return
         }
+        val kept = contentResolver.persistedUriPermissions.lastOrNull { it.isReadPermission && it.isWritePermission }
+        if (kept != null) show(kept.uri.toString()) else home.content = null
     }
 
     override fun onPause() {
         super.onPause()
-        val current = ide ?: return
-        current.saveAll()
-        preferences.edit().putString(SESSION, current.session().encode()).apply()
-        // Undo outlives the process too; in a file of its own, since it can be large. Not in
-        // a backup: it belongs to the files as they are on this phone.
-        runCatching { historyFile.writeText(IdeSession.encodeHistories(current.histories())) }
+        keep()
     }
 
-    private val historyFile get() = File(noBackupFilesDir, "editor-history")
+    // Saves the open files and keeps what was open, with undo, for the next start.
+    private fun keep() {
+        val current = ide ?: return
+        current.saveAll()
+        // A project on a computer keeps its session apart, so that the folder's is there again after it.
+        val onComputer = remote != null
+        preferences.edit().putString(if (onComputer) REMOTE_SESSION else SESSION, current.session().encode()).apply()
+        // Undo outlives the process too; in a file of its own, since it can be large. Not in
+        // a backup: it belongs to the files as they are on this phone.
+        runCatching { historyFile(onComputer).writeText(IdeSession.encodeHistories(current.histories())) }
+    }
 
-    private fun show(root: String, session: IdeSession? = null, histories: Map<String, String> = emptyMap()) {
-        val view = IdeView(SafProjectFs(contentResolver), root)
+    private fun historyFile(remote: Boolean) = File(noBackupFilesDir, if (remote) "editor-history-remote" else "editor-history")
+
+    private fun histories(remote: Boolean): Map<String, String> =
+        runCatching { IdeSession.decodeHistories(historyFile(remote).readText()) }.getOrDefault(emptyMap())
+
+    override fun onDestroy() {
+        super.onDestroy()
+        remote?.close()
+        scope.cancel()
+    }
+
+    private fun show(
+        root: String,
+        session: IdeSession? = null,
+        histories: Map<String, String> = emptyMap(),
+        fs: ProjectFs = SafProjectFs(contentResolver),
+        servers: List<LanguageServerSpec> = emptyList(),
+    ) {
+        val view = IdeView(fs, root, servers)
         view.onOpenFolder = ::pickFolder
+        view.onConnect = ::askForComputer
         session?.let { view.restore(it, histories) }
         ide = view
         home.content = view
+    }
+
+    // The form for a project on a computer (EM4), filled with the one of last time.
+    private fun askForComputer() {
+        val address = preferences.getString(REMOTE, null) ?: "127.0.0.1:${RemoteProtocol.DEFAULT_PORT}"
+        val token = preferences.getString(TOKEN, null).orEmpty()
+        home.content = ConnectView(address, token, ::connect) {
+            // Going back from the form while connected keeps the computer for the next start.
+            if (remote == null) preferences.edit().remove(REMOTE).apply()
+            val shown = ide
+            if (shown != null) home.content = shown else openFolder()
+        }
+    }
+
+    private suspend fun connect(address: String, token: String) {
+        val host = address.substringBeforeLast(':')
+        val port = address.substringAfterLast(':', "").toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
+        val project = RemoteProject.connect({ SocketLspTransport(host, port) }, token, scope, ::secureBytes)
+        // What was open before is kept as onPause keeps it, to come back to.
+        keep()
+        remote?.close()
+        remote = project
+        // The token is kept in the app's private preferences; the framework's secrets (K7) are not there yet.
+        preferences.edit().putString(REMOTE, address).putString(TOKEN, token).apply()
+        val session = preferences.getString(REMOTE_SESSION, null)?.let(IdeSession::decode)?.takeIf { it.root == project.root }
+        show(project.root, session, if (session == null) emptyMap() else histories(remote = true), project.fs, project.servers)
     }
 
     private fun holdsPermission(uri: Uri): Boolean =
@@ -93,17 +167,28 @@ class EditorActivity : Activity() {
             if (old != uri) runCatching { contentResolver.releasePersistableUriPermission(old, access) }
         }
         show(uri.toString())
-        preferences.edit().putString(SESSION, IdeSession(uri.toString(), emptyList(), null).encode()).apply()
+        remote?.close()
+        remote = null
+        preferences.edit().remove(REMOTE).putString(SESSION, IdeSession(uri.toString(), emptyList(), null).encode()).apply()
     }
 
     private companion object {
         const val REQUEST_FOLDER = 1
         const val SESSION = "session"
+        const val REMOTE = "remote"
+        const val REMOTE_SESSION = "remoteSession"
+        const val TOKEN = "remoteToken"
+        private val random = SecureRandom()
+
+        fun secureBytes(size: Int): ByteArray = ByteArray(size).also { random.nextBytes(it) }
     }
 }
 
-/** What the editor shows: the [content] once there is one, else a button that asks for a folder. */
-private class EditorHome(private val pickFolder: () -> Unit) : View() {
+/**
+ * What the editor shows: the [content] once there is one, else a button that asks for a folder
+ * and one for a project on a computer.
+ */
+private class EditorHome(private val pickFolder: () -> Unit, private val askForComputer: () -> Unit) : View() {
     var content: View? by state(null)
 
     override fun render(): Element {
@@ -117,6 +202,7 @@ private class EditorHome(private val pickFolder: () -> Unit) : View() {
                 textColor(palette.textMuted); textCenter()
             }
             button("Open folder", ButtonVariant.Primary) { onClick { pickFolder() } }
+            button("Connect to a computer", ButtonVariant.Ghost) { onClick { askForComputer() } }
         }
     }
 }
