@@ -1,0 +1,177 @@
+package dev.kpui.editor.model.remote
+
+import dev.kpui.editor.model.FsEntry
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LspException
+import dev.kpui.editor.model.lsp.LspTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** The protocol of remote projects (EM4) between a host and a client over pipes in memory. */
+class RemoteTest {
+    @Test
+    fun sha256AndHmacMatchTheStandardsVectors() {
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", Sha256.hex(Sha256.digest(ByteArray(0))))
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Sha256.hex(Sha256.digest("abc".encodeToByteArray())))
+        val long = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+        assertEquals("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", Sha256.hex(Sha256.digest(long.encodeToByteArray())))
+        // RFC 4231, test cases 1 and 2.
+        assertEquals(
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+            Sha256.hex(Sha256.hmac(ByteArray(20) { 0x0b }, "Hi There".encodeToByteArray())),
+        )
+        assertEquals(
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+            Sha256.hex(Sha256.hmac("Jefe".encodeToByteArray(), "what do ya want for nothing?".encodeToByteArray())),
+        )
+    }
+
+    @Test
+    fun tokensAreEasyToType() {
+        var counter = 0
+        val token = RemoteProtocol.newToken({ size -> ByteArray(size) { (counter++ * 37).toByte() } })
+        assertEquals(20, token.length)
+        assertTrue(token.none { it in "0O1lI" }, token)
+    }
+
+    @Test
+    fun aPhoneListsReadsAndWritesTheHostsFiles() = runTest {
+        val files = MemoryFs(mapOf("/work/app/src/App.kt" to "fun main() {}\n", "/work/app/README.md" to "# App\n", "/work/secret.txt" to "no"))
+        val host = RemoteHost("/work/app", files, TOKEN, emptyList(), ::counting)
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        assertEquals("/work/app", project.root)
+        assertEquals(listOf(FsEntry("src", "/work/app/src", true), FsEntry("README.md", "/work/app/README.md", false)), project.fs.list("/work/app"))
+        assertEquals("fun main() {}\n", project.fs.read("/work/app/src/App.kt"))
+        project.fs.write("/work/app/src/App.kt", "fun main() = Unit\n")
+        assertEquals("fun main() = Unit\n", files.texts["/work/app/src/App.kt"])
+        // Only the project's folder is served.
+        assertFailsWith<LspException> { project.fs.read("/work/secret.txt") }
+        assertFailsWith<LspException> { project.fs.read("/work/app/../secret.txt") }
+        assertFailsWith<LspException> { project.fs.read("/work/application/x") }
+        project.close()
+    }
+
+    @Test
+    fun aWrongTokenIsRefusedAndAnImpostorIsFound() = runTest {
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting)
+        val refused = assertFailsWith<RemoteException> { RemoteProject.connect(pipeTo(host), "wrong", backgroundScope, ::counting) }
+        assertEquals("Wrong token", refused.message)
+        // A host that knows another token cannot prove itself to the phone.
+        val impostor = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting)
+        val fooled = assertFailsWith<RemoteException> {
+            RemoteProject.connect(pipeTo(impostor, hostToken = "other"), TOKEN, backgroundScope, ::counting)
+        }
+        assertTrue("token" in fooled.message.orEmpty(), fooled.message)
+    }
+
+    @Test
+    fun theHostsLanguageServerAnswersThroughItsOwnConnection() = runTest {
+        val echo = LanguageServerSpec("Echo", mapOf(".kt" to "kotlin")) { root -> EchoServer(root) }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(echo), ::counting)
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        val spec = project.servers.single()
+        assertEquals("Echo", spec.name)
+        assertEquals(mapOf(".kt" to "kotlin"), spec.languages)
+        val server = spec.connect(project.root)!!
+        server.send("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+        assertEquals("""/work/app: {"jsonrpc":"2.0","id":1,"method":"initialize"}""", server.receive())
+        server.close()
+        project.close()
+    }
+
+    @Test
+    fun theFilesConnectionComesBackAfterItWasLost() = runTest {
+        val files = MemoryFs(mapOf("/work/app/A.kt" to "a"))
+        val host = RemoteHost("/work/app", files, TOKEN, emptyList(), ::counting)
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(host, opened = opened), TOKEN, backgroundScope, ::counting)
+        assertEquals("a", project.fs.read("/work/app/A.kt"))
+        // What Android does to the connections of an app in the background.
+        opened.single().client.close()
+        yield()
+        assertEquals("a", project.fs.read("/work/app/A.kt"))
+        assertEquals(2, opened.size)
+        project.close()
+    }
+
+    private class MemoryFs(initial: Map<String, String>) : ProjectFs {
+        val texts = initial.toMutableMap()
+
+        override suspend fun list(path: String): List<FsEntry> {
+            val prefix = "$path/"
+            val names = texts.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+            return names.map { it.substringBefore('/') }.distinct().map { name ->
+                FsEntry(name, prefix + name, names.any { it.startsWith("$name/") })
+            }.sortedWith(compareBy<FsEntry> { !it.isDirectory }.thenBy { it.name })
+        }
+
+        override suspend fun read(path: String): String = texts[path] ?: error("No file $path")
+
+        override suspend fun write(path: String, text: String) {
+            texts[path] = text
+        }
+    }
+
+    // A language server that answers each message with the folder it was started in and the message.
+    private class EchoServer(private val root: String) : LspTransport {
+        private val queue = Channel<String>(Channel.UNLIMITED)
+
+        override suspend fun send(message: String) {
+            queue.send("$root: $message")
+        }
+
+        override suspend fun receive(): String? = queue.receiveCatching().getOrNull()
+
+        override fun close() {
+            queue.close()
+        }
+    }
+
+    /** Two ends of a connection in memory. */
+    class Pipe {
+        private val up = Channel<String>(Channel.UNLIMITED)
+        private val down = Channel<String>(Channel.UNLIMITED)
+
+        val client: LspTransport = End(up, down)
+        val host: LspTransport = End(down, up)
+
+        private inner class End(private val out: Channel<String>, private val into: Channel<String>) : LspTransport {
+            override suspend fun send(message: String) {
+                out.send(message)
+            }
+
+            override suspend fun receive(): String? = into.receiveCatching().getOrNull()
+
+            override fun close() {
+                up.close()
+                down.close()
+            }
+        }
+    }
+
+    // A new connection to [host] each call, served in the test's background.
+    private fun CoroutineScope.pipeTo(host: RemoteHost, hostToken: String? = null, opened: MutableList<Pipe>? = null): () -> LspTransport {
+        val serving = if (hostToken == null) host else RemoteHost(host.root, MemoryFs(emptyMap()), hostToken, emptyList(), ::counting)
+        return {
+            val pipe = Pipe()
+            opened?.add(pipe)
+            launch { serving.serve(pipe.host) }
+            pipe.client
+        }
+    }
+
+    private companion object {
+        const val TOKEN = "k7m3pq9xw2"
+        var next = 0
+
+        fun counting(size: Int): ByteArray = ByteArray(size) { (next++).toByte() }
+    }
+}

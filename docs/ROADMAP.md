@@ -1917,7 +1917,7 @@ Phone (Android):
 - [ ] EM1 Touch editing · Depends on: E1, I2, I4, I5, M7 (Android part) ([#35](https://github.com/EST2374/kpui/issues/35))
 - [x] EM2 Phone shell · Depends on: EM1, I3 ([#36](https://github.com/EST2374/kpui/issues/36))
 - [x] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting ([#37](https://github.com/EST2374/kpui/issues/37))
-- [ ] EM4 Remote projects · Depends on: EM2, E3 ([#38](https://github.com/EST2374/kpui/issues/38))
+- [x] EM4 Remote projects · Depends on: EM2, E3 ([#38](https://github.com/EST2374/kpui/issues/38))
 
 **Goal.** A code editor with the workflow of an IntelliJ-like IDE on the desktop, and its
 counterpart for Android phones, built entirely on kpui from one model and one set of views. It
@@ -2215,6 +2215,31 @@ renderer. It is where the input track and M7's Android part get their acceptance
   server or SSH (decided in the PR; a new dependency needs a reason). `ProjectFs` and
   `LspTransport` go over that connection, so diagnostics, completion and navigation come from the
   desktop's language server, in the same UI as EM2 and E3.
+- Progress:
+  - [x] A kpui editor server, no SSH, so no new dependency: `kpui-editor --serve` serves a folder
+    (`RemoteHost` in common code, `EditorServer` on the JVM), on this machine's loopback address
+    by default, reached from a phone through `adb reverse` or an SSH tunnel, or on the network
+    with `--listen=`. Each connection carries whole messages with the language server
+    protocol's framing (`SocketLspTransport`, shared by the desktop and Android in a
+    `jvmShared` source set) and begins with a handshake in which both sides prove with
+    HMAC-SHA256 that they know the token, which is never sent. A files connection is JSON-RPC
+    (`list`, `read`, `write`, `watch`), refusing paths outside the folder; each language server
+    gets a connection of its own whose messages pass through unchanged, so the host's servers
+    see the host's paths and URIs. `RemoteProject` gives the IDE a `ProjectFs` and
+    `LanguageServerSpec`s; its files' connection comes back by itself after Android dropped
+    it. On the phone, "Connect to a computer" (on the start page and in the drawer) asks for
+    the address and the token, connects again on the next start, and keeps a session and undo
+    of its own beside the folder's.
+  - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
+    go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
+    diagnostics showed on the phone, the file was written back when the editor went to the
+    background, and after the process was stopped the editor connected again by itself with
+    the file and its undo; one kotlin-lsp ran, the old one ended with its connection. Without a
+    server the form says so, and Cancel goes back to the phone's folder.
+  - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
+    TLS needs certificates or a dependency), a language server connection that comes back
+    after it was lost (the files' does), and the token in the framework's secrets (K7) rather
+    than in the app's preferences.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
