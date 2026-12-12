@@ -215,7 +215,9 @@ class CodeView : View() {
     private var hoverCard: HoverCard? by state(null)
 
     // The completion list at the caret: everything the server proposed for the name starting
-    // at [start], those that match what was typed since ([shown]), and the one Enter takes.
+    // at [start], those that match what was typed since ([shown]), the one Enter takes, the
+    // first of the rows in view ([top]) and the list's [width], which only grows while it is
+    // open for the name, so that it does not jump about as it is filtered.
     private class Completion(
         val at: Point,
         val start: Int,
@@ -223,10 +225,26 @@ class CodeView : View() {
         val incomplete: Boolean,
         val shown: List<CompletionItem>,
         val selected: Int,
-    )
+        val top: Int,
+        val width: Float,
+    ) {
+        // The same list with [index] selected, its rows scrolled only as far as that needs.
+        fun select(index: Int): Completion {
+            val first = when {
+                index < top -> index
+                index >= top + MAX_COMPLETION_ROWS -> index - MAX_COMPLETION_ROWS + 1
+                else -> top
+            }
+            return Completion(at, start, all, incomplete, shown, index, first, width)
+        }
+    }
 
     private var completion: Completion? by state(null)
     private var completionJob: Job? = null
+
+    // The start of a name the server's list was incomplete for and matched nothing typed
+    // since: it is asked again as the name goes on, as the protocol wants, until it does.
+    private var askAgainAt = -1
 
     // The rename field: the name's range and where it was asked for.
     private class Renaming(val at: Point, val offset: Int, val range: IntRange, val old: String)
@@ -689,11 +707,11 @@ class CodeView : View() {
     // its label and what the server says about it.
     private fun completionBox(box: Div, list: Completion, colors: CodeColors) {
         val palette = theme.palette
-        val first = (list.selected - MAX_COMPLETION_ROWS + 1).coerceAtLeast(0)
+        val first = list.top
         val last = minOf(list.shown.size, first + MAX_COMPLETION_ROWS)
         box.apply {
             id("completion")
-            col(); p(4.px); minW(280.px); maxW(600.px)
+            col(); p(4.px); w(list.width.px)
             bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
             role(Role.List); label("Completion")
             for (i in first until last) {
@@ -706,7 +724,7 @@ class CodeView : View() {
                     text(glyph) { w(14.px); shrink0(); textCenter(); color(colors.of(kind)); semibold() }
                     text(item.label) { textColor(palette.text); maxLines(1); shrink0() }
                     spacer()
-                    item.detail?.let { text(it) { textColor(palette.textMuted); textSize(11.px); maxLines(1); ml(16.px) } }
+                    item.detail?.let { text(it) { textColor(palette.textMuted); textSize(11.px); ellipsis(); minW(0.px); ml(16.px) } }
                     onClick { accept(item, list) }
                 }
             }
@@ -863,6 +881,9 @@ class CodeView : View() {
     /** The labels of the proposals the completion list shows, best first. */
     fun completionLabels(): List<String> = completion?.shown?.map { it.label } ?: emptyList()
 
+    /** The label of the proposal Enter takes, or null when the list is closed. */
+    val completionChoice: String? get() = completion?.let { it.shown[it.selected].label }
+
     // Where the name being typed at [offset] starts.
     private fun nameStart(offset: Int): Int {
         val rope = document.rope
@@ -893,12 +914,33 @@ class CodeView : View() {
             } catch (failure: Exception) {
                 null
             }
-            // Sorted as the server asks; the sort is stable, so equal texts keep its order.
-            val items = list?.items?.sortedBy { it.sortText } ?: emptyList()
-            val next = filtered(Completion(pointAt(start, below = true), start, items, list?.isIncomplete ?: false, emptyList(), 0))
+            val items = list?.items ?: emptyList()
+            val incomplete = list?.isIncomplete ?: false
+            // A list open for the same name keeps its width and the proposal chosen in it:
+            // an incomplete one is asked for again at every letter, and answers come late.
+            val open = completion?.takeIf { it.start == start }
+            val width = max(open?.width ?: 0f, completionWidth(items))
+            var next = filtered(Completion(pointAt(start, below = true), start, items, incomplete, emptyList(), 0, 0, width))
+            val chosen = open?.shown?.getOrNull(open.selected)?.label
+            if (next != null && open != null && open.selected > 0 && chosen != null) {
+                val index = next.shown.indexOfFirst { it.label == chosen }
+                if (index >= 0) next = next.select(index)
+            }
             completion = next
+            askAgainAt = if (next == null && incomplete) start else -1
             if (next == null && explicit && items.isEmpty()) note("No suggestions", caret)
         }
+    }
+
+    // How wide the list of [items] wants to be: the font is monospace, so the longest label and
+    // detail in characters, with the kind's column, the gaps and the padding.
+    private fun completionWidth(items: List<CompletionItem>): Float {
+        var widest = 0f
+        for (item in items) {
+            val detail = item.detail?.let { it.length * 11f * DIGIT_WIDTH + 16f } ?: 0f
+            widest = max(widest, item.label.length * fontSize * DIGIT_WIDTH + detail)
+        }
+        return (widest + 14f + 8f + 8f + 12f + 8f).coerceIn(MIN_COMPLETION_WIDTH, MAX_COMPLETION_WIDTH)
     }
 
     // [list] with the proposals that match what was typed since its start, those starting with
@@ -914,7 +956,7 @@ class CodeView : View() {
         }
         val shown = starting + containing
         if (shown.isEmpty()) return null
-        return Completion(list.at, list.start, list.all, list.incomplete, shown, 0)
+        return Completion(list.at, list.start, list.all, list.incomplete, shown, 0, 0, list.width)
     }
 
     // After typing: the list follows the name, a trigger character (`.`) opens it, and so does
@@ -922,11 +964,18 @@ class CodeView : View() {
     private fun afterTyping(text: String) {
         val open = completion
         val triggers = language?.capabilities?.completionTriggers ?: emptySet()
+        val namePart = text.isNotEmpty() && text.all { isNamePart(it) }
+        if (!namePart) askAgainAt = -1
         when {
-            open != null && text.all { isNamePart(it) } -> {
+            open != null && namePart -> {
                 completion = filtered(open)
-                if (open.incomplete && completion != null) showCompletion(explicit = false)
+                // Incomplete: the server may know more for the longer name, also when nothing
+                // of its first answer matches any more.
+                if (open.incomplete) showCompletion(explicit = false)
             }
+            // The answer for the name so far is on its way, or came back incomplete and empty.
+            namePart && (completionJob?.isActive == true || askAgainAt >= 0 && nameStart(document.primary.head) == askAgainAt) ->
+                showCompletion(explicit = false)
             text.length == 1 && text[0] in triggers -> {
                 closeCompletion()
                 showCompletion(explicit = false)
@@ -972,6 +1021,7 @@ class CodeView : View() {
     fun closeCompletion() {
         completionJob?.cancel()
         completionJob = null
+        askAgainAt = -1
         if (completion != null) completion = null
     }
 
@@ -1534,11 +1584,11 @@ class CodeView : View() {
         if (open != null) {
             when {
                 event.key == Keys.Up && !word && !shift -> {
-                    completion = Completion(open.at, open.start, open.all, open.incomplete, open.shown, (open.selected - 1 + open.shown.size) % open.shown.size)
+                    completion = open.select((open.selected - 1 + open.shown.size) % open.shown.size)
                     return
                 }
                 event.key == Keys.Down && !word && !shift -> {
-                    completion = Completion(open.at, open.start, open.all, open.incomplete, open.shown, (open.selected + 1) % open.shown.size)
+                    completion = open.select((open.selected + 1) % open.shown.size)
                     return
                 }
                 (event.key == Keys.Enter || event.key == Keys.Tab) && !word && !shift -> {
@@ -1800,6 +1850,9 @@ class CodeView : View() {
                 index++
             }
             val piece = Text(scratch.toString())
+            // Exactly as wide as its characters: rounded up, every piece would push the rest of
+            // the line a little to the right of where the caret and the selection are drawn.
+            piece.singleLine()
             piece.shrink0()
             if (kind == TokenKind.Comment) piece.italic()
             piece.color(colors.of(kind))
@@ -1818,6 +1871,8 @@ class CodeView : View() {
         const val MAX_HOVER_LINES = 40
         const val MAX_PROBLEM_LINES = 200
         const val MAX_COMPLETION_ROWS = 10
+        const val MIN_COMPLETION_WIDTH = 280f
+        const val MAX_COMPLETION_WIDTH = 600f
         val CLOSING_KEYS = setOf(Keys.Left, Keys.Right, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Up, Keys.Down, Keys.Enter, Keys.Tab, Keys.Delete)
 
         // A letter for the protocol's kind of a proposal, and the token kind whose colour it takes.

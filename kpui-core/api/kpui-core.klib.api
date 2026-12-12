@@ -2169,6 +2169,7 @@ final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text
     final fun maxLines(kotlin/Int): dev.kpui/Text // dev.kpui/Text.maxLines|maxLines(kotlin.Int){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Text.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
     final fun role(dev.kpui/Role): dev.kpui/Text // dev.kpui/Text.role|role(dev.kpui.Role){}[0]
+    final fun singleLine(): dev.kpui/Text // dev.kpui/Text.singleLine|singleLine(){}[0]
     final fun size(dev.kpui/Px): dev.kpui/Text // dev.kpui/Text.size|size(dev.kpui.Px){}[0]
     final fun size(kotlin/Int): dev.kpui/Text // dev.kpui/Text.size|size(kotlin.Int){}[0]
     final fun weight(dev.kpui/FontWeight): dev.kpui/Text // dev.kpui/Text.weight|weight(dev.kpui.FontWeight){}[0]

@@ -316,6 +316,34 @@ class WindowTest {
     }
 
     @Test
+    fun singleLineTextsTakeTheirExactWidthAndNeverWrap() {
+        val (window, _, _) = window {
+            div {
+                // 7.8 px a character at 13 px. Rounded up, every text is 16 px wide and the third
+                // starts at 32; single-line ones start at 15.6 and 31.2 (31 on the pixel grid).
+                div {
+                    row()
+                    text("ab") { size(13.px); singleLine() }
+                    text("cd") { size(13.px); singleLine() }
+                    div { id("exact"); onClick {}; text("ef") { size(13.px); singleLine() } }
+                }
+                div {
+                    row()
+                    text("ab") { size(13.px) }
+                    text("cd") { size(13.px) }
+                    div { id("rounded"); onClick {}; text("ef") { size(13.px) } }
+                }
+                div { w(10.px); itemsStart(); div { id("narrow"); onClick {}; text("abcdef") { size(10.px); singleLine() } } }
+            }
+        }
+        assertEquals(31f, window.boundsOf("exact").x)
+        assertEquals(32f, window.boundsOf("rounded").x)
+        // One line of 12 px however narrow its box, and as wide as its six characters.
+        assertEquals(12f, window.boundsOf("narrow").height)
+        assertEquals(36f, window.boundsOf("narrow").width)
+    }
+
+    @Test
     fun aTestFindsElementsByIdAndTextsByWhatTheySay() {
         val (window, view, _) = window {
             div {

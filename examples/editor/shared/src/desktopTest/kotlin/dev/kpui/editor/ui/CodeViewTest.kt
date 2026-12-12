@@ -98,7 +98,8 @@ class CodeViewTest {
         window.window.scroll(list.x + 200f, list.y + 100f, 400f, 0f)
         window.renderFrame()
         val after = line6()
-        assertTrue(after.right <= 390f, "scrolled sideways, line 6 ends at ${after.right}")
+        // A text starts on a whole pixel and is as wide as its characters: up to half a pixel over.
+        assertTrue(after.right <= 390.5f, "scrolled sideways, line 6 ends at ${after.right}")
         assertEquals(before.right - after.right, before.x - after.x)
     }
 

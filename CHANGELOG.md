@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Text.singleLine()` keeps a text on one line and makes it exactly as wide as its
+  characters, where other texts round their width up to a whole pixel. A row of such texts puts
+  each character where one text of them all would: the editor's code, coloured token by token,
+  no longer drifts to the right of its caret and selections.
 - `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
   a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
   typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the

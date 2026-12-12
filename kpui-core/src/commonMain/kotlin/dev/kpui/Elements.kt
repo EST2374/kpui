@@ -18,6 +18,7 @@ class Text(val content: String) : Element(), Styled {
     override val style = Style()
     private var maxLines = Int.MAX_VALUE
     private var ellipsis = false
+    private var oneLine = false
     private var resolved = TextStyle()
 
     // What the last layout and paint of this element worked out. A view that is not rendered
@@ -52,6 +53,14 @@ class Text(val content: String) : Element(), Styled {
     /** Keeps the text on one line and cuts it off with "…" when it does not fit. */
     fun ellipsis(): Text = apply { maxLines = 1; ellipsis = true }
 
+    /**
+     * Keeps the text on one line, however narrow its box, and makes it exactly as wide as its
+     * characters. Other texts are rounded up to a whole pixel, so that they never wrap at the
+     * width they asked for; in a row of single-line texts each character stays where one text
+     * of them all would put it, as in a line of code coloured token by token.
+     */
+    fun singleLine(): Text = apply { oneLine = true; maxLines = 1; ellipsis = false }
+
     override fun buildLayout(cx: Window): LayoutNode {
         val from = cx.textStyle
         val kept = keptNode
@@ -67,6 +76,7 @@ class Text(val content: String) : Element(), Styled {
         painted = null
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
+                oneLine -> cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, 1, false).also { natural = it }
                 knownWidth != null -> cx.text.layout(content, textStyle, knownWidth, maxLines, ellipsis)
                 availableWidth.isInfinite() ->
                     cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false).also { natural = it }
@@ -78,10 +88,12 @@ class Text(val content: String) : Element(), Styled {
                     else cx.text.layout(content, textStyle, max(availableWidth, ceil(floor)), maxLines, ellipsis)
                 }
             }
-            Size(knownWidth ?: ceil(layout.width), layout.height)
+            Size(knownWidth ?: if (oneLine) layout.width else ceil(layout.width), layout.height)
         }).apply {
             // At the width painting lays it out at, so the layout comes from the cache.
-            baseline = BaselineFunction { width, _ -> cx.text.layout(content, textStyle, width, maxLines, ellipsis).firstBaseline }
+            baseline = BaselineFunction { width, _ ->
+                cx.text.layout(content, textStyle, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
+            }
         }
     }
 
@@ -97,6 +109,7 @@ class Text(val content: String) : Element(), Styled {
         into.add("style=$style")
         if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
         if (ellipsis) into.add("ellipsis")
+        if (oneLine) into.add("singleLine")
     }
 
     override fun paint(origin: Point, cx: Window) {
@@ -109,7 +122,7 @@ class Text(val content: String) : Element(), Styled {
         val top = padding.top + border.top
         // Lay out at the width layout decided on, not at the pixel-snapped one: snapping can
         // shave off a fraction of a pixel, which would be enough to wrap the last character.
-        val width = (node.width - (left + (padding.right + border.right))).coerceAtLeast(0f)
+        val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (left + (padding.right + border.right))).coerceAtLeast(0f)
         var layout = painted
         if (layout == null || width != paintedWidth) {
             layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)

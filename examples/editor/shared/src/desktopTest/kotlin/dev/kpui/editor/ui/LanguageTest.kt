@@ -290,6 +290,65 @@ class LanguageTest {
     }
 
     @Test
+    fun anIncompleteListIsAskedAgainAndStaysCalm() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        // As kotlin-lsp answers: incomplete, so the editor asks again at every letter. Thirty
+        // names for `t`, whose details get shorter down the list; `q` and `qz` know other names.
+        val names = (0 until 30).map { "t" + it.toString().padStart(2, '0') }
+        val plain = server.answer
+        server.answer = { method, params ->
+            if (method != "textDocument/completion") plain(method, params) else {
+                val prefix = server.texts[app]!!.lines()[params["position"]["line"].asInt()!!].trim()
+                val items = when {
+                    prefix.startsWith("t") -> names.filter { it.startsWith(prefix) }.map {
+                        mapOf("label" to it, "kind" to 6, "detail" to "x".repeat(29 - it.drop(1).toInt()), "sortText" to it)
+                    }
+                    prefix == "q" -> listOf(mapOf("label" to "quit", "kind" to 3, "sortText" to "1"))
+                    prefix == "qz" -> listOf(mapOf("label" to "qzx", "kind" to 3, "sortText" to "1"))
+                    else -> emptyList()
+                }
+                mapOf("isIncomplete" to true, "items" to items)
+            }
+        }
+        typeOnNewLine(window, "t")
+        settle(window, 150)
+        assertEquals(names, code.completionLabels())
+        val width = window.boundsOf("completion").width
+
+        // Down to the thirteenth and up one: the rows scroll as far as the choice needs, no more.
+        repeat(12) { window.window.keyDown(Keys.Down) }
+        window.window.keyDown(Keys.Up)
+        settle(window)
+        assertEquals("t11", code.completionChoice)
+        assertTrue(window.shows("t03") && !window.shows("t02") && window.shows("t12"), "rows t03 to t12 in view")
+
+        // Narrowed down to rows with shorter details, the list keeps its width.
+        window.window.textInput("1")
+        settle(window, 150)
+        assertEquals(names.filter { it.startsWith("t1") }, code.completionLabels())
+        assertEquals(width, window.boundsOf("completion").width)
+
+        // What was chosen before the server's late answer stays chosen.
+        repeat(3) { window.window.keyDown(Keys.Down) }
+        assertEquals("t13", code.completionChoice)
+        code.showCompletion(explicit = false)
+        settle(window, 150)
+        assertEquals("t13", code.completionChoice)
+
+        // Nothing of the first answer matches `qz`: asked again, the list opens with the new one.
+        window.window.keyDown(Keys.Escape)
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("q")
+        settle(window, 150)
+        assertEquals(listOf("quit"), code.completionLabels())
+        window.window.textInput("z")
+        settle(window, 150)
+        assertEquals(listOf("qzx"), code.completionLabels())
+    }
+
+    @Test
     fun completionRunsTheCommandOfAProposalAsKotlinLspWants() {
         val ide = ide()
         val window = open(ide)

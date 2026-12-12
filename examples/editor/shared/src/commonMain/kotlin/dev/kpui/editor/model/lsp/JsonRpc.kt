@@ -3,9 +3,11 @@ package dev.kpui.editor.model.lsp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** An error a server answered a request with, or the end of the connection while one waited. */
 class LspException(val code: Int, message: String) : Exception(message) {
@@ -77,8 +79,10 @@ class JsonRpc(private val transport: LspTransport) {
             try {
                 while (true) {
                     val text = transport.receive() ?: break
+                    // A large one off the scope's thread, which is the UI's in the editor: a
+                    // completion list can be a megabyte, and comes at every letter typed.
                     val message = try {
-                        Json.parse(text)
+                        if (text.length < LARGE_MESSAGE) Json.parse(text) else withContext(Dispatchers.Default) { Json.parse(text) }
                     } catch (bad: IllegalArgumentException) {
                         continue
                     }
@@ -175,3 +179,7 @@ class JsonRpc(private val transport: LspTransport) {
         closed()
     }
 }
+
+// From this size on a message is parsed on another thread: below, the hop would cost more than
+// it saves (about 50 completion proposals).
+private const val LARGE_MESSAGE = 32 * 1024

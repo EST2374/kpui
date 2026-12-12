@@ -188,6 +188,27 @@ class LspTest {
     }
 
     @Test
+    fun aLargeCompletionListArrivesSorted() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        val document = Document("val y = t\n")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        runCurrent()
+        // Large enough to be parsed and sorted on another thread (about 60 KB), in reverse order.
+        server.answer = { method, _ ->
+            if (method != "textDocument/completion") null
+            else mapOf("isIncomplete" to true, "items" to (0 until 400).map {
+                val key = it.toString().padStart(3, '0')
+                mapOf("label" to "t$key", "kind" to 6, "detail" to "a detail long enough to make the message large", "sortText" to (999 - it).toString())
+            })
+        }
+        val completion = async { lsp.completion(document.rope.length - 1) }
+        runCurrent()
+        val list = completion.await()
+        assertTrue(list.isIncomplete)
+        assertEquals((399 downTo 0).map { "t" + it.toString().padStart(3, '0') }, list.items.map { it.label })
+    }
+
+    @Test
     fun renameAsksFirstAndEditsEveryFile() = runTest {
         val (service, server) = setup().let { it.service to it.server }
         val document = Document("fun twice(x: Int) = 2 * x\nval y = twice(3)\n")

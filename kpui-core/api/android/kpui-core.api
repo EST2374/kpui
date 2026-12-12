@@ -2094,6 +2094,7 @@ public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public final fun maxLines (I)Ldev/kpui/Text;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Text;
+	public final fun singleLine ()Ldev/kpui/Text;
 	public final fun size (I)Ldev/kpui/Text;
 	public final fun size-ibEC-14 (F)Ldev/kpui/Text;
 	public final fun weight-oi4FwgE (I)Ldev/kpui/Text;
