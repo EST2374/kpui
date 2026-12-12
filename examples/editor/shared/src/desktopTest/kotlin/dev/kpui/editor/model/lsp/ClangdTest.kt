@@ -19,13 +19,17 @@ import kotlin.test.assertTrue
  * handshake and the positions agree with a server written by someone else.
  */
 class ClangdTest {
+    // Windows names the temporary folder in its short form (C:\Users\RUNNER~1\...); clangd
+    // can resolve it to the long one and then report each use twice, once under each name.
+    private fun tempFolder(): File = Files.createTempDirectory("kpui-lsp").toFile().canonicalFile
+
     @Test
     fun clangdReportsProblemsHoversAndFindsDeclarations() {
         if (ProcessLspTransport.find("clangd") == null) {
             println("clangd is not installed; skipped")
             return
         }
-        val folder = Files.createTempDirectory("kpui-lsp").toFile()
+        val folder = tempFolder()
         try {
             val source = "int twice(int x) { return 2 * x; }\n\nint main(void) {\n    int y = twice(3);\n    return z;\n}\n"
             File(folder, "main.c").writeText(source)
@@ -69,7 +73,7 @@ class ClangdTest {
             println("clangd is not installed; skipped")
             return
         }
-        val folder = Files.createTempDirectory("kpui-lsp").toFile()
+        val folder = tempFolder()
         try {
             val source = "int twice(int x) { return 2 * x; }\n\nint main(void) {\n    int y = twi;\n    return twice(y);\n}\n"
             File(folder, "main.c").writeText(source)
