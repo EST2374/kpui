@@ -266,7 +266,7 @@
             </intent-filter>
         </activity>
 
-        <!-- The editor of roadmap track E (stage E0: a read-only viewer with a file picker). -->
+        <!-- The editor of roadmap track E: the phone shell of stage EM2, a folder from the system picker. -->
         <activity
             android:name=".EditorActivity"
             android:icon="@mipmap/ic_editor"
