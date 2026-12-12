@@ -211,6 +211,9 @@
         <receiver
             android:name=".SmsSentReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".SmsDeliveredReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".NotesActivity"

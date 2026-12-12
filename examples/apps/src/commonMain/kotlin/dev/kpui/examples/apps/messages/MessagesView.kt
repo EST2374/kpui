@@ -16,6 +16,9 @@ fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     mode = mode,
 )
 
+/** From this many characters left in the last part on, the composer shows the count. */
+private const val COUNTER_FROM = 20
+
 /** Messages of one sender this close together form a run: one time under the last of them. */
 private const val RUN_MILLIS = 2 * 60_000L
 
@@ -33,6 +36,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
             }
         }
+        chosenSheet()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -51,6 +55,20 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 "Nothing leaves the phone.",
             icon = AppIcons.Chat,
         ) {
+            val forwarding = model.forwarding
+            if (forwarding != null) {
+                div {
+                    id("forwarding")
+                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px)
+                    bg(theme.palette.accent.withAlpha(0.12f))
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text("Forward to…") { size(13.px); weight(FontWeight.SemiBold) }
+                        text(forwarding) { size(13.px); color(theme.palette.textMuted); ellipsis() }
+                    }
+                    button("Cancel", ButtonVariant.Ghost) { id("cancel-forwarding"); onClick { model.cancelForwarding() } }
+                }
+            }
             if (model.role.held == false) {
                 div {
                     id("not-default")
@@ -92,9 +110,17 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 size(16.px); ellipsis()
                 if (unread) weight(FontWeight.SemiBold)
             }
-            text(conversation.snippet.ifEmpty { "Chat message" }) {
-                size(14.px); ellipsis()
-                if (unread) color(palette.text) else color(palette.textMuted)
+            if (conversation.draft.isNotEmpty()) {
+                div {
+                    row(); minW(0.px)
+                    text("Draft: ") { size(14.px); flexNone(); color(palette.danger) }
+                    text(conversation.draft.replace('\n', ' ')) { size(14.px); ellipsis(); color(palette.textMuted) }
+                }
+            } else {
+                text(conversation.snippet.ifEmpty { "Chat message" }) {
+                    size(14.px); ellipsis()
+                    if (unread) color(palette.text) else color(palette.textMuted)
+                }
             }
         }
         div {
@@ -186,23 +212,151 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
-        replyBar()
+        if (model.canWrite(conversation)) composer() else replyBar()
     }
 
-    // Writing comes with S3; until then the bar says where the app stands.
+    /**
+     * Where the user writes (S3): a field that grows to a few lines, the send button, and above
+     * it, once the text nears the end of an SMS, how much fits and in how many parts it goes.
+     */
+    private fun Div.composer() {
+        val palette = theme.palette
+        val draft = model.draft
+        val length = SmsLength.of(draft)
+        val empty = draft.isBlank()
+        div {
+            id("composer-bar")
+            row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone(); borderT(1.px); borderColor(palette.border)
+            textArea(draft, placeholder = "Text message", minLines = 1, style = {
+                id("composer"); flex1(); maxH(140.px); rounded(22.px); px(16.px)
+                // As tall as the send button for one line, with the line in the middle.
+                py(12.px)
+            }) { model.editDraft(it) }
+            div {
+                col(); itemsCenter(); gap(2.px); flexNone()
+                if (!empty && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
+                    text("${length.remaining} / ${length.parts}") { size(11.px); color(palette.textMuted) }
+                }
+                div {
+                    id("send")
+                    size(44.px); roundedFull(); row(); center(); flexNone()
+                    // The field keeps the focus, and with it the keyboard and the word being typed.
+                    keepFocus()
+                    if (empty) {
+                        bg(palette.surfacePressed)
+                    } else {
+                        bg(palette.accent); cursorPointer()
+                        active { bg(palette.accent.darken(0.1f)) }
+                    }
+                    onClick { model.send() }
+                    icon(AppIcons.Send) { size(20.px); color(if (empty) palette.textMuted else palette.onAccent) }
+                }
+            }
+        }
+    }
+
+    // Where the user cannot write, the bar says why.
     private fun Div.replyBar() {
         val palette = theme.palette
         div {
             id("reply-bar")
             row(); itemsCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); borderT(1.px); borderColor(palette.border)
             if (model.role.held == true) {
-                text("Writing messages comes in the next version.") {
+                text("Writing to a group needs picture messages (MMS), which come next.") {
                     flex1(); size(13.px); color(palette.textMuted); textCenter()
                 }
             } else {
                 text("To reply, make kpui your messages app.") { flex1(); size(13.px); color(palette.textMuted) }
                 button("Learn more", ButtonVariant.Ghost) { id("become-default-more"); onClick { model.showBecomeDefault() } }
             }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A long-pressed message (I4)
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.chosenSheet() {
+        val message = model.chosen
+        sheet(message != null, onClose = { model.dismissChosen() }) {
+            id("message-sheet")
+            if (message == null) return@sheet
+            when (model.chosenView) {
+                // One column without the sheet's gap: rows of a list, not blocks of a form.
+                ChosenView.Actions -> div { col(); chosenActions(message) }
+                ChosenView.Details -> chosenDetails(message)
+                ChosenView.ConfirmDelete -> confirmDelete()
+            }
+        }
+    }
+
+    private fun Div.chosenActions(message: Message) {
+        val text = message.text
+        if (text.isNotBlank()) {
+            sheetAction("copy", "Copy text") { event ->
+                event.window.clipboardText = text
+                model.dismissChosen()
+            }
+            sheetAction("forward", "Forward") { model.forwardChosen() }
+        }
+        // Only the default app may change the phone's messages.
+        if (model.role.held == true) sheetAction("delete", "Delete") { model.showChosen(ChosenView.ConfirmDelete) }
+        sheetAction("details", "Details") { model.showChosen(ChosenView.Details) }
+    }
+
+    private fun Div.sheetAction(key: String, label: String, action: (MouseEvent) -> Unit) {
+        div {
+            id("message-$key")
+            row(); itemsCenter(); h(52.px); px(8.px); rounded(12.px); cursorPointer()
+            active { bg(theme.palette.surfacePressed) }
+            onClick { action(it) }
+            text(label) { size(16.px) }
+        }
+    }
+
+    private fun Div.chosenDetails(message: Message) {
+        val palette = theme.palette
+        val conversation = model.open
+        val dates = model.dates
+        val at = "${dates.shortDate(dates.day(message.at))}, ${dates.time(message.at)}"
+        val other = message.from?.shown ?: conversation?.people?.joinToString(", ") { it.formatted }.orEmpty()
+        text("Details") { size(18.px); weight(FontWeight.SemiBold) }
+        div {
+            col(); gap(10.px)
+            fun line(label: String, value: String) = div {
+                row(); gap(12.px)
+                text(label) { w(90.px); flexNone(); size(14.px); color(palette.textMuted) }
+                text(value) { flex1(); size(14.px) }
+            }
+            line("Type", if (message.mms) "Picture message (MMS)" else "Text message (SMS)")
+            line(if (message.outgoing) "To" else "From", other)
+            line(if (message.outgoing) "Sent" else "Received", at)
+            if (message.outgoing) {
+                line("Status", when (message.delivery) {
+                    Delivery.Sending -> "Sending"
+                    Delivery.Sent -> "Sent, no delivery report yet"
+                    Delivery.Delivered -> "Delivered"
+                    Delivery.Failed -> "Not sent"
+                })
+            }
+            if (!message.mms) {
+                val length = SmsLength.of(message.text)
+                line("Size", if (length.parts == 1) "1 SMS" else "${length.parts} SMS, sent as one message")
+            }
+        }
+        div {
+            row(); justifyEnd()
+            button("Close", ButtonVariant.Ghost) { id("details-close"); onClick { model.dismissChosen() } }
+        }
+    }
+
+    private fun Div.confirmDelete() {
+        text("Delete this message?") { size(18.px); weight(FontWeight.SemiBold) }
+        text("It is removed from this phone and cannot be brought back.") { size(14.px); color(theme.palette.textMuted) }
+        div {
+            row(); gap(8.px); justifyEnd()
+            button("Cancel", ButtonVariant.Ghost) { id("delete-cancel"); onClick { model.dismissChosen() } }
+            button("Delete", ButtonVariant.Danger) { id("delete-confirm"); onClick { model.deleteChosen() } }
         }
     }
 
@@ -284,6 +438,13 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         div {
             id(message.id)
             col(); gap(6.px); maxW(Fraction(0.78f)); rounded(18.px)
+            if (message.delivery == Delivery.Failed && message.outgoing) {
+                cursorPointer()
+                onClick { model.retry(message) }
+            }
+            // A finger holds it, a mouse right-clicks it: copy, forward, delete, details.
+            onLongPress { model.choose(message) }
+            onContextMenu { model.choose(message) }
             val hasText = message.text.isNotBlank()
             if (hasText) p(10.px, 14.px) else p(4.px)
             if (message.outgoing) bg(palette.accent) else bg(palette.surface)
@@ -303,12 +464,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
-        if (lastOfRun || message.delivery == Delivery.Failed) {
+        if (lastOfRun || message.delivery == Delivery.Failed || message.delivery == Delivery.Sending) {
+            val time = model.dates.time(message.at)
             val status = when {
+                message.delivery == Delivery.Failed && model.role.held == true -> "Not sent · Tap to retry"
                 message.delivery == Delivery.Failed -> "Not sent"
                 message.delivery == Delivery.Sending -> "Sending…"
-                message.mms -> "${model.dates.time(message.at)} · MMS"
-                else -> model.dates.time(message.at)
+                message.mms -> "$time · MMS"
+                message.outgoing && message.delivery == Delivery.Delivered -> "$time · Delivered"
+                else -> time
             }
             text(status) {
                 size(11.px); pt(3.px); px(6.px)

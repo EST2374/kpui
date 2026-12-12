@@ -123,11 +123,13 @@ fun addressOf(uri: Uri): String? =
     uri.schemeSpecificPart?.substringBefore('?')?.split(',', ';')?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
 /**
- * Sends an SMS as the default app must: the message goes into the outbox first, and moves to
- * "sent" or "failed" when the radio says ([SmsSentReceiver]). The composer of S3 builds on it.
+ * Sends an SMS as the default app must: the message goes into the outbox first, moves to
+ * "sent" or "failed" when the radio says ([SmsSentReceiver]), and gets its delivery status when
+ * the network reports that the other phone has it ([SmsDeliveredReceiver]).
  */
 object SmsSending {
-    fun send(context: Context, address: String, text: String) {
+    /** Puts [text] for [address] into the outbox and sends it; returns its row. */
+    fun send(context: Context, address: String, text: String): Uri? {
         val app = context.applicationContext
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, address)
@@ -135,21 +137,54 @@ object SmsSending {
             put(Telephony.Sms.DATE, System.currentTimeMillis())
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
+            put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
         }
-        val row = app.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) ?: return
+        val row = app.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) ?: return null
+        transmit(app, row, address, text)
+        return row
+    }
+
+    /** Sends the failed message in [row] again, as it was. */
+    fun retry(context: Context, row: Uri) {
+        val app = context.applicationContext
+        val (address, text) = app.contentResolver.query(row, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() to c.getString(1).orEmpty() else null } ?: return
+        if (address.isEmpty()) return
+        val values = ContentValues().apply {
+            put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+            put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
+            put(Telephony.Sms.DATE, System.currentTimeMillis())
+        }
+        app.contentResolver.update(row, values, null, null)
+        transmit(app, row, address, text)
+    }
+
+    private fun transmit(app: Context, row: Uri, address: String, text: String) {
         val manager = app.getSystemService(SmsManager::class.java)
         val parts = manager.divideMessage(text)
         val sent = ArrayList<PendingIntent>(parts.size)
+        val delivered = ArrayList<PendingIntent>(parts.size)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         for (i in parts.indices) {
-            val report = Intent(app, SmsSentReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, i == parts.lastIndex)
-            sent += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i, report, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val last = i == parts.lastIndex
+            val report = Intent(app, SmsSentReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, last)
+            sent += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i, report, flags)
+            // The delivery report must be mutable: the radio adds the network's report (its PDU).
+            val delivery = Intent(app, SmsDeliveredReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, last)
+            delivered += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i + DELIVERY, delivery, mutable())
         }
         try {
-            manager.sendMultipartTextMessage(address, null, parts, sent, null)
+            manager.sendMultipartTextMessage(address, null, parts, sent, delivered)
         } catch (e: RuntimeException) {
             SmsSentReceiver.move(app, row, Telephony.Sms.MESSAGE_TYPE_FAILED)
         }
     }
+
+    private fun mutable(): Int =
+        PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+
+    // Request codes of delivery reports, apart from those of the sent reports.
+    private const val DELIVERY = 7919
 }
 
 /** Moves a sent message out of the outbox when the radio reports on it. */
@@ -173,5 +208,40 @@ class SmsSentReceiver : BroadcastReceiver() {
             // A failed part wins over a later sent one: the message did not arrive whole.
             context.contentResolver.update(row, values, "type != ${Telephony.Sms.MESSAGE_TYPE_FAILED}", null)
         }
+    }
+}
+
+/**
+ * Writes the network's delivery report of a sent message into its row: delivered, or failed
+ * for good. A long message counts as delivered when its last part is.
+ */
+class SmsDeliveredReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val row = intent.data ?: return
+        val pdu = intent.getByteArrayExtra("pdu") ?: return
+        val format = intent.getStringExtra("format")
+        val report = try {
+            android.telephony.SmsMessage.createFromPdu(pdu, format)
+        } catch (e: RuntimeException) {
+            null
+        } ?: return
+        val status = statusOf(report.status, format)
+        if (status == Telephony.Sms.STATUS_COMPLETE && !intent.getBooleanExtra(SmsSentReceiver.LAST, true)) return
+        val values = ContentValues().apply { put(Telephony.Sms.STATUS, status) }
+        // A part that failed wins over a later one that arrived.
+        context.contentResolver.update(row, values, "${Telephony.Sms.STATUS} != ${Telephony.Sms.STATUS_FAILED}", null)
+    }
+
+    private fun statusOf(status: Int, format: String?): Int = when {
+        // CDMA: 0 is delivered; the error class in the upper bits says pending (2) or failed.
+        format == "3gpp2" -> when {
+            status == 0 -> Telephony.Sms.STATUS_COMPLETE
+            status shr 24 == 2 -> Telephony.Sms.STATUS_PENDING
+            else -> Telephony.Sms.STATUS_FAILED
+        }
+        // GSM's TP-Status: below 0x20 it arrived, below 0x40 the network still tries.
+        status < 0x20 -> Telephony.Sms.STATUS_COMPLETE
+        status < 0x40 -> Telephony.Sms.STATUS_PENDING
+        else -> Telephony.Sms.STATUS_FAILED
     }
 }

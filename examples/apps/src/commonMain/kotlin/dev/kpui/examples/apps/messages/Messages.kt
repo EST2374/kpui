@@ -20,7 +20,8 @@ data class Person(val number: String, val name: String? = null, val formatted: S
 
 /**
  * One conversation of the phone's messages: with one person, or with several in a group MMS.
- * [snippet] is the last message as the list shows it, [at] when it came.
+ * [snippet] is the last message as the list shows it, [at] when it came; [draft] what the user
+ * typed there and did not send (S3), which the list shows instead.
  */
 data class Conversation(
     val id: Long,
@@ -29,6 +30,7 @@ data class Conversation(
     val at: Long,
     val unread: Int = 0,
     val photo: Image? = null,
+    val draft: String = "",
 ) {
     /** The names of [people], as the list's title. */
     val title: String get() = people.joinToString(", ") { it.shown }.ifEmpty { "Unknown sender" }
@@ -121,6 +123,26 @@ interface MessageStore {
     /** Marks every message of conversation [id] read. */
     suspend fun markRead(id: Long)
 
+    /**
+     * Sends [text] as SMS to [to] in conversation [thread] (S3): the message goes into the
+     * outbox at once, shows as [Delivery.Sending], and moves to sent, delivered or failed as
+     * the network reports. A long text goes as several parts that the phone at the other end
+     * puts together. Clears the conversation's draft.
+     */
+    suspend fun send(thread: Long, to: String, text: String)
+
+    /** Sends the failed message [id] again, as it was. */
+    suspend fun retry(id: String)
+
+    /** Deletes message [id] from the phone (only the default app may). */
+    suspend fun delete(id: String)
+
+    /** The draft of conversation [thread]: what was typed and not sent; empty when none. */
+    suspend fun draft(thread: Long): String
+
+    /** Keeps [text] as the draft of conversation [thread]; an empty one removes it. */
+    suspend fun saveDraft(thread: Long, text: String)
+
     /** The messages of conversation [id], oldest first: the latest ones, as many as fit. */
     suspend fun messages(id: Long): List<Message>
 
@@ -132,7 +154,7 @@ interface MessageStore {
 }
 
 /** Made-up conversations for the desktop, the tests and the screenshots. */
-class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
+class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
     private var listeners = emptyList<() -> Unit>()
     private val threads = LinkedHashMap<Long, MutableList<Message>>()
     private val people = HashMap<Long, List<Person>>()
@@ -192,7 +214,7 @@ class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
 
     override suspend fun conversations(): List<Conversation> = threads.filterValues { it.isNotEmpty() }.map { (id, messages) ->
         val last = messages.last()
-        Conversation(id, people.getValue(id), snippetOf(last), last.at, messages.count { !it.read })
+        Conversation(id, people.getValue(id), snippetOf(last), last.at, messages.count { !it.read }, draft = drafts[id].orEmpty())
     }.sortedByDescending { it.at }
 
     override suspend fun conversationWith(address: String): Conversation {
@@ -224,6 +246,48 @@ class SampleMessages(now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
         )
         receive(id, Message("s${nextId++}", parts, receivedAt, outgoing = false, mms = true, read = false))
         return id
+    }
+
+    private val drafts = HashMap<Long, String>()
+
+    /** The messages [send] sent, by id, for a test to report on with [report]. */
+    val sent = ArrayList<String>()
+
+    override suspend fun send(thread: Long, to: String, text: String) {
+        val id = "s${nextId++}"
+        sent += id
+        drafts.remove(thread)
+        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending))
+    }
+
+    override suspend fun retry(id: String) = report(id, Delivery.Sending)
+
+    override suspend fun delete(id: String) {
+        for (messages in threads.values) {
+            if (messages.removeAll { it.id == id }) {
+                changed()
+                return
+            }
+        }
+    }
+
+    override suspend fun draft(thread: Long): String = drafts[thread].orEmpty()
+
+    override suspend fun saveDraft(thread: Long, text: String) {
+        if (text.isEmpty()) drafts.remove(thread) else drafts[thread] = text
+        changed()
+    }
+
+    /** Moves the sent message [id] to [delivery], as the network's report would. */
+    fun report(id: String, delivery: Delivery) {
+        for (messages in threads.values) {
+            val i = messages.indexOfFirst { it.id == id }
+            if (i >= 0) {
+                messages[i] = messages[i].copy(delivery = delivery)
+                changed()
+                return
+            }
+        }
     }
 
     override suspend fun markRead(id: Long) {

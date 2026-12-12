@@ -653,3 +653,22 @@ to press, and the `VirtualClock` let a test wait out the long press.
     but a list at its very top should show what arrives above, as Google's and Samsung's
     apps do. Workaround: none in the example. *Would help:* the list staying at its top when
     it was there, the counterpart of `stickToBottom`.
+66. **8 a fourth time.** `id("sms-length")` inside the counter's `text { }` (S3) did not
+    compile. Workaround: the test finds the counter by what it says.
+67. **No long press in a `HeadlessWindow` test.** `mouseDown(touch = true)` and waiting made
+    no long press; it took `window.touchDown`, `advance` past the time, then a frame (the
+    window looks for a long press before a frame, as a comment in `GalleryTest` says), then
+    `touchUp`. The time is `TouchSettings().longPressMillis`, an instance's default. And
+    `window.window.find` reads the last frame, while `HeadlessWindow`'s own lookups draw one
+    first, so a helper that finds a bubble by its text drew a frame itself. *Would help:*
+    `HeadlessWindow.longPress(key)` and `longPressText(text)`, beside `click` and `clickText`.
+68. **What made S3 easy:** `textArea(minLines = 1)` with a `maxH` is the whole growing
+    composer; `keepFocus()` on the send button kept the keyboard and the word being typed;
+    `sheet` gave the long-press actions with dragging and the scrim; `onLongPress` beside
+    `onContextMenu` made the same sheet work with a finger and a mouse.
+69. **A text area taller than its line keeps the line at the top.** `minH(44.px)` on the
+    composer, to match the send button, left "Text message" at the top of the field on the
+    S24. `textArea` takes its padding from `controlHeight` and has no way to put one line in
+    the middle of a taller box. Workaround: `py(12.px)` instead, so that one line and the
+    padding make the 44. *Would help:* a text area that centres a single line, or a word in
+    its KDoc that the padding sets its height.
