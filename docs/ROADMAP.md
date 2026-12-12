@@ -1915,7 +1915,7 @@ Phone (Android):
 
 - [ ] EM1 Touch editing · Depends on: E1, I2, I4, I5, M7 (Android part) ([#35](https://github.com/EST2374/kpui/issues/35))
 - [ ] EM2 Phone shell · Depends on: EM1, I3 ([#36](https://github.com/EST2374/kpui/issues/36))
-- [ ] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting ([#37](https://github.com/EST2374/kpui/issues/37))
+- [x] EM3 Offline language support · Depends on: EM2, E3's choice of highlighting ([#37](https://github.com/EST2374/kpui/issues/37))
 - [ ] EM4 Remote projects · Depends on: EM2, E3 ([#38](https://github.com/EST2374/kpui/issues/38))
 
 **Goal.** A code editor with the workflow of an IntelliJ-like IDE on the desktop, and its
@@ -2188,6 +2188,22 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - What works without a server: highlighting and an outline (the E0 tokenizer, or tree-sitter if E3
   chooses it), word completion from the open files, bracket navigation. No language server runs on
   the phone.
+- Progress:
+  - [x] Done in `editor.model` and the IDE's views, so the desktop gets it too where no server
+    runs. `Words` proposes the names of the open files (the nearest to the caret first, then
+    the other files' most written ones, then the tokenizer's keywords) in the completion list,
+    which opens at the first letter of a name as it does with a server, also while a soft
+    keyboard composes the word; plain text completes only on Ctrl+Space, and a list that holds
+    nothing but what is typed closes, so Enter breaks the line. `Outline` reads the
+    declarations of Kotlin and C# from the tokenizer's tokens (classes, interfaces, objects,
+    enums, and the functions and properties in them or at the top) for a file structure popup
+    (Ctrl+F12, the command palette on a phone, full screen there). `Brackets.jump` takes the
+    caret past a bracket's partner and back, or to the bracket that opens the block
+    (Ctrl+Shift+M). Checked on the Galaxy S24 Ultra with Samsung Keyboard: the list opens at the
+    first composed letter, a tapped proposal replaces the word and the keyboard lets go of it,
+    and a declaration picked from the file structure gets the caret. Typing in a file of
+    100,000 lines stays under 16 ms a key with the list opening at every name (each look reads
+    50,000 characters around the caret; other files' names are kept per text).
 
 **EM4 · Remote projects.**
 - The project lives on a desktop or a server; the phone reaches it through a small kpui editor
