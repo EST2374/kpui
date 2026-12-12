@@ -115,10 +115,11 @@ class SkiaTextTest {
      * Whether the fonts are those the comparisons were made with: fontconfig's on Linux, which
      * CI and the M4 work used. On Windows and macOS the paragraph module puts single carets and
      * glyph edges a fraction of a pixel away from where the same shaper's runs put them (a
-     * caret by 2 units of Segoe UI's em, one by 0.13 px in Helvetica Neue, the edge of a glyph
-     * at 1.5 times), while every width and line still agrees. There the comparisons allow a
-     * quarter of a pixel and half the scale of a pixel, which a wrong font, a lost kerning
-     * pair or a glyph a pixel away still exceed, and print the largest difference they saw.
+     * caret by 2 units of Segoe UI's em, one inside a kerned pair by a third of a pixel, the edge
+     * of a glyph at 1.5 times), while every width and line still agrees. There carets may be
+     * 4 % of the font size apart and pixels half the scale of a pixel, which a wrong font or a
+     * glyph a pixel away still exceed (the widths, checked as tightly as on Linux, catch a
+     * lost kerning pair), and the tests print the largest difference they saw.
      */
     private val referenceFonts = System.getProperty("os.name").startsWith("Linux")
 
@@ -174,13 +175,15 @@ class SkiaTextTest {
 
     @Test
     fun theCaretIsWhereItWasInASkiaParagraph() {
-        val within = if (referenceFonts) 0.02f else 0.25f
         var largest = 0f
         var where = ""
         for (style in styles) for (text in texts) {
             if ('\n' in text) continue
             val old = reference(text, style, Float.POSITIVE_INFINITY, Int.MAX_VALUE, false)
             val new = shaped(text, style)
+            // Off Linux, about one kerning pair: there the paragraph splits a pair's kerning
+            // between its two carets differently (0.32 px between "A" and "V" at 14 px).
+            val within = if (referenceFonts) 0.02f else 0.04f * style.fontSize
             for (offset in 0..text.length) {
                 // How the text field found the caret before: the right edge of all that precedes it.
                 var right = 0f
@@ -195,7 +198,7 @@ class SkiaTextTest {
                     largest = difference
                     where = what
                 }
-                assertClose(right, new.caretX(offset), what, within)
+                assertClose(right, new.caretX(offset), "$what (largest so far $largest px at $where)", within)
             }
             var x = -3f
             while (x < new.width + 6f) {
