@@ -16,6 +16,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   no longer drifts to the right of its caret and selections.
 - The editor example keeps its undo history when Android ends the process (roadmap EM2):
   `Document.encodeHistory` and `restoreHistory`, written on pause next to the open files.
+- The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
+  and its language servers, and the phone (or `--remote=` on a desktop) edits it with the
+  desktop's diagnostics and completion.
 - `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
   a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
   typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the
