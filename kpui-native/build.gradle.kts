@@ -20,7 +20,10 @@ val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 val nativeLibraries = listOf("freetype2", "harfbuzz", "fontconfig", "icu-uc", "libpng")
 
 // Without pkg-config or the libraries the build still configures; only this module's tasks fail.
-fun pkgConfig(libraries: List<String>, vararg arguments: String): List<String> = try {
+// It is not even started on Windows and macOS, which have neither: the configuration cache
+// fails the build on a process that cannot start, caught or not.
+val linuxHost = System.getProperty("os.name").lowercase().contains("linux")
+fun pkgConfig(libraries: List<String>, vararg arguments: String): List<String> = if (!linuxHost) emptyList() else try {
     providers.exec {
         commandLine(listOf("pkg-config", *arguments) + libraries)
         isIgnoreExitValue = true
