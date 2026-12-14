@@ -97,6 +97,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   above, and shows them, as an inbox or a feed does; before, it kept its first item at the
   top edge and what came in was out of view. Lists that start at their end or stick to the
   bottom keep their item as before, since what comes above there is older.
+- `kpui-core`: on Android, a result asked for with `window.ask(ActivityResultRequest(...))` keeps
+  the access to the pictures or files it carries; before, a photo picker's grant ended with the
+  request's activity, and every picture after the first could no longer be read.
 - `kpui-core`: desktop windows follow the screen's scale on Wayland desktops that leave
   XWayland windows unscaled (Hyprland with `xwayland:force_zero_scaling`, KDE's "apply scaling
   themselves"), where AWT reports 1; the scale comes from the compositor, fractional ones
