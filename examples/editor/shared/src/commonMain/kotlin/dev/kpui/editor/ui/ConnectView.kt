@@ -64,7 +64,8 @@ class ConnectView(
         text("Computer") { textColor(palette.textMuted); textSize(13.px) }
         textField(address, placeholder = "host:port", style = { id("address"); wFull() }) { address = it }
         text("Token") { textColor(palette.textMuted); textSize(13.px) }
-        textField(token, placeholder = "Token", style = { id("token"); wFull(); onSubmit { connectNow() } }) { token = it }
+        // Dots, and a keyboard that neither suggests nor learns it: the token opens the computer.
+        textField(token, placeholder = "Token", style = { id("token"); wFull(); password(); onSubmit { connectNow() } }) { token = it }
         problem?.let { text(it) { textColor(palette.danger) } }
         div {
             row(); gap(8.px); justifyEnd()
