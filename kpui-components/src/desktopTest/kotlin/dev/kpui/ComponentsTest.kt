@@ -45,6 +45,16 @@ private class Form : View() {
     }
 }
 
+/** A field for a secret, as the editor's form for a computer's token has. */
+private class TokenForm : View() {
+    var token by state("")
+
+    override fun render(): Element = div {
+        p(16.px)
+        textField(token, placeholder = "Token", style = { id("token"); w(200.px); password() }) { token = it }
+    }
+}
+
 /** A card that is a view of its own, as the items of a list would be. */
 private class CardView(private val index: Int) : View() {
     var clicks by state(0)
@@ -349,6 +359,43 @@ class ComponentsTest {
         assertTrue(host.boundsOf("selectionEnd").y >= field.center.y, "the handles hang below the text")
         host.click("copy")
         assertEquals("works", host.clipboardText)
+    }
+
+    @Test
+    fun aPasswordFieldShowsDotsAndALongPressOffersNothingToCopy() {
+        val form = TokenForm()
+        val shown = HeadlessWindow(320, 120) { form }
+        try {
+            shown.renderPng()
+            val w = shown.window
+            shown.click("token")
+            for (char in "kpui") w.textInput(char.toString())
+            shown.renderPng()
+            assertEquals("kpui", form.token)
+            val drawn = w.find { it.text != null }.map { it.text!! }
+            assertTrue("••••" in drawn && drawn.none { "kpui" in it }, "only the dots are drawn: $drawn")
+            // A click right of the dots puts the caret behind the last one, measured in real glyphs.
+            val field = shown.boundsOf("token")
+            w.keyDown(Keys.Home)
+            shown.click(field.right - 8f, field.center.y)
+            w.textInput("!")
+            shown.renderPng()
+            assertEquals("kpui!", form.token)
+
+            // A long press takes it all, and the toolbar offers neither cut nor copy.
+            shown.clipboardText = "secret"
+            w.touchDown(0, field.x + 14f, field.center.y, 0)
+            shown.advance(500)
+            shown.renderPng()
+            w.touchUp(0, field.x + 14f, field.center.y, 500)
+            shown.renderPng()
+            assertTrue(w.find { it.key == "cut" || it.key == "copy" }.isEmpty(), "nothing leaves a password")
+            assertTrue(w.find { it.key == "selectionEnd" }.isNotEmpty(), "all of it is selected")
+            shown.click("paste")
+            assertEquals("secret", form.token)
+        } finally {
+            shown.dispose()
+        }
     }
 
     @Test
