@@ -19,6 +19,7 @@ import dev.kpui.editor.ui.IdeView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.security.SecureRandom
 
@@ -51,8 +52,7 @@ class EditorActivity : Activity() {
         }
         if (preferences.getString(REMOTE, null) != null) {
             // The computer of last time, again: the form shows while it connects, and stays if that fails.
-            askForComputer()
-            (home.content as? ConnectView)?.connectNow()
+            askForComputer(connectNow = true)
             return
         }
         openFolder()
@@ -113,15 +113,34 @@ class EditorActivity : Activity() {
     }
 
     // The form for a project on a computer (EM4), filled with the one of last time.
-    private fun askForComputer() {
+    private fun askForComputer() = askForComputer(connectNow = false)
+
+    private fun askForComputer(connectNow: Boolean) {
         val address = preferences.getString(REMOTE, null) ?: "127.0.0.1:${RemoteProtocol.DEFAULT_PORT}"
-        val token = preferences.getString(TOKEN, null).orEmpty()
-        home.content = ConnectView(address, token, ::connect) {
-            // Going back from the form while connected keeps the computer for the next start.
-            if (remote == null) preferences.edit().remove(REMOTE).apply()
-            val shown = ide
-            if (shown != null) home.content = shown else openFolder()
+        // The token is a secret (K7): reading it may take the Keystore a moment.
+        scope.launch {
+            val form = ConnectView(address, savedToken(), ::connect) {
+                // Going back from the form while connected keeps the computer for the next start.
+                if (remote == null) preferences.edit().remove(REMOTE).apply()
+                val shown = ide
+                if (shown != null) home.content = shown else openFolder()
+            }
+            home.content = form
+            if (connectNow) form.connectNow()
         }
+    }
+
+    // The token of last time, from the app's secrets. Before K7 it was kept in the preferences:
+    // moved into the secrets the first time, and taken out of the preferences once it is there.
+    private suspend fun savedToken(): String {
+        val old = preferences.getString(TOKEN, null) ?: return Kpui.secrets.read(TOKEN).orEmpty()
+        try {
+            Kpui.secrets.write(TOKEN, old)
+            preferences.edit().remove(TOKEN).apply()
+        } catch (e: SecretsUnavailableException) {
+            // Left where it was, to try again next time.
+        }
+        return old
     }
 
     private suspend fun connect(address: String, token: String) {
@@ -132,8 +151,12 @@ class EditorActivity : Activity() {
         keep()
         remote?.close()
         remote = project
-        // The token is kept in the app's private preferences; the framework's secrets (K7) are not there yet.
-        preferences.edit().putString(REMOTE, address).putString(TOKEN, token).apply()
+        preferences.edit().putString(REMOTE, address).apply()
+        try {
+            Kpui.secrets.write(TOKEN, token)
+        } catch (e: SecretsUnavailableException) {
+            // Not kept: the form asks for it again next time.
+        }
         val session = preferences.getString(REMOTE_SESSION, null)?.let(IdeSession::decode)?.takeIf { it.root == project.root }
         show(project.root, session, if (session == null) emptyMap() else histories(remote = true), project.fs, project.servers)
     }

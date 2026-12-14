@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import dev.kpui.Kpui
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
@@ -21,7 +22,7 @@ class NotesActivity : Activity() {
     private val model by lazy {
         NotesModel(
             FolderNoteStore(File(filesDir, "notes")),
-            PreferencesSettings(this, "notes"),
+            Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
                 override fun share(subject: String, text: String) {

@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.app.Activity
 import android.os.Bundle
+import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.gallery.GalleryModel
@@ -14,7 +15,7 @@ class GalleryActivity : Activity() {
         val asker = AndroidAsker(this) { view }
         GalleryModel(
             asker, AndroidMedia(this, asker) { view }, AndroidDates(this),
-            settings = PreferencesSettings(this, "gallery"),
+            settings = Kpui.settings("gallery"),
             // Positions and towns found once (G8); out of backups, since they are found again.
             placesFile = java.io.File(noBackupFilesDir, "gallery-places.txt"),
         )

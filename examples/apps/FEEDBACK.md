@@ -184,6 +184,8 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    serialization. Every app that remembers anything writes the same three pieces again.
    *Would help:* a small key-value store in kpui (`Kpui.settings` with strings, numbers and
    lists), which each host backs with what the platform has, and a memory one for the tests.
+   *Done (K7):* exactly that. The launcher keeps its `LauncherStore` all the same: it is
+   someone's home screen, and moving its saved layout is not worth the risk.
 
 8. **Menu items take no icon.** An app's shortcuts come with icons, and Android's launchers
    show them in front of the label. `MenuScope.item` has a label, a shortcut text and the
@@ -570,6 +572,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     platform.
     U2 (2026-12-11) uses it in four apps and adds `FileSettings` (a properties file) for the
     desktop programs, which kept nothing before; the gap in kpui stays.
+    *Done (K7):* `Kpui.settings("notes")` in kpui, the same calls on Android (the same
+    preferences files, so nothing saved was lost), the desktop (`DesktopStorage.install`) and in
+    tests (`SettingsStore.inMemory`); the examples' own store is gone.
 51. **No caret for the app's code in a text field.** A notes editor turns the line under the
     caret into a checklist item, and Enter after an item starts the next one. A `TextInput`
     reports only its new text: where the caret is cannot be read, nor set, nor can an edit be
@@ -606,6 +611,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and `observe` works on entities, not on one property. Workaround: the getter and setter
     pair, twice. *Would help:* `state(initial, onChange = { ... })`, or with K7 a
     `saved(key, store, initial)` delegate that reads the store once and writes it on change.
+    *Done (K7):* `var degrees by saved(DEGREES, false, settings)`; the phone's page passes
+    `encode` and `decode` for its enum.
 56. **8 a third time.** `id("places-status")` inside the places' `text { }` (G8) failed to
     compile with the same message; the test finds the line by what it says.
 57. **`shows` misses a sentence that wraps.** `Window.shows(text)` looks for `text` in one

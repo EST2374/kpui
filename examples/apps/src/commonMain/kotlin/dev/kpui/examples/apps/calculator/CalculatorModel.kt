@@ -1,10 +1,7 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.Entity
-import dev.kpui.examples.apps.MemorySettings
-import dev.kpui.examples.apps.SettingsStore
-import dev.kpui.examples.apps.lines
-import dev.kpui.examples.apps.setLines
+import dev.kpui.SettingsStore
 
 /** One line of the history: what was typed and what came out, both as [CalculatorModel.expression] is written. */
 data class Calculation(val expression: String, val result: String)
@@ -21,7 +18,7 @@ data class Calculation(val expression: String, val result: String)
  * The history and the choice of degrees are kept in [settings] (U2), so they are there after
  * the app was closed.
  */
-class CalculatorModel(private val settings: SettingsStore = MemorySettings()) : Entity() {
+class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemory()) : Entity() {
     /** What is typed. */
     var expression: String by state("")
         private set
@@ -38,14 +35,7 @@ class CalculatorModel(private val settings: SettingsStore = MemorySettings()) : 
     var historyOpen: Boolean by state(false)
 
     /** Whether `sin`, `cos` and `tan` read degrees instead of radians. */
-    var degrees: Boolean
-        get() = degreesState
-        set(value) {
-            degreesState = value
-            settings[DEGREES] = if (value) "true" else null
-        }
-
-    private var degreesState: Boolean by state(settings[DEGREES] == "true")
+    var degrees: Boolean by saved(DEGREES, false, settings)
 
     /**
      * Where the next key goes, as an index into [expression], or `null` for its end. A tap into

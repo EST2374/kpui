@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.phone.PhoneModel
@@ -21,7 +22,7 @@ class PhoneActivity : Activity() {
     private lateinit var view: KpuiView
     private val line by lazy { AndroidLine(this) { view } }
     private val model by lazy {
-        PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), PreferencesSettings(this, "phone"))
+        PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), Kpui.settings("phone"))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
