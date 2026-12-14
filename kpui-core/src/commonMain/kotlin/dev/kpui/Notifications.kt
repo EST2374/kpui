@@ -145,12 +145,26 @@ sealed class NotificationStyle {
      * @property me how the user is named where their own messages show (a reply just sent).
      * @property conversationTitle the name of a group conversation; `null` for one with a single
      *   person, whose name the messages carry.
+     * @property key names the conversation for good (a thread's id), so that the system knows it
+     *   as one: Android 11 and later show it among the conversations at the top of the shade,
+     *   and the user can make it a priority, silence it or turn it off on its own in the
+     *   system's settings, which keep a channel for it that the app does not have to create.
+     *   It is published as a long-lived conversation shortcut that opens what a tap opens.
+     *   `null` leaves the notification an ordinary one of its channel.
+     * @property icon the picture of the conversation: the contact's photo, a group's picture.
+     *   Android shows it beside the notification and on the conversation's shortcut.
      */
     class Conversation(
         val messages: List<NotificationMessage>,
         val me: String = "You",
         val conversationTitle: String? = null,
+        val key: String? = null,
+        val icon: Image? = null,
     ) : NotificationStyle() {
+        init {
+            require(key == null || key.isNotEmpty()) { "The key of a conversation must not be empty" }
+        }
+
         override fun toString(): String = "Conversation(${messages.size} messages)"
     }
 
@@ -182,9 +196,12 @@ sealed class NotificationStyle {
  *
  * @property sender who wrote it; `null` for the user's own message.
  * @property time when, in milliseconds since 1970 (UTC).
+ * @property senderIcon the sender's picture (a contact's photo), shown beside their messages
+ *   where the platform does; `null` shows their initial.
  */
-class NotificationMessage(val text: String, val time: Long, val sender: String?) {
-    override fun equals(other: Any?): Boolean = other is NotificationMessage && other.text == text && other.time == time && other.sender == sender
+class NotificationMessage(val text: String, val time: Long, val sender: String?, val senderIcon: Image? = null) {
+    override fun equals(other: Any?): Boolean = other is NotificationMessage && other.text == text && other.time == time &&
+        other.sender == sender && other.senderIcon === senderIcon
     override fun hashCode(): Int = text.hashCode() * 31 + time.hashCode()
     override fun toString(): String = "NotificationMessage(\"$text\", $time, $sender)"
 }

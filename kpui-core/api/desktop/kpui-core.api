@@ -1141,9 +1141,11 @@ public final class dev/kpui/NotificationImportance : java/lang/Enum {
 }
 
 public final class dev/kpui/NotificationMessage {
-	public fun <init> (Ljava/lang/String;JLjava/lang/String;)V
+	public fun <init> (Ljava/lang/String;JLjava/lang/String;Ldev/kpui/Image;)V
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Ldev/kpui/Image;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSender ()Ljava/lang/String;
+	public final fun getSenderIcon ()Ldev/kpui/Image;
 	public final fun getText ()Ljava/lang/String;
 	public final fun getTime ()J
 	public fun hashCode ()I
@@ -1179,9 +1181,11 @@ public final class dev/kpui/NotificationStyle$Call : dev/kpui/NotificationStyle 
 }
 
 public final class dev/kpui/NotificationStyle$Conversation : dev/kpui/NotificationStyle {
-	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/Image;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/Image;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getConversationTitle ()Ljava/lang/String;
+	public final fun getIcon ()Ldev/kpui/Image;
+	public final fun getKey ()Ljava/lang/String;
 	public final fun getMe ()Ljava/lang/String;
 	public final fun getMessages ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;

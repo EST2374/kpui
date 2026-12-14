@@ -5,7 +5,9 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalKpuiApi::class)
@@ -103,6 +105,22 @@ class NotificationsTest {
         assertFailsWith<IllegalArgumentException> {
             Notification("x", messages, "Two", actions = listOf(NotificationAction("a", "A"), NotificationAction("a", "B")))
         }
+    }
+
+    @Test
+    fun aConversationIsNamedForTheSystemWithItsPictures() {
+        val photo = Image(48, 48, Any())
+        val style = NotificationStyle.Conversation(
+            listOf(NotificationMessage("See you", 1L, "Anna", senderIcon = photo), NotificationMessage("Yes", 2L, sender = null)),
+            key = "42", icon = photo,
+        )
+        assertEquals("42", style.key)
+        assertSame(photo, style.icon)
+        assertSame(photo, style.messages.first().senderIcon)
+        assertNull(style.messages.last().senderIcon)
+        assertEquals(NotificationMessage("See you", 1L, "Anna", photo), style.messages.first())
+        assertNotEquals(NotificationMessage("See you", 1L, "Anna"), style.messages.first(), "another picture is another message")
+        assertFailsWith<IllegalArgumentException> { NotificationStyle.Conversation(emptyList(), key = "") }
     }
 
     @Test

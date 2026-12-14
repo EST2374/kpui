@@ -1394,10 +1394,12 @@ final class dev.kpui/NotificationChannel { // dev.kpui/NotificationChannel|null[
 }
 
 final class dev.kpui/NotificationMessage { // dev.kpui/NotificationMessage|null[0]
-    constructor <init>(kotlin/String, kotlin/Long, kotlin/String?) // dev.kpui/NotificationMessage.<init>|<init>(kotlin.String;kotlin.Long;kotlin.String?){}[0]
+    constructor <init>(kotlin/String, kotlin/Long, kotlin/String?, dev.kpui/Image? = ...) // dev.kpui/NotificationMessage.<init>|<init>(kotlin.String;kotlin.Long;kotlin.String?;dev.kpui.Image?){}[0]
 
     final val sender // dev.kpui/NotificationMessage.sender|{}sender[0]
         final fun <get-sender>(): kotlin/String? // dev.kpui/NotificationMessage.sender.<get-sender>|<get-sender>(){}[0]
+    final val senderIcon // dev.kpui/NotificationMessage.senderIcon|{}senderIcon[0]
+        final fun <get-senderIcon>(): dev.kpui/Image? // dev.kpui/NotificationMessage.senderIcon.<get-senderIcon>|<get-senderIcon>(){}[0]
     final val text // dev.kpui/NotificationMessage.text|{}text[0]
         final fun <get-text>(): kotlin/String // dev.kpui/NotificationMessage.text.<get-text>|<get-text>(){}[0]
     final val time // dev.kpui/NotificationMessage.time|{}time[0]
@@ -2729,10 +2731,14 @@ sealed class dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle|null[0]
     }
 
     final class Conversation : dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle.Conversation|null[0]
-        constructor <init>(kotlin.collections/List<dev.kpui/NotificationMessage>, kotlin/String = ..., kotlin/String? = ...) // dev.kpui/NotificationStyle.Conversation.<init>|<init>(kotlin.collections.List<dev.kpui.NotificationMessage>;kotlin.String;kotlin.String?){}[0]
+        constructor <init>(kotlin.collections/List<dev.kpui/NotificationMessage>, kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., dev.kpui/Image? = ...) // dev.kpui/NotificationStyle.Conversation.<init>|<init>(kotlin.collections.List<dev.kpui.NotificationMessage>;kotlin.String;kotlin.String?;kotlin.String?;dev.kpui.Image?){}[0]
 
         final val conversationTitle // dev.kpui/NotificationStyle.Conversation.conversationTitle|{}conversationTitle[0]
             final fun <get-conversationTitle>(): kotlin/String? // dev.kpui/NotificationStyle.Conversation.conversationTitle.<get-conversationTitle>|<get-conversationTitle>(){}[0]
+        final val icon // dev.kpui/NotificationStyle.Conversation.icon|{}icon[0]
+            final fun <get-icon>(): dev.kpui/Image? // dev.kpui/NotificationStyle.Conversation.icon.<get-icon>|<get-icon>(){}[0]
+        final val key // dev.kpui/NotificationStyle.Conversation.key|{}key[0]
+            final fun <get-key>(): kotlin/String? // dev.kpui/NotificationStyle.Conversation.key.<get-key>|<get-key>(){}[0]
         final val me // dev.kpui/NotificationStyle.Conversation.me|{}me[0]
             final fun <get-me>(): kotlin/String // dev.kpui/NotificationStyle.Conversation.me.<get-me>|<get-me>(){}[0]
         final val messages // dev.kpui/NotificationStyle.Conversation.messages|{}messages[0]

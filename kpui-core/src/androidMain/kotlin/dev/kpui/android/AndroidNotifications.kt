@@ -8,8 +8,14 @@ import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.LocusId
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.Build
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.Notification
 import dev.kpui.NotificationAction
@@ -69,6 +75,11 @@ class AndroidNotifications(
     // but not free, and a notification that updates every second would do it each time.
     private val created = ConcurrentHashMap<String, NotificationChannel>()
 
+    // The conversation shortcuts published by this process, by key, with what they showed: a
+    // conversation's notification is posted again for every message, and its shortcut only
+    // changes with its name or picture.
+    private val shortcuts = ConcurrentHashMap<String, Pair<String, Image?>>()
+
     override val permissions: List<String>
         get() = if (Build.VERSION.SDK_INT >= 33) listOf("android.permission.POST_NOTIFICATIONS") else emptyList()
 
@@ -117,6 +128,14 @@ class AndroidNotifications(
             is NotificationStyle.Conversation -> {
                 builder.setCategory(android.app.Notification.CATEGORY_MESSAGE)
                 conversation(style)?.let { builder.setStyle(it) }
+                val key = style.key
+                val shortcut = if (key != null && Build.VERSION.SDK_INT >= 30) shortcut(notification, style, key) else null
+                if (shortcut != null && Build.VERSION.SDK_INT >= 30) {
+                    builder.setShortcutId(shortcut).setLocusId(LocusId(shortcut))
+                } else {
+                    // A conversation with a shortcut shows the shortcut's picture; others show it here.
+                    iconOf(style.icon)?.let { builder.setLargeIcon(it) }
+                }
                 builder.addActions(notification, notification.actions)
             }
             is NotificationStyle.Call -> {
@@ -153,7 +172,9 @@ class AndroidNotifications(
             val messaging = android.app.Notification.MessagingStyle(me)
             style.conversationTitle?.let { messaging.setConversationTitle(it).setGroupConversation(true) }
             for (message in style.messages) {
-                val sender = message.sender?.let { Person.Builder().setName(it).build() }
+                val sender = message.sender?.let { name ->
+                    Person.Builder().setName(name).setKey(name).setIcon(iconOf(message.senderIcon)).build()
+                }
                 messaging.addMessage(android.app.Notification.MessagingStyle.Message(message.text, message.time, sender))
             }
             return messaging
@@ -166,6 +187,49 @@ class AndroidNotifications(
             messaging.addMessage(message.text, message.time, message.sender)
         }
         return messaging
+    }
+
+    /**
+     * Publishes the long-lived shortcut that makes [style] a conversation for Android 11 and
+     * later (its own place in the shade and its own settings), and answers its id, or `null`
+     * when Android refused it. The shortcut opens what a tap on [notification] opens.
+     */
+    @android.annotation.TargetApi(30)
+    private fun shortcut(notification: Notification, style: NotificationStyle.Conversation, key: String): String? {
+        val id = SHORTCUT_PREFIX + key
+        val label = style.conversationTitle ?: notification.title.ifEmpty { key }
+        val shown = label to style.icon
+        if (shortcuts[key] == shown) return id
+        val intent = openIntent(notification) ?: return null
+        // A shortcut's intent needs an action; Android starts it in a task of its own.
+        if (intent.action == null) intent.action = Intent.ACTION_VIEW
+        val people = style.messages.mapNotNull { m -> m.sender?.let { it to m.senderIcon } }.distinctBy { it.first }
+            .map { (name, icon) -> Person.Builder().setName(name).setKey(name).setIcon(iconOf(icon)).build() }
+        val builder = ShortcutInfo.Builder(context, id)
+            .setShortLabel(label)
+            .setLongLived(true)
+            .setIntent(intent)
+            .setLocusId(LocusId(id))
+            .setCategories(setOf(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION))
+        if (people.isNotEmpty()) builder.setPersons(people.toTypedArray())
+        iconOf(style.icon)?.let { builder.setIcon(it) }
+        return try {
+            context.getSystemService(ShortcutManager::class.java).pushDynamicShortcut(builder.build())
+            shortcuts[key] = shown
+            id
+        } catch (e: RuntimeException) {
+            // Too many shortcuts, a launcher that refuses them: the notification shows without.
+            null
+        }
+    }
+
+    private fun iconOf(image: Image?): Icon? {
+        var bitmap = image?.platformImage as? Bitmap ?: return null
+        // A bitmap that lives on the GPU cannot travel to the system's process with the notification.
+        if (Build.VERSION.SDK_INT >= 26 && bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        }
+        return Icon.createWithBitmap(bitmap)
     }
 
     /** Sets Android 12's `CallStyle` and answers the ids of the actions it draws itself. */
@@ -192,13 +256,19 @@ class AndroidNotifications(
         }
     }
 
-    private fun tapIntent(notification: Notification): PendingIntent? {
+    /** The activity a tap on [notification] opens, with the response in its extras ([handleIntent]). */
+    private fun openIntent(notification: Notification): Intent? {
         val intent = (open?.invoke(notification) ?: context.packageManager.getLaunchIntentForPackage(context.packageName))
             ?: return null
         intent.putExtra(EXTRA_ID, notification.id)
             .putExtra(EXTRA_CHANNEL, notification.channel.id)
             .putExtra(EXTRA_TARGET, notification.target)
         if (intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK == 0) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return intent
+    }
+
+    private fun tapIntent(notification: Notification): PendingIntent? {
+        val intent = openIntent(notification) ?: return null
         // One pending intent per notification: Android keeps one per request code and intent,
         // so two notifications for the same activity would otherwise share their extras.
         return PendingIntent.getActivity(
@@ -247,6 +317,7 @@ class AndroidNotifications(
         internal const val EXTRA_TARGET = "dev.kpui.notification.TARGET"
         internal const val EXTRA_ACTION = "dev.kpui.notification.ACTION"
         internal const val KEY_REPLY = "dev.kpui.notification.REPLY"
+        private const val SHORTCUT_PREFIX = "dev.kpui.conversation:"
 
         /** The number Android knows the notification with this [id] by. */
         fun androidId(id: String): Int = id.hashCode()

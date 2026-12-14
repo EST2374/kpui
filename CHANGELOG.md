@@ -14,6 +14,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   characters, where other texts round their width up to a whole pixel. A row of such texts puts
   each character where one text of them all would: the editor's code, coloured token by token,
   no longer drifts to the right of its caret and selections.
+- `kpui-core`: conversations in notifications are conversations to the system.
+  `NotificationStyle.Conversation` takes a `key`, which on Android 11 and later publishes a
+  long-lived conversation shortcut, so the shade lists it among conversations and the user can
+  change it on its own in the system's settings, and an `icon`; `NotificationMessage` takes
+  the sender's picture (`senderIcon`). The messages example answers from its notifications
+  with them (APPS-ROADMAP.md, S5).
 - The editor example keeps its undo history when Android ends the process (roadmap EM2):
   `Document.encodeHistory` and `restoreHistory`, written on pause next to the open files.
 - The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
