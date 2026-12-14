@@ -29,7 +29,8 @@ import kotlin.concurrent.Volatile
  * @property target where a tap on it leads within the app, given back in
  *   [NotificationResponse.target]; `null` opens the app as it is.
  * @property actions the buttons under it.
- * @property style how the system lays it out: plain text, a conversation or a call.
+ * @property style how the system lays it out: plain text, a conversation, a call or a running
+ *   clock.
  * @property group notifications with the same group are shown together where the platform bundles
  *   them.
  * @property time when it happened, in milliseconds since 1970 (UTC); `0` means when it is posted.
@@ -188,6 +189,19 @@ sealed class NotificationStyle {
         val incoming: Boolean get() = answer != null
 
         override fun toString(): String = "Call(\"$caller\", ${if (incoming) "incoming" else "ongoing"})"
+    }
+
+    /**
+     * A clock that the system counts, without the app posting again: the time since [base]
+     * (a stopwatch), or with [countDown] the time left until it (a timer). Android shows it in
+     * place of the notification's time (`setUsesChronometer`).
+     *
+     * @property base milliseconds since 1970 (UTC) that it counts from, or to.
+     */
+    class Chronometer(val base: Long, val countDown: Boolean = false) : NotificationStyle() {
+        override fun equals(other: Any?): Boolean = other is Chronometer && base == other.base && countDown == other.countDown
+        override fun hashCode(): Int = base.hashCode() * 31 + countDown.hashCode()
+        override fun toString(): String = "Chronometer($base${if (countDown) ", countDown" else ""})"
     }
 }
 

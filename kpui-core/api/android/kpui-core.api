@@ -1218,6 +1218,16 @@ public final class dev/kpui/NotificationStyle$Call : dev/kpui/NotificationStyle 
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/NotificationStyle$Chronometer : dev/kpui/NotificationStyle {
+	public fun <init> (JZ)V
+	public synthetic fun <init> (JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBase ()J
+	public final fun getCountDown ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/NotificationStyle$Conversation : dev/kpui/NotificationStyle {
 	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/Image;)V
 	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/Image;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
