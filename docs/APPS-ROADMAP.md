@@ -756,7 +756,9 @@ Then:
   notification names its thread as the conversation's `key` and carries the contact's photo
   (`icon`, and `senderIcon` on the messages), which K6 got for it: Android 11 and later show
   it among the conversations, with the photo, and its settings keep a channel per
-  conversation. Six cases in `MessagesNotificationsTest`.
+  conversation. The conversation's ⋮ menu has "Notifications", which opens that page for the
+  conversation alone through `Notifications.openSettings` (made for One UI, see below). Seven
+  cases in `MessagesNotificationsTest`, and the `messages-menu` screenshot.
 - Checked on the emulator (Android 17), kpui the default SMS app: an SMS showed as a
   conversation with "Reply" and "Mark as read"; a reply typed into the notification went out
   (`type=2` in `Telephony.Sms`), the incoming one became read, and the notification showed
@@ -774,10 +776,12 @@ Then:
   opened the conversation. Android counts it as a conversation (its shortcut is valid), but One
   UI shows none of the conversation controls: a long press offers only the app's mute and
   settings, and the settings page for the conversation shows the "Messages" channel, since no
-  channel of its own exists until something creates one. So on Samsung's phones one
-  conversation cannot be muted alone yet: the app would have to create the conversation's
-  channel (`setConversationId`) and open its page from a menu, as Google Messages does. The
-  launcher's badge counted the notification, on the phone's icon in the dock, since every kpui
+  channel of its own exists until something creates one. So the conversation's menu got
+  "Notifications", which creates that channel (`setConversationId`, as Google Messages does)
+  and opens One UI's page for the conversation alone. Checked again on the S24: the page showed
+  the contact's photo with Priority, Reminder and Mute; with Mute chosen, the next SMS from the
+  second phone arrived on the conversation's channel at low importance, without sound or
+  pop-up. The launcher's badge counted the notification, on the phone's icon in the dock, since every kpui
   app is one package (FEEDBACK.md 73).
 
 ### S6 · Two SIMs, blocking, spam, search

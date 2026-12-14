@@ -1,11 +1,14 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.messages.Conversation
 import dev.kpui.examples.apps.messages.Delivery
 import dev.kpui.examples.apps.messages.MessageArrival
 import dev.kpui.examples.apps.messages.MessageNotifier
 import dev.kpui.examples.apps.messages.MessageStore
+import dev.kpui.examples.apps.messages.MessagesModel
+import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.SmsPart
 import kotlin.test.Test
@@ -128,5 +131,31 @@ class MessagesNotificationsTest {
         assertSame(photo, style.icon)
         assertTrue(style.messages.all { it.senderIcon === photo })
         assertNull(style.conversationTitle)
+    }
+
+    @Test
+    fun aConversationsMenuOpensItsOwnNotificationSettings() {
+        val store = SampleMessages()
+        lateinit var window: HeadlessWindow
+        val model = MessagesModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, store, SampleDates(), MessageNotifier(store, notifications))
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { MessagesView(model) }
+        window.answerRequests = { r -> r.fallback }
+        try {
+            model.resume()
+            window.advance(0)
+            window.click("conversation-1")
+            window.advance(NAV_SLIDE_MILLIS.toLong())
+            window.click("conversation-menu")
+            window.advance(0)
+            window.clickText("Notifications")
+            window.advance(0)
+            assertEquals(listOf(MessageNotifier.channel.id to "1"), notifications.settingsOpened)
+            assertTrue(!window.shows("Notifications"), "choosing it closes the menu")
+        } finally {
+            window.dispose()
+        }
     }
 }

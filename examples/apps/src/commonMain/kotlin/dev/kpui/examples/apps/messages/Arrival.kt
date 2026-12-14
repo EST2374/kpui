@@ -87,6 +87,13 @@ class MessageNotifier(
     fun clear(thread: Long) = notifications.cancel(idOf(thread))
 
     /**
+     * Opens the system's notification settings of [conversation] alone, where the user mutes
+     * it or gives it a sound of its own; answers whether a page opened.
+     */
+    fun openSettings(conversation: Conversation): Boolean =
+        notifications.openSettings(channel, conversation.id.toString(), conversation.title)
+
+    /**
      * Acts on what the user did with a notification: a tap opens the conversation ([onOpen]),
      * "Mark as read" marks it read. Register it for the channel where the process starts.
      */

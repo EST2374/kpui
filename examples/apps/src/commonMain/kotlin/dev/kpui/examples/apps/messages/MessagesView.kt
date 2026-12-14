@@ -27,6 +27,9 @@ private const val RUN_MILLIS = 2 * 60_000L
  * messages it explains why it needs them.
  */
 class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes()) : View() {
+    // The conversation's menu in its header.
+    private var menuOpen by state(false)
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         navHost(model.nav) { screen ->
@@ -172,6 +175,19 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 text(conversation.title) { size(17.px); weight(FontWeight.SemiBold); ellipsis() }
                 if (!conversation.group && conversation.people.first().name != null) {
                     text(conversation.people.first().formatted) { size(12.px); color(palette.textMuted); ellipsis() }
+                }
+            }
+            if (model.hasNotificationSettings) {
+                val more = div {
+                    id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                    label("More")
+                    active { bg(palette.surfacePressed) }
+                    onClick { menuOpen = !menuOpen }
+                    icon(AppIcons.MoreVertical) { size(22.px) }
+                }
+                // The menu hangs from its button, so it opens below it.
+                more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    item("Notifications") { model.openNotificationSettings(conversation) }
                 }
             }
         }
