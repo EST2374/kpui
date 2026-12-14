@@ -13,8 +13,11 @@ import dev.kpui.editor.model.lsp.asObject
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A project on another machine, opened through [RemoteProtocol]: its [root] there, its files as
@@ -176,8 +179,33 @@ class RemoteProject private constructor(
             return RemoteProject(open, token, scope, randomBytes, root, servers, rpc)
         }
 
+        /** How long a handshake may take, connecting included, before it counts as no answer. */
+        internal const val HANDSHAKE_TIMEOUT_MILLIS = 15_000L
+
         // The client's part of the handshake; returns the transport, ready, and the host's welcome.
+        // Something that accepts the connection but never speaks (another service on the port, or
+        // a socket that connected to itself on a port nobody listens on) would otherwise keep the
+        // form at "Connecting…" for good. The limit runs on the wall clock, on Default: the
+        // caller's dispatcher may be a test's virtual clock, which nothing moves while it waits.
         internal suspend fun handshake(
+            transport: LspTransport,
+            token: String,
+            purpose: String,
+            server: String?,
+            randomBytes: (Int) -> ByteArray,
+            timeoutMillis: Long = HANDSHAKE_TIMEOUT_MILLIS,
+        ): Pair<LspTransport, Map<String, Any?>> {
+            val done = withContext(Dispatchers.Default) {
+                withTimeoutOrNull(timeoutMillis) { exchange(transport, token, purpose, server, randomBytes) }
+            }
+            if (done == null) {
+                transport.close()
+                throw RemoteException("No kpui editor answered there in time: is it running with --serve?")
+            }
+            return done
+        }
+
+        private suspend fun exchange(
             transport: LspTransport,
             token: String,
             purpose: String,
