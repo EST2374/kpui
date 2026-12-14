@@ -542,10 +542,19 @@ private fun appShots(shot: Shot) {
         becomeDefault: Boolean = false,
         writing: Boolean = false,
         chosen: Boolean = false,
-        isDefault: Boolean = writing || chosen,
+        picked: Boolean = false,
+        isDefault: Boolean = writing || chosen || picked,
         menu: Boolean = false,
     ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
+        // Two pictures from the photo picker (S4), the same one twice under two keys.
+        val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
+            override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
+                store.pictures[it] = lake()
+                dev.kpui.examples.apps.messages.Attachment(it)
+            }
+            override fun show(key: String) {}
+        }
         // An MMS that the network announced (S2), in Anna's conversation.
         store.receive(1, dev.kpui.examples.apps.messages.Message(
             "notice", listOf(dev.kpui.examples.apps.messages.MessagePart.NotFetched(184_000L)),
@@ -557,7 +566,7 @@ private fun appShots(shot: Shot) {
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
                 if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
-        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null)
+        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos)
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -574,6 +583,13 @@ private fun appShots(shot: Shot) {
                     "Could you also bring the blue folder from the shelf in the hall? It has the papers " +
                         "for Monday in it, and I left mine at the office this morning, sorry",
                 )
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (picked) {
+                model.attach()
+                model.editDraft("Photos from Saturday")
                 window.advance(0)
                 window.renderFrame()
                 window.advance(0)
@@ -608,6 +624,7 @@ private fun appShots(shot: Shot) {
     messages("messages-sheet-dark", ThemeMode.Dark, 2, chosen = true)
     messages("messages-reply-dark", ThemeMode.Dark, 1, isDefault = true)
     messages("messages-menu", ThemeMode.Light, 1, isDefault = true, menu = true)
+    messages("messages-mms", ThemeMode.Light, 3, picked = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

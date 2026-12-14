@@ -21,7 +21,10 @@ class MessagesActivity : Activity() {
     private lateinit var view: KpuiView
     private val messaging by lazy { Messaging.of(this) }
     private val model by lazy {
-        MessagesModel(AndroidAsker(this) { view }, messaging.store, AndroidDates(this), messaging.notifier)
+        MessagesModel(
+            AndroidAsker(this) { view }, messaging.store, AndroidDates(this), messaging.notifier,
+            photos = AndroidMessagePictures(this) { view },
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

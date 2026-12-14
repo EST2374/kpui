@@ -137,7 +137,7 @@ class MessagesWritingTest {
     }
 
     @Test
-    fun onlyTheDefaultAppWritesAndNotToGroupsYet() {
+    fun onlyTheDefaultAppWrites() {
         roleHeld = false
         val store = SampleMessages()
         val (window, _) = open(store)
@@ -149,8 +149,10 @@ class MessagesWritingTest {
         roleHeld = true
         val (group, _) = open(SampleMessages())
         group.openConversation(3)
-        assertTrue(group.shows("Writing to a group needs picture messages"))
+        // A group is written to with MMS (S4).
+        assertNotNull(group.boundsOf("composer"))
         assertFalse(group.shows("Text message"))
+        assertTrue(group.shows("MMS"))
         group.click("back")
         group.advance(NAV_SLIDE_MILLIS.toLong())
         group.openConversation(1)
