@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `TextInput.password()` hides what is typed: every character shows as a dot,
+  copy and cut do nothing, a double click or a word step takes the whole text, and screen
+  readers read the dots. Input methods learn it from the new `TextKind.Password`; on Android
+  `KpuiView` asks for a password field without suggestions or personalised learning, so the
+  keyboard neither shows nor remembers it.
 - `kpui-core`: `TextInput.includeComposition()` reports what an input method is still composing
   through `onChange` too. Android's keyboards compose every word until a space commits it, so a
   search field that filters as one types needs it; the command palette uses it, and the example

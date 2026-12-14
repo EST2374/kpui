@@ -89,6 +89,12 @@ internal class KpuiInputConnection(
                 type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
                 options = options or EditorInfo.IME_FLAG_NO_ENTER_ACTION
             }
+            // A password or a token: keyboards hide their suggestion strip and keep what is typed
+            // out of their dictionaries, as for an EditText of this type.
+            TextKind.Password -> {
+                type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                if (Build.VERSION.SDK_INT >= 26) options = options or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            }
         }
         outAttrs.inputType = type
         outAttrs.imeOptions = options
@@ -263,7 +269,7 @@ internal class KpuiInputConnection(
     }
 
     // Code starts no word with a capital, wherever the caret is.
-    override fun getCursorCapsMode(reqModes: Int): Int = if (active && kind != TextKind.Code) capsMode(state, reqModes) else 0
+    override fun getCursorCapsMode(reqModes: Int): Int = if (active && kind != TextKind.Code && kind != TextKind.Password) capsMode(state, reqModes) else 0
 
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
         if (!active) return null

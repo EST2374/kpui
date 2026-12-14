@@ -1546,6 +1546,59 @@ class WindowTest {
     }
 
     @Test
+    fun aPasswordShowsDotsAndKeepsItsTextInside() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px); password(); placeholder("Token") } }
+        }
+        window.click(5f, 5f)
+        assertEquals(TextKind.Password, window.focusedTextKind, "keyboards are told not to suggest or learn")
+        window.textInput("s3c")
+        window.textInput("ret")
+        assertEquals("s3cret", view.text, "the value is what was typed")
+        val scene = window.redraw()
+        assertEquals(listOf("••••••"), scene.ops.filterIsInstance<DrawOp.Text>().map { it.layout.text })
+        // The caret stands behind the sixth dot, as behind the sixth character.
+        val caret = scene.quads().single { it.bounds.width == 1.5f }
+        assertEquals(6 * 8.4f, caret.bounds.x, 0.5f, "on a whole pixel")
+        // Carets move and keys edit by the characters the dots stand for.
+        window.keyDown(Keys.Home)
+        window.keyDown(Keys.Right)
+        window.keyDown(Keys.Right)
+        window.textInput("x")
+        assertEquals("s3xcret", view.text)
+        assertEquals(ImeText("s3xcret", 3, 3), window.imeText, "input methods still edit the real text")
+
+        // Nothing of it leaves the field: copy and cut do nothing.
+        host.clipboardText = "before"
+        window.keyDown("a", Modifiers(control = true))
+        window.keyDown("c", Modifiers(control = true))
+        window.keyDown("x", Modifiers(control = true))
+        assertEquals("before", host.clipboardText)
+        assertEquals("s3xcret", view.text, "cut removes nothing either")
+        // A word step goes to the start or the end: words would tell the password's shape.
+        window.keyDown(Keys.End)
+        window.keyDown(Keys.Left, Modifiers(control = true))
+        window.textInput("<")
+        assertEquals("<s3xcret", view.text)
+        // A screen reader reads the dots, not the text.
+        window.redraw()
+        assertEquals("••••••••", window.semantics().find("Token")!!.value)
+        // Pasting into it still works.
+        window.keyDown("a", Modifiers(control = true))
+        window.keyDown("v", Modifiers(control = true))
+        assertEquals("before", view.text)
+    }
+
+    @Test
+    fun aPasswordsDotsKeepASurrogatePairOneCharacter() {
+        val shown = masked("a😀b")
+        assertEquals(4, shown.length, "offsets into the text are offsets into the dots")
+        assertEquals("•͏", shown.substring(1, 3))
+        assertEquals('•', shown[0])
+        assertEquals('•', shown[3])
+    }
+
+    @Test
     fun aCompositionIsShownUnderlinedAndBecomesTextWhenCommitted() {
         val (window, view, _) = window {
             div { textInput(text, { text = it }) { w(150.px) } }

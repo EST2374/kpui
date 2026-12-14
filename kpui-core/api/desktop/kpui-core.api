@@ -2126,10 +2126,12 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun caretColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun includeComposition ()Ldev/kpui/TextInput;
 	public final fun isMultiLine ()Z
+	public final fun isPassword ()Z
 	public final fun isReadOnly ()Z
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
+	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
 	public final fun placeholderColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionColor-pUXEatA (I)Ldev/kpui/TextInput;
@@ -2156,6 +2158,7 @@ public final class dev/kpui/TextInputKt {
 public final class dev/kpui/TextKind : java/lang/Enum {
 	public static final field Code Ldev/kpui/TextKind;
 	public static final field Line Ldev/kpui/TextKind;
+	public static final field Password Ldev/kpui/TextKind;
 	public static final field Prose Ldev/kpui/TextKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/TextKind;
