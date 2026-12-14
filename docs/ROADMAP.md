@@ -59,7 +59,9 @@ in parallel on branches of their own.
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
-   the messenger loses none of their contacts.
+   the messenger loses none of their contacts. From there on the apps also aim at privacy
+   (added 2026-12-14): as little data as possible to Samsung and Google, the rest to EU or
+   self-hosted services, as far as a stock phone allows (X4 to X6).
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -2257,11 +2259,31 @@ can be a kpui app, without Samsung's or Google's services, and on which switchin
 nothing: whatever a person had before comes along. Each change is optional; nothing forces a
 user to give up an app they want to keep.
 
+From this track on the apps also aim at privacy (added 2026-12-14): as little data as possible
+goes to Samsung, Google or any other company, and what has to leave the phone goes to a service
+in the EU, one the user runs, or one the user picked. Three levels, from fully in kpui's hands
+to barely at all:
+
+1. **The kpui apps themselves (X4).** Entirely ours: no tracking, no Google libraries, every
+   request to a server the user can see and change. This holds on every phone.
+2. **A stock phone (X5).** On Samsung's One UI or a Pixel with Google's Android the system
+   itself talks to Samsung and Google, and no app can stop that without root. What an app can
+   do is show what is shared, lead to the switches that reduce it, and make the replaced apps
+   unnecessary, so that they can be turned off. Less, not nothing; the apps say so honestly.
+3. **A phone without Google (X6).** Where the bootloader can be unlocked, a system without
+   Google's services (/e/OS from France, LineageOS, GrapheneOS on Pixels) removes the rest, and
+   the kpui apps cover what Google's apps did. kpui builds no system of its own; it makes sure
+   its apps are complete there.
+
 - [ ] X1 Downloads through F-Droid
 - [ ] X2 Replacing Samsung's and Google's apps and services · Depends on: X1, the items of
   [APPS-ROADMAP.md](APPS-ROADMAP.md)
 - [ ] X3 Moving from WhatsApp to the messenger, contacts included · Depends on: the messenger's
   C1 to C5 ([MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md)), U3
+- [ ] X4 Private by default: EU and self-hosted services in every kpui app · Depends on: — (the
+  rules apply at once to new apps; the audit of the existing ones can start any time)
+- [ ] X5 Less data to Samsung and Google on a stock phone · Depends on: X2, W9
+- [ ] X6 Complete on phones without Google's services · Depends on: X1, X2, X4
 
 **X1 · Downloads through F-Droid.** The launcher and the apps go into F-Droid's main repository,
 built by F-Droid from the source: reproducible builds, no proprietary dependencies (no Google
@@ -2296,6 +2318,70 @@ or it puts them off. So:
   (MESSENGER-ROADMAP.md, "Not planned"). The import only reads what WhatsApp lets the user
   export.
 - A guided first start: what comes along, what does not (calls, status) and how to undo it.
+
+**X4 · Private by default.** Rules for every kpui app and for the framework, so that privacy
+does not depend on remembering it per app:
+
+- The framework itself makes no network request and asks for no permission; `kpui-core` and
+  `kpui-components` stay without `INTERNET` in their Android manifests, and a test or a check in
+  `verify` keeps it so. An app built on kpui sends only what its author sends.
+- The apps: no analytics, no advertising ID, no crash reporter of a company, no Google Play
+  Services, no Firebase. The feedback button ("for later" in "What comes next") sends nothing
+  without the user seeing it first, and to the project's own place.
+- Every server an app talks to is a setting with a default that needs no account and is in the
+  EU or self-hostable, and the app's privacy page names it with its operator and policy (as the
+  messenger's C10 does). Defaults to start from, each to be confirmed in its PR: the launcher's
+  web search (today `google.com`) goes to a search engine the user picks, defaulting to a
+  European one (Ecosia, Qwant or Startpage); weather from the national service or Open-Meteo
+  (W5); maps from OpenStreetMap tiles of a European host (W8); push through UnifiedPush with a
+  distributor the user chooses (ntfy, self-hosted or an EU instance), never Firebase; contacts
+  and calendar sync over CardDAV and CalDAV to a server of the user's choice (Nextcloud, or an
+  EU provider such as mailbox.org or Posteo); the messenger's homeserver and identity server in
+  the EU (C11's guide); backups encrypted on the phone before they go anywhere.
+- No service of kpui's own is a hard dependency. Where a default needs a server that does not
+  exist in a usable form (a push distributor, say), the project may run one in the EU, but the
+  app works with any other, and the guide to run it oneself comes with it. Running services
+  makes the project the processor of other people's data under the GDPR, so each one needs the
+  maintainer's decision.
+- Fonts, icons and pictures come with the app; nothing is loaded from a CDN at run time.
+- A test per app with a mock HTTP engine checks that it talks only to the configured servers
+  (as C10 does for the messenger), and `examples/apps` gets a page that lists, per app, every
+  server and why.
+- The first item: go through the existing apps (launcher, photos, messages, phone, calculator,
+  the gallery) and the web gallery, and list every request they make today.
+
+**X5 · Less data to Samsung and Google on a stock phone.** Without root an app cannot stop the
+system's own traffic: Samsung's account, its diagnostics and Galaxy Store, Google Play Services,
+location accuracy, backup to Samsung Cloud or Google Drive. What kpui can do:
+
+- A privacy check, a page in W9's settings: what the phone shares and with whom, each line with
+  its state where Android lets an app read it and a button to the system's page that changes it.
+  The switches that exist on most phones: deleting the advertising ID (Android 12 and later),
+  usage and diagnostics, Google's location accuracy and Wi-Fi and Bluetooth scanning, backup,
+  personalised ads, Samsung's customisation service and Smart suggestions, Private DNS set to a
+  European resolver (DNS4EU, or Quad9 in Switzerland), and which apps may use location, the
+  microphone and contacts.
+- Once a kpui app has replaced one of Samsung's or Google's (X2), the check offers to disable
+  the old one ("Disable" in the app's info page). Removing system apps for the user (`pm
+  uninstall --user 0` over adb or Shizuku) is a guide, not a button: it can break updates and
+  other apps, and the guide says what is safe on which phone and how to undo it.
+- Google Play Services stay where the user needs them: banking apps, some games and Google Pay
+  depend on them and on Play Integrity. The check says this plainly rather than promising a
+  phone without Google on a stock system.
+- An optional on-device firewall (Android's `VpnService`, as NetGuard and RethinkDNS do) that
+  blocks known tracking hosts and shows which app talks to whom. It takes the phone's only VPN
+  slot, so it is off by default and may become an app of its own or be left to those apps.
+- Checked on the maintainer's Galaxy S24 (One UI) and on a Pixel; Samsung's switches move
+  between One UI versions, so each line names the version it was checked on.
+
+**X6 · Complete on phones without Google's services.** On /e/OS, LineageOS (without GApps) and
+GrapheneOS (without sandboxed Play) every kpui app works fully: no crash when Play Services are
+missing, push through UnifiedPush, location from the system (no fused location provider), maps,
+contacts and calendar from X4's choices. The F-Droid builds (X1) are the ones tested. A page in
+the docs lists which phones can run such a system: Pixels and many older or mid-range phones
+can; recent Samsung phones mostly cannot, since their bootloaders are locked in many regions
+and unlocking trips Knox for good, so on them X5 is as far as it goes. Checked on an emulator
+image without Google APIs and, when one is at hand, a real phone with /e/OS or GrapheneOS.
 
 ## Performance expectations
 
