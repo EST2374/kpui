@@ -124,6 +124,7 @@ class KpuiView @JvmOverloads constructor(
         // change: a launcher over the wallpaper looked washed out.
         if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         updateAppearance(resources.configuration)
+        KpuiInitProvider.remember(context)
         ImageMemory.watch(context)
         AndroidNotifications.installIfNone(context)
     }

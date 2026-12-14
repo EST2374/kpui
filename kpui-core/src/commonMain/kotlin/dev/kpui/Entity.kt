@@ -59,6 +59,56 @@ open class Entity {
     protected fun <T> state(initial: T): StateProperty<T> = StateProperty(this, initial)
 
     /**
+     * A [state] property kept in [settings] under [key], so it survives the app's end: read from
+     * there the first time it is read ([initial] if nothing is saved), and saved there on every
+     * assignment of a different value.
+     *
+     * ```
+     * class GridModel : Entity() {
+     *     var columns by saved("grid.columns", 3)
+     * }
+     * ```
+     */
+    protected fun saved(key: String, initial: String, settings: SettingsStore = Kpui.settings): SavedProperty<String> =
+        SavedProperty(this, settings, key, initial, { it }) { it }
+
+    /** A [state] property kept in [settings] under [key] (see the [String] overload). */
+    protected fun saved(key: String, initial: Int, settings: SettingsStore = Kpui.settings): SavedProperty<Int> =
+        SavedProperty(this, settings, key, initial, String::toIntOrNull) { it.toString() }
+
+    /** A [state] property kept in [settings] under [key] (see the [String] overload). */
+    protected fun saved(key: String, initial: Long, settings: SettingsStore = Kpui.settings): SavedProperty<Long> =
+        SavedProperty(this, settings, key, initial, String::toLongOrNull) { it.toString() }
+
+    /** A [state] property kept in [settings] under [key] (see the [String] overload). */
+    protected fun saved(key: String, initial: Float, settings: SettingsStore = Kpui.settings): SavedProperty<Float> =
+        SavedProperty(this, settings, key, initial, String::toFloatOrNull) { it.toString() }
+
+    /** A [state] property kept in [settings] under [key] (see the [String] overload). */
+    protected fun saved(key: String, initial: Double, settings: SettingsStore = Kpui.settings): SavedProperty<Double> =
+        SavedProperty(this, settings, key, initial, String::toDoubleOrNull) { it.toString() }
+
+    /** A [state] property kept in [settings] under [key] (see the [String] overload). */
+    protected fun saved(key: String, initial: Boolean, settings: SettingsStore = Kpui.settings): SavedProperty<Boolean> =
+        SavedProperty(this, settings, key, initial, String::toBooleanStrictOrNull) { it.toString() }
+
+    /**
+     * A [state] property of any type kept in [settings] under [key], written as text by [encode]
+     * and read back by [decode]; a text [decode] cannot read (`null`) counts as nothing saved.
+     *
+     * ```
+     * var sort by saved("sort", Sort.Newest, encode = { it.name }, decode = { name -> Sort.entries.find { it.name == name } })
+     * ```
+     */
+    protected fun <T> saved(
+        key: String,
+        initial: T,
+        settings: SettingsStore = Kpui.settings,
+        encode: (T) -> String,
+        decode: (String) -> T?,
+    ): SavedProperty<T> = SavedProperty(this, settings, key, initial, decode, encode)
+
+    /**
      * Says that this entity changed: runs its observers and redraws the views that depend on
      * it. Those are the entity itself if it is a [View], and every view that read one of its
      * [state] properties when it last rendered. Other views are left as they are.
@@ -170,6 +220,43 @@ class StateProperty<T> internal constructor(private val owner: Entity?, initial:
         if (this.value == value) return
         this.value = value
         if (owner != null) owner.notify() else Kpui.invalidate()
+    }
+}
+
+/**
+ * The delegate behind [Entity.saved]: a [StateProperty] whose value is read from [SettingsStore] the
+ * first time and written there whenever it changes.
+ */
+class SavedProperty<T> internal constructor(
+    private val owner: Entity,
+    private val settings: SettingsStore,
+    private val key: String,
+    private val initial: T,
+    private val decode: (String) -> T?,
+    private val encode: (T) -> String,
+) : ReadWriteProperty<Any?, T> {
+    // Read lazily, so an entity made before the app set its settings host still finds its value.
+    @Volatile private var loaded = false
+    @Volatile private var value: T = initial
+
+    override fun getValue(thisRef: Any?, property: KProperty<*>): T {
+        Kpui.trackRead(owner)
+        load()
+        return value
+    }
+
+    override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        load()
+        if (this.value == value) return
+        this.value = value
+        settings[key] = encode(value)
+        owner.notify()
+    }
+
+    private fun load() {
+        if (loaded) return
+        value = settings[key]?.let(decode) ?: initial
+        loaded = true
     }
 }
 
@@ -333,6 +420,48 @@ object Kpui {
      * replace and cancel them, and handle what the user does with them. Safe from any thread.
      */
     val notifications = Notifications()
+
+    @Volatile private var chosenSettingsHost: SettingsHost? = null
+    @Volatile private var settingsStores: Map<String, SettingsStore> = emptyMap()
+
+    /**
+     * Where [settings] keeps its values: on Android the app's `SharedPreferences`, found without
+     * any setup; on the desktop memory until the app sets a `dev.kpui.desktop.FileSettingsHost`
+     * (`DesktopStorage.install(app)` does); in tests whatever the test sets, a
+     * [MemorySettingsHost] for instance. Set it before the first [settings] call: a [SettingsStore]
+     * got before keeps the host it had.
+     */
+    @ExperimentalKpuiApi
+    var settingsHost: SettingsHost
+        get() = chosenSettingsHost ?: exclusive {
+            chosenSettingsHost ?: (platformSettingsHost() ?: MemorySettingsHost()).also { chosenSettingsHost = it }
+        }
+        set(value) = exclusive {
+            chosenSettingsHost = value
+            settingsStores = emptyMap()
+        }
+
+    /**
+     * The app's settings, a few values kept between runs ([SettingsStore]): `Kpui.settings["sort"]`,
+     * `Kpui.settings.int("columns")`. In an entity, [Entity.saved] keeps a property there.
+     */
+    val settings: SettingsStore get() = settings(SettingsStore.DEFAULT)
+
+    /**
+     * The app's settings store [name], for an app that keeps several apart (one per screen or
+     * per feature); on Android the preferences file of that name, on the desktop `name.properties`.
+     */
+    fun settings(name: String): SettingsStore = settingsStores[name] ?: exclusive {
+        @OptIn(ExperimentalKpuiApi::class)
+        settingsStores[name] ?: SettingsStore(name, settingsHost).also { settingsStores = settingsStores + (name to it) }
+    }
+
+    /**
+     * The app's secrets, such as an access token or the key of a database ([Secrets]): kept
+     * encrypted, where no other app can read them. Android's Keystore; the Secret Service on the
+     * Linux desktop once the app names itself (`DesktopStorage.install(app)`).
+     */
+    val secrets = Secrets()
 
     /**
      * Where the window size classes begin, for every window ([windowSizeClass]). Assigning it
