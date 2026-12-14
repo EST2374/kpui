@@ -45,7 +45,7 @@ Messages
 - [x] S2 Becoming the default SMS app · Depends on: S1, K6
 - [x] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
 - [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
-- [ ] S5 Notifications with reply · Depends on: S2, K6
+- [x] S5 Notifications with reply · Depends on: S2, K6
 - [ ] S6 Two SIMs, blocking, spam, search · Depends on: S3
 - [ ] S7 Backup and moving back · Depends on: S2
 
@@ -746,6 +746,28 @@ Then:
   reply that sends from the notification (`RemoteInput`) and "Mark as read". A channel per
   conversation lets Android's settings mute one.
 - The launcher's badges (H9) count them like any other app's.
+- Done: a conversation with one person has "Reply" beside "Mark as read". The reply goes as
+  SMS through the store's `send` (outbox, sent and delivery reports as in S3) without the
+  app, marks the conversation read, keeps a draft the user wrote in the app, and posts the
+  notification again with the reply under the messages it answered, quietly (`alertOnce`):
+  Android shows a reply as busy until the app posts again, so an empty reply posts again too.
+  The next message notifies as before. A group gets no reply, since that would be MMS (S4);
+  a reply while the conversation is on screen goes in and takes the notification away. Each
+  notification names its thread as the conversation's `key` and carries the contact's photo
+  (`icon`, and `senderIcon` on the messages), which K6 got for it: Android 11 and later show
+  it among the conversations, with the photo, and its settings keep a channel per
+  conversation. Six cases in `MessagesNotificationsTest`.
+- Checked on the emulator (Android 17), kpui the default SMS app: an SMS showed as a
+  conversation with "Reply" and "Mark as read"; a reply typed into the notification went out
+  (`type=2` in `Telephony.Sms`), the incoming one became read, and the notification showed
+  "You" and the reply under it. A long press offered Priority, Default and Silent for that
+  conversation alone, and its settings page showed it under "Messages" with its own sound and
+  vibration: turning vibration off there changed only that conversation's channel. Android
+  keeps the importance of the default SMS app's channels, so Silent is greyed out there and
+  choosing it in the shade changes nothing; muting one conversation is its sound and
+  vibration. A contact with a photo showed it beside the notification, and a tap opened the
+  conversation. Two senders gave two conversations. Not checked yet: the S24 (One UI) and the
+  launcher's badge count with these notifications.
 
 ### S6 · Two SIMs, blocking, spam, search
 

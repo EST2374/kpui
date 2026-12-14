@@ -141,7 +141,7 @@ class MessagesDefaultAppTest {
             style.messages.map { it.text },
         )
         assertEquals("Anna Berg", style.messages.last().sender)
-        assertEquals(listOf("read"), shown.actions.map { it.id })
+        assertEquals(listOf("reply", "read"), shown.actions.map { it.id })
 
         // "Mark as read" from the notification, without the app.
         notifier.respond(NotificationResponse(shown.id, MessageNotifier.channel.id, action = MessageNotifier.READ, target = shown.target))

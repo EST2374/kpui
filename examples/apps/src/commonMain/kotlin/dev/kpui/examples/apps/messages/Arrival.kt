@@ -42,8 +42,12 @@ class MessageArrival(
 
 /**
  * The notifications of the messages app: one per conversation with unread messages (K6's
- * conversation style), which a tap opens and "Mark as read" clears. A conversation the user
- * has on screen gets none; its messages are marked read instead.
+ * conversation style), which a tap opens and "Mark as read" clears (S2). A conversation with
+ * one person can be answered from its notification (S5): the reply goes as SMS without the
+ * app, and the notification shows it until the next message comes. Each conversation is one
+ * that Android knows by its thread ([NotificationStyle.Conversation.key]), with the contact's
+ * photo, so the user can mute it alone in the system's settings. A conversation the user has
+ * on screen gets none; its messages are marked read instead.
  *
  * They are posted through [notifications], a host of their own with the app's icon and
  * activity; what the user does with them comes back through [Kpui.notifications] for
@@ -94,34 +98,83 @@ class MessageNotifier(
                 store.markRead(thread)
                 clear(thread)
             }
+            REPLY -> reply(thread, response.reply.orEmpty())
         }
+    }
+
+    /**
+     * Sends [text] to conversation [thread] from its notification, marks the conversation read
+     * and shows the reply under what it answered, quietly. Android shows the notification as
+     * busy until it is posted again, so it is posted again also when nothing was sent.
+     */
+    suspend fun reply(thread: Long, text: String) {
+        val conversation = store.conversation(thread)
+        val to = conversation?.people?.singleOrNull()
+        val body = text.trim()
+        if (conversation == null || to == null || body.isEmpty()) {
+            update(thread)
+            return
+        }
+        val answered = store.messages(thread).filter { !it.outgoing && !it.read }.takeLast(SHOWN - 1)
+        // Sending clears the draft, which the user wrote in the app, not here: keep it.
+        val draft = store.draft(thread)
+        store.send(thread, to.number, body)
+        if (draft.isNotEmpty()) store.saveDraft(thread, draft)
+        store.markRead(thread)
+        if (visible == thread) {
+            notifications.cancel(idOf(thread))
+            return
+        }
+        val sent = store.messages(thread).lastOrNull { it.outgoing && it.text == body }
+            ?: Message("reply", listOf(MessagePart.Text(body)), answered.lastOrNull()?.at ?: 0L, outgoing = true)
+        notifications.post(notificationOf(conversation, answered + sent, quiet = true))
     }
 
     /** The conversation a notification or its [target][Notification.target] belongs to. */
     fun threadOf(response: NotificationResponse): Long? =
         response.target?.removePrefix(TARGET)?.toLongOrNull() ?: response.id.removePrefix(ID).toLongOrNull()
 
-    /** The notification for [conversation] with its [unread] messages, oldest first. */
-    fun notificationOf(conversation: Conversation, unread: List<Message>): Notification {
-        val last = unread.last()
-        val messages = unread.map { m ->
-            NotificationMessage(textOf(m), m.at, (m.from ?: conversation.people.singleOrNull())?.shown ?: conversation.title)
+    /**
+     * The notification for [conversation] with [messages], oldest first: the unread ones, and
+     * after a reply from the notification the user's own. A [quiet] one updates what is shown
+     * without a sound.
+     */
+    fun notificationOf(conversation: Conversation, messages: List<Message>, quiet: Boolean = false): Notification {
+        val last = messages.last()
+        val shown = messages.map { m ->
+            if (m.outgoing) {
+                NotificationMessage(textOf(m), m.at, sender = null)
+            } else {
+                val from = m.from ?: conversation.people.singleOrNull()
+                // Only a conversation with one person has a photo: the store has no one else's.
+                NotificationMessage(textOf(m), m.at, from?.shown ?: conversation.title, if (conversation.group) null else conversation.photo)
+            }
         }
+        // Replies go as SMS, so a group, which needs MMS (S4), is not answered from here.
+        val actions = if (conversation.group) listOf(NotificationAction(READ, "Mark as read"))
+        else listOf(NotificationAction(REPLY, "Reply", reply = "Message"), NotificationAction(READ, "Mark as read"))
         return Notification(
             id = idOf(conversation.id),
             channel = channel,
             title = conversation.title,
-            text = textOf(last),
+            text = if (last.outgoing) "You: " + textOf(last) else textOf(last),
             target = TARGET + conversation.id,
-            actions = listOf(NotificationAction(READ, "Mark as read")),
-            style = NotificationStyle.Conversation(messages, conversationTitle = if (conversation.group) conversation.title else null),
+            actions = actions,
+            style = NotificationStyle.Conversation(
+                shown,
+                conversationTitle = if (conversation.group) conversation.title else null,
+                key = conversation.id.toString(),
+                icon = conversation.photo,
+            ),
             // No group: K6 posts no group summary, and Android 17 then makes one of its own
             // whose tap opens the package's first launcher activity (FEEDBACK.md).
             time = last.at,
+            alertOnce = quiet,
         )
     }
 
-    private fun textOf(message: Message): String = snippetOf(message)
+    // Without the list's "You: ": the conversation style names the sender itself.
+    private fun textOf(message: Message): String = snippetOf(if (message.outgoing) message.copy(outgoing = false) else message)
 
     companion object {
         /** The channel of new messages. */
@@ -132,6 +185,9 @@ class MessageNotifier(
 
         /** The action that marks a conversation read. */
         const val READ = "read"
+
+        /** The action that answers a conversation from its notification. */
+        const val REPLY = "reply"
 
         private const val ID = "conversation-"
         private const val TARGET = "conversation/"
