@@ -82,7 +82,7 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
   with a reply action that takes text. Android uses `NotificationManager` with channels and
   `RemoteInput`, the desktop uses `org.freedesktop.Notifications` on Linux and the tray
   elsewhere. A tap opens the app at the place the notification names.
-- **K7 · Secrets.** A place to keep a session's access token and the store's key that no other
+- **K7 · Secrets** (done as `Kpui.secrets` and `Kpui.settings`, see ROADMAP.md). A place to keep a session's access token and the store's key that no other
   app can read: Android's Keystore, the Secret Service (libsecret) on Linux, and the Keychain
   and Credential Manager once those platforms have windows. FEEDBACK, launcher point 7 (no place
   for settings) is the plain half of this; both may land together.

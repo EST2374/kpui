@@ -28,6 +28,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   on Android 11 and later gets a channel of its own there (`RecordedNotifications.settingsOpened`
   lists the calls in tests). The messages example answers from its notifications
   with them (APPS-ROADMAP.md, S5).
+- `kpui-core`: settings and secrets (roadmap K7). `Kpui.settings` keeps a few values between
+  runs, by key and in stores by name, with typed calls (`int`, `boolean`, `lines`, ...);
+  `Entity.saved(key, initial)` is a `state` property kept there. `Kpui.secrets` keeps tokens
+  and keys encrypted: in the Android Keystore, and in the Linux desktop's Secret Service. Android
+  needs no setup (`KpuiInitProvider` in kpui-core's manifest); a desktop program calls
+  `DesktopStorage.install(app)`. Hosts are experimental: `SettingsHost`, `SecretsHost`,
+  `AndroidSettingsHost`, `AndroidSecrets`, `FileSettingsHost`, `SecretServiceSecrets`, and
+  `MemorySettingsHost` and `MemorySecrets` for tests.
 - The editor example keeps its undo history when Android ends the process (roadmap EM2):
   `Document.encodeHistory` and `restoreHistory`, written on pause next to the open files.
 - The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
