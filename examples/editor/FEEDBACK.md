@@ -276,6 +276,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     shows in the form as it is typed, and an Android keyboard may learn it. *Would help:* a
     `password()` on `TextInput` that draws dots and tells input methods (`TYPE_TEXT_VARIATION_PASSWORD`,
     no suggestions).
+    *Done in kpui:* `TextInput.password()` draws a dot per character, refuses copy and cut, and
+    gives input methods `TextKind.Password`, which Android's keyboards get as a password field
+    without suggestions or personalised learning; the token field uses it.
 50. **Code for the JVM on both the desktop and Android had no place.** The socket transport is
     the same on both, but the default hierarchy has no group for them, and with the
     `com.android.kotlin.multiplatform.library` plugin `withAndroidTarget()` does not match;
