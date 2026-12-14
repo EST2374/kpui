@@ -152,6 +152,10 @@ class TextInput internal constructor(
     private val shown: String
         get() = if (!composing) value else value.substring(0, selectionStart) + edit.composition + value.substring(selectionEnd)
 
+    /** Whether it hides its text, from [password]. */
+    var isPassword: Boolean = false
+        private set
+
     private var placeholder = ""
     private var placeholderColor: Color? = null
     private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
@@ -212,7 +216,11 @@ class TextInput internal constructor(
             caretBounds { if (edit.caretHeight > 0f) Rect(edit.caretX, edit.caretY, 1f, edit.caretHeight) else null }
             val input = this
             imeEditable(object : ImeEditable {
-                override val textKind: TextKind get() = if (isMultiLine) TextKind.Prose else TextKind.Line
+                override val textKind: TextKind get() = when {
+                    isPassword -> TextKind.Password
+                    isMultiLine -> TextKind.Prose
+                    else -> TextKind.Line
+                }
                 override fun imeText(): ImeText = input.imeText()
                 override fun imeSelect(start: Int, end: Int) = input.imeSelect(start, end)
                 override fun imeCompose(start: Int, end: Int): String = input.imeCompose(start, end)
@@ -303,11 +311,36 @@ class TextInput internal constructor(
 
     fun placeholder(text: String): TextInput = apply { placeholder = text }
 
+    /**
+     * Hides the text, as a field for a password or a token does: every character shows as a dot,
+     * nothing of it can be copied or cut, a double click selects all of it and a word step goes
+     * to its start or end, since words would tell its shape. Input methods are told it is a
+     * password: Android's keyboards then neither suggest nor learn what is typed. Screen readers
+     * read the dots. The value itself is the text typed, as always.
+     */
+    fun password(): TextInput = apply { isPassword = true }
+
+    /**
+     * [text] as shown: a dot for every character of a [password], the text itself otherwise.
+     * The last dots are kept, so that a blinking caret's frames make no new string.
+     */
+    private fun displayed(text: String): String {
+        if (!isPassword) return text
+        if (text != maskedFor) {
+            maskedFor = text
+            maskedText = masked(text)
+        }
+        return maskedText
+    }
+
+    private var maskedFor = ""
+    private var maskedText = ""
+
     /** The placeholder, which a screen reader reads as the field's label when it has none. */
     internal val placeholderText: String get() = placeholder
 
-    /** The text as the field shows it. */
-    internal val currentText: String get() = value
+    /** The text as the field shows it: dots for a [password]. */
+    internal val currentText: String get() = displayed(value)
 
     /** Replaces the text, as an assistive technology asks to: the caller's `onChange` decides. */
     internal fun replaceText(text: String) = change(text)
@@ -457,8 +490,9 @@ class TextInput internal constructor(
     override val renderedChildren: List<Element> get() = emptyList()
 
     override fun describe(into: MutableList<String>) {
-        into.add("value=\"$boundValue\"")
+        into.add("value=\"${displayed(boundValue)}\"")
         if (isReadOnly) into.add("readOnly")
+        if (isPassword) into.add("password")
         if (placeholder.isNotEmpty()) into.add("placeholder=\"$placeholder\"")
         if (placeholderColor != null) into.add("placeholderColor=$placeholderColor")
         if (isMultiLine) {
@@ -515,8 +549,9 @@ class TextInput internal constructor(
     private var magnifierPopover: Popover? = null
     private var toolbarPopover: Popover? = null
 
-    /** What the toolbar was built for: whether there was a selection and something to paste. */
+    /** What the toolbar was built for: whether there was a selection, all of the text, and something to paste. */
     private var toolbarFor = -1
+    private var toolbarEmpty = false
 
     /**
      * The content and the popovers a finger's selection shows now. The popovers are kept while
@@ -539,14 +574,18 @@ class TextInput internal constructor(
             list.add(magnifierPopover ?: magnifierPopover().also { magnifierPopover = it })
         } else if (edit.toolbar) {
             val canPaste = !isReadOnly && !cx.clipboardText.isNullOrEmpty()
-            val key = (if (hasSelection) 1 else 0) + (if (canPaste) 2 else 0) + (if (value.isEmpty()) 4 else 0)
+            val all = selectionStart == 0 && selectionEnd == value.length
+            val key = (if (hasSelection) 1 else 0) + (if (canPaste) 2 else 0) + (if (value.isEmpty()) 4 else 0) + (if (all) 8 else 0)
             var toolbar = toolbarPopover
             if (toolbar == null || key != toolbarFor) {
-                toolbar = toolbarPopover(textActions(cx, canPaste))
+                val actions = textActions(cx, canPaste)
+                toolbarEmpty = actions.isEmpty()
+                toolbar = toolbarPopover(actions)
                 toolbarPopover = toolbar
                 toolbarFor = key
             }
-            list.add(toolbar)
+            // A password all selected, with nothing to paste, has no entry to show.
+            if (!toolbarEmpty) list.add(toolbar)
         }
         return list
     }
@@ -555,14 +594,15 @@ class TextInput internal constructor(
     private fun textActions(cx: Window, canPaste: Boolean): List<TextAction> {
         fun action(name: String, label: String, run: () -> Unit) = TextAction(name, actionLabels[name] ?: label, run)
         val actions = ArrayList<TextAction>(4)
-        if (hasSelection && !isReadOnly) {
+        // A password's text never leaves the field.
+        if (hasSelection && !isReadOnly && !isPassword) {
             actions.add(action("cut", "Cut") {
                 cx.clipboardText = value.substring(selectionStart, selectionEnd)
                 replace(selectionStart, selectionEnd, "", upstream = false)
                 edit.toolbar = false
             })
         }
-        if (hasSelection) {
+        if (hasSelection && !isPassword) {
             actions.add(action("copy", "Copy") {
                 cx.clipboardText = value.substring(selectionStart, selectionEnd)
                 // Copied, the selection has done its work: the caret goes to its end, and text
@@ -693,7 +733,7 @@ class TextInput internal constructor(
         // The long press does not wait for the lift to focus: the selection needs the keyboard.
         window?.focus(elementId)
         val offset = caretAt(event).offset
-        if (value.isEmpty() || isSpaceAround(offset)) {
+        if (value.isEmpty() || (!isPassword && isSpaceAround(offset))) {
             // Text that only shows has no caret to place: nothing to select there.
             if (isReadOnly) {
                 select(offset, offset)
@@ -808,7 +848,7 @@ class TextInput internal constructor(
             val line = full.lineAt(at)
             val start = full.lineStart(line)
             val end = max(start, full.lineEnd(line))
-            val layout = cx.text.layout(value.substring(start, end), style)
+            val layout = cx.text.layout(displayed(value.substring(start, end)), style)
             val caret = layout.caretX(Caret(edit.cursor - start, edit.upstream))
             val textX = cx.snap(bounds.x + bounds.width / 2f - caret)
             val textY = cx.snap(bounds.y + (bounds.height - layout.height) / 2f)
@@ -1028,7 +1068,10 @@ class TextInput internal constructor(
         return offset + step
     }
 
+    // A password has no words to show: a word step, or a double click, takes all of it.
+
     private fun wordStart(offset: Int): Int {
+        if (isPassword) return 0
         var i = offset
         while (i > 0 && !value[i - 1].isLetterOrDigit()) i--
         while (i > 0 && value[i - 1].isLetterOrDigit()) i--
@@ -1036,6 +1079,7 @@ class TextInput internal constructor(
     }
 
     private fun wordEnd(offset: Int): Int {
+        if (isPassword) return value.length
         var i = offset
         while (i < value.length && !value[i].isLetterOrDigit()) i++
         while (i < value.length && value[i].isLetterOrDigit()) i++
@@ -1043,6 +1087,7 @@ class TextInput internal constructor(
     }
 
     private fun selectWordAt(offset: Int) {
+        if (isPassword) return select(0, value.length)
         var start = offset
         var end = offset
         while (start > 0 && value[start - 1].isLetterOrDigit()) start--
@@ -1054,7 +1099,8 @@ class TextInput internal constructor(
         if (extend) select(edit.anchor, target, upstream) else select(target, target, upstream)
     }
 
-    private fun layoutOf(cx: Window, text: String = value): TextLayout = cx.text.layout(text, textStyle, wrapWidth)
+    /** The text laid out as shown, dots for a [password]: carets and hit tests go by it. */
+    private fun layoutOf(cx: Window): TextLayout = cx.text.layout(displayed(value), textStyle, wrapWidth)
 
     /**
      * Moves the caret [distance] down (up when negative) in a text area: to the line there, as
@@ -1156,11 +1202,12 @@ class TextInput internal constructor(
                 }
             }
             "a" -> if (mods.primary) select(0, value.length) else event.propagate()
+            // A password's text never leaves the field: copy and cut do nothing there.
             "c" -> if (mods.primary) {
-                if (hasSelection) cx.clipboardText = value.substring(selectionStart, selectionEnd)
+                if (hasSelection && !isPassword) cx.clipboardText = value.substring(selectionStart, selectionEnd)
             } else event.propagate()
             "x" -> if (mods.primary) {
-                if (hasSelection) {
+                if (hasSelection && !isPassword) {
                     cx.clipboardText = value.substring(selectionStart, selectionEnd)
                     replace(selectionStart, selectionEnd, "", upstream = false)
                 }
@@ -1215,7 +1262,7 @@ class TextInput internal constructor(
 
         override fun buildLayout(cx: Window): LayoutNode {
             val inherited = cx.textStyle
-            val text = shown
+            val text = displayed(shown)
             val kept = keptNode
             if (kept != null && text == laidOutValue && inherited == laidOutStyle && minLineCount == laidOutLines && wraps == laidOutWraps) return kept
             laidOutValue = text
@@ -1267,7 +1314,7 @@ class TextInput internal constructor(
                 return paintArea(bounds, cx)
             }
             val focused = cx.isFocused(elementId)
-            val text = shown
+            val text = displayed(shown)
             val layout = cx.text.layout(text, textStyle)
             // While an input method composes, its caret is the one to show, inside the composition.
             val composed = selectionStart
@@ -1341,7 +1388,7 @@ class TextInput internal constructor(
          */
         private fun paintArea(bounds: Rect, cx: Window) {
             val focused = cx.isFocused(elementId)
-            val text = shown
+            val text = displayed(shown)
             val layout = cx.text.layout(text, textStyle, wrapWidth)
             val composed = selectionStart
             val at = if (composing) Caret(composed + edit.compositionCursor, upstream = true) else Caret(edit.cursor, edit.upstream)
@@ -1401,6 +1448,24 @@ class TextInput internal constructor(
             cx.popClip()
         }
     }
+}
+
+private const val MASK = '\u2022'
+
+/** A combining grapheme joiner: invisible, it keeps the dot of a surrogate pair one character. */
+private const val MASK_JOINER = '\u034F'
+
+/**
+ * A dot for every character of [text], of the same length, so that offsets into the text are
+ * offsets into the dots: the second half of a surrogate pair joins its dot.
+ */
+internal fun masked(text: String): String {
+    if (text.isEmpty()) return text
+    val out = CharArray(text.length)
+    for (i in text.indices) {
+        out[i] = if (i > 0 && text[i].isLowSurrogate() && text[i - 1].isHighSurrogate()) MASK_JOINER else MASK
+    }
+    return out.concatToString()
 }
 
 /** Creates a standalone single-line text editor, see [ParentElement.textInput]. */

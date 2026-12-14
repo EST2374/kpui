@@ -16,6 +16,12 @@ enum class TextKind {
      * nor capitalises them. Suggestions, gesture typing and composing still work.
      */
     Code,
+
+    /**
+     * One line of secret text, as a [TextInput.password] holds: the keyboard neither suggests,
+     * corrects nor learns what is typed, and Enter finishes it.
+     */
+    Password,
 }
 
 /**
