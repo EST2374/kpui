@@ -766,8 +766,19 @@ Then:
   keeps the importance of the default SMS app's channels, so Silent is greyed out there and
   choosing it in the shade changes nothing; muting one conversation is its sound and
   vibration. A contact with a photo showed it beside the notification, and a tap opened the
-  conversation. Two senders gave two conversations. Not checked yet: the S24 (One UI) and the
-  launcher's badge count with these notifications.
+  conversation. Two senders gave two conversations.
+- Checked on the S24 (One UI, Android 17) with the maintainer, kpui the default SMS app for the
+  test and Google Messages again after it: an SMS from the second phone showed with the
+  contact's photo, "Reply" and "Mark as read"; a reply typed into the notification went out as
+  SMS, the incoming one became read, and the notification showed "You" and the reply. A tap
+  opened the conversation. Android counts it as a conversation (its shortcut is valid), but One
+  UI shows none of the conversation controls: a long press offers only the app's mute and
+  settings, and the settings page for the conversation shows the "Messages" channel, since no
+  channel of its own exists until something creates one. So on Samsung's phones one
+  conversation cannot be muted alone yet: the app would have to create the conversation's
+  channel (`setConversationId`) and open its page from a menu, as Google Messages does. The
+  launcher's badge counted the notification, on the phone's icon in the dock, since every kpui
+  app is one package (FEEDBACK.md 73).
 
 ### S6 · Two SIMs, blocking, spam, search
 

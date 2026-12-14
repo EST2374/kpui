@@ -685,3 +685,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     app could not be made silent: Android fixes the importance of a role holder's channels,
     so Silent is greyed out in the settings and choosing it in the shade does nothing. Not
     kpui's to fix; ARCHITECTURE.md ("Notifications") says so now.
+73. **A message's badge lands on the phone's icon.** On the S24 the launcher counted the
+    messages app's notification on kpui Phone in the dock: badges go by package, and every
+    example app is one. A conversation's notification now names its shortcut, whose activity
+    is the messages app, so the launcher could count it there. *Would help:* the badge
+    listener attributing a notification by its shortcut's activity when it has one.
