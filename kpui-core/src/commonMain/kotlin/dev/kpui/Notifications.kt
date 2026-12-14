@@ -244,6 +244,13 @@ interface NotificationHost {
     fun cancel(id: String)
 
     /**
+     * Opens the system's settings for [channel], or for one conversation of it, named by its
+     * [NotificationStyle.Conversation.key] ([conversationKey]) and called [conversationName]
+     * there; answers whether a page opened. See [Notifications.openSettings].
+     */
+    fun openSettings(channel: NotificationChannel, conversationKey: String?, conversationName: String?): Boolean = false
+
+    /**
      * The runtime permissions the app needs before notifications show, by their platform names
      * (Android 13+: `android.permission.POST_NOTIFICATIONS`); ask for them with [Window.ask] and a
      * [PermissionRequest]. Empty where none is needed.
@@ -284,6 +291,20 @@ class Notifications internal constructor() {
     /** Takes away the notification with [id], if it is shown. Safe from any thread. */
     @OptIn(ExperimentalKpuiApi::class)
     fun cancel(id: String) = host.cancel(id)
+
+    /**
+     * Opens the system's settings for [channel], where the user turns its notifications off or
+     * changes their sound, and answers whether a page opened (`false` where the platform has
+     * none). With a [conversationKey], the [NotificationStyle.Conversation.key] of a
+     * conversation, it opens that conversation's own settings instead: on Android 11 and later
+     * the conversation gets a channel of its own under [channel], called [conversationName],
+     * which its notifications use from then on. A menu entry such as "Notifications" in a
+     * conversation calls it, since not every phone offers the conversation's settings from the
+     * notification itself (Samsung's One UI does not).
+     */
+    @OptIn(ExperimentalKpuiApi::class)
+    fun openSettings(channel: NotificationChannel, conversationKey: String? = null, conversationName: String? = null): Boolean =
+        host.openSettings(channel, conversationKey, conversationName)
 
     /**
      * Handles what the user does with the notifications of [channel] (its
@@ -349,6 +370,19 @@ class RecordedNotifications : NotificationHost {
 
     /** The notification shown with [id], or `null`. */
     operator fun get(id: String): Notification? = lock.locked { current[id] }
+
+    /**
+     * The settings pages asked for with [openSettings], oldest first: the channel's id and the
+     * conversation's key, `null` for the channel's own page.
+     */
+    val settingsOpened: List<Pair<String, String?>> get() = lock.locked { settings.toList() }
+
+    private val settings = ArrayList<Pair<String, String?>>()
+
+    override fun openSettings(channel: NotificationChannel, conversationKey: String?, conversationName: String?): Boolean = lock.locked {
+        settings.add(channel.id to conversationKey)
+        true
+    }
 
     override fun post(notification: Notification) = lock.locked {
         current[notification.id] = notification

@@ -5,6 +5,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -121,6 +122,15 @@ class NotificationsTest {
         assertEquals(NotificationMessage("See you", 1L, "Anna", photo), style.messages.first())
         assertNotEquals(NotificationMessage("See you", 1L, "Anna"), style.messages.first(), "another picture is another message")
         assertFailsWith<IllegalArgumentException> { NotificationStyle.Conversation(emptyList(), key = "") }
+    }
+
+    @Test
+    fun settingsOpenForAChannelOrOneConversation() {
+        assertTrue(Kpui.notifications.openSettings(messages))
+        assertTrue(Kpui.notifications.openSettings(messages, conversationKey = "42", conversationName = "Anna"))
+        assertEquals(listOf("messages" to null, "messages" to "42"), recorded.settingsOpened)
+        Kpui.notifications.host = Notifications.None
+        assertFalse(Kpui.notifications.openSettings(messages), "no page where the platform has none")
     }
 
     @Test

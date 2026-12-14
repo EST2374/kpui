@@ -637,10 +637,13 @@ knows as a conversation, from version 11 on: the host publishes a long-lived dyn
 for it (`ShortcutManager.pushDynamicShortcut`, category conversation, with its people and its
 `icon`), whose intent is the one a tap opens, and gives the notification its shortcut and
 locus id. Android then shows it among the conversations in the shade, and the user can change
-it on its own in the system's settings, which make a channel for it under the notification's
-channel; the app creates none. Android keeps the importance of the default SMS and phone
-apps' channels fixed, so there "Silent" is greyed out and only sound and vibration change per
-conversation. Pictures (`icon`, `NotificationMessage.senderIcon`) travel as bitmaps; one that
+it on its own from there, which makes a channel for it under the notification's channel.
+Samsung's One UI offers no such controls in the shade, so `Notifications.openSettings(channel,
+conversationKey, name)` makes that channel itself (`setConversationId`, as Google's Messages
+does) and opens its page (`ACTION_CHANNEL_NOTIFICATION_SETTINGS` with `EXTRA_CONVERSATION_ID`);
+an app calls it from a menu in the conversation. Stock Android keeps the importance of the
+default SMS and phone apps' channels fixed, so there "Silent" is greyed out and only sound and
+vibration change per conversation; One UI lets "Stumm" through. Pictures (`icon`, `NotificationMessage.senderIcon`) travel as bitmaps; one that
 lives on the GPU is copied first, since it cannot be sent to the system's process.
 
 ### Actions and key bindings (roadmap A1)

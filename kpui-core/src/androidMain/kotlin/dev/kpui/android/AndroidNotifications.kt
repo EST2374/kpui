@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,7 +14,9 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Image
 import dev.kpui.Kpui
@@ -94,16 +97,65 @@ class AndroidNotifications(
 
     override fun cancel(id: String) = manager.cancel(androidId(id))
 
+    override fun openSettings(channel: NotificationChannel, conversationKey: String?, conversationName: String?): Boolean {
+        val intent = when {
+            Build.VERSION.SDK_INT >= 30 && conversationKey != null -> {
+                ensureChannel(channel)
+                val shortcut = SHORTCUT_PREFIX + conversationKey
+                conversationChannel(channel, shortcut, conversationName ?: conversationKey)
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, channel.id)
+                    .putExtra(Settings.EXTRA_CONVERSATION_ID, shortcut)
+            }
+            Build.VERSION.SDK_INT >= 26 -> {
+                ensureChannel(channel)
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, channel.id)
+            }
+            else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * Makes the channel of conversation [shortcut] under [parent], unless Android has one
+     * already (the user changed the conversation in the shade). Android's own settings make
+     * one only when the user changes the conversation from its notification, which Samsung's
+     * One UI does not offer; Google's Messages makes them itself the same way.
+     */
+    @android.annotation.TargetApi(30)
+    private fun conversationChannel(parent: NotificationChannel, shortcut: String, name: String) {
+        val existing = manager.getNotificationChannel(parent.id, shortcut)
+        if (existing != null && existing.conversationId == shortcut) return
+        val channel = androidChannel(parent, id = parent.id + ":" + shortcut, name = name)
+        channel.setConversationId(parent.id, shortcut)
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun ensureChannel(channel: NotificationChannel) {
+        if (Build.VERSION.SDK_INT >= 26 && created[channel.id] != channel) {
+            manager.createNotificationChannel(androidChannel(channel))
+            created[channel.id] = channel
+        }
+    }
+
     /**
      * Builds the Android notification for [notification] without posting it, creating its
      * channel: for a foreground service's `startForeground(androidId(id), build(notification))`.
      */
     fun build(notification: Notification): android.app.Notification {
         val channel = notification.channel
-        if (Build.VERSION.SDK_INT >= 26 && created[channel.id] != channel) {
-            manager.createNotificationChannel(androidChannel(channel))
-            created[channel.id] = channel
-        }
+        ensureChannel(channel)
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             android.app.Notification.Builder(context, channel.id)
         } else {
@@ -291,13 +343,13 @@ class AndroidNotifications(
         return PendingIntent.getBroadcast(context, (notification.id + ":" + action).hashCode(), intent, flags)
     }
 
-    private fun androidChannel(channel: NotificationChannel): AndroidChannel {
+    private fun androidChannel(channel: NotificationChannel, id: String = channel.id, name: String = channel.name): AndroidChannel {
         val importance = when (channel.importance) {
             NotificationImportance.Low -> NotificationManager.IMPORTANCE_LOW
             NotificationImportance.Default -> NotificationManager.IMPORTANCE_DEFAULT
             NotificationImportance.High -> NotificationManager.IMPORTANCE_HIGH
         }
-        return AndroidChannel(channel.id, channel.name, importance).apply {
+        return AndroidChannel(id, name, importance).apply {
             if (channel.description.isNotEmpty()) description = channel.description
             if (!channel.sound) setSound(null, null)
             enableVibration(channel.vibrate)

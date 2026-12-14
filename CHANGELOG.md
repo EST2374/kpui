@@ -18,7 +18,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `NotificationStyle.Conversation` takes a `key`, which on Android 11 and later publishes a
   long-lived conversation shortcut, so the shade lists it among conversations and the user can
   change it on its own in the system's settings, and an `icon`; `NotificationMessage` takes
-  the sender's picture (`senderIcon`). The messages example answers from its notifications
+  the sender's picture (`senderIcon`). `Notifications.openSettings(channel, conversationKey,
+  conversationName)` opens the system's settings of a channel or of one conversation, which
+  on Android 11 and later gets a channel of its own there (`RecordedNotifications.settingsOpened`
+  lists the calls in tests). The messages example answers from its notifications
   with them (APPS-ROADMAP.md, S5).
 - The editor example keeps its undo history when Android ends the process (roadmap EM2):
   `Document.encodeHistory` and `restoreHistory`, written on pause next to the open files.
