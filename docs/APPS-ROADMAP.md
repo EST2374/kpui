@@ -739,6 +739,25 @@ Then:
 - Group conversations are MMS with several recipients; the conversation shows the sender of
   each message.
 - On the phone: send a photo to the second phone, receive one, a group of three.
+- First part in: the PDUs in common code (`messages/Mms.kt`, written from OMA-TS-MMS_ENC and
+  WAP-230-WSP, no library): `M-Send.req` with a SMIL layout, `M-Retrieve.conf` with its
+  multipart body, `M-Send.conf`, `M-NotifyResp.ind` and `M-Acknowledge.ind`, texts in UTF-8,
+  Latin-1 and UTF-16, and `mmsConversation`, which finds the conversation of a group message
+  without this phone's own number. The composer picks pictures with the system's photo picker
+  (`MessagePictures`), shows them above the field and sends them with the text as one MMS; a
+  group conversation is written to as MMS to everyone. An announced MMS is fetched at once
+  (`downloadMultimediaMessage`), stored as a message of its own in the conversation of all its
+  people, and acknowledged to the network; one that failed or waited is fetched by a tap,
+  until it expires. Pictures are shrunk to the network's limit (`getCarrierConfigValues`), drawn
+  upright and saved as JPEG; a GIF that fits goes as it is. A tap on a picture opens kpui
+  Photos' viewer. Nine cases in `MmsTest`, eight in `MessagesMmsTest`. Checked on the emulator:
+  the photo picker with two pictures, the outbox, the phone's MMS service refusing (the
+  emulator has MMS off) and the retry. It took a fix in K10 (`fix/request-result-uri-grants`):
+  the picker's grant went to kpui's request activity and ended with it.
+  Left: the checks on the S24 with a second phone (sending, receiving, a group of three),
+  videos and other files, delivery reports (M-Delivery.ind), the gallery's own picker, the
+  viewer's name and size for an MMS picture, and learning this phone's number from earlier
+  messages where the SIM does not carry it.
 
 ### S5 · Notifications with reply
 
