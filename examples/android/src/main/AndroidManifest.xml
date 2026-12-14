@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The code editor opens projects on a computer over the network (roadmap EM4). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 

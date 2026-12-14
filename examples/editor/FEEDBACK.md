@@ -269,3 +269,21 @@ and what would have helped. When a framework change resolves a point, mark it *D
 48. **Kotlin's `object` keeps state for all windows.** The cache of other files' names lives
     in the `Words` object, the simplest place; it is fine on one UI thread, but a framework
     place for per-window caches, as `ElementState` is for elements, would be clearer.
+
+## After EM4 (remote projects)
+
+49. **No password field.** `TextInput` cannot hide what is typed, so the token of a computer
+    shows in the form as it is typed, and an Android keyboard may learn it. *Would help:* a
+    `password()` on `TextInput` that draws dots and tells input methods (`TYPE_TEXT_VARIATION_PASSWORD`,
+    no suggestions).
+50. **Code for the JVM on both the desktop and Android had no place.** The socket transport is
+    the same on both, but the default hierarchy has no group for them, and with the
+    `com.android.kotlin.multiplatform.library` plugin `withAndroidTarget()` does not match;
+    `withCompilations { it.platformType == KotlinPlatformType.androidJvm }` does. *Would help:*
+    a line about it in AGENTS.md's toolchain facts.
+51. **`Kpui.uiDispatcher` in a test field is a stale one.** A `HeadlessWindow` sets it to its
+    clock when it is made, so a scope taken from it before (in a field of the test class) runs
+    on the previous test's clock. The test sets it to its own clock first. *Would help:* a
+    `HeadlessWindow` helper for "a scope on this window's UI thread".
+52. **Secrets.** The token is kept in the app's private preferences; K7's secrets would keep it
+    in the Android keystore.

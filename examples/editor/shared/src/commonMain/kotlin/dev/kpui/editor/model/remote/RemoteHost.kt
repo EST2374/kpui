@@ -1,0 +1,155 @@
+package dev.kpui.editor.model.remote
+
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.lsp.Json
+import dev.kpui.editor.model.lsp.JsonRpc
+import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.LspException
+import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.asString
+import dev.kpui.editor.model.lsp.get
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The side of [RemoteProtocol] that has the project: it serves the folder [root] of [fs] and
+ * the language [servers] to clients that know [token]. [serve] handles one connection; the
+ * platform accepts them (`EditorServer` on the JVM) and calls it for each, in parallel.
+ *
+ * Only paths inside [root] are served: a path with a `..` part or outside the folder is
+ * refused. [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from
+ * it. [log] hears who connected and what was refused.
+ */
+class RemoteHost(
+    val root: String,
+    private val fs: ProjectFs,
+    private val token: String,
+    private val servers: List<LanguageServerSpec>,
+    private val randomBytes: (Int) -> ByteArray,
+    private val log: (String) -> Unit = {},
+) {
+    private val base = root.replace('\\', '/').trimEnd('/')
+
+    /** Talks to the client at the other end of [transport] until the connection ends, then closes it. */
+    suspend fun serve(transport: LspTransport) {
+        try {
+            val nonce = RemoteProtocol.nonce(randomBytes)
+            transport.send(Json.write(mapOf("hello" to RemoteProtocol.NAME, "version" to RemoteProtocol.VERSION, "nonce" to nonce)))
+            val answer = RemoteProtocol.receiveObject(transport) ?: return
+            if (!RemoteProtocol.same(answer["proof"].asString(), RemoteProtocol.clientProof(token, nonce))) {
+                log("Refused a client with a wrong token")
+                refuse(transport, "Wrong token")
+                return
+            }
+            val clientNonce = answer["nonce"].asString() ?: return refuse(transport, "No nonce")
+            val purpose = answer["purpose"].asString()
+            val server = if (purpose == RemoteProtocol.SERVER) {
+                val name = answer["server"].asString()
+                servers.firstOrNull { it.name == name } ?: return refuse(transport, "No language server $name here")
+            } else {
+                null
+            }
+            if (purpose != RemoteProtocol.FILES && server == null) return refuse(transport, "Unknown purpose $purpose")
+            val welcome = mapOf(
+                "proof" to RemoteProtocol.hostProof(token, clientNonce),
+                "root" to root,
+                "servers" to servers.map { mapOf("name" to it.name, "languages" to it.languages) },
+            )
+            if (server == null) {
+                transport.send(Json.write(welcome))
+                log("A client opened the files")
+                files(transport)
+            } else {
+                val connection = server.connect(root) ?: return refuse(transport, "${server.name} is not installed here")
+                transport.send(Json.write(welcome))
+                log("A client started ${server.name}")
+                relay(transport, connection)
+            }
+        } finally {
+            transport.close()
+        }
+    }
+
+    private suspend fun refuse(transport: LspTransport, reason: String) {
+        transport.send(Json.write(mapOf("error" to reason)))
+    }
+
+    private suspend fun files(transport: LspTransport) {
+        val watches = HashMap<String, AutoCloseable>()
+        val ended = CompletableDeferred<Unit>()
+        coroutineScope {
+            val rpc = JsonRpc(transport)
+            rpc.onRequest = { method, params ->
+                val path = inside(params["path"].asString())
+                when (method) {
+                    "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
+                    "read" -> fs.read(path)
+                    "write" -> {
+                        fs.write(path, params["text"].asString() ?: throw LspException(INVALID, "No text"))
+                        null
+                    }
+                    else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
+                }
+            }
+            rpc.onNotification = { method, params ->
+                val id = params["id"].asString()
+                when {
+                    id == null -> {}
+                    method == "watch" -> {
+                        val folder = runCatching { inside(params["path"].asString()) }.getOrNull()
+                        val handle = folder?.let { fs.watch(it) { changed -> rpc.notify("changed", mapOf("id" to id, "path" to changed)) } }
+                        if (handle != null) watches.put(id, handle)?.close()
+                    }
+                    method == "unwatch" -> watches.remove(id)?.close()
+                }
+            }
+            rpc.onClose = { ended.complete(Unit) }
+            rpc.start(this)
+            ended.await()
+            for (watch in watches.values) runCatching { watch.close() }
+            rpc.close()
+        }
+    }
+
+    // Passes messages both ways, unchanged, until either side ends; then both end.
+    private suspend fun relay(client: LspTransport, server: LspTransport) {
+        try {
+            coroutineScope {
+                val up = launch {
+                    while (true) server.send(client.receive() ?: break)
+                }
+                val down = launch {
+                    while (true) client.send(server.receive() ?: break)
+                }
+                // Whichever direction ends first ends the other.
+                launch {
+                    up.join()
+                    down.cancel()
+                }
+                launch {
+                    down.join()
+                    up.cancel()
+                }
+            }
+        } finally {
+            server.close()
+        }
+    }
+
+    /** [path] if it is [root] or inside it; else the request fails. */
+    internal fun inside(path: String?): String {
+        if (path == null) throw LspException(INVALID, "No path")
+        val slashed = path.replace('\\', '/')
+        val parts = slashed.split('/')
+        if (".." in parts || (slashed != base && !slashed.startsWith("$base/"))) {
+            log("Refused a path outside the project: $path")
+            throw LspException(INVALID, "Not in the project: $path")
+        }
+        return path
+    }
+
+    private companion object {
+        const val INVALID = -32602
+    }
+}

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -26,6 +27,16 @@ kotlin {
     // (editorScroll), and so that the model's tests run on Kotlin/Native as well.
     linuxX64()
     linuxArm64()
+
+    // What the desktop and Android share on the JVM: sockets for remote projects (EM4).
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmShared") {
+                withJvm()
+                withCompilations { it.platformType == KotlinPlatformType.androidJvm }
+            }
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {
