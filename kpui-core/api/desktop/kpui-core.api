@@ -1124,11 +1124,13 @@ public final class dev/kpui/NotificationChannel {
 public abstract interface class dev/kpui/NotificationHost {
 	public abstract fun cancel (Ljava/lang/String;)V
 	public fun getPermissions ()Ljava/util/List;
+	public fun openSettings (Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;)Z
 	public abstract fun post (Ldev/kpui/Notification;)V
 }
 
 public final class dev/kpui/NotificationHost$DefaultImpls {
 	public static fun getPermissions (Ldev/kpui/NotificationHost;)Ljava/util/List;
+	public static fun openSettings (Ldev/kpui/NotificationHost;Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;)Z
 }
 
 public final class dev/kpui/NotificationImportance : java/lang/Enum {
@@ -1141,9 +1143,11 @@ public final class dev/kpui/NotificationImportance : java/lang/Enum {
 }
 
 public final class dev/kpui/NotificationMessage {
-	public fun <init> (Ljava/lang/String;JLjava/lang/String;)V
+	public fun <init> (Ljava/lang/String;JLjava/lang/String;Ldev/kpui/Image;)V
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Ldev/kpui/Image;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSender ()Ljava/lang/String;
+	public final fun getSenderIcon ()Ldev/kpui/Image;
 	public final fun getText ()Ljava/lang/String;
 	public final fun getTime ()J
 	public fun hashCode ()I
@@ -1179,9 +1183,11 @@ public final class dev/kpui/NotificationStyle$Call : dev/kpui/NotificationStyle 
 }
 
 public final class dev/kpui/NotificationStyle$Conversation : dev/kpui/NotificationStyle {
-	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/Image;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/Image;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getConversationTitle ()Ljava/lang/String;
+	public final fun getIcon ()Ldev/kpui/Image;
+	public final fun getKey ()Ljava/lang/String;
 	public final fun getMe ()Ljava/lang/String;
 	public final fun getMessages ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
@@ -1199,6 +1205,8 @@ public final class dev/kpui/Notifications {
 	public final fun getHost ()Ldev/kpui/NotificationHost;
 	public final fun getPermissions ()Ljava/util/List;
 	public final fun onResponse (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public final fun openSettings (Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;)Z
+	public static synthetic fun openSettings$default (Ldev/kpui/Notifications;Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Z
 	public final fun post (Ldev/kpui/Notification;)V
 	public final fun respond (Ldev/kpui/NotificationResponse;)V
 	public final fun setHost (Ldev/kpui/NotificationHost;)V
@@ -1208,6 +1216,7 @@ public final class dev/kpui/Notifications$None : dev/kpui/NotificationHost {
 	public static final field INSTANCE Ldev/kpui/Notifications$None;
 	public fun cancel (Ljava/lang/String;)V
 	public fun getPermissions ()Ljava/util/List;
+	public fun openSettings (Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;)Z
 	public fun post (Ldev/kpui/Notification;)V
 }
 
@@ -1477,7 +1486,9 @@ public final class dev/kpui/RecordedNotifications : dev/kpui/NotificationHost {
 	public final fun get (Ljava/lang/String;)Ldev/kpui/Notification;
 	public fun getPermissions ()Ljava/util/List;
 	public final fun getPosted ()Ljava/util/List;
+	public final fun getSettingsOpened ()Ljava/util/List;
 	public final fun getShown ()Ljava/util/List;
+	public fun openSettings (Ldev/kpui/NotificationChannel;Ljava/lang/String;Ljava/lang/String;)Z
 	public fun post (Ldev/kpui/Notification;)V
 }
 

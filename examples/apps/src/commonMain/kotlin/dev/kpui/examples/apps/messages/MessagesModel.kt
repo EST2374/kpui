@@ -72,6 +72,14 @@ class MessagesModel(
     // before it); kept while its screen slides out.
     private var opened: Conversation? by state(null)
 
+    /** Whether a conversation's menu offers its notification settings: only where notifications are posted. */
+    val hasNotificationSettings: Boolean get() = notifier != null
+
+    /** Opens the system's notification settings of conversation [conversation] alone (S5). */
+    fun openNotificationSettings(conversation: Conversation) {
+        notifier?.openSettings(conversation)
+    }
+
     /** The conversation that is open, or `null` for the list. */
     val open: Conversation?
         get() = (nav.top as? MessagesScreen.Thread)?.let { conversationOf(it.id) }

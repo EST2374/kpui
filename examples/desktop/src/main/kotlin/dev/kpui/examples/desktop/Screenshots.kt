@@ -543,6 +543,7 @@ private fun appShots(shot: Shot) {
         writing: Boolean = false,
         chosen: Boolean = false,
         isDefault: Boolean = writing || chosen,
+        menu: Boolean = false,
     ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
         // An MMS that the network announced (S2), in Anna's conversation.
@@ -556,7 +557,7 @@ private fun appShots(shot: Shot) {
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
                 if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
-        }, store)
+        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null)
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -583,6 +584,14 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (menu) {
+                // The conversation's menu (S5), with the way to its notification settings.
+                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.click("conversation-menu")
+                window.advance(400)
+                window.renderFrame()
+                window.advance(0)
+            }
             if (becomeDefault) {
                 model.showBecomeDefault()
                 window.advance(0)
@@ -598,6 +607,7 @@ private fun appShots(shot: Shot) {
     messages("messages-writing", ThemeMode.Light, 2, writing = true)
     messages("messages-sheet-dark", ThemeMode.Dark, 2, chosen = true)
     messages("messages-reply-dark", ThemeMode.Dark, 1, isDefault = true)
+    messages("messages-menu", ThemeMode.Light, 1, isDefault = true, menu = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

@@ -1649,9 +1649,11 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   The name of the roadmap's sketch, `Kpui.notify`, became `Kpui.notifications.post`, next to
   `Kpui.images`, since `notify()` already redraws an entity.
 - Not done: the desktop (`org.freedesktop.Notifications` needs a D-Bus client on the JVM and
-  on Kotlin/Native; posting does nothing there so far), the browser (the Notifications API),
-  pictures (a sender's photo, a large icon), group summaries, and a reply tried on a device
-  (it comes with S5).
+  on Kotlin/Native; posting does nothing there so far), the browser (the Notifications API)
+  and group summaries. Pictures and conversations came with S5 (2026-12-14):
+  `NotificationMessage.senderIcon`, and `NotificationStyle.Conversation`'s `key` and `icon`,
+  which make it a conversation of its own in Android's shade and settings (a long-lived
+  shortcut); a reply was tried on the emulator there.
 
 **K10 · Asking the platform and waiting for its answer.**
 - Runtime permissions, roles, the system's confirmation dialogs and activities started for a

@@ -145,12 +145,26 @@ sealed class NotificationStyle {
      * @property me how the user is named where their own messages show (a reply just sent).
      * @property conversationTitle the name of a group conversation; `null` for one with a single
      *   person, whose name the messages carry.
+     * @property key names the conversation for good (a thread's id), so that the system knows it
+     *   as one: Android 11 and later show it among the conversations at the top of the shade,
+     *   and the user can make it a priority, silence it or turn it off on its own in the
+     *   system's settings, which keep a channel for it that the app does not have to create.
+     *   It is published as a long-lived conversation shortcut that opens what a tap opens.
+     *   `null` leaves the notification an ordinary one of its channel.
+     * @property icon the picture of the conversation: the contact's photo, a group's picture.
+     *   Android shows it beside the notification and on the conversation's shortcut.
      */
     class Conversation(
         val messages: List<NotificationMessage>,
         val me: String = "You",
         val conversationTitle: String? = null,
+        val key: String? = null,
+        val icon: Image? = null,
     ) : NotificationStyle() {
+        init {
+            require(key == null || key.isNotEmpty()) { "The key of a conversation must not be empty" }
+        }
+
         override fun toString(): String = "Conversation(${messages.size} messages)"
     }
 
@@ -182,9 +196,12 @@ sealed class NotificationStyle {
  *
  * @property sender who wrote it; `null` for the user's own message.
  * @property time when, in milliseconds since 1970 (UTC).
+ * @property senderIcon the sender's picture (a contact's photo), shown beside their messages
+ *   where the platform does; `null` shows their initial.
  */
-class NotificationMessage(val text: String, val time: Long, val sender: String?) {
-    override fun equals(other: Any?): Boolean = other is NotificationMessage && other.text == text && other.time == time && other.sender == sender
+class NotificationMessage(val text: String, val time: Long, val sender: String?, val senderIcon: Image? = null) {
+    override fun equals(other: Any?): Boolean = other is NotificationMessage && other.text == text && other.time == time &&
+        other.sender == sender && other.senderIcon === senderIcon
     override fun hashCode(): Int = text.hashCode() * 31 + time.hashCode()
     override fun toString(): String = "NotificationMessage(\"$text\", $time, $sender)"
 }
@@ -227,6 +244,13 @@ interface NotificationHost {
     fun cancel(id: String)
 
     /**
+     * Opens the system's settings for [channel], or for one conversation of it, named by its
+     * [NotificationStyle.Conversation.key] ([conversationKey]) and called [conversationName]
+     * there; answers whether a page opened. See [Notifications.openSettings].
+     */
+    fun openSettings(channel: NotificationChannel, conversationKey: String?, conversationName: String?): Boolean = false
+
+    /**
      * The runtime permissions the app needs before notifications show, by their platform names
      * (Android 13+: `android.permission.POST_NOTIFICATIONS`); ask for them with [Window.ask] and a
      * [PermissionRequest]. Empty where none is needed.
@@ -267,6 +291,20 @@ class Notifications internal constructor() {
     /** Takes away the notification with [id], if it is shown. Safe from any thread. */
     @OptIn(ExperimentalKpuiApi::class)
     fun cancel(id: String) = host.cancel(id)
+
+    /**
+     * Opens the system's settings for [channel], where the user turns its notifications off or
+     * changes their sound, and answers whether a page opened (`false` where the platform has
+     * none). With a [conversationKey], the [NotificationStyle.Conversation.key] of a
+     * conversation, it opens that conversation's own settings instead: on Android 11 and later
+     * the conversation gets a channel of its own under [channel], called [conversationName],
+     * which its notifications use from then on. A menu entry such as "Notifications" in a
+     * conversation calls it, since not every phone offers the conversation's settings from the
+     * notification itself (Samsung's One UI does not).
+     */
+    @OptIn(ExperimentalKpuiApi::class)
+    fun openSettings(channel: NotificationChannel, conversationKey: String? = null, conversationName: String? = null): Boolean =
+        host.openSettings(channel, conversationKey, conversationName)
 
     /**
      * Handles what the user does with the notifications of [channel] (its
@@ -332,6 +370,19 @@ class RecordedNotifications : NotificationHost {
 
     /** The notification shown with [id], or `null`. */
     operator fun get(id: String): Notification? = lock.locked { current[id] }
+
+    /**
+     * The settings pages asked for with [openSettings], oldest first: the channel's id and the
+     * conversation's key, `null` for the channel's own page.
+     */
+    val settingsOpened: List<Pair<String, String?>> get() = lock.locked { settings.toList() }
+
+    private val settings = ArrayList<Pair<String, String?>>()
+
+    override fun openSettings(channel: NotificationChannel, conversationKey: String?, conversationName: String?): Boolean = lock.locked {
+        settings.add(channel.id to conversationKey)
+        true
+    }
 
     override fun post(notification: Notification) = lock.locked {
         current[notification.id] = notification
