@@ -1075,7 +1075,7 @@ open class Div : Element(), Styled, ParentElement {
         }
         if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
 
-        val childOrigin = Point(bounds.x - scrollX, bounds.y - scrollY)
+        val childOrigin = Point(bounds.x - scrollX + cx.snap(childShiftX(cx)), bounds.y - scrollY + cx.snap(childShiftY(cx)))
         // What a child paints may read the values, as a `Canvas` that asks for the theme.
         val outerValues = cx.inherited
         val values = provided
@@ -1105,6 +1105,17 @@ open class Div : Element(), Styled, ParentElement {
      * keeps its position on an item does; [stickToBottom] is then its business too.
      */
     internal open val placesOwnScroll: Boolean get() = false
+
+    /**
+     * How far what the children paint is moved from where they are laid out, to the right, as a
+     * scroll container's offset moves its content: an element whose content follows a gesture
+     * (a pager's row of pages) keeps the layout it had and paints it where the gesture says.
+     * The children's hitboxes follow what is painted, so a press lands where it is seen.
+     */
+    internal open fun childShiftX(cx: Window): Float = 0f
+
+    /** The vertical part of [childShiftX]'s shift. */
+    internal open fun childShiftY(cx: Window): Float = 0f
 
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}

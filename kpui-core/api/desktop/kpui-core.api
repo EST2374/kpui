@@ -1284,6 +1284,16 @@ public final class dev/kpui/Overflow : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Overflow;
 }
 
+public final class dev/kpui/Pager : dev/kpui/Div {
+}
+
+public final class dev/kpui/PagerKt {
+	public static final fun pager (IILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Pager;
+	public static final fun pager (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Pager;
+	public static synthetic fun pager$default (IILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Pager;
+	public static synthetic fun pager$default (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Pager;
+}
+
 public final class dev/kpui/PaintScope {
 	public final fun getHeight ()F
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;

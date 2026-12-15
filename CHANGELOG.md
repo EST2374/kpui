@@ -64,6 +64,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
   and its language servers, and the phone (or `--remote=` on a desktop) edits it with the
   desktop's diagnostics and completion.
+- `kpui-core`: `Pager` and the `pager` builders (roadmap K11): pages side by side that a drag
+  follows and a fling turns, as a launcher's home pages or a photo viewer's pictures. Only the
+  pages near the shown one are built, as a list's rows are, and the page index is controlled
+  state: a `page` set from outside jumps there, a release reports the page it decided on, and a
+  caller that refuses the report sees the pages go back. A flick turns one page, a slow release
+  keeps the page the position is more than half into, and the glide there follows the finger's
+  speed; past the first and the last page the drag stops at the edge.
 - `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
   a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
   typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the

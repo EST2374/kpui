@@ -1578,6 +1578,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K10 Asking the platform and waiting for its answer
+- [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
@@ -1715,6 +1716,28 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   in the settings as an activity result, with the app visible under the system's dialog.
   Not done: the launcher's widget binding still routes its results by hand (it moves to
   `ActivityResultRequest` with the next launcher change).
+
+**K11 · A pager.**
+- Pages side by side that a drag follows and a fling turns, as a launcher's home pages or a
+  photo viewer's pictures: `pager(count, page, onPageChange) { index -> … }`. It lives in
+  `kpui-core`, beside the lists, whose windowing and keyed reuse it shares — the lists are
+  there, and only core reaches `children` and the keys a page keeps (APPS-ROADMAP.md's K11
+  planned the component for `kpui-components`).
+- Only the pages near the shown one are built, as a list's rows are, so tens of thousands of
+  pages cost no more than the few in view, and a page is built once while it stays near the
+  position.
+- The page index is controlled state, as an input's value is: a `page` set from outside jumps
+  there at once, and a release reports the page it decided on through `onPageChange`, which a
+  caller that keeps its own page takes and one that refuses sees the pages go back.
+- A drag follows the finger and stops at the first and last page. On release a flick
+  (`TouchSettings.minFlingVelocity` and faster) turns one page in the flick's direction, a slow
+  release keeps the page the position is more than half into, and the glide to where it goes
+  takes as long as the finger's speed suggests, within 280 ms.
+- The pages' layout does not follow the drag: they keep their nodes, and paint moves the row,
+  as a scroll container's offset moves its content, through `childShiftX` on `Div`.
+- **Done.** `Pager` with the snap's rule on its own (`snapTarget`) and nine cases in
+  `PagerTest`: what is shown and built, a controlled jump, the drag and the flick, a refused
+  report snapping back, the edges, a page built once while it stays near, and the snap's rule.
 
 ### Actions track (A)
 
