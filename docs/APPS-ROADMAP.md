@@ -1145,6 +1145,21 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   back. Left: the title field of the editor shows the end of a long title instead of its
   start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
   (apps 51).
+- Third part in (the maintainer's ideas of 2026-12-15, Notion's blocks as the model): the
+  editor's **tables are grids**. `NoteText.blocks` cuts a table into a block of its own, so a
+  table from the file shows as a grid of small fields (the header row over the rows, each cell
+  a field with its own id), writing into a cell rewrites the pipes around it, and keys under
+  the grid add and remove a row or a column, while one column stays. "Insert" splices a table
+  snippet in as the note's next open would read it, so the grid is there at once, and a block
+  that is one unit (a checklist item, a table) takes any snippet as a block after it instead
+  of having its text broken; a table broken by hand goes back to a field of text, as it is
+  written. **Callouts** (`> [!NOTE]` and its cousins, GitHub's alerts, with an optional title
+  after the marker) show as cards in the kind's colour with an icon, in the reading view and
+  the presentation, their content read as Markdown of its own and their checklist items
+  ticked as anywhere; "Insert" adds one, and a card in the list shows a callout by its text,
+  not its marker. Three cases more in `NotesTest`, one screenshot more. Left: toggle lists
+  (collapsible; no Markdown for them that other readers agree on), `==highlight==`, and
+  Notion's columns and databases.
 
 ### W4 · Files
 
