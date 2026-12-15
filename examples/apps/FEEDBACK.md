@@ -745,3 +745,18 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and the model's cancel did not reach it. Workaround: on Android the model's host leaves
     that one notification to the ringer (`RingerOwnsRinging`). *Would help:* a word in K6's
     docs on notifications that a service shows.
+84. **One look per text.** The notes' reading view shows `**bold**`, `` `code` `` and links
+    inside a line of text. A `Text` has one font, weight and colour for all of it, and there
+    are no spans. Workaround: a line with marks becomes a wrapping row (`row(); wrap()`) of its
+    words, each a `Text` of its own, links and code in a `div` around them
+    (`NoteReader.kt`, `inline`). It breaks only between words, the underline of a link has
+    gaps at the spaces, and a long word cannot break. *Would help:* styled runs in one text
+    (`text { span("bold") { bold() } }`), shaped and wrapped as one paragraph, with a click
+    handler per run for links.
+85. **`shows` finds a wrapped text by its lines.** `HeadlessWindow.shows("Composting at home")`
+    was false for a slide title that wraps over two lines, because `shows` compares each laid
+    out line; the test checks `"Composting at"`. *Would help:* a `shows` that also matches a
+    whole text, or saying so in its KDoc.
+86. **What made the reader easy:** `overflowXScroll()` on a row was all a wide table needed,
+    `onKey(Keys.Right)` with `autoFocus()` gave the presentation its keys, and `navHost`
+    handled back out of the slides like any other screen.

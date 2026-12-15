@@ -3,6 +3,11 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.notes.FolderNoteStore
+import dev.kpui.examples.apps.notes.Markdown
+import dev.kpui.examples.apps.notes.MdAlign
+import dev.kpui.examples.apps.notes.MdBlock
+import dev.kpui.examples.apps.notes.MdSpan
+import dev.kpui.examples.apps.notes.Slides
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NoteText
@@ -266,6 +271,148 @@ class NotesTest {
         val b = window.boundsOf("note-ideas.md")
         assertEquals(a.y, b.y)
         assertTrue(b.x > a.right)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Markdown, the reading view and the presentation (the ideas of 2026-12-15)
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun markdownIsReadIntoBlocks() {
+        val blocks = Markdown.parse(SampleNotes.TALK.substringAfter("\n\n"))
+        val kinds = blocks.map { it::class.simpleName }
+        assertEquals(
+            listOf("Paragraph", "Heading", "Item", "Item", "Item", "Item", "Quote", "Heading", "Table", "Heading", "Item", "Item", "Item",
+                "Rule", "Item", "Item", "Item", "Code", "Paragraph"),
+            kinds,
+        )
+        val nested = blocks.filterIsInstance<MdBlock.Item>().first { it.text == "holds water longer" }
+        assertEquals(1, nested.depth)
+        val table = blocks.filterIsInstance<MdBlock.Table>().single()
+        assertEquals(listOf("Green", "Brown", "Ratio"), table.header)
+        assertEquals(listOf(MdAlign.Start, MdAlign.Start, MdAlign.Center), table.align)
+        assertEquals(3, table.rows.size)
+        val tasks = blocks.filterIsInstance<MdBlock.Item>().filter { it.checked != null }
+        assertEquals(listOf(true, false, false), tasks.map { it.checked })
+        assertEquals(listOf("1", "2", "3"), blocks.filterIsInstance<MdBlock.Item>().mapNotNull { it.number })
+        assertEquals("temperature: 55 °C after a week", blocks.filterIsInstance<MdBlock.Code>().single().text)
+        // Lines of a paragraph keep their breaks, as they were typed on the phone.
+        assertEquals(listOf("Notes:", ".md reader"), (Markdown.parse("Notes:\n.md reader").single() as MdBlock.Paragraph).lines)
+    }
+
+    @Test
+    fun inlineMarkdownBecomesSpans() {
+        assertEquals(
+            listOf(MdSpan("A "), MdSpan("bold", bold = true), MdSpan(" and "), MdSpan("slanted", italic = true), MdSpan(" "), MdSpan("code", code = true)),
+            Markdown.inline("A **bold** and *slanted* `code`"),
+        )
+        assertEquals(listOf(MdSpan("Read "), MdSpan("this", link = "https://a.b"), MdSpan(".")), Markdown.inline("Read [this](https://a.b)."))
+        assertEquals(listOf(MdSpan("See "), MdSpan("https://x.org/a", link = "https://x.org/a"), MdSpan(".")), Markdown.inline("See https://x.org/a."))
+        assertEquals(listOf(MdSpan("gone", strike = true)), Markdown.inline("~~gone~~"))
+        // What is no mark stays text: snake_case, a lone star, an escaped one.
+        assertEquals("snake_case_name 2 * 3 *not*", Markdown.plain("snake_case_name 2 * 3 \\*not\\*"))
+        assertEquals("Garden plan", Markdown.plain("**Garden** _plan_"))
+    }
+
+    @Test
+    fun aNoteIsCutIntoSlidesAtItsHeadings() {
+        val slides = Slides.of("Composting at home", NoteText.split(SampleNotes.TALK).second)
+        // The title with its text; then each section; the rule starts the last.
+        assertEquals(5, slides.size)
+        assertEquals("Composting at home", (slides[0][0] as MdBlock.Heading).text)
+        assertTrue(slides[0][1] is MdBlock.Paragraph)
+        assertEquals(listOf("Why compost", "Green and brown", "Checklist for the heap"), slides.subList(1, 4).map { (it[0] as MdBlock.Heading).text })
+        assertTrue(slides[4].none { it is MdBlock.Rule })
+        // A chapter's heading stays with its first section.
+        val chapters = Slides.of("", "# Part one\n## First\ntext\n## Second\nmore")
+        assertEquals(2, chapters.size)
+        assertEquals(listOf("Part one", "First"), chapters[0].filterIsInstance<MdBlock.Heading>().map { it.text })
+    }
+
+    @Test
+    fun theReadingViewShowsMarkdownAndTicksItems() {
+        val store = MemoryNoteStore(SampleNotes.notes)
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(store, settings)
+        model.open(model.notes.first { it.name == "talk.md" })
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.click("read-note")
+        window.renderFrame()
+        // Formatted: no marks, the table's cells, the link's text.
+        assertTrue(window.shows("Why compost"))
+        assertFalse(window.shows("## Why compost"))
+        assertTrue(window.shows("Cardboard"))
+        assertTrue(window.shows("the "))
+        // The choice is remembered for the next note opened.
+        assertEquals("true", settings["reading"])
+        val line = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- [ ] Mix in the `brown` layer each week")
+        window.click("md-tick-$line")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertTrue("- [x] Mix in the `brown` layer each week" in store.on(Shelf.Notes).getValue("talk.md").text)
+        window.click("edit-note")
+        window.renderFrame()
+        assertEquals("false", settings["reading"])
+        assertTrue(window.find { it.key == "note-title" }.isNotEmpty())
+    }
+
+    @Test
+    fun insertAddsMarkdownAfterTheText() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n|  |  |", store.on(Shelf.Notes).values.single().text)
+        assertTrue(Markdown.parse(model.draft!!.body()).last() is MdBlock.Table)
+    }
+
+    @Test
+    fun aPresentationTurnsSlidesByTapKeyAndSwipe() {
+        val presenting = ArrayList<Boolean>()
+        val (window, model) = open(platform = object : NotesPlatform {
+            override fun presenting(on: Boolean) { presenting += on }
+        })
+        model.open(model.notes.first { it.name == "talk.md" })
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.click("present")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(listOf(true), presenting)
+        assertTrue(window.shows("1 / 5"))
+        // The title is wrapped over two lines, and the test finds text by line.
+        assertTrue(window.shows("Composting at"))
+        // A tap on the right shows the next slide, one on the left the one before.
+        val stage = window.boundsOf("slide")
+        window.click(stage.left + stage.width * 0.8f, stage.top + 40f)
+        assertTrue(window.shows("2 / 5"))
+        assertTrue(window.shows("Why compost"))
+        window.click(stage.left + 20f, stage.top + 40f)
+        assertTrue(window.shows("1 / 5"))
+        window.window.keyDown(Keys.Right)
+        window.renderFrame()
+        window.window.keyDown(Keys.Space)
+        window.renderFrame()
+        assertTrue(window.shows("3 / 5"))
+        // A swipe to the right goes back.
+        val y = stage.top + stage.height / 2
+        window.window.mouseDown(stage.left + 60f, y)
+        window.window.mouseMove(stage.left + 160f, y)
+        window.window.mouseMove(stage.left + 260f, y)
+        window.window.mouseUp(stage.left + 260f, y)
+        window.renderFrame()
+        assertTrue(window.shows("2 / 5"))
+        // Past the last slide nothing turns.
+        repeat(6) { model.turn(1) }
+        window.renderFrame()
+        assertTrue(window.shows("5 / 5"))
+        window.window.keyDown(Keys.Escape)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(listOf(true, false), presenting)
+        assertEquals(NotesScreen.Open("talk.md"), model.nav.top)
     }
 
     @Test

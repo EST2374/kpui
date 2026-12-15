@@ -4,6 +4,7 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.*
 import dev.kpui.desktop.DesktopStorage
+import dev.kpui.desktop.FileImage
 import dev.kpui.desktop.application
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.asker
@@ -19,6 +20,7 @@ import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
@@ -67,7 +69,23 @@ fun main(args: Array<String>) {
         "notes" -> application {
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
             // A folder of the user's has its pins in the user's settings; the made-up notes keep theirs in memory.
-            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates) else NotesModel()
+            val platform = object : NotesPlatform {
+                override fun openLink(url: String) {
+                    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("mailto:")) {
+                        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+                    }
+                }
+
+                // A picture of the folder's own, by its path from there.
+                override fun image(source: String): ImageRequest? {
+                    if (folder == null || "://" in source) return null
+                    val root = File(folder).canonicalFile
+                    val file = File(root, source).canonicalFile
+                    return if (file.path.startsWith(root.path + File.separator) && file.isFile) FileImage(file) else null
+                }
+            }
+            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
+            else NotesModel(platform = platform)
             window(title = "Notes", width = 420, height = 780) { NotesView(model) }
             model.start()
         }
