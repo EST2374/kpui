@@ -1578,6 +1578,42 @@ final class dev.kpui/PermissionRequest : dev.kpui/PlatformRequest<dev.kpui/Permi
     final fun toString(): kotlin/String // dev.kpui/PermissionRequest.toString|toString(){}[0]
 }
 
+final class dev.kpui/PickFilesAnswer { // dev.kpui/PickFilesAnswer|null[0]
+    constructor <init>(kotlin.collections/List<dev.kpui/PickedFile>) // dev.kpui/PickFilesAnswer.<init>|<init>(kotlin.collections.List<dev.kpui.PickedFile>){}[0]
+
+    final val files // dev.kpui/PickFilesAnswer.files|{}files[0]
+        final fun <get-files>(): kotlin.collections/List<dev.kpui/PickedFile> // dev.kpui/PickFilesAnswer.files.<get-files>|<get-files>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/PickFilesAnswer.toString|toString(){}[0]
+}
+
+final class dev.kpui/PickFilesRequest : dev.kpui/PlatformRequest<dev.kpui/PickFilesAnswer> { // dev.kpui/PickFilesRequest|null[0]
+    constructor <init>(kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ...) // dev.kpui/PickFilesRequest.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.Boolean){}[0]
+
+    final val fallback // dev.kpui/PickFilesRequest.fallback|{}fallback[0]
+        final fun <get-fallback>(): dev.kpui/PickFilesAnswer // dev.kpui/PickFilesRequest.fallback.<get-fallback>|<get-fallback>(){}[0]
+    final val multiple // dev.kpui/PickFilesRequest.multiple|{}multiple[0]
+        final fun <get-multiple>(): kotlin/Boolean // dev.kpui/PickFilesRequest.multiple.<get-multiple>|<get-multiple>(){}[0]
+    final val types // dev.kpui/PickFilesRequest.types|{}types[0]
+        final fun <get-types>(): kotlin.collections/List<kotlin/String> // dev.kpui/PickFilesRequest.types.<get-types>|<get-types>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/PickFilesRequest.toString|toString(){}[0]
+}
+
+final class dev.kpui/PickedFile { // dev.kpui/PickedFile|null[0]
+    constructor <init>(kotlin/String, kotlin/Long?, kotlin/String? = ..., kotlin.coroutines/SuspendFunction0<kotlin/ByteArray>) // dev.kpui/PickedFile.<init>|<init>(kotlin.String;kotlin.Long?;kotlin.String?;kotlin.coroutines.SuspendFunction0<kotlin.ByteArray>){}[0]
+
+    final val name // dev.kpui/PickedFile.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/PickedFile.name.<get-name>|<get-name>(){}[0]
+    final val size // dev.kpui/PickedFile.size|{}size[0]
+        final fun <get-size>(): kotlin/Long? // dev.kpui/PickedFile.size.<get-size>|<get-size>(){}[0]
+    final val type // dev.kpui/PickedFile.type|{}type[0]
+        final fun <get-type>(): kotlin/String? // dev.kpui/PickedFile.type.<get-type>|<get-type>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/PickedFile.toString|toString(){}[0]
+    final suspend fun read(): kotlin/ByteArray // dev.kpui/PickedFile.read|read(){}[0]
+}
+
 final class dev.kpui/PinchEvent : dev.kpui/InputEvent { // dev.kpui/PinchEvent|null[0]
     constructor <init>(dev.kpui/Point, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/GesturePhase) // dev.kpui/PinchEvent.<init>|<init>(dev.kpui.Point;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.GesturePhase){}[0]
 
@@ -2004,6 +2040,33 @@ final class dev.kpui/ShapedTextSystem : dev.kpui/TextSystem { // dev.kpui/Shaped
     constructor <init>(dev.kpui/FontSystem, dev.kpui/TextShaper) // dev.kpui/ShapedTextSystem.<init>|<init>(dev.kpui.FontSystem;dev.kpui.TextShaper){}[0]
 
     final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui/ShapedTextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
+}
+
+final class dev.kpui/ShareFilesRequest : dev.kpui/PlatformRequest<kotlin/Unit> { // dev.kpui/ShareFilesRequest|null[0]
+    constructor <init>(kotlin.collections/List<dev.kpui/SharedFile>, kotlin/String? = ...) // dev.kpui/ShareFilesRequest.<init>|<init>(kotlin.collections.List<dev.kpui.SharedFile>;kotlin.String?){}[0]
+
+    final val fallback // dev.kpui/ShareFilesRequest.fallback|{}fallback[0]
+        final fun <get-fallback>() // dev.kpui/ShareFilesRequest.fallback.<get-fallback>|<get-fallback>(){}[0]
+    final val files // dev.kpui/ShareFilesRequest.files|{}files[0]
+        final fun <get-files>(): kotlin.collections/List<dev.kpui/SharedFile> // dev.kpui/ShareFilesRequest.files.<get-files>|<get-files>(){}[0]
+    final val subject // dev.kpui/ShareFilesRequest.subject|{}subject[0]
+        final fun <get-subject>(): kotlin/String? // dev.kpui/ShareFilesRequest.subject.<get-subject>|<get-subject>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/ShareFilesRequest.toString|toString(){}[0]
+}
+
+final class dev.kpui/SharedFile { // dev.kpui/SharedFile|null[0]
+    constructor <init>(dev.kpui/PickedFile, kotlin/String? = ...) // dev.kpui/SharedFile.<init>|<init>(dev.kpui.PickedFile;kotlin.String?){}[0]
+    constructor <init>(kotlin/String, kotlin/String? = ..., kotlin.coroutines/SuspendFunction0<kotlin/ByteArray>) // dev.kpui/SharedFile.<init>|<init>(kotlin.String;kotlin.String?;kotlin.coroutines.SuspendFunction0<kotlin.ByteArray>){}[0]
+    constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/ByteArray) // dev.kpui/SharedFile.<init>|<init>(kotlin.String;kotlin.String?;kotlin.ByteArray){}[0]
+
+    final val name // dev.kpui/SharedFile.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/SharedFile.name.<get-name>|<get-name>(){}[0]
+    final val type // dev.kpui/SharedFile.type|{}type[0]
+        final fun <get-type>(): kotlin/String? // dev.kpui/SharedFile.type.<get-type>|<get-type>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/SharedFile.toString|toString(){}[0]
+    final suspend fun read(): kotlin/ByteArray // dev.kpui/SharedFile.read|read(){}[0]
 }
 
 final class dev.kpui/Size { // dev.kpui/Size|null[0]
@@ -3159,11 +3222,13 @@ final fun <#A: kotlin/Any?> dev.kpui/provide(dev.kpui/Inherited<#A>, #A, kotlin/
 final fun dev.kpui/canvas(kotlin/Function1<dev.kpui/Canvas, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/PaintScope, kotlin/Unit>): dev.kpui/Canvas // dev.kpui/canvas|canvas(kotlin.Function1<dev.kpui.Canvas,kotlin.Unit>;kotlin.Function1<dev.kpui.PaintScope,kotlin.Unit>){}[0]
 final fun dev.kpui/decodeImage(kotlin/ByteArray): dev.kpui/Image // dev.kpui/decodeImage|decodeImage(kotlin.ByteArray){}[0]
 final fun dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun dev.kpui/filterNameOf(kotlin/String): kotlin/String // dev.kpui/filterNameOf|filterNameOf(kotlin.String){}[0]
 final fun dev.kpui/hsla(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...): dev.kpui/Color // dev.kpui/hsla|hsla(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 final fun dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
 final fun dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
+final fun dev.kpui/knownExtensionsOf(kotlin/String): kotlin.collections/List<kotlin/String> // dev.kpui/knownExtensionsOf|knownExtensionsOf(kotlin.String){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, dev.kpui/Color, dev.kpui/Color): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;dev.kpui.Color;dev.kpui.Color){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, kotlin/Array<out kotlin/Pair<kotlin/Float, dev.kpui/Color>>...): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;kotlin.Array<out|kotlin.Pair<kotlin.Float,dev.kpui.Color>>...){}[0]
 final fun dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
@@ -3184,6 +3249,8 @@ final fun dev.kpui/windowSize(): dev.kpui/Size // dev.kpui/windowSize|windowSize
 final fun dev.kpui/windowSizeClass(): dev.kpui/SizeClass // dev.kpui/windowSizeClass|windowSizeClass(){}[0]
 final inline fun <#A: dev.kpui/ParentElement, #B: reified dev.kpui/View> (#A).dev.kpui/child(kotlin/Any, noinline kotlin/Function0<#B>, noinline kotlin/Function1<#B, kotlin/Unit> = ...): #A // dev.kpui/child|child@0:0(kotlin.Any;kotlin.Function0<0:1>;kotlin.Function1<0:1,kotlin.Unit>){0§<dev.kpui.ParentElement>;1§<dev.kpui.View>}[0]
 final inline fun <#A: reified kotlin/Any> (dev.kpui/Entity).dev.kpui/subscribe(dev.kpui/Entity, crossinline kotlin/Function1<#A, kotlin/Unit>): dev.kpui/Subscription // dev.kpui/subscribe|subscribe@dev.kpui.Entity(dev.kpui.Entity;kotlin.Function1<0:0,kotlin.Unit>){0§<kotlin.Any>}[0]
+final suspend fun (dev.kpui/Window).dev.kpui/pickFiles(kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ...): kotlin.collections/List<dev.kpui/PickedFile> // dev.kpui/pickFiles|pickFiles@dev.kpui.Window(kotlin.collections.List<kotlin.String>;kotlin.Boolean){}[0]
+final suspend fun (dev.kpui/Window).dev.kpui/shareFiles(kotlin.collections/List<dev.kpui/SharedFile>, kotlin/String? = ...) // dev.kpui/shareFiles|shareFiles@dev.kpui.Window(kotlin.collections.List<dev.kpui.SharedFile>;kotlin.String?){}[0]
 
 // Targets: [linux]
 final object dev.kpui/NativeImageDecoder { // dev.kpui/NativeImageDecoder|null[0]

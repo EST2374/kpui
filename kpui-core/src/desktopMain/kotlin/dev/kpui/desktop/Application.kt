@@ -4,10 +4,17 @@ import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
+import dev.kpui.PickFilesAnswer
+import dev.kpui.PickFilesRequest
+import dev.kpui.PickedFile
+import dev.kpui.PlatformRequest
 import dev.kpui.SystemAppearance
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.knownExtensionsOf
+import dev.kpui.filterNameOf
+import dev.kpui.onReadThread
 import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
@@ -21,12 +28,16 @@ import java.awt.event.MouseMotionAdapter
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.awt.im.InputMethodRequests
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import javax.accessibility.AccessibleContext
 import javax.swing.JFrame
+import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.WindowConstants
+import javax.swing.filechooser.FileFilter
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import org.jetbrains.skia.Canvas
@@ -293,6 +304,45 @@ class DesktopWindow internal constructor(
                 // The clipboard can be held by another process; losing a copy is not fatal.
             }
         }
+
+    override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) {
+        when (request) {
+            is PickFilesRequest -> pickFiles(request, answer)
+            else -> answer(request.fallback)
+        }
+    }
+
+    /**
+     * Opens Swing's file dialog and answers with the files chosen, none when the user
+     * cancelled. The dialog runs on the AWT event thread, where `ask` is called; a modal dialog
+     * pumps events while it waits, so the windows keep drawing behind it.
+     */
+    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
+        val chooser = JFileChooser().apply {
+            fileSelectionMode = JFileChooser.FILES_ONLY
+            isMultiSelectionEnabled = request.multiple
+            // The dialogs of GTK, AWT's own on Linux, ignore file-name filters; Swing's shows them.
+            val filters = request.types.mapNotNull { type ->
+                val endings = knownExtensionsOf(type)
+                if (endings.isEmpty()) null
+                else object : FileFilter() {
+                    override fun accept(file: File) = file.isDirectory || file.extension.lowercase() in endings
+                    override fun getDescription() = filterNameOf(type)
+                }
+            }
+            if (filters.isNotEmpty()) {
+                fileFilter = filters[0]
+                for (filter in filters) addChoosableFileFilter(filter)
+                isAcceptAllFileFilterUsed = false
+            }
+        }
+        val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chooser.selectedFiles else emptyArray()
+        answer(PickFilesAnswer(chosen.map { file ->
+            PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
+                onReadThread { file.readBytes() }
+            }
+        }))
+    }
 
     // -----------------------------------------------------------------------------------------
     // Input
