@@ -2,6 +2,9 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.camera.CameraModel
+import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.SampleCamera
 import dev.kpui.*
 import dev.kpui.desktop.DesktopStorage
 import dev.kpui.desktop.FileImage
@@ -37,7 +40,7 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`), `--app=calculator`, `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`) or
  * `--app=launcher` one of the example apps;
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -72,6 +75,11 @@ fun main(args: Array<String>) {
         "calculator" -> application {
             val model = CalculatorModel(Kpui.settings("calculator"))
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
+        }
+        "camera" -> application {
+            val model = CameraModel(SampleCamera(), Kpui.settings("camera"))
+            window(title = "Camera", width = 400, height = 820) { CameraView(model) }
+            model.resume()
         }
         "notes" -> application {
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
