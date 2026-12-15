@@ -633,7 +633,14 @@ default), since Android 12 refuses an activity started from a receiver a notific
 The activity hands the tap on with `AndroidNotifications.handleIntent(intent)`. Channels are
 created the first time one of their notifications is built. Android's number for a
 notification is the hash of its id (`androidId`), which a foreground service passes to
-`startForeground` together with `build(notification)`.
+`startForeground` together with `build(notification)`. Such a notification is the
+service's: an app that also posts it with `post` finds that Android keeps it after the
+service ends, so the clock (W1) leaves posting it to the service alone.
+
+A timer or a stopwatch needs no running code to show its time: `NotificationStyle.Chronometer(base,
+countDown)` asks the system to count from `base` (a moment in the time of
+`System.currentTimeMillis`), up or down to it (`setUsesChronometer`, `setChronometerCountDown`).
+The app posts it again only when the clock stops or starts.
 
 A conversation with a `key` (`NotificationStyle.Conversation(key = ...)`) is one that Android
 knows as a conversation, from version 11 on: the host publishes a long-lived dynamic shortcut

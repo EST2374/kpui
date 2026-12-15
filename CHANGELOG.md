@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `NotificationStyle.Chronometer(base, countDown)` shows a clock that the system
+  counts in the notification, up from `base` or down to it, so a stopwatch or a timer needs no
+  code running to show its time. The example clock app (W1) uses it.
 - `kpui-core`: `TextInput.password()` hides what is typed: every character shows as a dot,
   copy and cut do nothing, a double click or a word step takes the whole text, and screen
   readers read the dots. Input methods learn it from the new `TextKind.Password`; on Android
