@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.provider.MediaStore
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
-import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import java.io.File
@@ -34,7 +33,11 @@ class CameraActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { CameraView(model) }
+        // The view first, then the model: the camera adds its preview to the view as it is
+        // made, and `setKpuiContent` makes the root before it returns the view.
+        view = KpuiView(this)
+        view.setContent(CameraView(model))
+        setContentView(view)
     }
 
     override fun onResume() {
