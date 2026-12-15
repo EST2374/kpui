@@ -48,6 +48,7 @@ Messages
 - [x] S5 Notifications with reply · Depends on: S2, K6
 - [ ] S6 Two SIMs, blocking, spam, search · Depends on: S3
 - [ ] S7 Backup and moving back · Depends on: S2
+- [ ] S8 RCS chats through the notifications of the system's app · Depends on: S1, S3, U1, K6
 
 Phone
 
@@ -605,8 +606,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   to write them.
 - RCS chats (Samsung's and Google's "chat" messages) are not in these providers and no app but
   the system's can read or send them. Switching the default turns RCS off on the S24, and the
-  people writing to this phone get SMS instead. The roadmap says so plainly; nothing works
-  around it.
+  people writing to this phone get SMS instead. The roadmap says so plainly. S8 shows those
+  chats as far as the system app's notifications allow, while that app stays the default.
 - Tests: made-up conversations, sorting by the last message, a thread with SMS and MMS.
 - On the phone: the conversation list matches Samsung's Messages, conversation by
   conversation.
@@ -742,6 +743,35 @@ Then:
 - Group conversations are MMS with several recipients; the conversation shows the sender of
   each message.
 - On the phone: send a photo to the second phone, receive one, a group of three.
+- First part in: the PDUs in common code (`messages/Mms.kt`, written from OMA-TS-MMS_ENC and
+  WAP-230-WSP, no library): `M-Send.req` with a SMIL layout, `M-Retrieve.conf` with its
+  multipart body, `M-Send.conf`, `M-NotifyResp.ind` and `M-Acknowledge.ind`, texts in UTF-8,
+  Latin-1 and UTF-16, and `mmsConversation`, which finds the conversation of a group message
+  without this phone's own number. The composer picks pictures with the system's photo picker
+  (`MessagePictures`), shows them above the field and sends them with the text as one MMS; a
+  group conversation is written to as MMS to everyone. An announced MMS is fetched at once
+  (`downloadMultimediaMessage`), stored as a message of its own in the conversation of all its
+  people, and acknowledged to the network; one that failed or waited is fetched by a tap,
+  until it expires. Pictures are shrunk to the network's limit (`getCarrierConfigValues`), drawn
+  upright and saved as JPEG; a GIF that fits goes as it is. A tap on a picture opens kpui
+  Photos' viewer. Nine cases in `MmsTest`, eight in `MessagesMmsTest`. Checked on the emulator:
+  the photo picker with two pictures, the outbox, the phone's MMS service refusing (the
+  emulator has MMS off) and the retry. It took a fix in K10 (`fix/request-result-uri-grants`):
+  the picker's grant went to kpui's request activity and ended with it.
+  Checked on the S24 with a second phone (Austrian network): two pictures and a text went out
+  as one MMS (64 KB, shrunk to the network's 640 pixels) and arrived whole; a picture sent back
+  was fetched without a tap, stored in the conversation under its sender, and shown; the
+  viewer, which first filled the screen with it and named it by its row number, now fits it.
+  Voice messages and other sounds play in their bubble (`MessageAudio`, `VoiceModel`): a play
+  button, a bar to move through it, and its time; one plays at a time, it stops when the
+  conversation is left and pauses when the app goes to the background, and on Android it
+  takes the audio focus for a while, as a voice message does. Seven cases in
+  `MessagesVoiceTest`. Checked on the S24 with a voice message from a second phone: its
+  length shows before it plays, the bar moves along, and the music that played paused for it
+  and went on after it.
+  Left: a group of three on a real network, recording voice messages, videos and other
+  files, delivery reports (M-Delivery.ind), the gallery's own picker, and learning this
+  phone's number from the "to" of messages it received, since the S24's SIM does not carry it.
 
 ### S5 · Notifications with reply
 
@@ -801,6 +831,66 @@ Then:
 - Export all conversations to a file (a readable format and one the app can import), so that
   trying the app risks nothing. Switching back to Samsung's app is one button that opens the
   system's default apps page.
+
+### S8 · RCS chats through the notifications of the system's app
+
+RCS has no public API on Android: no app but the system's (Google Messages, which is the
+default on the S24, or Samsung Messages) can read, send or store RCS chats, and a client of our
+own cannot sign in to Google's Jibe servers. What every app may do, with the user's consent, is
+read other apps' notifications and answer through their reply action, as watches and cars do.
+S8 builds a second way of running the app on that: Google Messages stays the default SMS app,
+so RCS stays on, and kpui Messages shows the SMS and MMS from the provider (S1) together with
+the RCS messages it saw in notifications.
+
+- **Two modes.** "Default app" (S2, no RCS) and "Beside Google Messages" (S8). The page of S2
+  says which mode the app is in and what each one costs. In the second mode the app does not
+  write the provider (it may not) and sends SMS through `SmsManager` with `SEND_SMS`, which
+  Android stores in the sent box itself for an app that is not the default. Marking as read
+  goes through the system app's "Mark as read" action, as the provider's `read` belongs to it.
+- **Access.** A `NotificationListenerService` (`ChatNotificationListener`), which the user
+  turns on in the system's "Notification access" page
+  (`Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS`), reached through U1 with a page
+  before it that says what the app can see then. It reads every app's notifications by
+  Android's design; the code ignores all but `com.google.android.apps.messaging` and
+  `com.samsung.android.messaging`, and nothing it reads leaves the phone. Android 13 and later
+  block this access as a "restricted setting" for APKs installed from a file; an install
+  through `adb` or a store is not affected, and the page explains the unblock for the rest.
+- **Reading.** Chat notifications are `MessagingStyle`: `Notification.EXTRA_MESSAGES` holds
+  the latest messages of one conversation (text, time, sender as a `Person` with a name and
+  often a `tel:` uri), `EXTRA_CONVERSATION_TITLE` and `isGroupConversation` the group, and the
+  shortcut id names the conversation. Each update repeats the earlier messages, so the store
+  keeps a message once by conversation, sender, time and text. The conversation is matched to
+  the provider's thread by the sender's number (U3's normalisation); a group or a sender
+  without a number becomes a conversation of its own, marked as a chat.
+- **Storing.** A store of the app's own (`ChatCapture` in `messages/`, a file in the app's
+  private storage through U2's way of writing), because the provider is the system app's. A
+  conversation merges the provider's SMS and MMS with the captured chats by time; the bubble
+  of a captured message has a small mark that it came from Google Messages. S7's export
+  includes them, as no other copy of them can be read later.
+- **Replying.** The notification's action with a `RemoteInput` takes the text
+  (`RemoteInput.addResultsToIntent` and the action's `PendingIntent`); Google Messages then
+  sends it as RCS, or as SMS when the other side has no RCS. A reply only exists while the
+  conversation has a notification. When it has none, the composer sends SMS and says so.
+- **Notifications.** The app posts its own K6 notification for a captured message and leaves
+  the system app's alone in the first version. Hiding Google's (`snoozeNotification`) is a
+  setting once the capture has proved itself, since a missed message is worse than two.
+- **What it cannot do, written into the page:** chats from before the access was granted;
+  messages that never notify (the chat open in Google Messages, a muted chat, messages read
+  first on Messages for web or a watch); the user's own messages sent from Google Messages;
+  pictures, unless the notification carries a `content:` uri that Android lets the listener
+  read (to be checked); starting a new RCS chat; typing indicators and read receipts.
+- **Tests:** the capture logic in common code against made-up notices (`ChatNotice`: a
+  conversation key, a title, the messages, whether a reply is possible): the repeated
+  messages of an update, a group, a sender without a number, matching to a thread, merging
+  with SMS by time. The Android half only turns a `StatusBarNotification` into a `ChatNotice`
+  and a reply into an intent.
+- **On the phone (S24, Google Messages default):** before building, read the structure of a
+  real RCS chat notification with `adb shell dumpsys notification --noredact` (the template,
+  the `Person` uris, the actions and their `RemoteInput`s, the shortcut id), as none was open
+  when this item was written. Then, with a second phone that has RCS on: receive a chat with
+  kpui closed, reply from kpui and see it arrive as RCS, a group, a picture, a message read
+  first in Google Messages, and a restart of the phone (the listener comes back without the
+  app being opened).
 
 ## Phone
 

@@ -11,15 +11,20 @@ import android.provider.Telephony
 import dev.kpui.Image
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.messages.Attachment
 import dev.kpui.examples.apps.messages.Conversation
 import dev.kpui.examples.apps.messages.Delivery
+import dev.kpui.examples.apps.messages.Fetch
 import dev.kpui.examples.apps.messages.IncomingSms
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MmsNotice
+import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.Person
+import dev.kpui.examples.apps.messages.snippetOf
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -38,6 +43,21 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     // The contact of each address, looked up once, "none" included.
     private class Known(val contact: Contact?)
     private val people = ConcurrentHashMap<String, Known>()
+
+    // How fetching each announced MMS goes, by its row (S4). Only this process fetches, so the
+    // state lives here; after a restart an unfinished fetch shows as waiting for a tap.
+    private val fetches = ConcurrentHashMap<Long, Fetch>()
+
+    // How long the sound of each MMS part runs, by its row: read from the file once.
+    private val durations = ConcurrentHashMap<Long, Long>()
+
+    // Who hears of changes that are not in the tables (a fetch starting or failing).
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val main = Handler(Looper.getMainLooper())
+
+    private fun changed() {
+        main.post { for (listener in listeners) listener() }
+    }
 
     override suspend fun conversations(): List<Conversation> = withContext(Dispatchers.IO) {
         val addresses = HashMap<Long, String>()
@@ -68,8 +88,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 val who = c.getString(2).orEmpty().split(' ').mapNotNull { it.toLongOrNull()?.let(addresses::get) }
                     .filter { it.isNotEmpty() }
                     .map { person(it) }
+                // An MMS's snippet is its subject, which most have none of: say what it carries.
                 val snippet = c.getString(3).orEmpty().replace('\n', ' ').ifBlank {
-                    if (c.getInt(4) != 0) "Attachment" else ""
+                    mmsSnippet(id) ?: if (c.getInt(4) != 0) "Attachment" else ""
                 }
                 val photo = if (who.size == 1) contactOf(who.first().number)?.photo else null
                 out += Conversation(id, who, snippet, c.getLong(1), unread[id] ?: 0, photo, drafts[id].orEmpty())
@@ -109,10 +130,16 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?)
         val found = ArrayList<Found>()
         val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub")
-        resolver.query(Telephony.Mms.CONTENT_URI, projection, "thread_id = ?", arrayOf(thread.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
+        // Messages only: delivery and read reports have rows of their own, which show nothing.
+        val types = "$M_SEND_REQ, $M_NOTIFICATION_IND, $M_RETRIEVE_CONF"
+        resolver.query(Telephony.Mms.CONTENT_URI, projection, "thread_id = ? AND m_type IN ($types)", arrayOf(thread.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
             while (c.moveToNext()) {
                 // An announcement that is not fetched yet has no parts, only its size and expiry.
-                val notice = if (c.getInt(4) == M_NOTIFICATION_IND) MessagePart.NotFetched(c.getLong(5), c.getLong(6) * 1000) else null
+                val notice = if (c.getInt(4) == M_NOTIFICATION_IND) {
+                    MessagePart.NotFetched(c.getLong(5), c.getLong(6) * 1000, fetches[c.getLong(0)] ?: Fetch.Waiting)
+                } else {
+                    null
+                }
                 // An MMS's date is in seconds, an SMS's in milliseconds.
                 found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2), c.getInt(3) != 0, notice)
                 if (notice != null) c.getString(7)?.takeIf { it.isNotBlank() }?.let { subjects[c.getLong(0)] = it }
@@ -129,6 +156,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     type == "application/smil" -> null
                     type.startsWith("text/plain") -> MessagePart.Text(c.getString(3) ?: readText(c.getLong(0)))
                     type.startsWith("image/") -> MessagePart.Picture("part:${c.getLong(0)}")
+                    type.startsWith("audio/") -> MessagePart.Audio("part:${c.getLong(0)}", c.getString(4) ?: c.getString(5).orEmpty(), durationOf(c.getLong(0)))
                     else -> MessagePart.File(kindOf(type), c.getString(4) ?: c.getString(5).orEmpty())
                 }
                 if (part != null) parts.getOrPut(c.getLong(1)) { ArrayList() } += part
@@ -149,6 +177,53 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         }
     }
 
+    /**
+     * What the list shows of conversation [thread] when its last message is an MMS: the text it
+     * carries, or that it is a picture; `null` when the last message is no MMS.
+     */
+    private fun mmsSnippet(thread: Long): String? {
+        val types = "$M_SEND_REQ, $M_NOTIFICATION_IND, $M_RETRIEVE_CONF"
+        val (id, outgoing, type) = resolver.query(
+            Telephony.Mms.CONTENT_URI, arrayOf("_id", "msg_box", "m_type"),
+            "thread_id = ? AND m_type IN ($types)", arrayOf(thread.toString()), "date DESC LIMIT 1",
+        )?.use { c ->
+            if (c.moveToFirst()) Triple(c.getLong(0), c.getInt(1) != Telephony.Mms.MESSAGE_BOX_INBOX, c.getInt(2)) else null
+        } ?: return null
+        val parts = ArrayList<MessagePart>()
+        if (type == M_NOTIFICATION_IND) {
+            parts += MessagePart.NotFetched()
+        } else {
+            resolver.query(MMS_PARTS, arrayOf("ct", "text"), "mid = ?", arrayOf(id.toString()), "seq")?.use { c ->
+                while (c.moveToNext()) {
+                    val ct = c.getString(0).orEmpty().lowercase()
+                    when {
+                        ct.startsWith("text/plain") -> parts += MessagePart.Text(c.getString(1).orEmpty())
+                        ct.startsWith("image/") -> parts += MessagePart.Picture("")
+                        ct.startsWith("audio/") -> parts += MessagePart.Audio("")
+                        ct != "application/smil" -> parts += MessagePart.File(kindOf(ct))
+                    }
+                }
+            }
+        }
+        return snippetOf(Message("", parts, 0, outgoing, mms = true))
+    }
+
+    /**
+     * How long the sound in MMS part [part] runs, in milliseconds, for its bubble before it
+     * plays; 0 where the file does not say. A part never changes, so each is read once.
+     */
+    private fun durationOf(part: Long): Long = durations.getOrPut(part) {
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(app, Uri.parse("content://mms/part/$part"))
+            retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (e: RuntimeException) {
+            0L
+        } finally {
+            retriever.release()
+        }
+    }
+
     /** The sender of an incoming MMS: its address of type "from". */
     private suspend fun sender(mms: Long): Person? {
         val uri = Uri.parse("content://mms/$mms/addr")
@@ -165,7 +240,8 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     }
 
     override suspend fun picture(key: String, maxSide: Int): Image? = withContext(Dispatchers.IO) {
-        val uri = Uri.parse("content://mms/part/" + key.removePrefix("part:"))
+        // A part of a stored MMS, or a picture the user picked to send (its own URI).
+        val uri = if (key.startsWith("part:")) Uri.parse("content://mms/part/" + key.removePrefix("part:")) else Uri.parse(key)
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -231,7 +307,54 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             }
             resolver.insert(Uri.parse("content://mms/${uri.lastPathSegment}/addr"), address)
         }
+        // A new message is fetched at once, as every messages app does.
+        uri.lastPathSegment?.toLongOrNull()?.let { startFetch(it, notice.contentLocation) }
         thread
+    }
+
+    override suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>) {
+        withContext(Dispatchers.IO) {
+            MmsTransport.send(app, thread, to, text, pictures)
+            deleteDraft(thread)
+        }
+    }
+
+    override suspend fun fetch(id: String) {
+        val row = id.removePrefix("mms-").toLongOrNull()?.takeIf { id.startsWith("mms-") } ?: return
+        withContext(Dispatchers.IO) {
+            val uri = Uri.withAppendedPath(Telephony.Mms.CONTENT_URI, row.toString())
+            val location = resolver.query(uri, arrayOf("ct_l", "m_type"), null, null, null)?.use { c ->
+                if (c.moveToFirst() && c.getInt(1) == M_NOTIFICATION_IND) c.getString(0) else null
+            }
+            if (location.isNullOrEmpty()) return@withContext
+            startFetch(row, location)
+        }
+    }
+
+    private fun startFetch(row: Long, location: String) {
+        if (fetches[row] == Fetch.Fetching) return
+        fetches[row] = Fetch.Fetching
+        changed()
+        if (!MmsTransport.fetch(app, row, location)) {
+            fetches[row] = Fetch.Failed
+            changed()
+        }
+    }
+
+    /**
+     * What fetching the MMS announced in [row] brought: the PDU the network handed over, or
+     * `null` when it failed. Stores the message and returns the conversations that changed.
+     */
+    suspend fun fetched(row: Long, pdu: ByteArray?): List<Long> = withContext(Dispatchers.IO) {
+        val message = pdu?.let { MmsPdu.parseRetrieved(it) }?.takeIf { it.retrieved }
+        val threads = message?.let { MmsTransport.store(app, row, it) }
+        if (threads == null) {
+            fetches[row] = Fetch.Failed
+        } else {
+            fetches.remove(row)
+        }
+        changed()
+        threads.orEmpty()
     }
 
     override suspend fun markRead(id: Long) {
@@ -254,7 +377,11 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     }
 
     override suspend fun retry(id: String) {
-        // Only SMS are sent so far (S3); MMS come with S4.
+        if (id.startsWith("mms-")) {
+            val mms = id.removePrefix("mms-").toLongOrNull() ?: return
+            withContext(Dispatchers.IO) { MmsTransport.retry(app, Uri.withAppendedPath(Telephony.Mms.CONTENT_URI, mms.toString())) }
+            return
+        }
         val row = id.removePrefix("sms-").toLongOrNull()?.takeIf { id.startsWith("sms-") } ?: return
         withContext(Dispatchers.IO) { SmsSending.retry(app, Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, row.toString())) }
     }
@@ -302,7 +429,11 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             override fun onChange(selfChange: Boolean) = onChange()
         }
         resolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
-        return Subscription { resolver.unregisterContentObserver(observer) }
+        listeners += onChange
+        return Subscription {
+            resolver.unregisterContentObserver(observer)
+            listeners -= onChange
+        }
     }
 
     private suspend fun person(address: String): Person =
@@ -336,6 +467,10 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         /** `PduHeaders.MESSAGE_TYPE_NOTIFICATION_IND`: an MMS announced but not fetched. */
         const val M_NOTIFICATION_IND = 130
+
+        /** An MMS this phone sent, and one it fetched. */
+        const val M_SEND_REQ = MmsTransport.M_SEND_REQ
+        const val M_RETRIEVE_CONF = MmsTransport.M_RETRIEVE_CONF
 
         /** The IANA number of UTF-8, as the MMS tables keep charsets. */
         const val UTF_8 = 106

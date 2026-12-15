@@ -48,9 +48,14 @@ class MessagesModel(
     private val store: MessageStore = SampleMessages(),
     val dates: Dates = SampleDates(),
     private val notifier: MessageNotifier? = null,
+    private val photos: MessagePictures = NoPictures,
+    audio: MessageAudio = NoAudio,
 ) : Entity() {
     /** The messages, and the contacts for the names. */
     val access = AccessModel(Need(listOf(MessagePermissions.ReadSms, MessagePermissions.ReadContacts)), asker)
+
+    /** The voice message that plays in the open conversation (S4). */
+    val voice = VoiceModel(audio)
 
     /** Whether kpui is the default SMS app, which alone may store and mark messages. */
     val role = RoleModel(MessagePermissions.SmsRole, asker)
@@ -116,20 +121,75 @@ class MessagesModel(
     }
 
     /**
-     * Whether the user can write in [conversation]: only the default SMS app sends, and a group
-     * conversation needs MMS (S4).
+     * The pictures picked to go with the draft (S4). They belong to the open conversation and
+     * are not kept when the user leaves it.
      */
-    fun canWrite(conversation: Conversation): Boolean = role.held == true && conversation.people.size == 1
+    var attachments: List<Attachment> by state(emptyList())
+        private set
 
-    /** Sends the draft to the open conversation and empties the composer. */
+    /** Whether the user can write in [conversation]: only the default SMS app sends. */
+    fun canWrite(conversation: Conversation): Boolean = role.held == true && conversation.people.isNotEmpty()
+
+    /**
+     * Whether what the composer holds goes as MMS: it carries pictures, or the conversation is
+     * a group, whose messages reach everyone only as MMS.
+     */
+    fun sendsMms(conversation: Conversation): Boolean = attachments.isNotEmpty() || conversation.group
+
+    /** Whether the composer holds something to send. */
+    val canSend: Boolean get() = draft.isNotBlank() || attachments.isNotEmpty()
+
+    /** Sends the draft and the pictures to the open conversation and empties the composer. */
     fun send() {
         val conversation = (nav.top as? MessagesScreen.Thread)?.id?.let(::conversationOf) ?: return
         val text = draft.trim()
-        if (text.isEmpty() || !canWrite(conversation)) return
+        if (!canSend || !canWrite(conversation)) return
+        val pictures = attachments
+        val mms = sendsMms(conversation)
         draft = ""
         draftChanged = false
-        launch { store.send(conversation.id, conversation.people.first().number, text) }
+        attachments = emptyList()
+        launch {
+            if (mms) {
+                store.sendMms(conversation.id, conversation.people.map { it.number }, text, pictures)
+            } else {
+                store.send(conversation.id, conversation.people.first().number, text)
+            }
+        }
     }
+
+    /** Lets the user pick pictures for the open conversation's next message. */
+    fun attach() {
+        val thread = (nav.top as? MessagesScreen.Thread)?.id ?: return
+        val room = MAX_ATTACHMENTS - attachments.size
+        if (room <= 0) return
+        launch {
+            val picked = photos.pick(room)
+            // The user may have left the conversation while the picker showed.
+            if (picked.isNotEmpty() && draftOf == thread) {
+                attachments = (attachments + picked.filter { p -> attachments.none { it.key == p.key } }).take(MAX_ATTACHMENTS)
+            }
+        }
+    }
+
+    /** Takes [attachment] out of the next message. */
+    fun detach(attachment: Attachment) {
+        attachments = attachments - attachment
+    }
+
+    /** Fetches the announced MMS [message] again, after it failed or waited (S4). */
+    fun fetch(message: Message) {
+        val notice = message.parts.firstOrNull { it is MessagePart.NotFetched } as? MessagePart.NotFetched ?: return
+        if (notice.fetch == Fetch.Fetching || role.held != true) return
+        if (notice.expires > 0 && notice.expires < dates.now()) return
+        messages = messages.map { m ->
+            if (m.id != message.id) m else m.copy(parts = m.parts.map { if (it is MessagePart.NotFetched) it.copy(fetch = Fetch.Fetching) else it })
+        }
+        launch { store.fetch(message.id) }
+    }
+
+    /** Shows picture [key] of a message on the whole screen. */
+    fun showPicture(key: String) = photos.show(key)
 
     /** Sends the failed [message] again. */
     fun retry(message: Message) {
@@ -207,6 +267,7 @@ class MessagesModel(
         draftOf = id
         draft = ""
         draftChanged = false
+        attachments = emptyList()
         launch {
             val found = store.draft(id)
             if (draftOf == id && !draftChanged) draft = found
@@ -232,12 +293,17 @@ class MessagesModel(
 
     init {
         observe(access) { if (it.allowed) start() }
-        observe(nav) { seen() }
+        observe(nav) {
+            // A voice message stops when its conversation is left.
+            if ((nav.top as? MessagesScreen.Thread)?.id != messagesOf) voice.stop()
+            seen()
+        }
         observe(role) { seen() }
         val opener: (Long) -> Unit = { openConversation(it) }
         notifier?.onOpen = opener
         // A model released after the next one took over (an activity made again) leaves it be.
         own(Subscription {
+            voice.release()
             if (notifier?.onOpen === opener) {
                 notifier.onOpen = null
                 notifier.visible = null
@@ -256,6 +322,7 @@ class MessagesModel(
     /** The app went to the background: new messages notify again. */
     fun pause() {
         resumed = false
+        voice.pause()
         keepDraft()
         seen()
     }
@@ -332,6 +399,7 @@ class MessagesModel(
     private fun show(id: Long) {
         switchDraft(id)
         if (messagesOf != id) {
+            voice.stop()
             messagesOf = id
             messages = emptyList()
         }
@@ -399,5 +467,8 @@ class MessagesModel(
     private companion object {
         const val PICTURE_SIDE = 720
         const val PICTURES_KEPT = 40
+
+        /** The pictures one MMS carries at most: networks take about a megabyte in all. */
+        const val MAX_ATTACHMENTS = 10
     }
 }

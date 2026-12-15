@@ -228,29 +228,49 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
-        if (model.canWrite(conversation)) composer() else replyBar()
+        if (model.canWrite(conversation)) composer(conversation) else replyBar()
     }
 
     /**
      * Where the user writes (S3): a field that grows to a few lines, the send button, and above
      * it, once the text nears the end of an SMS, how much fits and in how many parts it goes.
      */
-    private fun Div.composer() {
+    private fun Div.composer(conversation: Conversation) {
         val palette = theme.palette
         val draft = model.draft
         val length = SmsLength.of(draft)
-        val empty = draft.isBlank()
+        val mms = model.sendsMms(conversation)
+        val empty = !model.canSend
+        val attachments = model.attachments
+        if (attachments.isNotEmpty()) {
+            div {
+                id("attachments")
+                row(); gap(8.px); px(12.px); pt(8.px); flexNone(); overflowXScroll(); borderT(1.px); borderColor(palette.border)
+                for ((i, attachment) in attachments.withIndex()) attachmentChip(i, attachment)
+            }
+        }
         div {
             id("composer-bar")
-            row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone(); borderT(1.px); borderColor(palette.border)
-            textArea(draft, placeholder = "Text message", minLines = 1, style = {
+            row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone()
+            if (attachments.isEmpty()) { borderT(1.px); borderColor(palette.border) }
+            div {
+                id("attach")
+                size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+                keepFocus()
+                active { bg(palette.surfacePressed) }
+                onClick { model.attach() }
+                icon(AppIcons.Photo) { size(22.px); stroke(2f); color(palette.textMuted) }
+            }
+            textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
                 id("composer"); flex1(); maxH(140.px); rounded(22.px); px(16.px)
                 // As tall as the send button for one line, with the line in the middle.
                 py(12.px)
             }) { model.editDraft(it) }
             div {
                 col(); itemsCenter(); gap(2.px); flexNone()
-                if (!empty && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
+                if (mms) {
+                    text("MMS") { size(11.px); color(palette.textMuted) }
+                } else if (draft.isNotBlank() && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
                     text("${length.remaining} / ${length.parts}") { size(11.px); color(palette.textMuted) }
                 }
                 div {
@@ -271,6 +291,25 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 
+    /** A picked picture above the composer, with the button that takes it out again. */
+    private fun ParentElement.attachmentChip(index: Int, attachment: Attachment) {
+        val palette = theme.palette
+        div {
+            id("attachment-$index")
+            size(72.px); rounded(12.px); flexNone(); bg(palette.surfacePressed)
+            val image = model.picture(attachment.key)
+            if (image != null) img(image) { size(72.px); rounded(12.px); fit(ObjectFit.Cover) }
+            div {
+                id("detach-$index")
+                absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
+                bg(Color.Black.withAlpha(0.55f))
+                keepFocus()
+                onClick { model.detach(attachment) }
+                icon(AppIcons.Close) { size(14.px); stroke(2.5f); color(Color.White) }
+            }
+        }
+    }
+
     // Where the user cannot write, the bar says why.
     private fun Div.replyBar() {
         val palette = theme.palette
@@ -278,7 +317,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("reply-bar")
             row(); itemsCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); borderT(1.px); borderColor(palette.border)
             if (model.role.held == true) {
-                text("Writing to a group needs picture messages (MMS), which come next.") {
+                text("This conversation has no number to reply to.") {
                     flex1(); size(13.px); color(palette.textMuted); textCenter()
                 }
             } else {
@@ -406,7 +445,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     "Only the phone's own messages app can use chat. While kpui is the default, the phone sends and " +
                     "receives SMS and MMS, and people who wrote to you in chat get SMS from you.",
                 "Not everything is there yet" to
-                    "Picture messages are announced but not fetched yet, and writing comes in the next version.",
+                    "Delivery reports of picture messages, a second SIM and blocking come in later versions.",
                 "You can switch back" to
                     "In the phone's settings, under default apps, choose another SMS app. Your messages stay where they are.",
             )) {
@@ -471,7 +510,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                         if (message.outgoing) color(palette.onAccent)
                     }
                     is MessagePart.Picture -> picture(part)
-                    is MessagePart.NotFetched -> notFetched(part, message.outgoing)
+                    is MessagePart.NotFetched -> notFetched(message, part, message.outgoing)
+                    is MessagePart.Audio -> voice(part, message.outgoing)
                     is MessagePart.File -> div {
                         row(); itemsCenter(); gap(8.px)
                         icon(AppIcons.Attach) { size(18.px); stroke(2f) }
@@ -497,16 +537,88 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 
-    /** An MMS the network announced: what it is and how big, until S4 fetches it. */
-    private fun ParentElement.notFetched(part: MessagePart.NotFetched, outgoing: Boolean) {
+    /**
+     * An MMS the network announced: what it is and how big, and how fetching it goes. A tap
+     * fetches one that failed or waited, while the network still keeps it.
+     */
+    private fun ParentElement.notFetched(message: Message, part: MessagePart.NotFetched, outgoing: Boolean) {
+        val expired = part.expires > 0 && part.expires < model.dates.now()
+        val canFetch = model.role.held == true && !expired && part.fetch != Fetch.Fetching
         div {
+            id("fetch-${message.id}")
             row(); itemsCenter(); gap(10.px); p(8.px, 10.px)
+            if (canFetch) {
+                cursorPointer()
+                onClick { model.fetch(message) }
+            }
             icon(AppIcons.Photo) { size(22.px); stroke(2f); flexNone(); if (outgoing) color(theme.palette.onAccent) }
             div {
                 col(); gap(2.px)
                 val size = if (part.size > 0) " · ${(part.size + 1023) / 1024} KB" else ""
                 text("Picture message$size") { size(15.px); if (outgoing) color(theme.palette.onAccent) }
-                text("Not fetched yet") { size(12.px); color(theme.palette.textMuted) }
+                val state = when {
+                    expired -> "Expired: the network no longer keeps it"
+                    part.fetch == Fetch.Fetching -> "Downloading…"
+                    model.role.held != true -> "Not fetched yet"
+                    part.fetch == Fetch.Failed -> "Couldn't download · Tap to try again"
+                    else -> "Tap to download"
+                }
+                text(state) { size(12.px); color(if (part.fetch == Fetch.Failed && !expired) theme.palette.danger else theme.palette.textMuted) }
+            }
+        }
+    }
+
+    /**
+     * A voice message (S4): its play button, a bar that shows where it is and moves it there when
+     * tapped or dragged, and its time; where it is while it plays, how long it runs before.
+     */
+    private fun ParentElement.voice(part: MessagePart.Audio, outgoing: Boolean) {
+        val palette = theme.palette
+        val voice = model.voice
+        val loaded = voice.key == part.key
+        val playing = loaded && voice.playing
+        val failed = loaded && voice.failed
+        val duration = if (loaded && voice.duration > 0) voice.duration else part.durationMillis
+        val position = if (loaded) voice.position else 0L
+        val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+        val ink = if (outgoing) palette.onAccent else palette.text
+        div {
+            id("voice-${part.key}")
+            row(); itemsCenter(); gap(10.px); py(6.px); pl(6.px); pr(10.px); w(240.px)
+            div {
+                id("play-${part.key}")
+                role(Role.Button); label(if (playing) "Pause" else "Play voice message")
+                size(40.px); flexNone(); roundedFull(); flex(); itemsCenter(); justifyCenter(); cursorPointer()
+                bg(if (outgoing) palette.onAccent.withAlpha(0.2f) else palette.accent)
+                onClick { model.voice.toggle(part) }
+                icon(if (playing) AppIcons.Pause else AppIcons.Play) { size(18.px); color(palette.onAccent) }
+            }
+            div {
+                col(); flex1(); minW(0.px); gap(6.px)
+                fun seekTo(event: MouseEvent) {
+                    if (duration <= 0) return
+                    val at = (event.localPosition.x / event.bounds.width).coerceIn(0f, 1f)
+                    model.voice.seek(part, (at * duration).toLong())
+                }
+                div {
+                    id("seek-${part.key}")
+                    h(20.px); flex(); itemsCenter(); cursorPointer()
+                    role(Role.Slider); label("Position"); valueText(clipTime(position))
+                    onMouseDown { seekTo(it) }
+                    onMouseMove { if (it.isDragging) seekTo(it) else it.propagate() }
+                    div {
+                        grow(); h(4.px); roundedFull(); overflowHidden()
+                        bg(ink.withAlpha(0.25f))
+                        div { hFull(); w(Fraction(fraction)); bg(if (outgoing) palette.onAccent else palette.accent) }
+                    }
+                }
+                val time = when {
+                    failed -> "Can't play this sound"
+                    loaded && (playing || position > 0) -> "${clipTime(position)} / ${clipTime(duration)}"
+                    duration > 0 -> "Voice message · ${clipTime(duration)}"
+                    else -> "Voice message"
+                }
+                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); ellipsis() }
             }
         }
     }
@@ -521,10 +633,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             else -> 0.75f
         }
         val height = (width * ratio).coerceIn(80f, 360f)
-        if (image != null) {
-            img(image) { w(width.px); h(height.px); rounded(14.px) }
-        } else {
-            div { w(width.px); h(height.px); rounded(14.px); bg(theme.palette.surfacePressed) }
+        div {
+            id("picture-${part.key}")
+            w(width.px); h(height.px); rounded(14.px); flexNone(); cursorPointer()
+            onClick { model.showPicture(part.key) }
+            if (image != null) {
+                img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
+            } else {
+                bg(theme.palette.surfacePressed)
+            }
         }
     }
 }

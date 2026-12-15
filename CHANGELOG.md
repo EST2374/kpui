@@ -83,6 +83,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The editor example completes names without a language server (roadmap EM3): the names of
   the open files and the language's keywords, also while a soft keyboard composes a word. It
   lists a file's declarations (Ctrl+F12) and jumps between brackets (Ctrl+Shift+M).
+- The messages example sends and fetches MMS (APPS-ROADMAP.md, S4, first part): pictures from
+  the photo picker with a text, group conversations, and announced messages fetched, stored and
+  acknowledged; voice messages play in their bubble. The MMS PDUs are built and read in common
+  code (`messages/Mms.kt`).
 - `kpui-core`: a drawer and system gestures (roadmap EM2). `Placement.Start` lays a popover
   along the window's left edge, as tall as the window; it slides in, and when it is modal and
   dismissible a drag to the left closes it, as a sheet's drag down does. `Div.systemGestureExclusion()`
