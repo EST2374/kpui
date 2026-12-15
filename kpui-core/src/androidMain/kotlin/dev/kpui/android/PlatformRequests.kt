@@ -173,7 +173,32 @@ class KpuiRequestActivity : Activity() {
             // The role's dialog has no reliable result code on every phone; whether the role is
             // held now is the answer.
             is RoleRequest -> answer(Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(request.role))
-            else -> answer(ActivityResult(resultCode, data))
+            else -> {
+                keepGrants(data)
+                answer(ActivityResult(resultCode, data))
+            }
+        }
+    }
+
+    /**
+     * Hands the app the access that came with a result: a picker grants the pictures or files
+     * picked to the activity that receives its result, which is this one, and Android takes the
+     * grant back when it finishes, a moment later. Granted to the app's package instead, the
+     * access lasts until the device restarts, as the picker's documentation promises.
+     */
+    private fun keepGrants(data: Intent?) {
+        if (data == null) return
+        val mode = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (mode == 0) return
+        val uris = ArrayList<android.net.Uri>()
+        data.data?.let { uris += it }
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris += it } }
+        for (uri in uris) {
+            try {
+                grantUriPermission(packageName, uri, mode)
+            } catch (e: SecurityException) {
+                // Not this activity's to hand on: the app reads it while it may, as before.
+            }
         }
     }
 
