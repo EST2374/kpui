@@ -775,4 +775,4 @@ to press, and the `VirtualClock` let a test wait out the long press.
     guide to inject the dispatcher.
 89. **What made W4 easy:** `navHost` and `Nav.reset` gave the path bar's jumps up and the
     folders below on the stack in a few lines; `onLongPress` beside `onClick` was the whole
-    selection; `list` kept a folder of 241 entries smooth.
+    selection; a `DiskFiles` on a temporary folder let the tests copy, move and delete real files.
