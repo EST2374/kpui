@@ -88,8 +88,12 @@ class SocketLspTransport private constructor(private val connect: () -> Socket) 
         val bytes = ContentLengthFraming.frame(message)
         withContext(Dispatchers.IO) {
             synchronized(socket) {
-                socket.getOutputStream().write(bytes)
-                socket.getOutputStream().flush()
+                // The stream is taken once: the peer may answer and close as soon as these bytes
+                // arrive, and the reading thread then closes the socket, after which a second
+                // getOutputStream() would throw "Socket is closed" for a message already sent.
+                val output = socket.getOutputStream()
+                output.write(bytes)
+                output.flush()
             }
         }
     }
