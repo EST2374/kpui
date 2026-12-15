@@ -155,7 +155,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - Also done, outside the plan: a tap on the time opens the clock app at its alarms
   (`AlarmClock.ACTION_SHOW_ALARMS`, which Samsung's clock opens only for apps with `SET_ALARM`),
   a tap on the date the calendar app (`CATEGORY_APP_CALENDAR`; viewing today's URI would need
-  `READ_CALENDAR`). Checked on a Galaxy S24.
+  `READ_CALENDAR`). Checked on a Galaxy S24. Since W1 the time opens kpui's own clock, which
+  the APK carries, without asking which clock.
 
 ### H4 · Gestures
 

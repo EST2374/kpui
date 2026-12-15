@@ -2844,6 +2844,19 @@ sealed class dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle|null[0]
         final fun toString(): kotlin/String // dev.kpui/NotificationStyle.Call.toString|toString(){}[0]
     }
 
+    final class Chronometer : dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle.Chronometer|null[0]
+        constructor <init>(kotlin/Long, kotlin/Boolean = ...) // dev.kpui/NotificationStyle.Chronometer.<init>|<init>(kotlin.Long;kotlin.Boolean){}[0]
+
+        final val base // dev.kpui/NotificationStyle.Chronometer.base|{}base[0]
+            final fun <get-base>(): kotlin/Long // dev.kpui/NotificationStyle.Chronometer.base.<get-base>|<get-base>(){}[0]
+        final val countDown // dev.kpui/NotificationStyle.Chronometer.countDown|{}countDown[0]
+            final fun <get-countDown>(): kotlin/Boolean // dev.kpui/NotificationStyle.Chronometer.countDown.<get-countDown>|<get-countDown>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/NotificationStyle.Chronometer.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // dev.kpui/NotificationStyle.Chronometer.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // dev.kpui/NotificationStyle.Chronometer.toString|toString(){}[0]
+    }
+
     final class Conversation : dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle.Conversation|null[0]
         constructor <init>(kotlin.collections/List<dev.kpui/NotificationMessage>, kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., dev.kpui/Image? = ...) // dev.kpui/NotificationStyle.Conversation.<init>|<init>(kotlin.collections.List<dev.kpui.NotificationMessage>;kotlin.String;kotlin.String?;kotlin.String?;dev.kpui.Image?){}[0]
 

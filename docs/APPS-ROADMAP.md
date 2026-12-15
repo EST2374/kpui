@@ -62,7 +62,7 @@ Phone
 
 More apps (added 2026-12-10, after the phone app)
 
-- [ ] W1 Clock: alarms, timer, stopwatch, world clock · Depends on: U2, U4, K6
+- [x] W1 Clock: alarms, timer, stopwatch, world clock · Depends on: U2, U4, K6
 - [x] W2 Calculator · Depends on: U4
 - [ ] W3 Notes · Depends on: U2, U4, I1
 - [ ] W4 Files · Depends on: U1, U4, K5
@@ -1037,6 +1037,28 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   launcher's tap on the time and other apps reach it.
 - Tests on a virtual clock: an alarm on weekdays rings Monday, not Saturday; daylight saving
   time does not move it.
+- **Done.** `clock/` in `examples/apps`: `Alarm` (repeat days, label, sound, vibration, a
+  snooze) finds its next time with the zone's calendar, so a day of 23 or 25 hours keeps 7:00
+  at 7:00 and a time that the change to summer time skips rings at the jump; `ClockModel`
+  holds the alarms, the timer, the stopwatch with laps and the world clock's cities, rings,
+  snoozes, dismisses and counts an unanswered alarm as missed, and talks to the platform
+  through `ClockPlatform` (two wakes, ring, silence, the sound's name and picker).
+  `ClockView` has the four pages with a tab bar, an editor with a dial of 24 hours, a
+  keypad for the timer and the ringing screen. On Android `ClockActivity` answers
+  `ACTION_SET_ALARM` (with `EXTRA_SKIP_UI`), `ACTION_SET_TIMER`, `ACTION_SHOW_ALARMS` and
+  `ACTION_SHOW_TIMERS`; the next alarm is an `AlarmManager.setAlarmClock`, the timer an
+  exact alarm, both set again after a reboot, an update and a change of time or zone
+  (`ClockReceiver`); `ClockRinger`, a foreground service, plays the sound on the alarm
+  stream and vibrates, and `RingingActivity` shows over the lock screen from a full-screen
+  notification. Unlike the plan, timer and stopwatch need no service while they run: both
+  are moments kept in the settings, and their notifications count themselves with the new
+  `NotificationStyle.Chronometer` (K6); only ringing has a service. Sixteen cases in
+  `ClockModelTest` and `ClockViewTest`, eight screenshots. Checked on the S24 with the phone
+  locked: an alarm turned the screen on over the lock screen and rang at its minute, snooze
+  rang again ten minutes later, dismiss turned a one-time alarm off, and a 20-second timer
+  from `ACTION_SET_TIMER` rang after 20 seconds. The last one first rang after 5: the
+  model's clock had not ticked since the screen went off, so everything that writes a time
+  now takes it first.
 
 ### W2 · Calculator
 

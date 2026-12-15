@@ -198,6 +198,11 @@ class AndroidNotifications(
                 val drawn = if (Build.VERSION.SDK_INT >= 31) call(builder, notification, style) else emptySet()
                 builder.addActions(notification, notification.actions.filter { it.id !in drawn })
             }
+            is NotificationStyle.Chronometer -> {
+                builder.setUsesChronometer(true).setWhen(style.base).setShowWhen(true)
+                builder.setChronometerCountDown(style.countDown)
+                builder.addActions(notification, notification.actions)
+            }
         }
         return builder.build()
     }

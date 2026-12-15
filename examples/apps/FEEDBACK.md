@@ -723,3 +723,25 @@ to press, and the `VirtualClock` let a test wait out the long press.
     once, but not for one. Workaround: a bar of two `div`s with `onMouseDown` and a dragging
     `onMouseMove`, as `slider` does inside. *Would help:* colour parameters on `slider`, or its
     `style` block reaching the track and the fill.
+79. **No figures of one width.** The stopwatch's hundredths and the timer's digits jumped
+    sideways as they counted: kpui's text has no tabular figures (`font-variant-numeric`,
+    OpenType `tnum`). Workaround: each character in its own box of a fixed width
+    (`digits()` in `ClockView.kt`). *Would help:* a `tabularNumbers()` style that passes
+    `tnum` to the shaper.
+80. **A dial is mouse events by hand.** The alarm editor's dial follows the finger: down,
+    move and up on a box, the angle from `event.position` and the box's bounds, and a canvas
+    for the hand. It works, but every app that drags something round writes the same three
+    handlers. *Would help:* a drag handler that gives the position relative to the element,
+    from the press to the release (as I4's gestures do for touch).
+81. **8 a fifth time.** The clock's tests find rows by `click("alarm-3")`, but a text alone
+    cannot carry the id. Workaround: the ids sit on the boxes around the texts.
+82. **What made W1 easy:** K6 had everything the ringing needed but a running clock: a
+    full-screen notification, actions whose responses reach a process that a button
+    started, and `host.build(notification)` for the ringer's `startForeground`. The
+    `Chronometer` style was a dozen lines. `VirtualClock` and a `ClockTime` the tests set
+    made days of 23 and 25 hours plain tests.
+83. **The ringing notification belonged to the service.** Posted by the model and then
+    given to `startForeground` with the same id, Android kept it after the service ended,
+    and the model's cancel did not reach it. Workaround: on Android the model's host leaves
+    that one notification to the ringer (`RingerOwnsRinging`). *Would help:* a word in K6's
+    docs on notifications that a service shows.

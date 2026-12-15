@@ -641,6 +641,60 @@ private fun appShots(shot: Shot) {
         listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
     calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
 
+    // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
+    // with laps, the timer running and its keys, and an alarm that rings.
+    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false) {
+        val vienna = java.util.TimeZone.getTimeZone("Europe/Vienna")
+        // Saturday, 5 December 2026, 9:41 in Vienna.
+        val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna)
+        val model = dev.kpui.examples.apps.clock.ClockModel(dev.kpui.SettingsStore.inMemory(), time)
+        setUp(model, time)
+        model.tick()
+        shot(name, 390, 800, mode, {
+            if (ringing) dev.kpui.examples.apps.clock.RingingView(model, dev.kpui.examples.apps.clock.clockThemes(it))
+            else dev.kpui.examples.apps.clock.ClockView(model, dev.kpui.examples.apps.clock.clockThemes(it))
+        }) { window ->
+            window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            window.renderFrame()
+            window.advance(0)
+        }
+    }
+    fun dev.kpui.examples.apps.clock.ClockModel.someAlarms() {
+        requestAlarm(6, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Work", skipUi = true)
+        requestAlarm(9, 0, dev.kpui.examples.apps.clock.Alarm.WEEKEND, skipUi = true)
+        requestAlarm(14, 15, label = "Pick up the bread", skipUi = true)
+        requestAlarm(22, 45, dev.kpui.examples.apps.clock.Alarm.EVERY_DAY, "Bed", skipUi = true)
+        setOn(alarms.first { it.hour == 22 }, false)
+    }
+    clock("clock-alarms", ThemeMode.Light, { m, _ -> m.someAlarms() })
+    clock("clock-alarms-dark", ThemeMode.Dark, { m, _ -> m.someAlarms() })
+    clock("clock-edit", ThemeMode.Light, { m, _ -> m.someAlarms(); m.edit(m.alarms.first()) })
+    clock("clock-world", ThemeMode.Light, { m, _ ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.World
+        listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
+    })
+    clock("clock-stopwatch-dark", ThemeMode.Dark, { m, t ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch
+        m.stopwatchToggle()
+        for (lap in listOf(62_310L, 58_920L, 61_040L)) { t.millis += lap; m.tick(); m.lap() }
+        t.millis += 23_470L
+    })
+    clock("clock-timer", ThemeMode.Light, { m, t ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.Timer
+        "1000".forEach { m.timerKey(it.toString()) }
+        m.timerStart()
+        t.millis += 3 * 60_000L + 12_000L
+    })
+    clock("clock-timer-keys", ThemeMode.Light, { m, _ ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.Timer
+        "130".forEach { m.timerKey(it.toString()) }
+    })
+    clock("clock-ringing", ThemeMode.Dark, { m, t ->
+        m.requestAlarm(9, 42, label = "Tea", skipUi = true)
+        t.millis += 60_000L
+        m.fire()
+    }, ringing = true)
+
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window.
     fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null) {

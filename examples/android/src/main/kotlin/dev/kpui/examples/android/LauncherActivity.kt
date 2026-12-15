@@ -370,7 +370,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
     }
 
-    override fun showClock() = start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+    // kpui's own clock (W1), which the APK carries: the system would ask which clock to open,
+    // since Samsung's answers the same intent.
+    override fun showClock() = start(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClass(context, ClockActivity::class.java))
 
     // The user's calendar app as it opens from its icon, which shows today. Viewing the calendar's
     // `time/<millis>` URI would need READ_CALENDAR: without it Android cannot tell which app
