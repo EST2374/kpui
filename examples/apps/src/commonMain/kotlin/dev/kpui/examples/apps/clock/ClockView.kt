@@ -455,7 +455,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
 
     /**
      * [value] with each digit in a box of its own width, so that the numbers do not shift as
-     * they change: kpui's text has no tabular figures (FEEDBACK.md, apps 80).
+     * they change: kpui's text has no tabular figures (FEEDBACK.md, apps 79).
      */
     private fun ParentElement.digits(value: String, size: Float, key: String) = div {
         id(key); row(); itemsBaseline()
