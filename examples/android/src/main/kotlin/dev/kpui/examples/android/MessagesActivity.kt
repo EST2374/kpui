@@ -25,6 +25,7 @@ class MessagesActivity : Activity() {
             AndroidAsker(this) { view }, messaging.store, AndroidDates(this), messaging.notifier,
             photos = AndroidMessagePictures(this) { view },
             audio = AndroidMessageAudio(this),
+            recorder = AndroidMessageRecorder(this) { view },
         )
     }
 

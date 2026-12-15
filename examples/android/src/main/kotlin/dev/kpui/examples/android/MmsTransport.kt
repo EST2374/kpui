@@ -25,6 +25,7 @@ import dev.kpui.examples.apps.messages.Attachment
 import dev.kpui.examples.apps.messages.MmsMessage
 import dev.kpui.examples.apps.messages.MmsPart
 import dev.kpui.examples.apps.messages.MmsPdu
+import dev.kpui.examples.apps.messages.learnedSelf
 import dev.kpui.examples.apps.messages.mmsConversation
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -70,6 +71,7 @@ object MmsTransport {
     private const val ADDRESS_FROM = 137
     private const val ADDRESS_TO = 151
     private const val ADDRESS_CC = 130
+    private const val YES = 128
     private const val NO = 129
     private const val PRIORITY_NORMAL = 129
     private const val UTF_8 = 106
@@ -80,6 +82,9 @@ object MmsTransport {
 
     /** Room in a message for its headers and layout, besides the pictures and the text. */
     private const val OVERHEAD = 8 * 1024
+
+    /** The settings key of this phone's number, learned from the messages it received. */
+    private const val OWN_NUMBER = "own_number"
 
     /** Where the PDUs wait for the phone process: the app's cache. */
     fun folder(context: Context): File = File(context.cacheDir, "mms").apply { mkdirs() }
@@ -113,20 +118,41 @@ object MmsTransport {
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Puts an MMS with [text] and [pictures] for [to] into the outbox of conversation [thread]
-     * and sends it; returns its row. Each picture is shrunk to its share of what the network
-     * takes.
+     * Puts an MMS with [text] and [attachments] (pictures, videos, sounds, files) for [to] into
+     * the outbox of conversation [thread] and sends it; returns its row. Each picture is shrunk
+     * to its share of what the network takes; an attachment that would not fit in a message of
+     * its own is left out, as a picture too large would be.
      */
-    fun send(context: Context, thread: Long, to: List<String>, text: String, pictures: List<Attachment>): Uri? {
+    fun send(context: Context, thread: Long, to: List<String>, text: String, attachments: List<Attachment>): Uri? {
         val app = context.applicationContext
         val limits = limits(app)
-        val budget = ((limits.maxBytes - OVERHEAD - text.length * 4) / maxOf(1, pictures.size)).coerceAtLeast(16 * 1024)
-        val parts = pictures.mapNotNull { shrink(app, it, budget, limits.maxSide) }
+        val budget = ((limits.maxBytes - OVERHEAD - text.length * 4) / maxOf(1, attachments.size)).coerceAtLeast(16 * 1024)
+        val parts = attachments.mapNotNull { partOf(app, it, budget, limits.maxSide) }
         if (parts.isEmpty() && text.isBlank()) return null
         val message = MmsPdu.slides(text, parts)
         val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX) ?: return null
         transmit(app, row, to, message)
         return row
+    }
+
+    /** The MMS part that [attachment] becomes: a picture shrunk, anything else as it is. */
+    private fun partOf(app: Context, attachment: Attachment, maxBytes: Int, maxSide: Int): MmsPart? {
+        val uri = Uri.parse(attachment.key)
+        val type = (app.contentResolver.getType(uri) ?: attachment.type).lowercase()
+        return if (type.startsWith("image/")) shrink(app, attachment, maxBytes, maxSide) else passThrough(app, uri, type, attachment.name, maxBytes)
+    }
+
+    /**
+     * The file at [uri] as an MMS part, when it fits in [maxBytes]: a video, a recording or a
+     * file goes as it is. One that does not fit is left out — no network takes a minute of
+     * video, and there is no public API to encode a smaller one.
+     */
+    private fun passThrough(app: Context, uri: Uri, type: String, name: String, maxBytes: Int): MmsPart? = try {
+        val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size <= maxBytes) MmsPart(type, bytes, name) else null
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not read the attachment $uri", e)
+        null
     }
 
     /** Sends the failed MMS in [row] again, built anew from what the table keeps of it. */
@@ -146,7 +172,9 @@ object MmsTransport {
 
     private fun transmit(app: Context, row: Uri, to: List<String>, parts: List<MmsPart>) {
         val transaction = "T" + UUID.randomUUID().toString().replace("-", "").take(16)
-        val pdu = MmsPdu.sendRequest(transaction, to, parts, date = System.currentTimeMillis() / 1000)
+        // A delivery report is asked for, as an SMS's is: the network's M-Delivery.ind says the
+        // other phone has the message, and the bubble shows it as delivered (S4).
+        val pdu = MmsPdu.sendRequest(transaction, to, parts, date = System.currentTimeMillis() / 1000, deliveryReport = true)
         val name = "send-${row.lastPathSegment}-$transaction.pdu"
         try {
             File(folder(app), name).writeBytes(pdu)
@@ -207,7 +235,14 @@ object MmsTransport {
         val found = resolver.query(noticeUri, arrayOf("thread_id", "date", "tr_id"), null, null, null)?.use { c ->
             if (c.moveToFirst()) Notice(c.getLong(0), c.getLong(1), c.getString(2).orEmpty()) else null
         } ?: return null
-        val people = mmsConversation(message.from, message.to, message.cc, ownNumbers(app))
+        // A message that came for this phone alone names it in To: learn the number the SIM does
+        // not carry, so that the phone's part in a group can be told from now on.
+        val self = ownNumbers(app)
+        val learned = learnedSelf(self, message.from, message.to, message.cc)
+        if (learned != self) {
+            settings(app).edit().putString(OWN_NUMBER, learned.first()).apply()
+        }
+        val people = mmsConversation(message.from, message.to, message.cc, learned)
         val thread = if (people.isEmpty()) found.thread else Telephony.Threads.getOrCreateThreadId(app, people.toSet())
         val values = ContentValues().apply {
             put(Telephony.Mms.THREAD_ID, thread)
@@ -271,7 +306,8 @@ object MmsTransport {
             put(Telephony.Mms.MESSAGE_CLASS, "personal")
             put(Telephony.Mms.MMS_VERSION, VERSION_1_2)
             put(Telephony.Mms.PRIORITY, PRIORITY_NORMAL)
-            put(Telephony.Mms.DELIVERY_REPORT, NO)
+            // A delivery report is asked for in the PDU as well.
+            put(Telephony.Mms.DELIVERY_REPORT, YES)
             put(Telephony.Mms.READ_REPORT, NO)
             put(Telephony.Mms.MESSAGE_SIZE, parts.sumOf { it.data.size })
         }
@@ -342,8 +378,9 @@ object MmsTransport {
     }
 
     /**
-     * This phone's own numbers, as far as it knows them: many SIMs carry none, and
-     * [mmsConversation] copes without.
+     * This phone's own numbers, as far as it knows them: the SIMs' where they carry one, and
+     * what was learned from the To of the messages that came for this phone alone (many SIMs
+     * carry none), which [learnedSelf] added to the app's settings.
      */
     private fun ownNumbers(app: Context): List<String> {
         val out = ArrayList<String>()
@@ -363,8 +400,12 @@ object MmsTransport {
         } catch (e: SecurityException) {
             // The same.
         }
+        settings(app).getString(OWN_NUMBER, null)?.takeIf { it.isNotBlank() }?.let { out += it }
         return out.distinct()
     }
+
+    /** The app's own settings, where what the platform does not keep lives. */
+    private fun settings(app: Context) = app.getSharedPreferences("messages", Context.MODE_PRIVATE)
 
     // -----------------------------------------------------------------------------------------
     // Pictures
