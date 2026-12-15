@@ -1681,7 +1681,11 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   `SettingsStore`, `PreferencesSettings` and `FileSettings` are gone, the files and so the saved
   values stay), the calculator's degrees and the phone's page are `saved` properties, and the
   editor keeps the computer's token in `Kpui.secrets`, moved there from its preferences on the
-  first start. Checked on the Galaxy S24 (release build): see the PR.
+  first start. Checked on the Galaxy S24 (release builds, `install -r`): the calculator's history
+  from before K7 was there and a new entry survived a reinstall; a build of `main` saved the
+  editor's token in its preferences, the K7 build over it moved the token into the Keystore and
+  connected, and after the process ended, a fresh editor connected by itself with the token from
+  `Kpui.secrets`, again after a force-stop.
 - Not done: the native desktop (files, and libsecret through cinterop), the browser
   (`localStorage`; it has no place for secrets), the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
