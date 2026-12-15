@@ -66,8 +66,8 @@ class ClockActivity : Activity() {
             AlarmClock.ACTION_SET_TIMER -> model.requestTimer(
                 if (intent.hasExtra(AlarmClock.EXTRA_LENGTH)) intent.getIntExtra(AlarmClock.EXTRA_LENGTH, 0) else null,
             )
-            AlarmClock.ACTION_SHOW_ALARMS -> model.tab = ClockTab.Alarms
-            AlarmClock.ACTION_SHOW_TIMERS -> model.tab = ClockTab.Timer
+            AlarmClock.ACTION_SHOW_ALARMS -> model.show(ClockTab.Alarms)
+            AlarmClock.ACTION_SHOW_TIMERS -> model.show(ClockTab.Timer)
         }
     }
 

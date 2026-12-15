@@ -6,6 +6,7 @@ import dev.kpui.NotificationStyle
 import dev.kpui.RecordedNotifications
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockModel
+import dev.kpui.examples.apps.clock.ClockScreen
 import dev.kpui.examples.apps.clock.ClockTab
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
 import dev.kpui.examples.apps.clock.Ringing
@@ -251,6 +252,18 @@ class ClockModelTest {
         model.requestAlarm(7, 0, skipUi = true)
         assertEquals(clock.millis, model.now, "what writes the wakes takes the time first")
         assertEquals(5_400_000L, digitsToMillis(secondsToDigits(5400)))
+    }
+
+    @Test
+    fun showingAPageClosesWhatWasOpen() {
+        // On the S24 the launcher's tap on the time found the editor left open from before.
+        val model = model()
+        model.newAlarm()
+        model.show(ClockTab.Timer)
+        assertEquals(ClockTab.Timer, model.tab)
+        assertEquals(ClockScreen.Pages, model.nav.top)
+        assertNull(model.draft)
+        assertTrue(model.alarms.isEmpty(), "the unsaved alarm is gone")
     }
 
     @Test

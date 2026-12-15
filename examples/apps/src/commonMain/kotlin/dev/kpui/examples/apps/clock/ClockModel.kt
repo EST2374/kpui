@@ -219,6 +219,17 @@ class ClockModel(
         store()
     }
 
+    /**
+     * Shows the page of [tab], over whatever was open: another app's `SHOW_ALARMS` or
+     * `SHOW_TIMERS`, the launcher's tap on the time. An unsaved alarm is dropped.
+     */
+    fun show(tab: ClockTab) {
+        draft = null
+        cityQuery = ""
+        nav.reset(listOf(ClockScreen.Pages))
+        this.tab = tab
+    }
+
     /** Closes the editor without saving. */
     fun closeEditor() {
         if (nav.top == ClockScreen.EditAlarm) nav.pop()
