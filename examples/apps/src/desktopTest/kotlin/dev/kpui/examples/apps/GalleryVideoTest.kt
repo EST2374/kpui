@@ -117,17 +117,17 @@ class GalleryVideoTest {
     }
 
     @Test
-    fun thePictureLiesBetweenTheBarsAndTakesTheScreenWithoutThem() {
+    fun thePictureTakesTheScreenAndStaysWhenTheBarsHide() {
         val (window, model) = open()
         val item = openVideo(window, model)
         val key = assertNotNull(model.video?.player?.key)
         val box = window.platformViews.single()
         assertEquals(key, box.key)
-        assertTrue(box.shown, "no bar lies over the picture: it would hide it (K12)")
-        val controls = window.boundsOf("video-toggle")
-        assertTrue(box.bounds.bottom <= controls.top + 0.5f, "the controls are below the picture: ${box.bounds} ${controls}")
-        assertTrue(box.bounds.top >= 64f - 0.5f, "the top bar is above it: ${box.bounds}")
-        // A tap hides the bars and the controls: the video has the whole screen.
+        // The bars and the controls may lie over the picture (K12): the phone draws the video in
+        // place, so they do not hide it, and the picture has the whole screen to fit into.
+        window.boundsOf("video-toggle")
+        assertEquals(400f, box.bounds.y + box.bounds.height / 2, 1f, "centred on the screen: ${box.bounds}")
+        // A tap hides the bars and the controls; the picture stays where it is.
         val before = box.bounds
         window.tap(195f, 400f)
         window.advance(400)
@@ -135,9 +135,7 @@ class GalleryVideoTest {
         val alone = window.platformViews.single()
         assertTrue(alone.shown)
         assertTrue(runCatching { window.boundsOf("video-toggle") }.isFailure, "the controls hide with the bars")
-        // A video wider than the screen keeps its size; it moves to the screen's middle.
-        assertEquals(400f, alone.bounds.y + alone.bounds.height / 2, 1f, "centred on the screen: ${alone.bounds}")
-        assertTrue(before.y + before.height / 2 < 390f, "between the bars it sat higher: $before")
+        assertEquals(before, alone.bounds)
         assertEquals(item.id, model.video?.item?.id)
     }
 
