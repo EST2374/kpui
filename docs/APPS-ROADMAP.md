@@ -84,6 +84,22 @@ has more than one screen. The keyboard (W10) can start whenever K15 is in, as it
 code with the others; it becomes the phone's keyboard only after weeks of typing with it
 beside Samsung's.
 
+## Checkpoint, then the feedback
+
+Decided by the maintainer on 2026-12-15. Once every app above has a first working part (the
+items marked "maybe" aside), new app features pause for a checkpoint:
+
+- [ ] C1 Checkpoint: for each app, what works, what is used daily on the S24, and what is left;
+  the open points of [FEEDBACK.md](../examples/apps/FEEDBACK.md) grouped by what they ask of
+  the framework (text, input, layout, testing, platform) and ordered by how many apps they hold
+  back · Depends on: a first part of every app
+- [ ] C2 The feedback worked into kpui: each group becomes a framework item (in this roadmap's
+  K list or in ROADMAP.md) with an issue, and the apps lose their workarounds as the items land;
+  points that are fixed are marked *Done* in FEEDBACK.md · Depends on: C1
+
+Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
+framework only where an app cannot go on without it.
+
 ## Where the code goes
 
 - Models and views in `examples/apps`, next to the launcher: `photos/`, `messages/`, `phone/`.
