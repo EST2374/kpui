@@ -34,10 +34,8 @@ object CameraIcons {
  */
 class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : View() {
     override fun render(): Element = surface(themes) {
+        // Black under the system bars; `surface` keeps the camera out of them.
         col(); bg(Color.Black)
-        // Black under the system bars; the camera keeps out of them.
-        val safe = SystemAppearance.safeArea
-        pt(safe.top.px); pb(safe.bottom.px); pl(safe.left.px); pr(safe.right.px)
         val pending = model.pending
         when (val status = model.status) {
             is CameraState.NoAccess -> noAccess(status.forGood)
@@ -53,6 +51,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         // The preview as wide as the screen, as tall as its shape says, leaving room for the
         // shutter's row below.
         val aspect = info?.aspect ?: (4f / 3f)
+        // The window less the system's bars, which `surface` leaves free.
         val safe = SystemAppearance.safeArea
         val room = size.width - safe.left - safe.right
         val previewHeight = minOf(room * aspect, size.height - safe.top - safe.bottom - CONTROLS - TOP_BAR).coerceAtLeast(120f)
