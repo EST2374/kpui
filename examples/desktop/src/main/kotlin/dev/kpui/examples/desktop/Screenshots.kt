@@ -696,8 +696,9 @@ private fun appShots(shot: Shot) {
     }, ringing = true)
 
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
-    // columns on a wide window; a note with Markdown to read, and presented as slides.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null) {
+    // columns on a wide window; a note with Markdown to read, its table as a grid to write
+    // in, and presented as slides.
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
@@ -710,6 +711,10 @@ private fun appShots(shot: Shot) {
                 model.readMode(true)
                 window.advance(0)
             }
+            // The scroll aims at the hitboxes of the last painted frame, which is still the
+            // list until the open note is drawn.
+            window.renderFrame()
+            if (scroll > 0f) window.window.scroll(width / 2f, 400f, 0f, scroll)
             if (present != null) {
                 model.present()
                 repeat(present) { model.turn(1) }
@@ -720,6 +725,7 @@ private fun appShots(shot: Shot) {
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
     notes("notes-wide", 900, 700, ThemeMode.Light)
+    notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
     notes("notes-markdown-dark", 390, 800, ThemeMode.Dark, open = "talk.md", read = true)
     notes("notes-present", 390, 800, ThemeMode.Light, open = "talk.md", present = 2)
