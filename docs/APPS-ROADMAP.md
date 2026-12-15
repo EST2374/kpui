@@ -758,9 +758,14 @@ Then:
   as one MMS (64 KB, shrunk to the network's 640 pixels) and arrived whole; a picture sent back
   was fetched without a tap, stored in the conversation under its sender, and shown; the
   viewer, which first filled the screen with it and named it by its row number, now fits it.
-  Left: a group of three on a real network, videos and other files, delivery reports
-  (M-Delivery.ind), the gallery's own picker, and learning this phone's number from the "to"
-  of messages it received, since the S24's SIM does not carry it.
+  Voice messages and other sounds play in their bubble (`MessageAudio`, `VoiceModel`): a play
+  button, a bar to move through it, and its time; one plays at a time, it stops when the
+  conversation is left and pauses when the app goes to the background, and on Android it
+  takes the audio focus for a while, as a voice message does. Seven cases in
+  `MessagesVoiceTest`.
+  Left: a group of three on a real network, recording voice messages, videos and other
+  files, delivery reports (M-Delivery.ind), the gallery's own picker, and learning this
+  phone's number from the "to" of messages it received, since the S24's SIM does not carry it.
 
 ### S5 · Notifications with reply
 
