@@ -1172,6 +1172,19 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   the source). Place by coarse location (`ACCESS_COARSE_LOCATION`) or by search.
 - A launcher widget (H8) replaces Samsung's, whose editor fails to save (LAUNCHER-ROADMAP.md).
 - Data is cached, so the app opens at once offline and says how old the data is.
+- First part in: `weather/` in `examples/apps`, `WeatherActivity` in `examples/android`.
+  The source is [Open-Meteo](https://open-meteo.com) (forecasts of the national weather
+  services, no account or key, CC BY 4.0, credited under the forecast); places are found by
+  name through its geocoding. The phone's place comes from Android's `LocationManager` with
+  the coarse location, asked for only when "Use my location" is tapped, and is named by
+  `Geocoder`, so no Google services are needed. A place shows the weather now, the high and
+  low and how it feels, 24 hours, ten days with a bar on the span of all ten, and humidity,
+  wind, precipitation, UV and the sun's times; a swipe over the temperature goes to the next
+  place. Every forecast is kept as Open-Meteo sent it, so the app opens at once offline, says
+  how old the forecast is, and fetches it again after half an hour. `runWeather` on the
+  desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
+  Left: the launcher widget (H8), °F and other units, warnings, rain radar, and a forecast
+  for the next hour by the minute.
 
 ### W6 · Camera
 

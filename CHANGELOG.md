@@ -18,6 +18,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   readers read the dots. Input methods learn it from the new `TextKind.Password`; on Android
   `KpuiView` asks for a password field without suggestions or personalised learning, so the
   keyboard neither shows nor remembers it.
+- A weather example (APPS-ROADMAP.md, W5): the weather now, the next 24 hours and ten days,
+  with humidity, wind, UV and the sun's times, for the phone's place and places found by name,
+  from Open-Meteo without an account; each forecast is kept, so the app opens offline and says
+  how old it is.
 - `kpui-core`: `TextInput.includeComposition()` reports what an input method is still composing
   through `onChange` too. Android's keyboards compose every word until a space commits it, so a
   search field that filters as one types needs it; the command palette uses it, and the example

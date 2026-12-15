@@ -776,3 +776,21 @@ to press, and the `VirtualClock` let a test wait out the long press.
 89. **What made W4 easy:** `navHost` and `Nav.reset` gave the path bar's jumps up and the
     folders below on the stack in a few lines; `onLongPress` beside `onClick` was the whole
     selection; a `DiskFiles` on a temporary folder let the tests copy, move and delete real files.
+
+90. **No JSON for the apps.** The weather reads Open-Meteo's answers, which are JSON. The
+    editor has a reader (`dev.kpui.editor.model.lsp.Json`), but in a module the apps cannot
+    use, so the weather has a second one of a hundred lines (`weather/Json.kt`). *Would
+    help:* one small reader the examples share, or a word in the docs on what to use.
+91. **`AccessModel.request` gives no answer.** The weather wants to find the phone's place
+    right after the user allows the location, but `request()` launches its question and
+    returns nothing, and the app sees the result only in a later render. Workaround: the
+    weather's model asks with `PermissionRequest` itself and copies `AccessModel`'s care for
+    a refusal for good. *Would help:* a `suspend fun request(): Access`, or an `onGranted`.
+92. **An icon has one colour.** A sun behind a cloud with rain under it is three colours;
+    `Icon` draws one path in one. Workaround: the parts are paths on the same 24-unit grid,
+    drawn as icons over each other with `absolute()` (`weatherIcon`). *Would help:* an icon
+    of several paths, each with its colour.
+93. **What made W5 easy:** `launch` with a `delay` was the search's wait for the typing to
+    stop, and the `VirtualClock` made it a plain test; `SettingsStore` kept the forecasts as
+    text; `grid(); gridCols(2)` was the details; three `grow` boxes in a row were each day's
+    bar on the scale of ten days.
