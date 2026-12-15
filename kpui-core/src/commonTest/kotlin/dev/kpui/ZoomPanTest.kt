@@ -225,6 +225,81 @@ class ZoomPanTest {
         assertEquals(0f, window.redraw(800L).textXs()["P1"])
     }
 
+    @Test
+    fun aZoomOnALaterPageZoomsWhereThePageIs() {
+        val (window, view, _) = window { view ->
+            pager(count = 3, page = view.page, onPageChange = { view.page = it }, block = { h(200.px) }) { _ ->
+                zoomPan(block = { h(200.px) }, content = blocks())
+            }
+        }
+        window.redraw()
+        window.redraw()
+
+        // The second page, shown: its blocks paint where the first page's did.
+        view.page = 1
+        val shown = window.redraw()
+        val red = shown.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill == this.red }.map { it.bounds.x }
+        assertTrue(0f in red, "the second page's red block stands at the left edge: $red")
+
+        // A double tap in the middle zooms the page about it, as on the first page.
+        window.touchDown(0, 100f, 100f, 0L)
+        window.touchUp(0, 100f, 100f, 16L)
+        window.touchDown(0, 100f, 100f, 32L)
+        window.touchUp(0, 100f, 100f, 48L)
+        val zoomed = window.redraw(600L)
+        val reds = zoomed.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill == this.red }.map { it.bounds }
+        assertTrue(reds.any { it.x == -150f && it.width == 250f }, "zoomed 2.5 about the middle: $reds")
+    }
+
+    private class Blocks : View() {
+        override fun render(): Element = div { row(); div { w(100.px); h(200.px); bg(rgba(204, 0, 0, 1f)) }; div { w(100.px); h(200.px); bg(rgba(0, 0, 204, 1f)) } }
+    }
+
+    @Test
+    fun aViewInsideTheZoomZoomsWithIt() {
+        // A view kept in its cache cannot move a picture painted at another scale into place:
+        // under the zoom its elements paint, and back at 1 they paint as laid out again.
+        val blocks = Blocks()
+        val (window, _, _) = window { _ -> zoomPan(block = { h(200.px) }) { child(blocks) } }
+        window.redraw()
+        window.redraw()
+        window.touchDown(0, 100f, 100f, 0L)
+        window.touchUp(0, 100f, 100f, 16L)
+        window.touchDown(0, 100f, 100f, 32L)
+        window.touchUp(0, 100f, 100f, 48L)
+        assertEquals(Rect(-150f, -150f, 250f, 500f), window.redraw(600L).block(red))
+        assertEquals(Rect(-150f, -150f, 250f, 500f), window.redraw(700L).block(red), "and stays zoomed")
+
+        window.touchDown(0, 100f, 100f, 800L)
+        window.touchUp(0, 100f, 100f, 816L)
+        window.touchDown(0, 100f, 100f, 832L)
+        window.touchUp(0, 100f, 100f, 848L)
+        window.redraw(1_400L)
+        assertEquals(Rect(0f, 0f, 100f, 200f), window.redraw(1_500L).block(red), "back at the zoom of 1")
+    }
+
+    @Test
+    fun aPagerInsideAZoomMovesByZoomedPages() {
+        val (window, view, _) = window { view ->
+            zoomPan(block = { h(200.px) }) {
+                pager(count = 3, page = view.page, onPageChange = { view.page = it }, block = { h(200.px) }) { index ->
+                    div { w(200.px); h(200.px); bg(if (index == 1) green else blue) }
+                }
+            }
+        }
+        window.redraw()
+        window.redraw()
+        window.touchDown(0, 100f, 100f, 0L)
+        window.touchUp(0, 100f, 100f, 16L)
+        window.touchDown(0, 100f, 100f, 32L)
+        window.touchUp(0, 100f, 100f, 48L)
+        window.redraw(600L)
+        view.page = 1
+        val scene = window.redraw(700L)
+        // The second page, zoomed 2.5 about the middle, covers the window as the first did.
+        assertEquals(Rect(-150f, -150f, 500f, 500f), scene.block(green))
+    }
+
     // -----------------------------------------------------------------------------------------
     // What a press grabs
     // -----------------------------------------------------------------------------------------
@@ -285,5 +360,11 @@ class ZoomPanTest {
         window.mouseDown(5f, 5f)
         window.mouseUp(5f, 5f)
         assertEquals(false, view.pressed)
+    }
+
+    @Test
+    fun theTranslateStyleMovesAText() {
+        val (window, _, _) = window { _ -> div { text("T").translate(30.px, 0.px) } }
+        assertEquals(30f, window.redraw().textXs()["T"])
     }
 }

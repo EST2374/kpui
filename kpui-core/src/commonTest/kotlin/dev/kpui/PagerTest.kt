@@ -36,6 +36,48 @@ class PagerTest {
     private fun Scene.pageXs(): Map<String, Float> =
         ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.x }
 
+    private class PageView(private val index: Int) : View() {
+        override fun render(): Element = div { text("V$index") }
+    }
+
+    @Test
+    fun aPageThatIsAViewFollowsTheDrag() {
+        // A view kept in its cache is placed where the pager's row paints it.
+        val pages = List(3) { PageView(it) }
+        val (window, _, _) = window { view ->
+            pager(count = 3, page = view.page, onPageChange = { view.report(it) }, block = { h(200.px) }) { index ->
+                child(pages[index])
+            }
+        }
+        window.redraw()
+        window.redraw()
+        window.mouseDown(100f, 100f)
+        window.mouseMove(60f, 100f)
+        val dragged = window.redraw()
+        assertEquals(-40f, dragged.pageXs()["V0"], "a kept view moves with the drag")
+        assertEquals(160f, dragged.pageXs()["V1"])
+        window.mouseMove(40f, 100f)
+        val further = window.redraw()
+        assertEquals(-60f, further.pageXs()["V0"], "and keeps moving")
+    }
+
+    @Test
+    fun aPagerRenderedAgainBuildsItsPagesFromTheNewContent() {
+        var label = "A"
+        val (window, view, _) = window { view ->
+            val shown = label
+            pager(count = 3, page = view.page, onPageChange = { view.report(it) }, block = { h(200.px) }) { index ->
+                text("$shown$index")
+            }
+        }
+        assertEquals(0f, window.redraw().pageXs()["A0"])
+        label = "B"
+        view.notify()
+        val again = window.redraw().pageXs()
+        assertEquals(0f, again["B0"], "the pages show what the new render says: $again")
+        assertEquals(null, again["A0"])
+    }
+
     // -----------------------------------------------------------------------------------------
     // What is shown and what is built
     // -----------------------------------------------------------------------------------------
@@ -196,22 +238,27 @@ class PagerTest {
             }
         }
         window.redraw()
-        // A drag to page 1, a flick back to page 0, and a jump to page 3: page 0 is built once,
-        // and a page is built when it comes into the window, not again while it stays.
+        // Drags that go back to page 0 render nothing: the pages the pager has stay built,
+        // however far the row moves and however often it is laid out and painted.
         window.mouseDown(150f, 100f)
-        window.mouseMove(40f, 100f)
-        window.mouseUp(40f, 100f)
-        window.redraw(300L)
-        window.touchDown(2, 100f, 100f, 0L)
-        window.touchMove(2, 140f, 100f, 16_000_000L)
-        window.touchUp(2, 160f, 100f, 32_000_000L)
-        window.redraw(300L)
-        view.page = 3
+        window.mouseMove(120f, 100f)
+        window.redraw()
+        window.mouseMove(60f, 100f)
+        window.redraw()
+        window.mouseMove(140f, 100f)
+        window.mouseUp(140f, 100f)
         window.redraw(300L)
         assertEquals(1, builds[0], "page 0 was built ${builds[0]} times")
         assertEquals(1, builds[1], "page 1 was built ${builds[1]} times")
-        assertTrue((builds[2] ?: 0) <= 2, "page 2 was built ${builds[2]} times")
-        assertEquals(1, builds[3], "page 3 was built ${builds[3]} times")
+
+        // A page from outside renders the view again: its pager builds the pages of its window
+        // from its own content, once each.
+        builds.clear()
+        view.page = 3
+        window.redraw(300L)
+        window.redraw(300L)
+        assertEquals(setOf(2, 3, 4), builds.keys)
+        assertTrue(builds.values.all { it == 1 }, "built $builds")
     }
 
     // -----------------------------------------------------------------------------------------

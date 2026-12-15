@@ -34,6 +34,9 @@ internal class PagerMemory {
     var shown = ArrayList<Div>()
     var spare = ArrayList<Div>()
 
+    /** The pager element that built [shown]; another one (after a `render`) builds its own. */
+    var builtBy: Pager? = null
+
     var dragging = false
     var dragX = 0f
     var dragPosition = 0f
@@ -148,7 +151,15 @@ class Pager internal constructor(
 
     /** Makes the pages of the window, keeping those a narrower window already had. */
     private fun build(mem: PagerMemory, from: Int, to: Int, width: Float) {
-        if (from == mem.from && to == mem.to && width == mem.builtWidth && children.isNotEmpty()) return
+        // The pages kept are this element's: a pager that `render` made again brings a
+        // [content] that may build them differently (another label, other handlers), so its
+        // pages are built anew. Their element state stays, keyed as before.
+        if (mem.builtBy !== this) {
+            mem.builtBy = this
+            mem.shown.clear()
+        } else if (from == mem.from && to == mem.to && width == mem.builtWidth && children.isNotEmpty()) {
+            return
+        }
         val keep = HashMap<Any, Div>(mem.shown.size)
         for (page in mem.shown) keep[page.explicitKey!!] = page
         val pages = mem.spare
@@ -199,7 +210,9 @@ class Pager internal constructor(
         if (!event.isDragging) return
         // A press an inner gesture took (a photo its page zooms) reaches here again when that
         // gesture hands it over at the picture's edge: the drag is adopted where the finger is
-        // now, without the jump the press's anchor would give.
+        // now, without the jump the press's anchor would give. Only an inner element that lets
+        // the moves through (`event.propagate()`) hands a press over; one that keeps them never
+        // reaches here.
         if (mem.pressEpoch != event.window.pressEpoch) {
             mem.pressEpoch = event.window.pressEpoch
             mem.dragging = true
@@ -253,16 +266,17 @@ class Pager internal constructor(
     // Paint: the row where the position says, one page's width, and the settle's next frame
     // -----------------------------------------------------------------------------------------
 
-    override fun childTransform(cx: Window): PaintTransform? {
+    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
         val mem = memoryOf(cx)
         val width = mem.pageWidth
         // Page i is laid out at (i - from) widths and stands at (i - position) ones; the row is
         // moved the rest of the way while it is painted, which keeps the pages' layout, which a
         // drag does not change, from being made again on every frame of it.
-        if (width.isNaN()) return null
+        if (width.isNaN()) return false
         val shift = (mem.from - mem.position) * width
-        if (shift == 0f) return null
-        return PaintTransform(1f, shift, 0f)
+        if (shift == 0f) return false
+        cx.pushPaintTransform(1f, shift, 0f)
+        return true
     }
 
     override fun paintOverlay(bounds: Rect, cx: Window) {

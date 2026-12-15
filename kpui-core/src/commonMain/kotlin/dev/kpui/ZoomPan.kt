@@ -39,11 +39,9 @@ internal class ZoomMemory {
     var fromPanY = 0f
     var toPanY = 0f
 
-    /** The content box, as the last paint left it, and where it paints; NaN before the first paint. */
+    /** The content box, as the last paint left it; NaN before the first paint. */
     var width = Float.NaN
     var height = Float.NaN
-    var originX = 0f
-    var originY = 0f
 }
 
 /**
@@ -163,8 +161,7 @@ class ZoomPan internal constructor(
             event.propagate()
             return
         }
-        if (!event.isDragging) return
-        val local = localOf(event) ?: return
+        if (!event.isDragging || mem.width.isNaN()) return
         val scale = mem.scale
         val dx = event.position.x - mem.lastX
         val dy = event.position.y - mem.lastY
@@ -275,31 +272,30 @@ class ZoomPan internal constructor(
     // Paint: what the content paints by, the box it paints in, the settle's next frame
     // -----------------------------------------------------------------------------------------
 
-    override fun childTransform(cx: Window): PaintTransform? {
+    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
         val mem = memoryOf(cx)
-        if (mem.scale == 1f && mem.panX == 0f && mem.panY == 0f) return null
-        if (mem.width.isNaN() || mem.height.isNaN()) return null
-        // The content zooms about its middle, a point of the layout; what a container around it
-        // painted of it (a pager's shift) moves the whole zoomed picture, and the pan is the
-        // finger's, in what is painted. The chain around (a zoom inside a zoom) composes both.
-        val centerX = mem.originX + mem.width / 2f
-        val centerY = mem.originY + mem.height / 2f
+        val s = node.style
+        // The box the content fills, from this frame's layout: the pivot and the pan's range
+        // follow a box that moved or changed size at once, not a frame later.
+        mem.width = node.width - s.padding.horizontal - s.borderWidths.horizontal
+        mem.height = node.height - s.padding.vertical - s.borderWidths.vertical
+        if (mem.scale == 1f && mem.panX == 0f && mem.panY == 0f) return false
+        // The content zooms about its middle, a point of the layout; the transforms around (a
+        // pager's shift, a zoom outside this one) apply after this one. The pan is the
+        // finger's, in what is painted, so it is taken back by the scale around.
+        val centerX = childOrigin.x + s.borderWidths.left + s.padding.left + mem.width / 2f
+        val centerY = childOrigin.y + s.borderWidths.top + s.padding.top + mem.height / 2f
         val outer = cx.paintScale()
-        val tx = (1f - mem.scale) * outer * centerX + cx.paintTx() + mem.panX
-        val ty = (1f - mem.scale) * outer * centerY + cx.paintTy() + mem.panY
-        return PaintTransform(mem.scale, tx, ty)
+        cx.pushPaintTransform(
+            mem.scale,
+            (1f - mem.scale) * centerX + mem.panX / outer,
+            (1f - mem.scale) * centerY + mem.panY / outer,
+        )
+        return true
     }
 
     override fun paintOverlay(bounds: Rect, cx: Window) {
-        val mem = memoryOf(cx)
-        val s = node.style
-        mem.width = node.width - s.padding.horizontal - s.borderWidths.horizontal
-        mem.height = node.height - s.padding.vertical - s.borderWidths.vertical
-        // The pivot works in the layout: what the paint says of the box, the transforms around
-        // it (a pager's shift) took from the layout's place.
-        mem.originX = cx.untransformedX(bounds.x) + s.borderWidths.left + s.padding.left
-        mem.originY = cx.untransformedY(bounds.y) + s.borderWidths.top + s.padding.top
-        if (mem.settleMillis > 0f) cx.invalidate(elementId)
+        if (memoryOf(cx).settleMillis > 0f) cx.invalidate(elementId)
     }
 
     // -----------------------------------------------------------------------------------------

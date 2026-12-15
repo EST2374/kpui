@@ -743,6 +743,8 @@ class Window(private val host: WindowHost, private val root: View) {
         partialWalk = false
         clips.clear()
         currentClip = null
+        // A paint that threw inside a pager or a zoom left its transform pushed.
+        paintDepth = 0
         textStyles.clear()
         textStyles.add(defaultTextStyle)
         currentTextStyle = defaultTextStyle
@@ -871,9 +873,12 @@ class Window(private val host: WindowHost, private val root: View) {
     private var paintDepth = 0
 
     /**
-     * Moves and scales what the children paint by [scale] about the local point (0, 0) shifted
-     * by ([tx], [ty]): a point [p] of the content lands at `scale * p + (tx, ty)`. Composed with
-     * what the containers around it already apply. See [transformedBounds].
+     * Moves and scales what the children paint: a point [p] of their layout lands at
+     * `scale * p + (tx, ty)` in the layout of the container that pushes it, and from there goes
+     * through what the containers around it apply. The inner transform is applied first, so a
+     * container's numbers are its own and do not depend on where it stands (a zoom's pivot is
+     * the middle of its box in the layout, whatever pager or zoom is around it). See
+     * [transformedBounds].
      */
     internal fun pushPaintTransform(scale: Float, tx: Float, ty: Float) {
         val at = paintDepth * 3
@@ -884,9 +889,9 @@ class Window(private val host: WindowHost, private val root: View) {
             paintTransforms[at + 2] = ty
         } else {
             val outerScale = paintTransforms[at - 3]
-            paintTransforms[at] = scale * outerScale
-            paintTransforms[at + 1] = scale * paintTransforms[at - 2] + tx
-            paintTransforms[at + 2] = scale * paintTransforms[at - 1] + ty
+            paintTransforms[at] = outerScale * scale
+            paintTransforms[at + 1] = outerScale * tx + paintTransforms[at - 2]
+            paintTransforms[at + 2] = outerScale * ty + paintTransforms[at - 1]
         }
         paintDepth++
     }
@@ -936,29 +941,18 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun paintScale(): Float =
         if (paintDepth == 0) 1f else paintTransforms[(paintDepth - 1) * 3]
 
-    /** The move of the innermost transform's chain; 0 without one. See [paintScale]. */
-    internal fun paintTx(): Float =
-        if (paintDepth == 0) 0f else paintTransforms[(paintDepth - 1) * 3 + 1]
-
-    internal fun paintTy(): Float =
-        if (paintDepth == 0) 0f else paintTransforms[(paintDepth - 1) * 3 + 2]
-
     /**
-     * The layout point a painted [paintedX] comes from: what the transforms around the paint
-     * took the layout's coordinate from, however many of them there are. A container that has
-     * to know where its content is laid out while it is painted (a zoom's pivot) reads this.
+     * Where a layout point paints, not snapped: what a kept view's picture is placed by, so that
+     * a view inside a pager's row moves with it when the row's transform changes.
      */
-    internal fun untransformedX(paintedX: Float): Float {
-        if (paintDepth == 0) return paintedX
-        val at = (paintDepth - 1) * 3
-        return (paintedX - paintTransforms[at + 1]) / paintTransforms[at]
-    }
+    internal fun paintedX(x: Float): Float =
+        if (paintDepth == 0) x else paintTransforms[(paintDepth - 1) * 3] * x + paintTransforms[(paintDepth - 1) * 3 + 1]
 
-    internal fun untransformedY(paintedY: Float): Float {
-        if (paintDepth == 0) return paintedY
-        val at = (paintDepth - 1) * 3
-        return (paintedY - paintTransforms[at + 2]) / paintTransforms[at]
-    }
+    internal fun paintedY(y: Float): Float =
+        if (paintDepth == 0) y else paintTransforms[(paintDepth - 1) * 3] * y + paintTransforms[(paintDepth - 1) * 3 + 2]
+
+    /** How many paint transforms are pushed; a view notes it to see whether one lies between it and a view inside. */
+    internal val paintTransformDepth: Int get() = paintDepth
 
     /**
      * Counts the presses a window has begun, taken back, or handed to an element's own gesture
@@ -1357,6 +1351,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.deferredStart = deferred.size
         cache.clipDepth = clips.size
         cache.painted = false
+        cache.paintTransformDepth = paintDepth
         cache.startCapture()
         enterView(cache)
     }

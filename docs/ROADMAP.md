@@ -1635,7 +1635,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   it shares (APPS-ROADMAP.md's K9 planned the container; the viewer's tiles of very large
   pictures stay with the viewer, G2).
 - A zoom and a pan are paint, not layout: the content keeps its nodes, and the container moves
-  and scales what its children paint through a paint transform (`Element.childTransform`), the
+  and scales what its children paint through a paint transform (`Div.pushChildTransform`), the
   way the pager's drag moves its row of pages. What is painted and what a press grabs stay
   together: hitboxes come from the boxes painted, so a press lands on the picture as it shows.
 - The gesture: a pinch zooms about the point between the fingers and stops at 1 and `maxZoom`,
@@ -1760,7 +1760,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   release keeps the page the position is more than half into, and the glide to where it goes
   takes as long as the finger's speed suggests, within 280 ms.
 - The pages' layout does not follow the drag: they keep their nodes, and paint moves the row,
-  as a scroll container's offset moves its content, through the paint transform `childTransform`
+  as a scroll container's offset moves its content, through the paint transform `pushChildTransform`
   on `Div` (K9 made it the one way a container paints its children elsewhere).
 - **Done.** `Pager` with the snap's rule on its own (`snapTarget`) and nine cases in
   `PagerTest`: what is shown and built, a controlled jump, the drag and the flick, a refused

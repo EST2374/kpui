@@ -71,10 +71,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   where its content covers the box. At a zoom of 1 the drag belongs to the container around it;
   zoomed in, it hands the press to a `pager` there once the picture's edge is reached, and the
   pager adopts it where the finger is.
-- `kpui-core`: a container's children can be painted moved and scaled without laying them out
-  again: `Div.childTransform` says what a pager's drag or a zoomed viewer paints by, and what
-  is painted and what a press grabs stay together, since hitboxes come from the boxes painted.
-  `Styled.translate(x, y)` moves a single element's paint the same way.
+- `kpui-core`: `Styled.translate(x, y)` moves an element's paint from where it is laid out, as
+  a pressed tile sinks a pixel; what a press grabs moves with it. Inside, the pager and the
+  zoom paint their children moved and scaled the same way, without laying them out again, and
+  views kept in their cache move with them. `Style` gains `translateX` and `translateY` as its
+  last properties.
 - `kpui-core`: `Pager` and the `pager` builders (roadmap K11): pages side by side that a drag
   follows and a fling turns, as a launcher's home pages or a photo viewer's pictures. Only the
   pages near the shown one are built, as a list's rows are, and the page index is controlled
