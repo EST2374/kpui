@@ -697,8 +697,8 @@ private fun appShots(shot: Shot) {
 
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
-    // in, and presented as slides.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f) {
+    // in, its first toggle list folded away, and presented as slides.
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
@@ -715,6 +715,12 @@ private fun appShots(shot: Shot) {
             // list until the open note is drawn.
             window.renderFrame()
             if (scroll > 0f) window.window.scroll(width / 2f, 400f, 0f, scroll)
+            if (fold) {
+                // The note's first toggle list folds the items under it away.
+                window.window.find { it.key.toString().startsWith("md-tg-") }.firstOrNull()?.let { window.click(it.key.toString()) }
+                window.advance(0)
+                window.renderFrame()
+            }
             if (present != null) {
                 model.present()
                 repeat(present) { model.turn(1) }
@@ -728,6 +734,7 @@ private fun appShots(shot: Shot) {
     notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
     notes("notes-markdown-dark", 390, 800, ThemeMode.Dark, open = "talk.md", read = true)
+    notes("notes-fold", 390, 800, ThemeMode.Light, open = "talk.md", read = true, fold = true)
     notes("notes-present", 390, 800, ThemeMode.Light, open = "talk.md", present = 2)
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
 
