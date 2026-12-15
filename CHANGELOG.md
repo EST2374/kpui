@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
+  picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
+  native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
+  out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
+  and `AndroidFiles.received` hands an app the files another app shared to it.
 - `kpui-core` (Android): `KpuiView.addPlatformView(key, view, inPlace = true)` draws a native
   view where its `PlatformView` lies among kpui's elements, inside their clips and layers,
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
