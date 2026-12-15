@@ -38,6 +38,9 @@ internal class PagerMemory {
     var dragX = 0f
     var dragPosition = 0f
 
+    /** The window's [Window.pressEpoch] as the press that [dragX] belongs to began. */
+    var pressEpoch = 0
+
     var settleFrom = 0f
     var settleTo = 0f
     var settleStart = 0L
@@ -186,13 +189,25 @@ class Pager internal constructor(
         mem.dragging = true
         mem.dragX = event.position.x
         mem.dragPosition = mem.position
+        mem.pressEpoch = event.window.pressEpoch
         // A finger down takes over from a settle, wherever it was.
         mem.settleMillis = 0f
     }
 
     private fun drag(event: MouseEvent) {
         val mem = memoryOf(event.window)
-        if (!mem.dragging || !event.isDragging) return
+        if (!event.isDragging) return
+        // A press an inner gesture took (a photo its page zooms) reaches here again when that
+        // gesture hands it over at the picture's edge: the drag is adopted where the finger is
+        // now, without the jump the press's anchor would give.
+        if (mem.pressEpoch != event.window.pressEpoch) {
+            mem.pressEpoch = event.window.pressEpoch
+            mem.dragging = true
+            mem.dragX = event.position.x
+            mem.dragPosition = mem.position
+            mem.settleMillis = 0f
+        }
+        if (!mem.dragging) return
         val width = mem.pageWidth
         if (width.isNaN() || width <= 0f) return
         // The pages follow the finger: it moving left takes the position forward.
@@ -238,14 +253,16 @@ class Pager internal constructor(
     // Paint: the row where the position says, one page's width, and the settle's next frame
     // -----------------------------------------------------------------------------------------
 
-    override fun childShiftX(cx: Window): Float {
+    override fun childTransform(cx: Window): PaintTransform? {
         val mem = memoryOf(cx)
         val width = mem.pageWidth
         // Page i is laid out at (i - from) widths and stands at (i - position) ones; the row is
         // moved the rest of the way while it is painted, which keeps the pages' layout, which a
         // drag does not change, from being made again on every frame of it.
-        if (width.isNaN()) return 0f
-        return (mem.from - mem.position) * width
+        if (width.isNaN()) return null
+        val shift = (mem.from - mem.position) * width
+        if (shift == 0f) return null
+        return PaintTransform(1f, shift, 0f)
     }
 
     override fun paintOverlay(bounds: Rect, cx: Window) {

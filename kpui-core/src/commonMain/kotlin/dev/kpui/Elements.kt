@@ -129,7 +129,10 @@ class Text(val content: String) : Element(), Styled {
             painted = layout
             paintedWidth = width
         }
-        cx.scene.text(layout, cx.snap(origin.x + node.x) + left, cx.snap(origin.y + node.y) + top)
+        // The box's corner is a layout point the transforms of the containers around make
+        // painted; the insets come along, scaled as everything on the way is.
+        val scale = cx.paintScale()
+        cx.scene.text(layout, cx.transformedPointX(origin.x + node.x) + scale * left, cx.transformedPointY(origin.y + node.y) + scale * top)
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
     }
 }

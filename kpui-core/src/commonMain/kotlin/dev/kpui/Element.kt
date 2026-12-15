@@ -67,12 +67,26 @@ abstract class Element {
     /** For `Kpui.staleReadCheck`: the children `render` gave this element, not those it makes itself. */
     internal open val renderedChildren: List<Element> get() = emptyList()
 
-    /** Emits draw operations. [origin] is the parent's top-left corner in window coordinates. */
+    /** Emits draw operations. [origin] is the parent's top-left corner, in the layout
+     * coordinates its children are placed in; what paints follows the paint transforms of the
+     * containers around it ([childTransform]), which every reader applies to this. */
     abstract fun paint(origin: Point, cx: Window)
 
-    /** This element's border box in window coordinates, aligned to device pixels. */
-    protected fun boundsAt(origin: Point, cx: Window): Rect =
-        cx.snap(origin.x + node.x, origin.y + node.y, node.width, node.height)
+    /**
+     * This element's border box as it paints, aligned to device pixels: [transformedBounds] of
+     * where the layout puts it by [origin]. Every element that carries a style moves its paint
+     * by what its [translate] says (a checkcast, not a lookup per frame: the few elements
+     * without a style have nothing to move by).
+     */
+    protected fun boundsAt(origin: Point, cx: Window): Rect {
+        val s = (this as? Styled)?.style
+        return cx.transformedBounds(
+            origin.x + node.x + (s?.translateX ?: 0f),
+            origin.y + node.y + (s?.translateY ?: 0f),
+            node.width,
+            node.height,
+        )
+    }
 }
 
 /** An element that can have children. The builder functions (`div`, `text`, ...) extend this. */
@@ -341,6 +355,14 @@ private class AnimatedStyle(
     val from: Float,
     val apply: StyleScope.(Float) -> Unit,
 )
+
+/**
+ * What an element's [Div.childTransform] paints its children by: a point [p] of the content
+ * lands at `scale * p + (tx, ty)` of where the element itself paints. Kept as the two numbers
+ * the window composes and maps boxes with, not as a pivot and an offset, so that the same
+ * answer comes out however many containers are nested.
+ */
+internal class PaintTransform(val scale: Float, val tx: Float, val ty: Float)
 
 /**
  * The universal building block, as in GPUI: a box that lays out children with flexbox, paints
@@ -1075,12 +1097,20 @@ open class Div : Element(), Styled, ParentElement {
         }
         if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
 
-        val childOrigin = Point(bounds.x - scrollX + cx.snap(childShiftX(cx)), bounds.y - scrollY + cx.snap(childShiftY(cx)))
-        // What a child paints may read the values, as a `Canvas` that asks for the theme.
+        // The children start where the layout put them, untransformed: each of them makes its
+        // own box painted from this, so a chain of containers applies a transform once.
+        val childOrigin = Point(
+            origin.x + node.x + s.translateX - scrollX,
+            origin.y + node.y + s.translateY - scrollY,
+        )
+        // What is painted may read the values, as a `Canvas` that asks for the theme.
         val outerValues = cx.inherited
         val values = provided
         if (values != null) cx.inherited = values
+        val transform = childTransform(cx)
+        if (transform != null) cx.pushPaintTransform(transform.scale, transform.tx, transform.ty)
         for (i in children.indices) children[i].paint(childOrigin, cx)
+        if (transform != null) cx.popPaintTransform()
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
 
@@ -1107,15 +1137,15 @@ open class Div : Element(), Styled, ParentElement {
     internal open val placesOwnScroll: Boolean get() = false
 
     /**
-     * How far what the children paint is moved from where they are laid out, to the right, as a
+     * How far what the children paint is moved and scaled from where they are laid out, as a
      * scroll container's offset moves its content: an element whose content follows a gesture
-     * (a pager's row of pages) keeps the layout it had and paints it where the gesture says.
-     * The children's hitboxes follow what is painted, so a press lands where it is seen.
+     * (a pager's row of pages, a photo a pinch zooms) keeps the layout it had and paints it
+     * where the gesture says. The children's hitboxes follow what is painted, so a press lands
+     * where it is seen. What is painted at another scale is the content moved and scaled as
+     * whole boxes; a text inside keeps its glyphs' size, as [Scene]'s own move of a kept
+     * picture does.
      */
-    internal open fun childShiftX(cx: Window): Float = 0f
-
-    /** The vertical part of [childShiftX]'s shift. */
-    internal open fun childShiftY(cx: Window): Float = 0f
+    internal open fun childTransform(cx: Window): PaintTransform? = null
 
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}

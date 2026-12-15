@@ -64,6 +64,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
   and its language servers, and the phone (or `--remote=` on a desktop) edits it with the
   desktop's diagnostics and completion.
+- `kpui-core`: `ZoomPan` and the `zoomPan` builders (roadmap K9): a container a pinch zooms and
+  a drag pans, as a photo viewer's picture. The pinch zooms about the point between the fingers
+  and stops at 1 and `maxZoom`, a double tap zooms one step about the tap and a second goes
+  back, a drag pans and rubber-bands past the edges, and a lift glides the picture back to
+  where its content covers the box. At a zoom of 1 the drag belongs to the container around it;
+  zoomed in, it hands the press to a `pager` there once the picture's edge is reached, and the
+  pager adopts it where the finger is.
+- `kpui-core`: a container's children can be painted moved and scaled without laying them out
+  again: `Div.childTransform` says what a pager's drag or a zoomed viewer paints by, and what
+  is painted and what a press grabs stay together, since hitboxes come from the boxes painted.
+  `Styled.translate(x, y)` moves a single element's paint the same way.
 - `kpui-core`: `Pager` and the `pager` builders (roadmap K11): pages side by side that a drag
   follows and a fling turns, as a launcher's home pages or a photo viewer's pictures. Only the
   pages near the shown one are built, as a list's rows are, and the page index is controlled

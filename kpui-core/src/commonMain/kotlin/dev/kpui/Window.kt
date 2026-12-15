@@ -863,6 +863,115 @@ class Window(private val host: WindowHost, private val root: View) {
         return Rect(left, top, snap(x + width) - left, snap(y + height) - top)
     }
 
+    // What a zoom container being painted moves and scales its content by, innermost last, kept
+    // as composed triples of scale, x and y: what an element paints is mapped by the topmost
+    // one. Paint only: the elements' layout stays as it is, and hitboxes follow, since they are
+    // registered from the boxes painted.
+    private var paintTransforms = FloatArray(9)
+    private var paintDepth = 0
+
+    /**
+     * Moves and scales what the children paint by [scale] about the local point (0, 0) shifted
+     * by ([tx], [ty]): a point [p] of the content lands at `scale * p + (tx, ty)`. Composed with
+     * what the containers around it already apply. See [transformedBounds].
+     */
+    internal fun pushPaintTransform(scale: Float, tx: Float, ty: Float) {
+        val at = paintDepth * 3
+        if (at + 3 > paintTransforms.size) paintTransforms = paintTransforms.copyOf(max(9, paintTransforms.size * 2))
+        if (paintDepth == 0) {
+            paintTransforms[at] = scale
+            paintTransforms[at + 1] = tx
+            paintTransforms[at + 2] = ty
+        } else {
+            val outerScale = paintTransforms[at - 3]
+            paintTransforms[at] = scale * outerScale
+            paintTransforms[at + 1] = scale * paintTransforms[at - 2] + tx
+            paintTransforms[at + 2] = scale * paintTransforms[at - 1] + ty
+        }
+        paintDepth++
+    }
+
+    /** Ends the innermost [pushPaintTransform]. */
+    internal fun popPaintTransform() {
+        paintDepth--
+    }
+
+    /**
+     * The box an element at ([x], [y]) of the size given paints at: what the zoom containers
+     * around it make of it, snapped to device pixels as paint is. What is drawn and what a
+     * press can grab stay together, since hitboxes are registered from the box painted.
+     */
+    internal fun transformedBounds(x: Float, y: Float, width: Float, height: Float): Rect {
+        if (paintDepth == 0) return snap(x, y, width, height)
+        val at = (paintDepth - 1) * 3
+        val scale = paintTransforms[at]
+        val left = snap(scale * x + paintTransforms[at + 1])
+        val top = snap(scale * y + paintTransforms[at + 2])
+        return Rect(left, top, snap(scale * (x + width) + paintTransforms[at + 1]) - left, snap(scale * (y + height) + paintTransforms[at + 2]) - top)
+    }
+
+    /**
+     * Where a point of the layout paints, snapped: the layout coordinate a paint is given
+     * ([Element.paint]'s origin plus the element's own position) made painted by the transforms
+     * of the containers around it. A text under a paint transform moves with it; its glyphs'
+     * size stays the layout's.
+     */
+    internal fun transformedPointX(x: Float): Float {
+        if (paintDepth == 0) return snap(x)
+        val at = (paintDepth - 1) * 3
+        return snap(paintTransforms[at] * x + paintTransforms[at + 1])
+    }
+
+    internal fun transformedPointY(y: Float): Float {
+        if (paintDepth == 0) return snap(y)
+        val at = (paintDepth - 1) * 3
+        return snap(paintTransforms[at] * y + paintTransforms[at + 2])
+    }
+
+    /**
+     * The scale the innermost [pushPaintTransform] composes onto the layout, the whole chain of
+     * the containers being painted inside; 1 without one. A paint that has already transformed
+     * points adds only its own local offsets scaled by this to them.
+     */
+    internal fun paintScale(): Float =
+        if (paintDepth == 0) 1f else paintTransforms[(paintDepth - 1) * 3]
+
+    /** The move of the innermost transform's chain; 0 without one. See [paintScale]. */
+    internal fun paintTx(): Float =
+        if (paintDepth == 0) 0f else paintTransforms[(paintDepth - 1) * 3 + 1]
+
+    internal fun paintTy(): Float =
+        if (paintDepth == 0) 0f else paintTransforms[(paintDepth - 1) * 3 + 2]
+
+    /**
+     * The layout point a painted [paintedX] comes from: what the transforms around the paint
+     * took the layout's coordinate from, however many of them there are. A container that has
+     * to know where its content is laid out while it is painted (a zoom's pivot) reads this.
+     */
+    internal fun untransformedX(paintedX: Float): Float {
+        if (paintDepth == 0) return paintedX
+        val at = (paintDepth - 1) * 3
+        return (paintedX - paintTransforms[at + 1]) / paintTransforms[at]
+    }
+
+    internal fun untransformedY(paintedY: Float): Float {
+        if (paintDepth == 0) return paintedY
+        val at = (paintDepth - 1) * 3
+        return (paintedY - paintTransforms[at + 2]) / paintTransforms[at]
+    }
+
+    /**
+     * Counts the presses a window has begun, taken back, or handed to an element's own gesture
+     * ([claimPress]). An element whose press an inner gesture took reads it to find that out:
+     * the pager adopts a drag that reaches it after a zoomed photo's edge gave it over.
+     */
+    internal var pressEpoch = 0
+        private set
+
+    internal fun bumpPressEpoch() {
+        pressEpoch++
+    }
+
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         scene.pushClip(bounds, radii)
         val clip = currentClip?.intersect(bounds) ?: bounds
@@ -2534,6 +2643,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val chain = chainAt(point)
         if (button == MouseButton.Left) {
             pressed = chain.map { it.id }
+            bumpPressEpoch()
             pressHeld = false
             platformPress = sharedWith
             platformPressTaken = false
@@ -2640,6 +2750,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (pressed.isEmpty()) return
         holdPress()
         pressClaimed = true
+        bumpPressEpoch()
     }
 
     private fun releasePress() {
@@ -2648,6 +2759,7 @@ class Window(private val host: WindowHost, private val root: View) {
         platformPress = null
         platformPressTaken = false
         pressed = emptyList()
+        bumpPressEpoch()
         if (active.isNotEmpty()) {
             for (id in active) if (elementOf(id)?.activeStyle != null) invalidate(id)
             active = emptySet()

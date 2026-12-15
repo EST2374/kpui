@@ -113,6 +113,9 @@ data class Style(
     var radii: Corners = Corners.Zero,
     var shadows: List<BoxShadow> = emptyList(),
     var opacity: Float = 1f,
+    /** What this element's paint is moved by, on top of where it is laid out ([translate]). */
+    var translateX: Float = 0f,
+    var translateY: Float = 0f,
     var overflowX: Overflow = Overflow.Visible,
     var overflowY: Overflow = Overflow.Visible,
     var cursor: Cursor? = null,

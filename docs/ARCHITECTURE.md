@@ -161,7 +161,12 @@ any inherited value compare `null` with `null`.
 3. **Layout.** `Layout.compute` sizes and positions the node tree (see below).
 4. **Paint.** `element.paint(origin, cx)` walks the tree again. A `Div` appends its shadows and
    box to the `Scene`, registers a hitbox if it is interactive, pushes a clip and applies its
-   scroll offset if it clips or scrolls, paints its children, then draws scrollbars. Open
+   scroll offset if it clips or scrolls, paints its children, then draws scrollbars. A
+   container that moves or scales what its children paint (a pager's row of pages, a zoom, a
+   `translate`) says so through `childTransform`: paint runs in layout coordinates, and every
+   element makes its own box and text painted with the transforms of the containers around it
+   (`Window.transformedBounds`, `transformedPointX`), hitboxes included, so what a press grabs
+   is what is seen. Open
    popovers are only noted on the way; after the tree the window lays them out and paints them
    on top (see [Popovers](#popovers-roadmap-i3)).
 5. **Bookkeeping.** Caches of views that are no longer shown are dropped, hover state is
