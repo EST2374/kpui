@@ -697,3 +697,29 @@ to press, and the `VirtualClock` let a test wait out the long press.
     example app is one. A conversation's notification now names its shortcut, whose activity
     is the messages app, so the launcher could count it there. *Would help:* the badge
     listener attributing a notification by its shortcut's activity when it has one.
+74. **`objectFit` is `fit`.** The attachment thumbnails were written with CSS's
+    `objectFit(ObjectFit.Cover)`, which does not exist: `Img` has `fit(...)`, found in the
+    gallery's code. *Would help:* the CSS name as an alias in `Styled.kt`, as other styling
+    functions follow Tailwind's and CSS's names.
+75. **An element with an id but no handler cannot be found.** A test looked for the attachment
+    chip by `id("attachment-0")` and for an expired MMS by `id("fetch-…")`; neither takes input,
+    so neither has a hitbox, and `find`/`click` say "No visible element" while listing other
+    ids. And `find { it.id == "x" }` does not compile (`id` is the chain, `key` the last part).
+    Workaround: look for the chip's remove button, and for "takes no taps" as `find { }`
+    being empty. *Would help:* the message saying that the element exists but takes no input,
+    or `find` seeing ids of elements without handlers.
+76. **The picker's pictures could not be read (K10).** `ActivityResultRequest` with the photo
+    picker returned the URIs, but reading the second picture failed with a `SecurityException`:
+    the picker grants them to the activity that receives the result, kpui's invisible
+    `KpuiRequestActivity`, and Android takes the grant back when it finishes. *Done* on
+    `fix/request-result-uri-grants`: it hands the grants to the app's package first.
+77. **What made S4 easy:** `window.ask(ActivityResultRequest(...))` put the photo picker behind
+    one suspend call; the store interface kept the MMS model and view testable without a
+    network; `MessagesModel.picture`'s cache showed the picked pictures and the sent ones
+    with no new code; and the PDUs, as plain byte arrays in common code, tested on the JVM.
+78. **A slider takes its colours from the theme only.** A voice message's bar in a sent bubble
+    sits on the accent colour, where `slider`'s accent fill disappears; its track and fill can
+    be changed through the theme's `slider.track` and `slider.fill` rules, for every slider at
+    once, but not for one. Workaround: a bar of two `div`s with `onMouseDown` and a dragging
+    `onMouseMove`, as `slider` does inside. *Would help:* colour parameters on `slider`, or its
+    `style` block reaching the track and the fill.

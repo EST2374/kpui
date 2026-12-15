@@ -217,6 +217,19 @@
         <receiver
             android:name=".SmsDeliveredReceiver"
             android:exported="false" />
+        <!-- MMS (S4): the phone process reads the PDUs to send from this provider and writes the
+             fetched ones into it, with the URI permission SmsManager grants for each call. -->
+        <provider
+            android:name=".MmsFileProvider"
+            android:authorities="${applicationId}.mms"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <receiver
+            android:name=".MmsSentReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".MmsDownloadedReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".NotesActivity"

@@ -742,6 +742,35 @@ Then:
 - Group conversations are MMS with several recipients; the conversation shows the sender of
   each message.
 - On the phone: send a photo to the second phone, receive one, a group of three.
+- First part in: the PDUs in common code (`messages/Mms.kt`, written from OMA-TS-MMS_ENC and
+  WAP-230-WSP, no library): `M-Send.req` with a SMIL layout, `M-Retrieve.conf` with its
+  multipart body, `M-Send.conf`, `M-NotifyResp.ind` and `M-Acknowledge.ind`, texts in UTF-8,
+  Latin-1 and UTF-16, and `mmsConversation`, which finds the conversation of a group message
+  without this phone's own number. The composer picks pictures with the system's photo picker
+  (`MessagePictures`), shows them above the field and sends them with the text as one MMS; a
+  group conversation is written to as MMS to everyone. An announced MMS is fetched at once
+  (`downloadMultimediaMessage`), stored as a message of its own in the conversation of all its
+  people, and acknowledged to the network; one that failed or waited is fetched by a tap,
+  until it expires. Pictures are shrunk to the network's limit (`getCarrierConfigValues`), drawn
+  upright and saved as JPEG; a GIF that fits goes as it is. A tap on a picture opens kpui
+  Photos' viewer. Nine cases in `MmsTest`, eight in `MessagesMmsTest`. Checked on the emulator:
+  the photo picker with two pictures, the outbox, the phone's MMS service refusing (the
+  emulator has MMS off) and the retry. It took a fix in K10 (`fix/request-result-uri-grants`):
+  the picker's grant went to kpui's request activity and ended with it.
+  Checked on the S24 with a second phone (Austrian network): two pictures and a text went out
+  as one MMS (64 KB, shrunk to the network's 640 pixels) and arrived whole; a picture sent back
+  was fetched without a tap, stored in the conversation under its sender, and shown; the
+  viewer, which first filled the screen with it and named it by its row number, now fits it.
+  Voice messages and other sounds play in their bubble (`MessageAudio`, `VoiceModel`): a play
+  button, a bar to move through it, and its time; one plays at a time, it stops when the
+  conversation is left and pauses when the app goes to the background, and on Android it
+  takes the audio focus for a while, as a voice message does. Seven cases in
+  `MessagesVoiceTest`. Checked on the S24 with a voice message from a second phone: its
+  length shows before it plays, the bar moves along, and the music that played paused for it
+  and went on after it.
+  Left: a group of three on a real network, recording voice messages, videos and other
+  files, delivery reports (M-Delivery.ind), the gallery's own picker, and learning this
+  phone's number from the "to" of messages it received, since the S24's SIM does not carry it.
 
 ### S5 · Notifications with reply
 

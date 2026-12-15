@@ -56,15 +56,57 @@ sealed class MessagePart {
      */
     data class Picture(val key: String, val width: Int = 0, val height: Int = 0) : MessagePart()
 
-    /** Any other attachment (a vCard, an audio clip), shown by its kind. */
+    /**
+     * A voice message or other sound (S4), played in its bubble through [MessageAudio]. [key]
+     * names it in the store; [durationMillis] is how long it runs where the store knows it.
+     */
+    data class Audio(val key: String, val name: String = "", val durationMillis: Long = 0) : MessagePart()
+
+    /** Any other attachment (a vCard, a video), shown by its kind. */
     data class File(val kind: String, val name: String = "") : MessagePart()
 
     /**
-     * An MMS that the network announced but that is not fetched yet (S4 fetches it): its
-     * [size] in bytes where the announcement says, and until when the network keeps it
-     * ([expires], in milliseconds since 1970, `0` when not said).
+     * An MMS that the network announced but that is not fetched yet (S4): its [size] in bytes
+     * where the announcement says, until when the network keeps it ([expires], in
+     * milliseconds since 1970, `0` when not said), and how far fetching it has come.
      */
-    data class NotFetched(val size: Long = 0, val expires: Long = 0) : MessagePart()
+    data class NotFetched(val size: Long = 0, val expires: Long = 0, val fetch: Fetch = Fetch.Waiting) : MessagePart()
+}
+
+/** How far fetching an announced MMS has come (S4). */
+enum class Fetch {
+    /** Not started: it arrived while kpui was not the default app, or the phone was restarted. */
+    Waiting,
+
+    /** On its way from the network. */
+    Fetching,
+
+    /** The network did not hand it over; the user can try again until it expires. */
+    Failed,
+}
+
+/**
+ * A picture the user picked to send in an MMS (S4): [key] names it for [MessageStore.picture],
+ * which shows it in the composer, and for [MessageStore.sendMms], which reads and shrinks it.
+ */
+data class Attachment(val key: String, val type: String = "image/jpeg", val name: String = "")
+
+/**
+ * What the messages app needs of the platform's pictures (S4): picking some to send, and
+ * showing one of a message on the whole screen.
+ */
+interface MessagePictures {
+    /** Lets the user pick up to [max] pictures; empty when they picked none. */
+    suspend fun pick(max: Int): List<Attachment>
+
+    /** Shows picture [key] of a message on the whole screen. */
+    fun show(key: String)
+}
+
+/** No pictures to pick or show: where the platform has no picker. */
+object NoPictures : MessagePictures {
+    override suspend fun pick(max: Int): List<Attachment> = emptyList()
+    override fun show(key: String) {}
 }
 
 /**
@@ -131,6 +173,20 @@ interface MessageStore {
      */
     suspend fun send(thread: Long, to: String, text: String)
 
+    /**
+     * Sends [text] and [pictures] as one MMS to [to] in conversation [thread] (S4): to everyone
+     * of a group, or a picture to one person. It goes into the outbox at once as
+     * [Delivery.Sending], each picture shrunk to what the network takes, and moves to sent or
+     * failed as the network answers. Clears the conversation's draft.
+     */
+    suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>)
+
+    /**
+     * Fetches the announced MMS [id] from the network (S4), which a new one does by itself:
+     * this is for one that failed or waited. Its [MessagePart.NotFetched] shows how it goes.
+     */
+    suspend fun fetch(id: String)
+
     /** Sends the failed message [id] again, as it was. */
     suspend fun retry(id: String)
 
@@ -195,6 +251,7 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
         add(3, listOf(Person("+49 89 12345"), person("+49 160 5550123"), person("+39 347 1234567")), 1,
             msg(text("Who brings the cake on Sunday?"), 4 * day, outgoing = false, mms = true, from = person("+49 160 5550123")),
             msg(text("I can do it"), 4 * day - 20 * minute, outgoing = true, mms = true),
+            msg(listOf(MessagePart.Audio("voice-mia", "recording.m4a", 7_000)), 4 * day - 25 * minute, outgoing = false, mms = true, from = person("+49 160 5550123")),
             msg(text("Grazie! 🎂"), 3 * day, outgoing = false, mms = true, from = person("+39 347 1234567")),
         )
         add(4, listOf(Person("DHL")), 0,
@@ -258,6 +315,56 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
         sent += id
         drafts.remove(thread)
         receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending))
+    }
+
+    /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */
+    val sentMms = ArrayList<Pair<String, List<String>>>()
+
+    override suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>) {
+        val id = "s${nextId++}"
+        sent += id
+        sentMms += id to to
+        drafts.remove(thread)
+        val parts = pictures.map { MessagePart.Picture(it.key) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
+        receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))
+    }
+
+    /** The announced MMS that [fetch] was asked for, by id. */
+    val fetches = ArrayList<String>()
+
+    override suspend fun fetch(id: String) {
+        fetches += id
+        replaceNotice(id) { it.copy(fetch = Fetch.Fetching) }
+    }
+
+    /**
+     * Ends the fetch of the announced MMS [id], as the network would: with what it carried, or
+     * failed when [parts] is `null`.
+     */
+    fun fetched(id: String, parts: List<MessagePart>?) {
+        if (parts == null) {
+            replaceNotice(id) { it.copy(fetch = Fetch.Failed) }
+            return
+        }
+        for (messages in threads.values) {
+            val i = messages.indexOfFirst { it.id == id }
+            if (i >= 0) {
+                messages[i] = messages[i].copy(parts = parts)
+                changed()
+                return
+            }
+        }
+    }
+
+    private fun replaceNotice(id: String, change: (MessagePart.NotFetched) -> MessagePart.NotFetched) {
+        for (messages in threads.values) {
+            val i = messages.indexOfFirst { it.id == id }
+            if (i >= 0) {
+                messages[i] = messages[i].copy(parts = messages[i].parts.map { if (it is MessagePart.NotFetched) change(it) else it })
+                changed()
+                return
+            }
+        }
     }
 
     override suspend fun retry(id: String) = report(id, Delivery.Sending)
@@ -327,6 +434,7 @@ fun snippetOf(message: Message): String {
     return when {
         text.isNotBlank() -> prefix + text.replace('\n', ' ')
         message.parts.any { it is MessagePart.Picture } -> prefix + "Picture"
+        message.parts.any { it is MessagePart.Audio } -> prefix + "Voice message"
         message.parts.any { it is MessagePart.NotFetched } -> prefix + "Picture message"
         message.parts.any { it is MessagePart.File } -> prefix + "Attachment"
         else -> prefix + "Message"
