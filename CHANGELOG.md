@@ -104,6 +104,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the photo picker with a text, group conversations, and announced messages fetched, stored and
   acknowledged; voice messages play in their bubble. The MMS PDUs are built and read in common
   code (`messages/Mms.kt`).
+- The messages example records voice messages and sends videos and files (APPS-ROADMAP.md, S4,
+  second part): a mic button in the composer records with a bar that shows the running time,
+  cancel and stop, and three minutes at most; a video from the photo picker shows a frame of
+  itself with its length and opens in the viewer; any other file goes as a part of the MMS.
+  An MMS that asked for a delivery report turns "Delivered" when the network's M-Delivery.ind
+  arrives, and the phone learns its own number from the "to" of the MMS it receives, so group
+  messages find their conversation.
 - `kpui-core`: a drawer and system gestures (roadmap EM2). `Placement.Start` lays a popover
   along the window's left edge, as tall as the window; it slides in, and when it is modal and
   dismissible a drag to the left closes it, as a sheet's drag down does. `Div.systemGestureExclusion()`

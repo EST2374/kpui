@@ -797,3 +797,29 @@ to press, and the `VirtualClock` let a test wait out the long press.
     stop, and the `VirtualClock` made it a plain test; `SettingsStore` kept the forecasts as
     text; `grid(); gridCols(2)` was the details; three `grow` boxes in a row were each day's
     bar on the scale of ten days.
+
+94. **A second `row()` on one element overwrites it silently.** The recording bar meant the
+    dot and the running time to ride in a child row, but wrote `row(); itemsCenter();
+    gap(6.px); flex1()` on the bar's own `div { }`: the second `row()` re-set the display, and
+    `flex1()` made the bar itself a grow-1 child of the screen column. It stretched to half
+    the screen, pushed its buttons to the edge, and no test failed — the clicks still worked;
+    only the screenshot showed it. *Would help:* the Inspector naming the element whose
+    display or flex was set twice, since the mistake is invisible in the code's indentation.
+95. **An `id` without a hitbox cannot be found.** `boundsOf("recording")` failed with "no
+    visible element with id": the recording bar's row had an `id` but no role and no click,
+    and lookup registers only the ids of elements that paint a hitbox. Workaround: probe the
+    buttons beside it (`stop-recording`) and infer the row. *Would help:* ids registering for
+    lookup and the Inspector on every element, or a word in the testing guide on which ids
+    `boundsOf` finds.
+96. **`PermissionAnswer` is a class, not a map.** Answering a `PermissionRequest` in a test's
+    `answerRequests` with a raw `Map` compiles (the lambda is generic) and fails only when
+    the suspended coroutine resumes, which ends the test without a message. Workaround:
+    `PermissionAnswer(states)`; the type is easy to guess wrong from `PermissionRequest`'s
+    constructor. *Would help:* `answerRequests`'s signature naming the answer type, or a
+    sentence in the testing guide.
+97. **What made S4's recording easy:** `MessageRecorder` behind an interface with
+    `NoRecorder` for the desktop let the tests fake the microphone in five lines and the
+    screenshots record without one; the attachment rode the composer's existing path, so the
+    chip, the MMS threshold and the send came free; `store.report` and a `VirtualClock`
+    advance made the delivery-report test three lines; and `clipTime` from the voice bubble
+    served the recording bar and the video's badge as it was.

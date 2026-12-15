@@ -792,9 +792,25 @@ Then:
   `MessagesVoiceTest`. Checked on the S24 with a voice message from a second phone: its
   length shows before it plays, the bar moves along, and the music that played paused for it
   and went on after it.
-  Left: a group of three on a real network, recording voice messages, videos and other
-  files, delivery reports (M-Delivery.ind), the gallery's own picker, and learning this
-  phone's number from the "to" of messages it received, since the S24's SIM does not carry it.
+- Second part in: **delivery reports**. An outgoing MMS asks for one: the M-Send.req carries
+  the request and the telephony row keeps it, the network's M-Delivery.ind arrives as a WAP
+  push like an announcement and is parsed (`MmsPdu.DELIVERY_IND`, `MmsDeliveryReport`), the
+  message turns Delivered — which survives the process in the phone's preferences — and the
+  line under the bubble says "· MMS · Delivered". **The phone's own number** is learned from
+  the "to" of the MMS it receives (`learnedSelf`, kept as "own_number") where the SIM carries
+  none, so a group message finds the conversation of all its people. **Voice messages**
+  record from a mic button in the composer (`MessageRecorder`; on Android MediaRecorder, AAC
+  at 24 kbit/s and 16 kHz, mono, into the cache): while it records, the bar shows a red dot
+  and the running time; cancel throws the take away, stop keeps it as an attachment, and at
+  three minutes it stops by itself, as networks take no longer ones; with it, a text goes as
+  MMS. **Videos** the photo picker takes (`image/* video/*`): the bubble shows a frame the
+  platform pulls out of the file (MediaMetadataRetriever), with its length and a play button
+  over it, and a tap opens it in the viewer; **any other file** (a PDF, a contact card) comes
+  through ACTION_GET_CONTENT and goes as a part of the MMS like the rest. Four cases more in
+  `MmsTest`, five in `MessagesMmsTest`. Checked on the desktop, in the suite and in the
+  messages' screenshots.
+  Left: on the phone, with a second phone, to check the report under a sent MMS, a recording
+  sent on, a video attached and played, and a group of three; and the gallery's own picker.
 
 ### S5 · Notifications with reply
 
