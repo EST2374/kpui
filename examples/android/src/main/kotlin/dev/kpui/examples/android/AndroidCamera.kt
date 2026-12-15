@@ -15,6 +15,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
+import android.media.ExifInterface
 import android.media.ImageReader
 import android.media.MediaActionSound
 import android.net.Uri
@@ -83,6 +84,8 @@ internal class AndroidCamera(
     private var deviceDegrees = 0
     private var flashFor: Flash = Flash.Off
     private var waitingForExposure = false
+    // How far the photo being taken is turned, in degrees clockwise.
+    @Volatile private var turn = 0
 
     private val orientation = object : OrientationEventListener(context) {
         override fun onOrientationChanged(degrees: Int) {
@@ -364,12 +367,14 @@ internal class AndroidCamera(
             return
         }
         val sensor = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        val turn = if (facing == Facing.Front) (sensor - deviceDegrees + 360) % 360 else (sensor + deviceDegrees) % 360
+        // Written into the photo's EXIF by save, not asked of the camera: the S24's ignores
+        // JPEG_ORIENTATION and keeps the sensor's landscape.
+        turn = if (facing == Facing.Front) (sensor - deviceDegrees + 360) % 360 else (sensor + deviceDegrees) % 360
         val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         try {
             val still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(jpeg.surface)
-                set(CaptureRequest.JPEG_ORIENTATION, turn)
+                set(CaptureRequest.JPEG_ORIENTATION, 0)
                 set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                 set(CaptureRequest.CONTROL_AF_MODE, preview?.get(CaptureRequest.CONTROL_AF_MODE) ?: CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 set(CaptureRequest.CONTROL_AE_MODE, if (hasFlash) aeMode(flashFor) else CaptureRequest.CONTROL_AE_MODE_ON)
@@ -390,7 +395,8 @@ internal class AndroidCamera(
     }
 
     /** On the camera's thread: the photo into the media store, or for a request into the cache. */
-    private fun save(bytes: ByteArray) {
+    private fun save(taken: ByteArray) {
+        val bytes = runCatching { turned(taken, turn) }.getOrDefault(taken)
         if (requested) {
             val file = File(context.cacheDir, "camera-request.jpg")
             val ok = runCatching { file.writeBytes(bytes) }.isSuccess
@@ -405,6 +411,24 @@ internal class AndroidCamera(
             if (uri != null) listener?.captured(Shot(uri.toString(), ContentImage(context, uri)))
             else listener?.captureFailed()
         }
+    }
+
+    /** [bytes] with an EXIF orientation that turns them by [degrees] when shown. */
+    private fun turned(bytes: ByteArray, degrees: Int): ByteArray {
+        if (degrees == 0) return bytes
+        val file = File(context.cacheDir, "camera-turn.jpg")
+        file.writeBytes(bytes)
+        val exif = ExifInterface(file)
+        exif.setAttribute(
+            ExifInterface.TAG_ORIENTATION,
+            when (degrees) {
+                90 -> ExifInterface.ORIENTATION_ROTATE_90
+                180 -> ExifInterface.ORIENTATION_ROTATE_180
+                else -> ExifInterface.ORIENTATION_ROTATE_270
+            }.toString(),
+        )
+        exif.saveAttributes()
+        return file.readBytes().also { file.delete() }
     }
 
     private fun store(bytes: ByteArray): Uri? {
