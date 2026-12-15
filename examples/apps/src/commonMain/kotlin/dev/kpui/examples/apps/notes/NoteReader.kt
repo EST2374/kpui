@@ -65,6 +65,7 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
                 markdown(block.blocks, MdLook(palette.copy(text = palette.textMuted), look.scale, look.onToggle, look.onLink, look.image, look.keys + "-q"))
             }
         }
+        is MdBlock.Callout -> mdCallout(block, look, gapAbove)
         is MdBlock.Code -> div {
             col(); mt(gapAbove.px); p((12f * look.scale).px); drop(12f * look.scale); bg(codeBackground(palette)); overflowXScroll()
             if (block.language.isNotEmpty()) text(block.language) { size(look.size(11f)); color(palette.textMuted); pb(4.px) }
@@ -89,6 +90,45 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
         }
     }
 }
+
+/**
+ * A callout as a card: its kind's colour as a border on the left and a wash behind it, the icon
+ * and the title over the note's text. The colours are its own, not the theme's, so that the five
+ * kinds stay apart in the light and in the dark.
+ */
+private fun ParentElement.mdCallout(block: MdBlock.Callout, look: MdLook, gapAbove: Float) = div {
+    val palette = look.palette
+    val color = calloutColors.getValue(block.kind)
+    col(); mt(gapAbove.px); pl((14f * look.scale).px); pr((12f * look.scale).px); py((10f * look.scale).px)
+    drop(12f * look.scale); bg(color.withAlpha(0.1f)); borderL((3f * look.scale).px); borderColor(color)
+    div {
+        row(); itemsCenter(); gap((8f * look.scale).px); pb((4f * look.scale).px)
+        icon(calloutIcons.getValue(block.kind)) { size((19f * look.scale).px); stroke(1.8f); color(color) }
+        text(block.title.ifEmpty { calloutNames.getValue(block.kind) }) { size(look.size(15f)); weight(FontWeight.Medium); color(color) }
+    }
+    if (block.blocks.isNotEmpty()) {
+        markdown(block.blocks, MdLook(palette, look.scale, look.onToggle, look.onLink, look.image, look.keys + "-c"))
+    }
+}
+
+// The names, colours and icons of the callouts; the hues read on the light and the dark window.
+private val calloutNames = mapOf(
+    MdCallout.Note to "Note", MdCallout.Tip to "Tip", MdCallout.Important to "Important",
+    MdCallout.Warning to "Warning", MdCallout.Caution to "Caution",
+)
+
+private val calloutColors = mapOf(
+    MdCallout.Note to rgb(0x3B82C4), MdCallout.Tip to rgb(0x2E9E4F), MdCallout.Important to rgb(0x8A63D2),
+    MdCallout.Warning to rgb(0xC98A1B), MdCallout.Caution to rgb(0xCC4B44),
+)
+
+private val calloutIcons = mapOf(
+    MdCallout.Note to "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.8v.9M12 11v6",
+    MdCallout.Tip to "M12 3a6 6 0 0 1 4 10.5c-.7.6-1 1.5-1 2.5h-6c0-1-.3-1.9-1-2.5A6 6 0 0 1 12 3zM9.5 19h5M10.5 21.5h3",
+    MdCallout.Important to "M12 4v16M4.8 8l14.4 8M19.2 8 4.8 16",
+    MdCallout.Warning to "M12 4 2.5 20h19zM12 10v4M12 17v.9",
+    MdCallout.Caution to "M8 3h8l5 5v8l-5 5H8l-5-5V8zM9.5 9.5l5 5M14.5 9.5l-5 5",
+)
 
 private fun ParentElement.mdItem(block: MdBlock.Item, look: MdLook, gapAbove: Float) = div {
     val palette = look.palette
