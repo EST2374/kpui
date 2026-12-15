@@ -81,7 +81,11 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         when (model.access) {
             null -> {}
             false -> accessScreen()
-            true -> {
+            // The bars at the bottom are placed in a box of their own: placed absolutely in the
+            // surface itself, they would sit in its padding, under the system's bars
+            // (FEEDBACK.md, apps 87).
+            true -> div {
+                col(); flex1(); minH(0.px); relative()
                 navHost(model.nav, back = model::back) { screen ->
                     when (screen) {
                         FilesScreen.Home -> homeScreen()
