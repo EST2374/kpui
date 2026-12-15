@@ -73,7 +73,8 @@ internal class PagerMemory {
  * not take the report sees the pages go back. A `page` set from outside jumps there at once.
  *
  * The pager is a row of page-sized boxes and clips what falls outside; give it a size in
- * [block] (`flex1()` or an explicit one), as a list's block gives the list its height. The
+ * [block] (`flex1()` or an explicit one), as a list's block gives the list its height. Each
+ * page is a column as tall as the pager: what a page holds with `flex1()` fills it. The
  * pointer handlers are the pager's own: a page whose content takes a press itself (a text
  * field) drags nothing; put handlers on a page's content rather than on the pager.
  */
@@ -173,6 +174,8 @@ class Pager internal constructor(
                 page.id(key)
                 page.style.width = Px(width)
                 page.shrink0()
+                // A column, so that what a page holds with `flex1()` fills it, as a photo does.
+                page.col()
                 build(page, index)
                 pages.add(page)
             } else {

@@ -367,4 +367,20 @@ class ZoomPanTest {
         val (window, _, _) = window { _ -> div { text("T").translate(30.px, 0.px) } }
         assertEquals(30f, window.redraw().textXs()["T"])
     }
+
+    private class Filling : View() {
+        override fun render(): Element = div { flex1(); bg(rgba(0, 204, 0, 1f)) }
+    }
+
+    @Test
+    fun whatAPageAndAZoomHoldFillsThem() {
+        // Pages and the zoom are columns: content with flex1() takes their whole box.
+        val (window, view, _) = window { view ->
+            pager(count = 2, page = view.page, onPageChange = { view.page = it }, block = { h(200.px) }) { _ ->
+                zoomPan(block = { flex1() }) { child(Filling()) }
+            }
+        }
+        window.redraw()
+        assertEquals(Rect(0f, 0f, 200f, 200f), window.redraw().block(green))
+    }
 }

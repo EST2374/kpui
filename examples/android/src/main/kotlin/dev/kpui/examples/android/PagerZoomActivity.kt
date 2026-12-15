@@ -49,9 +49,7 @@ private class PagerZoomDemo : View() {
         col(); sizeFull(); bg(rgb(0x111111))
         pt(safe.top.px); pb(safe.bottom.px)
         pager(count = PAGES, page = page, onPageChange = { page = it }, block = { flex1() }) { index ->
-            // A page and a zoom are plain boxes: a column lets what is inside fill them.
-            col()
-            zoomPan(onZoomChange = { zoom = it }, block = { flex1(); col() }) {
+            zoomPan(onZoomChange = { zoom = it }, block = { flex1() }) {
                 child(pictures.getOrPut(index) { TilePicture(index) })
             }
         }

@@ -71,6 +71,8 @@ class ZoomPan internal constructor(
     private val onZoomChange: ((Float) -> Unit)?,
 ) : Div() {
     init {
+        // A column, so that what it zooms fills it with `flex1()`; [content] may say otherwise.
+        col()
         style.overflowX = Overflow.Hidden
         style.overflowY = Overflow.Hidden
         onMouseDown(::press)
@@ -370,7 +372,7 @@ fun zoomPan(
 /**
  * Adds a [ZoomPan]: a container a pinch zooms and a drag pans, of which the hitboxes follow
  * what is painted. [block] styles the container itself (give it a size or `flex1()`);
- * [content] builds what it zooms:
+ * [content] builds what it zooms, in a column that what is in it fills with `flex1()`:
  *
  * ```
  * zoomPan(block = { flex1() }) { img(model.photo) }

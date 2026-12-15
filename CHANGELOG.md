@@ -82,7 +82,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   state: a `page` set from outside jumps there, a release reports the page it decided on, and a
   caller that refuses the report sees the pages go back. A flick turns one page, a slow release
   keeps the page the position is more than half into, and the glide there follows the finger's
-  speed; past the first and the last page the drag stops at the edge.
+  speed; past the first and the last page the drag stops at the edge. Each page is a column as
+  tall as the pager, and so is a `zoomPan`: what they hold with `flex1()` fills them.
 - `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
   a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
   typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the
