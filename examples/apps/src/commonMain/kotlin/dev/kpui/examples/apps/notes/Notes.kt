@@ -121,10 +121,21 @@ object NoteText {
             if (out.size == count) break
             if (line.isBlank()) continue
             val item = itemOf(line)
-            out += if (item != null) PreviewLine(item.second, item = true, checked = item.first) else PreviewLine(line.trim().removePrefix("#").trim())
+            if (item != null) {
+                out += PreviewLine(Markdown.plain(item.second), item = true, checked = item.first)
+                continue
+            }
+            // A card shows what the note reads, not its Markdown: no marks, no table rules.
+            val trimmed = line.trim()
+            if (fenceOrRule.matches(trimmed)) continue
+            val shown = Markdown.plain(trimmed.replace(leadingMarks, "").trim().trim('|').replace(" | ", "  ·  "))
+            if (shown.isNotBlank()) out += PreviewLine(shown)
         }
         return out
     }
+
+    private val leadingMarks = Regex("^(#{1,6}\\s+|>\\s?|[-*+]\\s+)+")
+    private val fenceOrRule = Regex("^(```.*|~~~.*|([-*_]\\s*){3,}|\\|?[\\s:|-]*-[\\s:|-]*)$")
 
     /** How many of the checklist items in [body] are done, and how many there are. */
     fun progress(body: String): Pair<Int, Int> {
@@ -240,8 +251,49 @@ object SampleNotes {
         Note("trip.md", "# Weekend in Salzburg\n\nTrain at 8:12 from the main station, back Sunday 18:40.\n\n- [x] Book the hotel\n- [ ] Ask Anna about the museum pass\n- [ ] Rain jacket", NOW - DAY),
         Note("ideas.md", "Ideas for the garden: a bench under the apple tree, more lavender along the path, a small pond?", NOW - 3 * DAY),
         Note("soup.md", "# Pumpkin soup\n\n1 Hokkaido pumpkin, 2 carrots, 1 onion, ginger, 400 ml coconut milk.\nRoast the pumpkin first, then everything into the pot for 20 minutes.", NOW - 20 * DAY),
+        Note("talk.md", TALK, NOW - 30 * DAY),
         Note("books.md", "# Books\n\n- [x] The Left Hand of Darkness\n- [ ] Piranesi\n- [ ] A Psalm for the Wild-Built", NOW - 40 * DAY),
     )
+
+    /** A note that uses more of Markdown: sections to present, a table, code, a quote and links. */
+    const val TALK = """# Composting at home
+
+A short talk for the garden club, **ten minutes** and a few questions.
+
+## Why compost
+
+- Less waste in the bin: about *a third* of it is kitchen scraps
+- Better soil for the beds
+  - holds water longer
+  - feeds the worms
+
+> The best time to start a heap was last year. The second best is now.
+
+## Green and brown
+
+| Green | Brown | Ratio |
+| --- | --- | :-: |
+| Vegetable peel | Dry leaves | 1 : 2 |
+| Grass cuttings | Cardboard | 1 : 3 |
+| Coffee grounds | Straw | 1 : 2 |
+
+## Checklist for the heap
+
+- [x] A shady spot
+- [ ] Mix in the `brown` layer each week
+- [ ] Turn it every ~~month~~ two weeks
+
+---
+
+1. Start small
+2. Keep it moist
+3. Be patient
+
+```
+temperature: 55 °C after a week
+```
+
+More at [the soil guide](https://example.com/compost) or https://example.org."""
 
     val trash = listOf(
         Note("old-list.md", "# Old list\n\n- [x] Batteries\n- [x] Stamps", NOW - 5 * DAY),

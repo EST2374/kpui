@@ -18,12 +18,27 @@ sealed interface NotesScreen {
 
     /** The notes in the trash. */
     data object Trash : NotesScreen
+
+    /** The note in the file [name] as slides, one at a time, filling the screen. */
+    data class Present(val name: String) : NotesScreen
 }
 
 /** What the notes app asks of the platform besides its files. */
 interface NotesPlatform {
     /** Offers [text] to other apps, with [subject] where they take one (an e-mail's). */
     fun share(subject: String, text: String) {}
+
+    /** Opens [url], a link in a note, in the app that shows it. */
+    fun openLink(url: String) {}
+
+    /**
+     * The picture `![...](source)` in a note: [source] is an address, or a path relative to the
+     * notes' folder; `null` when the platform cannot show it, and the note shows its description.
+     */
+    fun image(source: String): dev.kpui.ImageRequest? = null
+
+    /** A presentation starts ([on]) or ends: the platform may hide its bars and keep the screen on. */
+    fun presenting(on: Boolean) {}
 }
 
 /**
@@ -67,6 +82,21 @@ class NotesModel(
     val nav = Nav<NotesScreen>(NotesScreen.List)
 
     /**
+     * Whether a note opens as formatted Markdown to read, rather than for writing. The editor's
+     * button switches it, and the app remembers the choice; a new note always opens for writing.
+     */
+    var reading: Boolean by state(false)
+        private set
+
+    /** The slides of the note being presented, and which one shows. */
+    var slides: List<List<MdBlock>> by state(emptyList())
+        private set
+
+    /** The index of the slide that shows. */
+    var slide: Int by state(0)
+        private set
+
+    /**
      * The note open for writing, or the one last open while its screen slides out; `null`
      * before any was opened.
      */
@@ -81,6 +111,7 @@ class NotesModel(
 
     init {
         pinned = settings.lines(PINNED).toSet()
+        reading = settings[READING] == "true"
     }
 
     /** The pinned notes that match [query], the last changed first. */
@@ -119,9 +150,9 @@ class NotesModel(
     // Writing
     // -----------------------------------------------------------------------------------------
 
-    /** Opens [note] for writing. */
+    /** Opens [note], to read or to write as [reading] says. */
     fun open(note: Note) {
-        startDraft(note, new = false)
+        startDraft(note, new = false, read = reading)
         nav.push(NotesScreen.Open(note.name))
     }
 
@@ -132,7 +163,7 @@ class NotesModel(
         var name = "$now.md"
         var n = 1
         while (notes.any { it.name == name }) name = "$now-${n++}.md"
-        startDraft(Note(name, NoteText.join(title, body), now), new = true)
+        startDraft(Note(name, NoteText.join(title, body), now), new = true, read = false)
         nav.reset(listOf(NotesScreen.List, NotesScreen.Open(name)))
         // Something shared is kept at once, even if the app is left before a key is typed.
         if (title.isNotBlank() || body.isNotBlank()) save()
@@ -146,10 +177,11 @@ class NotesModel(
         create(title, body)
     }
 
-    private fun startDraft(note: Note, new: Boolean) {
+    private fun startDraft(note: Note, new: Boolean, read: Boolean) {
         saveNow()
         val (title, body) = NoteText.split(note.text)
         val draft = NoteDraft(note.name, title, body, focusBody = new, onChange = ::changed)
+        draft.reading = read
         this.draft?.release()
         this.draft = draft
         savedText = if (new) null else note.text
@@ -163,10 +195,55 @@ class NotesModel(
         }
     }
 
-    /** Back: closes the note or the trash; `false` at the list, where back leaves the app. */
+    /** Back: ends the presentation, closes the note or the trash; `false` at the list, where back leaves the app. */
     fun back(): Boolean {
         if (nav.top is NotesScreen.Open) saveNow()
+        if (nav.top is NotesScreen.Present) platform.presenting(false)
         return nav.pop()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Reading and presenting
+    // -----------------------------------------------------------------------------------------
+
+    /** Shows the open note formatted ([on]) or for writing, and remembers it for the next. */
+    fun readMode(on: Boolean) {
+        val draft = draft ?: return
+        if (on) saveNow()
+        draft.reading = on
+        if (reading != on) {
+            reading = on
+            settings[READING] = on
+        }
+    }
+
+    /** Opens [url], a link in a note. */
+    fun openLink(url: String) = platform.openLink(url)
+
+    /** The picture [source] of a note, when the platform can show it. */
+    fun image(source: String): dev.kpui.ImageRequest? = platform.image(source)
+
+    /** Presents the open note as slides, from the first. */
+    fun present() {
+        val draft = draft ?: return
+        saveNow()
+        slides = Slides.of(draft.title, NoteText.write(draft.blocks))
+        slide = 0
+        platform.presenting(true)
+        nav.push(NotesScreen.Present(draft.name))
+    }
+
+    /** Shows the slide [by] steps on (back when negative); `false` past the first or the last. */
+    fun turn(by: Int): Boolean {
+        val next = slide + by
+        if (next !in slides.indices) return false
+        slide = next
+        return true
+    }
+
+    /** Ends the presentation, back at the note. */
+    fun endPresentation() {
+        if (nav.top is NotesScreen.Present) back()
     }
 
     private fun changed() {
@@ -321,6 +398,7 @@ class NotesModel(
 
         private const val DAY = 86_400_000L
         private const val PINNED = "pinned"
+        private const val READING = "reading"
     }
 }
 
@@ -356,6 +434,42 @@ class NoteDraft(
 
     /** The block whose field has the focus, where [addItem] adds; not state, nothing shows it. */
     var focused: Int? = null
+
+    /** Whether the note shows formatted, to read, rather than in fields to write in. */
+    var reading: Boolean by state(false)
+
+    /** The text below the title, as Markdown. */
+    fun body(): String = NoteText.write(blocks)
+
+    /** Ticks the checklist item on [line] of [body], or back on: a tap in the reading view. */
+    fun toggleLine(line: Int) {
+        val body = body()
+        val next = Markdown.toggleItem(body, line)
+        if (next == body) return
+        blocks = NoteText.blocks(next) { nextId++ }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
+        onChange()
+    }
+
+    /**
+     * Adds [snippet], a piece of Markdown (a table, a code block, ...), on lines of its own after
+     * the text that has the focus, or at the end of the note. A field's caret cannot be read
+     * (FEEDBACK.md, apps 51), so it goes after the field's text, not where the caret is.
+     */
+    fun insert(snippet: String) {
+        val list = blocks.toMutableList()
+        val at = list.indexOfFirst { it.id == focused }.takeIf { it >= 0 } ?: list.lastIndex
+        val here = list[at]
+        if (!here.item) {
+            val text = here.text.trimEnd('\n')
+            list[at] = here.copy(text = if (text.isBlank()) snippet else "$text\n\n$snippet")
+        } else {
+            val block = NoteBlock(nextId++, snippet)
+            list.add(at + 1, block)
+            focusOnShow = block.id
+        }
+        blocks = list
+        onChange()
+    }
 
     /** The note as Markdown. */
     fun text(): String = NoteText.join(title, NoteText.write(blocks))

@@ -1,0 +1,226 @@
+package dev.kpui.examples.apps.notes
+
+import dev.kpui.*
+
+/**
+ * How [markdown] draws a note: [scale] times the reading view's type (the presentation's is
+ * larger), [onToggle] ticks the checklist item on a line of the text, [onLink] opens an address,
+ * and [image] gives a picture's request for its source, or `null` to show its description.
+ */
+class MdLook(
+    val palette: Palette,
+    val scale: Float = 1f,
+    val onToggle: ((line: Int) -> Unit)? = null,
+    val onLink: (String) -> Unit = {},
+    val image: (String) -> ImageRequest? = { null },
+    /** A prefix for the elements' ids, so that two views of a note do not share them. */
+    val keys: String = "md",
+) {
+    /** The size of the text, of [base] pixels in the reading view. */
+    fun size(base: Float): Px = (base * scale).px
+
+    /** The text's size. */
+    val body: Float get() = 17f * scale
+}
+
+private val headingSizes = floatArrayOf(26f, 22f, 19f, 17f, 16f, 15f)
+
+/** Adds the [blocks] of a note's Markdown, one below the other. */
+fun ParentElement.markdown(blocks: List<MdBlock>, look: MdLook) {
+    var previous: MdBlock? = null
+    for (block in blocks) {
+        mdBlock(block, look, previous)
+        previous = block
+    }
+}
+
+private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBlock?) {
+    val palette = look.palette
+    // Items of one list sit close together; everything else has room above it.
+    val gapAbove = when {
+        previous == null -> 0f
+        block is MdBlock.Item && previous is MdBlock.Item -> 2f
+        block is MdBlock.Heading -> 18f
+        else -> 10f
+    } * look.scale
+    when (block) {
+        is MdBlock.Heading -> div {
+            pt(gapAbove.px)
+            inline(block.text, look, look.size(headingSizes[block.level - 1]), FontWeight.Medium, palette.text)
+            if (block.level <= 2 && look.scale == 1f) {
+                // The top two levels get a line under them, as a page's sections do.
+                div { mt(6.px); h(1.px); bg(palette.border) }
+            }
+        }
+        is MdBlock.Paragraph -> div {
+            col(); pt(gapAbove.px); gap((2f * look.scale).px)
+            for (line in block.lines) inline(line, look, look.size(17f), FontWeight.Normal, palette.text)
+        }
+        is MdBlock.Item -> mdItem(block, look, gapAbove)
+        is MdBlock.Quote -> div {
+            col(); mt(gapAbove.px); pl((14f * look.scale).px); py(2.px)
+            borderL(3.px); borderColor(palette.accent)
+            div {
+                col()
+                markdown(block.blocks, MdLook(palette.copy(text = palette.textMuted), look.scale, look.onToggle, look.onLink, look.image, look.keys + "-q"))
+            }
+        }
+        is MdBlock.Code -> div {
+            col(); mt(gapAbove.px); p((12f * look.scale).px); drop(12f * look.scale); bg(codeBackground(palette)); overflowXScroll()
+            if (block.language.isNotEmpty()) text(block.language) { size(look.size(11f)); color(palette.textMuted); pb(4.px) }
+            text(block.text.ifEmpty { " " }) { size(look.size(14f)); fontFamily("monospace"); color(palette.text) }
+        }
+        is MdBlock.Rule -> div { mt((gapAbove + 6f).px); mb(6.px); h(1.px); bg(palette.border) }
+        is MdBlock.Table -> mdTable(block, look, gapAbove)
+        is MdBlock.Image -> {
+            val request = look.image(block.source)
+            if (request != null) {
+                img(request) {
+                    mt(gapAbove.px); wFull(); h((220f * look.scale).px); drop(12f * look.scale); bg(codeBackground(palette))
+                    label(block.alt.ifEmpty { "Picture" })
+                }
+            } else {
+                div {
+                    row(); itemsCenter(); gap(8.px); mt(gapAbove.px); px(12.px); py(10.px); drop(12f); bg(codeBackground(palette))
+                    text("Picture") { size(look.size(12f)); weight(FontWeight.Medium); color(palette.textMuted) }
+                    text(block.alt.ifEmpty { block.source }) { flex1(); size(look.size(14f)); color(palette.text); ellipsis() }
+                }
+            }
+        }
+    }
+}
+
+private fun ParentElement.mdItem(block: MdBlock.Item, look: MdLook, gapAbove: Float) = div {
+    val palette = look.palette
+    row(); itemsStart(); pt(gapAbove.px); pl((block.depth * 22f * look.scale).px); gap((8f * look.scale).px)
+    val checked = block.checked
+    val marker = (look.body * 1.4f)
+    when {
+        checked != null -> div {
+            // The whole row ticks: a box alone is a small target on a phone.
+            id("${look.keys}-tick-${block.line}"); size(marker.px); flexNone(); row(); center()
+            label(if (checked) "Untick" else "Tick")
+            look.onToggle?.let { toggle ->
+                cursorPointer()
+                onClick { toggle(block.line) }
+            }
+            readerTick(checked, look.body * 1.1f, palette)
+        }
+        block.number != null -> text("${block.number}.") {
+            minW(marker.px); size(look.size(17f)); color(palette.textMuted); flexNone()
+        }
+        else -> div {
+            size(marker.px); flexNone(); row(); center()
+            div { size((look.body * 0.33f).px); roundedFull(); bg(if (block.depth == 0) palette.text else palette.textMuted) }
+        }
+    }
+    div {
+        flex1(); minW(0.px)
+        val color = if (checked == true) palette.textMuted else palette.text
+        inline(block.text, look, look.size(17f), FontWeight.Normal, color, strike = checked == true)
+    }
+}
+
+private fun ParentElement.mdTable(block: MdBlock.Table, look: MdLook, gapAbove: Float) = div {
+    val palette = look.palette
+    // A wide table scrolls sideways instead of squeezing its columns.
+    row(); mt(gapAbove.px); overflowXScroll()
+    val columns = block.header.size
+    div {
+        // As wide as its columns, not the page: the row around it scrolls.
+        col(); flexNone(); drop(12f * look.scale); border(1.px, palette.border); overflowHidden()
+        fun row(cells: List<String>, header: Boolean, index: Int) = div {
+            row()
+            if (header) bg(codeBackground(palette))
+            if (index > 0) { borderT(1.px); borderColor(palette.border) }
+            for (c in 0 until columns) {
+                div {
+                    w((132f * look.scale).px); flexNone(); px((10f * look.scale).px); py((8f * look.scale).px)
+                    if (c > 0) { borderL(1.px); borderColor(palette.border) }
+                    when (block.align.getOrNull(c)) {
+                        MdAlign.Center -> itemsCenter()
+                        MdAlign.End -> itemsEnd()
+                        else -> {}
+                    }
+                    col()
+                    inline(cells.getOrElse(c) { "" }, look, look.size(15f), if (header) FontWeight.Medium else FontWeight.Normal, palette.text)
+                }
+            }
+        }
+        row(block.header, header = true, index = 0)
+        block.rows.forEachIndexed { i, cells -> row(cells, header = false, index = i + 1) }
+    }
+}
+
+/**
+ * Adds a line of inline Markdown. Plain text is one [Text], which wraps and shapes as text does;
+ * a line with bold, code or links is a wrapping row of its words, each with its look, since a
+ * text of kpui has one look for all of it (FEEDBACK.md, apps 84).
+ */
+fun ParentElement.inline(
+    source: String,
+    look: MdLook,
+    size: Px,
+    weight: FontWeight,
+    color: Color,
+    strike: Boolean = false,
+) {
+    val spans = Markdown.inline(source)
+    if (spans.all { it.plain }) {
+        text(spans.joinToString("") { it.text }.ifEmpty { " " }) { size(size); weight(weight); color(color); lineThrough(strike) }
+        return
+    }
+    val palette = look.palette
+    div {
+        row(); wrap(); itemsBaseline()
+        for (span in spans) {
+            for (word in words(span.text)) {
+                val piece = Text(word).apply {
+                    size(size)
+                    weight(if (span.bold) FontWeight.Bold else weight)
+                    italic(span.italic)
+                    lineThrough(strike || span.strike)
+                    when {
+                        span.link != null -> { color(palette.accent); underline() }
+                        else -> color(color)
+                    }
+                    if (span.code) fontFamily("monospace")
+                }
+                val link = span.link
+                when {
+                    span.code -> div {
+                        px(3.px); bg(codeBackground(palette)); rounded(4.px)
+                        add(piece)
+                    }
+                    link != null -> div {
+                        cursorPointer()
+                        label("Link $link")
+                        onClick { look.onLink(link) }
+                        add(piece)
+                    }
+                    else -> add(piece)
+                }
+            }
+        }
+    }
+}
+
+// Words with the spaces after them, so that a line breaks between words and nowhere else.
+private val wordPattern = Regex("\\S+\\s*|\\s+")
+
+private fun words(text: String): List<String> = wordPattern.findAll(text).map { it.value }.toList()
+
+private fun codeBackground(palette: Palette): Color = palette.text.withAlpha(0.07f)
+
+private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
+
+/** A check box as the reader draws it, the same as the editor's. */
+private fun ParentElement.readerTick(checked: Boolean, side: Float, palette: Palette) = div {
+    size(side.px); flexNone(); row(); center(); rounded((side * 0.3f).px, 1.5.px, (side * 0.3f).px, (side * 0.3f).px)
+    if (checked) {
+        bg(palette.accent)
+        icon(dev.kpui.examples.apps.AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }
+    } else {
+        border(1.6.px, palette.textMuted)
+    }
+}

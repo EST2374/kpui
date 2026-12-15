@@ -1118,9 +1118,26 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   screenshots. Checked on the S24 (release build): writing with Samsung's keyboard, a
   checklist by Enter, ticking with the keyboard up, a share from outside, the trash with undo
   and emptying. Samsung Notes was not opened for comparison, since it shows the owner's own
-  notes. Left: export to a folder the user picks (the Storage Access Framework), Markdown
-  shown formatted (headings, bold, links), a list that continues on Enter inside a text,
-  which needs the caret (FEEDBACK.md, apps 51), and sorting by title.
+  notes. Left: export to a folder the user picks (the Storage Access Framework), a list that
+  continues on Enter inside a text, which needs the caret (FEEDBACK.md, apps 51), and sorting
+  by title.
+- Second part in (the maintainer's ideas of 2026-12-15): a **reading view** that shows a note's
+  Markdown formatted (`Markdown.kt`, `NoteReader.kt`): headings, paragraphs with their line
+  breaks kept, nested bulleted and numbered lists, checklist items ticked by a tap, quotes,
+  fenced code, rules, GitHub tables (sideways scrolling, aligned columns), pictures
+  (`![...](path)` beside the notes, or a `content://` address) and inline bold, italic, code,
+  strikethrough and links (opened with `ACTION_VIEW`). The book and pencil buttons switch, and
+  the app remembers the choice. "Insert" in the editor's bar adds a heading, lists, a table,
+  code, a quote, a link or a rule after the text that has the focus. A **presentation mode**
+  (`Presentation.kt`) shows the note as slides: the title has the first, every heading of the
+  first two levels and every `---` starts the next, a chapter's heading stays with its first
+  section; always dark, larger type, tap or swipe to turn, arrows, space and page keys on a
+  keyboard, Escape or back to end; on Android the bars hide and the screen stays on. The
+  cards show text without its marks. Six cases more in `NotesTest`, four screenshots. Checked
+  on the S24 (release build) with a real study note: formatting, tables, the slides, swipe and
+  back. Left: the title field of the editor shows the end of a long title instead of its
+  start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
+  (apps 51).
 
 ### W4 · Files
 

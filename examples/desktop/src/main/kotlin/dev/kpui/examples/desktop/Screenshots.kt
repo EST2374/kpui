@@ -696,8 +696,8 @@ private fun appShots(shot: Shot) {
     }, ringing = true)
 
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
-    // columns on a wide window.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null) {
+    // columns on a wide window; a note with Markdown to read, and presented as slides.
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
@@ -706,11 +706,24 @@ private fun appShots(shot: Shot) {
                 model.open(model.notes.first { it.name == open })
                 window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
             }
+            if (read) {
+                model.readMode(true)
+                window.advance(0)
+            }
+            if (present != null) {
+                model.present()
+                repeat(present) { model.turn(1) }
+                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            }
         }
     }
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
     notes("notes-wide", 900, 700, ThemeMode.Light)
+    notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
+    notes("notes-markdown-dark", 390, 800, ThemeMode.Dark, open = "talk.md", read = true)
+    notes("notes-present", 390, 800, ThemeMode.Light, open = "talk.md", present = 2)
+    notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
 
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.

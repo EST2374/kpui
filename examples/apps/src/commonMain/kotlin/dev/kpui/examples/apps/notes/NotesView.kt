@@ -25,6 +25,10 @@ private object NoteIcons {
     const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
     const val Checklist = "M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M12 20h8M4.5 19.5h3"
     const val Close = "M7 7l10 10M17 7 7 17"
+    const val Read = "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1zM12 6.5V20"
+    const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    const val Present = "M3 4h18v12H3zM12 16v4M8 20h8M10 7.5v5l4.5-2.5z"
+    const val Insert = "M12 5v14M5 12h14"
 }
 
 /** The drop shape of kpui's apps: round but for the top-right corner. */
@@ -38,6 +42,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     // The open note's editor is a view of its own: typing renders it and not the list.
     private var editor: NoteEditorView? = null
 
+    // The presentation is a view of its own too: turning a slide renders it alone.
+    private val presentation by lazy { PresentationView(model, themes) }
+
     private fun editorFor(draft: NoteDraft): NoteEditorView =
         editor?.takeIf { it.draft === draft } ?: NoteEditorView(model, draft).also { editor = it }
 
@@ -48,6 +55,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
                 NotesScreen.List -> listScreen()
                 is NotesScreen.Open -> model.draft?.takeIf { it.name == screen.name }?.let { child(editorFor(it)) }
                 NotesScreen.Trash -> trashScreen()
+                is NotesScreen.Present -> child(presentation)
             }
         }
     }
@@ -254,6 +262,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
             iconButton("note-back", AppIcons.Back, "Back") { model.close() }
             div { flex1() }
+            if (draft.reading) {
+                iconButton("edit-note", NoteIcons.Edit, "Edit") { model.readMode(false) }
+            } else {
+                iconButton("read-note", NoteIcons.Read, "Read") { model.readMode(true) }
+            }
+            iconButton("present", NoteIcons.Present, "Present") { model.present() }
             val pinned = model.isPinned(draft.name)
             iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
             iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
@@ -267,6 +281,10 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                     item("Move to trash") { model.moveToTrash(draft.name) }
                 }
             }
+        }
+        if (draft.reading) {
+            readingPage()
+            return@div
         }
         div {
             id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
@@ -282,6 +300,37 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             div { flex1(); minH(80.px) }
         }
         bottomBar()
+    }
+
+    /** The note as formatted Markdown; a tap on a checklist item ticks it. */
+    private fun Div.readingPage() {
+        val palette = theme.palette
+        div {
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt(8.px); pb(48.px)
+            // The page is as wide as a page reads well, also on a wide window.
+            div {
+                col(); wFull(); maxW(720.px); selfCenter()
+                if (draft.title.isNotEmpty()) text(draft.title) { size(28.px); weight(FontWeight.Medium); pb(12.px) }
+                val blocks = Markdown.parse(draft.body())
+                if (blocks.isEmpty() && draft.title.isEmpty()) {
+                    text("This note is empty.") { color(palette.textMuted) }
+                }
+                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image))
+            }
+        }
+        val saved = model.notes.firstOrNull { it.name == draft.name }
+        if (saved != null) {
+            div {
+                row(); itemsCenter(); h(40.px); px(20.px); flexNone()
+                text("Edited ${whenText(saved.modified)}") { size(12.px); color(palette.textMuted) }
+            }
+        }
+    }
+
+    private fun whenText(millis: Long): String {
+        val dates = model.dates
+        val day = dates.day(millis)
+        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
     }
 
     private fun Div.textBlock(block: NoteBlock) {
@@ -337,14 +386,38 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             icon(NoteIcons.Checklist) { size(22.px); stroke(1.7f); color(palette.accent) }
             text("Checklist") { size(14.px); weight(FontWeight.Medium) }
         }
+        div {
+            id("insert"); h(44.px); px(12.px); row(); itemsCenter(); gap(6.px); cursorPointer(); drop(14f)
+            active { bg(palette.surfacePressed) }
+            onClick { insertOpen = !insertOpen }
+            icon(NoteIcons.Insert) { size(20.px); stroke(1.8f); color(palette.accent) }
+            text("Insert") { size(14.px); weight(FontWeight.Medium) }
+            // The menu opens upwards: below the bar is the keyboard.
+            menu(insertOpen, onClose = { insertOpen = false }, placement = Placement.AboveStart) {
+                for ((label, snippet) in Snippets) item(label) { draft.insert(snippet) }
+            }
+        }
         div { flex1() }
         val saved = model.notes.firstOrNull { it.name == draft.name }
         if (saved != null) {
-            val dates = model.dates
-            val day = dates.day(saved.modified)
-            val whenText = if (day == dates.day(dates.now())) dates.time(saved.modified) else dates.shortDate(day)
-            text("Edited $whenText") { pr(12.px); size(12.px); color(palette.textMuted) }
+            text("Edited ${whenText(saved.modified)}") { pr(12.px); size(12.px); color(palette.textMuted) }
         }
+    }
+
+    private var insertOpen by state(false)
+
+    private companion object {
+        /** What "Insert" adds, as Markdown with a place to write in. */
+        val Snippets = listOf(
+            "Heading" to "## Heading",
+            "Bulleted list" to "- ",
+            "Numbered list" to "1. ",
+            "Table" to "| Column | Column |\n| --- | --- |\n|  |  |",
+            "Code" to "```\ncode\n```",
+            "Quote" to "> ",
+            "Link" to "[Text](https://)",
+            "Divider" to "---",
+        )
     }
 }
 
