@@ -67,7 +67,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W3 Notes · Depends on: U2, U4, I1
 - [ ] W4 Files · Depends on: U1, U4, K5
 - [ ] W5 Weather · Depends on: U2, U4
-- [ ] W6 Camera · Depends on: U1, U4, K12, G6
+- [ ] W6 Camera · Depends on: U1, U4, K12, G6 (photos in; videos to come)
 - [ ] W7 PDF reader (maybe) · Depends on: W4, K9, K11
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
@@ -1202,6 +1202,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
 - It does not try to match Samsung's camera: the S24's processing and some lenses are behind
   Samsung's private APIs. Samsung's camera stays the default for photos that matter; kpui's
   camera is for quick pictures and as a test of a live preview with controls.
+- First part in (2026-12-15), photos only: Camera2 rather than CameraX, since one preview and
+  one still size are little code and the examples have no library of that kind yet. The
+  preview is a `TextureView` drawn in place (K12), with the grid, the focus ring, the
+  self-timer's count and the zoom steps (0.6 to 10 on the S24, from the camera's zoom range)
+  over it. Flash off/auto/on with a precapture for the exposure, a self-timer of 3 or 10 s,
+  front and back, pinch and steps to zoom, a tap to focus and meter. Photos go to
+  `DCIM/Camera` through the media store; the round picture beside the shutter opens the last
+  one in kpui's viewer (G6). `IMAGE_CAPTURE` shows the photo to keep or take again and hands
+  it into the caller's `EXTRA_OUTPUT`, or as a small picture; `STILL_IMAGE_CAMERA` opens it
+  too. The flash, the timer, the grid and the side are kept.
+- Checked on the S24: the preview front and back, a photo into `DCIM/Camera` that the viewer
+  shows upright, the request with retake and keep, the zoom steps. Found: the S24 ignores
+  `JPEG_ORIENTATION`, so the camera writes the turn into the photo's EXIF itself. Not yet:
+  videos and `VIDEO_CAPTURE`, the flash on a real scene, how it feels in daily use.
 
 ### W7 · PDF reader (maybe)
 
