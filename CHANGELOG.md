@@ -18,6 +18,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   through `onChange` too. Android's keyboards compose every word until a space commits it, so a
   search field that filters as one types needs it; the command palette uses it, and the example
   apps' and the editor's search fields do.
+- The notes example reads Markdown: a reading view with headings, lists, checklists ticked by a
+  tap, quotes, code, tables, pictures and inline bold, italic, code and links; "Insert" adds
+  such blocks while writing; and a presentation mode shows a note as slides, one per section,
+  turned by a tap, a swipe or the arrow keys (APPS-ROADMAP.md, W3).
 - `kpui-core`: `Text.singleLine()` keeps a text on one line and makes it exactly as wide as its
   characters, where other texts round their width up to a whole pixel. A row of such texts puts
   each character where one text of them all would: the editor's code, coloured token by token,
