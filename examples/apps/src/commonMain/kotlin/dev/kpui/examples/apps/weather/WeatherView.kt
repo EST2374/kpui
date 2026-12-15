@@ -1,0 +1,430 @@
+package dev.kpui.examples.apps.weather
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.navHost
+import dev.kpui.examples.apps.phone.drop
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** The weather's accent: kpui's calm green. */
+private val weatherAccent = rgb(0x2E8B57)
+
+/** The sun, and the bolt of a thunderstorm. */
+private val sunColor = rgb(0xE9A23B)
+
+/** The moon at night. */
+private val moonColor = rgb(0x9AA8C4)
+
+/** Rain and snow, and the chance of them. */
+private val rainColor = rgb(0x3E8ED0)
+
+/** The weather's light and dark theme, starting in [mode]. */
+fun weatherThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+    light = Theme.light().withAccent(weatherAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
+    },
+    dark = Theme.dark().withAccent(weatherAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+    },
+    mode = mode,
+)
+
+/**
+ * The paths of the weather's glyphs, outlines on the 24-unit grid of [AppIcons]. The parts of
+ * one picture (a sun behind a cloud, the rain below it) lie on the same grid, so they are drawn
+ * over each other in their own colours ([weatherIcon]).
+ */
+object WeatherIcons {
+    const val Sun = "M12 7.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"
+    const val Moon = "M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"
+    const val SmallSun = "M8.5 5.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM8.5 1.8v1.4M1.8 8.5h1.4M3.8 3.8l1 1M13.2 3.8l-1 1M3.8 13.2l1-1"
+    const val SmallMoon = "M12.5 9.5A4.8 4.8 0 1 1 7.5 3.5a3.8 3.8 0 0 0 5 6z"
+    const val Cloud = "M7 19h10.5a3.6 3.6 0 0 0 .4-7.2A5.2 5.2 0 0 0 8 12.3 3.4 3.4 0 0 0 7 19z"
+    const val HighCloud = "M7 14.5h10.5a3.6 3.6 0 0 0 .4-7.2A5.2 5.2 0 0 0 8 7.8 3.4 3.4 0 0 0 7 14.5z"
+    const val Rain = "M8.5 17l-1 3.5M12.5 17l-1 3.5M16.5 17l-1 3.5"
+    const val Drizzle = "M9 17.5v1.5M13 17.5v1.5M17 17.5v1.5M11 21v.8M15 21v.8"
+    const val Snow = "M8.5 16.5v3M7 18h3M15.5 16.5v3M14 18h3M12 19.5v3M10.5 21h3"
+    const val Bolt = "M13 15l-2.5 3.5h3.5L11.5 22"
+    const val Fog = "M4 8.5h16M6 12.5h12M4 16.5h16"
+    const val Pin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 7.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
+    const val List = "M4 6.5h16M4 12h16M4 17.5h16"
+    const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
+}
+
+/** Adds a picture of [kind], by day or by night, [side] wide, its parts in their own colours. */
+fun ParentElement.weatherIcon(kind: WeatherKind, day: Boolean, side: Px, cloud: Color, width: Float = 1.6f): Div = div {
+    size(side); flexNone(); relative()
+    fun part(path: String, color: Color) {
+        icon(path) { absolute(); left(0.px); top(0.px); size(side); stroke(width); color(color) }
+    }
+    val small = if (day) WeatherIcons.SmallSun else WeatherIcons.SmallMoon
+    val light = if (day) sunColor else moonColor
+    when (kind) {
+        WeatherKind.Clear -> part(if (day) WeatherIcons.Sun else WeatherIcons.Moon, light)
+        WeatherKind.MostlyClear, WeatherKind.PartlyCloudy -> {
+            part(small, light)
+            part(WeatherIcons.Cloud, cloud)
+        }
+        WeatherKind.Overcast -> part(WeatherIcons.Cloud, cloud)
+        WeatherKind.Fog -> part(WeatherIcons.Fog, cloud)
+        WeatherKind.Drizzle -> {
+            part(WeatherIcons.HighCloud, cloud)
+            part(WeatherIcons.Drizzle, rainColor)
+        }
+        WeatherKind.Rain, WeatherKind.HeavyRain, WeatherKind.FreezingRain, WeatherKind.Showers -> {
+            part(WeatherIcons.HighCloud, cloud)
+            part(WeatherIcons.Rain, rainColor)
+        }
+        WeatherKind.Snow, WeatherKind.SnowShowers -> {
+            part(WeatherIcons.HighCloud, cloud)
+            part(WeatherIcons.Snow, rainColor)
+        }
+        WeatherKind.Thunder -> {
+            part(WeatherIcons.HighCloud, cloud)
+            part(WeatherIcons.Bolt, sunColor)
+        }
+    }
+}
+
+/** A temperature as the app writes it: whole degrees, "−3°" with a real minus. */
+fun degrees(value: Double): String {
+    val whole = value.roundToInt()
+    return if (whole < 0) "−${-whole}°" else "$whole°"
+}
+
+/**
+ * The weather app's screen (APPS-ROADMAP.md, W5): a place's weather now, the next hours, ten
+ * days and the details; and the places with their search. A swipe over the temperature goes to
+ * the next place.
+ */
+class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes()) : View() {
+    private var downX = 0f
+    private var downY = 0f
+
+    override fun render(): Element = surface(themes) {
+        col(); bg(theme.palette.window)
+        navHost(model.nav, back = model::back) { screen ->
+            when (screen) {
+                WeatherScreen.Home -> home()
+                WeatherScreen.Places -> placesScreen()
+            }
+        }
+    }
+
+    private fun Div.home() {
+        val palette = theme.palette
+        val place = model.place
+        if (place == null) {
+            firstStart()
+            return
+        }
+        val forecast = model.forecasts[place.id]
+        div {
+            row(); itemsCenter(); h(56.px); px(8.px); flexNone()
+            button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
+            div { flex1() }
+            button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+        }
+        if (forecast == null) {
+            div {
+                col(); flex1(); center(); gap(8.px); px(32.px)
+                text(place.name) { size(24.px); weight(FontWeight.Light) }
+                val what = when {
+                    place.id in model.loading -> "Fetching the weather..."
+                    model.offline -> "No connection. The weather comes once the phone is online."
+                    else -> "No weather yet."
+                }
+                text(what) { color(palette.textMuted); textCenter() }
+            }
+            return
+        }
+        div {
+            id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            now(place, forecast)
+            hours(forecast)
+            days(forecast)
+            details(forecast)
+            text(model.service.credit) { size(12.px); color(palette.textMuted); textCenter(); mt(8.px); px(16.px) }
+        }
+    }
+
+    private fun Div.firstStart() {
+        val palette = theme.palette
+        div {
+            col(); flex1(); center(); gap(16.px); px(32.px)
+            weatherIcon(WeatherKind.PartlyCloudy, true, 72.px, palette.textMuted, 1.4f)
+            text("Weather") { size(28.px); weight(FontWeight.Light) }
+            text("Where would you like the weather for?") { color(palette.textMuted); textCenter() }
+            if (model.canLocate) {
+                pill("use-location", if (model.locating) "Finding you..." else "Use my location", filled = true) { model.useLocation() }
+            }
+            pill("find-place", "Find a place", filled = !model.canLocate) { model.openPlaces() }
+        }
+    }
+
+    private fun Div.now(place: Place, forecast: Forecast) {
+        val palette = theme.palette
+        val today = forecast.today
+        val shown = model.shown
+        div {
+            id("now"); col(); itemsCenter(); px(24.px); pt(8.px); pb(24.px); flexNone()
+            onMouseDown {
+                downX = it.position.x
+                downY = it.position.y
+                it.propagate()
+            }
+            onMouseUp {
+                val dx = it.position.x - downX
+                val dy = it.position.y - downY
+                if (abs(dx) > SWIPE && abs(dx) > abs(dy) * 1.5f) model.step(if (dx < 0) 1 else -1)
+                it.propagate()
+            }
+            div {
+                row(); itemsCenter(); gap(6.px)
+                if (place.here) icon(WeatherIcons.Pin) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                text(place.name) { size(22.px); weight(FontWeight.Medium) }
+            }
+            val age = model.age(forecast)
+            val status = when {
+                place.id in model.loading -> "Updating..."
+                model.offline -> "Offline · $age".replace("Updated ", "updated ")
+                else -> age
+            }
+            text(status) { size(13.px); color(palette.textMuted); mt(2.px) }
+            div {
+                row(); itemsCenter(); gap(12.px); mt(16.px)
+                weatherIcon(forecast.now.kind, forecast.now.day, 64.px, palette.textMuted, 1.3f)
+                text(degrees(forecast.now.temperature)) { size(84.px); weight(FontWeight.Light) }
+            }
+            text(forecast.now.kind.label) { size(18.px); mt(4.px) }
+            if (today != null) {
+                text("H ${degrees(today.high)}  ·  L ${degrees(today.low)}  ·  Feels like ${degrees(forecast.now.feelsLike)}") {
+                    size(14.px); color(palette.textMuted); mt(4.px)
+                }
+            }
+            if (shown.size > 1) {
+                div {
+                    row(); gap(6.px); mt(16.px)
+                    for (other in shown) {
+                        div {
+                            size(6.px); roundedFull()
+                            bg(if (other.id == place.id) palette.text else palette.textMuted.withAlpha(0.35f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Div.card(key: String, title: String, block: Div.() -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key); col(); mx(12.px); mb(12.px); py(12.px); flexNone(); drop(palette.surface, 18f)
+            text(title) { size(13.px); color(palette.textMuted); px(16.px); pb(8.px) }
+            block()
+        }
+    }
+
+    private fun Div.hours(forecast: Forecast) {
+        val palette = theme.palette
+        card("hours", "Next 24 hours") {
+            div {
+                row(); overflowXScroll(); px(8.px)
+                val next = forecast.nextHours()
+                // The line of chances only where one of the hours has one worth saying.
+                val rainy = next.any { (it.rain ?: 0) >= 20 }
+                div {
+                    row(); flexNone()
+                    next.forEachIndexed { index, hour ->
+                        div {
+                            col(); itemsCenter(); gap(6.px); w(56.px); flexNone()
+                            val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0')
+                            text(label) { size(13.px); color(if (index == 0) palette.text else palette.textMuted) }
+                            weatherIcon(hour.kind, hour.day, 26.px, palette.textMuted)
+                            text(degrees(hour.temperature)) { size(16.px) }
+                            val rain = hour.rain
+                            if (rainy) text(if (rain != null && rain >= 20) "$rain%" else " ") { size(11.px); color(rainColor) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Div.days(forecast: Forecast) {
+        val palette = theme.palette
+        val days = forecast.days
+        if (days.isEmpty()) return
+        val lowest = days.minOf { it.low }
+        val highest = days.maxOf { it.high }
+        val span = (highest - lowest).coerceAtLeast(1.0)
+        val today = forecast.today
+        card("days", "${days.size} days") {
+            for (day in days) {
+                div {
+                    row(); itemsCenter(); gap(10.px); h(44.px); px(16.px)
+                    text(if (day == today) "Today" else forecast.weekday(day)) { w(52.px); flexNone() }
+                    val rain = day.rain
+                    text(if (rain != null && rain >= 20) "$rain%" else "") { w(34.px); flexNone(); size(12.px); color(rainColor) }
+                    weatherIcon(day.kind, true, 24.px, palette.textMuted)
+                    text(degrees(day.low)) { w(38.px); flexNone(); textEnd(); color(palette.textMuted) }
+                    // The day's span on the scale of all ten days, as a bar in a track.
+                    div {
+                        row(); flex1(); h(6.px); roundedFull(); bg(palette.textMuted.withAlpha(0.15f)); overflowHidden()
+                        div { grow(((day.low - lowest) / span).toFloat()); basis(0.px) }
+                        div {
+                            grow(((day.high - day.low) / span).toFloat().coerceAtLeast(0.04f)); basis(0.px); hFull(); roundedFull()
+                            bg(linearGradient(0f, rgb(0x5BA4D9), sunColor))
+                        }
+                        div { grow(((highest - day.high) / span).toFloat()); basis(0.px) }
+                    }
+                    text(degrees(day.high)) { w(38.px); flexNone() }
+                }
+            }
+        }
+    }
+
+    private fun Div.details(forecast: Forecast) {
+        val today = forecast.today
+        val now = forecast.now
+        val cells = buildList {
+            add("Humidity" to "${now.humidity}%")
+            add("Wind" to "${now.wind.roundToInt()} km/h")
+            add("Precipitation" to "${(now.precipitation * 10).roundToInt() / 10.0} mm")
+            if (today != null) {
+                add("UV index" to (today.uv?.roundToInt()?.toString() ?: "–"))
+                add("Sunrise" to forecast.clock(today.sunrise))
+                add("Sunset" to forecast.clock(today.sunset))
+            }
+        }
+        val palette = theme.palette
+        div {
+            id("details"); grid(); gridCols(2); gap(12.px); mx(12.px); mb(12.px); flexNone()
+            for ((name, value) in cells) {
+                div {
+                    col(); gap(4.px); p(16.px); drop(palette.surface, 18f)
+                    text(name) { size(13.px); color(palette.textMuted) }
+                    text(value) { size(22.px); weight(FontWeight.Light) }
+                }
+            }
+        }
+    }
+
+    private fun Div.placesScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
+            button("places-back", AppIcons.Back, "Back") { model.back() }
+            text("Places") { size(20.px); weight(FontWeight.Medium) }
+        }
+        div {
+            px(16.px); pb(8.px); flexNone()
+            textField(model.query, placeholder = "Find a place", style = {
+                includeComposition(); id("place-search"); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
+                border(0.px, Color.Transparent)
+            }) { model.search(it) }
+        }
+        val results = model.results
+        div {
+            col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            when {
+                model.query.isNotBlank() && results == null -> text("Searching...") { color(palette.textMuted); px(24.px); py(12.px) }
+                model.searchFailed -> text("No connection. Searching needs the internet.") { color(palette.textMuted); px(24.px); py(12.px) }
+                results != null && results.isEmpty() -> text("No place of that name.") { color(palette.textMuted); px(24.px); py(12.px) }
+                results != null -> for (found in results) {
+                    div {
+                        id("result-${found.id}"); col(); justifyCenter(); mx(8.px); px(16.px); h(60.px); cursorPointer(); drop(Color.Transparent, 14f)
+                        label("${found.name}, ${found.region}")
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.add(found) }
+                        text(found.name) { size(16.px) }
+                        if (found.region.isNotEmpty()) text(found.region) { size(13.px); color(palette.textMuted) }
+                    }
+                }
+                else -> savedPlaces()
+            }
+        }
+    }
+
+    private fun Div.savedPlaces() {
+        val palette = theme.palette
+        if (model.canLocate && model.here == null) {
+            div {
+                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); px(16.px); h(64.px); cursorPointer(); drop(palette.surface, 18f)
+                active { bg(palette.surfacePressed) }
+                onClick { model.useLocation() }
+                icon(WeatherIcons.Pin) { size(22.px); stroke(1.8f); color(palette.accent) }
+                div {
+                    col(); flex1()
+                    text(if (model.locating) "Finding you..." else "Use my location") { size(16.px) }
+                    val why = if (model.location == PermissionState.DeniedForGood) "Allow the location in the settings" else "The weather where you are"
+                    text(why) { size(13.px); color(palette.textMuted) }
+                }
+            }
+        }
+        for (place in model.shown) placeRow(place)
+        if (model.shown.isEmpty()) {
+            text("Find a town by its name to add it.") { color(palette.textMuted); px(24.px); py(12.px) }
+        }
+    }
+
+    private fun Div.placeRow(place: Place) {
+        val palette = theme.palette
+        val forecast = model.forecasts[place.id]
+        val picked = place.id == model.place?.id
+        div {
+            id("place-${place.id}"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(16.px); pr(4.px); h(76.px); cursorPointer()
+            drop(if (picked) palette.accent.withAlpha(0.12f) else palette.surface, 18f)
+            active { bg(palette.surfacePressed) }
+            label(place.name)
+            onClick { model.select(place) }
+            div {
+                col(); flex1(); minW(0.px); gap(2.px)
+                div {
+                    row(); itemsCenter(); gap(4.px)
+                    if (place.here) icon(WeatherIcons.Pin) { size(16.px); stroke(1.8f); color(palette.textMuted) }
+                    text(place.name) { size(17.px) }
+                }
+                val under = forecast?.now?.kind?.label ?: place.region
+                text(under) { size(13.px); color(palette.textMuted) }
+            }
+            if (forecast != null) {
+                weatherIcon(forecast.now.kind, forecast.now.day, 28.px, palette.textMuted)
+                text(degrees(forecast.now.temperature)) { size(26.px); weight(FontWeight.Light); w(56.px); textEnd(); flexNone() }
+            }
+            if (!place.here) {
+                button("remove-${place.id}", AppIcons.Close, "Remove ${place.name}") { model.remove(place) }
+            } else {
+                div { w(44.px); flexNone() }
+            }
+        }
+    }
+
+    private fun Div.button(key: String, path: String, name: String, onTap: () -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+            label(name)
+            active { bg(palette.surfacePressed) }
+            onClick { onTap() }
+            icon(path) { size(22.px); stroke(1.8f); color(palette.text) }
+        }
+    }
+
+    private fun Div.pill(key: String, title: String, filled: Boolean, onTap: () -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key); row(); center(); h(48.px); px(24.px); cursorPointer(); minW(220.px)
+            drop(if (filled) palette.accent else palette.surface, 16f)
+            active { opacity(0.85f) }
+            onClick { onTap() }
+            text(title) { color(if (filled) palette.onAccent else palette.text); weight(FontWeight.Medium) }
+        }
+    }
+
+    private companion object {
+        /** How far a finger moves sideways before it is a swipe to the next place. */
+        const val SWIPE = 60f
+    }
+}

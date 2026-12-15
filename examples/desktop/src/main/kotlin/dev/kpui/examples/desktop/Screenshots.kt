@@ -744,6 +744,32 @@ private fun appShots(shot: Shot) {
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
 
+    // The weather (W5): made-up weather for two places at noon and in the evening, and the
+    // list of places with a search.
+    fun weather(name: String, mode: ThemeMode, at: Long, places: Boolean = false, search: String = "") {
+        val service = dev.kpui.examples.apps.weather.SampleWeather { at }
+        val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it)) }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
+            model.select(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            window.advance(0)
+            if (places) {
+                model.openPlaces()
+                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                if (search.isNotEmpty()) {
+                    model.search(search)
+                    window.advance(dev.kpui.examples.apps.weather.WeatherModel.SEARCH_DELAY_MILLIS + 10)
+                }
+            }
+        }
+    }
+    val noon = dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON
+    weather("weather", ThemeMode.Light, noon)
+    weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
+    weather("weather-places", ThemeMode.Light, noon, places = true)
+    weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.
     fun swatch(item: dev.kpui.examples.apps.gallery.MediaItem, width: Int, height: Int): Image {
