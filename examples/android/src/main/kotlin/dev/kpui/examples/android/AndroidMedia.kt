@@ -188,7 +188,8 @@ class AndroidMedia(
      */
     override suspend fun outside(uri: String, mime: String): MediaItem = withContext(Dispatchers.IO) {
         val parsed = Uri.parse(uri)
-        var name = parsed.lastPathSegment ?: ""
+        // A content URI's last part is mostly a row's number (an MMS part, a download): no name.
+        var name = parsed.lastPathSegment?.takeUnless { it.all(Char::isDigit) } ?: ""
         var bytes = 0L
         try {
             resolver.query(parsed, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
@@ -207,7 +208,27 @@ class AndroidMedia(
             libraryIdOf(name, bytes)
         }
         val item = MediaItem(id = id, taken = 0, video = mime.startsWith("video/"), mime = mime, uri = uri, name = name, bytes = bytes)
-        if (item.video) withVideoSize(item, parsed) else item
+        if (item.video) withVideoSize(item, parsed) else withPictureSize(item, parsed)
+    }
+
+    // A picture's upright size from its header, for one another app handed over: without it the
+    // viewer fills the screen with it instead of fitting it whole.
+    private fun withPictureSize(item: MediaItem, uri: Uri): MediaItem = try {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        val turned = resolver.openInputStream(uri)?.use {
+            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270,
+                ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE -> true
+                else -> false
+            }
+        } ?: false
+        val w = bounds.outWidth.coerceAtLeast(0)
+        val h = bounds.outHeight.coerceAtLeast(0)
+        item.copy(width = if (turned) h else w, height = if (turned) w else h)
+    } catch (e: Exception) {
+        // Not a picture it can read (or no longer allowed to): the viewer says so.
+        item
     }
 
     // A video's upright size and length from the file itself, for one another app handed over:
