@@ -33,10 +33,12 @@ in the example.
 - [ ] C9 Groups, invites and profiles · Depends on: C3
 - [ ] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
+- [ ] C12 A hosted server for the app's users (Hetzner, Germany) · Depends on: C4, C8, C10, C11
 
 Work order: C1 needs nothing new and comes first. C2 and C3 make the app real. C4 comes before
 anyone uses it with real people, because a Matrix client without encryption is not something
-to use for private messages. The others can follow in any order once their framework items exist.
+to use for private messages. The others can follow in any order once their framework items exist. C12 comes last: a server
+for other people only once encryption, push and the privacy page are in.
 
 ## Decisions that hold for every item
 
@@ -210,6 +212,63 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
   (`./gradlew :examples:messenger-matrix:serverTest`, which starts it and stops it).
 - A short guide to run the same server for real use: a domain, TLS, an EU host, backups. It
   covers the push gateway and the authentication service if C2 needs one.
+- C12 turns that guide into a server that the project runs for its users.
+
+### C12 · A hosted server for the app's users (Hetzner, Germany)
+
+A Matrix app needs a homeserver: the server that holds the user's account, keeps the rooms
+and passes messages on to other servers. Users may keep choosing any homeserver (their own,
+an organisation's, a public one), and nobody has to run one to use the app. C12 adds a server
+that the project runs, so that a new user gets an account with the app and has nothing to set
+up. The first sign-in screen (C2) offers it as the default and keeps "another server" one tap
+away.
+
+- **Where:** Hetzner Cloud in Germany (Falkenstein or Nuremberg), so the data stays in the EU
+  under German law, with Hetzner's data processing agreement (Art. 28 GDPR) signed for the
+  account. One region; a second one only when the number of users asks for it.
+- **What runs:** the homeserver (Synapse, which has the most mature support for the Matrix
+  Authentication Service, Simplified Sliding Sync and moderation tools; C11's comparison with
+  Tuwunel decides whether a lighter server is enough for the start), PostgreSQL, the Matrix
+  Authentication Service for OIDC sign-in and registration (C2), a push gateway (Sygnal) for
+  C8 with UnifiedPush and a ntfy server of our own, and Caddy in front for TLS. Media goes to
+  Hetzner's object storage once the disk is not enough. No TURN server, as calls are not
+  planned.
+- **What the server can see:** messages and files of encrypted rooms (C4, on by default) are
+  ciphertext on the server. It holds the account, who is in which room, when messages were
+  sent, and the devices' public keys. The privacy policy says exactly that.
+- **How it is set up:** everything in the repository under `deploy/` (OpenTofu for the
+  Hetzner server, firewall and volumes; Compose files and the configuration for the
+  services), so the server can be rebuilt from scratch in one command. Secrets never go into
+  the repository; they live in the server's environment and in the maintainer's password
+  manager. Updates of Synapse follow its releases within a week, security fixes the same day.
+- **Backups:** a nightly `pg_dump` and the media, encrypted with restic, to a Hetzner Storage
+  Box in another location, kept for 30 days, and a restore tried on a fresh server before
+  launch and then every quarter. The users' message keys are not in it: those are in each
+  user's own key backup (C4), encrypted with their recovery key.
+- **Registration and abuse:** registration through MAS with e-mail verification and a rate
+  limit per address; a captcha only if spam starts. A contact for abuse reports and a way to
+  report a message from the app (Matrix's report API), handled under the Digital Services
+  Act's rules for hosting services (notice and action, with a reason given to the user).
+  Federation with other servers is on, as the point of Matrix is to reach everyone on it;
+  rooms and servers that spread abuse are blocked with Synapse's moderation tools.
+- **Legal pages** before the first user who is not the maintainer: an imprint, a privacy
+  policy (the project as controller for the server, Hetzner as processor, what is stored and
+  for how long, deletion on account deactivation with `erase: true`), terms of use, and the
+  `/.well-known/matrix/support` file that C10 shows in the app. These need the maintainer's
+  name and address and are checked by someone who knows the law, not written by an agent
+  alone.
+- **Watching it:** the services' health and the disk, with an alert to the maintainer;
+  Synapse's metrics stay on the server (Prometheus and Grafana there, or nothing), so no
+  third party sees how the server is used.
+- **Stages:** first a server for the maintainer and a few testers (registration by invite
+  token), then open registration with limits, and only with real load Synapse's workers and a
+  larger server. Costs are a few euros a month at the first stage; the page of the project
+  says who pays for it and what happens to the accounts if the server is ever shut down (a
+  notice months ahead, and the export of C10).
+- Check: rebuild the server from `deploy/` on an empty Hetzner project, restore last night's
+  backup into it, sign in from the desktop and the phone, write between this server and an
+  account on matrix.org, get a push on the locked phone, report a message and deactivate a
+  test account.
 
 ## Not planned
 
