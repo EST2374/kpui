@@ -48,6 +48,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     // state lives here; after a restart an unfinished fetch shows as waiting for a tap.
     private val fetches = ConcurrentHashMap<Long, Fetch>()
 
+    // How long the sound of each MMS part runs, by its row: read from the file once.
+    private val durations = ConcurrentHashMap<Long, Long>()
+
     // Who hears of changes that are not in the tables (a fetch starting or failing).
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
@@ -153,6 +156,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     type == "application/smil" -> null
                     type.startsWith("text/plain") -> MessagePart.Text(c.getString(3) ?: readText(c.getLong(0)))
                     type.startsWith("image/") -> MessagePart.Picture("part:${c.getLong(0)}")
+                    type.startsWith("audio/") -> MessagePart.Audio("part:${c.getLong(0)}", c.getString(4) ?: c.getString(5).orEmpty(), durationOf(c.getLong(0)))
                     else -> MessagePart.File(kindOf(type), c.getString(4) ?: c.getString(5).orEmpty())
                 }
                 if (part != null) parts.getOrPut(c.getLong(1)) { ArrayList() } += part
@@ -195,12 +199,29 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     when {
                         ct.startsWith("text/plain") -> parts += MessagePart.Text(c.getString(1).orEmpty())
                         ct.startsWith("image/") -> parts += MessagePart.Picture("")
+                        ct.startsWith("audio/") -> parts += MessagePart.Audio("")
                         ct != "application/smil" -> parts += MessagePart.File(kindOf(ct))
                     }
                 }
             }
         }
         return snippetOf(Message("", parts, 0, outgoing, mms = true))
+    }
+
+    /**
+     * How long the sound in MMS part [part] runs, in milliseconds, for its bubble before it
+     * plays; 0 where the file does not say. A part never changes, so each is read once.
+     */
+    private fun durationOf(part: Long): Long = durations.getOrPut(part) {
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(app, Uri.parse("content://mms/part/$part"))
+            retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (e: RuntimeException) {
+            0L
+        } finally {
+            retriever.release()
+        }
     }
 
     /** The sender of an incoming MMS: its address of type "from". */

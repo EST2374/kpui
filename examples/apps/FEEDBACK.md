@@ -710,3 +710,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     one suspend call; the store interface kept the MMS model and view testable without a
     network; `MessagesModel.picture`'s cache showed the picked pictures and the sent ones
     with no new code; and the PDUs, as plain byte arrays in common code, tested on the JVM.
+78. **A slider takes its colours from the theme only.** A voice message's bar in a sent bubble
+    sits on the accent colour, where `slider`'s accent fill disappears; its track and fill can
+    be changed through the theme's `slider.track` and `slider.fill` rules, for every slider at
+    once, but not for one. Workaround: a bar of two `div`s with `onMouseDown` and a dragging
+    `onMouseMove`, as `slider` does inside. *Would help:* colour parameters on `slider`, or its
+    `style` block reaching the track and the fill.

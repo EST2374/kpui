@@ -56,7 +56,13 @@ sealed class MessagePart {
      */
     data class Picture(val key: String, val width: Int = 0, val height: Int = 0) : MessagePart()
 
-    /** Any other attachment (a vCard, an audio clip), shown by its kind. */
+    /**
+     * A voice message or other sound (S4), played in its bubble through [MessageAudio]. [key]
+     * names it in the store; [durationMillis] is how long it runs where the store knows it.
+     */
+    data class Audio(val key: String, val name: String = "", val durationMillis: Long = 0) : MessagePart()
+
+    /** Any other attachment (a vCard, a video), shown by its kind. */
     data class File(val kind: String, val name: String = "") : MessagePart()
 
     /**
@@ -245,6 +251,7 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
         add(3, listOf(Person("+49 89 12345"), person("+49 160 5550123"), person("+39 347 1234567")), 1,
             msg(text("Who brings the cake on Sunday?"), 4 * day, outgoing = false, mms = true, from = person("+49 160 5550123")),
             msg(text("I can do it"), 4 * day - 20 * minute, outgoing = true, mms = true),
+            msg(listOf(MessagePart.Audio("voice-mia", "recording.m4a", 7_000)), 4 * day - 25 * minute, outgoing = false, mms = true, from = person("+49 160 5550123")),
             msg(text("Grazie! 🎂"), 3 * day, outgoing = false, mms = true, from = person("+39 347 1234567")),
         )
         add(4, listOf(Person("DHL")), 0,
@@ -427,6 +434,7 @@ fun snippetOf(message: Message): String {
     return when {
         text.isNotBlank() -> prefix + text.replace('\n', ' ')
         message.parts.any { it is MessagePart.Picture } -> prefix + "Picture"
+        message.parts.any { it is MessagePart.Audio } -> prefix + "Voice message"
         message.parts.any { it is MessagePart.NotFetched } -> prefix + "Picture message"
         message.parts.any { it is MessagePart.File } -> prefix + "Attachment"
         else -> prefix + "Message"

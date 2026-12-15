@@ -511,6 +511,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     }
                     is MessagePart.Picture -> picture(part)
                     is MessagePart.NotFetched -> notFetched(message, part, message.outgoing)
+                    is MessagePart.Audio -> voice(part, message.outgoing)
                     is MessagePart.File -> div {
                         row(); itemsCenter(); gap(8.px)
                         icon(AppIcons.Attach) { size(18.px); stroke(2f) }
@@ -563,6 +564,61 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     else -> "Tap to download"
                 }
                 text(state) { size(12.px); color(if (part.fetch == Fetch.Failed && !expired) theme.palette.danger else theme.palette.textMuted) }
+            }
+        }
+    }
+
+    /**
+     * A voice message (S4): its play button, a bar that shows where it is and moves it there when
+     * tapped or dragged, and its time; where it is while it plays, how long it runs before.
+     */
+    private fun ParentElement.voice(part: MessagePart.Audio, outgoing: Boolean) {
+        val palette = theme.palette
+        val voice = model.voice
+        val loaded = voice.key == part.key
+        val playing = loaded && voice.playing
+        val failed = loaded && voice.failed
+        val duration = if (loaded && voice.duration > 0) voice.duration else part.durationMillis
+        val position = if (loaded) voice.position else 0L
+        val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+        val ink = if (outgoing) palette.onAccent else palette.text
+        div {
+            id("voice-${part.key}")
+            row(); itemsCenter(); gap(10.px); py(6.px); pl(6.px); pr(10.px); w(240.px)
+            div {
+                id("play-${part.key}")
+                role(Role.Button); label(if (playing) "Pause" else "Play voice message")
+                size(40.px); flexNone(); roundedFull(); flex(); itemsCenter(); justifyCenter(); cursorPointer()
+                bg(if (outgoing) palette.onAccent.withAlpha(0.2f) else palette.accent)
+                onClick { model.voice.toggle(part) }
+                icon(if (playing) AppIcons.Pause else AppIcons.Play) { size(18.px); color(palette.onAccent) }
+            }
+            div {
+                col(); flex1(); minW(0.px); gap(6.px)
+                fun seekTo(event: MouseEvent) {
+                    if (duration <= 0) return
+                    val at = (event.localPosition.x / event.bounds.width).coerceIn(0f, 1f)
+                    model.voice.seek(part, (at * duration).toLong())
+                }
+                div {
+                    id("seek-${part.key}")
+                    h(20.px); flex(); itemsCenter(); cursorPointer()
+                    role(Role.Slider); label("Position"); valueText(clipTime(position))
+                    onMouseDown { seekTo(it) }
+                    onMouseMove { if (it.isDragging) seekTo(it) else it.propagate() }
+                    div {
+                        grow(); h(4.px); roundedFull(); overflowHidden()
+                        bg(ink.withAlpha(0.25f))
+                        div { hFull(); w(Fraction(fraction)); bg(if (outgoing) palette.onAccent else palette.accent) }
+                    }
+                }
+                val time = when {
+                    failed -> "Can't play this sound"
+                    loaded && (playing || position > 0) -> "${clipTime(position)} / ${clipTime(duration)}"
+                    duration > 0 -> "Voice message · ${clipTime(duration)}"
+                    else -> "Voice message"
+                }
+                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); ellipsis() }
             }
         }
     }

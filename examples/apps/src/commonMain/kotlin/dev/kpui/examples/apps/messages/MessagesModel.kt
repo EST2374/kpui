@@ -49,9 +49,13 @@ class MessagesModel(
     val dates: Dates = SampleDates(),
     private val notifier: MessageNotifier? = null,
     private val photos: MessagePictures = NoPictures,
+    audio: MessageAudio = NoAudio,
 ) : Entity() {
     /** The messages, and the contacts for the names. */
     val access = AccessModel(Need(listOf(MessagePermissions.ReadSms, MessagePermissions.ReadContacts)), asker)
+
+    /** The voice message that plays in the open conversation (S4). */
+    val voice = VoiceModel(audio)
 
     /** Whether kpui is the default SMS app, which alone may store and mark messages. */
     val role = RoleModel(MessagePermissions.SmsRole, asker)
@@ -289,12 +293,17 @@ class MessagesModel(
 
     init {
         observe(access) { if (it.allowed) start() }
-        observe(nav) { seen() }
+        observe(nav) {
+            // A voice message stops when its conversation is left.
+            if ((nav.top as? MessagesScreen.Thread)?.id != messagesOf) voice.stop()
+            seen()
+        }
         observe(role) { seen() }
         val opener: (Long) -> Unit = { openConversation(it) }
         notifier?.onOpen = opener
         // A model released after the next one took over (an activity made again) leaves it be.
         own(Subscription {
+            voice.release()
             if (notifier?.onOpen === opener) {
                 notifier.onOpen = null
                 notifier.visible = null
@@ -313,6 +322,7 @@ class MessagesModel(
     /** The app went to the background: new messages notify again. */
     fun pause() {
         resumed = false
+        voice.pause()
         keepDraft()
         seen()
     }
@@ -389,6 +399,7 @@ class MessagesModel(
     private fun show(id: Long) {
         switchDraft(id)
         if (messagesOf != id) {
+            voice.stop()
             messagesOf = id
             messages = emptyList()
         }
