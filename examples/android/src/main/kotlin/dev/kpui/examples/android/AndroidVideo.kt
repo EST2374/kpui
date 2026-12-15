@@ -23,7 +23,8 @@ import dev.kpui.examples.apps.gallery.VideoPlayer
  *
  * A `TextureView` rather than a `SurfaceView`: it is an ordinary view in the window, so it
  * moves, clips and fades with the pages as kpui places it, where a `SurfaceView`'s own layer
- * lags a frame behind a swipe. It takes no touches, so a tap on it shows and hides the viewer's
+ * lags a frame behind a swipe, and it can be drawn in place among kpui's elements, so the
+ * controls lie over the picture. It takes no touches, so a tap on it shows and hides the viewer's
  * bars and a swipe turns the pages, as on a photo. Its surface comes once the view is shown;
  * until then the player prepares, and plays the sound alone if asked to.
  *
@@ -106,7 +107,8 @@ internal class AndroidVideo(
             // Told after this returns: the model is not built yet.
             main.post { fail() }
         }
-        host.addPlatformView(key, texture)
+        // Drawn in place (K12): the viewer's bars and the video's controls lie over the picture.
+        host.addPlatformView(key, texture, inPlace = true)
     }
 
     override val position: Long

@@ -44,6 +44,10 @@ class AndroidSceneRenderer : SceneVisitor {
     // The canvas of the frame being drawn; Android hands out a new one for every `onDraw`.
     private var canvas: Canvas? = null
 
+    // Draws a native view where the scene marks it (KpuiView's views drawn in place, K12):
+    // the canvas, the key and the box's corner.
+    internal var inPlace: ((Canvas, Any, Float, Float) -> Unit)? = null
+
     fun render(canvas: Canvas, scene: Scene) {
         this.canvas = canvas
         try {
@@ -289,6 +293,10 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     override fun popLayer() { target().restore() }
+
+    override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
+        inPlace?.invoke(target(), key, x, y)
+    }
 
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()

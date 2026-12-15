@@ -70,7 +70,10 @@ private var safeAreaOwner: WeakReference<KpuiView>? = null
  *
  * Native views go where the UI has a [dev.kpui.PlatformView] with their key: register them with
  * [addPlatformView]. They are children of this view, placed and clipped after every frame that
- * moves them, and hidden while kpui paints anything over them. A touch on one goes to it, and
+ * moves them, and hidden while kpui paints anything over them; one added with `inPlace` (a
+ * `TextureView` with a video or a camera's preview) is drawn where it is among kpui's
+ * elements instead, so that what kpui paints later, such as a video's controls, lies over
+ * it. A touch on one goes to it, and
  * the elements around its box see the touch too, until one of them holds the press
  * ([dev.kpui.Window.holdPress]) or it becomes a scroll: the native view then gets a cancel. A
  * native view that asks its parents not to intercept (a list scrolling inside a widget) keeps
@@ -103,6 +106,11 @@ class KpuiView @JvmOverloads constructor(
     // Native views by key, and where the window put their boxes last.
     private val platformViews = LinkedHashMap<Any, AndroidView>()
     private var platformBoxes: List<PlatformViewBox> = emptyList()
+
+    // The native views drawn in place (K12), and whether one is being drawn so right now:
+    // dispatchDraw leaves them out, the scene draws them where they lie among the elements.
+    private val inPlaceViews = HashSet<AndroidView>()
+    private var drawingInPlace = false
 
     // The native view that shares the touch in progress, and whether it asked to keep the rest
     // of it (requestDisallowInterceptTouchEvent), which the window then no longer sees.
@@ -235,6 +243,7 @@ class KpuiView @JvmOverloads constructor(
         canvas.save()
         canvas.scale(density, density)
         val scene = current.draw(width / density, height / density, density)
+        renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
         renderer.render(canvas, scene)
         canvas.restore()
         applySystemBars(current)
@@ -295,11 +304,20 @@ class KpuiView @JvmOverloads constructor(
     /**
      * Shows [view] wherever the UI has a [dev.kpui.PlatformView] with [key], replacing a view
      * added with that key before. Until a frame shows its box, it is invisible.
+     *
+     * A view is drawn above all of kpui's canvas and hidden while anything kpui paints later
+     * covers it. With [inPlace] it is drawn where its box lies among kpui's elements instead,
+     * within their clips and opacity, so that what is painted after it, a video's controls or a
+     * camera's buttons, shows over it (roadmap K12). That works for views that draw into the
+     * window, a `TextureView` among them, but not for a `SurfaceView`, which has a surface of
+     * its own. Such a view gets touches only while nothing lies over it.
      */
-    fun addPlatformView(key: Any, view: AndroidView) {
-        if (platformViews[key] === view) return
+    @JvmOverloads
+    fun addPlatformView(key: Any, view: AndroidView, inPlace: Boolean = false) {
+        if (platformViews[key] === view && (view in inPlaceViews) == inPlace) return
         removePlatformView(key)
         platformViews[key] = view
+        if (inPlace) inPlaceViews.add(view)
         view.visibility = INVISIBLE
         addView(view)
         place(key, view)
@@ -308,6 +326,7 @@ class KpuiView @JvmOverloads constructor(
     /** Removes the native view added with [key], if there is one. */
     fun removePlatformView(key: Any) {
         val view = platformViews.remove(key) ?: return
+        inPlaceViews.remove(view)
         if (touchTarget === view) {
             touchTarget = null
             touchTargetKey = null
@@ -329,7 +348,10 @@ class KpuiView @JvmOverloads constructor(
 
     /** Puts [view] where its box is, measured to its size and clipped to what shows of it. */
     private fun place(key: Any, view: AndroidView) {
-        val box = platformBoxes.firstOrNull { it.key == key && it.shown }
+        val inPlace = view in inPlaceViews
+        // What is painted over a view drawn in place lies over it; only a view above the canvas
+        // has to give way.
+        val box = platformBoxes.firstOrNull { it.key == key && (it.shown || (inPlace && !it.visible.isEmpty && it.opacity > 0f)) }
         if (box == null) {
             if (touchTarget === view) cancelTouchTarget()
             if (view.visibility != INVISIBLE) view.visibility = INVISIBLE
@@ -350,7 +372,8 @@ class KpuiView @JvmOverloads constructor(
         }
         view.layout(left, top, right, bottom)
         val v = box.visible
-        val clip = if (v == b) {
+        // Drawn in place, the scene's clips and layers apply to it as to any element.
+        val clip = if (v == b || inPlace) {
             null
         } else {
             android.graphics.Rect(
@@ -359,8 +382,34 @@ class KpuiView @JvmOverloads constructor(
             )
         }
         if (view.clipBounds != clip) view.clipBounds = clip
-        if (view.alpha != box.opacity) view.alpha = box.opacity
+        val alpha = if (inPlace) 1f else box.opacity
+        if (view.alpha != alpha) view.alpha = alpha
         if (view.visibility != VISIBLE) view.visibility = VISIBLE
+    }
+
+    // Draws the native view of [key] where the scene's marker for it lies, if it is one drawn
+    // in place: in the canvas's current transform, clip and layer, at the box's corner.
+    private val inPlaceDrawer = { canvas: Canvas, key: Any, x: Float, y: Float ->
+        val view = platformViews[key]
+        if (view != null && view in inPlaceViews && view.visibility == VISIBLE) {
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.scale(1f / density, 1f / density)
+            canvas.translate(-view.left.toFloat(), -view.top.toFloat())
+            drawingInPlace = true
+            try {
+                drawChild(canvas, view, drawingTime)
+            } finally {
+                drawingInPlace = false
+                canvas.restore()
+            }
+        }
+    }
+
+    override fun drawChild(canvas: Canvas, child: AndroidView, drawingTime: Long): Boolean {
+        // A view drawn in place was drawn with the scene; dispatchDraw would draw it again on top.
+        if (!drawingInPlace && child in inPlaceViews) return false
+        return super.drawChild(canvas, child, drawingTime)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

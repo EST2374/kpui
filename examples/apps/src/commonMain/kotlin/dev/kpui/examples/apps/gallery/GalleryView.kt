@@ -964,16 +964,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             return Rect((stage.width - fit.width * z.scale) / 2 + z.x, (stage.height - fit.height * z.scale) / 2 + z.y, fit.width * z.scale, fit.height * z.scale)
         }
 
-        // Where a video shows (G3). Nothing kpui paints can lie over a platform view (K12): a
-        // bar over the video would hide it. So while the bars show, the video keeps between
-        // them, above its controls; with the bars hidden it has the whole screen.
-        fun videoArea(stage: Size): Rect {
-            if (!barsShown) return Rect(0f, 0f, stage.width, stage.height)
-            val safe = SystemAppearance.safeArea
-            val top = TOP_BAR + safe.top
-            val bottom = BOTTOM_BAR + VIDEO_CONTROLS + safe.bottom
-            return Rect(0f, top, stage.width, maxOf(0f, stage.height - top - bottom))
-        }
+        // Where a video shows (G3): the whole screen, as a photo. The bars and the controls lie
+        // over it; the phone draws the video in place among kpui's elements for that (K12).
+        @Suppress("UNUSED_PARAMETER")
+        fun videoArea(stage: Size): Rect = Rect(0f, 0f, stage.width, stage.height)
 
         // The thumbnail the grid already loaded, at once, and the picture over it once it has
         // come; a picture that cannot be read says so.
@@ -1090,13 +1084,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                 }
             }
-            // The video's controls, above the bottom bar and below the picture: they cannot lie
-            // over it until K12.
+            // The video's controls, above the bottom bar and over the picture (K12), on a shade
+            // that keeps them readable on a bright frame.
             val video = model.video?.takeIf { it.item.id == item.id && !it.failed }
             if (video != null) {
                 div {
                     id("video-controls")
                     absolute(); left(0.px); right(0.px); bottom((BOTTOM_BAR + safe.bottom).px); h(VIDEO_CONTROLS.px)
+                    bg(linearGradient(90f, Black.withAlpha(0f), Black.withAlpha(0.35f)))
                     pl(safe.left.px); pr(safe.right.px)
                     child(controlsFor(video))
                 }

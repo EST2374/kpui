@@ -31,7 +31,7 @@ Gallery (daily use first)
 
 - [x] G1 A media source and the photo grid · Depends on: U1, K8
 - [x] G2 The viewer: swipe, zoom, details · Depends on: G1, K9, K11 (I4 for the fling)
-- [x] G3 Videos · Depends on: G2, K12 (the controls sit below the video until K12)
+- [x] G3 Videos · Depends on: G2, K12 (the controls lie over the picture since K12)
 - [x] G4 Albums · Depends on: G1
 - [x] G5 Share, delete, trash, favourites · Depends on: G2, U1, K5 (sharing)
 - [x] G6 The default viewer: opening photos from other apps and the camera · Depends on: G2
@@ -201,6 +201,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   `SurfaceView` in its own layer below a hole in kpui's canvas), or a video is a picture in the
   scene (frames from a `SurfaceTexture` or `ImageReader` drawn as an image). The PR decides
   after measuring both on the phone.
+  Done, a third way: on Android `KpuiView.addPlatformView(key, view, inPlace = true)` draws
+  a view that draws into the window (a `TextureView`) where its marker lies in the scene,
+  within the scene's clips and layers, so whatever is painted after it lies over it, with no
+  hole and no extra layer. A `SurfaceView` still goes above the canvas. The viewer's video
+  takes the whole screen with the bars and its controls over it; checked on the S24 with a
+  test video in portrait, which played in real time under the bars.
+
 - **K13 · A window over the lock screen.** The call screen shows on a locked phone, turns the
   screen on, and goes dark when the phone is at the ear. Activity flags (`setShowWhenLocked`,
   `setTurnScreenOn`) are the app's, but a `KpuiView` that is shown before the keyguard is gone,
@@ -426,8 +433,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 
 - A video plays in a `PlatformView` with Android's `MediaPlayer` on a `TextureView` or
   `SurfaceView`, which adds no dependency. Controls (play, seek bar, mute, time) painted by
-  kpui over the picture: that is K12. Until K12, the controls sit below the video, and the
-  limit goes into FEEDBACK.md.
+  kpui over the picture: that is K12. Until K12, the controls sat below the video, and the
+  limit went into FEEDBACK.md; since K12 they lie over it.
 - Swiping away pauses and frees the player; only the page in front has one.
 - Motion photos (Samsung writes the video into the JPEG) can follow later; they are noted, not
   planned.
@@ -448,7 +455,7 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   videos: a 4K one plays on the hardware decoder, a portrait one with rotation metadata shows
   upright, seeking, pausing, the end and rotation work. Each step of the position costs a
   frame of about 8 ms (FEEDBACK.md, gallery 38).
-- Left for later: motion photos; the controls over the picture (K12); headphones unplugged
+- Left for later: motion photos; headphones unplugged
   (`ACTION_AUDIO_BECOMING_NOISY`) do not pause it yet; HDR videos show as the platform's
   `TextureView` maps them.
 

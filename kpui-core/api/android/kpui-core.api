@@ -2804,6 +2804,8 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
 	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun addPlatformView (Ljava/lang/Object;Landroid/view/View;)V
+	public final fun addPlatformView (Ljava/lang/Object;Landroid/view/View;Z)V
+	public static synthetic fun addPlatformView$default (Ldev/kpui/android/KpuiView;Ljava/lang/Object;Landroid/view/View;ZILjava/lang/Object;)V
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z

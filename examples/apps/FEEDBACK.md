@@ -249,6 +249,9 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     the box shows meanwhile), but a video under a small tooltip would blink. *Would help:* a
     choice per platform view between hiding and clipping out what covers it, where the shapes
     allow it.
+    *Done (K12) for views that draw into the window:* `addPlatformView(key, view, inPlace =
+    true)` draws the view in its place among kpui's elements, so what covers it simply lies
+    over it. A widget could use it too; the launcher keeps hiding, as before.
 19. **A glide-in plays again whenever the element's id changes.** Icons that make room glide
     from their old cell with `animate(..., from = 1f)`, keyed by that cell. The edit mode adds
     an outline before the page's grid, which shifts the grid's sibling index; coming back keys
