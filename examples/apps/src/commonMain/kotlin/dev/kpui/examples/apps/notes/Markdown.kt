@@ -65,8 +65,8 @@ enum class MdCallout { Note, Tip, Important, Warning, Caution }
 
 /**
  * A run of inline text with one look: [bold] (`**`), [italic] (`*` or `_`), [code] (`` ` ``),
- * [strike] (`~~`), and [link], the address it opens (`[text](url)`, `<url>`, or a bare
- * `https://` address).
+ * [strike] (`~~`), [highlight] (`==`, shown as a wash behind the words), and [link], the address
+ * it opens (`[text](url)`, `<url>`, or a bare `https://` address).
  */
 data class MdSpan(
     val text: String,
@@ -74,10 +74,11 @@ data class MdSpan(
     val italic: Boolean = false,
     val code: Boolean = false,
     val strike: Boolean = false,
+    val highlight: Boolean = false,
     val link: String? = null,
 ) {
     /** Whether it looks like plain text. */
-    val plain: Boolean get() = !bold && !italic && !code && !strike && link == null
+    val plain: Boolean get() = !bold && !italic && !code && !strike && !highlight && link == null
 }
 
 /**
@@ -332,7 +333,7 @@ object Markdown {
         while (i < text.length) {
             val c = text[i]
             // A backslash keeps the next mark as it is.
-            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~[]()#>|!-+.") {
+            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~[]()#>|=!-+.") {
                 plain.append(text[i + 1])
                 i += 2
                 continue
@@ -351,6 +352,8 @@ object Markdown {
                 val pair = when {
                     text.startsWith("***", i) || text.startsWith("___", i) -> text.substring(i, i + 3)
                     text.startsWith("**", i) || text.startsWith("__", i) || text.startsWith("~~", i) -> text.substring(i, i + 2)
+                    // An equals pair marks a highlight; `a == b` opens on nothing and stays text.
+                    text.startsWith("==", i) -> "=="
                     c == '*' || c == '_' -> c.toString()
                     else -> null
                 }
@@ -361,6 +364,7 @@ object Markdown {
                         val inner = text.substring(i + pair.length, end)
                         val next = when (pair) {
                             "~~" -> look.copy(strike = true)
+                            "==" -> look.copy(highlight = true)
                             "**", "__" -> look.copy(bold = true)
                             "*", "_" -> look.copy(italic = true)
                             else -> look.copy(bold = true, italic = true)

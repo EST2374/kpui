@@ -277,6 +277,7 @@ object SampleNotes {
     const val TALK = """# Composting at home
 
 A short talk for the garden club, **ten minutes** and a few questions.
+Its point: kitchen and garden ==waste== wants to be soil.
 
 ## Why compost
 

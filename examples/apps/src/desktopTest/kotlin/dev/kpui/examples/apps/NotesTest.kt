@@ -317,9 +317,18 @@ class NotesTest {
         assertEquals(listOf(MdSpan("Read "), MdSpan("this", link = "https://a.b"), MdSpan(".")), Markdown.inline("Read [this](https://a.b)."))
         assertEquals(listOf(MdSpan("See "), MdSpan("https://x.org/a", link = "https://x.org/a"), MdSpan(".")), Markdown.inline("See https://x.org/a."))
         assertEquals(listOf(MdSpan("gone", strike = true)), Markdown.inline("~~gone~~"))
-        // What is no mark stays text: snake_case, a lone star, an escaped one.
+        // A highlight: `==` around words, and `a == b` with spaces around it stays text.
+        assertEquals(listOf(MdSpan("Key: "), MdSpan("point", highlight = true), MdSpan(".")), Markdown.inline("Key: ==point==."))
+        assertEquals(listOf(MdSpan("two "), MdSpan("words", highlight = true), MdSpan(" more")), Markdown.inline("two ==words== more"))
+        assertEquals(listOf(MdSpan("2 == 3, a==b")), Markdown.inline("2 == 3, a==b"))
+        // What is no mark stays text: snake_case, a lone star, an escaped one. An escaped equals
+        // cannot open a highlight: `\==kept\==` reads as `==kept==`, `\=kept\=` as `=kept=`.
         assertEquals("snake_case_name 2 * 3 *not*", Markdown.plain("snake_case_name 2 * 3 \\*not\\*"))
+        assertEquals("==kept==", Markdown.plain("\\==kept\\=="))
+        assertEquals("=kept=", Markdown.plain("\\=kept\\="))
         assertEquals("Garden plan", Markdown.plain("**Garden** _plan_"))
+        // A card shows the highlighted words without their marks.
+        assertEquals("Its point: waste", Markdown.plain("Its point: ==waste=="))
     }
 
     @Test
@@ -370,6 +379,12 @@ class NotesTest {
         assertTrue(window.shows("Start with leaves"))
         assertTrue(window.shows("Cardboard"))
         assertTrue(window.shows("the "))
+        // The highlight is a wash behind its words, and its `==` is gone.
+        assertTrue(window.shows("waste"))
+        assertFalse(window.shows("==waste=="))
+        // The toggle list shows a chevron on the item with children under it.
+        val nested = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- Better soil for the beds")
+        assertTrue(window.find { it.key == "md-tg-$nested" }.isNotEmpty())
         // The choice is remembered for the next note opened.
         assertEquals("true", settings["reading"])
         val line = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- [ ] Mix in the `brown` layer each week")
@@ -398,6 +413,31 @@ class NotesTest {
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n|  |  |", store.on(Shelf.Notes).values.single().text)
         assertTrue(Markdown.parse(model.draft!!.body()).last() is MdBlock.Table)
+    }
+
+    @Test
+    fun aToggleListFoldsItsChildrenAway() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // "Insert" adds the pattern: an item with a deeper one under it.
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Toggle list")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("- Toggle\n  - Hidden until it opens", store.on(Shelf.Notes).values.single().text)
+        // The reading view folds the deeper item away, and shows it again.
+        window.click("read-note")
+        window.renderFrame()
+        assertTrue(window.shows("Hidden until it opens"))
+        window.click("md-tg-0")
+        window.renderFrame()
+        assertFalse(window.shows("Hidden until it opens"))
+        assertTrue(window.shows("Toggle"))
+        window.click("md-tg-0")
+        window.renderFrame()
+        assertTrue(window.shows("Hidden until it opens"))
     }
 
     @Test

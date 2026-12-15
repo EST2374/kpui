@@ -255,6 +255,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
+    // Which toggle lists the reading view has folded; a change renders the note again.
+    private val toggles = MdToggles { notify() }
+
     override fun render(): Element = div {
         val palette = theme.palette
         col(); flex1(); minH(0.px)
@@ -321,7 +324,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 if (blocks.isEmpty() && draft.title.isEmpty()) {
                     text("This note is empty.") { color(palette.textMuted) }
                 }
-                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image))
+                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image, toggles = toggles))
             }
         }
         val saved = model.notes.firstOrNull { it.name == draft.name }
@@ -476,6 +479,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             "Heading" to "## Heading",
             "Bulleted list" to "- ",
             "Numbered list" to "1. ",
+            "Toggle list" to "- Toggle\n  - Hidden until it opens",
             "Table" to "| Column | Column |\n| --- | --- |\n|  |  |",
             "Code" to "```\ncode\n```",
             "Quote" to "> ",

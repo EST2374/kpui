@@ -15,6 +15,8 @@ class MdLook(
     val image: (String) -> ImageRequest? = { null },
     /** A prefix for the elements' ids, so that two views of a note do not share them. */
     val keys: String = "md",
+    /** Which toggle lists are folded; `null` when the view keeps none and every list shows. */
+    val toggles: MdToggles? = null,
 ) {
     /** The size of the text, of [base] pixels in the reading view. */
     fun size(base: Float): Px = (base * scale).px
@@ -23,26 +25,82 @@ class MdLook(
     val body: Float get() = 17f * scale
 }
 
-private val headingSizes = floatArrayOf(26f, 22f, 19f, 17f, 16f, 15f)
+/**
+ * Which toggle lists are folded, kept by the view that shows the note: it lives as long as the
+ * note is on the screen, and is not written into the file, for which no Markdown for toggles
+ * exists that other readers agree on. A change runs [onChange], so the view renders again.
+ */
+class MdToggles(private val onChange: () -> Unit = {}) {
+    private val folded = HashSet<String>()
 
-/** Adds the [blocks] of a note's Markdown, one below the other. */
-fun ParentElement.markdown(blocks: List<MdBlock>, look: MdLook) {
-    var previous: MdBlock? = null
-    for (block in blocks) {
-        mdBlock(block, look, previous)
-        previous = block
+    /** Whether the toggle with [key] shows the items under it. */
+    fun isOpen(key: String): Boolean = key !in folded
+
+    /** Folds the toggle with [key] away, or shows it again. */
+    fun setOpen(key: String, open: Boolean) {
+        if (open == isOpen(key)) return
+        if (open) folded -= key else folded += key
+        onChange()
     }
 }
 
+private val headingSizes = floatArrayOf(26f, 22f, 19f, 17f, 16f, 15f)
+
+/**
+ * Adds the [blocks] of a note's Markdown, one below the other, [previous] being the block shown
+ * above them, if any. A bulleted or numbered item with deeper items after it is a toggle: a tap
+ * on its chevron folds the items under it away, or shows them again, while the file keeps them
+ * as they are written.
+ */
+fun ParentElement.markdown(blocks: List<MdBlock>, look: MdLook, previous: MdBlock? = null) {
+    var last = previous
+    var i = 0
+    while (i < blocks.size) {
+        val block = blocks[i]
+        val item = block as? MdBlock.Item
+        val children = item?.let { toggleChildren(blocks, it, i) }
+        if (children == null || item == null) {
+            mdBlock(block, look, last)
+            last = block
+            i++
+        } else {
+            val key = "${look.keys}-${block.line}"
+            val open = look.toggles?.isOpen(key) ?: true
+            mdItem(item, look, mdGap(last, block, look.scale), toggle = true, open = open) { openNow ->
+                look.toggles?.setOpen(key, openNow)
+            }
+            if (open) markdown(blocks.subList(i + 1, i + 1 + children), look, item)
+            // When folded, the next block's room above is measured from the item, not from the
+            // hidden child it would follow.
+            last = if (open) blocks[i + children] else block
+            i += 1 + children
+        }
+    }
+}
+
+/** How many items follow [item] at [at] as the children it folds: the deeper ones until one of its own depth. */
+private fun toggleChildren(blocks: List<MdBlock>, item: MdBlock.Item, at: Int): Int? {
+    if (item.checked != null) return null
+    var count = 0
+    while (true) {
+        val next = blocks.getOrNull(at + 1 + count) as? MdBlock.Item ?: break
+        if (next.depth <= item.depth) break
+        count++
+    }
+    return count.takeIf { it > 0 }
+}
+
+/** The room a block has above it: items of one list sit close together, everything else apart. */
+private fun mdGap(previous: MdBlock?, block: MdBlock, scale: Float): Float = when {
+    previous == null -> 0f
+    block is MdBlock.Item && previous is MdBlock.Item -> 2f
+    block is MdBlock.Heading -> 18f
+    else -> 10f
+} * scale
+
 private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBlock?) {
     val palette = look.palette
-    // Items of one list sit close together; everything else has room above it.
-    val gapAbove = when {
-        previous == null -> 0f
-        block is MdBlock.Item && previous is MdBlock.Item -> 2f
-        block is MdBlock.Heading -> 18f
-        else -> 10f
-    } * look.scale
+    val gapAbove = mdGap(previous, block, look.scale)
     when (block) {
         is MdBlock.Heading -> div {
             pt(gapAbove.px)
@@ -62,7 +120,7 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
             borderL(3.px); borderColor(palette.accent)
             div {
                 col()
-                markdown(block.blocks, MdLook(palette.copy(text = palette.textMuted), look.scale, look.onToggle, look.onLink, look.image, look.keys + "-q"))
+                markdown(block.blocks, MdLook(palette.copy(text = palette.textMuted), look.scale, look.onToggle, look.onLink, look.image, look.keys + "-q", look.toggles))
             }
         }
         is MdBlock.Callout -> mdCallout(block, look, gapAbove)
@@ -107,7 +165,7 @@ private fun ParentElement.mdCallout(block: MdBlock.Callout, look: MdLook, gapAbo
         text(block.title.ifEmpty { calloutNames.getValue(block.kind) }) { size(look.size(15f)); weight(FontWeight.Medium); color(color) }
     }
     if (block.blocks.isNotEmpty()) {
-        markdown(block.blocks, MdLook(palette, look.scale, look.onToggle, look.onLink, look.image, look.keys + "-c"))
+        markdown(block.blocks, MdLook(palette, look.scale, look.onToggle, look.onLink, look.image, look.keys + "-c", look.toggles))
     }
 }
 
@@ -116,6 +174,10 @@ private val calloutNames = mapOf(
     MdCallout.Note to "Note", MdCallout.Tip to "Tip", MdCallout.Important to "Important",
     MdCallout.Warning to "Warning", MdCallout.Caution to "Caution",
 )
+
+// The chevrons of a toggle list: down while its children show, right while they are folded away.
+private const val TOGGLE_OPEN = "M6 9.5l6 6 6-6"
+private const val TOGGLE_FOLDED = "M9.5 6l6 6-6 6"
 
 private val calloutColors = mapOf(
     MdCallout.Note to rgb(0x3B82C4), MdCallout.Tip to rgb(0x2E9E4F), MdCallout.Important to rgb(0x8A63D2),
@@ -130,11 +192,26 @@ private val calloutIcons = mapOf(
     MdCallout.Caution to "M8 3h8l5 5v8l-5 5H8l-5-5V8zM9.5 9.5l5 5M14.5 9.5l-5 5",
 )
 
-private fun ParentElement.mdItem(block: MdBlock.Item, look: MdLook, gapAbove: Float) = div {
+private fun ParentElement.mdItem(
+    block: MdBlock.Item,
+    look: MdLook,
+    gapAbove: Float,
+    toggle: Boolean = false,
+    open: Boolean = true,
+    onToggle: ((open: Boolean) -> Unit)? = null,
+) = div {
     val palette = look.palette
     row(); itemsStart(); pt(gapAbove.px); pl((block.depth * 22f * look.scale).px); gap((8f * look.scale).px)
     val checked = block.checked
     val marker = (look.body * 1.4f)
+    if (toggle && onToggle != null) {
+        div {
+            id("${look.keys}-tg-${block.line}"); size(marker.px); flexNone(); row(); center(); cursorPointer()
+            label(if (open) "Fold" else "Unfold")
+            onClick { onToggle(!open) }
+            icon(if (open) TOGGLE_OPEN else TOGGLE_FOLDED) { size((look.body * 0.8f).px); stroke(2f); color(palette.textMuted) }
+        }
+    }
     when {
         checked != null -> div {
             // The whole row ticks: a box alone is a small target on a phone.
@@ -232,6 +309,10 @@ fun ParentElement.inline(
                         px(3.px); bg(codeBackground(palette)); rounded(4.px)
                         add(piece)
                     }
+                    span.highlight -> div {
+                        px(3.px); bg(highlightWash); rounded(4.px)
+                        add(piece)
+                    }
                     link != null -> div {
                         cursorPointer()
                         label("Link $link")
@@ -251,6 +332,10 @@ private val wordPattern = Regex("\\S+\\s*|\\s+")
 private fun words(text: String): List<String> = wordPattern.findAll(text).map { it.value }.toList()
 
 private fun codeBackground(palette: Palette): Color = palette.text.withAlpha(0.07f)
+
+// The wash behind `==highlighted==` words, its own yellow like the callouts' colours, so that it
+// reads on the light and on the dark window.
+private val highlightWash = rgb(0xF2C240).withAlpha(0.34f)
 
 private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
 
