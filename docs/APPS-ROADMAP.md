@@ -754,10 +754,13 @@ Then:
   the photo picker with two pictures, the outbox, the phone's MMS service refusing (the
   emulator has MMS off) and the retry. It took a fix in K10 (`fix/request-result-uri-grants`):
   the picker's grant went to kpui's request activity and ended with it.
-  Left: the checks on the S24 with a second phone (sending, receiving, a group of three),
-  videos and other files, delivery reports (M-Delivery.ind), the gallery's own picker, the
-  viewer's name and size for an MMS picture, and learning this phone's number from earlier
-  messages where the SIM does not carry it.
+  Checked on the S24 with a second phone (Austrian network): two pictures and a text went out
+  as one MMS (64 KB, shrunk to the network's 640 pixels) and arrived whole; a picture sent back
+  was fetched without a tap, stored in the conversation under its sender, and shown; the
+  viewer, which first filled the screen with it and named it by its row number, now fits it.
+  Left: a group of three on a real network, videos and other files, delivery reports
+  (M-Delivery.ind), the gallery's own picker, and learning this phone's number from the "to"
+  of messages it received, since the S24's SIM does not carry it.
 
 ### S5 · Notifications with reply
 
