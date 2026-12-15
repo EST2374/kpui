@@ -1,13 +1,12 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.Entity
+import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
-import dev.kpui.examples.apps.MemorySettings
-import dev.kpui.examples.apps.SettingsStore
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.PhoneNumbers
@@ -39,7 +38,7 @@ class PhoneModel(
     callLog: CallSource = SampleCalls(),
     dates: Dates = SampleDates(),
     /** What outlives the app (U2): the page it showed last. */
-    private val settings: SettingsStore = MemorySettings(),
+    private val settings: SettingsStore = SettingsStore.inMemory(),
 ) : Entity() {
     /** Contacts and calls, which the dial pad's suggestions and the call log read. */
     val access = AccessModel(Need(listOf(PhonePermissions.ReadContacts, PhonePermissions.ReadCallLog)), asker)
@@ -54,14 +53,7 @@ class PhoneModel(
     val dial = DialModel(line, contacts, asker)
 
     /** The page shown; the app opens on the one shown last, as the phone's own app does. */
-    var tab: PhoneTab
-        get() = shownTab
-        set(value) {
-            shownTab = value
-            settings[TAB] = value.name
-        }
-
-    private var shownTab: PhoneTab by state(PhoneTab.entries.firstOrNull { it.name == settings[TAB] } ?: PhoneTab.Keypad)
+    var tab: PhoneTab by saved(TAB, PhoneTab.Keypad, settings, encode = { it.name }, decode = { name -> PhoneTab.entries.find { it.name == name } })
 
     /** The id of the contact whose page is open over the contacts (T7), or `null`. */
     var contactId: Long? by state(null)

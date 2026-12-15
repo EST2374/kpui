@@ -550,7 +550,7 @@ class GalleryTest {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
         }
-        val settings = MemorySettings()
+        val settings = SettingsStore.inMemory()
         val model = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, settings)
         assertTrue(model.pinchColumns(1, 390f, 110f))
         assertEquals("5", settings["columns"])
@@ -558,7 +558,7 @@ class GalleryTest {
         val again = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, settings)
         assertEquals(5, again.columnsFor(390f, 110f))
         // A saved value the grid cannot have is brought into its range.
-        val odd = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, MemorySettings(mapOf("columns" to "40")))
+        val odd = GalleryModel(asker, SampleMedia(), dates, EmptyCoroutineContext, SettingsStore.inMemory(mapOf("columns" to "40")))
         assertEquals(7, odd.columnsFor(390f, 110f))
         model.release(); again.release(); odd.release()
     }

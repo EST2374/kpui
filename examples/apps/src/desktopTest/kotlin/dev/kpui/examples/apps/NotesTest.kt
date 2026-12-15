@@ -44,7 +44,7 @@ class NotesTest {
 
     private fun open(
         store: MemoryNoteStore = MemoryNoteStore(SampleNotes.notes, SampleNotes.trash),
-        settings: SettingsStore = MemorySettings(mapOf("pinned" to SampleNotes.pinned)),
+        settings: SettingsStore = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)),
         platform: NotesPlatform = object : NotesPlatform {},
         width: Int = 390,
     ): Pair<HeadlessWindow, NotesModel> {
@@ -97,7 +97,7 @@ class NotesTest {
     @Test
     fun aNewNoteIsSavedAMomentAfterTyping() {
         val store = MemoryNoteStore()
-        val (window, model) = open(store, MemorySettings())
+        val (window, model) = open(store, SettingsStore.inMemory())
         assertTrue(window.shows("No notes yet. Tap + to write one."))
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
@@ -123,7 +123,7 @@ class NotesTest {
     @Test
     fun aNewNoteLeftEmptyIsNotKept() {
         val store = MemoryNoteStore()
-        val (window, model) = open(store, MemorySettings())
+        val (window, model) = open(store, SettingsStore.inMemory())
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.window.textInput("x")
@@ -139,7 +139,7 @@ class NotesTest {
     @Test
     fun enterInAChecklistItemStartsTheNextAndTicksAreSaved() {
         val store = MemoryNoteStore()
-        val (window, model) = open(store, MemorySettings())
+        val (window, model) = open(store, SettingsStore.inMemory())
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.click("add-item")
@@ -169,7 +169,7 @@ class NotesTest {
     @Test
     fun aNoteMovedToTheTrashCanBeTakenBack() {
         val store = MemoryNoteStore(SampleNotes.notes, SampleNotes.trash)
-        val settings = MemorySettings(mapOf("pinned" to SampleNotes.pinned))
+        val settings = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned))
         val (window, model) = open(store, settings)
         window.click("note-door-code.md")
         window.advance(NAV_SLIDE_MILLIS.toLong())
@@ -227,7 +227,7 @@ class NotesTest {
 
     @Test
     fun pinsAreKeptInTheSettings() {
-        val settings = MemorySettings()
+        val settings = SettingsStore.inMemory()
         val (window, model) = open(MemoryNoteStore(SampleNotes.notes), settings)
         assertFalse(window.shows("Pinned"))
         window.click("note-soup.md")
@@ -247,7 +247,7 @@ class NotesTest {
     fun sharedTextBecomesANoteAndANoteIsSharedAsText() {
         val shared = ArrayList<Pair<String, String>>()
         val store = MemoryNoteStore()
-        val (window, model) = open(store, MemorySettings(), object : NotesPlatform {
+        val (window, model) = open(store, SettingsStore.inMemory(), object : NotesPlatform {
             override fun share(subject: String, text: String) { shared += subject to text }
         })
         model.receive("Recipe from Clara", "Lentils, cumin, lemon.")

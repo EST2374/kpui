@@ -400,6 +400,20 @@ abstract interface dev.kpui/SceneVisitor { // dev.kpui/SceneVisitor|null[0]
     open fun platformView(kotlin/Any, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.platformView|platformView(kotlin.Any;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 }
 
+abstract interface dev.kpui/SecretsHost { // dev.kpui/SecretsHost|null[0]
+    open val available // dev.kpui/SecretsHost.available|{}available[0]
+        open fun <get-available>(): kotlin/Boolean // dev.kpui/SecretsHost.available.<get-available>|<get-available>(){}[0]
+
+    abstract suspend fun delete(kotlin/String) // dev.kpui/SecretsHost.delete|delete(kotlin.String){}[0]
+    abstract suspend fun read(kotlin/String): kotlin/String? // dev.kpui/SecretsHost.read|read(kotlin.String){}[0]
+    abstract suspend fun write(kotlin/String, kotlin/String) // dev.kpui/SecretsHost.write|write(kotlin.String;kotlin.String){}[0]
+}
+
+abstract interface dev.kpui/SettingsHost { // dev.kpui/SettingsHost|null[0]
+    abstract fun read(kotlin/String): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui/SettingsHost.read|read(kotlin.String){}[0]
+    abstract fun write(kotlin/String, kotlin/String, kotlin/String?) // dev.kpui/SettingsHost.write|write(kotlin.String;kotlin.String;kotlin.String?){}[0]
+}
+
 abstract interface dev.kpui/Styled { // dev.kpui/Styled|null[0]
     abstract val style // dev.kpui/Styled.style|{}style[0]
         abstract fun <get-style>(): dev.kpui/Style // dev.kpui/Styled.style.<get-style>|<get-style>(){}[0]
@@ -668,6 +682,11 @@ final class <#A: kotlin/Any?> dev.kpui/Inherited { // dev.kpui/Inherited|null[0]
         final fun <get-current>(): #A // dev.kpui/Inherited.current.<get-current>|<get-current>(){}[0]
 
     final fun toString(): kotlin/String // dev.kpui/Inherited.toString|toString(){}[0]
+}
+
+final class <#A: kotlin/Any?> dev.kpui/SavedProperty : kotlin.properties/ReadWriteProperty<kotlin/Any?, #A> { // dev.kpui/SavedProperty|null[0]
+    final fun getValue(kotlin/Any?, kotlin.reflect/KProperty<*>): #A // dev.kpui/SavedProperty.getValue|getValue(kotlin.Any?;kotlin.reflect.KProperty<*>){}[0]
+    final fun setValue(kotlin/Any?, kotlin.reflect/KProperty<*>, #A) // dev.kpui/SavedProperty.setValue|setValue(kotlin.Any?;kotlin.reflect.KProperty<*>;1:0){}[0]
 }
 
 final class <#A: kotlin/Any?> dev.kpui/StateProperty : kotlin.properties/ReadWriteProperty<kotlin/Any?, #A> { // dev.kpui/StateProperty|null[0]
@@ -1259,6 +1278,24 @@ final class dev.kpui/LoadedImg : dev.kpui/Div { // dev.kpui/LoadedImg|null[0]
     final fun fit(dev.kpui/ObjectFit): dev.kpui/LoadedImg // dev.kpui/LoadedImg.fit|fit(dev.kpui.ObjectFit){}[0]
 }
 
+final class dev.kpui/MemorySecrets : dev.kpui/SecretsHost { // dev.kpui/MemorySecrets|null[0]
+    constructor <init>(kotlin.collections/Map<kotlin/String, kotlin/String> = ...) // dev.kpui/MemorySecrets.<init>|<init>(kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+
+    final val saved // dev.kpui/MemorySecrets.saved|{}saved[0]
+        final fun <get-saved>(): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui/MemorySecrets.saved.<get-saved>|<get-saved>(){}[0]
+
+    final suspend fun delete(kotlin/String) // dev.kpui/MemorySecrets.delete|delete(kotlin.String){}[0]
+    final suspend fun read(kotlin/String): kotlin/String? // dev.kpui/MemorySecrets.read|read(kotlin.String){}[0]
+    final suspend fun write(kotlin/String, kotlin/String) // dev.kpui/MemorySecrets.write|write(kotlin.String;kotlin.String){}[0]
+}
+
+final class dev.kpui/MemorySettingsHost : dev.kpui/SettingsHost { // dev.kpui/MemorySettingsHost|null[0]
+    constructor <init>() // dev.kpui/MemorySettingsHost.<init>|<init>(){}[0]
+
+    final fun read(kotlin/String): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui/MemorySettingsHost.read|read(kotlin.String){}[0]
+    final fun write(kotlin/String, kotlin/String, kotlin/String?) // dev.kpui/MemorySettingsHost.write|write(kotlin.String;kotlin.String;kotlin.String?){}[0]
+}
+
 final class dev.kpui/MinMax : dev.kpui/GridTrack { // dev.kpui/MinMax|null[0]
     constructor <init>(dev.kpui/Length, dev.kpui/GridTrack) // dev.kpui/MinMax.<init>|<init>(dev.kpui.Length;dev.kpui.GridTrack){}[0]
 
@@ -1779,6 +1816,32 @@ final class dev.kpui/ScrollHandle { // dev.kpui/ScrollHandle|null[0]
     final fun scrollToY(kotlin/Float) // dev.kpui/ScrollHandle.scrollToY|scrollToY(kotlin.Float){}[0]
 }
 
+final class dev.kpui/Secrets { // dev.kpui/Secrets|null[0]
+    final val available // dev.kpui/Secrets.available|{}available[0]
+        final fun <get-available>(): kotlin/Boolean // dev.kpui/Secrets.available.<get-available>|<get-available>(){}[0]
+
+    final var host // dev.kpui/Secrets.host|{}host[0]
+        final fun <get-host>(): dev.kpui/SecretsHost // dev.kpui/Secrets.host.<get-host>|<get-host>(){}[0]
+        final fun <set-host>(dev.kpui/SecretsHost) // dev.kpui/Secrets.host.<set-host>|<set-host>(dev.kpui.SecretsHost){}[0]
+
+    final suspend fun delete(kotlin/String) // dev.kpui/Secrets.delete|delete(kotlin.String){}[0]
+    final suspend fun read(kotlin/String): kotlin/String? // dev.kpui/Secrets.read|read(kotlin.String){}[0]
+    final suspend fun write(kotlin/String, kotlin/String) // dev.kpui/Secrets.write|write(kotlin.String;kotlin.String){}[0]
+
+    final object None : dev.kpui/SecretsHost { // dev.kpui/Secrets.None|null[0]
+        final val available // dev.kpui/Secrets.None.available|{}available[0]
+            final fun <get-available>(): kotlin/Boolean // dev.kpui/Secrets.None.available.<get-available>|<get-available>(){}[0]
+
+        final suspend fun delete(kotlin/String) // dev.kpui/Secrets.None.delete|delete(kotlin.String){}[0]
+        final suspend fun read(kotlin/String): kotlin/String? // dev.kpui/Secrets.None.read|read(kotlin.String){}[0]
+        final suspend fun write(kotlin/String, kotlin/String) // dev.kpui/Secrets.None.write|write(kotlin.String;kotlin.String){}[0]
+    }
+}
+
+final class dev.kpui/SecretsUnavailableException : kotlin/IllegalStateException { // dev.kpui/SecretsUnavailableException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // dev.kpui/SecretsUnavailableException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
 final class dev.kpui/SemanticsNode { // dev.kpui/SemanticsNode|null[0]
     final val actions // dev.kpui/SemanticsNode.actions|{}actions[0]
         final fun <get-actions>(): kotlin.collections/Set<dev.kpui/AccessibilityAction> // dev.kpui/SemanticsNode.actions.<get-actions>|<get-actions>(){}[0]
@@ -1864,6 +1927,40 @@ final class dev.kpui/SemanticsUpdate { // dev.kpui/SemanticsUpdate|null[0]
         final fun <get-changed>(): kotlin.collections/List<kotlin/Int> // dev.kpui/SemanticsUpdate.changed.<get-changed>|<get-changed>(){}[0]
     final val structure // dev.kpui/SemanticsUpdate.structure|{}structure[0]
         final fun <get-structure>(): kotlin/Boolean // dev.kpui/SemanticsUpdate.structure.<get-structure>|<get-structure>(){}[0]
+}
+
+final class dev.kpui/SettingsStore { // dev.kpui/SettingsStore|null[0]
+    constructor <init>(kotlin/String, dev.kpui/SettingsHost) // dev.kpui/SettingsStore.<init>|<init>(kotlin.String;dev.kpui.SettingsHost){}[0]
+
+    final val keys // dev.kpui/SettingsStore.keys|{}keys[0]
+        final fun <get-keys>(): kotlin.collections/Set<kotlin/String> // dev.kpui/SettingsStore.keys.<get-keys>|<get-keys>(){}[0]
+    final val name // dev.kpui/SettingsStore.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/SettingsStore.name.<get-name>|<get-name>(){}[0]
+
+    final fun boolean(kotlin/String): kotlin/Boolean? // dev.kpui/SettingsStore.boolean|boolean(kotlin.String){}[0]
+    final fun contains(kotlin/String): kotlin/Boolean // dev.kpui/SettingsStore.contains|contains(kotlin.String){}[0]
+    final fun double(kotlin/String): kotlin/Double? // dev.kpui/SettingsStore.double|double(kotlin.String){}[0]
+    final fun float(kotlin/String): kotlin/Float? // dev.kpui/SettingsStore.float|float(kotlin.String){}[0]
+    final fun get(kotlin/String): kotlin/String? // dev.kpui/SettingsStore.get|get(kotlin.String){}[0]
+    final fun int(kotlin/String): kotlin/Int? // dev.kpui/SettingsStore.int|int(kotlin.String){}[0]
+    final fun lines(kotlin/String): kotlin.collections/List<kotlin/String> // dev.kpui/SettingsStore.lines|lines(kotlin.String){}[0]
+    final fun long(kotlin/String): kotlin/Long? // dev.kpui/SettingsStore.long|long(kotlin.String){}[0]
+    final fun remove(kotlin/String) // dev.kpui/SettingsStore.remove|remove(kotlin.String){}[0]
+    final fun set(kotlin/String, kotlin/Boolean) // dev.kpui/SettingsStore.set|set(kotlin.String;kotlin.Boolean){}[0]
+    final fun set(kotlin/String, kotlin/Double) // dev.kpui/SettingsStore.set|set(kotlin.String;kotlin.Double){}[0]
+    final fun set(kotlin/String, kotlin/Float) // dev.kpui/SettingsStore.set|set(kotlin.String;kotlin.Float){}[0]
+    final fun set(kotlin/String, kotlin/Int) // dev.kpui/SettingsStore.set|set(kotlin.String;kotlin.Int){}[0]
+    final fun set(kotlin/String, kotlin/Long) // dev.kpui/SettingsStore.set|set(kotlin.String;kotlin.Long){}[0]
+    final fun set(kotlin/String, kotlin/String?) // dev.kpui/SettingsStore.set|set(kotlin.String;kotlin.String?){}[0]
+    final fun setLines(kotlin/String, kotlin.collections/Collection<kotlin/String>) // dev.kpui/SettingsStore.setLines|setLines(kotlin.String;kotlin.collections.Collection<kotlin.String>){}[0]
+    final fun toString(): kotlin/String // dev.kpui/SettingsStore.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/SettingsStore.Companion|null[0]
+        final const val DEFAULT // dev.kpui/SettingsStore.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): kotlin/String // dev.kpui/SettingsStore.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+
+        final fun inMemory(kotlin.collections/Map<kotlin/String, kotlin/String> = ..., kotlin/String = ...): dev.kpui/SettingsStore // dev.kpui/SettingsStore.Companion.inMemory|inMemory(kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.String){}[0]
+    }
 }
 
 final class dev.kpui/ShapedTextLayout : dev.kpui/TextLayout { // dev.kpui/ShapedTextLayout|null[0]
@@ -2709,6 +2806,7 @@ open class dev.kpui/Entity { // dev.kpui/Entity|null[0]
     constructor <init>() // dev.kpui/Entity.<init>|<init>(){}[0]
 
     final fun <#A1: dev.kpui/Entity> observe(#A1, kotlin/Function1<#A1, kotlin/Unit>): dev.kpui/Subscription // dev.kpui/Entity.observe|observe(0:0;kotlin.Function1<0:0,kotlin.Unit>){0§<dev.kpui.Entity>}[0]
+    final fun <#A1: kotlin/Any?> saved(kotlin/String, #A1, dev.kpui/SettingsStore = ..., kotlin/Function1<#A1, kotlin/String>, kotlin/Function1<kotlin/String, #A1?>): dev.kpui/SavedProperty<#A1> // dev.kpui/Entity.saved|saved(kotlin.String;0:0;dev.kpui.SettingsStore;kotlin.Function1<0:0,kotlin.String>;kotlin.Function1<kotlin.String,0:0?>){0§<kotlin.Any?>}[0]
     final fun <#A1: kotlin/Any?> state(#A1): dev.kpui/StateProperty<#A1> // dev.kpui/Entity.state|state(0:0){0§<kotlin.Any?>}[0]
     final fun emit(kotlin/Any) // dev.kpui/Entity.emit|emit(kotlin.Any){}[0]
     final fun launch(kotlin.coroutines/SuspendFunction1<kotlinx.coroutines/CoroutineScope, kotlin/Unit>): kotlinx.coroutines/Job // dev.kpui/Entity.launch|launch(kotlin.coroutines.SuspendFunction1<kotlinx.coroutines.CoroutineScope,kotlin.Unit>){}[0]
@@ -2716,6 +2814,12 @@ open class dev.kpui/Entity { // dev.kpui/Entity|null[0]
     final fun notifyChanged() // dev.kpui/Entity.notifyChanged|notifyChanged(){}[0]
     final fun observe(kotlin/Function0<kotlin/Unit>): dev.kpui/Subscription // dev.kpui/Entity.observe|observe(kotlin.Function0<kotlin.Unit>){}[0]
     final fun own(dev.kpui/Subscription): dev.kpui/Subscription // dev.kpui/Entity.own|own(dev.kpui.Subscription){}[0]
+    final fun saved(kotlin/String, kotlin/Boolean, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/Boolean> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.Boolean;dev.kpui.SettingsStore){}[0]
+    final fun saved(kotlin/String, kotlin/Double, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/Double> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.Double;dev.kpui.SettingsStore){}[0]
+    final fun saved(kotlin/String, kotlin/Float, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/Float> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.Float;dev.kpui.SettingsStore){}[0]
+    final fun saved(kotlin/String, kotlin/Int, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/Int> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.Int;dev.kpui.SettingsStore){}[0]
+    final fun saved(kotlin/String, kotlin/Long, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/Long> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.Long;dev.kpui.SettingsStore){}[0]
+    final fun saved(kotlin/String, kotlin/String, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/String> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.String;dev.kpui.SettingsStore){}[0]
     final fun subscribe(kotlin.reflect/KClass<*>, kotlin/Function1<kotlin/Any, kotlin/Unit>): dev.kpui/Subscription // dev.kpui/Entity.subscribe|subscribe(kotlin.reflect.KClass<*>;kotlin.Function1<kotlin.Any,kotlin.Unit>){}[0]
     open fun release() // dev.kpui/Entity.release|release(){}[0]
 }
@@ -2808,10 +2912,17 @@ final object dev.kpui/Kpui { // dev.kpui/Kpui|null[0]
         final fun <get-keymap>(): dev.kpui/Keymap // dev.kpui/Kpui.keymap.<get-keymap>|<get-keymap>(){}[0]
     final val notifications // dev.kpui/Kpui.notifications|{}notifications[0]
         final fun <get-notifications>(): dev.kpui/Notifications // dev.kpui/Kpui.notifications.<get-notifications>|<get-notifications>(){}[0]
+    final val secrets // dev.kpui/Kpui.secrets|{}secrets[0]
+        final fun <get-secrets>(): dev.kpui/Secrets // dev.kpui/Kpui.secrets.<get-secrets>|<get-secrets>(){}[0]
+    final val settings // dev.kpui/Kpui.settings|{}settings[0]
+        final fun <get-settings>(): dev.kpui/SettingsStore // dev.kpui/Kpui.settings.<get-settings>|<get-settings>(){}[0]
 
     final var breakpoints // dev.kpui/Kpui.breakpoints|{}breakpoints[0]
         final fun <get-breakpoints>(): dev.kpui/Breakpoints // dev.kpui/Kpui.breakpoints.<get-breakpoints>|<get-breakpoints>(){}[0]
         final fun <set-breakpoints>(dev.kpui/Breakpoints) // dev.kpui/Kpui.breakpoints.<set-breakpoints>|<set-breakpoints>(dev.kpui.Breakpoints){}[0]
+    final var settingsHost // dev.kpui/Kpui.settingsHost|{}settingsHost[0]
+        final fun <get-settingsHost>(): dev.kpui/SettingsHost // dev.kpui/Kpui.settingsHost.<get-settingsHost>|<get-settingsHost>(){}[0]
+        final fun <set-settingsHost>(dev.kpui/SettingsHost) // dev.kpui/Kpui.settingsHost.<set-settingsHost>|<set-settingsHost>(dev.kpui.SettingsHost){}[0]
     final var staleReadCheck // dev.kpui/Kpui.staleReadCheck|{}staleReadCheck[0]
         final fun <get-staleReadCheck>(): kotlin/Function1<dev.kpui/StaleRead, kotlin/Unit>? // dev.kpui/Kpui.staleReadCheck.<get-staleReadCheck>|<get-staleReadCheck>(){}[0]
         final fun <set-staleReadCheck>(kotlin/Function1<dev.kpui/StaleRead, kotlin/Unit>?) // dev.kpui/Kpui.staleReadCheck.<set-staleReadCheck>|<set-staleReadCheck>(kotlin.Function1<dev.kpui.StaleRead,kotlin.Unit>?){}[0]
@@ -2821,6 +2932,7 @@ final object dev.kpui/Kpui { // dev.kpui/Kpui|null[0]
 
     final fun currentWindow(): dev.kpui/Window? // dev.kpui/Kpui.currentWindow|currentWindow(){}[0]
     final fun invalidate() // dev.kpui/Kpui.invalidate|invalidate(){}[0]
+    final fun settings(kotlin/String): dev.kpui/SettingsStore // dev.kpui/Kpui.settings|settings(kotlin.String){}[0]
 }
 
 final object dev.kpui/Layout { // dev.kpui/Layout|null[0]

@@ -3,8 +3,8 @@ package dev.kpui.examples.desktop
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.*
+import dev.kpui.desktop.DesktopStorage
 import dev.kpui.desktop.application
-import dev.kpui.examples.apps.FileSettings
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.asker
 import dev.kpui.examples.apps.chat.ChatView
@@ -38,6 +38,8 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     // The inspector (roadmap D5), in every window of the examples.
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
+    // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
+    DesktopStorage.install("kpui-examples")
     when (args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')) {
         "chat" -> {
             application { window(title = "Chat", width = 1200, height = 780) { ChatView() } }
@@ -54,18 +56,18 @@ fun main(args: Array<String>) {
             val model = GalleryModel(object : PlatformAsker {
                 override suspend fun <A> ask(request: PlatformRequest<A>): A = asker.ask(request)
                 override suspend fun openSettings() {}
-            }, FolderMedia(File(folder)), SystemDates, settings = FileSettings.forApp("photos"))
+            }, FolderMedia(File(folder)), SystemDates, settings = Kpui.settings("photos"))
             window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also { asker = it.window.asker() }
             model.resume()
         }
         "calculator" -> application {
-            val model = CalculatorModel(FileSettings.forApp("calculator"))
+            val model = CalculatorModel(Kpui.settings("calculator"))
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
         }
         "notes" -> application {
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
             // A folder of the user's has its pins in the user's settings; the made-up notes keep theirs in memory.
-            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), FileSettings.forApp("notes"), SystemDates) else NotesModel()
+            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates) else NotesModel()
             window(title = "Notes", width = 420, height = 780) { NotesView(model) }
             model.start()
         }

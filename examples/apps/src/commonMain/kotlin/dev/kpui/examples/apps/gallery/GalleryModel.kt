@@ -1,14 +1,13 @@
 package dev.kpui.examples.apps.gallery
 
 import dev.kpui.Entity
+import dev.kpui.SettingsStore
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
-import dev.kpui.examples.apps.MemorySettings
-import dev.kpui.examples.apps.SettingsStore
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,7 +68,7 @@ class GalleryModel(
     /** Where the editor works on pixels: a background thread, the test's thread in tests. */
     private val work: CoroutineContext = Dispatchers.Default,
     /** What the user chose that outlives the app (U2): the grid's columns. */
-    private val settings: SettingsStore = MemorySettings(),
+    private val settings: SettingsStore = SettingsStore.inMemory(),
     /** Where the photos' positions and the towns at them are kept between starts (G8); none in the tests. */
     placesFile: java.io.File? = null,
 ) : Entity() {

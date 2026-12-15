@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.app.Activity
 import android.os.Bundle
+import dev.kpui.Kpui
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
@@ -11,7 +12,7 @@ import dev.kpui.examples.apps.calculator.CalculatorView
  * calculator tile and other apps' "open the calculator" land here.
  */
 class CalculatorActivity : Activity() {
-    private val model by lazy { CalculatorModel(PreferencesSettings(this, "calculator")) }
+    private val model by lazy { CalculatorModel(Kpui.settings("calculator")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -247,6 +247,9 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   SIM do not exist yet; S6 and T6 keep them here when they come. What is left belongs to K7:
   the store in kpui itself, and saving a `state` without a getter and setter around it
   (FEEDBACK.md, apps 50 and 55).
+  Both came with K7 (2026-12-14): the apps use `Kpui.settings` with the same file names, so
+  nothing saved was lost, and the calculator's degrees and the phone's page are `saved`
+  properties.
   Checked on the Galaxy S24 (release build): `12+2` in the calculator, back out of it and
   open it again, and the history shows `12+2 = 14`.
 

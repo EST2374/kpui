@@ -32,6 +32,9 @@ setter calls `notify()`. That runs the entity's observers, gives the entity a ne
 asks the windows that show it for a frame. Frames are only produced when something asked for
 one, so an idle UI costs nothing.
 
+`saved(key, initial)` is the same property kept in the app's settings, so it survives the app's
+end ([Settings and secrets](#settings-and-secrets-roadmap-k7)).
+
 `View` adds `render(): Element`. Views embed other views with `child(view)`, which keeps the
 child's state alive for as long as the parent holds the instance.
 
@@ -645,6 +648,38 @@ an app calls it from a menu in the conversation. Stock Android keeps the importa
 default SMS and phone apps' channels fixed, so there "Silent" is greyed out and only sound and
 vibration change per conversation; One UI lets "Stumm" through. Pictures (`icon`, `NotificationMessage.senderIcon`) travel as bitmaps; one that
 lives on the GPU is copied first, since it cannot be sent to the system's process.
+
+### Settings and secrets (roadmap K7)
+
+`Kpui.settings` keeps a few values between runs: strings by key, with typed calls on top
+(`int`, `boolean`, `lines`, ...), in stores by name (`Kpui.settings("notes")`). A store reads its
+values once, on first use, keeps them in memory and writes each change at once through the
+`SettingsHost` (experimental): `AndroidSettingsHost` (one `SharedPreferences` file per store
+name, written with `apply`), `FileSettingsHost` on the JVM desktop (a properties file per store,
+written beside itself and moved into place), `MemorySettingsHost` elsewhere and in tests.
+Settings change by a tap or a key, so writing on every change costs nothing worth batching, and
+nothing is lost when the process is killed after it. `Entity.saved(key, initial)` is a `state`
+property backed by a store: read lazily (so an entity made before the host was set finds its
+value), written when assigned a different value, and tracked for rendering like any `state`.
+
+`Kpui.secrets` keeps what must not be readable by other apps: an access token, a database's
+key. Its calls suspend, since a keyring may need the user to unlock it. On Android
+(`AndroidSecrets`) each value is encrypted with AES-GCM under a key the Android Keystore makes
+and never hands out, with the value's name as associated data, and kept in a private
+preferences file. A backup restored onto another phone brings the file but not the key; such a
+value reads as none and is removed. On the Linux desktop (`SecretServiceSecrets`) values go to
+the Secret Service (GNOME Keyring, KWallet) through `secret-tool`, the value on its input and
+never on its command line, so kpui needs no D-Bus library. Where there is no place for
+secrets, `available` is false and `write` throws `SecretsUnavailableException`, rather than
+quietly keeping a token in plain text.
+
+Android needs no setup: `KpuiInitProvider`, a content provider in kpui-core's manifest that
+serves nothing, hands kpui the application's context before `Application.onCreate`, as
+AndroidX's start-up library does, so settings and secrets work in a receiver without a window
+too. A desktop program has no identity the system gives it and names itself once:
+`DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
+`~/Library/Application Support` or `%APPDATA%`). The native desktop and the browser keep
+settings in memory and have no secrets yet.
 
 ### Actions and key bindings (roadmap A1)
 

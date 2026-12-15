@@ -105,7 +105,7 @@ class CalculatorTest {
 
     @Test
     fun historyAndDegreesAreKeptInTheSettings() {
-        val settings = MemorySettings()
+        val settings = SettingsStore.inMemory()
         val model = CalculatorModel(settings)
         model.type("1", "+", "2", "=", "C", "4", "×", "5", "=")
         model.degrees = true
@@ -120,7 +120,7 @@ class CalculatorTest {
         assertEquals(emptyList(), CalculatorModel(settings).history)
         assertFalse(CalculatorModel(settings).degrees)
         // A line that is not "expression, tab, result" is skipped, not an error.
-        val damaged = CalculatorModel(MemorySettings(mapOf("history" to "2+2\t4\nbroken\n\t5")))
+        val damaged = CalculatorModel(SettingsStore.inMemory(mapOf("history" to "2+2\t4\nbroken\n\t5")))
         assertEquals(listOf(Calculation("2+2", "4")), damaged.history)
         listOf(model, again, damaged).forEach { it.release() }
     }

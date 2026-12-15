@@ -1,13 +1,10 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.Entity
+import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
-import dev.kpui.examples.apps.MemorySettings
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.SampleDates
-import dev.kpui.examples.apps.SettingsStore
-import dev.kpui.examples.apps.lines
-import dev.kpui.examples.apps.setLines
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -39,7 +36,7 @@ interface NotesPlatform {
  */
 class NotesModel(
     private val store: NoteStore = MemoryNoteStore(SampleNotes.notes, SampleNotes.trash),
-    private val settings: SettingsStore = MemorySettings(mapOf(PINNED to SampleNotes.pinned)),
+    private val settings: SettingsStore = SettingsStore.inMemory(mapOf(PINNED to SampleNotes.pinned)),
     val dates: Dates = SampleDates(),
     private val platform: NotesPlatform = object : NotesPlatform {},
 ) : Entity() {

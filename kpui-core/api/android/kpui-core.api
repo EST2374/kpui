@@ -524,6 +524,20 @@ public class dev/kpui/Entity {
 	public final fun observe (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Subscription;
 	public final fun own (Ldev/kpui/Subscription;)Ldev/kpui/Subscription;
 	public fun release ()V
+	protected final fun saved (Ljava/lang/String;DLdev/kpui/SettingsStore;)Ldev/kpui/SavedProperty;
+	protected final fun saved (Ljava/lang/String;FLdev/kpui/SettingsStore;)Ldev/kpui/SavedProperty;
+	protected final fun saved (Ljava/lang/String;ILdev/kpui/SettingsStore;)Ldev/kpui/SavedProperty;
+	protected final fun saved (Ljava/lang/String;JLdev/kpui/SettingsStore;)Ldev/kpui/SavedProperty;
+	protected final fun saved (Ljava/lang/String;Ljava/lang/Object;Ldev/kpui/SettingsStore;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/SavedProperty;
+	protected final fun saved (Ljava/lang/String;Ljava/lang/String;Ldev/kpui/SettingsStore;)Ldev/kpui/SavedProperty;
+	protected final fun saved (Ljava/lang/String;ZLdev/kpui/SettingsStore;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;DLdev/kpui/SettingsStore;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;FLdev/kpui/SettingsStore;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;ILdev/kpui/SettingsStore;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;JLdev/kpui/SettingsStore;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;Ljava/lang/Object;Ldev/kpui/SettingsStore;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;Ljava/lang/String;Ldev/kpui/SettingsStore;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
+	public static synthetic fun saved$default (Ldev/kpui/Entity;Ljava/lang/String;ZLdev/kpui/SettingsStore;ILjava/lang/Object;)Ldev/kpui/SavedProperty;
 	protected final fun state (Ljava/lang/Object;)Ldev/kpui/StateProperty;
 	public final fun subscribe (Lkotlin/reflect/KClass;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Subscription;
 }
@@ -916,12 +930,17 @@ public final class dev/kpui/Kpui {
 	public final fun getImages ()Ldev/kpui/ImageLoader;
 	public final fun getKeymap ()Ldev/kpui/Keymap;
 	public final fun getNotifications ()Ldev/kpui/Notifications;
+	public final fun getSecrets ()Ldev/kpui/Secrets;
+	public final fun getSettings ()Ldev/kpui/SettingsStore;
+	public final fun getSettingsHost ()Ldev/kpui/SettingsHost;
 	public final fun getStaleReadCheck ()Lkotlin/jvm/functions/Function1;
 	public final fun getUiDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
 	public final fun invalidate ()V
 	public final fun setBreakpoints (Ldev/kpui/Breakpoints;)V
+	public final fun setSettingsHost (Ldev/kpui/SettingsHost;)V
 	public final fun setStaleReadCheck (Lkotlin/jvm/functions/Function1;)V
 	public final fun setUiDispatcher (Lkotlinx/coroutines/CoroutineDispatcher;)V
+	public final fun settings (Ljava/lang/String;)Ldev/kpui/SettingsStore;
 }
 
 public abstract interface annotation class dev/kpui/KpuiDsl : java/lang/annotation/Annotation {
@@ -1015,6 +1034,23 @@ public final class dev/kpui/LookupKt {
 
 public abstract interface class dev/kpui/MeasureFunction {
 	public abstract fun measure (Ljava/lang/Float;Ljava/lang/Float;FF)Ldev/kpui/Size;
+}
+
+public final class dev/kpui/MemorySecrets : dev/kpui/SecretsHost {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getAvailable ()Z
+	public final fun getSaved ()Ljava/util/Map;
+	public fun read (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun write (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kpui/MemorySettingsHost : dev/kpui/SettingsHost {
+	public fun <init> ()V
+	public fun read (Ljava/lang/String;)Ljava/util/Map;
+	public fun write (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 }
 
 public final class dev/kpui/MinMax : dev/kpui/GridTrack {
@@ -1564,6 +1600,11 @@ public final class dev/kpui/RoleRequest : dev/kpui/PlatformRequest {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/SavedProperty : kotlin/properties/ReadWriteProperty {
+	public fun getValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;)Ljava/lang/Object;
+	public fun setValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;Ljava/lang/Object;)V
+}
+
 public final class dev/kpui/Scene {
 	public fun <init> ()V
 	public final fun add (Ldev/kpui/DrawOp;)V
@@ -1633,6 +1674,39 @@ public final class dev/kpui/ScrollHandle {
 	public final fun scrollToY (F)V
 }
 
+public final class dev/kpui/Secrets {
+	public final fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getAvailable ()Z
+	public final fun getHost ()Ldev/kpui/SecretsHost;
+	public final fun read (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setHost (Ldev/kpui/SecretsHost;)V
+	public final fun write (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kpui/Secrets$None : dev/kpui/SecretsHost {
+	public static final field INSTANCE Ldev/kpui/Secrets$None;
+	public fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getAvailable ()Z
+	public fun read (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun write (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class dev/kpui/SecretsHost {
+	public abstract fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getAvailable ()Z
+	public abstract fun read (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun write (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kpui/SecretsHost$DefaultImpls {
+	public static fun getAvailable (Ldev/kpui/SecretsHost;)Z
+}
+
+public final class dev/kpui/SecretsUnavailableException : java/lang/IllegalStateException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
 public final class dev/kpui/SemanticsNode {
 	public final fun getActions ()Ljava/util/Set;
 	public final fun getBounds ()Ldev/kpui/Rect;
@@ -1685,6 +1759,41 @@ public final class dev/kpui/SemanticsTree {
 public final class dev/kpui/SemanticsUpdate {
 	public final fun getChanged ()Ljava/util/List;
 	public final fun getStructure ()Z
+}
+
+public abstract interface class dev/kpui/SettingsHost {
+	public abstract fun read (Ljava/lang/String;)Ljava/util/Map;
+	public abstract fun write (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+}
+
+public final class dev/kpui/SettingsStore {
+	public static final field Companion Ldev/kpui/SettingsStore$Companion;
+	public static final field DEFAULT Ljava/lang/String;
+	public fun <init> (Ljava/lang/String;Ldev/kpui/SettingsHost;)V
+	public final fun boolean (Ljava/lang/String;)Ljava/lang/Boolean;
+	public final fun contains (Ljava/lang/String;)Z
+	public final fun double (Ljava/lang/String;)Ljava/lang/Double;
+	public final fun float (Ljava/lang/String;)Ljava/lang/Float;
+	public final fun get (Ljava/lang/String;)Ljava/lang/String;
+	public final fun getKeys ()Ljava/util/Set;
+	public final fun getName ()Ljava/lang/String;
+	public final fun int (Ljava/lang/String;)Ljava/lang/Integer;
+	public final fun lines (Ljava/lang/String;)Ljava/util/List;
+	public final fun long (Ljava/lang/String;)Ljava/lang/Long;
+	public final fun remove (Ljava/lang/String;)V
+	public final fun set (Ljava/lang/String;D)V
+	public final fun set (Ljava/lang/String;F)V
+	public final fun set (Ljava/lang/String;I)V
+	public final fun set (Ljava/lang/String;J)V
+	public final fun set (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun set (Ljava/lang/String;Z)V
+	public final fun setLines (Ljava/lang/String;Ljava/util/Collection;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/SettingsStore$Companion {
+	public final fun inMemory (Ljava/util/Map;Ljava/lang/String;)Ldev/kpui/SettingsStore;
+	public static synthetic fun inMemory$default (Ldev/kpui/SettingsStore$Companion;Ljava/util/Map;Ljava/lang/String;ILjava/lang/Object;)Ldev/kpui/SettingsStore;
 }
 
 public final class dev/kpui/ShapedTextLayout : dev/kpui/TextLayout {
@@ -2588,6 +2697,21 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 
+public final class dev/kpui/android/AndroidSecrets : dev/kpui/SecretsHost {
+	public fun <init> (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getAvailable ()Z
+	public fun read (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun write (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kpui/android/AndroidSettingsHost : dev/kpui/SettingsHost {
+	public fun <init> (Landroid/content/Context;)V
+	public fun read (Ljava/lang/String;)Ljava/util/Map;
+	public fun write (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+}
+
 public final class dev/kpui/android/AndroidShapingKt {
 	public static final fun androidTextSystem ()Ldev/kpui/TextSystem;
 }
@@ -2643,6 +2767,16 @@ public final class dev/kpui/android/IntentSenderRequest : dev/kpui/PlatformReque
 	public final fun getFillIn ()Landroid/content/Intent;
 	public final fun getSender ()Landroid/content/IntentSender;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/android/KpuiInitProvider : android/content/ContentProvider {
+	public fun <init> ()V
+	public fun delete (Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I
+	public fun getType (Landroid/net/Uri;)Ljava/lang/String;
+	public fun insert (Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;
+	public fun onCreate ()Z
+	public fun query (Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;
+	public fun update (Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I
 }
 
 public final class dev/kpui/android/KpuiNotificationReceiver : android/content/BroadcastReceiver {

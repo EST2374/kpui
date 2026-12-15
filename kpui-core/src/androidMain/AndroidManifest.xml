@@ -13,5 +13,11 @@
         <receiver
             android:name="dev.kpui.android.KpuiNotificationReceiver"
             android:exported="false" />
+        <!-- Hands kpui the application's context at the process's start, for Kpui.settings and
+             Kpui.secrets (K7). Serves no data. -->
+        <provider
+            android:name="dev.kpui.android.KpuiInitProvider"
+            android:authorities="${applicationId}.kpui-init"
+            android:exported="false" />
     </application>
 </manifest>

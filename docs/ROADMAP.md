@@ -1575,6 +1575,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 
 - [x] K2 Platform views
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
+- [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K10 Asking the platform and waiting for its answer
 
@@ -1654,6 +1655,41 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   `NotificationMessage.senderIcon`, and `NotificationStyle.Conversation`'s `key` and `icon`,
   which make it a conversation of its own in Android's shade and settings (a long-lived
   shortcut); a reply was tried on the emulator there.
+
+**K7 · Secrets and settings.**
+- A place to keep a session's access token and a store's key that no other app can read
+  (Android's Keystore, the Secret Service on Linux; the Keychain and the Credential Manager once
+  those platforms have windows), and its plain half: a small key-value store for settings, so no
+  app writes its own text format again (FEEDBACK.md, launcher 7 and apps 50).
+- **Done** (ARCHITECTURE.md, "Settings and secrets"). `Kpui.settings` (`SettingsStore`) keeps
+  strings by key with typed calls (`int`, `long`, `float`, `double`, `boolean`, `lines` with
+  any text in an entry), in stores by name (`Kpui.settings("notes")`), read once and written on
+  every change through a `SettingsHost`: one `SharedPreferences` file per store on Android, a
+  properties file per store on the JVM desktop, memory elsewhere; `SettingsStore.inMemory` for tests
+  and previews. `Entity.saved(key, initial)` is a `state` property kept there (FEEDBACK.md,
+  apps 55), for strings, numbers, switches, and any type with `encode` and `decode`.
+  `Kpui.secrets` (`Secrets`) reads, writes and deletes secrets in suspend calls:
+  `AndroidSecrets` encrypts each with AES-GCM under a key in the Android Keystore, bound to its
+  name, and drops what no longer decrypts (a backup on another phone); `SecretServiceSecrets`
+  goes through `secret-tool` to GNOME Keyring or KWallet. Without a place, `write` throws
+  `SecretsUnavailableException` instead of keeping the secret in plain text. On Android both
+  work without setup, also before any window: `KpuiInitProvider` (kpui-core's manifest) hands
+  over the application's context at the process's start. A desktop program names itself with
+  `DesktopStorage.install(app)`. Eight cases in `SettingsTest` (common), six in
+  `DesktopStorageTest`, one of them against a real Secret Service: a GNOME Keyring on a D-Bus of
+  the test's own, skipped where the programs are missing. The example apps moved onto it (their
+  `SettingsStore`, `PreferencesSettings` and `FileSettings` are gone, the files and so the saved
+  values stay), the calculator's degrees and the phone's page are `saved` properties, and the
+  editor keeps the computer's token in `Kpui.secrets`, moved there from its preferences on the
+  first start. Checked on the Galaxy S24 (release builds, `install -r`): the calculator's history
+  from before K7 was there and a new entry survived a reinstall; a build of `main` saved the
+  editor's token in its preferences, the K7 build over it moved the token into the Keystore and
+  connected, and after the process ended, a fresh editor connected by itself with the token from
+  `Kpui.secrets`, again after a force-stop.
+- Not done: the native desktop (files, and libsecret through cinterop), the browser
+  (`localStorage`; it has no place for secrets), the Keychain and the Credential Manager with
+  M5b, and the editor server's own token, which stays in a file only its user can read: it runs
+  over SSH too, where no keyring is unlocked.
 
 **K10 · Asking the platform and waiting for its answer.**
 - Runtime permissions, roles, the system's confirmation dialogs and activities started for a
@@ -2242,8 +2278,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     server the form says so, and Cancel goes back to the phone's folder.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency), a language server connection that comes back
-    after it was lost (the files' does), and the token in the framework's secrets (K7) rather
-    than in the app's preferences.
+    after it was lost (the files' does). The phone keeps the token in the framework's secrets
+    since K7.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
