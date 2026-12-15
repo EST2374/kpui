@@ -4,6 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
@@ -12,6 +13,7 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.SampleDates
+import kotlinx.coroutines.delay
 
 /** The platform names of what the messages app asks for. */
 object MessagePermissions {
@@ -20,6 +22,9 @@ object MessagePermissions {
 
     /** The role of the default SMS app (S2). */
     const val SmsRole = "android.app.role.SMS"
+
+    /** The microphone, for recording a voice message (S4). */
+    const val RecordAudio = "android.permission.RECORD_AUDIO"
 }
 
 /** What the sheet of a long-pressed message shows. */
@@ -50,12 +55,17 @@ class MessagesModel(
     private val notifier: MessageNotifier? = null,
     private val photos: MessagePictures = NoPictures,
     audio: MessageAudio = NoAudio,
+    /** Where voice messages are recorded, or `null` where there is no microphone. */
+    private val recorder: MessageRecorder? = null,
 ) : Entity() {
     /** The messages, and the contacts for the names. */
     val access = AccessModel(Need(listOf(MessagePermissions.ReadSms, MessagePermissions.ReadContacts)), asker)
 
     /** The voice message that plays in the open conversation (S4). */
     val voice = VoiceModel(audio)
+
+    /** Whether voice messages can be recorded here: the platform has a recorder (S4). */
+    val canRecord: Boolean get() = recorder != null
 
     /** Whether kpui is the default SMS app, which alone may store and mark messages. */
     val role = RoleModel(MessagePermissions.SmsRole, asker)
@@ -172,9 +182,86 @@ class MessagesModel(
         }
     }
 
+    /** Lets the user pick a file of any kind for the open conversation's next message. */
+    fun attachFile() {
+        val thread = (nav.top as? MessagesScreen.Thread)?.id ?: return
+        val room = MAX_ATTACHMENTS - attachments.size
+        if (room <= 0) return
+        launch {
+            val picked = photos.pickFiles(room)
+            if (picked.isNotEmpty() && draftOf == thread) {
+                attachments = (attachments + picked.filter { p -> attachments.none { it.key == p.key } }).take(MAX_ATTACHMENTS)
+            }
+        }
+    }
+
     /** Takes [attachment] out of the next message. */
     fun detach(attachment: Attachment) {
         attachments = attachments - attachment
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Recording a voice message (S4)
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether a voice message is being recorded for the open conversation. */
+    var recording: Boolean by state(false)
+        private set
+
+    /** How long the recording has run, in milliseconds, for the bar that shows it. */
+    var recordedMillis: Long by state(0L)
+        private set
+
+    // The recording counts its quarters of a second itself, so that a test that moves a
+    // VirtualClock sees the time grow without a real clock.
+    private var recordTicks = 0
+
+    /**
+     * Starts recording a voice message: it asks for the microphone where it must, and stops
+     * by itself at [MAX_RECORD_MILLIS], as networks do not take longer messages.
+     */
+    fun startRecording() {
+        val rec = recorder ?: return
+        if (recording || attachments.size >= MAX_ATTACHMENTS) return
+        launch {
+            val answer = asker.ask(PermissionRequest(listOf(MessagePermissions.RecordAudio)))
+            if (answer[MessagePermissions.RecordAudio] != PermissionState.Granted) return@launch
+            if (!rec.start()) return@launch
+            recordTicks = 0
+            recordedMillis = 0L
+            recording = true
+            while (recording) {
+                delay(RECORD_TICK_MILLIS)
+                if (!recording) break
+                recordTicks++
+                recordedMillis = recordTicks * RECORD_TICK_MILLIS
+                if (recordedMillis >= MAX_RECORD_MILLIS) {
+                    stopRecording()
+                    break
+                }
+            }
+        }
+    }
+
+    /** Stops the recording and puts it among the composer's attachments; nothing when it failed. */
+    fun stopRecording() {
+        if (!recording) return
+        recording = false
+        val rec = recorder ?: return
+        launch {
+            val made = rec.stop()
+            // The user may have left the conversation while it recorded.
+            if (made != null && draftOf != Long.MIN_VALUE && made.type.startsWith("audio/")) {
+                attachments = (attachments + made).take(MAX_ATTACHMENTS)
+            }
+        }
+    }
+
+    /** Throws the recording away and frees the microphone. */
+    fun cancelRecording() {
+        if (!recording) return
+        recording = false
+        recorder?.cancel()
     }
 
     /** Fetches the announced MMS [message] again, after it failed or waited (S4). */
@@ -304,6 +391,7 @@ class MessagesModel(
         // A model released after the next one took over (an activity made again) leaves it be.
         own(Subscription {
             voice.release()
+            if (recording) recorder?.cancel()
             if (notifier?.onOpen === opener) {
                 notifier.onOpen = null
                 notifier.visible = null
@@ -323,6 +411,8 @@ class MessagesModel(
     fun pause() {
         resumed = false
         voice.pause()
+        // A recording of a hidden app would run on unnoticed: it goes away.
+        cancelRecording()
         keepDraft()
         seen()
     }
@@ -470,5 +560,11 @@ class MessagesModel(
 
         /** The pictures one MMS carries at most: networks take about a megabyte in all. */
         const val MAX_ATTACHMENTS = 10
+
+        // A recording counts its time in steps of this length.
+        const val RECORD_TICK_MILLIS = 250L
+
+        // What one MMS still takes: three minutes of voice at the rate it is recorded here.
+        const val MAX_RECORD_MILLIS = 3 * 60_000L
     }
 }

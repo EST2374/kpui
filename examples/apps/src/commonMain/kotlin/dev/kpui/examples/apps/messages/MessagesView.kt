@@ -234,6 +234,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /**
      * Where the user writes (S3): a field that grows to a few lines, the send button, and above
      * it, once the text nears the end of an SMS, how much fits and in how many parts it goes.
+     * While a voice message records (S4), the field makes way for the bar that shows it.
      */
     private fun Div.composer(conversation: Conversation) {
         val palette = theme.palette
@@ -249,6 +250,36 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 for ((i, attachment) in attachments.withIndex()) attachmentChip(i, attachment)
             }
         }
+        if (model.recording) {
+            div {
+                id("recording")
+                row(); itemsCenter(); gap(8.px); px(12.px); py(8.px); flexNone(); borderT(1.px); borderColor(palette.border)
+                div {
+                    id("cancel-recording")
+                    role(Role.Button); label("Cancel recording")
+                    size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.cancelRecording() }
+                    icon(AppIcons.Close) { size(20.px); stroke(2f); color(palette.textMuted) }
+                }
+                div {
+                    row(); itemsCenter(); gap(6.px); flex1()
+                    text("Recording a voice message") { size(13.px); color(palette.textMuted); flexNone() }
+                    div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
+                    text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold) }
+                }
+                div {
+                    id("stop-recording")
+                    role(Role.Button); label("Stop recording")
+                    size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+                    bg(palette.accent)
+                    active { bg(palette.accent.darken(0.1f)) }
+                    onClick { model.stopRecording() }
+                    icon(AppIcons.Stop) { size(20.px); color(palette.onAccent) }
+                }
+            }
+            return
+        }
         div {
             id("composer-bar")
             row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone()
@@ -260,6 +291,26 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 active { bg(palette.surfacePressed) }
                 onClick { model.attach() }
                 icon(AppIcons.Photo) { size(22.px); stroke(2f); color(palette.textMuted) }
+            }
+            div {
+                id("attach-file")
+                role(Role.Button); label("Attach a file")
+                size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+                keepFocus()
+                active { bg(palette.surfacePressed) }
+                onClick { model.attachFile() }
+                icon(AppIcons.Attach) { size(22.px); stroke(2f); color(palette.textMuted) }
+            }
+            if (model.canRecord) {
+                div {
+                    id("record")
+                    role(Role.Button); label("Record voice message")
+                    size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+                    keepFocus()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.startRecording() }
+                    icon(AppIcons.Mic) { size(22.px); stroke(2f); color(palette.textMuted) }
+                }
             }
             textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
                 id("composer"); flex1(); maxH(140.px); rounded(22.px); px(16.px)
@@ -291,14 +342,40 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 
-    /** A picked picture above the composer, with the button that takes it out again. */
+    /** A picked picture, video or sound above the composer, with the button that takes it out again. */
     private fun ParentElement.attachmentChip(index: Int, attachment: Attachment) {
         val palette = theme.palette
         div {
             id("attachment-$index")
             size(72.px); rounded(12.px); flexNone(); bg(palette.surfacePressed)
-            val image = model.picture(attachment.key)
-            if (image != null) img(image) { size(72.px); rounded(12.px); fit(ObjectFit.Cover) }
+            when {
+                attachment.type.startsWith("image/", ignoreCase = true) -> {
+                    val image = model.picture(attachment.key)
+                    if (image != null) img(image) { size(72.px); rounded(12.px); fit(ObjectFit.Cover) }
+                }
+                else -> {
+                    // A sound, a video or a file: what it is, in place of a picture.
+                    div {
+                        size(72.px); rounded(12.px); col(); center(); gap(4.px); p(6.px)
+                        if (attachment.type.startsWith("video/", ignoreCase = true)) {
+                            val frame = model.picture(attachment.key)
+                            if (frame != null) {
+                                img(frame) { size(72.px); rounded(12.px); fit(ObjectFit.Cover) }
+                            } else {
+                                div {
+                                    size(72.px); rounded(12.px); row(); center(); bg(palette.surfacePressed)
+                                    icon(AppIcons.Play) { size(22.px); color(palette.textMuted) }
+                                }
+                            }
+                        } else {
+                            icon(AppIcons.Mic) { size(20.px); stroke(2f); color(palette.textMuted) }
+                            text(attachment.name.ifEmpty { "Voice message" }) {
+                                size(9.px); color(palette.textMuted); ellipsis(); textCenter()
+                            }
+                        }
+                    }
+                }
+            }
             div {
                 id("detach-$index")
                 absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
@@ -445,7 +522,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     "Only the phone's own messages app can use chat. While kpui is the default, the phone sends and " +
                     "receives SMS and MMS, and people who wrote to you in chat get SMS from you.",
                 "Not everything is there yet" to
-                    "Delivery reports of picture messages, a second SIM and blocking come in later versions.",
+                    "A second SIM and blocking come in later versions.",
                 "You can switch back" to
                     "In the phone's settings, under default apps, choose another SMS app. Your messages stay where they are.",
             )) {
@@ -510,6 +587,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                         if (message.outgoing) color(palette.onAccent)
                     }
                     is MessagePart.Picture -> picture(part)
+                    is MessagePart.Video -> video(part, message.outgoing)
                     is MessagePart.NotFetched -> notFetched(message, part, message.outgoing)
                     is MessagePart.Audio -> voice(part, message.outgoing)
                     is MessagePart.File -> div {
@@ -522,12 +600,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         if (lastOfRun || message.delivery == Delivery.Failed || message.delivery == Delivery.Sending) {
             val time = model.dates.time(message.at)
+            val delivered = message.outgoing && message.delivery == Delivery.Delivered
             val status = when {
                 message.delivery == Delivery.Failed && model.role.held == true -> "Not sent · Tap to retry"
                 message.delivery == Delivery.Failed -> "Not sent"
                 message.delivery == Delivery.Sending -> "Sending…"
+                message.mms && delivered -> "$time · MMS · Delivered"
                 message.mms -> "$time · MMS"
-                message.outgoing && message.delivery == Delivery.Delivered -> "$time · Delivered"
+                delivered -> "$time · Delivered"
                 else -> time
             }
             text(status) {
@@ -641,6 +721,45 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
             } else {
                 bg(theme.palette.surfacePressed)
+            }
+        }
+    }
+
+    /**
+     * A video of an MMS (S4): a frame of it as the picture is, with its play button and its
+     * length over it; a tap plays it in the viewer.
+     */
+    private fun ParentElement.video(part: MessagePart.Video, outgoing: Boolean) {
+        val palette = theme.palette
+        val width = 240f
+        val image = model.picture(part.key)
+        val height = 160f
+        div {
+            id("video-${part.key}")
+            w(width.px); h(height.px); rounded(14.px); flexNone(); cursorPointer()
+            onClick { model.showPicture(part.key) }
+            if (image != null) {
+                img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
+            } else {
+                bg(palette.surfacePressed); row(); center()
+                icon(AppIcons.Play) { size(28.px); color(palette.textMuted) }
+            }
+            if (part.durationMillis > 0) {
+                div {
+                    absolute(); bottom(6.px); left(6.px); px(6.px); py(2.px); rounded(8.px)
+                    bg(Color.Black.withAlpha(0.55f))
+                    text(clipTime(part.durationMillis)) { size(11.px); color(Color.White) }
+                }
+            }
+            if (image != null) {
+                div {
+                    absolute(); left(0.px); top(0.px); w(width.px); h(height.px); row(); center()
+                    div {
+                        size(44.px); roundedFull(); row(); center()
+                        bg(Color.Black.withAlpha(0.45f))
+                        icon(AppIcons.Play) { size(22.px); color(Color.White) }
+                    }
+                }
             }
         }
     }

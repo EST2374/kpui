@@ -62,6 +62,13 @@ sealed class MessagePart {
      */
     data class Audio(val key: String, val name: String = "", val durationMillis: Long = 0) : MessagePart()
 
+    /**
+     * A video (S4), shown by a frame of it that [MessageStore.picture] makes, with its play
+     * button; a tap opens it in the viewer. [key] names it in the store; [durationMillis] is
+     * how long it runs where the store knows it.
+     */
+    data class Video(val key: String, val name: String = "", val durationMillis: Long = 0) : MessagePart()
+
     /** Any other attachment (a vCard, a video), shown by its kind. */
     data class File(val kind: String, val name: String = "") : MessagePart()
 
@@ -86,10 +93,38 @@ enum class Fetch {
 }
 
 /**
- * A picture the user picked to send in an MMS (S4): [key] names it for [MessageStore.picture],
- * which shows it in the composer, and for [MessageStore.sendMms], which reads and shrinks it.
+ * A picture, a video or a sound the user picked or recorded to send in an MMS (S4): [key] names
+ * it for [MessageStore.picture], which shows it in the composer, and for [MessageStore.sendMms],
+ * which reads and shrinks it. [type] is its content type, [name] what it is called.
  */
 data class Attachment(val key: String, val type: String = "image/jpeg", val name: String = "")
+
+/**
+ * What the platform needs to record a voice message (S4). Asking for the microphone and
+ * starting take until the user answered; the recording itself lives with the platform until
+ * [stop] hands it over as an attachment for the composer, or [cancel] throws it away.
+ */
+interface MessageRecorder {
+    /**
+     * Asks for the microphone where it must, and starts recording; `false` when the user
+     * refused or the platform cannot record. A recording that runs too long stops itself and
+     * stays what [stop] then hands over.
+     */
+    suspend fun start(): Boolean
+
+    /** Stops and returns the recording, or `null` when nothing was kept (too short, failed). */
+    suspend fun stop(): Attachment?
+
+    /** Throws the recording away and frees the microphone. */
+    fun cancel()
+}
+
+/** No recording: where there is no microphone (the desktop, the tests that need none). */
+object NoRecorder : MessageRecorder {
+    override suspend fun start(): Boolean = false
+    override suspend fun stop(): Attachment? = null
+    override fun cancel() {}
+}
 
 /**
  * What the messages app needs of the platform's pictures (S4): picking some to send, and
@@ -98,6 +133,12 @@ data class Attachment(val key: String, val type: String = "image/jpeg", val name
 interface MessagePictures {
     /** Lets the user pick up to [max] pictures; empty when they picked none. */
     suspend fun pick(max: Int): List<Attachment>
+
+    /**
+     * Lets the user pick up to [max] files of any kind (a video the photo picker does not take,
+     * a PDF, a contact card); empty when they picked none, or where there is no such picker.
+     */
+    suspend fun pickFiles(max: Int): List<Attachment> = emptyList()
 
     /** Shows picture [key] of a message on the whole screen. */
     fun show(key: String)
@@ -174,12 +215,12 @@ interface MessageStore {
     suspend fun send(thread: Long, to: String, text: String)
 
     /**
-     * Sends [text] and [pictures] as one MMS to [to] in conversation [thread] (S4): to everyone
-     * of a group, or a picture to one person. It goes into the outbox at once as
-     * [Delivery.Sending], each picture shrunk to what the network takes, and moves to sent or
-     * failed as the network answers. Clears the conversation's draft.
+     * Sends [text] and [attachments] (pictures, videos, sounds, files) as one MMS to [to] in
+     * conversation [thread] (S4): to everyone of a group, or to one person. It goes into the
+     * outbox at once as [Delivery.Sending], each picture shrunk to what the network takes, and
+     * moves to sent or failed as the network answers. Clears the conversation's draft.
      */
-    suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>)
+    suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>)
 
     /**
      * Fetches the announced MMS [id] from the network (S4), which a new one does by itself:
@@ -320,12 +361,12 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */
     val sentMms = ArrayList<Pair<String, List<String>>>()
 
-    override suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>) {
+    override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>) {
         val id = "s${nextId++}"
         sent += id
         sentMms += id to to
         drafts.remove(thread)
-        val parts = pictures.map { MessagePart.Picture(it.key) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
+        val parts = attachments.map { partOf(it) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
         receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))
     }
 
@@ -427,6 +468,21 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     }
 }
 
+/** The parts an attachment of the composer becomes in a sent message, by its type. */
+private fun partOf(attachment: Attachment): MessagePart = when {
+    attachment.type.startsWith("image/", ignoreCase = true) -> MessagePart.Picture(attachment.key)
+    attachment.type.startsWith("video/", ignoreCase = true) -> MessagePart.Video(attachment.key, attachment.name)
+    attachment.type.startsWith("audio/", ignoreCase = true) -> MessagePart.Audio(attachment.key, attachment.name)
+    else -> MessagePart.File(kindOf(attachment.type), attachment.name)
+}
+
+private fun kindOf(type: String): String = when {
+    type.startsWith("audio/", ignoreCase = true) -> "Audio"
+    type.startsWith("video/", ignoreCase = true) -> "Video"
+    type.contains("vcard", ignoreCase = true) -> "Contact card"
+    else -> "Attachment"
+}
+
 /** What the list shows of [message]: its text, or what it carries. */
 fun snippetOf(message: Message): String {
     val text = message.text
@@ -434,6 +490,7 @@ fun snippetOf(message: Message): String {
     return when {
         text.isNotBlank() -> prefix + text.replace('\n', ' ')
         message.parts.any { it is MessagePart.Picture } -> prefix + "Picture"
+        message.parts.any { it is MessagePart.Video } -> prefix + "Video"
         message.parts.any { it is MessagePart.Audio } -> prefix + "Voice message"
         message.parts.any { it is MessagePart.NotFetched } -> prefix + "Picture message"
         message.parts.any { it is MessagePart.File } -> prefix + "Attachment"

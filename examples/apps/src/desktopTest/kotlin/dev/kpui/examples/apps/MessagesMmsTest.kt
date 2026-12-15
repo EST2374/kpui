@@ -3,8 +3,11 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.messages.Attachment
+import dev.kpui.examples.apps.messages.Delivery
+import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessagePictures
+import dev.kpui.examples.apps.messages.MessageRecorder
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.MmsNotice
@@ -40,23 +43,56 @@ class MessagesMmsTest {
 
     private val pictures = Pictures()
 
+    /** A recorder that hands over what the test put in [next], and notes what it was asked. */
+    private class Recorder : MessageRecorder {
+        var next: Attachment? = null
+        var started = 0
+        var stopped = 0
+        var cancelled = 0
+
+        override suspend fun start(): Boolean {
+            started++
+            return true
+        }
+
+        override suspend fun stop(): Attachment? {
+            stopped++
+            return next
+        }
+
+        override fun cancel() {
+            cancelled++
+        }
+    }
+
     @AfterTest
     fun reset() {
         host?.dispose()
     }
 
-    private fun open(store: SampleMessages = SampleMessages()): Pair<HeadlessWindow, MessagesModel> {
+    private fun open(store: SampleMessages = SampleMessages(), recorder: Recorder? = null): Pair<HeadlessWindow, MessagesModel> {
         lateinit var window: HeadlessWindow
         val model = MessagesModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, store, dates, photos = pictures)
+        }, store, dates, photos = pictures, recorder = recorder)
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { MessagesView(model) }
         window.answerRequests = { r -> if (r is RoleRequest) roleHeld else r.fallback }
         host = window
         model.resume()
         window.advance(0)
         return window to model
+    }
+
+    /** The requests answer granted: the microphone needs no dialog in the test. */
+    private fun HeadlessWindow.grantEverything() {
+        answerRequests = { r ->
+            when (r) {
+                is RoleRequest -> roleHeld
+                is PermissionRequest -> PermissionAnswer(r.permissions.associateWith { PermissionState.Granted })
+                else -> r.fallback
+            }
+        }
     }
 
     private fun HeadlessWindow.openConversation(id: Long) {
@@ -211,5 +247,101 @@ class MessagesMmsTest {
         window.openConversation(1)
         window.click("picture-lake")
         assertEquals(listOf("lake"), pictures.shown)
+    }
+
+    @Test
+    fun aRecordedVoiceMessageGoesAsMms() {
+        val store = SampleMessages()
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a") }
+        val (window, model) = open(store, recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        assertTrue(window.find { it.key == "record" }.isNotEmpty(), "where there is a recorder, there is its button")
+        window.click("record")
+        window.advance(0)
+        assertTrue(model.recording, "it records once the microphone is allowed")
+        assertTrue(window.shows("Recording a voice message"))
+        window.advance(1000)
+        assertEquals(1000, model.recordedMillis, "its time counts with the clock")
+        window.click("stop-recording")
+        window.advance(0)
+        assertFalse(model.recording)
+        assertEquals(1, recorder.stopped)
+        assertEquals(1, model.attachments.size)
+        assertTrue(window.shows("MMS"), "with a recording it is an MMS")
+        window.click("send")
+        window.advance(0)
+        val (id, _) = store.sentMms.single()
+        val sent = model.messages.single { it.id == id }
+        assertEquals(listOf(MessagePart.Audio("rec:1", "voice.m4a")), sent.parts)
+        assertTrue(model.attachments.isEmpty(), "the composer is empty again")
+    }
+
+    @Test
+    fun aRecordingThrownAwayKeepsNothing() {
+        val store = SampleMessages()
+        val recorder = Recorder()
+        val (window, model) = open(store, recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        assertTrue(model.recording)
+        window.click("cancel-recording")
+        window.advance(0)
+        assertFalse(model.recording)
+        assertTrue(model.attachments.isEmpty())
+        assertEquals(0, recorder.stopped, "nothing was kept")
+        assertEquals(1, recorder.cancelled)
+        window.click("composer")
+        window.window.textInput("In words instead")
+        window.advance(0)
+        window.click("send")
+        window.advance(0)
+        assertTrue(store.sentMms.isEmpty(), "a text alone goes as SMS")
+    }
+
+    @Test
+    fun aRecordingStopsByItselfAtTheLengthOneMessageTakes() {
+        val store = SampleMessages()
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a") }
+        val (window, model) = open(store, recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        window.advance(3 * 60_000L)
+        assertFalse(model.recording, "three minutes are all one message takes")
+        window.advance(0)
+        assertEquals(1, model.attachments.size)
+    }
+
+    @Test
+    fun aDeliveredMmsSaysSoUnderItsBubble() {
+        val store = SampleMessages()
+        // Conversation 2 has no picture message of its own; this one arrives sent, without a report yet.
+        store.receive(
+            2, Message("m9", listOf(MessagePart.Text("I'll bring candles")), SampleDates.DEC_6_2026_NOON - 500, outgoing = true, mms = true, delivery = Delivery.Sent),
+        )
+        val (window, model) = open(store)
+        window.openConversation(2)
+        assertTrue(window.shows("· MMS"), "while no report came, it is only an MMS")
+        assertFalse(window.shows("· MMS · Delivered"))
+        store.report("m9", Delivery.Delivered)
+        window.advance(0)
+        assertTrue(window.shows("· MMS · Delivered"))
+    }
+
+    @Test
+    fun aVideoOfAnMmsShowsAndOpensInTheViewer() {
+        val store = SampleMessages()
+        store.receive(
+            1, Message("v1", listOf(MessagePart.Video("vid", "clip.mp4", 5_000)), SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true),
+        )
+        val (window, _) = open(store)
+        window.openConversation(1)
+        assertTrue(window.find { it.key == "video-vid" }.isNotEmpty(), "the video shows in its bubble")
+        window.click("video-vid")
+        assertEquals(listOf("vid"), pictures.shown, "a tap plays it in the viewer")
     }
 }

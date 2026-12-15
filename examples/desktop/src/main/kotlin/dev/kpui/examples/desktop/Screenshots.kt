@@ -519,8 +519,8 @@ private fun appShots(shot: Shot) {
     recents("phone-recents", ThemeMode.Light, openFirst = false)
     recents("phone-recents-dark", ThemeMode.Dark, openFirst = true)
 
-    // The messages app (APPS-ROADMAP.md, S1-S3): the conversations, a thread with an MMS picture,
-    // a group conversation, and writing as the default app.
+    // The messages app (APPS-ROADMAP.md, S1-S4): the conversations, a thread with an MMS picture,
+    // a group conversation, writing as the default app, and a voice message being recorded.
     fun lake(): Image {
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
         val canvas = surface.canvas
@@ -543,6 +543,7 @@ private fun appShots(shot: Shot) {
         writing: Boolean = false,
         chosen: Boolean = false,
         picked: Boolean = false,
+        recording: Boolean = false,
         isDefault: Boolean = writing || chosen || picked,
         menu: Boolean = false,
     ) {
@@ -555,18 +556,33 @@ private fun appShots(shot: Shot) {
             }
             override fun show(key: String) {}
         }
+        // A recorder that records until the shot is over: enough for the recording bar.
+        val recorder = if (recording) object : dev.kpui.examples.apps.messages.MessageRecorder {
+            override suspend fun start() = true
+            override suspend fun stop() = dev.kpui.examples.apps.messages.Attachment("rec:1", "audio/mp4", "voice.m4a")
+            override fun cancel() {}
+        } else null
         // An MMS that the network announced (S2), in Anna's conversation.
         store.receive(1, dev.kpui.examples.apps.messages.Message(
             "notice", listOf(dev.kpui.examples.apps.messages.MessagePart.NotFetched(184_000L)),
             dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 20 * 60_000L, outgoing = false, mms = true, read = false,
         ))
+        // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
+        // in for the frame the platform would pull out of it.
+        if (picked) {
+            store.pictures["vid"] = lake()
+            store.receive(3, dev.kpui.examples.apps.messages.Message(
+                "clip", listOf(dev.kpui.examples.apps.messages.MessagePart.Video("vid", "clip.mp4", 5_000)),
+                dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true, read = true,
+            ))
+        }
         val model = MessagesModel(object : PlatformAsker {
             // Writing (S3) needs kpui as the default SMS app.
             @Suppress("UNCHECKED_CAST")
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
                 if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
-        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos)
+        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder)
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -591,6 +607,12 @@ private fun appShots(shot: Shot) {
                 model.attach()
                 model.editDraft("Photos from Saturday")
                 window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (recording) {
+                model.startRecording()
+                window.advance(2000)
                 window.renderFrame()
                 window.advance(0)
             }
@@ -625,6 +647,7 @@ private fun appShots(shot: Shot) {
     messages("messages-reply-dark", ThemeMode.Dark, 1, isDefault = true)
     messages("messages-menu", ThemeMode.Light, 1, isDefault = true, menu = true)
     messages("messages-mms", ThemeMode.Light, 3, picked = true)
+    messages("messages-recording", ThemeMode.Light, 1, recording = true, isDefault = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
