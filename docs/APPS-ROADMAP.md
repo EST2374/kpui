@@ -1157,9 +1157,17 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   after the marker) show as cards in the kind's colour with an icon, in the reading view and
   the presentation, their content read as Markdown of its own and their checklist items
   ticked as anywhere; "Insert" adds one, and a card in the list shows a callout by its text,
-  not its marker. Three cases more in `NotesTest`, one screenshot more. Left: toggle lists
-  (collapsible; no Markdown for them that other readers agree on), `==highlight==`, and
-  Notion's columns and databases.
+  not its marker. Three cases more in `NotesTest`, one screenshot more.
+- Fourth part in (Notion's blocks as the model): **toggle lists** — in the reading view and the
+  presentation, a bulleted or numbered item with deeper items under it has a chevron before its
+  marker, and a tap folds those items away or shows them again, however deep they nest. The
+  state is kept while the note is on the screen and not written into the file, for which no
+  Markdown for toggles exists that other readers agree on; in the file the list stays nested as
+  it was written. "Insert" adds the pattern as a snippet. **`==highlight==`** shows as a wash
+  behind the words in the reading view, the presentation and the list's cards (whose preview
+  drops the marks as it drops the others), kept in the file as it is written; `a == b` and an
+  escaped `\=` stay text. A case more in `NotesTest`, its inline and reading cases grown, one
+  screenshot more. Left: Notion's columns and databases.
 
 ### W4 · Files
 

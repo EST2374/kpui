@@ -831,3 +831,18 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `advance` still saw the list screen, and the note's page did not move. `renderFrame()`
     before the scroll draws the open note first. *Would help:* a word in the testing guide
     that input helpers work on what is drawn, not on what the model has become.
+
+100. **A gap that hangs on `previous` breaks when blocks disappear.** The reading view drew its
+    blocks one by one, each with the room above measured from its `previous`; folding a toggle
+    takes a range of blocks out of what shows, and the block after a folded group would have
+    taken its room from a child that is no longer there. `markdown` now walks the list itself
+    and groups the deeper items under an item, and the gap after a group is measured from the
+    item when it is folded and from its last child when it is open. *Would help:* nothing in
+    the framework; a reminder that any "previous" bookkeeping has to say what it is when the
+    thing before is not shown.
+
+101. **Escapes are per mark, not per pair.** For the `==highlight==` tests I first expected
+    `\=\=kept\=\=` to read `=kept=` — but `\=\=` is two escaped equals, `==`; it took three
+    tries to land on the right cases (`\==kept\==` reads `==kept==`, `\=kept\=` reads
+    `=kept=`). The parser was right every time; the tests were wrong. *Would help:* working
+    the escape cases out on paper before writing them into a test.
