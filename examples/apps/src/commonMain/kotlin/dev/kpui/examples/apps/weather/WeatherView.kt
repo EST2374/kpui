@@ -231,9 +231,12 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
         card("hours", "Next 24 hours") {
             div {
                 row(); overflowXScroll(); px(8.px)
+                val next = forecast.nextHours()
+                // The line of chances only where one of the hours has one worth saying.
+                val rainy = next.any { (it.rain ?: 0) >= 20 }
                 div {
                     row(); flexNone()
-                    forecast.nextHours().forEachIndexed { index, hour ->
+                    next.forEachIndexed { index, hour ->
                         div {
                             col(); itemsCenter(); gap(6.px); w(56.px); flexNone()
                             val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0')
@@ -241,7 +244,7 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
                             weatherIcon(hour.kind, hour.day, 26.px, palette.textMuted)
                             text(degrees(hour.temperature)) { size(16.px) }
                             val rain = hour.rain
-                            text(if (rain != null && rain >= 20) "$rain%" else " ") { size(11.px); color(rainColor) }
+                            if (rainy) text(if (rain != null && rain >= 20) "$rain%" else " ") { size(11.px); color(rainColor) }
                         }
                     }
                 }
