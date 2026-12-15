@@ -1,0 +1,291 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.files.DiskFiles
+import dev.kpui.examples.apps.files.FileItem
+import dev.kpui.examples.apps.files.FileKind
+import dev.kpui.examples.apps.files.FileSort
+import dev.kpui.examples.apps.files.FilesModel
+import dev.kpui.examples.apps.files.FilesPlatform
+import dev.kpui.examples.apps.files.FilesScreen
+import dev.kpui.examples.apps.files.FilesView
+import dev.kpui.examples.apps.files.SampleFiles
+import dev.kpui.examples.apps.files.filesThemes
+import dev.kpui.examples.apps.files.formatSize
+import kotlinx.coroutines.Dispatchers
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** W4 of APPS-ROADMAP.md: the files. */
+class FilesTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private val root: File = Files.createTempDirectory("kpui-files").toFile()
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        root.deleteRecursively()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private val now = SampleDates.DEC_6_2026_NOON
+
+    private fun open(
+        platform: FilesPlatform = object : FilesPlatform {},
+        settings: SettingsStore = SettingsStore.inMemory(),
+    ): Pair<HeadlessWindow, FilesModel> {
+        SampleFiles.create(root, now)
+        val model = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined), settings, SampleDates(), platform)
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.advance(0)
+        window.renderFrame()
+        return window to model
+    }
+
+    private fun HeadlessWindow.go() {
+        advance(NAV_SLIDE_MILLIS.toLong())
+        renderFrame()
+    }
+
+    @Test
+    fun theStartShowsCategoriesRecentFilesAndTheStorage() {
+        val (window, model) = open()
+        assertTrue(window.shows("Recent files"))
+        // The newest first: the photo of two hours ago, then the bill.
+        assertEquals(listOf("20261206_101512.jpg", "Rechnung_2026-11.pdf"), model.recent(2).map { it.name })
+        // Pictures from every folder, but not the hidden thumbnails.
+        assertEquals(4, model.categoryOf(FileKind.Image)!!.first)
+        assertEquals(1, model.categoryOf(FileKind.Apk)!!.first)
+        assertTrue(window.shows("APK files"))
+        window.click("category-Image")
+        window.go()
+        assertTrue(window.shows("Lake.jpg"))
+        assertTrue(window.shows("Screenshot_20261204_221501.png"))
+        assertFalse(window.shows("1.jpg"))
+        window.click("list-back")
+        window.go()
+        // A search on the start looks through every file.
+        window.click("file-search")
+        window.window.textInput("rechnung")
+        window.renderFrame()
+        assertEquals(listOf("Download/Rechnung_2026-11.pdf"), model.itemsOf(FilesScreen.Home)!!.map { it.path })
+    }
+
+    @Test
+    fun foldersOpenAndSort() {
+        val (window, model) = open()
+        window.click("storage")
+        window.go()
+        assertEquals(FilesScreen.Folder(""), model.nav.top)
+        assertTrue(window.shows("Download"))
+        assertTrue(window.shows("DCIM"))
+        // The trash's folder is no folder of the user's.
+        assertFalse(window.shows(DiskFiles.TRASH))
+        window.click("row-Download")
+        window.go()
+        assertEquals(FilesScreen.Folder("Download"), model.nav.top)
+        assertTrue(window.shows("Internal storage"))
+        val names = { model.itemsOf(model.nav.top)!!.map { it.name } }
+        assertEquals(listOf("holiday-photos.zip", "kpui-gallery.apk", "Rechnung_2026-11.pdf", "train-tickets.pdf"), names())
+        model.sortBy(FileSort.Size)
+        window.renderFrame()
+        assertEquals("holiday-photos.zip", names().first())
+        model.sortBy(FileSort.Date)
+        assertEquals("Rechnung_2026-11.pdf", names().first())
+        // The path bar goes back up.
+        window.click("crumb-0")
+        window.go()
+        assertEquals(FilesScreen.Folder(""), model.nav.top)
+        // Hidden files show only when asked for.
+        assertFalse(model.itemsOf(FilesScreen.Folder(""))!!.any { it.hidden })
+        window.click("row-Movies")
+        window.go()
+        assertTrue(window.shows("This folder is empty."))
+        model.toggleHidden()
+        window.renderFrame()
+        assertTrue(window.shows(".thumbnails"))
+    }
+
+    @Test
+    fun aFileIsRenamedAndAFolderMade() {
+        val (window, model) = open()
+        model.goTo("Documents")
+        window.go()
+        model.toggle("Documents/Lebenslauf.docx")
+        window.renderFrame()
+        assertTrue(window.shows("1 selected"))
+        window.click("selection-more")
+        window.renderFrame()
+        window.clickText("Rename")
+        window.renderFrame()
+        window.click("name-field")
+        window.window.keyDown("a", Modifiers(control = true))
+        window.window.textInput("CV 2026.docx")
+        window.renderFrame()
+        window.click("confirm-name")
+        window.renderFrame()
+        assertTrue(File(root, "Documents/CV 2026.docx").isFile)
+        assertFalse(File(root, "Documents/Lebenslauf.docx").exists())
+        assertTrue(window.shows("CV 2026.docx"))
+        window.click("more")
+        window.renderFrame()
+        window.clickText("New folder")
+        window.renderFrame()
+        window.click("name-field")
+        window.window.textInput("Taxes")
+        window.renderFrame()
+        window.click("confirm-name")
+        window.renderFrame()
+        assertTrue(File(root, "Documents/Taxes").isDirectory)
+        // A name that is taken is said, not overwritten.
+        model.makeFolder("Documents", "Taxes")
+        window.renderFrame()
+        assertEquals("\"Taxes\" is there already", model.message)
+    }
+
+    @Test
+    fun deletedFilesGoToTheTrashAndComeBack() {
+        val (window, model) = open()
+        model.goTo("Download")
+        window.go()
+        model.toggle("Download/train-tickets.pdf")
+        model.toggle("Download/kpui-gallery.apk")
+        window.renderFrame()
+        window.click("delete")
+        window.renderFrame()
+        assertFalse(File(root, "Download/train-tickets.pdf").exists())
+        assertTrue(window.shows("2 items moved to trash"))
+        assertEquals(2, model.trash.size)
+        window.click("undo")
+        window.renderFrame()
+        assertTrue(File(root, "Download/train-tickets.pdf").isFile)
+        assertTrue(File(root, "Download/kpui-gallery.apk").isFile)
+        assertEquals(0, model.trash.size)
+        // Again, and back from the trash's screen this time.
+        model.toggle("Download/train-tickets.pdf")
+        model.deleteSelection()
+        window.advance(FilesModel.MESSAGE_MILLIS)
+        window.renderFrame()
+        assertNull(model.message)
+        model.openTrash()
+        window.go()
+        assertTrue(window.shows("train-tickets.pdf"))
+        assertTrue(window.shows("From Download · ${formatSize(96_000)}"))
+        assertTrue(window.shows("30 days left"))
+        window.click("restore-${model.trash.single().id}")
+        window.renderFrame()
+        assertTrue(File(root, "Download/train-tickets.pdf").isFile)
+        assertTrue(window.shows("The trash is empty."))
+        // Emptying deletes for good, after a question.
+        model.back()
+        window.go()
+        model.toggle("Download/train-tickets.pdf")
+        model.deleteSelection()
+        model.openTrash()
+        window.go()
+        window.click("empty-trash")
+        window.renderFrame()
+        window.click("confirm-empty")
+        window.renderFrame()
+        assertTrue(model.trash.isEmpty())
+        assertEquals(emptyList<String>(), File(root, DiskFiles.TRASH).list()!!.toList())
+    }
+
+    @Test
+    fun filesAreCopiedAndMovedIntoAnotherFolder() {
+        val (window, model) = open()
+        model.goTo("Download")
+        window.go()
+        model.toggle("Download/train-tickets.pdf")
+        model.takeSelection(move = false)
+        window.renderFrame()
+        // Pasting where it came from makes a second file with a number.
+        assertTrue(window.shows("Copy 1 item here?"))
+        window.click("paste")
+        window.renderFrame()
+        assertTrue(File(root, "Download/train-tickets (2).pdf").isFile)
+        model.toggle("Download/train-tickets (2).pdf")
+        model.takeSelection(move = true)
+        model.goTo("Documents")
+        window.go()
+        window.click("paste")
+        window.renderFrame()
+        assertFalse(File(root, "Download/train-tickets (2).pdf").exists())
+        assertTrue(File(root, "Documents/train-tickets (2).pdf").isFile)
+        assertTrue(window.shows("1 item moved"))
+        // A folder cannot go into itself.
+        model.goTo("")
+        window.go()
+        model.toggle("Documents")
+        model.takeSelection(move = true)
+        model.goTo("Documents/Notes")
+        window.go()
+        window.click("paste")
+        window.renderFrame()
+        assertEquals("A folder cannot go into itself", model.message)
+        assertTrue(File(root, "Documents/Notes/garden.md").isFile)
+    }
+
+    @Test
+    fun withoutAccessTheAppAsksForItAndFilesOpenInTheirApps() {
+        var allowed = false
+        var asked = 0
+        val opened = ArrayList<String>()
+        val shared = ArrayList<List<String>>()
+        val (window, model) = open(object : FilesPlatform {
+            override fun hasAccess() = allowed
+            override fun askAccess() { asked++ }
+            override fun open(item: FileItem): Boolean { opened += item.path; return item.kind != FileKind.Archive }
+            override fun share(items: List<FileItem>) { shared += items.map { it.path } }
+        })
+        assertTrue(window.shows("See your files"))
+        window.click("allow-access")
+        assertEquals(1, asked)
+        // The user allowed it in the settings and came back.
+        allowed = true
+        model.checkAccess()
+        window.renderFrame()
+        assertTrue(window.shows("Recent files"))
+        model.goTo("Download")
+        window.go()
+        window.click("row-Download/train-tickets.pdf")
+        window.click("row-Download/holiday-photos.zip")
+        window.renderFrame()
+        assertEquals(listOf("Download/train-tickets.pdf", "Download/holiday-photos.zip"), opened)
+        assertTrue(window.shows("No app opens archives like this"))
+        model.toggle("Download/train-tickets.pdf")
+        model.toggle("Download/kpui-gallery.apk")
+        window.renderFrame()
+        window.click("share")
+        assertEquals(listOf(listOf("Download/train-tickets.pdf", "Download/kpui-gallery.apk")), shared)
+        assertTrue(model.selected.isEmpty())
+    }
+
+    @Test
+    fun sizesReadAsAFileManagerShowsThem() {
+        assertEquals("999 B", formatSize(999))
+        assertEquals("1.5 KB", formatSize(1_500))
+        assertEquals("48.2 MB", formatSize(48_200_000))
+        assertEquals("154 MB", formatSize(154_000_000))
+        assertEquals("256 GB", formatSize(256_000_000_000))
+        assertEquals(FileKind.Image, FileKind.of("IMG.JPG"))
+        assertEquals(FileKind.Other, FileKind.of("Makefile"))
+    }
+}

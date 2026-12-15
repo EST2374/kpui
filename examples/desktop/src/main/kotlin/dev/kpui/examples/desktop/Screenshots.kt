@@ -725,6 +725,25 @@ private fun appShots(shot: Shot) {
     notes("notes-present", 390, 800, ThemeMode.Light, open = "talk.md", present = 2)
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
 
+    // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
+    fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
+        val root = java.nio.file.Files.createTempDirectory("kpui-files").toFile()
+        dev.kpui.examples.apps.files.SampleFiles.create(root, dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON)
+        val source = dev.kpui.examples.apps.files.DiskFiles(root, io = kotlinx.coroutines.Dispatchers.Unconfined)
+        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates())
+        shot(name, width, height, mode, { dev.kpui.examples.apps.files.FilesView(model, dev.kpui.examples.apps.files.filesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            step(model)
+            window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+        }
+        root.deleteRecursively()
+    }
+    files("files", 390, 800, ThemeMode.Light)
+    files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
+    files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
+    files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
+
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.
     fun swatch(item: dev.kpui.examples.apps.gallery.MediaItem, width: Int, height: Int): Image {

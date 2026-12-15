@@ -89,6 +89,23 @@ fun main(args: Array<String>) {
             window(title = "Notes", width = 420, height = 780) { NotesView(model) }
             model.start()
         }
+        "files" -> application {
+            // A folder of the user's (`--folder=`), or a made-up phone storage in a temporary folder.
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
+                ?: java.nio.file.Files.createTempDirectory("kpui-files").toFile().also {
+                    it.deleteOnExit()
+                    dev.kpui.examples.apps.files.SampleFiles.create(it, System.currentTimeMillis())
+                }
+            val platform = object : dev.kpui.examples.apps.files.FilesPlatform {
+                override fun open(item: dev.kpui.examples.apps.files.FileItem): Boolean =
+                    runCatching { java.awt.Desktop.getDesktop().open(File(folder, item.path)) }.isSuccess
+            }
+            val model = dev.kpui.examples.apps.files.FilesModel(
+                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name), Kpui.settings("files"), SystemDates, platform,
+            )
+            window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }
+            model.start()
+        }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.
             val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)

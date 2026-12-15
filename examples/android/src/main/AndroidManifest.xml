@@ -45,6 +45,10 @@
     <!-- The place where a photo was taken, for the gallery's details (G2). -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Files (W4): every file of the storage, once the user turns it on in the settings
+         (Android 11 and later); before that, the old pair of permissions. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
@@ -307,6 +311,26 @@
             android:name=".ClockRinger"
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
+
+        <activity
+            android:name=".FilesActivity"
+            android:icon="@mipmap/ic_files"
+            android:label="@string/files_name"
+            android:taskAffinity="dev.kpui.examples.files"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Files (W4) hands the files it opens or shares to other apps through this provider,
+             with a read permission for each. -->
+        <provider
+            android:name=".FilesProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <activity
             android:name=".CalculatorActivity"

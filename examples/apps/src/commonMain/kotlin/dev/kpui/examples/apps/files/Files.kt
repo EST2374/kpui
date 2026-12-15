@@ -1,0 +1,334 @@
+package dev.kpui.examples.apps.files
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import kotlin.coroutines.coroutineContext
+
+/** What a file is, by its name: what the list draws for it and which category it is in. */
+enum class FileKind(val label: String) {
+    Folder("Folders"),
+    Image("Images"),
+    Video("Videos"),
+    Audio("Audio"),
+    Document("Documents"),
+    Archive("Archives"),
+    Apk("APK files"),
+    Other("Other files");
+
+    companion object {
+        private val byExtension: Map<String, FileKind> = buildMap {
+            for (e in listOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg", "dng", "avif")) put(e, Image)
+            for (e in listOf("mp4", "mkv", "webm", "mov", "3gp", "avi", "m4v")) put(e, Video)
+            for (e in listOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "amr", "mid")) put(e, Audio)
+            for (e in listOf("pdf", "txt", "md", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp", "epub", "html", "json", "xml", "kt", "java", "py")) put(e, Document)
+            for (e in listOf("zip", "rar", "7z", "tar", "gz", "tgz", "xz", "bz2")) put(e, Archive)
+            put("apk", Apk)
+            put("apks", Apk)
+            put("xapk", Apk)
+        }
+
+        /** The kind of a file called [name]. */
+        fun of(name: String): FileKind = byExtension[name.substringAfterLast('.', "").lowercase()] ?: Other
+    }
+}
+
+/**
+ * A file or folder as the app shows it: [path] is its place from the storage's root, with `/`
+ * between folders (`Download/report.pdf`); the root itself is `""`. [size] is in bytes, for a
+ * folder the number of entries in it; [modified] in milliseconds.
+ */
+data class FileItem(
+    val path: String,
+    val folder: Boolean,
+    val size: Long,
+    val modified: Long,
+) {
+    /** The last part of [path]. */
+    val name: String get() = path.substringAfterLast('/')
+
+    /** The folder it is in, `""` at the root. */
+    val parent: String get() = path.substringBeforeLast('/', "")
+
+    /** What it is. */
+    val kind: FileKind get() = if (folder) FileKind.Folder else FileKind.of(name)
+
+    /** Whether its name starts with a dot, which file managers hide. */
+    val hidden: Boolean get() = name.startsWith(".")
+}
+
+/** A file in the trash: where it was ([from]) and when it went there ([trashed]). */
+data class TrashedFile(val id: String, val from: String, val folder: Boolean, val size: Long, val trashed: Long) {
+    /** The name it had. */
+    val name: String get() = from.substringAfterLast('/')
+}
+
+/** Room on the storage, in bytes. */
+data class Space(val total: Long, val free: Long) {
+    /** What is used. */
+    val used: Long get() = (total - free).coerceAtLeast(0)
+}
+
+/**
+ * The phone's storage, as the files app sees it (APPS-ROADMAP.md, W4). Paths are relative to its
+ * root. Everything suspends and runs off the UI thread; what fails throws an [IOException] with a
+ * message for the user.
+ */
+interface FileSource {
+    /** What the storage is called: "Internal storage". */
+    val name: String
+
+    /** The entries of the folder [path]; hidden ones too, the app filters them. */
+    suspend fun list(path: String): List<FileItem>
+
+    /**
+     * Every file of the storage, for the categories, the recent files and the search; the
+     * system's index where there is one, else a walk through the folders. Hidden folders and the
+     * trash are left out.
+     */
+    suspend fun all(): List<FileItem>
+
+    /** How much room there is. */
+    suspend fun space(): Space
+
+    /** Makes the folder [name] in [parent] and returns its path. */
+    suspend fun makeFolder(parent: String, name: String): String
+
+    /** Renames [path] to [name] in the same folder and returns the new path. */
+    suspend fun rename(path: String, name: String): String
+
+    /**
+     * Copies or moves (when [move]) [path] into the folder [into]; a name taken there gets a
+     * number (`photo (2).jpg`). Returns the new path.
+     */
+    suspend fun transfer(path: String, into: String, move: Boolean): String
+
+    /** Moves [path] to the trash, as it was at [now]. */
+    suspend fun trash(path: String, now: Long): TrashedFile
+
+    /** What is in the trash, the latest first. */
+    suspend fun trashed(): List<TrashedFile>
+
+    /** Puts [file] back where it was (with a number when that name is taken now); returns its path. */
+    suspend fun restore(file: TrashedFile): String
+
+    /** Deletes [file] from the trash for good. */
+    suspend fun deleteForever(file: TrashedFile)
+}
+
+/**
+ * A [FileSource] on a folder of the disk: the phone's storage with access to all files, a
+ * folder on the desktop, a test's temporary folder. The trash is the hidden folder
+ * `.kpui-trash` at the root: each file keeps its content under an id, with a line of text
+ * beside it that says where it came from.
+ */
+class DiskFiles(
+    private val root: File,
+    override val name: String = "Internal storage",
+    /** Where the disk is read and written; the tests pass `Dispatchers.Unconfined`, which does it at once. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : FileSource {
+    private val trashDir = File(root, TRASH)
+
+    private fun file(path: String): File {
+        val f = if (path.isEmpty()) root else File(root, path)
+        // A path is the app's own, but a name typed by the user must not lead out of the root.
+        val canonical = f.canonicalFile
+        val base = root.canonicalFile
+        if (canonical != base && !canonical.path.startsWith(base.path + File.separator)) throw IOException("Not in this storage")
+        return f
+    }
+
+    private fun pathOf(f: File): String = f.relativeTo(root).invariantSeparatorsPath.let { if (it == ".") "" else it }
+
+    private fun item(f: File): FileItem {
+        val folder = f.isDirectory
+        val size = if (folder) (f.list()?.size ?: 0).toLong() else f.length()
+        return FileItem(pathOf(f), folder, size, f.lastModified())
+    }
+
+    override suspend fun list(path: String): List<FileItem> = withContext(io) {
+        val dir = file(path)
+        val entries = dir.listFiles() ?: throw IOException("Cannot read ${path.ifEmpty { name }}")
+        entries.filter { !(path.isEmpty() && it.name == TRASH) }.map(::item)
+    }
+
+    override suspend fun all(): List<FileItem> = withContext(io) {
+        val out = ArrayList<FileItem>()
+        val stack = ArrayDeque<File>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            coroutineContext.ensureActive()
+            val dir = stack.removeLast()
+            for (f in dir.listFiles() ?: continue) {
+                if (f.name.startsWith(".")) continue
+                // Apps' private data under Android/ is no user's file.
+                if (dir == root && f.name == "Android") continue
+                if (f.isDirectory) stack.add(f) else out += item(f)
+            }
+        }
+        out
+    }
+
+    override suspend fun space(): Space = withContext(io) { Space(root.totalSpace, root.usableSpace) }
+
+    override suspend fun makeFolder(parent: String, name: String): String = withContext(io) {
+        val clean = checkName(name)
+        val dir = File(file(parent), clean)
+        if (dir.exists()) throw IOException("\"$clean\" is there already")
+        if (!dir.mkdir()) throw IOException("Could not make \"$clean\"")
+        pathOf(dir)
+    }
+
+    override suspend fun rename(path: String, name: String): String = withContext(io) {
+        val clean = checkName(name)
+        val from = file(path)
+        val to = File(from.parentFile, clean)
+        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw IOException("\"$clean\" is there already")
+        if (!from.renameTo(to)) throw IOException("Could not rename \"${from.name}\"")
+        pathOf(to)
+    }
+
+    override suspend fun transfer(path: String, into: String, move: Boolean): String = withContext(io) {
+        val from = file(path)
+        val dir = file(into)
+        if (!dir.isDirectory) throw IOException("Not a folder")
+        val fromCanonical = from.canonicalFile
+        val dirCanonical = dir.canonicalFile
+        if (from.isDirectory && (dirCanonical == fromCanonical || dirCanonical.path.startsWith(fromCanonical.path + File.separator))) {
+            throw IOException("A folder cannot go into itself")
+        }
+        if (move && from.parentFile?.canonicalFile == dirCanonical) return@withContext path
+        val to = free(dir, from.name)
+        if (move && from.renameTo(to)) return@withContext pathOf(to)
+        // Across storages a rename fails: copy, then delete what was copied.
+        if (!from.copyRecursively(to, overwrite = false)) throw IOException("Could not copy \"${from.name}\"")
+        to.setLastModified(from.lastModified())
+        if (move && !from.deleteRecursively()) throw IOException("Copied, but could not remove \"${from.name}\"")
+        pathOf(to)
+    }
+
+    override suspend fun trash(path: String, now: Long): TrashedFile = withContext(io) {
+        val from = file(path)
+        if (path.isEmpty() || !from.exists()) throw IOException("Nothing to delete")
+        trashDir.mkdirs()
+        val id = "$now-${from.name.hashCode().toUInt()}-${(0..9999).random()}"
+        val to = File(trashDir, id)
+        val folder = from.isDirectory
+        val size = if (folder) from.walkTopDown().filter { it.isFile }.sumOf { it.length() } else from.length()
+        if (!from.renameTo(to)) {
+            if (!from.copyRecursively(to) || !from.deleteRecursively()) throw IOException("Could not delete \"${from.name}\"")
+        }
+        File(trashDir, "$id.info").writeText("$now\n$folder\n$size\n$path\n")
+        TrashedFile(id, path, folder, size, now)
+    }
+
+    override suspend fun trashed(): List<TrashedFile> = withContext(io) {
+        val infos = trashDir.listFiles { f -> f.name.endsWith(".info") } ?: return@withContext emptyList()
+        infos.mapNotNull { info ->
+            val lines = runCatching { info.readLines() }.getOrNull() ?: return@mapNotNull null
+            if (lines.size < 4) return@mapNotNull null
+            val id = info.name.removeSuffix(".info")
+            if (!File(trashDir, id).exists()) return@mapNotNull null
+            TrashedFile(id, lines[3], lines[1].toBoolean(), lines[2].toLongOrNull() ?: 0, lines[0].toLongOrNull() ?: 0)
+        }.sortedByDescending { it.trashed }
+    }
+
+    override suspend fun restore(file: TrashedFile): String = withContext(io) {
+        val stored = File(trashDir, file.id)
+        val parent = file(file.from.substringBeforeLast('/', ""))
+        parent.mkdirs()
+        val to = free(parent, file.name)
+        if (!stored.renameTo(to)) throw IOException("Could not restore \"${file.name}\"")
+        File(trashDir, "${file.id}.info").delete()
+        pathOf(to)
+    }
+
+    override suspend fun deleteForever(file: TrashedFile) = withContext(io) {
+        File(trashDir, file.id).deleteRecursively()
+        File(trashDir, "${file.id}.info").delete()
+        Unit
+    }
+
+    // A name in [dir] like [name] that is not taken: "photo.jpg", "photo (2).jpg", ...
+    private fun free(dir: File, name: String): File {
+        var to = File(dir, name)
+        if (!to.exists()) return to
+        val dot = name.lastIndexOf('.').takeIf { it > 0 && !File(dir, name).isDirectory } ?: name.length
+        val stem = name.substring(0, dot)
+        val ext = name.substring(dot)
+        var n = 2
+        while (to.exists()) to = File(dir, "$stem (${n++})$ext")
+        return to
+    }
+
+    private fun checkName(name: String): String {
+        val clean = name.trim()
+        if (clean.isEmpty()) throw IOException("A name cannot be empty")
+        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw IOException("A name cannot contain \"/\"")
+        return clean
+    }
+
+    companion object {
+        /** The trash's folder at the root. */
+        const val TRASH = ".kpui-trash"
+    }
+}
+
+/** Sizes as a file manager shows them: `12 KB`, `3.4 MB`. */
+fun formatSize(bytes: Long): String {
+    if (bytes < 1000) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes / 1000.0
+    var unit = 0
+    while (value >= 1000 && unit < units.lastIndex) {
+        value /= 1000
+        unit++
+    }
+    val text = if (value >= 100) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString().removeSuffix(".0")
+    return "$text ${units[unit]}"
+}
+
+/**
+ * A made-up phone storage for the desktop, the tests and the screenshots, dated around [now]:
+ * the folders a phone has, with pictures, downloads and documents in them. The files are empty
+ * but have their sizes (sparse), so that nothing large is written.
+ */
+object SampleFiles {
+    private const val HOUR = 3_600_000L
+    private const val DAY = 24 * HOUR
+
+    /** Writes the samples into [root], which should be empty. */
+    fun create(root: File, now: Long) {
+        fun file(path: String, size: Long, age: Long) {
+            val f = File(root, path)
+            f.parentFile.mkdirs()
+            RandomAccessFile(f, "rw").use { it.setLength(size) }
+            f.setLastModified(now - age)
+        }
+        file("DCIM/Camera/20261206_101512.jpg", 3_412_000, 2 * HOUR)
+        file("DCIM/Camera/20261205_183044.jpg", 2_980_000, DAY + 5 * HOUR)
+        file("DCIM/Camera/20261201_090210.mp4", 48_200_000, 5 * DAY)
+        file("DCIM/Screenshots/Screenshot_20261204_221501.png", 812_000, 2 * DAY)
+        file("Download/Rechnung_2026-11.pdf", 184_000, 3 * HOUR)
+        file("Download/train-tickets.pdf", 96_000, 4 * DAY)
+        file("Download/kpui-gallery.apk", 21_400_000, 9 * DAY)
+        file("Download/holiday-photos.zip", 154_000_000, 12 * DAY)
+        file("Documents/Lebenslauf.docx", 42_000, 30 * DAY)
+        file("Documents/Budget 2027.xlsx", 28_000, 6 * DAY)
+        file("Documents/Notes/garden.md", 2_100, 8 * DAY)
+        file("Music/Morning Walk.mp3", 6_200_000, 40 * DAY)
+        file("Music/Recordings/Voice 001.m4a", 1_150_000, 3 * DAY)
+        file("Pictures/Wallpapers/Lake.jpg", 1_900_000, 60 * DAY)
+        file("Movies/.thumbnails/1.jpg", 12_000, 60 * DAY)
+        for (dir in listOf("Alarms", "Android/data", "Podcasts", "Ringtones")) File(root, dir).mkdirs()
+        // Folders take the time of what was last put in them, as on a phone.
+        root.walkBottomUp().filter { it.isDirectory && it != root }.forEach { dir ->
+            dir.listFiles()?.maxOfOrNull { it.lastModified() }?.let { dir.setLastModified(it) } ?: dir.setLastModified(now - 90 * DAY)
+        }
+    }
+}
