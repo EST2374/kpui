@@ -760,3 +760,19 @@ to press, and the `VirtualClock` let a test wait out the long press.
 86. **What made the reader easy:** `overflowXScroll()` on a row was all a wide table needed,
     `onKey(Keys.Right)` with `autoFocus()` gave the presentation its keys, and `navHost`
     handled back out of the slides like any other screen.
+87. **An absolute child of `surface` sits under the system's bars.** The files app put its
+    undo bar and its paste bar with `absolute(); bottom(16.px)` into the `surface`. On the S24
+    they lay under the navigation bar: `surface` keeps clear of the bars with its padding (the
+    safe area), and an absolute child is placed from the padding's outer edge, as in CSS.
+    Workaround: a `relative()` box inside the surface around the screens and the bars
+    (`FilesView`). *Would help:* a sentence in `surface`'s KDoc, or a `safeArea()` box that
+    floating bars go into.
+88. **A test cannot wait for work off the UI thread.** The files' model reads the disk with
+    `withContext(Dispatchers.IO)`; with a `VirtualClock`, `advance` does not wait for it, and
+    a test would have to sleep. Workaround: `DiskFiles` takes its dispatcher, and the tests
+    pass `Dispatchers.Unconfined`. *Would help:* a `HeadlessWindow.settle()` that waits until
+    no coroutine of the window is suspended in another dispatcher, or advice in the testing
+    guide to inject the dispatcher.
+89. **What made W4 easy:** `navHost` and `Nav.reset` gave the path bar's jumps up and the
+    folders below on the stack in a few lines; `onLongPress` beside `onClick` was the whole
+    selection; a `DiskFiles` on a temporary folder let the tests copy, move and delete real files.

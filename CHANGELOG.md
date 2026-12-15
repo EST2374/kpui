@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- A files example (APPS-ROADMAP.md, W4): the phone's storage with recent files, categories,
+  folders with a path bar, sorting and a search, a selection to share, copy, move, rename and
+  delete, and a trash with undo; on Android with access to all files, opening and sharing
+  through a provider of its own.
 - `kpui-core`: `NotificationStyle.Chronometer(base, countDown)` shows a clock that the system
   counts in the notification, up from `base` or down to it, so a stopwatch or a timer needs no
   code running to show its time. The example clock app (W1) uses it.

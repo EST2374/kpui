@@ -1,0 +1,575 @@
+package dev.kpui.examples.apps.files
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.navHost
+
+/** The files' accent: kpui's calm green. */
+private val filesAccent = rgb(0x2E8B57)
+
+/** The files app's light and dark theme, starting in [mode]. */
+fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+    light = Theme.light().withAccent(filesAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
+    },
+    dark = Theme.dark().withAccent(filesAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+    },
+    mode = mode,
+)
+
+/** The files' own icons, on the 24 unit grid of [AppIcons]. */
+internal object FileIcons {
+    const val Folder = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
+    const val File = "M6 3h8l4 4v14H6zM14 3v4h4"
+    const val Image = "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 8.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"
+    const val Video = "M3 6h13v12H3zM16 10l5-3v10l-5-3"
+    const val Audio = "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
+    const val Document = "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"
+    const val Archive = "M4 4h16v4H4zM5 8v12h14V8M10 12h4"
+    const val Apk = "M7 9h10v9a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1zM7 9a5 5 0 0 1 10 0M9 4.5 8 3M15 4.5 16 3M10 6.5v.5M14 6.5v.5"
+    const val Download = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"
+    const val Storage = "M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.5M7 15.5h.5"
+    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    const val Sort = "M7 4v16M4 17l3 3 3-3M13 6h8M13 11h6M13 16h4"
+    const val Copy = "M8 8h12v12H8zM16 8V4H4v12h4"
+    const val Move = "M4 6.5A1.5 1.5 0 0 1 5.5 5H9l2 2h7.5A1.5 1.5 0 0 1 20 8.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18zM9 13h7M13 10l3 3-3 3"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val Rename = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    const val SelectAll = "M4 4h16v16H4zM8 12l3 3 5-6"
+    const val NewFolder = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5zM12 11v6M9 14h6"
+    const val Chevron = "M9 5l7 7-7 7"
+}
+
+/** The drop shape of kpui's apps: round but for the top-right corner. */
+private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
+
+/** The icon and its colour for a [kind] of file. */
+private fun iconOf(kind: FileKind): Pair<String, Color> = when (kind) {
+    FileKind.Folder -> FileIcons.Folder to rgb(0xE0A43A)
+    FileKind.Image -> FileIcons.Image to rgb(0x3F8FD8)
+    FileKind.Video -> FileIcons.Video to rgb(0xD65A4F)
+    FileKind.Audio -> FileIcons.Audio to rgb(0x9C5BD6)
+    FileKind.Document -> FileIcons.Document to rgb(0x2E8B57)
+    FileKind.Archive -> FileIcons.Archive to rgb(0x9A7B55)
+    FileKind.Apk -> FileIcons.Apk to rgb(0x5FA33A)
+    FileKind.Other -> FileIcons.File to rgb(0x7D8590)
+}
+
+/** A square with the kind's icon on its colour, as rows and cards show a file. */
+private fun ParentElement.kindTile(kind: FileKind, side: Float) = div {
+    val (path, color) = iconOf(kind)
+    size(side.px); flexNone(); row(); center(); drop(side * 0.3f); bg(color.withAlpha(0.16f))
+    icon(path) { size((side * 0.55f).px); stroke(1.8f); color(color) }
+}
+
+/**
+ * The files app (APPS-ROADMAP.md, W4): the start with the storage, the categories and the
+ * recent files; folders with a path bar, sorting and a selection; and the trash.
+ */
+class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : View() {
+    // Which dialog is open: renaming a file, or a new folder in the folder shown.
+    private var renaming by state<FileItem?>(null)
+    private var naming by state(false)
+    private var nameText by state("")
+    private var sortOpen by state(false)
+    private var moreOpen by state(false)
+    private var confirmingEmpty by state(false)
+
+    override fun render(): Element = surface(themes) {
+        col(); bg(theme.palette.window)
+        when (model.access) {
+            null -> {}
+            false -> accessScreen()
+            // The bars at the bottom are placed in a box of their own: placed absolutely in the
+            // surface itself, they would sit in its padding, under the system's bars
+            // (FEEDBACK.md, apps 87).
+            true -> div {
+                col(); flex1(); minH(0.px); relative()
+                navHost(model.nav, back = model::back) { screen ->
+                    when (screen) {
+                        FilesScreen.Home -> homeScreen()
+                        FilesScreen.Trash -> trashScreen()
+                        else -> listScreen(screen)
+                    }
+                }
+                bottomBars()
+            }
+        }
+        dialogs()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Access
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.accessScreen() = div {
+        val palette = theme.palette
+        id("files-access"); col(); flex1(); center(); gap(14.px); p(32.px)
+        kindTile(FileKind.Folder, 64f)
+        text("See your files") { size(20.px); weight(FontWeight.Medium); textCenter() }
+        text("To show, copy, move and delete the files on this phone, Files needs access to all of them. Android asks this on a page of its own.") {
+            size(14.px); color(palette.textMuted); textCenter(); maxW(360.px)
+        }
+        button("Allow access", ButtonVariant.Primary) { id("allow-access"); mt(6.px); onClick { model.askAccess() } }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The start
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.homeScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
+            text("Files") { flex1(); size(26.px); weight(FontWeight.Normal) }
+            moreButton(null)
+        }
+        searchField("Search all files")
+        if (model.query.isNotBlank()) {
+            fileList(FilesScreen.Home, empty = "No file is called like that.")
+            return
+        }
+        div {
+            id("home-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            sectionTitle("Recent files", "recent-all") { model.openRecent() }
+            val recent = model.recent(8)
+            if (model.index == null) {
+                text("Looking through the storage...") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+            } else if (recent.isEmpty()) {
+                text("No files yet.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+            } else {
+                div {
+                    row(); gap(10.px); px(16.px); py(4.px); overflowXScroll()
+                    for (item in recent) recentCard(item)
+                }
+            }
+            sectionTitle("Categories", null) {}
+            val tiles = listOf(FileKind.Image, FileKind.Video, FileKind.Audio, FileKind.Document, null, FileKind.Apk, FileKind.Archive)
+            div {
+                row(); wrap(); px(12.px); gap(0.px)
+                for (kind in tiles) categoryTile(kind)
+            }
+            sectionTitle("Storage", null) {}
+            storageRow()
+            navRow("open-trash", FileIcons.Trash, rgb(0x7D8590), "Trash", model.trash.size.let { if (it == 0) "Empty" else if (it == 1) "1 item" else "$it items" }) { model.openTrash() }
+        }
+    }
+
+    private fun ParentElement.sectionTitle(title: String, key: String?, onMore: () -> Unit) = div {
+        val palette = theme.palette
+        row(); itemsCenter(); px(24.px); pt(18.px); pb(6.px)
+        text(title) { flex1(); size(15.px); weight(FontWeight.Medium) }
+        if (key != null) {
+            div {
+                id(key); h(36.px); px(10.px); row(); center(); cursorPointer(); drop(12f)
+                active { bg(palette.surfacePressed) }
+                onClick { onMore() }
+                text("See all") { size(13.px); weight(FontWeight.Medium); color(palette.accent) }
+            }
+        }
+    }
+
+    private fun ParentElement.recentCard(item: FileItem) = div {
+        val palette = theme.palette
+        id("recent-${item.path}"); col(); gap(8.px); w(132.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
+        active { opacity(0.7f) }
+        onClick { model.tap(item) }
+        kindTile(item.kind, 40f)
+        text(item.name) { size(13.px); maxLines(2) }
+        text(whenText(item.modified)) { size(11.px); color(palette.textMuted) }
+    }
+
+    // A category, or the downloads (null), which is a folder rather than a kind.
+    private fun ParentElement.categoryTile(kind: FileKind?) = div {
+        val palette = theme.palette
+        w(50.percent); p(4.px)
+        div {
+            id(if (kind == null) "downloads" else "category-${kind.name}")
+            row(); itemsCenter(); gap(12.px); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
+            active { opacity(0.7f) }
+            if (kind == null) {
+                onClick { model.goTo("Download") }
+                div {
+                    size(40.px); flexNone(); row(); center(); drop(12f); bg(rgb(0x2E8B57).withAlpha(0.16f))
+                    icon(FileIcons.Download) { size(22.px); stroke(1.8f); color(rgb(0x2E8B57)) }
+                }
+            } else {
+                onClick { model.openCategory(kind) }
+                kindTile(kind, 40f)
+            }
+            div {
+                col(); flex1(); minW(0.px)
+                text(kind?.label ?: "Downloads") { size(14.px); ellipsis() }
+                val count = kind?.let { model.categoryOf(it) }
+                val sub = when {
+                    kind == null -> "Folder"
+                    count == null -> " "
+                    else -> "${count.first} · ${formatSize(count.second)}"
+                }
+                text(sub) { size(12.px); color(palette.textMuted); ellipsis() }
+            }
+        }
+    }
+
+    private fun ParentElement.storageRow() = div {
+        val palette = theme.palette
+        id("storage"); col(); gap(8.px); mx(16.px); p(16.px); cursorPointer(); drop(16f); bg(palette.surface)
+        active { opacity(0.7f) }
+        onClick { model.goTo("") }
+        div {
+            row(); itemsCenter(); gap(12.px)
+            div {
+                size(40.px); flexNone(); row(); center(); drop(12f); bg(palette.accent.withAlpha(0.16f))
+                icon(FileIcons.Storage) { size(22.px); stroke(1.8f); color(palette.accent) }
+            }
+            div {
+                col(); flex1()
+                text(model.storageName) { size(15.px) }
+                val space = model.space
+                text(if (space == null) " " else "${formatSize(space.used)} of ${formatSize(space.total)} used") { size(12.px); color(palette.textMuted) }
+            }
+            icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+        }
+        val space = model.space
+        if (space != null && space.total > 0) {
+            div {
+                h(6.px); roundedFull(); bg(palette.text.withAlpha(0.08f)); overflowHidden()
+                div { h(6.px); roundedFull(); bg(palette.accent); w((space.used * 100f / space.total).percent) }
+            }
+        }
+    }
+
+    private fun ParentElement.navRow(key: String, path: String, color: Color, title: String, sub: String, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); row(); itemsCenter(); gap(12.px); mx(16.px); mt(10.px); p(16.px); cursorPointer(); drop(16f); bg(palette.surface)
+        active { opacity(0.7f) }
+        onClick { onTap() }
+        div {
+            size(40.px); flexNone(); row(); center(); drop(12f); bg(color.withAlpha(0.16f))
+            icon(path) { size(22.px); stroke(1.8f); color(color) }
+        }
+        div {
+            col(); flex1()
+            text(title) { size(15.px) }
+            text(sub) { size(12.px); color(palette.textMuted) }
+        }
+        icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Lists: a folder, a category, the recent files
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.listScreen(screen: FilesScreen) {
+        if (model.selected.isNotEmpty()) selectionBar(screen) else listBar(screen)
+        if (screen is FilesScreen.Folder) pathBar(screen.path)
+        searchField(when (screen) {
+            is FilesScreen.Folder -> "Search in this folder"
+            else -> "Search"
+        })
+        fileList(screen, empty = when {
+            model.query.isNotBlank() -> "Nothing matches."
+            screen is FilesScreen.Folder -> "This folder is empty."
+            else -> "No files of this kind."
+        })
+    }
+
+    private fun titleOf(screen: FilesScreen): String = when (screen) {
+        is FilesScreen.Folder -> if (screen.path.isEmpty()) model.storageName else screen.path.substringAfterLast('/')
+        is FilesScreen.Category -> screen.kind.label
+        FilesScreen.Recent -> "Recent files"
+        FilesScreen.Home -> "Files"
+        FilesScreen.Trash -> "Trash"
+    }
+
+    private fun Div.listBar(screen: FilesScreen) = div {
+        row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
+        iconButton("list-back", AppIcons.Back, "Back") { model.back() }
+        text(titleOf(screen)) { flex1(); pl(4.px); size(22.px); ellipsis() }
+        iconButton("sort", FileIcons.Sort, "Sort").apply {
+            onClick { sortOpen = !sortOpen }
+            menu(sortOpen, onClose = { sortOpen = false }, placement = Placement.BelowEnd) {
+                for (by in FileSort.entries) {
+                    val mark = if (model.sort == by) (if (model.descending) "  ↓" else "  ↑") else ""
+                    item(by.label + mark) { model.sortBy(by) }
+                }
+            }
+        }
+        moreButton(screen)
+    }
+
+    private fun ParentElement.moreButton(screen: FilesScreen?) = iconButton("more", AppIcons.MoreVertical, "More", filled = true).apply {
+        onClick { moreOpen = !moreOpen }
+        menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
+            if (screen is FilesScreen.Folder) item("New folder") { nameText = ""; naming = true }
+            if (screen != null && screen != FilesScreen.Home) item("Select all") { model.selectAll(screen) }
+            item(if (model.showHidden) "Hide hidden files" else "Show hidden files") { model.toggleHidden() }
+            item("Trash") { model.openTrash() }
+        }
+    }
+
+    private fun Div.selectionBar(screen: FilesScreen) = div {
+        val palette = theme.palette
+        row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone(); bg(palette.accent.withAlpha(0.10f))
+        iconButton("end-selection", AppIcons.Close, "End selection") { model.clearSelection() }
+        val n = model.selected.size
+        text("$n selected") { flex1(); pl(4.px); size(18.px); ellipsis() }
+        iconButton("select-all", FileIcons.SelectAll, "Select all") { model.selectAll(screen) }
+        iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
+        iconButton("delete", FileIcons.Trash, "Delete") { model.deleteSelection() }
+        iconButton("selection-more", AppIcons.MoreVertical, "More", filled = true).apply {
+            onClick { moreOpen = !moreOpen }
+            menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
+                item("Copy") { model.takeSelection(move = false) }
+                item("Move") { model.takeSelection(move = true) }
+                if (n == 1) {
+                    item("Rename") {
+                        val path = model.selected.single()
+                        val item = model.itemsOf(screen)?.firstOrNull { it.path == path }
+                        if (item != null) {
+                            nameText = item.name
+                            renaming = item
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Where the folder is: the storage and each folder above, each a tap away. */
+    private fun Div.pathBar(path: String) = div {
+        val palette = theme.palette
+        id("path-bar"); row(); itemsCenter(); h(36.px); px(16.px); flexNone(); overflowXScroll()
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        val crumbs = listOf("" to model.storageName) + parts.indices.map { i -> parts.take(i + 1).joinToString("/") to parts[i] }
+        crumbs.forEachIndexed { i, (at, label) ->
+            if (i > 0) icon(FileIcons.Chevron) { size(14.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+            val last = i == crumbs.lastIndex
+            div {
+                id("crumb-$i"); h(32.px); px(6.px); row(); center(); flexNone(); drop(10f)
+                if (!last) {
+                    cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.goTo(at) }
+                }
+                text(label) { size(13.px); weight(if (last) FontWeight.Medium else FontWeight.Normal); color(if (last) palette.text else palette.textMuted) }
+            }
+        }
+    }
+
+    private fun Div.searchField(placeholder: String) = div {
+        px(16.px); pb(8.px); flexNone()
+        textField(model.query, placeholder = placeholder, style = {
+            includeComposition(); id("file-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
+            border(0.px, Color.Transparent)
+        }) { model.query = it }
+    }
+
+    private fun Div.fileList(screen: FilesScreen, empty: String) {
+        val palette = theme.palette
+        val items = model.itemsOf(screen)
+        when {
+            items == null -> div {
+                col(); flex1(); center()
+                text("Reading...") { color(palette.textMuted) }
+            }
+            items.isEmpty() -> div {
+                col(); flex1(); center(); px(32.px)
+                text(empty) { color(palette.textMuted); textCenter() }
+            }
+            else -> list(
+                count = items.size,
+                key = { "f-${items[it].path}" },
+                estimatedHeight = 64.px,
+                block = { flex1(); pb(96.px) },
+            ) { index -> fileRow(items[index], showFolder = screen !is FilesScreen.Folder) }
+        }
+    }
+
+    private fun Div.fileRow(item: FileItem, showFolder: Boolean) {
+        val palette = theme.palette
+        val picked = item.path in model.selected
+        id("row-${item.path}"); row(); itemsCenter(); gap(12.px); mx(8.px); px(12.px); h(64.px); cursorPointer(); drop(14f)
+        if (picked) bg(palette.accent.withAlpha(0.14f))
+        active { bg(palette.surfacePressed) }
+        label(item.name)
+        onClick { model.tap(item) }
+        onLongPress { model.toggle(item.path) }
+        div {
+            relative()
+            kindTile(item.kind, 40f)
+            if (picked) {
+                div {
+                    absolute(); right((-4).px); bottom((-4).px); size(18.px); roundedFull(); row(); center(); bg(palette.accent)
+                    icon(AppIcons.Check) { size(13.px); stroke(2.4f); color(palette.onAccent) }
+                }
+            }
+        }
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text(item.name) { size(15.px); ellipsis(); if (item.hidden) color(palette.textMuted) }
+            val size = if (item.folder) (if (item.size == 1L) "1 item" else "${item.size} items") else formatSize(item.size)
+            val where = if (showFolder) " · " + item.parent.ifEmpty { model.storageName }.substringAfterLast('/') else ""
+            text("${whenText(item.modified)} · $size$where") { size(12.px); color(palette.textMuted); ellipsis() }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The trash
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.trashScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); h(64.px); px(8.px); flexNone(); gap(4.px)
+            iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
+            text("Trash") { flex1(); size(22.px) }
+            if (model.trash.isNotEmpty()) {
+                div {
+                    id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
+                    active { bg(palette.surfacePressed) }
+                    onClick { confirmingEmpty = true }
+                    text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
+                }
+            }
+        }
+        text("Files are deleted ${FilesModel.TRASH_DAYS} days after they were moved here.") {
+            px(24.px); pb(8.px); size(13.px); color(palette.textMuted)
+        }
+        val trash = model.trash
+        if (trash.isEmpty()) {
+            div {
+                col(); flex1(); center()
+                text("The trash is empty.") { color(palette.textMuted) }
+            }
+            return
+        }
+        list(count = trash.size, key = { "t-${trash[it].id}" }, estimatedHeight = 110.px, block = { flex1(); pb(96.px) }) { index ->
+            val file = trash[index]
+            col(); gap(8.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+            div {
+                row(); itemsCenter(); gap(12.px)
+                kindTile(if (file.folder) FileKind.Folder else FileKind.of(file.name), 36f)
+                div {
+                    col(); flex1(); minW(0.px)
+                    text(file.name) { size(15.px); ellipsis() }
+                    val from = file.from.substringBeforeLast('/', "").ifEmpty { model.storageName }
+                    text("From $from · ${formatSize(file.size)}") { size(12.px); color(palette.textMuted); ellipsis() }
+                }
+            }
+            div {
+                row(); itemsCenter(); gap(8.px)
+                val days = model.daysLeft(file)
+                text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
+                smallButton("restore-${file.id}", "Restore", palette.accent) { model.restore(file) }
+                smallButton("forget-${file.id}", "Delete", palette.danger) { model.deleteForever(file) }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Bars at the bottom and dialogs
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.bottomBars() {
+        val palette = theme.palette
+        val clip = model.clip
+        val message = model.message
+        if (clip == null && message == null) return
+        div {
+            absolute(); left(12.px); right(12.px); bottom(16.px); col(); gap(8.px)
+            if (message != null) {
+                div {
+                    id("message-bar"); h(52.px); row(); itemsCenter(); pl(18.px); pr(6.px)
+                    drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
+                    text(message) { flex1(); size(14.px); color(Color.White); ellipsis() }
+                    if (model.undoable) {
+                        div {
+                            id("undo"); h(40.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
+                            active { opacity(0.7f) }
+                            onClick { model.undo() }
+                            text("Undo") { size(14.px); weight(FontWeight.Medium); color(rgb(0x7FD1A2)) }
+                        }
+                    }
+                }
+            }
+            if (clip != null) {
+                val top = model.nav.top
+                div {
+                    id("paste-bar"); row(); itemsCenter(); gap(8.px); p(8.px); pl(16.px); drop(18f); bg(palette.surface)
+                    shadow(rgba(0, 0, 0, 0.2f), 12.px)
+                    val n = if (clip.items.size == 1) "1 item" else "${clip.items.size} items"
+                    val what = if (clip.move) "Move" else "Copy"
+                    text(if (top is FilesScreen.Folder) "$what $n here?" else "$what $n: open a folder") { flex1(); size(14.px); ellipsis() }
+                    button("Cancel", ButtonVariant.Ghost) { id("cancel-paste"); onClick { model.cancelClip() } }
+                    if (top is FilesScreen.Folder) {
+                        button(if (clip.move) "Move here" else "Copy here", ButtonVariant.Primary, enabled = !model.busy) {
+                            id("paste"); onClick { model.paste(top.path) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Div.dialogs() {
+        val palette = theme.palette
+        val item = renaming
+        dialog(item != null || naming, onClose = { renaming = null; naming = false }, title = if (item != null) "Rename" else "New folder") {
+            textField(nameText, placeholder = "Name", style = { id("name-field"); autoFocus() }) { nameText = it }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { onClick { renaming = null; naming = false } }
+                button(if (item != null) "Rename" else "Make", ButtonVariant.Primary, enabled = nameText.isNotBlank()) {
+                    id("confirm-name")
+                    onClick {
+                        val top = model.nav.top
+                        if (item != null) model.rename(item, nameText)
+                        else if (top is FilesScreen.Folder) model.makeFolder(top.path, nameText)
+                        renaming = null
+                        naming = false
+                    }
+                }
+            }
+        }
+        val trash = model.trash
+        dialog(confirmingEmpty, onClose = { confirmingEmpty = false }, title = "Empty the trash?") {
+            text("${trash.size} ${if (trash.size == 1) "item is" else "items are"} deleted for good.") { color(palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { onClick { confirmingEmpty = false } }
+                button("Delete", ButtonVariant.Danger) { id("confirm-empty"); onClick { model.emptyTrash(); confirmingEmpty = false } }
+            }
+        }
+    }
+
+    private fun ParentElement.smallButton(key: String, label: String, color: Color, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); h(36.px); px(12.px); row(); center(); cursorPointer(); drop(12f)
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
+    }
+
+    /** When a file was changed, short: the time today, the day before. */
+    private fun whenText(millis: Long): String {
+        val dates = model.dates
+        val day = dates.day(millis)
+        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
+    }
+}
+
+/** A round button with an outlined icon, as in the other apps' bars. */
+private fun ParentElement.iconButton(key: String, path: String, label: String, filled: Boolean = false, onTap: (() -> Unit)? = null) = div {
+    val palette = theme.palette
+    id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+    label(label)
+    active { bg(palette.surfacePressed) }
+    if (onTap != null) onClick { onTap() }
+    icon(path) {
+        size(24.px)
+        if (!filled) stroke(1.8f)
+        color(palette.text)
+    }
+}

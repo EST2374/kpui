@@ -1146,6 +1146,24 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
 - Access: the Storage Access Framework for single trees first; full access
   (`MANAGE_EXTERNAL_STORAGE`) only if the user turns it on, explained by U1.
 - Recent files, downloads, and categories (pictures, videos, documents, APKs) from `MediaStore`.
+- First part in: `files/` in `examples/apps`, `FilesActivity` in `examples/android`. With access
+  to all files (Android 11's settings page, asked from a page that says why; the old storage
+  permissions before), the app reads the shared storage as files (`DiskFiles`). The start has
+  recent files, categories (images, videos, audio, documents, APK files, archives; counted
+  from a walk through the storage, hidden folders and `Android/` left out), the downloads
+  and the storage with its room. Folders have a path bar whose parts jump up, a search
+  within the folder, sorting by name, date, size or type (kept), and hidden files on request.
+  A long press starts a selection: share, copy, move (into the folder opened next, with a
+  paste bar), rename, delete. Deleted files go to a trash (`.kpui-trash` at the root, with
+  where they came from) with an undo, restore and emptying, and are gone after thirty days.
+  Files open and are shared through `FilesProvider` (`content://`, read-only, granted per
+  file). `runFiles` on the desktop (`--folder=`); seven cases in `FilesTest` on real files
+  in a temporary folder, four screenshots. Checked on the S24 (release build) with its own
+  test folder: the access page and Android's settings, the categories of the real storage,
+  a long press, delete, restore, opening a text file in another app. Samsung's My Files was
+  not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
+  of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
+  compressing and extracting, thumbnails of pictures, details of a file, and a grid view.
 
 ### W5 · Weather
 
