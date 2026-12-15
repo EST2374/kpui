@@ -797,3 +797,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     stop, and the `VirtualClock` made it a plain test; `SettingsStore` kept the forecasts as
     text; `grid(); gridCols(2)` was the details; three `grow` boxes in a row were each day's
     bar on the scale of ten days.
+
+94. **`setKpuiContent` makes the root before it returns the view.** The camera's model needs
+    the `KpuiView` as it is made (the preview is added to it), and the root lambda makes the
+    model; `view` was not set yet, and the activity crashed on start. Workaround: make the
+    `KpuiView`, `setContent` and `setContentView` by hand, as `setKpuiContent` does. *Would
+    help:* the view handed to the lambda (`setKpuiContent { view -> ... }`), or a word in its
+    KDoc that the lambda runs before it returns.
+95. **Work launched before the window exists did not run in a shot.** The camera's picture of
+    the self-timer pressed the shutter before `HeadlessWindow` was made: the count, a `launch`
+    with a `delay`, never showed. Pressed inside the shot's block it did. *Would help:* a word
+    in the testing guide on which clock an entity's `launch` runs on before a window shows it.
+96. **What made W6 easy:** K12's `inPlace` was one argument for a preview with controls over
+    it; `onPinch`'s `scale` per step was the zoom; a `CameraHardware` interface with a
+    `SampleCamera` let the tests and the pictures run without a camera.
