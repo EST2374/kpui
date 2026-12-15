@@ -73,6 +73,18 @@ class RemoteTest {
     }
 
     @Test
+    fun aPeerThatNeverSpeaksEndsTheHandshakeInTime() = runTest {
+        // What a socket that connected to itself, or another service on the port, looks like.
+        val silent = Pipe()
+        val failed = assertFailsWith<RemoteException> {
+            RemoteProject.handshake(silent.client, TOKEN, RemoteProtocol.FILES, null, ::counting, timeoutMillis = 200)
+        }
+        assertTrue("in time" in failed.message.orEmpty(), failed.message)
+        // The transport is closed, so nothing waits on it any more.
+        assertEquals(null, silent.host.receive())
+    }
+
+    @Test
     fun theHostsLanguageServerAnswersThroughItsOwnConnection() = runTest {
         val echo = LanguageServerSpec("Echo", mapOf(".kt" to "kotlin")) { root -> EchoServer(root) }
         val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(echo), ::counting)
