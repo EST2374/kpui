@@ -22,6 +22,12 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WeatherView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import java.io.File
@@ -31,7 +37,8 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`), `--app=calculator`, `--app=notes` (made-up notes, or the Markdown files of `--folder=...`) or
+ * `~/Pictures`), `--app=calculator`, `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `--app=weather` (Open-Meteo, or made-up weather with `--sample`) or
  * `--app=launcher` one of the example apps;
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
@@ -105,6 +112,17 @@ fun main(args: Array<String>) {
             )
             window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }
             model.start()
+        }
+        "weather" -> application {
+            // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
+            val service = if ("--sample" in args) {
+                SampleWeather(System::currentTimeMillis)
+            } else {
+                OpenMeteo({ url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } })
+            }
+            val model = WeatherModel(service, Kpui.settings("weather"))
+            window(title = "Weather", width = 420, height = 820) { WeatherView(model) }
+            model.resume()
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.

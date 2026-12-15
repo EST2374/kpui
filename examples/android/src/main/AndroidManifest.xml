@@ -3,6 +3,8 @@
 
     <!-- The code editor opens projects on a computer over the network (roadmap EM4). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -331,6 +333,20 @@
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <activity
+            android:name=".WeatherActivity"
+            android:icon="@mipmap/ic_weather"
+            android:label="@string/weather_name"
+            android:taskAffinity="dev.kpui.examples.weather"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".CalculatorActivity"

@@ -1,0 +1,208 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.Place
+import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.WeatherKind
+import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WeatherPlatform
+import dev.kpui.examples.apps.weather.WeatherScreen
+import dev.kpui.examples.apps.weather.WeatherView
+import dev.kpui.examples.apps.weather.degrees
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** W5 of APPS-ROADMAP.md: the weather, its places, its search and what it keeps offline. */
+class WeatherTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private var now = SampleDates.DEC_6_2026_NOON
+    private val service = SampleWeather { now }
+    private val vienna = SampleWeather.PLACES[0]
+    private val lisbon = SampleWeather.PLACES[4]
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    /** Opens the app; with [location] it can ask for the phone's place, which the made-up user answers so. */
+    private fun open(
+        settings: SettingsStore = SettingsStore.inMemory(),
+        location: PermissionState? = null,
+        platform: WeatherPlatform = WeatherPlatform { Place("Graz", "Styria, Austria", 47.07, 15.44) },
+    ): Pair<HeadlessWindow, WeatherModel> {
+        lateinit var window: HeadlessWindow
+        val asker = if (location == null) null else object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }
+        val model = WeatherModel(service, settings, platform, asker, clock = { now })
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model) }
+        var answer = location
+        window.answerRequests = { request ->
+            if (request is PermissionRequest) {
+                // The dialog: a request that asks is granted.
+                if (request.ask) answer = PermissionState.Granted
+                PermissionAnswer(request.permissions.associateWith { answer ?: PermissionState.Granted })
+            } else {
+                request.fallback
+            }
+        }
+        host = window
+        model.resume()
+        window.advance(0)
+        return window to model
+    }
+
+    @Test
+    fun readsOpenMeteosForecastAndPlaces() {
+        val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
+        assertEquals(3600, forecast.offset)
+        assertEquals(240, forecast.hours.size)
+        assertEquals(10, forecast.days.size)
+        assertEquals(24, forecast.nextHours().size)
+        // Noon UTC is one o'clock in Vienna, the hour under way first.
+        assertEquals(13, forecast.hourOf(forecast.nextHours().first().time))
+        assertEquals("Sun", forecast.weekday(forecast.today!!))
+        assertEquals("07:25", forecast.clock(forecast.today!!.sunrise))
+        assertTrue(forecast.days.all { it.high >= it.low })
+
+        val places = OpenMeteo.readPlaces(
+            """{"results":[{"id":1,"name":"Köln","latitude":50.94,"longitude":6.96,"country":"Deutschland",""" +
+                """"admin1":"Nordrhein-Westfalen"},{"name":"Wien","latitude":48.21,"longitude":16.37,"country":"Österreich","admin1":"Wien"}],""" +
+                """"generationtime_ms":0.5}""",
+        )
+        assertEquals(listOf("Köln", "Wien"), places.map { it.name })
+        assertEquals("Nordrhein-Westfalen, Deutschland", places[0].region)
+        // A state of the town's own name is said once.
+        assertEquals("Österreich", places[1].region)
+        assertEquals(emptyList(), OpenMeteo.readPlaces("""{"generationtime_ms":0.3}"""))
+    }
+
+    @Test
+    fun weatherCodesAndDegrees() {
+        assertEquals(WeatherKind.Clear, WeatherKind.of(0))
+        assertEquals(WeatherKind.Fog, WeatherKind.of(48))
+        assertEquals(WeatherKind.Showers, WeatherKind.of(81))
+        assertEquals(WeatherKind.Thunder, WeatherKind.of(99))
+        assertEquals(WeatherKind.Overcast, WeatherKind.of(42))
+        assertFalse(WeatherKind.Overcast.wet)
+        assertTrue(WeatherKind.Drizzle.wet)
+        assertEquals("−3°", degrees(-2.6))
+        assertEquals("0°", degrees(-0.4))
+        assertEquals("12°", degrees(11.5))
+    }
+
+    @Test
+    fun aPlaceIsFoundByNameAndShown() {
+        val (window, model) = open()
+        assertTrue(window.shows("Where would you like the weather for?"))
+        window.clickText("Find a place")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.click("place-search")
+        window.window.textInput("Gr")
+        // The search waits for the typing to stop.
+        window.advance(100)
+        assertNull(model.results)
+        window.advance(WeatherModel.SEARCH_DELAY_MILLIS)
+        assertTrue(window.shows("Styria, Austria"))
+        window.clickText("Graz")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(WeatherScreen.Home, model.nav.top)
+        assertTrue(window.shows("Graz"))
+        assertTrue(window.shows("Updated just now"))
+        assertTrue(window.shows("Next 24 hours"))
+        assertTrue(window.shows("Today"))
+        assertEquals(1, service.fetches)
+    }
+
+    @Test
+    fun theWeatherIsKeptAndFetchedWhenOld() {
+        val settings = SettingsStore.inMemory()
+        val (_, first) = open(settings)
+        first.add(vienna)
+        first.add(lisbon)
+        host!!.advance(0)
+        assertEquals(2, service.fetches)
+        host!!.dispose()
+
+        // Back ten minutes later without a connection: what was kept shows at once.
+        now += 10 * 60_000L
+        service.offline = true
+        val (window, model) = open(settings)
+        assertEquals("Lisbon", model.place?.name)
+        assertTrue(window.shows("Lisbon"))
+        assertTrue(window.shows("Updated 10 min ago"))
+        assertEquals(2, service.fetches)
+
+        // Older than half an hour, it is fetched again; offline, the app says so and keeps it.
+        now += 25 * 60_000L
+        model.resume()
+        window.advance(0)
+        assertTrue(model.offline)
+        assertTrue(window.shows("Offline · updated 35 min ago"))
+        service.offline = false
+        window.click("refresh")
+        window.advance(0)
+        assertFalse(model.offline)
+        assertEquals(4, service.fetches)
+        assertTrue(window.shows("Updated just now"))
+    }
+
+    @Test
+    fun placesAreSwitchedAndRemoved() {
+        val (window, model) = open()
+        model.add(vienna)
+        model.add(lisbon)
+        window.advance(0)
+        model.step(-1)
+        window.advance(0)
+        assertEquals("Vienna", model.place?.name)
+        window.click("open-places")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Lisbon"))
+        window.click("remove-${vienna.id}")
+        window.advance(0)
+        assertEquals(listOf("Lisbon"), model.places.map { it.name })
+        assertEquals("Lisbon", model.place?.name)
+        window.clickText("Lisbon")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertEquals(WeatherScreen.Home, model.nav.top)
+    }
+
+    @Test
+    fun thePhonesPlaceComesFirstOnceAllowed() {
+        val (window, model) = open(location = PermissionState.Denied)
+        assertNull(model.here)
+        assertTrue(window.shows("Use my location"))
+        window.clickText("Use my location")
+        window.advance(0)
+        assertEquals(PermissionState.Granted, model.location)
+        val here = assertNotNull(model.here)
+        assertTrue(here.here)
+        assertEquals(Place.HERE, model.place?.id)
+        assertTrue(window.shows("Graz"))
+        assertNotNull(model.forecasts[Place.HERE])
+
+        // Allowed already, the next start finds it without a question.
+        host!!.dispose()
+        val (_, again) = open(location = PermissionState.Granted)
+        assertEquals("Graz", again.here?.name)
+    }
+}

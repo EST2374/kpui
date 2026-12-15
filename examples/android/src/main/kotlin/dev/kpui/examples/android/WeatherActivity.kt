@@ -1,0 +1,125 @@
+package dev.kpui.examples.android
+
+import android.app.Activity
+import android.content.Context
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import dev.kpui.Kpui
+import dev.kpui.android.KpuiView
+import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.Place
+import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WeatherPlatform
+import dev.kpui.examples.apps.weather.WeatherView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import kotlin.coroutines.resume
+
+/**
+ * The weather of APPS-ROADMAP.md (W5), from Open-Meteo: no account, no key, and no Google
+ * services, so the phone's place comes from Android's own `LocationManager` (the coarse
+ * location, from the network) and its name from `Geocoder`.
+ */
+class WeatherActivity : Activity() {
+    private lateinit var view: KpuiView
+    private val model by lazy {
+        WeatherModel(
+            OpenMeteo(::get, Locale.getDefault().language),
+            Kpui.settings("weather"),
+            AndroidLocation(applicationContext),
+            AndroidAsker(this) { view },
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        view = setKpuiContent { WeatherView(model) }
+    }
+
+    // Each time it comes to the front: the user may have allowed the location in the settings
+    // meanwhile, and a forecast older than half an hour is fetched again.
+    override fun onResume() {
+        super.onResume()
+        model.resume()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) model.release()
+        super.onDestroy()
+    }
+
+    private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("User-Agent", "kpui-weather-example")
+            val code = connection.responseCode
+            if (code !in 200..299) throw java.io.IOException("HTTP $code")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+/**
+ * Where the phone is, from the providers Android has without Google's services: the last
+ * position known when it is under an hour old, else a new one from the network (Android 11
+ * and later), waiting at most [TIMEOUT_MILLIS].
+ */
+private class AndroidLocation(private val context: Context) : WeatherPlatform {
+    private val manager = context.getSystemService(LocationManager::class.java)
+
+    @Suppress("MissingPermission")
+    override suspend fun locate(): Place? {
+        val manager = manager ?: return null
+        val providers = manager.getProviders(true)
+        val known = providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+        val location = if (known != null && System.currentTimeMillis() - known.time < 3_600_000L) {
+            known
+        } else {
+            current(manager, providers) ?: known
+        } ?: return null
+        return name(location)
+    }
+
+    @Suppress("MissingPermission")
+    private suspend fun current(manager: LocationManager, providers: List<String>): Location? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val provider = listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .firstOrNull { it in providers } ?: return null
+        return withTimeoutOrNull(TIMEOUT_MILLIS) {
+            suspendCancellableCoroutine { continuation ->
+                val cancel = android.os.CancellationSignal()
+                continuation.invokeOnCancellation { cancel.cancel() }
+                manager.getCurrentLocation(provider, cancel, context.mainExecutor) { continuation.resume(it) }
+            }
+        }
+    }
+
+    // The town's name from Android's geocoder, which needs the network; a position does without.
+    private suspend fun name(location: Location): Place = withContext(Dispatchers.IO) {
+        val address = runCatching {
+            @Suppress("DEPRECATION")
+            Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()
+        }.getOrNull()
+        val name = address?.locality ?: address?.subAdminArea ?: address?.adminArea ?: "My location"
+        val region = listOfNotNull(address?.adminArea, address?.countryName).filter { it != name }.joinToString(", ")
+        Place(name, region, location.latitude, location.longitude, here = true)
+    }
+
+    companion object {
+        const val TIMEOUT_MILLIS = 15_000L
+    }
+}

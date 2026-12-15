@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A sun behind a cloud, in outlines, as the app draws its weather. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M44,34 a10,10 0 1 1 -10,10 M44,24 v-3 M24,44 h-3 M29.9,29.9 l-2.1,-2.1 M58.1,29.9 l2.1,-2.1 M29.9,58.1 l-2.1,2.1" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"
+        android:pathData="M42,78 h33 a11,11 0 0 0 1.2,-21.9 A16,16 0 0 0 46,57.6 A10.5,10.5 0 0 0 42,78 z" />
+</vector>

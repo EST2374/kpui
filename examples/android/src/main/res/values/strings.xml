@@ -8,6 +8,7 @@
     <string name="photos_name">kpui Photos</string>
     <string name="calculator_name">kpui Calculator</string>
     <string name="notes_name">kpui Notes</string>
+    <string name="weather_name">kpui Weather</string>
     <string name="clock_name">kpui Clock</string>
     <string name="files_name">kpui Files</string>
     <string name="editor_name">kpui Editor</string>
