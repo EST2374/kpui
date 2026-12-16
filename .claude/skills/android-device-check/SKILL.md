@@ -13,6 +13,13 @@ description: Check a kpui change on an Android emulator or a real phone - build 
    `~/Android/Sdk/emulator/emulator -list-avds`, then
    `~/Android/Sdk/emulator/emulator -avd <name> -no-window -no-audio -no-boot-anim -no-snapshot-save &`.
 
+   **Let the maintainer watch.** With the
+   [android-screen](https://github.com/EST2374/android-screen) plugin installed, open its live
+   view before testing (its skill says how: a `launch.json` entry and `preview_start`); the
+   device's screen then shows in the desktop app's browser pane beside the conversation. Send
+   taps through it (`screen_view.py tap/swipe/text/key`) so they show as rings, and say each step
+   with `screen_view.py note "..."`. The S24 is mirrored only when the maintainer asks.
+
 2. **Build from a current branch.** A real phone may run the launcher as its home screen. Merge
    `origin/main` into the branch first, so the install does not take back fixes already on main.
    `./gradlew :examples:android:assembleDebug` (or `assembleRelease`, signed with the debug key,
