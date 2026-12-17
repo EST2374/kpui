@@ -297,7 +297,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
 
     override fun render(): Element = div {
         val palette = theme.palette
-        col(); flex1(); minH(0.px)
+        col(); flex1(); minH(0.px); relative()
         // A note's colour tints its page, to read and to write; a plain one keeps the window's.
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
@@ -369,6 +369,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             div { flex1(); minH(80.px) }
         }
         bottomBar()
+        insertFab()
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -512,52 +513,71 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         row(); itemsCenter(); h(52.px); px(8.px); flexNone(); bg(palette.surface)
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
-        // The checklist item, which is written most, keeps a button of its own beside the menus;
-        // an icon only, so that the two menus' names fit beside it on a phone.
         div {
-            id("add-item"); size(44.px); row(); center(); cursorPointer(); drop(14f); flexNone()
-            label("Checklist item")
+            id("add-item"); h(44.px); px(12.px); row(); itemsCenter(); gap(8.px); cursorPointer(); drop(14f); flexNone()
             active { bg(palette.surfacePressed) }
             onClick { draft.addItem() }
             icon(NoteIcons.Checklist) { size(22.px); stroke(1.7f); color(palette.accent) }
-        }
-        // Two menus, as the maintainer asked: what Markdown writes as text, and the components
-        // that the note shows as blocks of their own.
-        insertButton("insert-markdown", NoteIcons.Markdown, "Markdown", markdownOpen, { markdownOpen = it }) {
-            for ((label, snippet) in MarkdownSnippets) item(label) { draft.insert(snippet) }
-        }
-        insertButton("insert-components", NoteIcons.Components, "Components", componentsOpen, { componentsOpen = it }) {
-            item("Checklist item") { draft.addItem() }
-            for ((label, snippet) in ComponentSnippets) item(label) { draft.insert(snippet) }
+            text("Checklist") { size(14.px); weight(FontWeight.Medium) }
         }
         div { flex1() }
         val saved = model.notes.firstOrNull { it.name == draft.name }
         if (saved != null) {
-            text("Edited ${whenText(saved.modified)}") { pr(8.px); minW(0.px); size(12.px); color(palette.textMuted); ellipsis() }
+            // Left of the insert button, which floats over the bar's right end.
+            text("Edited ${whenText(saved.modified)}") { pr(76.px); minW(0.px); size(12.px); color(palette.textMuted); ellipsis() }
         }
     }
 
     private var markdownOpen by state(false)
     private var componentsOpen by state(false)
 
-    /** A button of the bar that opens a menu of what it inserts, upwards: below is the keyboard. */
-    private fun ParentElement.insertButton(
-        key: String,
-        path: String,
-        label: String,
-        open: Boolean,
-        setOpen: (Boolean) -> Unit,
-        items: MenuScope.() -> Unit,
-    ) = div {
+    private var fabOpen by state(false)
+
+    /**
+     * What can be inserted, behind a round button over the page's bottom right, where the thumb
+     * is (the maintainer's idea, instead of three buttons side by side in the bar): it unfolds
+     * into *Markdown* (text as Markdown writes it) and *Components* (blocks the note draws),
+     * and each of the two opens its menu.
+     */
+    private fun ParentElement.insertFab() = div {
         val palette = theme.palette
-        id(key); h(44.px); px(10.px); row(); itemsCenter(); gap(6.px); cursorPointer(); drop(14f); flexNone()
-        active { bg(palette.surfacePressed) }
-        onClick { setOpen(!open) }
-        icon(path) { size(20.px); stroke(1.8f); color(palette.accent) }
-        text(label) { size(14.px); weight(FontWeight.Medium) }
-        menu(open, onClose = { setOpen(false) }, placement = Placement.AboveStart) {
-            items()
+        id("insert"); absolute(); right(16.px); bottom(64.px); size(52.px); row(); center(); cursorPointer()
+        drop(18f); bg(palette.accent); shadow(rgba(0, 0, 0, 0.25f), 10.px)
+        label("Insert")
+        // The field being written in keeps the focus, and the keyboard stays.
+        keepFocus()
+        active { opacity(0.8f) }
+        onClick { fabOpen = !fabOpen }
+        icon(if (fabOpen) NoteIcons.Close else AppIcons.Plus) { size(24.px); stroke(2f); color(palette.onAccent) }
+        popover(open = fabOpen, onClose = { fabOpen = false }, placement = Placement.AboveEnd, takesFocus = false) {
+            col(); itemsEnd(); gap(10.px); pb(12.px)
+            keepFocus()
+            fabAction("insert-markdown", NoteIcons.Markdown, "Markdown") { markdownOpen = true }
+            fabAction("insert-components", NoteIcons.Components, "Components") { componentsOpen = true }
         }
+        menu(markdownOpen, onClose = { markdownOpen = false }, placement = Placement.AboveEnd) {
+            section("Markdown")
+            for ((label, snippet) in MarkdownSnippets) item(label) { draft.insert(snippet) }
+        }
+        menu(componentsOpen, onClose = { componentsOpen = false }, placement = Placement.AboveEnd) {
+            section("Components")
+            item("Checklist item") { draft.addItem() }
+            for ((label, snippet) in ComponentSnippets) item(label) { draft.insert(snippet) }
+        }
+    }
+
+    /** One of the unfolded choices: its name on a pill with its icon. */
+    private fun ParentElement.fabAction(key: String, path: String, label: String, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); h(44.px); px(16.px); row(); itemsCenter(); gap(8.px); cursorPointer()
+        roundedFull(); bg(palette.surface); shadow(rgba(0, 0, 0, 0.2f), 8.px)
+        active { bg(palette.surfacePressed) }
+        onClick {
+            fabOpen = false
+            onTap()
+        }
+        icon(path) { size(20.px); stroke(1.8f); color(palette.accent) }
+        text(label) { size(15.px); weight(FontWeight.Medium) }
     }
 
     private companion object {

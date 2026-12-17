@@ -699,7 +699,7 @@ private fun appShots(shot: Shot) {
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap()) {
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList()) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
@@ -723,6 +723,12 @@ private fun appShots(shot: Shot) {
                 window.advance(0)
                 window.renderFrame()
             }
+            // Taps on the open note, a frame apart: the insert button and its menus.
+            for (key in taps) {
+                window.click(key)
+                window.advance(0)
+                window.renderFrame()
+            }
             if (present != null) {
                 model.present()
                 repeat(present) { model.turn(1) }
@@ -732,6 +738,8 @@ private fun appShots(shot: Shot) {
     }
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
+    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("insert"))
+    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("insert", "insert-components"))
     notes("notes-wide", 900, 700, ThemeMode.Light)
     notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)

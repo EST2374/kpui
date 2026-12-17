@@ -406,11 +406,13 @@ class NotesTest {
     }
 
     @Test
-    fun theBarHasAMenuForMarkdownAndOneForComponents() {
+    fun theInsertButtonUnfoldsIntoMarkdownAndComponents() {
         val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory())
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.window.textInput("Menus")
+        window.renderFrame()
+        window.click("insert")
         window.renderFrame()
         window.click("insert-markdown")
         window.renderFrame()
@@ -422,6 +424,8 @@ class NotesTest {
         window.renderFrame()
         assertTrue(model.draft!!.body().contains("### Subheading"))
 
+        window.click("insert")
+        window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         assertTrue(window.shows("Toggle list"))
@@ -430,6 +434,8 @@ class NotesTest {
         window.renderFrame()
         assertTrue(model.draft!!.body().contains("> [!TIP]"))
 
+        window.click("insert")
+        window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         window.clickText("Checklist item")
@@ -444,6 +450,8 @@ class NotesTest {
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -460,6 +468,8 @@ class NotesTest {
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
         // "Components" adds the pattern: an item with a deeper one under it.
+        window.click("insert")
+        window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         window.clickText("Toggle list")
@@ -486,6 +496,8 @@ class NotesTest {
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
         window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
@@ -510,11 +522,15 @@ class NotesTest {
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
         window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.renderFrame()
         // The first table has the focus: a second one goes after it.
+        window.click("insert")
+        window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
@@ -532,6 +548,8 @@ class NotesTest {
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()

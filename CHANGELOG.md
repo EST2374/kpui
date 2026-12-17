@@ -6,8 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
-- The notes' editor splits "Insert" into a Markdown menu (headings, lists, quote, code, link,
-  divider) and a Components menu (checklist item, table, toggle list, callouts).
+- The notes' editor has a round insert button that unfolds into a Markdown menu (headings,
+  lists, quote, code, link, divider) and a Components menu (checklist item, table, toggle
+  list, callouts), in place of the bar's single "Insert".
 - `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
   picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
