@@ -87,9 +87,11 @@
     }
 
     // WebGPU for the renderer's tests: Chrome on Linux offers it only behind this flag, and
-    // headless without a GPU it runs on SwiftShader's Vulkan, which Chrome brings along.
+    // headless without a GPU it runs on SwiftShader's Vulkan, which Chrome brings along. Newer
+    // Chromes (159 on GitHub's runner image of 2026-12-14) no longer fall back to SwiftShader on
+    // their own: without --enable-unsafe-swiftshader, requestAdapter() answers null there.
     for (const launcher of Object.values(config.customLaunchers || {})) {
-        launcher.flags = (launcher.flags || []).concat(['--enable-unsafe-webgpu']);
+        launcher.flags = (launcher.flags || []).concat(['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader']);
     }
 
     // `:kpui-web:bench` (KPUI_WEB_BENCH) measures what a gallery frame costs. A headless Chrome
