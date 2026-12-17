@@ -1156,6 +1156,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
   the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
   `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
+  file under its own name — the Storage Access Framework's document tree on Android, a Swing
+  chooser on the desktop; the trash is not part of it. Exporting again writes over the files
+  an earlier export left, in place: the folder's documents are listed once (its children, not
+  the folder itself) and nothing is ever deleted (`DocumentTreeFolder`). The folder's grant is
+  taken to last, only the last folder's is kept, and the next picker opens there
+  (`ExportFolderMemory`). The files are written off the UI thread; a failing picker or write
+  ends the export with a message saying how far it got, and a second tap while one runs does
+  nothing. Six cases in `NotesTest`, a screenshot of the menu. Not yet checked on a phone.
 
 ### W4 · Files
 
