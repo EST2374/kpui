@@ -38,6 +38,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   tap, quotes, code, tables, pictures and inline bold, italic, code and links; "Insert" adds
   such blocks while writing; and a presentation mode shows a note as slides, one per section,
   turned by a tap, a swipe or the arrow keys (APPS-ROADMAP.md, W3).
+- The notes example gains Notion-like blocks (APPS-ROADMAP.md, W3): its editor shows a table
+  block as a grid of cells, with keys under it for rows and columns, and a callout
+  (`> [!NOTE]`, GitHub's alerts) shows as a card in its kind's colour with an icon, in the
+  reading view and the presentation.
+- The notes example folds toggle lists (APPS-ROADMAP.md, W3): in the reading view and the
+  presentation, an item with deeper items under it hides them on a tap of its chevron, on
+  screen only, the file keeping the list as it is written; "Insert" adds the pattern. It also
+  reads `==highlight==` as a wash behind the words, kept in the file as it is written.
 - `kpui-core`: `Text.singleLine()` keeps a text on one line and makes it exactly as wide as its
   characters, where other texts round their width up to a whole pixel. A row of such texts puts
   each character where one text of them all would: the editor's code, coloured token by token,
