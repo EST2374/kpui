@@ -140,6 +140,9 @@ internal class ViewCache(
 
     var painted = false
 
+    /** [Window.paintTransformDepth] as this view began to paint, see ViewElement.paint. */
+    var paintTransformDepth = 0
+
     /** [LayoutNode.layoutPass] of [node] when it was painted: unchanged means same geometry. */
     var paintedPass = 0
 

@@ -127,6 +127,12 @@ data class Style(
     var underline: Boolean? = null,
     var strikethrough: Boolean? = null,
     var textShadow: TextShadow? = null,
+    // Last, so that the constructor and the components of the properties before stay as they
+    // were for code compiled against an earlier release.
+    /** How far this element's paint is moved right from where it is laid out ([translate]). */
+    var translateX: Float = 0f,
+    /** How far this element's paint is moved down from where it is laid out ([translate]). */
+    var translateY: Float = 0f,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||

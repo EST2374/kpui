@@ -69,6 +69,26 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
   and its language servers, and the phone (or `--remote=` on a desktop) edits it with the
   desktop's diagnostics and completion.
+- `kpui-core`: `ZoomPan` and the `zoomPan` builders (roadmap K9): a container a pinch zooms and
+  a drag pans, as a photo viewer's picture. The pinch zooms about the point between the fingers
+  and stops at 1 and `maxZoom`, a double tap zooms one step about the tap and a second goes
+  back, a drag pans and rubber-bands past the edges, and a lift glides the picture back to
+  where its content covers the box. At a zoom of 1 the drag belongs to the container around it;
+  zoomed in, it hands the press to a `pager` there once the picture's edge is reached, and the
+  pager adopts it where the finger is.
+- `kpui-core`: `Styled.translate(x, y)` moves an element's paint from where it is laid out, as
+  a pressed tile sinks a pixel; what a press grabs moves with it. Inside, the pager and the
+  zoom paint their children moved and scaled the same way, without laying them out again, and
+  views kept in their cache move with them. `Style` gains `translateX` and `translateY` as its
+  last properties.
+- `kpui-core`: `Pager` and the `pager` builders (roadmap K11): pages side by side that a drag
+  follows and a fling turns, as a launcher's home pages or a photo viewer's pictures. Only the
+  pages near the shown one are built, as a list's rows are, and the page index is controlled
+  state: a `page` set from outside jumps there, a release reports the page it decided on, and a
+  caller that refuses the report sees the pages go back. A flick turns one page, a slow release
+  keeps the page the position is more than half into, and the glide there follows the finger's
+  speed; past the first and the last page the drag stops at the edge. Each page is a column as
+  tall as the pager, and so is a `zoomPan`: what they hold with `flex1()` fills them.
 - `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
   a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
   typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the
