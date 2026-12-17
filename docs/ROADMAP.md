@@ -1386,13 +1386,17 @@ on-screen keyboard work in the gallery's text field.
     only one. `SdlTouchTest` drives it with SDL events under the offscreen driver.
     Checked on a laptop's touchscreen (Goodix, Wayland): taps, scrolling, long presses and
     pinches arrive as kpui's gestures, and a tap is one click.
-  - Left for a phone: whether Phosh's squeekboard and Plasma's Maliit answer the
-    `SDL_StartTextInput` a focused field already sends (`text-input-v3`); the keyboard's
-    height, which SDL does not report on Wayland, but which a layer-shell keyboard with an
-    exclusive zone gives as a smaller window (a resize, which redraws); rotation and fractional
-    scale, which arrive as `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` and
-    `SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED` and redraw today. Each is checked on hardware with
-    part 2, and the platform's touch slop and long-press time measured there.
+  - What a machine without a phone can pin, in `SdlWindowTest` under SDL's offscreen driver
+    (2026-12-15): a focused field turns SDL's text input on, the cue an on-screen keyboard waits
+    for, and off when the field loses the focus; a smaller window (resized by the program, as
+    a keyboard's exclusive zone would by the compositor) is laid out again, and
+    `SDL_SetTextInputArea` follows the layout; a change of the pixel size or of the display's
+    scale asks for a frame.
+  - Left for a phone (checked on hardware with part 2): whether Phosh's squeekboard and Plasma's
+    Maliit answer the `SDL_StartTextInput` a focused field sends (`text-input-v3`); the
+    keyboard's exclusive zone as the compositor's resize; rotation and fractional scale drawing
+    at the new size and scale, and whether the screen reader's tree needs its scale again after
+    a change of the display's scale; the platform's touch slop and long-press time.
 
 ### Layout track (independent)
 
