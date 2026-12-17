@@ -65,6 +65,28 @@ class FilesTest {
     }
 
     @Test
+    fun picturesAndVideosHaveAPreviewAndOtherFilesTheirIcon() {
+        SampleFiles.create(root, now)
+        val asked = ArrayList<Pair<String, FileKind>>()
+        val source = DiskFiles(root, io = Dispatchers.Unconfined, pictures = { file, kind ->
+            asked.add(file.name to kind)
+            object : ImageRequest() {
+                override val key: Any = file.path
+                override suspend fun load(width: Int, height: Int): Image? = null
+            }
+        })
+        val model = FilesModel(source, SettingsStore.inMemory(), SampleDates(), object : FilesPlatform {})
+        fun item(path: String) = FileItem(path, folder = false, size = 1, modified = now)
+        assertTrue(model.preview(item("DCIM/Camera/20261206_101512.jpg")) != null)
+        assertTrue(model.preview(item("DCIM/Camera/20261201_090210.mp4")) != null)
+        assertEquals(null, model.preview(item("Download/train-tickets.pdf")))
+        assertEquals(null, model.preview(FileItem("DCIM", folder = true, size = 3, modified = now)))
+        assertEquals(listOf("20261206_101512.jpg" to FileKind.Image, "20261201_090210.mp4" to FileKind.Video), asked)
+        // Without a host's decoder every file keeps its icon.
+        assertEquals(null, FilesModel(DiskFiles(root, io = Dispatchers.Unconfined)).preview(item("DCIM/Camera/20261206_101512.jpg")))
+    }
+
+    @Test
     fun theStartShowsCategoriesRecentFilesAndTheStorage() {
         val (window, model) = open()
         assertTrue(window.shows("Recent files"))

@@ -1206,7 +1206,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a long press, delete, restore, opening a text file in another app. Samsung's My Files was
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
   of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
-  compressing and extracting, thumbnails of pictures, details of a file, and a grid view.
+  compressing and extracting, details of a file, and a grid view.
+- Previews (from the maintainer's ideas, as in Samsung's My Files): pictures and videos show
+  themselves in their rows (a video with a play mark) and as wide cards among the recent
+  files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
+  (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
+  `FileImage`. The kind's icon stays under a preview until it has loaded.
 
 ### W5 · Weather
 

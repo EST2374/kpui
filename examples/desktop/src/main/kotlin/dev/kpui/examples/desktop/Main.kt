@@ -116,7 +116,9 @@ fun main(args: Array<String>) {
                     runCatching { java.awt.Desktop.getDesktop().open(File(folder, item.path)) }.isSuccess
             }
             val model = dev.kpui.examples.apps.files.FilesModel(
-                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name), Kpui.settings("files"), SystemDates, platform,
+                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name, pictures = { file, kind ->
+                    if (kind == dev.kpui.examples.apps.files.FileKind.Image) dev.kpui.desktop.FileImage(file) else null
+                }), Kpui.settings("files"), SystemDates, platform,
             )
             window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }
             model.start()
