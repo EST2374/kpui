@@ -1145,6 +1145,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   back. Left: the title field of the editor shows the end of a long title instead of its
   start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
   (apps 51).
+- **Colours.** A note can be tinted: six colours and none, chosen from the editor's menu, kept
+  in the settings like the pins (never in the Markdown file), kept in the trash and gone when
+  the note is deleted for good or expires there; the card in the list and the open page, to
+  read and to write, take the colour in the light and the dark theme. Two cases in
+  `NotesTest`, two screenshots. Not yet checked on a phone.
 
 ### W4 · Files
 

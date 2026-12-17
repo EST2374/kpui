@@ -71,6 +71,10 @@ class NotesModel(
     var pinned: Set<String> by state(emptySet())
         private set
 
+    /** The colour of every note that has one, by its file's name. */
+    var colors: Map<String, NoteColor> by state(emptyMap())
+        private set
+
     /** What the search field holds. */
     var query: String by state("")
 
@@ -112,6 +116,7 @@ class NotesModel(
     init {
         pinned = settings.lines(PINNED).toSet()
         reading = settings[READING] == "true"
+        colors = readColors()
     }
 
     /** The pinned notes that match [query], the last changed first. */
@@ -139,7 +144,10 @@ class NotesModel(
             // Notes longer in the trash than its days are gone for good.
             val limit = dates.now() - TRASH_DAYS * DAY
             val (old, kept) = bin.partition { it.modified < limit }
-            for (note in old) store.delete(note.name, Shelf.Trash)
+            for (note in old) {
+                store.delete(note.name, Shelf.Trash)
+                forgetColor(note.name)
+            }
             notes = read
             trash = kept.sortedByDescending { it.modified }
             loaded = true
@@ -310,6 +318,26 @@ class NotesModel(
         settings.setLines(PINNED, pinned)
     }
 
+    /** The colour the note [name]'s card and page show. */
+    fun colorOf(name: String): NoteColor = colors[name] ?: NoteColor.None
+
+    /** Gives the note [name] the [color]; [NoteColor.None] takes it off. */
+    fun setColor(name: String, color: NoteColor) {
+        if (colorOf(name) == color) return
+        colors = if (color == NoteColor.None) colors - name else colors + (name to color)
+        settings.setLines(COLORS, colors.map { "${it.key}\t${it.value.name}" })
+    }
+
+    // One line per note, its file's name and its colour's; a line that is not one is skipped.
+    private fun readColors(): Map<String, NoteColor> = settings.lines(COLORS).mapNotNull { line ->
+        val name = line.substringBefore('\t', "")
+        val color = NoteColor.entries.firstOrNull { it.name == line.substringAfter('\t', "") }
+        if (name.isEmpty() || color == null || color == NoteColor.None) null else name to color
+    }.toMap()
+
+    // The colour of a note that is gone for good is gone with it; one in the trash keeps it.
+    private fun forgetColor(name: String) = setColor(name, NoteColor.None)
+
     /** Moves the note [name] to the trash; [undoTrash] brings it back for a few seconds. */
     fun moveToTrash(name: String) {
         saveNow()
@@ -367,11 +395,15 @@ class NotesModel(
     fun deleteForever(note: Note) {
         store.delete(note.name, Shelf.Trash)
         trash = trash.filter { it.name != note.name }
+        forgetColor(note.name)
     }
 
     /** Deletes everything in the trash for good. */
     fun emptyTrash() {
-        for (note in trash) store.delete(note.name, Shelf.Trash)
+        for (note in trash) {
+            store.delete(note.name, Shelf.Trash)
+            forgetColor(note.name)
+        }
         trash = emptyList()
     }
 
@@ -398,6 +430,7 @@ class NotesModel(
 
         private const val DAY = 86_400_000L
         private const val PINNED = "pinned"
+        private const val COLORS = "colors"
         private const val READING = "reading"
     }
 }

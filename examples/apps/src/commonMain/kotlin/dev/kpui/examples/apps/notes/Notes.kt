@@ -160,6 +160,21 @@ data class NoteBlock(val id: Int, val text: String, val item: Boolean = false, v
 data class PreviewLine(val text: String, val item: Boolean = false, val checked: Boolean = false)
 
 /**
+ * The colour of a note's card and page, as other notes apps tint theirs: each colour as an RGB
+ * value for the [light] and the [dark] theme. [None] is the app's plain surface. A note's
+ * colour is kept in the settings, not in its Markdown file, which stays as it was written.
+ */
+enum class NoteColor(val label: String, val light: Int, val dark: Int) {
+    None("None", 0, 0),
+    Amber("Amber", 0xFBE9A6, 0x4F4020),
+    Green("Green", 0xCDE8D5, 0x21432F),
+    Blue("Blue", 0xC9E1F2, 0x22374D),
+    Pink("Pink", 0xF6CBD9, 0x4B2A38),
+    Lavender("Lavender", 0xDDD3F0, 0x362D52),
+    Grey("Grey", 0xE8E8E4, 0x3A3A37),
+}
+
+/**
  * The notes as files in [folder] (`*.md`, also `*.txt` put there by hand), the trash in its
  * `.trash` folder. A file is written next to its place and then renamed, so a crash never leaves
  * half a note. The files' modification time is the note's [Note.modified].

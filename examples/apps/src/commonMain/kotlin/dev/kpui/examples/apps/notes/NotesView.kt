@@ -34,6 +34,12 @@ private object NoteIcons {
 /** The drop shape of kpui's apps: round but for the top-right corner. */
 private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
 
+/** What a note tinted [color] shows in this theme: its card, its page, its swatch. */
+private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
+    NoteColor.None -> theme.palette.surface
+    else -> rgb(if (theme.isDark) color.dark else color.light)
+}
+
 /**
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
  * note open for writing, and the trash. On a wide window the list shows two columns of cards.
@@ -138,7 +144,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     private fun ParentElement.noteCard(note: Note) = div {
         val palette = theme.palette
         id("note-${note.name}"); col(); gap(6.px); flex1(); minW(0.px); p(14.px); cursorPointer()
-        drop(18f); bg(palette.surface)
+        drop(18f); bg(tinted(theme, model.colorOf(note.name)))
         active { opacity(0.7f) }
         onClick { model.open(note) }
         val (title, body) = NoteText.split(note.text)
@@ -258,6 +264,9 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     override fun render(): Element = div {
         val palette = theme.palette
         col(); flex1(); minH(0.px)
+        // A note's colour tints its page, to read and to write; a plain one keeps the window's.
+        val color = model.colorOf(draft.name)
+        if (color != NoteColor.None) bg(tinted(theme, color))
         div {
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
             iconButton("note-back", AppIcons.Back, "Back") { model.close() }
@@ -274,6 +283,26 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             // The menu hangs from its button, so it opens below it.
             iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
                 menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    section("Colour")
+                    div {
+                        row(); itemsCenter(); gap(6.px); px(10.px); pb(8.px); pt(2.px)
+                        for (swatch in NoteColor.entries) {
+                            div {
+                                id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
+                                label(swatch.label)
+                                bg(tinted(theme, swatch))
+                                when {
+                                    swatch == color -> border(2.px, palette.text)
+                                    swatch == NoteColor.None -> border(1.5.px, palette.border)
+                                }
+                                active { opacity(0.7f) }
+                                onClick {
+                                    model.setColor(draft.name, swatch)
+                                    menuOpen = false
+                                }
+                            }
+                        }
+                    }
                     if (draft.hasItems) {
                         item("Untick all") { draft.uncheckAll() }
                         item("Remove ticked items") { draft.removeChecked() }

@@ -696,9 +696,11 @@ private fun appShots(shot: Shot) {
     }, ringing = true)
 
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
-    // columns on a wide window; a note with Markdown to read, and presented as slides.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null) {
+    // columns on a wide window; a note with Markdown to read, and presented as slides; notes
+    // tinted in their colours, in the list and open in the dark.
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap()) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
+        for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -723,6 +725,14 @@ private fun appShots(shot: Shot) {
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
     notes("notes-markdown-dark", 390, 800, ThemeMode.Dark, open = "talk.md", read = true)
     notes("notes-present", 390, 800, ThemeMode.Light, open = "talk.md", present = 2)
+    val tints = mapOf(
+        "shopping.md" to dev.kpui.examples.apps.notes.NoteColor.Amber,
+        "trip.md" to dev.kpui.examples.apps.notes.NoteColor.Blue,
+        "soup.md" to dev.kpui.examples.apps.notes.NoteColor.Green,
+        "ideas.md" to dev.kpui.examples.apps.notes.NoteColor.Pink,
+    )
+    notes("notes-coloured", 390, 800, ThemeMode.Light, colours = tints)
+    notes("notes-coloured-dark", 390, 800, ThemeMode.Dark, open = "trip.md", colours = tints)
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
