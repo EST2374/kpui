@@ -2,6 +2,11 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.notes.DocumentTree
+import dev.kpui.examples.apps.notes.DocumentTreeFolder
+import dev.kpui.examples.apps.notes.ExportFolderMemory
+import dev.kpui.examples.apps.notes.ExportResult
+import dev.kpui.examples.apps.notes.FolderGrants
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.Markdown
 import dev.kpui.examples.apps.notes.MdAlign
@@ -13,6 +18,7 @@ import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NoteColor
 import dev.kpui.examples.apps.notes.NoteText
+import dev.kpui.examples.apps.notes.NotesFolder
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesScreen
@@ -20,7 +26,11 @@ import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.notesThemes
 import dev.kpui.examples.apps.notes.Shelf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -54,8 +64,9 @@ class NotesTest {
         settings: SettingsStore = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)),
         platform: NotesPlatform = object : NotesPlatform {},
         width: Int = 390,
+        io: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     ): Pair<HeadlessWindow, NotesModel> {
-        val model = NotesModel(store, settings, SampleDates(), platform)
+        val model = NotesModel(store, settings, SampleDates(), platform, io)
         val window = HeadlessWindow(width, 800, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
         host = window
         model.start()
@@ -543,6 +554,191 @@ class NotesTest {
         window.window.keyDown(Keys.Enter)
         window.renderFrame()
         assertEquals(listOf("1. First\n\n2. Second"), model.draft!!.blocks.map { it.text })
+    }
+
+    /** A platform whose picker answers with [folder], counting how often it was asked. */
+    private class ExportPlatform(val folder: suspend () -> NotesFolder?) : NotesPlatform {
+        var asked = 0
+        override suspend fun pickExportFolder(): NotesFolder? {
+            asked++
+            return folder()
+        }
+    }
+
+    /** A folder that keeps what is written, by name. */
+    private class MapFolder(val failAfter: Int = Int.MAX_VALUE) : NotesFolder {
+        val files = LinkedHashMap<String, String>()
+        override fun write(name: String, text: String) {
+            if (files.size == failAfter) throw IOException("No space left")
+            files[name] = text
+        }
+    }
+
+    private fun HeadlessWindow.export() {
+        click("list-menu")
+        renderFrame()
+        click("menu-export")
+        renderFrame()
+    }
+
+    @Test
+    fun exportWritesEveryNoteIntoThePickedFolderOffTheUiThread() {
+        val folder = MapFolder()
+        // A dispatcher that runs at once but says whether the write went through it.
+        var onIo = false
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                onIo = true
+                try { block.run() } finally { onIo = false }
+            }
+        }
+        val writesOnIo = ArrayList<Boolean>()
+        val watched = object : NotesFolder {
+            override fun write(name: String, text: String) {
+                writesOnIo += onIo
+                folder.write(name, text)
+            }
+        }
+        val (window, model) = open(platform = ExportPlatform { watched }, io = io)
+        window.export()
+        // Every note as its Markdown file, the trash not among them, each written on `io`.
+        assertEquals(SampleNotes.notes.associate { it.name to it.text }, folder.files)
+        assertEquals(List(SampleNotes.notes.size) { true }, writesOnIo)
+        assertEquals(ExportResult(SampleNotes.notes.size, SampleNotes.notes.size), model.exported)
+        assertFalse(model.exporting)
+        val message = "${SampleNotes.notes.size} notes exported"
+        assertTrue(window.shows(message))
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.renderFrame()
+        assertFalse(window.shows(message))
+    }
+
+    @Test
+    fun aFailingExportSaysSoAndTheAppGoesOn() {
+        // The folder fills up after two notes.
+        val (window, model) = open(platform = ExportPlatform { MapFolder(failAfter = 2) })
+        window.export()
+        val total = SampleNotes.notes.size
+        assertEquals(ExportResult(2, total, "No space left"), model.exported)
+        assertTrue(window.shows("Export failed after 2 of $total"))
+        assertTrue(window.shows("No space left"))
+        assertFalse(model.exporting)
+        // The picker itself failing is reported the same way, and the next export can start.
+        val (window2, model2) = open(platform = ExportPlatform { throw IllegalStateException("No picker") })
+        window2.export()
+        assertEquals(ExportResult(0, total, "No picker"), model2.exported)
+        assertFalse(model2.exporting)
+        assertTrue(window2.shows("Export failed after 0 of $total"))
+        assertTrue(window2.shows("No picker"))
+    }
+
+    @Test
+    fun aCancelledExportWritesNothingAndWithoutNotesNoFolderIsAskedFor() {
+        val empty = ExportPlatform { null }
+        val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory(), platform = empty)
+        window.export()
+        assertEquals(0, empty.asked)
+        assertTrue(window.shows("No notes to export"))
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.renderFrame()
+        assertFalse(window.shows("No notes to export"))
+        assertNull(model.exported)
+        // With notes the picker comes up, and the user lets it be.
+        val cancelled = ExportPlatform { null }
+        val (window2, model2) = open(platform = cancelled)
+        window2.export()
+        assertEquals(1, cancelled.asked)
+        assertNull(model2.exported)
+        assertFalse(model2.exporting)
+    }
+
+    @Test
+    fun aSecondExportWaitsForTheFirstAndWhatWasTypedMeanwhileGoesWithIt() {
+        val answer = CompletableDeferred<NotesFolder?>()
+        val platform = ExportPlatform { answer.await() }
+        val (window, model) = open(platform = platform)
+        window.export()
+        assertTrue(model.exporting)
+        // A second tap while the picker is up asks for no second folder.
+        model.export()
+        assertEquals(1, platform.asked)
+        // A note changed while the picker is up goes out as it is then.
+        model.open(model.notes.first { it.name == "door-code.md" })
+        model.draft!!.edit(model.draft!!.blocks.first().id, "Gate 1234")
+        val folder = MapFolder()
+        answer.complete(folder)
+        window.advance(0)
+        assertEquals("# Door code\n\nGate 1234", folder.files["door-code.md"])
+        assertFalse(model.exporting)
+    }
+
+    /** A provider's folder in memory: documents by id, and what was asked of it. */
+    private class FakeTree(names: Map<String, String>) : DocumentTree {
+        val documents = names.entries.associate { (name, text) -> "id-$name" to (name to text) }.toMutableMap()
+        var listings = 0
+        override fun children(): Map<String, String> {
+            listings++
+            return documents.entries.associate { (id, doc) -> doc.first to id }
+        }
+        override fun create(name: String): String {
+            val id = "new-$name"
+            documents[id] = name to ""
+            return id
+        }
+        override fun overwrite(id: String, bytes: ByteArray) {
+            val (name, _) = documents.getValue(id)
+            documents[id] = name to bytes.decodeToString()
+        }
+        fun byName(): Map<String, String> = documents.values.groupBy({ it.first }, { it.second }).mapValues { it.value.single() }
+    }
+
+    @Test
+    fun anExportIntoADocumentTreeWritesOverItsEarlierFilesAndDeletesNothing() {
+        val tree = FakeTree(mapOf("soup.md" to "an older, longer soup", "photo.jpg" to "jpeg"))
+        val folder = DocumentTreeFolder(tree)
+        folder.write("soup.md", "soup")
+        folder.write("books.md", "books")
+        // The earlier file is written over in place, a new one created once; the folder's
+        // other files stay, and its children are read once for the whole export.
+        assertEquals(mapOf("soup.md" to "soup", "photo.jpg" to "jpeg", "books.md" to "books"), tree.byName())
+        assertEquals("soup", tree.documents.getValue("id-soup.md").second)
+        assertEquals(1, tree.listings)
+        // Exporting again makes no copies.
+        val again = DocumentTreeFolder(tree)
+        again.write("soup.md", "soup 2")
+        again.write("books.md", "books 2")
+        assertEquals(mapOf("soup.md" to "soup 2", "photo.jpg" to "jpeg", "books.md" to "books 2"), tree.byName())
+        assertEquals(3, tree.documents.size)
+    }
+
+    @Test
+    fun theExportFolderKeepsOneLastingGrant() {
+        val taken = ArrayList<String>()
+        val released = ArrayList<String>()
+        val grants = object : FolderGrants {
+            override fun take(uri: String) { taken += uri }
+            override fun release(uri: String) {
+                released += uri
+                if (uri == "gone") throw SecurityException("No grant for $uri")
+            }
+        }
+        val settings = SettingsStore.inMemory()
+        val memory = ExportFolderMemory(settings, grants)
+        assertNull(memory.last)
+        memory.picked("tree-a")
+        assertEquals(listOf("tree-a"), taken)
+        assertEquals("tree-a", memory.last)
+        // The same folder again keeps its grant; another one releases the one before.
+        memory.picked("tree-a")
+        assertEquals(emptyList(), released)
+        memory.picked("tree-b")
+        assertEquals(listOf("tree-a"), released)
+        assertEquals("tree-b", ExportFolderMemory(settings, grants).last)
+        // A grant that is gone already does not stop the next export.
+        memory.picked("gone")
+        memory.picked("tree-c")
+        assertEquals(listOf("tree-a", "tree-b", "gone"), released)
+        assertEquals("tree-c", memory.last)
     }
 
     @Test

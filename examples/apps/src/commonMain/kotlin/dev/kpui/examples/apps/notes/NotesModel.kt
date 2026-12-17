@@ -5,8 +5,13 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.SampleDates
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** The screens of the notes app. */
 sealed interface NotesScreen {
@@ -39,7 +44,31 @@ interface NotesPlatform {
 
     /** A presentation starts ([on]) or ends: the platform may hide its bars and keep the screen on. */
     fun presenting(on: Boolean) {}
+
+    /**
+     * Asks the user for a folder to export the notes into (Android's Storage Access Framework,
+     * a directory chooser on the desktop) and answers with it, or with `null` when the user
+     * cancelled. Runs on the UI thread and suspends while the picker is up; `null` by default,
+     * where a platform has no picker.
+     */
+    suspend fun pickExportFolder(): NotesFolder? = null
 }
+
+/** A folder the notes are exported into, as [NotesPlatform.pickExportFolder] picked it. */
+interface NotesFolder {
+    /**
+     * Writes [text] into the file [name] of the folder, replacing a file of that name. Called
+     * off the UI thread, one note after the other; an exception (an `IOException` when the
+     * folder is full or gone) ends the export and is reported to the user.
+     */
+    fun write(name: String, text: String)
+}
+
+/**
+ * How the last export went: [written] of [total] notes reached the folder, and [failed] says
+ * why the rest did not, `null` when all of them did.
+ */
+data class ExportResult(val written: Int, val total: Int, val failed: String? = null)
 
 /**
  * The notes app of APPS-ROADMAP.md (W3): the notes, the one open for writing ([draft]), the
@@ -54,6 +83,8 @@ class NotesModel(
     private val settings: SettingsStore = SettingsStore.inMemory(mapOf(PINNED to SampleNotes.pinned)),
     val dates: Dates = SampleDates(),
     private val platform: NotesPlatform = object : NotesPlatform {},
+    /** Where an export writes the files; the tests pass `Dispatchers.Unconfined`, which writes at once. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
     /** The notes, in no particular order; see [pinnedNotes] and [otherNotes]. */
     var notes: List<Note> by state(emptyList())
@@ -306,6 +337,72 @@ class NotesModel(
     }
 
     // -----------------------------------------------------------------------------------------
+    // Export
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether an export is under way, from the picker until the last file is written. */
+    var exporting: Boolean by state(false)
+        private set
+
+    /** How the last export went, while the message about it shows. */
+    var exported: ExportResult? by state(null)
+        private set
+
+    private var exportMessageJob: Job? = null
+
+    /**
+     * Exports the notes: the platform asks for a folder, and every note goes into it as its
+     * own file, under its own name, replacing what an earlier export wrote there. The trash
+     * is not part of it. Without notes no folder is asked for; while an export runs, another
+     * one does not start. The files are written off the UI thread, and a failure, of the
+     * picker or of a write, ends the export with a message instead of the app.
+     */
+    fun export() {
+        if (exporting) return
+        saveNow()
+        if (notes.isEmpty()) {
+            showExported(ExportResult(0, 0))
+            return
+        }
+        exporting = true
+        launch {
+            var written = 0
+            var total = notes.size
+            try {
+                val folder = platform.pickExportFolder() ?: return@launch
+                // What was typed while the picker was up is part of it; the files are written
+                // from the notes in memory, so the store's own writes need not be waited for.
+                saveNow()
+                val all = notes
+                total = all.size
+                withContext(io) {
+                    for (note in all) {
+                        ensureActive()
+                        folder.write(note.name, note.text)
+                        written++
+                    }
+                }
+                showExported(ExportResult(written, total))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showExported(ExportResult(written, total, e.message ?: e::class.simpleName ?: "error"))
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
+    private fun showExported(result: ExportResult) {
+        exported = result
+        exportMessageJob?.cancel()
+        exportMessageJob = launch {
+            delay(EXPORT_MESSAGE_MILLIS)
+            exported = null
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Pins and the trash
     // -----------------------------------------------------------------------------------------
 
@@ -427,6 +524,9 @@ class NotesModel(
 
         /** How long a move to the trash can be undone. */
         const val UNDO_MILLIS = 5_000L
+
+        /** How long the message about a finished export shows. */
+        const val EXPORT_MESSAGE_MILLIS = 4_000L
 
         private const val DAY = 86_400_000L
         private const val PINNED = "pinned"
