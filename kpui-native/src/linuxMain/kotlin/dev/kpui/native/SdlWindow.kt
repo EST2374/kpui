@@ -256,6 +256,14 @@ class SdlWindow internal constructor(
         SDL_RenderPresent(renderer)
     }
 
+    /** Whether SDL's text input is on for the window: an on-screen keyboard's cue. For tests. */
+    internal fun sdlTextInputActive(): Boolean = SDL_TextInputActive(sdl)
+
+    /** Resizes the window, in SDL's window coordinates, as a Wayland compositor would. For tests. */
+    internal fun sdlResize(width: Int, height: Int) {
+        SDL_SetWindowSize(sdl, width, height)
+    }
+
     /** The text input area SDL holds, as x, y, width and height in its window coordinates. For tests. */
     internal fun sdlInputArea(): List<Int> = memScoped {
         val area = alloc<SDL_Rect>()
