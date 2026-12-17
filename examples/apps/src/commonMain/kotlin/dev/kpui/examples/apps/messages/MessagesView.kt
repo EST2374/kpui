@@ -234,7 +234,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /**
      * Where the user writes (S3): a field that grows to a few lines, the send button, and above
      * it, once the text nears the end of an SMS, how much fits and in how many parts it goes.
-     * While a voice message records (S4), the field makes way for the bar that shows it.
+     * While a voice message records (S4), the field makes way for the bar that shows it; an
+     * attachment that does not fit in an MMS is named in a line above it.
      */
     private fun Div.composer(conversation: Conversation) {
         val palette = theme.palette
@@ -248,6 +249,22 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 id("attachments")
                 row(); gap(8.px); px(12.px); pt(8.px); flexNone(); overflowXScroll(); borderT(1.px); borderColor(palette.border)
                 for ((i, attachment) in attachments.withIndex()) attachmentChip(i, attachment)
+            }
+        }
+        val notice = model.notice
+        if (notice != null) {
+            div {
+                row(); itemsCenter(); gap(8.px); pl(16.px); pr(4.px); pt(6.px); flexNone()
+                if (attachments.isEmpty()) { borderT(1.px); borderColor(palette.border) }
+                text(notice) { size(13.px); color(palette.danger); flex1() }
+                div {
+                    id("dismiss-notice")
+                    role(Role.Button); label("Dismiss")
+                    size(32.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.dismissNotice() }
+                    icon(AppIcons.Close) { size(16.px); stroke(2f); color(palette.textMuted) }
+                }
             }
         }
         if (model.recording) {
@@ -267,6 +284,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     text("Recording a voice message") { size(13.px); color(palette.textMuted); flexNone() }
                     div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
                     text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold) }
+                    // What still fits in the message, so that the stop at the end is no surprise.
+                    text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted) }
                 }
                 div {
                     id("stop-recording")

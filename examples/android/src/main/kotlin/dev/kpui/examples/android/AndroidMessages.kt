@@ -55,11 +55,15 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     // The sent MMS the network reported as delivered (S4), by their row. The tables keep no
     // delivery state, so it lives in the app's own settings, across starts of the process.
-    private val delivered: MutableSet<String>
+    // Reports arrive on the receivers' threads while the messages are read on others: the set
+    // is never changed, only replaced under the lock.
+    @Volatile
+    private var delivered: Set<String>
+    private val deliveredLock = Any()
     private val settings = app.getSharedPreferences("messages", Context.MODE_PRIVATE)
 
     init {
-        delivered = settings.getStringSet(DELIVERED, emptySet())?.toMutableSet() ?: mutableSetOf()
+        delivered = settings.getStringSet(DELIVERED, null)?.toHashSet().orEmpty()
     }
 
     // Who hears of changes that are not in the tables (a fetch starting or failing).
@@ -361,12 +365,15 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         thread
     }
 
-    override suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>) {
+    override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> =
         withContext(Dispatchers.IO) {
-            MmsTransport.send(app, thread, to, text, pictures)
-            deleteDraft(thread)
+            val leftOut = MmsTransport.send(app, thread, to, text, attachments)
+            // Nothing went: the draft stays where the composer gets it back.
+            if (leftOut.isEmpty()) deleteDraft(thread)
+            leftOut
         }
-    }
+
+    override val mmsMaxBytes: Int get() = MmsTransport.maxBytes(app)
 
     override suspend fun fetch(id: String) {
         val row = id.removePrefix("mms-").toLongOrNull()?.takeIf { id.startsWith("mms-") } ?: return
@@ -422,14 +429,14 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             out
         } ?: return@withContext
         if (rows.isEmpty()) return@withContext
-        delivered.addAll(rows)
-        // The list holds what came: the oldest go when it grows past a screen of history's worth.
-        if (delivered.size > DELIVERED_KEPT) {
-            val kept = delivered.sortedBy { it.toLongOrNull() ?: 0L }.takeLast(DELIVERED_KEPT)
-            delivered.clear()
-            delivered.addAll(kept)
+        synchronized(deliveredLock) {
+            var next = delivered + rows
+            // The list holds what came: the oldest go when it grows past a screen of history's worth.
+            if (next.size > DELIVERED_KEPT) next = next.sortedBy { it.toLongOrNull() ?: 0L }.takeLast(DELIVERED_KEPT).toSet()
+            delivered = next
+            // A copy of its own: the settings keep the set they are given and write it later.
+            settings.edit().putStringSet(DELIVERED, HashSet(next)).apply()
         }
-        settings.edit().putStringSet(DELIVERED, delivered).apply()
         changed()
     }
 

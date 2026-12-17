@@ -503,16 +503,76 @@ private fun same(a: String, b: String): Boolean =
     if ('@' in a || '@' in b) a.equals(b, ignoreCase = true) else PhoneNumbers.sameAnywhere(a, b)
 
 /**
- * What [learn]ing from a message that arrived adds to [self], this phone's own numbers: many
- * SIMs carry no number, but every message that came for this phone alone names it in To. A
- * message to exactly one address that is not its sender's names this phone; a group's To does
- * not, since anyone in it could be this phone. An e-mail address is never this phone's number.
+ * What this phone has gathered about its own number from the MMS it received (S4), for the
+ * many SIMs that carry none: a message that came for this phone alone names it in To, but one
+ * it got as Bcc, or through a list or a forwarding, names someone else there. So a number is
+ * only taken once [OWN_NUMBER_WITNESSES] different senders named it, and one that more senders
+ * named later takes over (a new SIM, or a first guess that was wrong).
+ *
+ * [number] is the number taken, `null` while none is; [seen] holds each candidate with the
+ * senders that named it.
  */
-fun learnedSelf(self: List<String>, from: String, to: List<String>, cc: List<String>): List<String> {
-    if (self.isNotEmpty()) return self
-    val one = (to + cc).map { it.substringBefore("/TYPE=").trim() }.filter { it.isNotBlank() }.distinct()
-    if (one.size != 1 || '@' in one[0] || PhoneNumbers.sameAnywhere(one[0], from)) return self
-    return listOf(one[0])
+data class OwnNumber(val number: String? = null, val seen: Map<String, Set<String>> = emptyMap()) {
+    /**
+     * What a message from [from] to [to] and [cc] adds. Only a message to exactly one phone
+     * number that is not its sender's counts: a group's To is everyone, any of whom could be
+     * this phone; an e-mail address or a short code is never this phone's number.
+     */
+    fun learn(from: String, to: List<String>, cc: List<String>): OwnNumber {
+        val one = (to + cc).map { it.substringBefore("/TYPE=").trim() }.filter { it.isNotBlank() }.distinct()
+        if (one.size != 1) return this
+        val address = one[0]
+        if ('@' in address || '@' in from || PhoneNumbers.digits(address).trimStart('+').length < MIN_DIGITS) return this
+        if (PhoneNumbers.sameAnywhere(address, from)) return this
+        val key = seen.keys.firstOrNull { PhoneNumbers.sameAnywhere(it, address) } ?: address
+        val sender = PhoneNumbers.digits(from)
+        val witnesses = seen[key].orEmpty()
+        if (sender in witnesses || witnesses.size >= MAX_WITNESSES) return this
+        var next = seen + (key to (witnesses + sender))
+        if (next.size > MAX_CANDIDATES) {
+            // The candidate fewest senders named goes, never the one just named.
+            val weakest = next.entries.filter { it.key != key }.minByOrNull { it.value.size }!!.key
+            next = next - weakest
+        }
+        val count = next.getValue(key).size
+        val current = number?.let { n -> next.entries.firstOrNull { PhoneNumbers.sameAnywhere(it.key, n) }?.value?.size } ?: 0
+        val taken = if (count >= OWN_NUMBER_WITNESSES && count > current) key else number
+        return OwnNumber(taken, next)
+    }
+
+    /** The lines [parse] reads back, for a settings store that keeps sets of text. */
+    fun lines(): Set<String> = buildSet {
+        number?.let { add("=$it") }
+        for ((candidate, senders) in seen) for (sender in senders) add("$candidate\t$sender")
+    }
+
+    companion object {
+        /** How many different senders must name a number before it is taken as this phone's. */
+        const val OWN_NUMBER_WITNESSES = 2
+
+        private const val MAX_WITNESSES = 4
+        private const val MAX_CANDIDATES = 4
+
+        // Fewer digits are a short code (a service), not a phone.
+        private const val MIN_DIGITS = 7
+
+        /** Reads what [lines] wrote. */
+        fun parse(lines: Set<String>): OwnNumber {
+            var number: String? = null
+            val seen = LinkedHashMap<String, Set<String>>()
+            for (line in lines) {
+                if (line.startsWith("=")) {
+                    number = line.substring(1).takeIf { it.isNotBlank() }
+                    continue
+                }
+                val tab = line.indexOf('\t')
+                if (tab <= 0) continue
+                val candidate = line.substring(0, tab)
+                seen[candidate] = seen[candidate].orEmpty() + line.substring(tab + 1)
+            }
+            return OwnNumber(number, seen)
+        }
+    }
 }
 
 /** A content type with its parameters, as a WSP header or a multipart entry carries it. */

@@ -3,7 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.examples.apps.messages.MmsDeliveryReport
 import dev.kpui.examples.apps.messages.MmsPart
 import dev.kpui.examples.apps.messages.MmsPdu
-import dev.kpui.examples.apps.messages.learnedSelf
+import dev.kpui.examples.apps.messages.OwnNumber
 import dev.kpui.examples.apps.messages.mmsConversation
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -251,16 +251,32 @@ class MmsTest {
     }
 
     @Test
-    fun thePhoneLearnsItsNumberFromTheToOfAMessageForItAlone() {
-        // A message that came for this phone alone: To names it, and the phone keeps it.
-        assertEquals(listOf("+436649876543"), learnedSelf(emptyList(), "+436641234567", listOf("+436649876543/TYPE=PLMN"), emptyList()))
+    fun thePhoneLearnsItsNumberOnceTwoSendersNamedIt() {
+        val me = "+436649876543"
+        // A message for this phone alone names it in To; one sender is not yet enough, as a
+        // message the phone got as Bcc names someone else there.
+        val once = OwnNumber().learn("+436641234567", listOf("$me/TYPE=PLMN"), emptyList())
+        assertNull(once.number)
+        // The same sender again proves nothing new.
+        assertNull(once.learn("+436641234567", listOf(me), emptyList()).number)
+        val twice = once.learn("0676 1112223", listOf(me), emptyList())
+        assertEquals(me, twice.number)
         // A group's To is everyone, any of whom could be this phone: nothing is learned.
-        assertEquals(emptyList(), learnedSelf(emptyList(), "+436641234567", listOf("+436649876543", "+4367612345678"), emptyList()))
-        // A number already known stays as it is, whatever came.
-        assertEquals(listOf("+43 664 9876543"), learnedSelf(listOf("+43 664 9876543"), "+436641234567", listOf("+436649876543"), emptyList()))
-        // The sender is the other phone, never this one; an e-mail address is no number.
-        assertEquals(emptyList(), learnedSelf(emptyList(), "+436641234567", listOf("+436641234567"), emptyList()))
-        assertEquals(emptyList(), learnedSelf(emptyList(), "news@example.org", listOf("news@example.org"), emptyList()))
+        assertEquals(OwnNumber(), OwnNumber().learn("+436641234567", listOf(me, "+4367612345678"), emptyList()))
+        // The sender is the other phone, never this one; an e-mail address or a short code is no number.
+        assertEquals(OwnNumber(), OwnNumber().learn("+436641234567", listOf("+436641234567"), emptyList()))
+        assertEquals(OwnNumber(), OwnNumber().learn("news@example.org", listOf("news@example.org"), emptyList()))
+        assertEquals(OwnNumber(), OwnNumber().learn("+436641234567", listOf("6245"), emptyList()))
+        // A wrong first guess, a Bcc from two senders of a list, gives way to the number more senders named.
+        var guess = OwnNumber()
+        for (sender in listOf("+4366411111111", "+4366422222222")) guess = guess.learn(sender, listOf("+4369912345678"), emptyList())
+        assertEquals("+4369912345678", guess.number)
+        for (sender in listOf("+4366433333333", "+4366444444444")) guess = guess.learn(sender, listOf(me), emptyList())
+        assertEquals("+4369912345678", guess.number, "a tie keeps the number taken")
+        guess = guess.learn("+4366455555555", listOf(me), emptyList())
+        assertEquals(me, guess.number)
+        // What it learned is kept as text in the settings, and read back the same.
+        assertEquals(guess, OwnNumber.parse(guess.lines()))
     }
 
     @Test

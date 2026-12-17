@@ -16,16 +16,19 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import dev.kpui.examples.apps.messages.Attachment
+import dev.kpui.examples.apps.messages.MMS_MAX_BYTES
+import dev.kpui.examples.apps.messages.MMS_OVERHEAD_BYTES
 import dev.kpui.examples.apps.messages.MmsMessage
 import dev.kpui.examples.apps.messages.MmsPart
 import dev.kpui.examples.apps.messages.MmsPdu
-import dev.kpui.examples.apps.messages.learnedSelf
+import dev.kpui.examples.apps.messages.OwnNumber
 import dev.kpui.examples.apps.messages.mmsConversation
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -78,13 +81,16 @@ object MmsTransport {
     private const val VERSION_1_2 = 0x12
 
     /** A network that names no limit takes this much (about what every network takes). */
-    private const val DEFAULT_MAX_BYTES = 300 * 1024
+    private const val DEFAULT_MAX_BYTES = MMS_MAX_BYTES
 
     /** Room in a message for its headers and layout, besides the pictures and the text. */
-    private const val OVERHEAD = 8 * 1024
+    private const val OVERHEAD = MMS_OVERHEAD_BYTES
 
-    /** The settings key of this phone's number, learned from the messages it received. */
-    private const val OWN_NUMBER = "own_number"
+    /** The least room a picture is shrunk into. */
+    private const val MIN_PICTURE_BYTES = 16 * 1024
+
+    /** The settings key of what was learned of this phone's number from the messages it received. */
+    private const val OWN_NUMBER = "own_number_seen"
 
     /** Where the PDUs wait for the phone process: the app's cache. */
     fun folder(context: Context): File = File(context.cacheDir, "mms").apply { mkdirs() }
@@ -119,40 +125,95 @@ object MmsTransport {
 
     /**
      * Puts an MMS with [text] and [attachments] (pictures, videos, sounds, files) for [to] into
-     * the outbox of conversation [thread] and sends it; returns its row. Each picture is shrunk
-     * to its share of what the network takes; an attachment that would not fit in a message of
-     * its own is left out, as a picture too large would be.
+     * the outbox of conversation [thread] and sends it. Videos, sounds and files go as they are
+     * and take their room first; the pictures share what is left, each shrunk to its share.
+     *
+     * Returns the attachments that do not fit in what the network takes, or could not be read:
+     * then nothing was sent, so that the user can take them out rather than have them vanish.
      */
-    fun send(context: Context, thread: Long, to: List<String>, text: String, attachments: List<Attachment>): Uri? {
+    fun send(context: Context, thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> {
         val app = context.applicationContext
         val limits = limits(app)
-        val budget = ((limits.maxBytes - OVERHEAD - text.length * 4) / maxOf(1, attachments.size)).coerceAtLeast(16 * 1024)
-        val parts = attachments.mapNotNull { partOf(app, it, budget, limits.maxSide) }
-        if (parts.isEmpty() && text.isBlank()) return null
+        val room = limits.maxBytes - OVERHEAD - text.length * 4
+        val leftOut = ArrayList<Attachment>()
+        val asIs = HashMap<Attachment, MmsPart>()
+        var used = 0
+        for (attachment in attachments) {
+            val uri = Uri.parse(attachment.key)
+            val type = (app.contentResolver.getType(uri) ?: attachment.type).lowercase()
+            if (type.startsWith("image/")) continue
+            val part = passThrough(app, uri, type, attachment.name, room - used)
+            if (part == null) leftOut += attachment else {
+                asIs[attachment] = part
+                used += part.data.size
+            }
+        }
+        val pictures = attachments.filter { it !in asIs && it !in leftOut }
+        val share = if (pictures.isEmpty()) 0 else (room - used) / pictures.size
+        val parts = ArrayList<MmsPart>()
+        for (attachment in attachments) {
+            asIs[attachment]?.let { parts += it; continue }
+            if (attachment in leftOut) continue
+            // A share too small for any picture is not tried: the picture would only be mush.
+            val shrunk = if (share >= MIN_PICTURE_BYTES) shrink(app, attachment, share, limits.maxSide) else null
+            if (shrunk == null) leftOut += attachment else parts += shrunk
+        }
+        if (leftOut.isNotEmpty()) {
+            Log.w(TAG, "Not sent: ${leftOut.size} of ${attachments.size} attachments do not fit in ${limits.maxBytes} bytes")
+            return leftOut
+        }
+        if (parts.isEmpty() && text.isBlank()) return emptyList()
         val message = MmsPdu.slides(text, parts)
-        val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX) ?: return null
+        val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX) ?: return emptyList()
         transmit(app, row, to, message)
-        return row
+        return emptyList()
     }
 
-    /** The MMS part that [attachment] becomes: a picture shrunk, anything else as it is. */
-    private fun partOf(app: Context, attachment: Attachment, maxBytes: Int, maxSide: Int): MmsPart? {
-        val uri = Uri.parse(attachment.key)
-        val type = (app.contentResolver.getType(uri) ?: attachment.type).lowercase()
-        return if (type.startsWith("image/")) shrink(app, attachment, maxBytes, maxSide) else passThrough(app, uri, type, attachment.name, maxBytes)
-    }
+    /** The most a message of [context]'s carrier takes, in bytes. */
+    fun maxBytes(context: Context): Int = limits(context.applicationContext).maxBytes
 
     /**
      * The file at [uri] as an MMS part, when it fits in [maxBytes]: a video, a recording or a
-     * file goes as it is. One that does not fit is left out — no network takes a minute of
-     * video, and there is no public API to encode a smaller one.
+     * file goes as it is. One that does not fit is left out (no network takes a minute of
+     * video, and there is no public API to encode a smaller one), and is never read whole:
+     * a video of a gigabyte must not fill the memory to be refused.
      */
     private fun passThrough(app: Context, uri: Uri, type: String, name: String, maxBytes: Int): MmsPart? = try {
-        val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-        if (bytes.size <= maxBytes) MmsPart(type, bytes, name) else null
+        readAtMost(app, uri, maxBytes)?.let { MmsPart(type, it, name) }
     } catch (e: Exception) {
         Log.w(TAG, "Could not read the attachment $uri", e)
         null
+    }
+
+    /**
+     * The bytes of [uri], or `null` when there are more than [max] of them: the size the
+     * provider states is looked at first, and the reading stops as soon as it passes [max].
+     */
+    private fun readAtMost(app: Context, uri: Uri, max: Int): ByteArray? {
+        if (max <= 0) return null
+        val stated = if (uri.scheme == "file") {
+            uri.path?.let { File(it).length() } ?: -1L
+        } else {
+            try {
+                app.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+                } ?: -1L
+            } catch (e: Exception) {
+                -1L
+            }
+        }
+        if (stated > max) return null
+        return app.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream(if (stated in 1..max) stated.toInt() else 64 * 1024)
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                if (out.size() + n > max) return null
+                out.write(buffer, 0, n)
+            }
+            out.toByteArray()
+        }
     }
 
     /** Sends the failed MMS in [row] again, built anew from what the table keeps of it. */
@@ -237,12 +298,8 @@ object MmsTransport {
         } ?: return null
         // A message that came for this phone alone names it in To: learn the number the SIM does
         // not carry, so that the phone's part in a group can be told from now on.
-        val self = ownNumbers(app)
-        val learned = learnedSelf(self, message.from, message.to, message.cc)
-        if (learned != self) {
-            settings(app).edit().putString(OWN_NUMBER, learned.first()).apply()
-        }
-        val people = mmsConversation(message.from, message.to, message.cc, learned)
+        learnOwnNumber(app, message)
+        val people = mmsConversation(message.from, message.to, message.cc, ownNumbers(app))
         val thread = if (people.isEmpty()) found.thread else Telephony.Threads.getOrCreateThreadId(app, people.toSet())
         val values = ContentValues().apply {
             put(Telephony.Mms.THREAD_ID, thread)
@@ -378,9 +435,9 @@ object MmsTransport {
     }
 
     /**
-     * This phone's own numbers, as far as it knows them: the SIMs' where they carry one, and
-     * what was learned from the To of the messages that came for this phone alone (many SIMs
-     * carry none), which [learnedSelf] added to the app's settings.
+     * This phone's own numbers, as far as it knows them: the SIMs' where they carry one, else
+     * what [learnOwnNumber] learned from the To of the messages that came for this phone alone
+     * (many SIMs carry none).
      */
     private fun ownNumbers(app: Context): List<String> {
         val out = ArrayList<String>()
@@ -400,8 +457,24 @@ object MmsTransport {
         } catch (e: SecurityException) {
             // The same.
         }
-        settings(app).getString(OWN_NUMBER, null)?.takeIf { it.isNotBlank() }?.let { out += it }
+        if (out.isEmpty()) ownNumber(app).number?.let { out += it }
         return out.distinct()
+    }
+
+    private fun ownNumber(app: Context): OwnNumber =
+        OwnNumber.parse(settings(app).getStringSet(OWN_NUMBER, null).orEmpty())
+
+    // Fetches run one after the other on the transport's thread, but a lock keeps two from
+    // reading and writing what was learned over each other.
+    private val ownNumberLock = Any()
+
+    /** Adds what [message] says of this phone's number to what the app's settings keep. */
+    private fun learnOwnNumber(app: Context, message: MmsMessage) = synchronized(ownNumberLock) {
+        val known = ownNumber(app)
+        val learned = known.learn(message.from, message.to, message.cc)
+        // A copy: the settings keep the set they are given, and must not see it change.
+        // "own_number" held the first guess of an earlier build, taken from a single message.
+        if (learned != known) settings(app).edit().putStringSet(OWN_NUMBER, HashSet(learned.lines())).remove("own_number").apply()
     }
 
     /** The app's own settings, where what the platform does not keep lives. */
@@ -434,8 +507,8 @@ object MmsTransport {
         val type = (resolver.getType(uri) ?: attachment.type).lowercase()
         try {
             if (type == "image/gif") {
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                if (bytes != null && bytes.size <= maxBytes) return MmsPart("image/gif", bytes, attachment.name.ifEmpty { "image.gif" })
+                val bytes = readAtMost(app, uri, maxBytes)
+                if (bytes != null) return MmsPart("image/gif", bytes, attachment.name.ifEmpty { "image.gif" })
             }
             var side = maxSide
             repeat(4) {

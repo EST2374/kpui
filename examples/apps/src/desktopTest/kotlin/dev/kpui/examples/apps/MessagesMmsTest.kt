@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessagePictures
 import dev.kpui.examples.apps.messages.MessageRecorder
+import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.MmsNotice
@@ -17,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 
 /** S4 of APPS-ROADMAP.md: pictures in messages, group messages, and fetching announced MMS. */
@@ -28,6 +30,7 @@ class MessagesMmsTest {
     /** A picker that hands over what the test put in [next], and notes what was shown. */
     private class Pictures : MessagePictures {
         var next: List<Attachment> = emptyList()
+        var nextFiles: List<Attachment> = emptyList()
         val shown = ArrayList<String>()
         var asked = 0
 
@@ -35,6 +38,8 @@ class MessagesMmsTest {
             asked++
             return next.take(max)
         }
+
+        override suspend fun pickFiles(max: Int): List<Attachment> = nextFiles.take(max)
 
         override fun show(key: String) {
             shown += key
@@ -49,9 +54,18 @@ class MessagesMmsTest {
         var started = 0
         var stopped = 0
         var cancelled = 0
+        val discarded = ArrayList<String>()
 
-        override suspend fun start(): Boolean {
+        /** The limits the last [start] was given. */
+        var limits: Pair<Long, Long>? = null
+
+        /** When set, [start] waits for it: the recorder is still starting. */
+        var starting: CompletableDeferred<Unit>? = null
+
+        override suspend fun start(maxMillis: Long, maxBytes: Long): Boolean {
             started++
+            limits = maxMillis to maxBytes
+            starting?.await()
             return true
         }
 
@@ -63,6 +77,10 @@ class MessagesMmsTest {
         override fun cancel() {
             cancelled++
         }
+
+        override fun discard(attachment: Attachment) {
+            discarded += attachment.key
+        }
     }
 
     @AfterTest
@@ -70,7 +88,7 @@ class MessagesMmsTest {
         host?.dispose()
     }
 
-    private fun open(store: SampleMessages = SampleMessages(), recorder: Recorder? = null): Pair<HeadlessWindow, MessagesModel> {
+    private fun open(store: MessageStore = SampleMessages(), recorder: Recorder? = null): Pair<HeadlessWindow, MessagesModel> {
         lateinit var window: HeadlessWindow
         val model = MessagesModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
@@ -343,5 +361,194 @@ class MessagesMmsTest {
         assertTrue(window.find { it.key == "video-vid" }.isNotEmpty(), "the video shows in its bubble")
         window.click("video-vid")
         assertEquals(listOf("vid"), pictures.shown, "a tap plays it in the viewer")
+    }
+
+    // A recording, made and handed over, in the composer of the open conversation.
+    private fun HeadlessWindow.record(model: MessagesModel) {
+        click("record")
+        advance(0)
+        assertTrue(model.recording)
+        advance(1000)
+        click("stop-recording")
+        advance(0)
+    }
+
+    @Test
+    fun aFileIsAttachedFromTheFilePicker() {
+        val store = SampleMessages()
+        val (window, model) = open(store)
+        window.openConversation(2)
+        pictures.nextFiles = listOf(Attachment("file:1", "application/pdf", "plan.pdf", 40_000))
+        window.click("attach-file")
+        window.advance(0)
+        assertEquals(listOf("file:1"), model.attachments.map { it.key }, "the file picker's file is attached")
+        window.click("send")
+        window.advance(0)
+        val (id, _) = store.sentMms.single()
+        assertEquals(listOf(MessagePart.File("Attachment", "plan.pdf")), model.messages.single { it.id == id }.parts)
+    }
+
+    @Test
+    fun aRecordingEndsWhenItsConversationCloses() {
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a") }
+        val (window, model) = open(SampleMessages(), recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        assertTrue(model.recording)
+        model.close()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertFalse(model.recording, "leaving the conversation throws the recording away")
+        assertEquals(1, recorder.cancelled)
+        // Another conversation opened straight from a notification does the same.
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        assertTrue(model.recording)
+        model.openConversation(1L)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertFalse(model.recording)
+        assertEquals(2, recorder.cancelled)
+        assertEquals(0, recorder.stopped, "nothing was handed over")
+        assertTrue(model.attachments.isEmpty())
+    }
+
+    @Test
+    fun aDoubleTapStartsOneRecording() {
+        val recorder = Recorder()
+        val (window, model) = open(SampleMessages(), recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        // The recorder takes a moment to start, as the microphone's dialog does on a phone.
+        recorder.starting = CompletableDeferred()
+        window.click("record")
+        window.advance(0)
+        assertEquals(1, recorder.started)
+        assertFalse(model.recording)
+        window.click("record")
+        window.advance(0)
+        assertEquals(1, recorder.started, "a second tap while it starts starts no second recorder")
+        recorder.starting!!.complete(Unit)
+        window.advance(0)
+        assertTrue(model.recording)
+        window.click("cancel-recording")
+        window.advance(0)
+        assertEquals(1, recorder.cancelled)
+        // Its conversation closed while the recorder started: it gives the microphone back.
+        recorder.starting = CompletableDeferred()
+        window.click("record")
+        window.advance(0)
+        assertEquals(2, recorder.started)
+        model.close()
+        window.advance(0)
+        recorder.starting!!.complete(Unit)
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertFalse(model.recording)
+        assertEquals(2, recorder.cancelled, "the recording that started after its conversation closed is let go")
+    }
+
+    @Test
+    fun recordingsAreDeletedOnceSentOrTakenOut() {
+        val store = SampleMessages()
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a", 30_000) }
+        val (window, model) = open(store, recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        window.record(model)
+        window.click("send")
+        window.advance(0)
+        assertEquals(1, store.sentMms.size)
+        assertEquals(listOf("rec:1"), recorder.discarded, "a sent recording's file goes")
+
+        recorder.next = Attachment("rec:2", "audio/mp4", "voice.m4a", 30_000)
+        window.record(model)
+        window.click("detach-0")
+        window.advance(0)
+        assertEquals(listOf("rec:1", "rec:2"), recorder.discarded, "so does one taken out")
+
+        recorder.next = Attachment("rec:3", "audio/mp4", "voice.m4a", 30_000)
+        window.record(model)
+        model.close()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.openConversation(1)
+        assertEquals(listOf("rec:1", "rec:2", "rec:3"), recorder.discarded, "and one left in a conversation the user left")
+    }
+
+    @Test
+    fun anAttachmentTooLargeForAnMmsIsRefusedWithAWord() {
+        val store = SampleMessages()
+        val (window, model) = open(store)
+        window.openConversation(2)
+        pictures.next = listOf(Attachment("pick:video", "video/mp4", "holiday.mp4", 40_000_000))
+        window.click("attach")
+        window.advance(0)
+        assertTrue(model.attachments.isEmpty(), "a video of 40 MB does not go into an MMS")
+        // The window finds a text by its lines, and the notice takes two.
+        assertTrue(window.shows("“holiday.mp4” is too large for a picture message"))
+        assertEquals("“holiday.mp4” is too large for a picture message, which takes at most 300 KB.", model.notice)
+        window.click("dismiss-notice")
+        window.advance(0)
+        assertFalse(window.shows("too large"))
+        // Pictures are shrunk to fit, whatever their size.
+        pictures.next = listOf(Attachment("pick:1", "image/jpeg", "IMG_1.jpg", 9_000_000))
+        window.click("attach")
+        window.advance(0)
+        assertEquals(1, model.attachments.size)
+    }
+
+    @Test
+    fun aMessageTheStoreCannotSendComesBackToTheComposer() {
+        val store = SampleMessages()
+        // The picker did not say how large the video is; the store finds out as it reads it.
+        val read = Attachment("file:big", "video/mp4", "long.mp4", 5_000_000)
+        val reading = object : MessageStore by store {
+            override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>) =
+                store.sendMms(thread, to, text, attachments.map { if (it.key == read.key) read else it })
+        }
+        val (window, model) = open(reading)
+        window.openConversation(2)
+        pictures.nextFiles = listOf(Attachment("file:big", "video/mp4", "long.mp4"))
+        window.click("attach-file")
+        window.advance(0)
+        assertEquals(1, model.attachments.size, "a size nobody said is let in")
+        window.click("composer")
+        window.window.textInput("Watch this")
+        window.advance(0)
+        window.click("send")
+        window.advance(0)
+        assertTrue(store.sentMms.isEmpty(), "nothing went without the video")
+        assertEquals("Watch this", model.draft, "the text is back in the composer")
+        assertEquals(listOf("file:big"), model.attachments.map { it.key }, "and so is the video, to be taken out")
+        assertTrue(window.shows("“long.mp4” is too large for a picture message"))
+    }
+
+    @Test
+    fun aRecordingLastsAsLongAsTheMessageHasRoom() {
+        val store = SampleMessages()
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a") }
+        val (window, model) = open(store, recorder)
+        window.grantEverything()
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        val (millis, bytes) = recorder.limits!!
+        // 300 KB less the message's own 8 KB, at 3000 bytes a second: a minute and a half.
+        assertEquals(300 * 1024 - 8 * 1024L, bytes)
+        assertTrue(millis in 90_000..100_000, "$millis")
+        assertEquals(millis, model.recordLimitMillis)
+        assertTrue(window.shows("/ 1:40"), "the bar says how long it may run")
+        window.advance(millis)
+        assertFalse(model.recording, "it stops where the message is full")
+        // With a large file already in the composer, a recording has less room.
+        window.click("detach-0")
+        window.advance(0)
+        pictures.nextFiles = listOf(Attachment("file:1", "application/pdf", "plan.pdf", 290_000))
+        window.click("attach-file")
+        window.advance(0)
+        window.click("record")
+        window.advance(0)
+        assertFalse(model.recording, "no room for five seconds")
+        assertTrue(window.shows("No room is left in this message for a voice message."))
     }
 }

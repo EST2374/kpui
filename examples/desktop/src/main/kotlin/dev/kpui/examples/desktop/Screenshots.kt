@@ -558,7 +558,7 @@ private fun appShots(shot: Shot) {
         }
         // A recorder that records until the shot is over: enough for the recording bar.
         val recorder = if (recording) object : dev.kpui.examples.apps.messages.MessageRecorder {
-            override suspend fun start() = true
+            override suspend fun start(maxMillis: Long, maxBytes: Long) = true
             override suspend fun stop() = dev.kpui.examples.apps.messages.Attachment("rec:1", "audio/mp4", "voice.m4a")
             override fun cancel() {}
         } else null

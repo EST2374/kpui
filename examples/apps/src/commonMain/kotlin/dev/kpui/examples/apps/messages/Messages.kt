@@ -69,7 +69,7 @@ sealed class MessagePart {
      */
     data class Video(val key: String, val name: String = "", val durationMillis: Long = 0) : MessagePart()
 
-    /** Any other attachment (a vCard, a video), shown by its kind. */
+    /** Any other attachment (a contact card, a PDF), shown by its kind. */
     data class File(val kind: String, val name: String = "") : MessagePart()
 
     /**
@@ -93,45 +93,60 @@ enum class Fetch {
 }
 
 /**
- * A picture, a video or a sound the user picked or recorded to send in an MMS (S4): [key] names
- * it for [MessageStore.picture], which shows it in the composer, and for [MessageStore.sendMms],
- * which reads and shrinks it. [type] is its content type, [name] what it is called.
+ * A picture, a video, a sound or a file the user picked or recorded to send in an MMS (S4):
+ * [key] names it for [MessageStore.picture], which shows it in the composer, and for
+ * [MessageStore.sendMms], which reads it and shrinks a picture. [type] is its content type,
+ * [name] what it is called, and [size] its length in bytes, `-1` where the platform does not
+ * say.
  */
-data class Attachment(val key: String, val type: String = "image/jpeg", val name: String = "")
+data class Attachment(val key: String, val type: String = "image/jpeg", val name: String = "", val size: Long = -1)
+
+/** Whether [attachment] is a picture, which the store shrinks to fit; anything else goes as it is. */
+fun isPicture(attachment: Attachment): Boolean = attachment.type.startsWith("image/", ignoreCase = true)
 
 /**
- * What the platform needs to record a voice message (S4). Asking for the microphone and
- * starting take until the user answered; the recording itself lives with the platform until
- * [stop] hands it over as an attachment for the composer, or [cancel] throws it away.
+ * What the platform needs to record a voice message (S4). The model asks for the microphone
+ * first; the recording lives with the platform until [stop] hands it over as an attachment for
+ * the composer, or [cancel] throws it away. A recording handed over stays a file of the
+ * platform's until the model [discard]s it: once it was sent, or taken out of the composer.
  */
 interface MessageRecorder {
     /**
-     * Asks for the microphone where it must, and starts recording; `false` when the user
-     * refused or the platform cannot record. A recording that runs too long stops itself and
-     * stays what [stop] then hands over.
+     * About how many bytes a second of recording takes, from which the model works out how
+     * long a recording still fits in one MMS.
      */
-    suspend fun start(): Boolean
+    val bytesPerSecond: Int get() = 3_000
+
+    /**
+     * Starts recording, at most [maxMillis] long and [maxBytes] large; `false` when the
+     * platform cannot record. A recording still running is thrown away first. One that
+     * reaches a limit stops itself and stays what [stop] then hands over.
+     */
+    suspend fun start(maxMillis: Long, maxBytes: Long): Boolean
 
     /** Stops and returns the recording, or `null` when nothing was kept (too short, failed). */
     suspend fun stop(): Attachment?
 
     /** Throws the recording away and frees the microphone. */
     fun cancel()
+
+    /** Deletes [attachment], a recording [stop] handed over, which is no longer needed. */
+    fun discard(attachment: Attachment) {}
 }
 
 /** No recording: where there is no microphone (the desktop, the tests that need none). */
 object NoRecorder : MessageRecorder {
-    override suspend fun start(): Boolean = false
+    override suspend fun start(maxMillis: Long, maxBytes: Long): Boolean = false
     override suspend fun stop(): Attachment? = null
     override fun cancel() {}
 }
 
 /**
- * What the messages app needs of the platform's pictures (S4): picking some to send, and
- * showing one of a message on the whole screen.
+ * What the messages app needs of the platform's pictures and files (S4): picking some to send,
+ * and showing a picture or a video of a message on the whole screen.
  */
 interface MessagePictures {
-    /** Lets the user pick up to [max] pictures; empty when they picked none. */
+    /** Lets the user pick up to [max] pictures and videos; empty when they picked none. */
     suspend fun pick(max: Int): List<Attachment>
 
     /**
@@ -219,8 +234,14 @@ interface MessageStore {
      * conversation [thread] (S4): to everyone of a group, or to one person. It goes into the
      * outbox at once as [Delivery.Sending], each picture shrunk to what the network takes, and
      * moves to sent or failed as the network answers. Clears the conversation's draft.
+     *
+     * Returns the attachments that do not fit in one MMS of [mmsMaxBytes] (or could not be
+     * read); then it sent nothing, so that nothing goes without the user knowing.
      */
-    suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>)
+    suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment>
+
+    /** The largest MMS the network takes, in bytes, as the carrier says. */
+    val mmsMaxBytes: Int get() = MMS_MAX_BYTES
 
     /**
      * Fetches the announced MMS [id] from the network (S4), which a new one does by itself:
@@ -361,13 +382,18 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */
     val sentMms = ArrayList<Pair<String, List<String>>>()
 
-    override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>) {
+    override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> {
+        // What a real network refuses: more than one message takes, apart from pictures,
+        // which are shrunk.
+        val tooLarge = attachments.filter { !isPicture(it) && it.size > mmsMaxBytes - MMS_OVERHEAD_BYTES }
+        if (tooLarge.isNotEmpty()) return tooLarge
         val id = "s${nextId++}"
         sent += id
         sentMms += id to to
         drafts.remove(thread)
         val parts = attachments.map { partOf(it) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
         receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))
+        return emptyList()
     }
 
     /** The announced MMS that [fetch] was asked for, by id. */
@@ -467,6 +493,12 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
         for (listener in listeners) listener()
     }
 }
+
+/** What most networks take in one MMS, where the carrier does not say: 300 KB. */
+const val MMS_MAX_BYTES = 300 * 1024
+
+/** Room in an MMS for its headers, its layout and its text, besides what it carries. */
+const val MMS_OVERHEAD_BYTES = 8 * 1024
 
 /** The parts an attachment of the composer becomes in a sent message, by its type. */
 private fun partOf(attachment: Attachment): MessagePart = when {
