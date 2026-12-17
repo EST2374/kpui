@@ -947,6 +947,35 @@ private fun appShots(shot: Shot) {
     photoSearch("photos-search-found", ThemeMode.Light, "nov")
     photoSearch("photos-search-place", ThemeMode.Light, "vienna")
 
+    // The camera (W6), with a made-up camera: the grid, a tap's focus ring, the zoom at 2 and
+    // the last photo; the self-timer counting; the photo another app asked for; no permission.
+    val cameraPhoto = kotlinx.coroutines.runBlocking {
+        val media = dev.kpui.examples.apps.gallery.SampleMedia(picture = ::swatch)
+        media.picture(media.media().items.first { !it.video && it.width > it.height })
+    }
+    fun camera(name: String, request: Boolean = false, setUp: (dev.kpui.examples.apps.camera.CameraModel) -> Unit) {
+        val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })
+        val model = dev.kpui.examples.apps.camera.CameraModel(hardware, request = request)
+        model.resume()
+        // In the window: the self-timer's count runs on the window's clock.
+        shot(name, 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.camera.CameraView(model) }) { window ->
+            setUp(model)
+            window.renderFrame()
+        }
+    }
+    camera("camera") { model ->
+        model.toggleGrid()
+        model.zoomTo(2f)
+        model.shutter()
+        model.focusAt(0.62f, 0.4f)
+    }
+    camera("camera-timer") { model ->
+        model.nextTimer()
+        model.nextFlash()
+        model.shutter()
+    }
+    camera("camera-request", request = true) { it.shutter() }
+
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()
         if (page != null) model.open(page)

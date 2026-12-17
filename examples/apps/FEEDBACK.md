@@ -798,26 +798,39 @@ to press, and the `VirtualClock` let a test wait out the long press.
     text; `grid(); gridCols(2)` was the details; three `grow` boxes in a row were each day's
     bar on the scale of ten days.
 
-94. **A second `row()` on one element overwrites it silently.** The recording bar meant the
+94. **`setKpuiContent` makes the root before it returns the view.** The camera's model needs
+    the `KpuiView` as it is made (the preview is added to it), and the root lambda makes the
+    model; `view` was not set yet, and the activity crashed on start. Workaround: make the
+    `KpuiView`, `setContent` and `setContentView` by hand, as `setKpuiContent` does. *Would
+    help:* the view handed to the lambda (`setKpuiContent { view -> ... }`), or a word in its
+    KDoc that the lambda runs before it returns.
+95. **Work launched before the window exists did not run in a shot.** The camera's picture of
+    the self-timer pressed the shutter before `HeadlessWindow` was made: the count, a `launch`
+    with a `delay`, never showed. Pressed inside the shot's block it did. *Would help:* a word
+    in the testing guide on which clock an entity's `launch` runs on before a window shows it.
+96. **What made W6 easy:** K12's `inPlace` was one argument for a preview with controls over
+    it; `onPinch`'s `scale` per step was the zoom; a `CameraHardware` interface with a
+    `SampleCamera` let the tests and the pictures run without a camera.
+97. **A second `row()` on one element overwrites it silently.** The recording bar meant the
     dot and the running time to ride in a child row, but wrote `row(); itemsCenter();
     gap(6.px); flex1()` on the bar's own `div { }`: the second `row()` re-set the display, and
     `flex1()` made the bar itself a grow-1 child of the screen column. It stretched to half
     the screen, pushed its buttons to the edge, and no test failed — the clicks still worked;
     only the screenshot showed it. *Would help:* the Inspector naming the element whose
     display or flex was set twice, since the mistake is invisible in the code's indentation.
-95. **An `id` without a hitbox cannot be found.** `boundsOf("recording")` failed with "no
+98. **An `id` without a hitbox cannot be found.** `boundsOf("recording")` failed with "no
     visible element with id": the recording bar's row had an `id` but no role and no click,
     and lookup registers only the ids of elements that paint a hitbox. Workaround: probe the
     buttons beside it (`stop-recording`) and infer the row. *Would help:* ids registering for
     lookup and the Inspector on every element, or a word in the testing guide on which ids
     `boundsOf` finds.
-96. **`PermissionAnswer` is a class, not a map.** Answering a `PermissionRequest` in a test's
+99. **`PermissionAnswer` is a class, not a map.** Answering a `PermissionRequest` in a test's
     `answerRequests` with a raw `Map` compiles (the lambda is generic) and fails only when
     the suspended coroutine resumes, which ends the test without a message. Workaround:
     `PermissionAnswer(states)`; the type is easy to guess wrong from `PermissionRequest`'s
     constructor. *Would help:* `answerRequests`'s signature naming the answer type, or a
     sentence in the testing guide.
-97. **What made S4's recording easy:** `MessageRecorder` behind an interface with
+100. **What made S4's recording easy:** `MessageRecorder` behind an interface with
     `NoRecorder` for the desktop let the tests fake the microphone in five lines and the
     screenshots record without one; the attachment rode the composer's existing path, so the
     chip, the MMS threshold and the send came free; `store.report` and a `VirtualClock`

@@ -53,6 +53,9 @@
          (Android 11 and later); before that, the old pair of permissions. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- The camera (W6); a phone without one can still install the examples. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- The launcher lists the apps that have a launcher icon; without this, Android 11 and
          later hide them from it. -->
@@ -315,6 +318,30 @@
             android:name=".ClockRinger"
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
+
+        <!-- Upright only, as camera apps are: the camera turns the preview itself, the photos
+             are turned by how the phone is held. -->
+        <activity
+            android:name=".CameraActivity"
+            android:icon="@mipmap/ic_camera"
+            android:label="@string/camera_name"
+            android:taskAffinity="dev.kpui.examples.camera"
+            android:screenOrientation="portrait"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.IMAGE_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".FilesActivity"

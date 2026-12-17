@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A camera's body and its lens, in the safe zone. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"
+        android:pathData="M32,43 h9 l4,-6 h18 l4,6 h9 v28 h-44 z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4"
+        android:pathData="M54,47 a9,9 0 1,1 0,18 a9,9 0 1,1 0,-18 z" />
+</vector>

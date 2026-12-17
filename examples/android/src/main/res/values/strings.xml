@@ -7,6 +7,7 @@
     <string name="messages_name">kpui Messages</string>
     <string name="photos_name">kpui Photos</string>
     <string name="calculator_name">kpui Calculator</string>
+    <string name="camera_name">kpui Camera</string>
     <string name="notes_name">kpui Notes</string>
     <string name="weather_name">kpui Weather</string>
     <string name="clock_name">kpui Clock</string>
