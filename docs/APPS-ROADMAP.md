@@ -1168,6 +1168,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   drops the marks as it drops the others), kept in the file as it is written; `a == b` and an
   escaped `\=` stay text. A case more in `NotesTest`, its inline and reading cases grown, one
   screenshot more. Left: Notion's columns and databases.
+- **Colours.** A note can be tinted: six colours and none, chosen from the editor's menu, kept
+  in the settings like the pins (never in the Markdown file), kept in the trash and gone when
+  the note is deleted for good or expires there; the card in the list and the open page, to
+  read and to write, take the colour in the light and the dark theme. Two cases in
+  `NotesTest`, two screenshots. Not yet checked on a phone.
 
 ### W4 · Files
 

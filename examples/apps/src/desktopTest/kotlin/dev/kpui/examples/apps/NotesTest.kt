@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
+import dev.kpui.examples.apps.notes.NoteColor
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesScreen
@@ -592,6 +593,50 @@ class NotesTest {
         window.advance(NAV_SLIDE_MILLIS.toLong())
         assertEquals(listOf(true, false), presenting)
         assertEquals(NotesScreen.Open("talk.md"), model.nav.top)
+    }
+
+    @Test
+    fun aNoteKeepsItsColourInTheSettingsAndLosesItWithTheNote() {
+        val store = MemoryNoteStore(SampleNotes.notes)
+        val settings = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned))
+        val (window, model) = open(store, settings)
+        window.click("note-shopping.md")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.click("note-menu")
+        window.renderFrame()
+        window.click("color-Amber")
+        window.renderFrame()
+        assertEquals(NoteColor.Amber, model.colorOf("shopping.md"))
+        assertEquals("shopping.md\tAmber", settings["colors"])
+        // The Markdown file never holds it.
+        model.close()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertFalse("Amber" in store.on(Shelf.Notes).getValue("shopping.md").text)
+        // Another start reads it again; a line that names no colour is skipped.
+        settings.setLines("colors", settings.lines("colors") + "broken" + "soup.md\tMauve")
+        val again = NotesModel(MemoryNoteStore(SampleNotes.notes), settings, SampleDates())
+        assertEquals(NoteColor.Amber, again.colorOf("shopping.md"))
+        assertEquals(NoteColor.None, again.colorOf("soup.md"))
+        again.release()
+        // Taking the colour off removes its line.
+        model.setColor("shopping.md", NoteColor.None)
+        assertEquals(emptyList(), settings.lines("colors"))
+        // A note in the trash keeps its colour; deleted for good, it loses it.
+        model.setColor("soup.md", NoteColor.Blue)
+        model.moveToTrash("soup.md")
+        assertEquals(NoteColor.Blue, model.colorOf("soup.md"))
+        model.deleteForever(model.trash.single { it.name == "soup.md" })
+        assertEquals(NoteColor.None, model.colorOf("soup.md"))
+        assertEquals(emptyList(), settings.lines("colors"))
+    }
+
+    @Test
+    fun aNoteThatExpiresInTheTrashLosesItsColour() {
+        val store = MemoryNoteStore(SampleNotes.notes, listOf(Note("ancient.md", "# Ancient", now - 31 * SampleDates.DAY)))
+        val settings = SettingsStore.inMemory(mapOf("colors" to "ancient.md\tGreen"))
+        val (_, model) = open(store, settings)
+        assertEquals(NoteColor.None, model.colorOf("ancient.md"))
+        assertEquals(emptyList(), settings.lines("colors"))
     }
 
     @Test
