@@ -16,10 +16,10 @@ import kotlin.math.abs
  * and Android), so their common code uses `java.math.BigDecimal` (FEEDBACK.md, "Everyday apps").
  *
  * The grammar: `+ - * / ^` (also `× ÷ −`), brackets, a minus in front of a number, `%` after one,
- * `!` for the factorial, `π` and `e`, and the functions `sin cos tan ln log √`. A number, a
- * constant, a function or a bracket right after a number multiplies: `2π`, `3(1+2)`. A
- * percentage after `+` or `-` is of what comes before it, as on any pocket calculator:
- * `200 + 10%` is `220`, while `80 × 15%` is `12`.
+ * `!` for the factorial, `π` and `e`, and the functions `sin cos tan sinh cosh tanh ln log √ ∛
+ * abs`. A number, a constant, a function or a bracket right after a number multiplies: `2π`,
+ * `3(1+2)`. A percentage after `+` or `-` is of what comes before it, as on any pocket
+ * calculator: `200 + 10%` is `220`, while `80 × 15%` is `12`.
  */
 object Arithmetic {
     /** The precision of every step: 34 digits, far beyond the [format]ted result. */
@@ -92,7 +92,9 @@ object Arithmetic {
         return (if (negative) "-" else "") + grouped + fraction
     }
 
-    private val functions = listOf("sin", "cos", "tan", "ln", "log", "√")
+    // The names a number may be followed by; the longer ones first, so that "sinh" is not read
+    // as "sin" and an "h" left over.
+    private val functions = listOf("sinh", "cosh", "tanh", "abs", "sin", "cos", "tan", "ln", "log", "√", "∛")
 
     // Recursive descent:
     //   expression = term (('+'|'-') term)*
@@ -229,6 +231,13 @@ object Arithmetic {
                     if (x.signum() < 0) throw ArithmeticException("root of a negative number")
                     return sqrt(x)
                 }
+                // The cube root of a negative number is one too, unlike √'s.
+                "∛" -> return cbrt(x)
+                // |x| is exact where it matters (the sign and the digits); no Double detour.
+                "abs" -> return x.abs()
+                "sinh" -> kotlin.math.sinh(d)
+                "cosh" -> kotlin.math.cosh(d)
+                "tanh" -> kotlin.math.tanh(d)
                 "ln" -> { if (x.signum() <= 0) throw ArithmeticException("ln"); kotlin.math.ln(d) }
                 "log" -> { if (x.signum() <= 0) throw ArithmeticException("log"); kotlin.math.log10(d) }
                 "sin" -> exactAngle(radians, kotlin.math.sin(radians))
@@ -256,6 +265,22 @@ object Arithmetic {
             var guess = BigDecimal(kotlin.math.sqrt(x.toDouble()))
             repeat(6) { guess = guess.add(x.divide(guess, context)).divide(BigDecimal(2), context) }
             return guess.round(MathContext(32, RoundingMode.HALF_EVEN)).stripTrailingZeros()
+        }
+
+        private fun cbrt(x: BigDecimal): BigDecimal {
+            if (x.signum() == 0) return BigDecimal.ZERO
+            val a = x.abs()
+            val estimate = kotlin.math.cbrt(a.toDouble())
+            if (!estimate.isFinite() || estimate == 0.0) throw ArithmeticException("∛")
+            // Newton's method from Double's estimate, as for √: exact cubes stay exact
+            // (∛0.001 = 0.1), which Double's own cube root alone would not promise.
+            var guess = BigDecimal(estimate)
+            val three = BigDecimal(3)
+            repeat(6) {
+                guess = guess.multiply(BigDecimal(2)).add(a.divide(guess.multiply(guess, context), context)).divide(three, context)
+            }
+            val root = guess.round(MathContext(32, RoundingMode.HALF_EVEN)).stripTrailingZeros()
+            return if (x.signum() < 0) root.negate() else root
         }
 
         private fun pow(base: BigDecimal, exponent: BigDecimal): BigDecimal {

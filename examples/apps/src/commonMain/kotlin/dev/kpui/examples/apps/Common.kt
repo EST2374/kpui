@@ -66,6 +66,8 @@ object AppIcons {
     const val HangUp = "M2.5 14.2c5.2-5.3 13.8-5.3 19 0l-2.3 2.9-4.2-1.3-.3-2.8a10 10 0 0 0-5.4 0l-.3 2.8-4.2 1.3z"
     /** Filled: the dial pad's keys. */
     const val Keypad = "M4.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM4.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 10a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM4.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM16.4 16a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0zM10.4 21.5a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0z"
+    /** Two opposing arrows, as between the units of a converter. */
+    const val Convert = "M4 8h13M17 8l-3.5-3.5M17 8l-3.5 3.5M20 16H7M7 16l3.5-3.5M7 16l3.5 3.5"
 }
 
 /** A round picture made of initials on a colour picked by [hue], for people without a photo. */

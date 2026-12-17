@@ -1101,6 +1101,14 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   `CalculatorActivity` answers `CATEGORY_APP_CALCULATOR`; `runCalculator` on the desktop.
   Thirteen cases in `CalculatorTest`, three screenshots. Checked on the S24 beside Samsung's
   calculator, which shows its scientific keys only through a button, also on its side.
+  Later, on its side, the scientific grid grew to four columns: the hyperbolic functions,
+  `∛` (exact for exact cubes, like `√`) and `|x|`, and `10ˣ` and `eˣ` beside `π` and the
+  choice of degrees, which `Arithmetic` reads too. A unit converter opens from the tools in
+  place of the expression: eight categories (length, mass, temperature, area, volume, speed,
+  time, data) as chips, the value typed with the same digit keys, the two units on pills with
+  a menu each, and a swap that keeps the pair of numbers on the screen; temperatures go
+  through their offsets, so −5 °C are 23 °F. Nineteen cases in `CalculatorTest`, four
+  screenshots. Not yet checked on a phone.
 
 ### W3 · Notes
 
