@@ -9,6 +9,8 @@ package dev.kpui.gpu
  * layer is in.
  * Every instance is drawn as two triangles over its box; the fragment shader works out what
  * covers each pixel and returns a premultiplied colour, blended with `one, one - src alpha`.
+ * Triangle instances are the exception: they are drawn as the triangle they are, and the
+ * last three of the six vertices fall onto the first, where they cover nothing.
  */
 object Shaders {
     /** Entry points, in pairs of vertex and fragment shader. */
@@ -23,6 +25,8 @@ object Shaders {
     const val IMAGE_FRAGMENT = "image_fragment"
     const val LAYER_VERTEX = "layer_vertex"
     const val LAYER_FRAGMENT = "layer_fragment"
+    const val TRIANGLE_VERTEX = "triangle_vertex"
+    const val TRIANGLE_FRAGMENT = "triangle_fragment"
 
     val WGSL: String = """
 struct Viewport {
@@ -333,6 +337,43 @@ fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     let low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
     return mix(top, low, w.y) * cover;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Triangles: 7 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii. Not
+// anti-aliased: the rasteriser covers the pixels whose centres are inside.
+// ---------------------------------------------------------------------------------------------
+
+struct TriangleVaryings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) instance: u32,
+    @location(1) color: vec4<f32>,
+}
+
+@vertex
+fn triangle_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> TriangleVaryings {
+    let base = i * 7u;
+    let k = select(v, 0u, v > 2u);
+    var p = instances[base + 1u].xy;
+    if (k == 0u) {
+        p = instances[base].xy;
+    } else if (k == 1u) {
+        p = instances[base].zw;
+    }
+    let c = instances[base + 2u + k];
+    var out: TriangleVaryings;
+    out.position = vec4<f32>(p.x / viewport.size.x * 2.0 - 1.0, 1.0 - p.y / viewport.size.y * 2.0, 0.0, 1.0);
+    out.instance = i;
+    // Premultiplied before it is blended across the triangle, as CpuRenderer does it.
+    out.color = vec4<f32>(c.rgb * c.a, c.a);
+    return out;
+}
+
+@fragment
+fn triangle_fragment(input: TriangleVaryings) -> @location(0) vec4<f32> {
+    let base = input.instance * 7u;
+    let clip = clip_coverage(input.position.xy, instances[base + 5u], instances[base + 6u]);
+    return input.color * clip;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,0 +1,350 @@
+package dev.kpui
+
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** 3D in a canvas (K16): transforms, the mesh builders, projection, culling, clipping, sorting, light. */
+class Scene3DTest {
+    private class SceneView(val draw: Scene3DScope.() -> Unit, val camera: () -> Camera, val lighting: () -> Lighting) : View() {
+        var frame by state(0)
+
+        override fun render(): Element = div {
+            size(100.px)
+            canvas({ size(100.px) }) {
+                frame.let { }
+                scene3d(camera(), lighting()) { draw() }
+            }
+        }
+    }
+
+    /** The triangles one frame of [draw] writes, with the window at 100 by 100. */
+    private fun triangles(
+        camera: Camera = Camera(Point3D(0f, 0f, 5f), fieldOfView = 90f),
+        lighting: Lighting = Lighting.Default,
+        draw: Scene3DScope.() -> Unit,
+    ): List<DrawOp.Triangles> {
+        val window = Window(FakeHost(), SceneView(draw, { camera }, { lighting }))
+        window.draw(100f, 100f)
+        return window.scene.ops.filterIsInstance<DrawOp.Triangles>()
+    }
+
+    private fun assertNear(expected: Float, actual: Float, tolerance: Float = 0.001f, what: String = "") {
+        assertTrue(abs(expected - actual) <= tolerance, "$what: expected $expected, got $actual")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Transforms
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun laterCallsWorkInTheCoordinatesOfEarlierOnes() {
+        // Turned a quarter about y, then moved: the move is along the turned x, which is -z.
+        val t = Transform3D().rotateY(90f).translate(1f, 0f, 0f)
+        val p = t.apply(Point3D.Origin)
+        assertNear(0f, p.x); assertNear(0f, p.y); assertNear(-1f, p.z)
+        // Moved, then turned: the point turns about its own place and stays where it was moved.
+        val q = Transform3D().translate(1f, 0f, 0f).rotateY(90f).apply(Point3D(0f, 0f, 1f))
+        assertNear(2f, q.x); assertNear(0f, q.z)
+    }
+
+    @Test
+    fun rotationsTurnAnticlockwiseSeenFromTheirAxis() {
+        val x = Transform3D().rotateX(90f).apply(Point3D(0f, 1f, 0f))
+        assertNear(1f, x.z, what = "y towards z")
+        val y = Transform3D().rotateY(90f).apply(Point3D(0f, 0f, 1f))
+        assertNear(1f, y.x, what = "z towards x")
+        val z = Transform3D().rotateZ(90f).apply(Point3D(1f, 0f, 0f))
+        assertNear(1f, z.y, what = "x towards y")
+    }
+
+    @Test
+    fun multiplyAppliesTheOtherInsideThis() {
+        val a = Transform3D().translate(0f, 2f, 0f)
+        val b = Transform3D().scale(3f)
+        val p = Transform3D().set(a).multiply(b).apply(Point3D(1f, 1f, 1f))
+        assertEquals(Point3D(3f, 5f, 3f), p)
+        assertEquals(Point3D(3f, 5f, 3f), Transform3D().translate(0f, 2f, 0f).scale(3f).apply(Point3D(1f, 1f, 1f)))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Meshes
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Every triangle turns anticlockwise about its vertices' normals, and those point away
+     * from [inside], a point within the closed shape.
+     */
+    private fun assertFacesOutwards(mesh: Mesh, inside: Point3D, name: String) {
+        assertTrue(mesh.triangleCount > 0, "$name has triangles")
+        for (t in 0 until mesh.triangleCount) {
+            val a = mesh.position(mesh.corner(t, 0))
+            val b = mesh.position(mesh.corner(t, 1))
+            val c = mesh.position(mesh.corner(t, 2))
+            val face = (b - a) cross (c - a)
+            assertTrue(face.length > 1e-6f, "$name: triangle $t has an area")
+            val middle = (a + b + c) * (1f / 3f)
+            assertTrue(face dot (middle - inside) > 0f, "$name: triangle $t faces outwards")
+            for (k in 0..2) {
+                val n = mesh.normal(mesh.corner(t, k))
+                assertTrue(n dot face > 0f, "$name: the normal of corner $k of triangle $t agrees with its turn")
+                assertNear(1f, n.length, 0.001f, "$name: normal length")
+            }
+        }
+    }
+
+    @Test
+    fun theBuildersMakeClosedShapesThatFaceOutwards() {
+        val box = Mesh.box(2f, 1f, 3f, Color.White)
+        assertEquals(12, box.triangleCount)
+        assertFacesOutwards(box, Point3D(0f, 0.5f, 0f), "box")
+        assertFacesOutwards(Mesh.cylinder(1f, 2f, Color.White, segments = 8), Point3D(0f, 1f, 0f), "cylinder")
+        assertFacesOutwards(Mesh.cylinder(1f, 2f, Color.White, segments = 8, smooth = false), Point3D(0f, 1f, 0f), "flat cylinder")
+        assertFacesOutwards(Mesh.cone(1f, 2f, Color.White, segments = 8), Point3D(0f, 0.5f, 0f), "cone")
+        assertFacesOutwards(Mesh.sphere(1f, Color.White, segments = 10), Point3D.Origin, "sphere")
+        assertFacesOutwards(Mesh.sphere(1f, Color.White, segments = 10, smooth = false), Point3D.Origin, "flat sphere")
+        // A vase: wide, narrow, wide again, closed at the bottom.
+        val vase = Mesh.lathe(listOf(Point(0f, 0f), Point(1f, 0f), Point(0.5f, 1f), Point(0.8f, 2f), Point(0f, 2f)), Color.White, 12)
+        assertFacesOutwards(vase, Point3D(0f, 1f, 0f), "vase")
+    }
+
+    @Test
+    fun aCylinderKeepsSharpRimsAndRoundSides() {
+        val cylinder = Mesh.cylinder(1f, 2f, Color.White, segments = 8)
+        for (v in 0 until cylinder.vertexCount) {
+            val p = cylinder.position(v)
+            val n = cylinder.normal(v)
+            val onCap = abs(n.y) > 0.99f
+            val onSide = abs(n.y) < 0.01f
+            assertTrue(onCap || onSide, "vertex $v at $p has normal $n: a rim would bend it between side and cap")
+            if (onSide) assertNear(1f, Point3D(p.x, 0f, p.z) dot n, 0.001f, "side normal points from the axis")
+        }
+    }
+
+    @Test
+    fun extrudingAnIconGivesItDepthTheRightWayUp() {
+        // A triangle pointing up on screen (y downwards), and a square, in one path.
+        val path = Path().moveTo(0f, 10f).lineTo(10f, 10f).lineTo(5f, 0f).close()
+            .moveTo(20f, 0f).lineTo(30f, 0f).lineTo(30f, 10f).lineTo(20f, 10f).close()
+        val mesh = Mesh.extrude(path, 2f, Color.White)
+        // Triangle: 1 + 1 caps, 3 sides of 2; square: 2 + 2 caps, 4 sides of 2.
+        assertEquals(1 + 1 + 6 + 2 + 2 + 8, mesh.triangleCount)
+        val tip = (0 until mesh.vertexCount).map { mesh.position(it) }.filter { it.x == 5f }.maxOf { it.y }
+        assertEquals(0f, tip, "the tip is the highest point: y is mirrored")
+        val zs = (0 until mesh.vertexCount).map { mesh.position(it).z }.toSet()
+        assertEquals(setOf(-1f, 1f), zs)
+    }
+
+    @Test
+    fun earsCutAConcaveOutline() {
+        // An L, anticlockwise with y up.
+        val xs = floatArrayOf(0f, 2f, 2f, 1f, 1f, 0f)
+        val ys = floatArrayOf(0f, 0f, 1f, 1f, 3f, 3f)
+        val ears = Mesh.triangulate(xs, ys)
+        assertEquals(12, ears.size)
+        var area = 0f
+        for (t in 0 until 4) {
+            val a = ears[3 * t]; val b = ears[3 * t + 1]; val c = ears[3 * t + 2]
+            val twice = (xs[b] - xs[a]) * (ys[c] - ys[a]) - (ys[b] - ys[a]) * (xs[c] - xs[a])
+            assertTrue(twice > 0f, "ear $t turns anticlockwise")
+            area += twice / 2f
+        }
+        assertNear(4f, area, what = "the ears cover the L")
+    }
+
+    @Test
+    fun addingWithAMirrorKeepsFrontsOutside() {
+        val mirrored = Mesh().add(Mesh.box(1f, 1f, 1f, Color.White), Transform3D().scale(-1f, 1f, 1f))
+        assertFacesOutwards(mirrored, Point3D(0f, 0.5f, 0f), "mirrored box")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Projection, culling, clipping, sorting
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aPointIsProjectedThroughTheCamera() {
+        var origin: Point? = null
+        var right: Point? = null
+        var behind: Point? = Point(0f, 0f)
+        triangles {
+            origin = project(Point3D.Origin)
+            right = project(Point3D(1f, 1f, 0f))
+            behind = project(Point3D(0f, 0f, 6f))
+        }
+        assertEquals(Point(50f, 50f), origin)
+        // Five away with 90° from top to bottom: one unit is a fifth of half the canvas; y is up.
+        val r = assertNotNull(right)
+        assertNear(60f, r.x); assertNear(40f, r.y)
+        assertNull(behind)
+    }
+
+    @Test
+    fun facesTurnedAwayAreLeftOut() {
+        // Straight at the front of a box: only its front shows.
+        val ops = triangles(Camera(Point3D(0f, 0.5f, 5f), target = Point3D(0f, 0.5f, 0f), fieldOfView = 60f)) {
+            mesh(Mesh.box(1f, 1f, 1f, Color.White))
+        }
+        assertEquals(1, ops.size)
+        assertEquals(2, ops[0].count)
+    }
+
+    @Test
+    fun aMirroredTransformStillShowsTheFronts() {
+        val ops = triangles(Camera(Point3D(0f, 0.5f, 5f), target = Point3D(0f, 0.5f, 0f), fieldOfView = 60f)) {
+            mesh(Mesh.box(1f, 1f, 1f, Color.White), Transform3D().scale(-1f, 1f, 1f))
+        }
+        assertEquals(2, ops.single().count)
+    }
+
+    @Test
+    fun whatCrossesTheNearPlaneIsCutThere() {
+        // A floor reaching from far away to behind the camera: what is drawn of it stops at
+        // the near plane, which here is below the bottom of the canvas.
+        val ops = triangles(Camera(Point3D(0f, 1f, 0f), target = Point3D(0f, 1f, -1f), fieldOfView = 90f, near = 0.5f)) {
+            mesh(Mesh.plane(4f, 20f, Color.White), Transform3D().translate(0f, 0f, -5f))
+        }
+        val op = ops.single()
+        assertTrue(op.count in 1..4, "the cut floor is one or two triangles per triangle, not ${op.count}")
+        for (i in 0 until op.count * 6) assertTrue(op.xy[i].isFinite(), "coordinate $i is finite")
+        // The near edge, half a unit ahead and one below the eye, lies at 1 / 0.5 = 2 half
+        // heights below the middle: y = 50 + 2 * 50 = 150.
+        val lowest = (0 until op.count * 3).maxOf { op.xy[2 * it + 1] }
+        assertNear(150f, lowest, 0.01f)
+    }
+
+    @Test
+    fun whatIsBehindTheCameraIsNotDrawn() {
+        val ops = triangles { mesh(Mesh.box(1f, 1f, 1f, Color.White), Transform3D().translate(0f, 0f, 8f)) }
+        assertTrue(ops.isEmpty())
+    }
+
+    @Test
+    fun farTrianglesAreDrawnFirst() {
+        val near = rgb(0xFF0000)
+        val far = rgb(0x0000FF)
+        val ops = triangles(lighting = Lighting(ambient = Color.White, color = Color.Black)) {
+            // The near one first, so that only the sort can put it last.
+            mesh(Mesh.box(1f, 1f, 0.1f, near), Transform3D().translate(0f, -0.5f, 1f))
+            mesh(Mesh.box(4f, 4f, 0.1f, far), Transform3D().translate(0f, -2f, -2f))
+        }
+        val op = ops.single()
+        val colours = (0 until op.count).map { op.colors[3 * it] }
+        assertEquals(far.argb, colours.first())
+        assertEquals(near.argb, colours.last())
+    }
+
+    @Test
+    fun theGroundLiesUnderEverythingAndShadowsOnIt() {
+        val ground = rgb(0x00FF00)
+        val thing = rgb(0xFF0000)
+        val ops = triangles(Camera(Point3D(0f, 3f, 6f), target = Point3D.Origin), Lighting(ambient = Color.White, color = Color.Black)) {
+            // A thing far behind, then the ground, which reaches nearer than it.
+            mesh(Mesh.box(1f, 1f, 1f, thing), Transform3D().translate(0f, 0f, -3f))
+            softShadow(0f, -3f, 1f)
+            ground(Mesh.plane(20f, 20f, ground))
+        }
+        val op = ops.single()
+        val colours = (0 until op.count).map { Color(op.colors[3 * it]) }
+        val firstShadow = colours.indexOfFirst { it.red == 0 && it.green == 0 && it.alpha < 255 }
+        assertEquals(ground, colours.first())
+        assertTrue(firstShadow > 0, "the shadow comes after the ground")
+        assertTrue(colours.indexOfFirst { it == thing } > firstShadow, "the thing comes after its shadow")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Light
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun facesTowardsTheLightAreBrighter() {
+        val camera = Camera(Point3D(3f, 4f, 5f), target = Point3D(0f, 0.5f, 0f))
+        // Sun straight from above, no ambient: the top is lit fully, the sides not at all.
+        val ops = triangles(camera, Lighting(direction = Point3D(0f, 1f, 0f), ambient = Color.Black)) {
+            mesh(Mesh.box(1f, 1f, 1f, Color.White))
+        }
+        val colours = ops.single().colors.take(ops.single().count * 3).map { Color(it) }.toSet()
+        assertEquals(setOf(Color.White, Color.Black), colours)
+    }
+
+    @Test
+    fun aLampLightsWhatIsNearIt() {
+        val camera = Camera(Point3D(0f, 0.5f, 5f), target = Point3D(0f, 0.5f, 0f))
+        val dark = Lighting(direction = Point3D(0f, -1f, 0f), ambient = Color.Black)
+        val lamp = Lighting(
+            direction = Point3D(0f, -1f, 0f), ambient = Color.Black,
+            points = listOf(PointLight(Point3D(0f, 0.5f, 2f), Color.White, range = 4f)),
+        )
+        val unlit = triangles(camera, dark) { mesh(Mesh.box(1f, 1f, 1f, Color.White)) }.single()
+        val lit = triangles(camera, lamp) { mesh(Mesh.box(1f, 1f, 1f, Color.White)) }.single()
+        assertEquals(Color.Black.argb, unlit.colors[0])
+        // Each corner of the front is √2.75 from the lamp of range 4, which is 1.5 in front of it.
+        val distance = kotlin.math.sqrt(2.75f)
+        val strength = 1.5f / distance * (1f - distance / 4f) * (1f - distance / 4f)
+        assertNear(255f * strength, Color(lit.colors[0]).red.toFloat(), 1f)
+    }
+
+    @Test
+    fun fogFadesDistantColoursTowardsItsOwn() {
+        val sky = rgb(0x88AAFF)
+        val lighting = Lighting(ambient = Color.White, color = Color.Black, fog = Fog(sky, start = 2f, end = 6f))
+        val ops = triangles(lighting = lighting) {
+            mesh(Mesh.box(1f, 1f, 0.01f, Color.Black), Transform3D().translate(0f, -0.5f, 3f)) // 2 away: none
+            mesh(Mesh.box(1f, 1f, 0.01f, Color.Black), Transform3D().translate(0f, -0.5f, -5f)) // 10 away: all
+        }
+        val op = ops.single()
+        val colours = (0 until op.count * 3).map { Color(op.colors[it]) }
+        assertTrue(colours.any { it == sky }, "the far box is the fog's colour")
+        assertTrue(colours.any { it.red < 40 && it.blue < 40 }, "the near one keeps nearly its own")
+    }
+
+    @Test
+    fun steadyFramesKeepTheirArrays() {
+        val view = SceneView({ mesh(Mesh.sphere(1f, Color.White, segments = 12)) }, { Camera(Point3D(0f, 0f, 5f)) }, { Lighting.Default })
+        val window = Window(FakeHost(), view)
+        window.draw(100f, 100f)
+        val first = window.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
+        // DrawOp copies the arrays; the scene's own must be the same objects frame after frame.
+        fun arrays(): Pair<Any?, Any?> {
+            var xy: Any? = null
+            var colors: Any? = null
+            window.scene.replay(TrianglesOnly { a, b -> xy = a; colors = b })
+            return xy to colors
+        }
+        val before = arrays()
+        view.frame++
+        window.draw(100f, 100f)
+        val again = window.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
+        assertEquals(first.count, again.count)
+        assertTrue(before.first === arrays().first && before.second === arrays().second, "the same arrays")
+    }
+}
+
+/** A visitor that ignores everything but triangles, which it hands to [onTriangles]. */
+private class TrianglesOnly(val onTriangles: (FloatArray, IntArray) -> Unit) : SceneVisitor {
+    override fun quad(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, fill: Fill?,
+        borderTop: Float, borderRight: Float, borderBottom: Float, borderLeft: Float, borderColor: Color,
+    ) {}
+    override fun shadow(
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, shadow: BoxShadow,
+    ) {}
+    override fun text(layout: TextLayout, x: Float, y: Float) {}
+    override fun glyphs(run: GlyphRun, x: Float, y: Float, color: Color) {}
+    override fun picture(
+        image: Image, x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+    ) {}
+    override fun vector(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, fill: Color, stroke: Color, strokeWidth: Float) {}
+    override fun pushClip(x: Float, y: Float, width: Float, height: Float, topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float) {}
+    override fun popClip() {}
+    override fun pushLayer(opacity: Float) {}
+    override fun popLayer() {}
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = onTriangles(xy, colors)
+}

@@ -94,6 +94,26 @@ object ImageInstance {
     const val SIZE = 24
 }
 
+/**
+ * The layout of a triangle instance: three corners, a colour at each, blended across the
+ * triangle, and the clip. Drawn without anti-aliasing (the triangles of a mesh meet without
+ * seams then): a pixel is covered when its centre is inside, an edge pixel by the rule that
+ * GPUs and Skia follow, top and left edges in.
+ */
+object TriangleInstance {
+    /** x, y of the first corner, then of the second. */
+    const val CORNERS = 0
+
+    /** x, y of the third corner, then two unused. */
+    const val THIRD = 4
+
+    /** RGBA of each corner, one after the other. */
+    const val COLORS = 8
+    const val CLIP_RECT = 20
+    const val CLIP_RADII = 24
+    const val SIZE = 28
+}
+
 /** A growing array of instances of [stride] floats each, kept from frame to frame. */
 class InstanceBuffer(val stride: Int) {
     /** The instances one after the other. Only the first [count] are valid. */
@@ -136,6 +156,7 @@ class GpuFrame {
     val shadows = InstanceBuffer(ShadowInstance.SIZE)
     val glyphs = InstanceBuffer(GlyphInstance.SIZE)
     val images = InstanceBuffer(ImageInstance.SIZE)
+    val triangles = InstanceBuffer(TriangleInstance.SIZE)
 
     /**
      * Operations of the scene that could not be drawn: platform text layouts, and paths and
@@ -154,7 +175,10 @@ class GpuFrame {
     var commandCount = 0
         private set
 
-    /** What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES], [BEGIN_LAYER] or [END_LAYER]. */
+    /**
+     * What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES],
+     * [DRAW_TRIANGLES], [BEGIN_LAYER] or [END_LAYER].
+     */
     fun kind(index: Int): Int = kinds[index]
 
     /**
@@ -187,6 +211,7 @@ class GpuFrame {
         shadows.clear()
         glyphs.clear()
         images.clear()
+        triangles.clear()
         skipped = 0
         commandCount = 0
     }
@@ -218,7 +243,10 @@ class GpuFrame {
         const val BEGIN_LAYER = 4
         const val END_LAYER = 5
 
+        /** Triangles ([TriangleInstance]), as `Scene.triangles` and 3D in a canvas give them. */
+        const val DRAW_TRIANGLES = 6
+
         /** Whether a command of [kind] is a draw call, not the start or end of a layer. */
-        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES
+        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind == DRAW_TRIANGLES
     }
 }

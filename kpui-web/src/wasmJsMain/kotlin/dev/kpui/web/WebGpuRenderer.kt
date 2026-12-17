@@ -37,6 +37,7 @@ class WebGpuRenderer(
     private val glyphPipeline = pipeline(texturedLayout, Shaders.GLYPH_VERTEX, Shaders.GLYPH_FRAGMENT)
     private val colorGlyphPipeline = pipeline(texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
     private val imagePipeline = pipeline(texturedLayout, Shaders.IMAGE_VERTEX, Shaders.IMAGE_FRAGMENT)
+    private val trianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
     private val layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
 
     private val viewport = jsCreateBuffer(device, 16, BUFFER_UNIFORM or BUFFER_COPY_DST)
@@ -67,6 +68,7 @@ class WebGpuRenderer(
     private val shadows = Instances()
     private val glyphs = Instances()
     private val pictures = Instances()
+    private val triangles = Instances()
     private val layerOpacities = Instances()
     private var opacities = FloatArray(4 * 16)
 
@@ -92,6 +94,7 @@ class WebGpuRenderer(
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
+        triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
             if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
@@ -126,6 +129,8 @@ class WebGpuRenderer(
                     val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
                     jsDraw(pass, imagePipeline, pictures.group!!, texture.group, frame.first(c), frame.count(c))
                 }
+                GpuFrame.DRAW_TRIANGLES ->
+                    jsDraw(pass, trianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
                 GpuFrame.BEGIN_LAYER -> {
                     jsEnd(pass)
                     val texture = layerTexture(targets.size - 1, frame.width, frame.height)
@@ -217,7 +222,7 @@ class WebGpuRenderer(
         for (texture in pageTextures) jsRelease(texture.texture)
         for (texture in layerTextures) jsRelease(texture.texture)
         for (texture in imageTextures) texture?.let { jsRelease(it.texture) }
-        for (instances in listOf(quads, shadows, glyphs, pictures, layerOpacities)) instances.release()
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) instances.release()
         jsRelease(viewport)
     }
 

@@ -604,6 +604,7 @@ class ShapedTextTest {
             override fun popClip() {}
             override fun pushLayer(opacity: Float) {}
             override fun popLayer() {}
+            override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {}
         }
         val view = object : View() {
             override fun render(): Element = div { textSize(10.px); text("hi") { textShadow(Color.Black, 6.px, offsetX = 2.px) } }

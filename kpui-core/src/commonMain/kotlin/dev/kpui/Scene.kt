@@ -198,6 +198,51 @@ class Scene {
         objects[objectCount++] = path
     }
 
+    /**
+     * [count] triangles with their corners at ([x], [y]) plus the points in [xy] (six floats a
+     * triangle: x and y of each corner) and a colour per corner in [colors] (three ARGB ints a
+     * triangle), blended across each triangle. They are drawn in order, without anti-aliasing
+     * and without a depth test, so that the triangles of a mesh meet without seams; whatever
+     * should be hidden must come first. [PaintScope.scene3d] writes these.
+     *
+     * The scene keeps the arrays, not copies: they must hold the same values until the scene
+     * has been drawn and replaced, also for as long as a cached view keeps its picture, which
+     * is until its elements paint again. Whoever writes them keeps one pair per place it draws
+     * and only refills it when that place paints again.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
+        require(count >= 0 && xy.size >= count * 6 && colors.size >= count * 3) {
+            "$count triangles need ${count * 6} coordinates and ${count * 3} colours"
+        }
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        var i = 0
+        val end = count * 6
+        while (i < end) {
+            val px = xy[i]
+            val py = xy[i + 1]
+            if (px < left) left = px
+            if (px > right) right = px
+            if (py < top) top = py
+            if (py > bottom) bottom = py
+            i += 2
+        }
+        if (count == 0) { left = 0f; top = 0f; right = 0f; bottom = 0f }
+        val at = begin(TRIANGLES)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = left
+        f[at + 3] = top
+        f[at + 4] = right
+        f[at + 5] = bottom
+        ints[intCount++] = count
+        objects[objectCount++] = xy
+        objects[objectCount++] = colors
+    }
+
     /** Restricts drawing to [bounds] until the matching [popClip]. */
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         val at = begin(PUSH_CLIP)
@@ -246,6 +291,7 @@ class Scene {
             is DrawOp.PushLayer -> pushLayer(op.opacity)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
+            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y)
         }
     }
 
@@ -332,6 +378,9 @@ class Scene {
                 PUSH_LAYER -> visitor.pushLayer(f[at])
                 POP_LAYER -> visitor.popLayer()
                 PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
+                TRIANGLES -> visitor.triangles(
+                    objects[obj] as FloatArray, objects[obj + 1] as IntArray, ints[int], f[at], f[at + 1],
+                )
             }
             at += FLOATS[kind]
             int += INTS[kind]
@@ -425,6 +474,9 @@ class Scene {
                 override fun popLayer() { result.add(DrawOp.PopLayer) }
                 override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
                     result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
+                }
+                override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
+                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y))
                 }
             })
             return result
@@ -557,6 +609,11 @@ class Scene {
                     opacity *= f[at].coerceIn(0f, 1f)
                 }
                 POP_LAYER -> if (layerDepth > 0) opacity = opacityStack[--layerDepth]
+                TRIANGLES -> {
+                    paints = ints[int] > 0
+                    left = f[at] + f[at + 2]; top = f[at + 1] + f[at + 3]
+                    right = f[at] + f[at + 4]; bottom = f[at + 1] + f[at + 5]
+                }
                 PLATFORM_VIEW -> {
                     // A native view is drawn above the whole canvas, so one painted later covers
                     // this one where they overlap, as kpui content would.
@@ -711,7 +768,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR -> {
+                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -740,11 +797,12 @@ class Scene {
         const val GLYPHS = 9
         const val PLATFORM_VIEW = 10
         const val GLYPH_SHADOW = 11
+        const val TRIANGLES = 12
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4, 4, 7)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 1, 0, 4, 4, 7, 6)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 2)
 
         private const val ON_PIXEL = 0.001f
 
@@ -831,6 +889,14 @@ interface SceneVisitor {
      * places the native view from what [Window.platformViews] says.
      */
     fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {}
+
+    /**
+     * [count] triangles ([Scene.triangles]): corner `k` of triangle `t` is at ([x], [y]) plus
+     * `xy[6t + 2k]`, `xy[6t + 2k + 1]` and has the colour `colors[3t + k]`, blended across the
+     * triangle. Drawn in order, without anti-aliasing or a depth test. The arrays belong to the
+     * scene: read them during the call, never change or keep them.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float)
 }
 
 /**
@@ -890,6 +956,12 @@ sealed interface DrawOp {
 
     /** Where the platform view [key] lies; draws nothing ([Scene.platformView]). */
     class PlatformView(val key: Any, val bounds: Rect) : DrawOp
+
+    /**
+     * [count] triangles with their corners at ([x], [y]) plus [xy] and a colour per corner in
+     * [colors] ([Scene.triangles]). [Scene.ops] gives copies of the scene's arrays.
+     */
+    class Triangles(val xy: FloatArray, val colors: IntArray, val count: Int, val x: Float, val y: Float) : DrawOp
 }
 
 /** Replays a [Scene] onto a platform canvas. */
