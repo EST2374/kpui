@@ -71,6 +71,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     // The list
     // -----------------------------------------------------------------------------------------
 
+    /** Whether the list's menu is open. */
+    private var listMenuOpen by state(false)
+
     /** One entry of the list: a heading over a group, or a row of one or two cards. */
     private sealed interface Entry {
         data class Heading(val text: String) : Entry
@@ -85,6 +88,12 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             text("Notes") { size(26.px); weight(FontWeight.Normal) }
             div { flex1() }
             iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+            // The menu hangs from its button, so it opens below it.
+            iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
+                menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                    item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                }
+            }
         }
         div {
             px(16.px); pb(8.px); flexNone()
@@ -139,7 +148,8 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
         }
         val trashed = model.trashed
-        if (trashed != null) undoBar(trashed)
+        val exported = model.exported
+        if (trashed != null) undoBar(trashed) else if (exported != null) exportBar(exported)
     }
 
     private fun ParentElement.noteCard(note: Note) = div {
@@ -166,6 +176,25 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             text(shortWhen(note.modified)) { size(12.px); color(palette.textMuted) }
             val (done, all) = NoteText.progress(body)
             if (all > 0) text("$done/$all") { size(12.px); weight(FontWeight.Medium); color(if (done == all) palette.accent else palette.textMuted) }
+        }
+    }
+
+    /** How the export went, at the bottom for a few seconds after it. */
+    private fun Div.exportBar(result: ExportResult) = div {
+        id("export-bar"); absolute(); left(16.px); right(96.px); bottom(28.px); minH(52.px); row(); itemsCenter(); px(18.px); py(8.px)
+        drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
+        val notes = if (result.total == 1) "note" else "notes"
+        val failed = result.failed
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            val message = when {
+                result.total == 0 -> "No notes to export"
+                failed != null -> "Export failed after ${result.written} of ${result.total}"
+                else -> "${result.written} $notes exported"
+            }
+            text(message) { size(14.px); color(Color.White); ellipsis() }
+            // Why, as the platform said it: a full disk, a folder that is gone.
+            if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
         }
     }
 
