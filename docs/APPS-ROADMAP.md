@@ -1129,7 +1129,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   continues on Enter inside a text, which needs the caret (FEEDBACK.md, apps 51), and sorting
   by title.
 - Second part in (the maintainer's ideas of 2026-12-15): a **reading view** that shows a note's
-  Markdown formatted (`Markdown.kt`, `NoteReader.kt`): headings, paragraphs with their line
+  Markdown formatted (`notes/markdown/`): headings, paragraphs with their line
   breaks kept, nested bulleted and numbered lists, checklist items ticked by a tap, quotes,
   fenced code, rules, GitHub tables (sideways scrolling, aligned columns), pictures
   (`![...](path)` beside the notes, or a `content://` address) and inline bold, italic, code,

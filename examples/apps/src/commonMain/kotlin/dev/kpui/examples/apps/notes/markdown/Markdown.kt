@@ -1,4 +1,4 @@
-package dev.kpui.examples.apps.notes
+package dev.kpui.examples.apps.notes.markdown
 
 /**
  * A piece of a note's Markdown as the reading view and the presentation show it. [line] is the

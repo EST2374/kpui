@@ -3,15 +3,9 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.notes.FolderNoteStore
-import dev.kpui.examples.apps.notes.Markdown
-import dev.kpui.examples.apps.notes.MdAlign
-import dev.kpui.examples.apps.notes.MdBlock
-import dev.kpui.examples.apps.notes.MdCallout
-import dev.kpui.examples.apps.notes.MdSpan
-import dev.kpui.examples.apps.notes.Slides
+import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
-import dev.kpui.examples.apps.notes.NoteText
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesScreen
@@ -482,8 +476,8 @@ class NotesTest {
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         val saved = store.on(Shelf.Notes).values.single().text
-        val tables = Markdown.parse(saved)
-            .count { it is dev.kpui.examples.apps.notes.MdBlock.Table }
+        val tables = dev.kpui.examples.apps.notes.markdown.Markdown.parse(saved)
+            .count { it is dev.kpui.examples.apps.notes.markdown.MdBlock.Table }
         assertEquals(2, tables, "two tables, read back from: $saved")
     }
 
