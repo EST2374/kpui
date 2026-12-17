@@ -5,6 +5,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.notes.markdown.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 

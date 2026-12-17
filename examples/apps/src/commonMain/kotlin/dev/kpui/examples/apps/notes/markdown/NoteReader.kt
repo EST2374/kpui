@@ -1,4 +1,4 @@
-package dev.kpui.examples.apps.notes
+package dev.kpui.examples.apps.notes.markdown
 
 import dev.kpui.*
 
