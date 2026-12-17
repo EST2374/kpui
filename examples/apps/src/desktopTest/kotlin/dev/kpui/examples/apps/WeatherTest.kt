@@ -53,7 +53,7 @@ class WeatherTest {
             override suspend fun openSettings() {}
         }
         val model = WeatherModel(service, settings, platform, asker, clock = { now })
-        window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model) }
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model, animate = false) }
         var answer = location
         window.answerRequests = { request ->
             if (request is PermissionRequest) {
@@ -68,6 +68,21 @@ class WeatherTest {
         model.resume()
         window.advance(0)
         return window to model
+    }
+
+    @Test
+    fun theScenesPersonFollowsTheDay() {
+        fun at(h: Int, m: Int = 0) = dev.kpui.examples.apps.weather.Activity.at(h * 60 + m)
+
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Sleep, at(3))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.WakeUp, at(6, 45))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Breakfast, at(7, 30))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.ToWork, at(8, 10))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Work, at(13))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Home, at(17, 20))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Sport, at(18, 30))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Read, at(21))
+        assertEquals(dev.kpui.examples.apps.weather.Activity.Sleep, at(23, 30), "and round again")
     }
 
     @Test

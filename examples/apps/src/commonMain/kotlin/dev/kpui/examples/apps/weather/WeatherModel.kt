@@ -83,6 +83,9 @@ class WeatherModel(
     var now: Long by state(clock())
         private set
 
+    /** The time now, from the model's clock, for what follows it by the minute (the day's scene). */
+    fun clockNow(): Long = clock()
+
     /** The search on [WeatherScreen.Places]. */
     var query: String by state("")
         private set

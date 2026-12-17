@@ -129,6 +129,9 @@ data class Forecast(
     /** The hour of the day at [millis] in this place: 0 to 23. */
     fun hourOf(millis: Long): Int = Math.floorMod((millis / 1000 + offset) / 3600, 24L).toInt()
 
+    /** The minute of the day (0 to 1439) that [millis] is on this place's clock. */
+    fun minuteOf(millis: Long): Int = Math.floorMod((millis / 1000 + offset) / 60, 24L * 60).toInt()
+
     /** [millis] as this place's clock shows it: "07:42". */
     fun clock(millis: Long): String {
         val minutes = Math.floorMod((millis / 1000 + offset) / 60, 24L * 60).toInt()

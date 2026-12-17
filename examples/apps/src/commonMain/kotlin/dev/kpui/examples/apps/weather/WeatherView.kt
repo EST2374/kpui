@@ -98,7 +98,12 @@ fun degrees(value: Double): String {
  * days and the details; and the places with their search. A swipe over the temperature goes to
  * the next place.
  */
-class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes()) : View() {
+class WeatherView(
+    val model: WeatherModel,
+    val themes: Themes = weatherThemes(),
+    /** Whether the day's scene behind the weather moves; screenshots keep it still. */
+    val animate: Boolean = true,
+) : View() {
     private var downX = 0f
     private var downY = 0f
 
@@ -168,7 +173,12 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
         val today = forecast.today
         val shown = model.shown
         div {
-            id("now"); col(); itemsCenter(); px(24.px); pt(8.px); pb(24.px); flexNone()
+            id("now"); col(); itemsCenter(); px(24.px); pt(8.px); pb((DayScene.STAGE + 12f).px); flexNone(); relative()
+            mx(12.px); mb(12.px); drop(Color.Transparent, 26f); overflowHidden()
+            // The day of a person under the place's sky, behind the weather (the maintainer's
+            // idea); white type over it.
+            child("scene-${place.id}", { DayScene(model, place.id, still = !animate) })
+            textColor(Color.White)
             onMouseDown {
                 downX = it.position.x
                 downY = it.position.y
@@ -182,7 +192,7 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
             }
             div {
                 row(); itemsCenter(); gap(6.px)
-                if (place.here) icon(WeatherIcons.Pin) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                if (place.here) icon(WeatherIcons.Pin) { size(18.px); stroke(1.8f); color(Color.White.withAlpha(0.85f)) }
                 text(place.name) { size(22.px); weight(FontWeight.Medium) }
             }
             val age = model.age(forecast)
@@ -191,16 +201,16 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
                 model.offline -> "Offline · $age".replace("Updated ", "updated ")
                 else -> age
             }
-            text(status) { size(13.px); color(palette.textMuted); mt(2.px) }
+            text(status) { size(13.px); color(Color.White.withAlpha(0.85f)); mt(2.px) }
             div {
                 row(); itemsCenter(); gap(12.px); mt(16.px)
-                weatherIcon(forecast.now.kind, forecast.now.day, 64.px, palette.textMuted, 1.3f)
+                weatherIcon(forecast.now.kind, forecast.now.day, 64.px, Color.White.withAlpha(0.85f), 1.3f)
                 text(degrees(forecast.now.temperature)) { size(84.px); weight(FontWeight.Light) }
             }
             text(forecast.now.kind.label) { size(18.px); mt(4.px) }
             if (today != null) {
                 text("H ${degrees(today.high)}  ·  L ${degrees(today.low)}  ·  Feels like ${degrees(forecast.now.feelsLike)}") {
-                    size(14.px); color(palette.textMuted); mt(4.px)
+                    size(14.px); color(Color.White.withAlpha(0.85f)); mt(4.px)
                 }
             }
             if (shown.size > 1) {
@@ -209,7 +219,7 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
                     for (other in shown) {
                         div {
                             size(6.px); roundedFull()
-                            bg(if (other.id == place.id) palette.text else palette.textMuted.withAlpha(0.35f))
+                            bg(if (other.id == place.id) Color.White else Color.White.withAlpha(0.4f))
                         }
                     }
                 }
