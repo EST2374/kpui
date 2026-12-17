@@ -1,12 +1,15 @@
 package dev.kpui.native
 
 import dev.kpui.Element
+import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.bg
 import dev.kpui.div
+import dev.kpui.mtAuto
 import dev.kpui.native.sdl.*
+import dev.kpui.percent
 import dev.kpui.px
 import dev.kpui.rgb
 import dev.kpui.size
@@ -21,6 +24,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The SDL host with SDL's offscreen video driver, so it runs without a screen (in CI too):
@@ -47,6 +51,23 @@ class SdlWindowTest {
         }
     }
 
+    /**
+     * A view that fills the window and keeps a box on its bottom edge, as a phone's layout sits
+     * on the keyboard's edge. The box takes text, and its caret is 20 down inside it.
+     */
+    private class Filling : View() {
+        override fun render(): Element = div {
+            size(100.percent)
+            div {
+                size(100.px)
+                mtAuto()
+                bg(rgb(0x2563EB))
+                onTextInput { }
+                caretBounds { Rect(10f, 20f, 1f, 16f) }
+            }
+        }
+    }
+
     private lateinit var loop: EventLoop
     private lateinit var probe: Probe
     private lateinit var host: SdlWindow
@@ -62,19 +83,19 @@ class SdlWindowTest {
     @AfterTest
     fun close() = host.close()
 
-    /** Pushes an event for the window, as SDL would deliver it, and lets the loop handle it. */
-    private fun send(type: UInt, fill: SDL_Event.() -> Unit) = memScoped {
+    /** Pushes an event for a window, as SDL would deliver it, and lets the loop handle it. */
+    private fun send(type: UInt, id: UInt = host.id, fill: SDL_Event.() -> Unit) = memScoped {
         val event = alloc<SDL_Event>()
         memset(event.ptr, 0, sizeOf<SDL_Event>().convert())
         event.type = type
-        event.window.windowID = host.id
+        event.window.windowID = id
         event.fill()
         check(SDL_PushEvent(event.ptr)) { sdlError() }
         loop.step(0)
     }
 
-    private fun click(x: Float, y: Float, which: Int = SDL_BUTTON_LEFT) {
-        for (type in listOf(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP)) send(type) {
+    private fun click(x: Float, y: Float, which: Int = SDL_BUTTON_LEFT, id: UInt = host.id) {
+        for (type in listOf(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP)) send(type, id) {
             button.button = which.toUByte()
             button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN
             button.clicks = 1u
@@ -141,6 +162,57 @@ class SdlWindowTest {
         assertEquals(listOf(10, 20, 1, 16), host.sdlInputArea())
         assertEquals(3, utf16Offset("a😀b", 2))
         assertEquals(4, utf16Offset("a😀b", 9))
+    }
+
+    @Test
+    fun aFocusedFieldStartsAndStopsTheTextEntryForTheKeyboard() {
+        assertFalse(host.sdlTextInputActive())
+        click(50f, 50f)
+        // The on-screen keyboard (squeekboard, Maliit) is asked for on SDL's text input.
+        assertTrue(host.sdlTextInputActive())
+        // Clicking nowhere text can go ends it again.
+        click(150f, 150f)
+        assertFalse(host.sdlTextInputActive())
+    }
+
+    @Test
+    fun theKeyboardShrinkingTheWindowLaysOutAndMovesTheCaretArea() {
+        val filling = ApplicationScope(loop).window(title = "phone", width = 200, height = 200) { Filling() }
+        try {
+            loop.step(0)
+            // The box sits on the bottom's left edge; above it, the window's white.
+            assertEquals(0xFFFFFFFF.toInt(), filling.shownPixel(50, 50))
+            assertEquals(0xFF2563EB.toInt(), filling.shownPixel(50, 150))
+            // A tap on the box takes text, and the input method is told where the caret is.
+            click(50f, 150f, id = filling.id)
+            assertTrue(filling.sdlTextInputActive())
+            assertEquals(listOf(10, 120, 1, 16), filling.sdlInputArea())
+            // The keyboard's exclusive zone shrinks the window: the layout follows the new
+            // bottom edge, and the caret area with it, so the candidate window stays above
+            // the keyboard. SDL tells the smaller size with its own events.
+            filling.sdlResize(200, 100)
+            loop.step(0)
+            assertEquals(0xFF2563EB.toInt(), filling.shownPixel(50, 50), "the box followed the bottom edge")
+            assertEquals(listOf(10, 20, 1, 16), filling.sdlInputArea(), "the caret area followed the layout")
+        } finally {
+            filling.close()
+        }
+    }
+
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun aChangeOfThePixelsOrTheDisplayScaleRedraws() {
+        var frames = 0
+        host.window.onFrameStats = { frames++ }
+        loop.step(0)
+        assertEquals(0, frames)
+        // Rotation arrives as a change of the pixel size, a fractional scale as one of the
+        // display's scale. Both ask for a frame; whether the frame then has the right size and
+        // scale needs a real display (the offscreen window keeps its 200 by 200).
+        send(SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) { window.data1 = 100; window.data2 = 200 }
+        assertEquals(1, frames, "a pixel-size change draws again")
+        send(SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) { }
+        assertEquals(2, frames, "a display-scale change draws again")
     }
 
     @Test
