@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -218,5 +219,92 @@ class TextAreaTest {
         assertEquals(1, keys)
         window.textInput("a\nb")
         assertEquals("ab", text)
+    }
+
+    @Test
+    fun onEnterTakesTheBreakAndPutsTheCaretAfterItsReplacement() {
+        val seen = ArrayList<Triple<String, Int, Int>>()
+        val (window, view) = open("") {
+            onEnter { event ->
+                seen += Triple(event.text, event.selectionStart, event.selectionEnd)
+                event.replace(event.selectionStart, event.selectionEnd, "\n- ")
+            }
+        }
+        window.clickAt(0, 0)
+        window.type("abc")
+        // A selection is what the replacement takes the place of.
+        window.press(Keys.Left, Modifiers(shift = true))
+        window.press(Keys.Enter)
+        window.type("d")
+        assertEquals(listOf(Triple("abc", 2, 3)), seen)
+        assertEquals("ab\n- d", view.text)
+    }
+
+    @Test
+    fun onEnterTakesTheEventEvenWithoutAnEdit() {
+        val (window, view) = open("") { onEnter { } }
+        window.clickAt(0, 0)
+        window.type("ab")
+        window.press(Keys.Enter)
+        window.type("c")
+        // Taken and not edited: no break at all, as a handler that consumes its key.
+        assertEquals("abc", view.text)
+    }
+
+    @Test
+    fun aHandlerThatPropagatesLeavesTheBreakToTheField() {
+        val (window, view) = open("") { onEnter { it.propagate() } }
+        window.clickAt(0, 0)
+        window.type("ab")
+        window.press(Keys.Enter)
+        window.type("c")
+        assertEquals("ab\nc", view.text)
+    }
+
+    @Test
+    fun theKeyboardsCommittedLineBreakMeetsTheSameHook() {
+        val (window, view) = open("") {
+            onEnter { it.replace(it.selectionStart, it.selectionEnd, "\n- ") }
+        }
+        window.clickAt(0, 0)
+        window.type("ab")
+        // A soft keyboard whose Enter breaks the line commits the break as text.
+        window.commitComposition("\n")
+        window.draw(200f, 200f)
+        window.type("c")
+        assertEquals("ab\n- c", view.text)
+    }
+
+    @Test
+    fun ctrlEnterStillSubmitsWhenEnterIsTaken() {
+        val (window, view) = open("") { onEnter { } }
+        window.clickAt(0, 0)
+        window.press(Keys.Enter, Modifiers(control = true))
+        assertEquals(1, view.submitted)
+        assertEquals("", view.text)
+    }
+
+    @Test
+    fun anEnterEventEditsOnlyOnceWithinItsTextAndOnlyWhileItsHandlerRuns() {
+        var kept: EnterEvent? = null
+        val failures = ArrayList<String>()
+        val (window, view) = open("") {
+            onEnter { event ->
+                kept = event
+                failures += assertFailsWith<IllegalArgumentException> { event.replace(0, event.text.length + 1, "") }.message!!
+                failures += assertFailsWith<IllegalArgumentException> { event.replace(2, 1, "") }.message!!
+                event.replace(event.text.length, event.text.length, "!")
+                failures += assertFailsWith<IllegalStateException> { event.replace(0, 0, "?") }.message!!
+            }
+        }
+        window.clickAt(0, 0)
+        window.type("ab")
+        window.press(Keys.Enter)
+        assertEquals(3, failures.size)
+        assertEquals("ab!", view.text)
+        // Kept past its handler, the event edits nothing: its offsets may no longer fit.
+        assertFailsWith<IllegalStateException> { kept!!.replace(0, 0, "x") }
+        window.draw(200f, 200f)
+        assertEquals("ab!", view.text)
     }
 }

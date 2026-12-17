@@ -108,6 +108,43 @@ class CompositionEvent(
 ) : InputEvent()
 
 /**
+ * Enter in a text area, given to [TextInput.onEnter] before it becomes a line break: a list
+ * editor continues its list here, replacing the selection with the break and the next entry's
+ * marker. The handler takes the Enter, as any handler takes its event: the field then adds no
+ * break of its own. A handler that calls [propagate] leaves the break to the field, which
+ * inserts it after any [replace].
+ *
+ * The offsets count UTF-16 code units of [text], the field's text when Enter was pressed; the
+ * selection runs from [selectionStart] to [selectionEnd], the same offset twice for a caret.
+ */
+class EnterEvent internal constructor(
+    /** The field's text as Enter found it, without what an input method still composes. */
+    val text: String,
+    /** Where the selection starts; the caret's offset when nothing is selected. */
+    val selectionStart: Int,
+    /** Where the selection ends, never before [selectionStart]. */
+    val selectionEnd: Int,
+    private val edit: (start: Int, end: Int, replacement: String) -> Unit,
+) : InputEvent() {
+    internal var open = true
+    private var replaced = false
+
+    /**
+     * Replaces [text] from [start] to [end] with [replacement] and puts the caret after it, as
+     * the field's own edits do; the field's owner hears of it through its `onChange`, as with
+     * typing. It works only while the handler runs, and once per Enter, since the offsets of
+     * this event no longer fit the text after it.
+     */
+    fun replace(start: Int, end: Int, replacement: String) {
+        check(open) { "EnterEvent.replace works only inside the onEnter handler" }
+        check(!replaced) { "EnterEvent.replace works once per Enter" }
+        require(start in 0..end && end <= text.length) { "$start..$end is not within the text (0..${text.length})" }
+        replaced = true
+        edit(start, end, replacement)
+    }
+}
+
+/**
  * The focused text field as an input method reads it, from [Window.imeText]: its text with
  * what is being composed in place, the selection, and where the composition is. Offsets count
  * UTF-16 code units, as Kotlin's strings and Android's input methods do. An input method uses
