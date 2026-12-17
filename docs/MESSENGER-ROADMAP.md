@@ -74,7 +74,8 @@ Items that already exist in [ROADMAP.md](ROADMAP.md):
 New items continue the launcher's numbering (K1 to K4 are there). Each gets a branch of its
 own and lands in the framework with tests. Once one starts, it moves into ROADMAP.md.
 
-- **K5 · Picking and sharing files.** `Window.pickFiles(types, multiple)` returns the files'
+- **K5 · Picking and sharing files** (done as `Window.pickFiles` and `Window.shareFiles`, see
+  ROADMAP.md). `Window.pickFiles(types, multiple)` returns the files'
   names, sizes and a way to read their bytes. Android uses the system's document picker
   (`ACTION_OPEN_DOCUMENT`), the JVM AWT's or the portal's file dialog, and native SDL's dialog.
   An app also receives files shared to it (Android's `ACTION_SEND`) and can share files with
