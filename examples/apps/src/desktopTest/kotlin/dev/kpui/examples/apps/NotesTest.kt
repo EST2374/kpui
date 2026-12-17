@@ -8,16 +8,10 @@ import dev.kpui.examples.apps.notes.ExportFolderMemory
 import dev.kpui.examples.apps.notes.ExportResult
 import dev.kpui.examples.apps.notes.FolderGrants
 import dev.kpui.examples.apps.notes.FolderNoteStore
-import dev.kpui.examples.apps.notes.Markdown
-import dev.kpui.examples.apps.notes.MdAlign
-import dev.kpui.examples.apps.notes.MdBlock
-import dev.kpui.examples.apps.notes.MdSpan
-import dev.kpui.examples.apps.notes.Slides
-import dev.kpui.examples.apps.notes.ListEdit
+import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NoteColor
-import dev.kpui.examples.apps.notes.NoteText
 import dev.kpui.examples.apps.notes.NotesFolder
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
@@ -295,12 +289,19 @@ class NotesTest {
         val blocks = Markdown.parse(SampleNotes.TALK.substringAfter("\n\n"))
         val kinds = blocks.map { it::class.simpleName }
         assertEquals(
-            listOf("Paragraph", "Heading", "Item", "Item", "Item", "Item", "Quote", "Heading", "Table", "Heading", "Item", "Item", "Item",
+            listOf("Paragraph", "Heading", "Item", "Item", "Item", "Item", "Quote", "Callout", "Heading", "Table", "Heading", "Item", "Item", "Item",
                 "Rule", "Item", "Item", "Item", "Code", "Paragraph"),
             kinds,
         )
         val nested = blocks.filterIsInstance<MdBlock.Item>().first { it.text == "holds water longer" }
         assertEquals(1, nested.depth)
+        val callout = blocks.filterIsInstance<MdBlock.Callout>().single()
+        assertEquals(MdCallout.Tip, callout.kind)
+        assertEquals("", callout.title)
+        assertEquals(
+            listOf("Start with leaves: they heat the heap up."),
+            (callout.blocks.single() as MdBlock.Paragraph).lines,
+        )
         val table = blocks.filterIsInstance<MdBlock.Table>().single()
         assertEquals(listOf("Green", "Brown", "Ratio"), table.header)
         assertEquals(listOf(MdAlign.Start, MdAlign.Start, MdAlign.Center), table.align)
@@ -322,9 +323,34 @@ class NotesTest {
         assertEquals(listOf(MdSpan("Read "), MdSpan("this", link = "https://a.b"), MdSpan(".")), Markdown.inline("Read [this](https://a.b)."))
         assertEquals(listOf(MdSpan("See "), MdSpan("https://x.org/a", link = "https://x.org/a"), MdSpan(".")), Markdown.inline("See https://x.org/a."))
         assertEquals(listOf(MdSpan("gone", strike = true)), Markdown.inline("~~gone~~"))
-        // What is no mark stays text: snake_case, a lone star, an escaped one.
+        // A highlight: `==` around words, and `a == b` with spaces around it stays text.
+        assertEquals(listOf(MdSpan("Key: "), MdSpan("point", highlight = true), MdSpan(".")), Markdown.inline("Key: ==point==."))
+        assertEquals(listOf(MdSpan("two "), MdSpan("words", highlight = true), MdSpan(" more")), Markdown.inline("two ==words== more"))
+        assertEquals(listOf(MdSpan("2 == 3, a==b")), Markdown.inline("2 == 3, a==b"))
+        // What is no mark stays text: snake_case, a lone star, an escaped one. An escaped equals
+        // cannot open a highlight: `\==kept\==` reads as `==kept==`, `\=kept\=` as `=kept=`.
         assertEquals("snake_case_name 2 * 3 *not*", Markdown.plain("snake_case_name 2 * 3 \\*not\\*"))
+        assertEquals("==kept==", Markdown.plain("\\==kept\\=="))
+        assertEquals("=kept=", Markdown.plain("\\=kept\\="))
         assertEquals("Garden plan", Markdown.plain("**Garden** _plan_"))
+        // A card shows the highlighted words without their marks.
+        assertEquals("Its point: waste", Markdown.plain("Its point: ==waste=="))
+    }
+
+    @Test
+    fun aCalloutIsAQuoteWithAKnownMarker() {
+        val blocks = Markdown.parse("> [!NOTE]\n> Check the gate\n\n> [!warning] Heat\n> at 60 degrees\n\n> [!FOO]\n> stays a quote")
+        assertEquals(listOf("Callout", "Callout", "Quote"), blocks.map { it::class.simpleName })
+        val note = blocks[0] as MdBlock.Callout
+        assertEquals(MdCallout.Note, note.kind)
+        assertEquals("", note.title, "the kind's name stands in when the marker's line has no title")
+        assertEquals(listOf("Check the gate"), (note.blocks.single() as MdBlock.Paragraph).lines)
+        val heat = blocks[1] as MdBlock.Callout
+        assertEquals(MdCallout.Warning, heat.kind)
+        assertEquals("Heat", heat.title)
+        assertEquals(listOf("at 60 degrees"), (heat.blocks.single() as MdBlock.Paragraph).lines)
+        // A card in the list shows the callout's text, not its marker.
+        assertEquals(listOf("Check the gate"), NoteText.preview("> [!NOTE]\n> Check the gate", 3).map { it.text })
     }
 
     @Test
@@ -351,14 +377,25 @@ class NotesTest {
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.click("read-note")
         window.renderFrame()
-        // Formatted: no marks, the table's cells, the link's text.
+        // Formatted: no marks, the table's cells, the link's text, the callout as a card.
         assertTrue(window.shows("Why compost"))
         assertFalse(window.shows("## Why compost"))
+        assertFalse(window.shows("[!TIP]"))
+        assertTrue(window.shows("Tip"))
+        assertTrue(window.shows("Start with leaves"))
         assertTrue(window.shows("Cardboard"))
         assertTrue(window.shows("the "))
+        // The highlight is a wash behind its words, and its `==` is gone.
+        assertTrue(window.shows("waste"))
+        assertFalse(window.shows("==waste=="))
+        // The toggle list shows a chevron on the item with children under it.
+        val nested = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- Better soil for the beds")
+        assertTrue(window.find { it.key == "md-tg-$nested" }.isNotEmpty())
         // The choice is remembered for the next note opened.
         assertEquals("true", settings["reading"])
         val line = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- [ ] Mix in the `brown` layer each week")
+        // The checklist is below the first window of the page.
+        window.window.scroll(195f, 400f, 0f, 2000f)
         window.click("md-tick-$line")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertTrue("- [x] Mix in the `brown` layer each week" in store.on(Shelf.Notes).getValue("talk.md").text)
@@ -382,6 +419,147 @@ class NotesTest {
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n|  |  |", store.on(Shelf.Notes).values.single().text)
         assertTrue(Markdown.parse(model.draft!!.body()).last() is MdBlock.Table)
+    }
+
+    @Test
+    fun aToggleListFoldsItsChildrenAway() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // "Insert" adds the pattern: an item with a deeper one under it.
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Toggle list")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("- Toggle\n  - Hidden until it opens", store.on(Shelf.Notes).values.single().text)
+        // The reading view folds the deeper item away, and shows it again.
+        window.click("read-note")
+        window.renderFrame()
+        assertTrue(window.shows("Hidden until it opens"))
+        window.click("md-tg-0")
+        window.renderFrame()
+        assertFalse(window.shows("Hidden until it opens"))
+        assertTrue(window.shows("Toggle"))
+        window.click("md-tg-0")
+        window.renderFrame()
+        assertTrue(window.shows("Hidden until it opens"))
+    }
+
+    @Test
+    fun aCellKeepsWhatIsTypedKeyByKey() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val table = model.draft!!.blocks.last()
+        // A key at a time, with a frame between: the space after "Rye" is not trimmed away
+        // while the table is written back and read again under the caret.
+        window.click("cell-${table.id}-1-0")
+        for (key in "Rye 1.90") {
+            window.window.textInput(key.toString())
+            window.renderFrame()
+        }
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun aTableInsertedAfterATableStaysATableOfItsOwn() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.renderFrame()
+        // The first table has the focus: a second one goes after it.
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val saved = store.on(Shelf.Notes).values.single().text
+        val tables = dev.kpui.examples.apps.notes.markdown.Markdown.parse(saved)
+            .count { it is dev.kpui.examples.apps.notes.markdown.MdBlock.Table }
+        assertEquals(2, tables, "two tables, read back from: $saved")
+    }
+
+    @Test
+    fun aTableIsEditedAsAGridOfCells() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val table = model.draft!!.blocks.last()
+        // The snippet shows as cells now, not as the one field of text it was.
+        assertTrue(window.find { it.key == "cell-${table.id}-0-0" }.isNotEmpty(), "the header's first cell")
+        assertTrue(window.find { it.key == "cell-${table.id}-1-1" }.isNotEmpty(), "the row's last cell")
+        assertTrue(window.find { it.key == "block-${table.id}" }.isEmpty())
+        // What is typed into a cell is written back as the table's Markdown, and saved.
+        window.click("cell-${table.id}-1-0")
+        window.window.textInput("Rye 1.90")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |", store.on(Shelf.Notes).values.single().text)
+        // The keys under the grid grow and shrink it; at least one column stays.
+        window.click("table-add-row-${table.id}")
+        window.click("table-add-col-${table.id}")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals(
+            "Prices\n\n| Column | Column |  |\n| --- | --- | --- |\n| Rye 1.90 |  |  |\n|  |  |  |",
+            store.on(Shelf.Notes).values.single().text,
+        )
+        window.click("table-del-col-${table.id}")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals(
+            "Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |\n|  |  |",
+            store.on(Shelf.Notes).values.single().text,
+        )
+        window.click("table-del-row-${table.id}")
+        window.click("table-del-row-${table.id}")
+        window.click("table-del-row-${table.id}")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |", store.on(Shelf.Notes).values.single().text)
+        // A block that is no longer a table goes back to a field of text, as it was written.
+        model.draft!!.edit(table.id, "| a |\nno divider here")
+        window.renderFrame()
+        assertTrue(window.find { it.key == "block-${table.id}" }.isNotEmpty())
+        assertTrue(window.find { it.key.toString().startsWith("cell-") }.isEmpty())
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| a |\nno divider here", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun aTableInAStoredNoteOpensAsAGrid() {
+        val store = MemoryNoteStore(SampleNotes.notes)
+        val (window, model) = open(store)
+        model.open(model.notes.first { it.name == "talk.md" })
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // The table is a block of its own among the runs of text, and shows as a grid.
+        val table = model.draft!!.blocks.first { Markdown.tableOf(it.text) != null }
+        assertEquals(listOf("Green", "Brown", "Ratio"), Markdown.tableOf(table.text)!!.header)
+        assertTrue(window.find { it.key == "cell-${table.id}-0-2" }.isNotEmpty(), "the header's last cell")
+        assertTrue(window.find { it.key == "cell-${table.id}-1-2" }.isNotEmpty(), "the row's last cell")
+        // The text around it stays fields of text, with the Markdown as it is written.
+        assertTrue(window.shows("## Green and brown"))
+        // Ticking a cell of the header edits it; the reading view shows the new word.
+        model.draft!!.editCell(table.id, 0, 0, "Leafy")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertTrue("| Leafy | Brown | Ratio |" in store.on(Shelf.Notes).getValue("talk.md").text)
     }
 
     @Test
