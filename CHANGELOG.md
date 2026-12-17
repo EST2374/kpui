@@ -11,6 +11,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
   out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
   and `AndroidFiles.received` hands an app the files another app shared to it.
+- `kpui-core`: `TextInput.onEnter { event -> }` hands Enter in a text area to the app before
+  it becomes a line break. The `EnterEvent` carries the text and the selection, and
+  `event.replace(start, end, text)` edits it once, while the handler runs, with the caret
+  after the edit. Like every handler it takes the event; `event.propagate()` leaves the break
+  to the field. A soft keyboard's Enter, which commits a line break, arrives the same way.
 - `kpui-core` (Android): `KpuiView.addPlatformView(key, view, inPlace = true)` draws a native
   view where its `PlatformView` lies among kpui's elements, inside their clips and layers,
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For

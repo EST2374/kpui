@@ -911,6 +911,17 @@ final class dev.kpui/ElementState { // dev.kpui/ElementState|null[0]
     final inline fun <#A1: reified kotlin/Any> slot(kotlin/Any, kotlin/Function0<#A1>): #A1 // dev.kpui/ElementState.slot|slot(kotlin.Any;kotlin.Function0<0:0>){0§<kotlin.Any>}[0]
 }
 
+final class dev.kpui/EnterEvent : dev.kpui/InputEvent { // dev.kpui/EnterEvent|null[0]
+    final val selectionEnd // dev.kpui/EnterEvent.selectionEnd|{}selectionEnd[0]
+        final fun <get-selectionEnd>(): kotlin/Int // dev.kpui/EnterEvent.selectionEnd.<get-selectionEnd>|<get-selectionEnd>(){}[0]
+    final val selectionStart // dev.kpui/EnterEvent.selectionStart|{}selectionStart[0]
+        final fun <get-selectionStart>(): kotlin/Int // dev.kpui/EnterEvent.selectionStart.<get-selectionStart>|<get-selectionStart>(){}[0]
+    final val text // dev.kpui/EnterEvent.text|{}text[0]
+        final fun <get-text>(): kotlin/String // dev.kpui/EnterEvent.text.<get-text>|<get-text>(){}[0]
+
+    final fun replace(kotlin/Int, kotlin/Int, kotlin/String) // dev.kpui/EnterEvent.replace|replace(kotlin.Int;kotlin.Int;kotlin.String){}[0]
+}
+
 final class dev.kpui/FontMetrics { // dev.kpui/FontMetrics|null[0]
     constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...) // dev.kpui/FontMetrics.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 
@@ -2384,6 +2395,7 @@ final class dev.kpui/TextInput : dev.kpui/Div { // dev.kpui/TextInput|null[0]
     final fun includeComposition(): dev.kpui/TextInput // dev.kpui/TextInput.includeComposition|includeComposition(){}[0]
     final fun magnifier(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.magnifier|magnifier(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
     final fun minLines(kotlin/Int): dev.kpui/TextInput // dev.kpui/TextInput.minLines|minLines(kotlin.Int){}[0]
+    final fun onEnter(kotlin/Function1<dev.kpui/EnterEvent, kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.onEnter|onEnter(kotlin.Function1<dev.kpui.EnterEvent,kotlin.Unit>){}[0]
     final fun onSubmit(kotlin/Function0<kotlin/Unit>): dev.kpui/TextInput // dev.kpui/TextInput.onSubmit|onSubmit(kotlin.Function0<kotlin.Unit>){}[0]
     final fun password(): dev.kpui/TextInput // dev.kpui/TextInput.password|password(){}[0]
     final fun placeholder(kotlin/String): dev.kpui/TextInput // dev.kpui/TextInput.placeholder|placeholder(kotlin.String){}[0]
