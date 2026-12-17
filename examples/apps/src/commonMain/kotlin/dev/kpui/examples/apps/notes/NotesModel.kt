@@ -5,8 +5,14 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.notes.markdown.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** The screens of the notes app. */
 sealed interface NotesScreen {
@@ -39,7 +45,31 @@ interface NotesPlatform {
 
     /** A presentation starts ([on]) or ends: the platform may hide its bars and keep the screen on. */
     fun presenting(on: Boolean) {}
+
+    /**
+     * Asks the user for a folder to export the notes into (Android's Storage Access Framework,
+     * a directory chooser on the desktop) and answers with it, or with `null` when the user
+     * cancelled. Runs on the UI thread and suspends while the picker is up; `null` by default,
+     * where a platform has no picker.
+     */
+    suspend fun pickExportFolder(): NotesFolder? = null
 }
+
+/** A folder the notes are exported into, as [NotesPlatform.pickExportFolder] picked it. */
+interface NotesFolder {
+    /**
+     * Writes [text] into the file [name] of the folder, replacing a file of that name. Called
+     * off the UI thread, one note after the other; an exception (an `IOException` when the
+     * folder is full or gone) ends the export and is reported to the user.
+     */
+    fun write(name: String, text: String)
+}
+
+/**
+ * How the last export went: [written] of [total] notes reached the folder, and [failed] says
+ * why the rest did not, `null` when all of them did.
+ */
+data class ExportResult(val written: Int, val total: Int, val failed: String? = null)
 
 /**
  * The notes app of APPS-ROADMAP.md (W3): the notes, the one open for writing ([draft]), the
@@ -54,6 +84,8 @@ class NotesModel(
     private val settings: SettingsStore = SettingsStore.inMemory(mapOf(PINNED to SampleNotes.pinned)),
     val dates: Dates = SampleDates(),
     private val platform: NotesPlatform = object : NotesPlatform {},
+    /** Where an export writes the files; the tests pass `Dispatchers.Unconfined`, which writes at once. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
     /** The notes, in no particular order; see [pinnedNotes] and [otherNotes]. */
     var notes: List<Note> by state(emptyList())
@@ -69,6 +101,10 @@ class NotesModel(
 
     /** The names of the pinned notes. */
     var pinned: Set<String> by state(emptySet())
+        private set
+
+    /** The colour of every note that has one, by its file's name. */
+    var colors: Map<String, NoteColor> by state(emptyMap())
         private set
 
     /** What the search field holds. */
@@ -112,6 +148,7 @@ class NotesModel(
     init {
         pinned = settings.lines(PINNED).toSet()
         reading = settings[READING] == "true"
+        colors = readColors()
     }
 
     /** The pinned notes that match [query], the last changed first. */
@@ -139,7 +176,10 @@ class NotesModel(
             // Notes longer in the trash than its days are gone for good.
             val limit = dates.now() - TRASH_DAYS * DAY
             val (old, kept) = bin.partition { it.modified < limit }
-            for (note in old) store.delete(note.name, Shelf.Trash)
+            for (note in old) {
+                store.delete(note.name, Shelf.Trash)
+                forgetColor(note.name)
+            }
             notes = read
             trash = kept.sortedByDescending { it.modified }
             loaded = true
@@ -298,6 +338,72 @@ class NotesModel(
     }
 
     // -----------------------------------------------------------------------------------------
+    // Export
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether an export is under way, from the picker until the last file is written. */
+    var exporting: Boolean by state(false)
+        private set
+
+    /** How the last export went, while the message about it shows. */
+    var exported: ExportResult? by state(null)
+        private set
+
+    private var exportMessageJob: Job? = null
+
+    /**
+     * Exports the notes: the platform asks for a folder, and every note goes into it as its
+     * own file, under its own name, replacing what an earlier export wrote there. The trash
+     * is not part of it. Without notes no folder is asked for; while an export runs, another
+     * one does not start. The files are written off the UI thread, and a failure, of the
+     * picker or of a write, ends the export with a message instead of the app.
+     */
+    fun export() {
+        if (exporting) return
+        saveNow()
+        if (notes.isEmpty()) {
+            showExported(ExportResult(0, 0))
+            return
+        }
+        exporting = true
+        launch {
+            var written = 0
+            var total = notes.size
+            try {
+                val folder = platform.pickExportFolder() ?: return@launch
+                // What was typed while the picker was up is part of it; the files are written
+                // from the notes in memory, so the store's own writes need not be waited for.
+                saveNow()
+                val all = notes
+                total = all.size
+                withContext(io) {
+                    for (note in all) {
+                        ensureActive()
+                        folder.write(note.name, note.text)
+                        written++
+                    }
+                }
+                showExported(ExportResult(written, total))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showExported(ExportResult(written, total, e.message ?: e::class.simpleName ?: "error"))
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
+    private fun showExported(result: ExportResult) {
+        exported = result
+        exportMessageJob?.cancel()
+        exportMessageJob = launch {
+            delay(EXPORT_MESSAGE_MILLIS)
+            exported = null
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Pins and the trash
     // -----------------------------------------------------------------------------------------
 
@@ -309,6 +415,26 @@ class NotesModel(
         pinned = if (name in pinned) pinned - name else pinned + name
         settings.setLines(PINNED, pinned)
     }
+
+    /** The colour the note [name]'s card and page show. */
+    fun colorOf(name: String): NoteColor = colors[name] ?: NoteColor.None
+
+    /** Gives the note [name] the [color]; [NoteColor.None] takes it off. */
+    fun setColor(name: String, color: NoteColor) {
+        if (colorOf(name) == color) return
+        colors = if (color == NoteColor.None) colors - name else colors + (name to color)
+        settings.setLines(COLORS, colors.map { "${it.key}\t${it.value.name}" })
+    }
+
+    // One line per note, its file's name and its colour's; a line that is not one is skipped.
+    private fun readColors(): Map<String, NoteColor> = settings.lines(COLORS).mapNotNull { line ->
+        val name = line.substringBefore('\t', "")
+        val color = NoteColor.entries.firstOrNull { it.name == line.substringAfter('\t', "") }
+        if (name.isEmpty() || color == null || color == NoteColor.None) null else name to color
+    }.toMap()
+
+    // The colour of a note that is gone for good is gone with it; one in the trash keeps it.
+    private fun forgetColor(name: String) = setColor(name, NoteColor.None)
 
     /** Moves the note [name] to the trash; [undoTrash] brings it back for a few seconds. */
     fun moveToTrash(name: String) {
@@ -367,11 +493,15 @@ class NotesModel(
     fun deleteForever(note: Note) {
         store.delete(note.name, Shelf.Trash)
         trash = trash.filter { it.name != note.name }
+        forgetColor(note.name)
     }
 
     /** Deletes everything in the trash for good. */
     fun emptyTrash() {
-        for (note in trash) store.delete(note.name, Shelf.Trash)
+        for (note in trash) {
+            store.delete(note.name, Shelf.Trash)
+            forgetColor(note.name)
+        }
         trash = emptyList()
     }
 
@@ -396,8 +526,12 @@ class NotesModel(
         /** How long a move to the trash can be undone. */
         const val UNDO_MILLIS = 5_000L
 
+        /** How long the message about a finished export shows. */
+        const val EXPORT_MESSAGE_MILLIS = 4_000L
+
         private const val DAY = 86_400_000L
         private const val PINNED = "pinned"
+        private const val COLORS = "colors"
         private const val READING = "reading"
     }
 }
@@ -435,6 +569,23 @@ class NoteDraft(
     /** The block whose field has the focus, where [addItem] adds; not state, nothing shows it. */
     var focused: Int? = null
 
+    /**
+     * The cell being typed in, as it was typed: the table is written back and read again on
+     * every key, which trims its cells, so a field that showed the table's value would lose the
+     * space just typed after a word. Shown in place of the table's cell while it has the focus.
+     */
+    private var typedCell: TypedCell? by state(null)
+
+    /** What [cellText] shows for the cell at [row] and [column] of the table block [id]. */
+    fun cellText(id: Int, row: Int, column: Int, inTable: String): String =
+        typedCell?.takeIf { it.id == id && it.row == row && it.column == column }?.text ?: inTable
+
+    /** The cell lost the focus: from now on it shows what the table holds. */
+    fun leaveCell(id: Int, row: Int, column: Int) {
+        val typed = typedCell ?: return
+        if (typed.id == id && typed.row == row && typed.column == column) typedCell = null
+    }
+
     /** Whether the note shows formatted, to read, rather than in fields to write in. */
     var reading: Boolean by state(false)
 
@@ -453,19 +604,32 @@ class NoteDraft(
     /**
      * Adds [snippet], a piece of Markdown (a table, a code block, ...), on lines of its own after
      * the text that has the focus, or at the end of the note. A field's caret cannot be read
-     * (FEEDBACK.md, apps 51), so it goes after the field's text, not where the caret is.
+     * (FEEDBACK.md, apps 51), so it goes after the field's text, not where the caret is. A block
+     * that is one unit of its own (a checklist item, a table) takes the snippet as a block after
+     * it: appending to the table's text would break the table that the grid is showing, and a
+     * table snippet is spliced in as one, so the grid is there at once.
      */
     fun insert(snippet: String) {
         val list = blocks.toMutableList()
         val at = list.indexOfFirst { it.id == focused }.takeIf { it >= 0 } ?: list.lastIndex
         val here = list[at]
-        if (!here.item) {
-            val text = here.text.trimEnd('\n')
-            list[at] = here.copy(text = if (text.isBlank()) snippet else "$text\n\n$snippet")
-        } else {
+        if (here.item || Markdown.tableOf(here.text) != null) {
             val block = NoteBlock(nextId++, snippet)
             list.add(at + 1, block)
             focusOnShow = block.id
+        } else {
+            val text = here.text.trimEnd('\n')
+            val combined = if (text.isBlank()) snippet else "$text\n\n$snippet"
+            // Read back as the note would be on its next open: only a table comes out as a block
+            // of its own; the rest stays one field of text, where the caret is.
+            val split = NoteText.blocks(combined) { nextId++ }
+            if (split.size > 1 && split.last().text == snippet) {
+                list.removeAt(at)
+                list.addAll(at, split)
+                focusOnShow = split.last().id
+            } else {
+                list[at] = here.copy(text = combined)
+            }
         }
         blocks = list
         onChange()
@@ -527,6 +691,65 @@ class NoteDraft(
         onChange()
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Tables
+    // -----------------------------------------------------------------------------------------
+
+    /** The table of the block [id], or `null` when that block is not exactly a table any more. */
+    private fun tableOf(id: Int): MdBlock.Table? =
+        blocks.firstOrNull { it.id == id }?.let { Markdown.tableOf(it.text) }
+
+    /** Writes [rows] under [header] back into the table block [id], keeping its columns' alignment. */
+    private fun writeTable(id: Int, header: List<String>, align: List<MdAlign>, rows: List<List<String>>) {
+        edit(id, Markdown.writeTable(header, align, rows))
+    }
+
+    /**
+     * The cell at [row] and [column] of the table block [id] (the header is row 0) was written as
+     * [text]; a line break in a cell becomes a space, so the table stays a table. Nothing happens
+     * when the block is no longer a table, which the field of text beside it shows.
+     */
+    fun editCell(id: Int, row: Int, column: Int, text: String) {
+        val table = tableOf(id) ?: return
+        val header = table.header.toMutableList()
+        val rows = table.rows.map { it.toMutableList() }
+        val value = text.replace('\n', ' ')
+        val target = if (row == 0) null else rows.getOrNull(row - 1)
+        when {
+            row == 0 && column < header.size -> header[column] = value
+            target != null && column < target.size -> rows[row - 1][column] = value
+            else -> return
+        }
+        typedCell = TypedCell(id, row, column, value)
+        writeTable(id, header, table.align, rows)
+    }
+
+    /** Adds a row of empty cells at the end of the table block [id]. */
+    fun addTableRow(id: Int) {
+        val table = tableOf(id) ?: return
+        writeTable(id, table.header, table.align, table.rows + listOf(List(table.header.size) { "" }))
+    }
+
+    /** Adds a column of empty cells at the right end of the table block [id]. */
+    fun addTableColumn(id: Int) {
+        val table = tableOf(id) ?: return
+        writeTable(id, table.header + "", table.align + MdAlign.Start, table.rows.map { it + "" })
+    }
+
+    /** Takes the last row of cells out of the table block [id], while a row is left to take. */
+    fun removeTableRow(id: Int) {
+        val table = tableOf(id) ?: return
+        if (table.rows.isEmpty()) return
+        writeTable(id, table.header, table.align, table.rows.dropLast(1))
+    }
+
+    /** Takes the last column out of the table block [id], while one column is left to show. */
+    fun removeTableColumn(id: Int) {
+        val table = tableOf(id) ?: return
+        if (table.header.size <= 1) return
+        writeTable(id, table.header.dropLast(1), table.align.dropLast(1), table.rows.map { it.dropLast(1) })
+    }
+
     /**
      * Adds an empty checklist item after the block that has the focus, or at the end, and gives
      * it the focus. An empty line of text where it goes becomes the item.
@@ -562,3 +785,6 @@ class NoteDraft(
         onChange()
     }
 }
+
+/** A cell of a table block and the text typed into it, see [NoteDraft.cellText]. */
+private data class TypedCell(val id: Int, val row: Int, val column: Int, val text: String)

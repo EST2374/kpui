@@ -2,15 +2,17 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.notes.DocumentTree
+import dev.kpui.examples.apps.notes.DocumentTreeFolder
+import dev.kpui.examples.apps.notes.ExportFolderMemory
+import dev.kpui.examples.apps.notes.ExportResult
+import dev.kpui.examples.apps.notes.FolderGrants
 import dev.kpui.examples.apps.notes.FolderNoteStore
-import dev.kpui.examples.apps.notes.Markdown
-import dev.kpui.examples.apps.notes.MdAlign
-import dev.kpui.examples.apps.notes.MdBlock
-import dev.kpui.examples.apps.notes.MdSpan
-import dev.kpui.examples.apps.notes.Slides
+import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
-import dev.kpui.examples.apps.notes.NoteText
+import dev.kpui.examples.apps.notes.NoteColor
+import dev.kpui.examples.apps.notes.NotesFolder
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesScreen
@@ -18,7 +20,11 @@ import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.notesThemes
 import dev.kpui.examples.apps.notes.Shelf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -52,8 +58,9 @@ class NotesTest {
         settings: SettingsStore = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)),
         platform: NotesPlatform = object : NotesPlatform {},
         width: Int = 390,
+        io: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     ): Pair<HeadlessWindow, NotesModel> {
-        val model = NotesModel(store, settings, SampleDates(), platform)
+        val model = NotesModel(store, settings, SampleDates(), platform, io)
         val window = HeadlessWindow(width, 800, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
         host = window
         model.start()
@@ -282,12 +289,19 @@ class NotesTest {
         val blocks = Markdown.parse(SampleNotes.TALK.substringAfter("\n\n"))
         val kinds = blocks.map { it::class.simpleName }
         assertEquals(
-            listOf("Paragraph", "Heading", "Item", "Item", "Item", "Item", "Quote", "Heading", "Table", "Heading", "Item", "Item", "Item",
+            listOf("Paragraph", "Heading", "Item", "Item", "Item", "Item", "Quote", "Callout", "Heading", "Table", "Heading", "Item", "Item", "Item",
                 "Rule", "Item", "Item", "Item", "Code", "Paragraph"),
             kinds,
         )
         val nested = blocks.filterIsInstance<MdBlock.Item>().first { it.text == "holds water longer" }
         assertEquals(1, nested.depth)
+        val callout = blocks.filterIsInstance<MdBlock.Callout>().single()
+        assertEquals(MdCallout.Tip, callout.kind)
+        assertEquals("", callout.title)
+        assertEquals(
+            listOf("Start with leaves: they heat the heap up."),
+            (callout.blocks.single() as MdBlock.Paragraph).lines,
+        )
         val table = blocks.filterIsInstance<MdBlock.Table>().single()
         assertEquals(listOf("Green", "Brown", "Ratio"), table.header)
         assertEquals(listOf(MdAlign.Start, MdAlign.Start, MdAlign.Center), table.align)
@@ -309,9 +323,34 @@ class NotesTest {
         assertEquals(listOf(MdSpan("Read "), MdSpan("this", link = "https://a.b"), MdSpan(".")), Markdown.inline("Read [this](https://a.b)."))
         assertEquals(listOf(MdSpan("See "), MdSpan("https://x.org/a", link = "https://x.org/a"), MdSpan(".")), Markdown.inline("See https://x.org/a."))
         assertEquals(listOf(MdSpan("gone", strike = true)), Markdown.inline("~~gone~~"))
-        // What is no mark stays text: snake_case, a lone star, an escaped one.
+        // A highlight: `==` around words, and `a == b` with spaces around it stays text.
+        assertEquals(listOf(MdSpan("Key: "), MdSpan("point", highlight = true), MdSpan(".")), Markdown.inline("Key: ==point==."))
+        assertEquals(listOf(MdSpan("two "), MdSpan("words", highlight = true), MdSpan(" more")), Markdown.inline("two ==words== more"))
+        assertEquals(listOf(MdSpan("2 == 3, a==b")), Markdown.inline("2 == 3, a==b"))
+        // What is no mark stays text: snake_case, a lone star, an escaped one. An escaped equals
+        // cannot open a highlight: `\==kept\==` reads as `==kept==`, `\=kept\=` as `=kept=`.
         assertEquals("snake_case_name 2 * 3 *not*", Markdown.plain("snake_case_name 2 * 3 \\*not\\*"))
+        assertEquals("==kept==", Markdown.plain("\\==kept\\=="))
+        assertEquals("=kept=", Markdown.plain("\\=kept\\="))
         assertEquals("Garden plan", Markdown.plain("**Garden** _plan_"))
+        // A card shows the highlighted words without their marks.
+        assertEquals("Its point: waste", Markdown.plain("Its point: ==waste=="))
+    }
+
+    @Test
+    fun aCalloutIsAQuoteWithAKnownMarker() {
+        val blocks = Markdown.parse("> [!NOTE]\n> Check the gate\n\n> [!warning] Heat\n> at 60 degrees\n\n> [!FOO]\n> stays a quote")
+        assertEquals(listOf("Callout", "Callout", "Quote"), blocks.map { it::class.simpleName })
+        val note = blocks[0] as MdBlock.Callout
+        assertEquals(MdCallout.Note, note.kind)
+        assertEquals("", note.title, "the kind's name stands in when the marker's line has no title")
+        assertEquals(listOf("Check the gate"), (note.blocks.single() as MdBlock.Paragraph).lines)
+        val heat = blocks[1] as MdBlock.Callout
+        assertEquals(MdCallout.Warning, heat.kind)
+        assertEquals("Heat", heat.title)
+        assertEquals(listOf("at 60 degrees"), (heat.blocks.single() as MdBlock.Paragraph).lines)
+        // A card in the list shows the callout's text, not its marker.
+        assertEquals(listOf("Check the gate"), NoteText.preview("> [!NOTE]\n> Check the gate", 3).map { it.text })
     }
 
     @Test
@@ -338,14 +377,25 @@ class NotesTest {
         window.advance(NAV_SLIDE_MILLIS.toLong())
         window.click("read-note")
         window.renderFrame()
-        // Formatted: no marks, the table's cells, the link's text.
+        // Formatted: no marks, the table's cells, the link's text, the callout as a card.
         assertTrue(window.shows("Why compost"))
         assertFalse(window.shows("## Why compost"))
+        assertFalse(window.shows("[!TIP]"))
+        assertTrue(window.shows("Tip"))
+        assertTrue(window.shows("Start with leaves"))
         assertTrue(window.shows("Cardboard"))
         assertTrue(window.shows("the "))
+        // The highlight is a wash behind its words, and its `==` is gone.
+        assertTrue(window.shows("waste"))
+        assertFalse(window.shows("==waste=="))
+        // The toggle list shows a chevron on the item with children under it.
+        val nested = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- Better soil for the beds")
+        assertTrue(window.find { it.key == "md-tg-$nested" }.isNotEmpty())
         // The choice is remembered for the next note opened.
         assertEquals("true", settings["reading"])
         val line = NoteText.split(SampleNotes.TALK).second.split('\n').indexOf("- [ ] Mix in the `brown` layer each week")
+        // The checklist is below the first window of the page.
+        window.window.scroll(195f, 400f, 0f, 2000f)
         window.click("md-tick-$line")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertTrue("- [x] Mix in the `brown` layer each week" in store.on(Shelf.Notes).getValue("talk.md").text)
@@ -369,6 +419,147 @@ class NotesTest {
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n|  |  |", store.on(Shelf.Notes).values.single().text)
         assertTrue(Markdown.parse(model.draft!!.body()).last() is MdBlock.Table)
+    }
+
+    @Test
+    fun aToggleListFoldsItsChildrenAway() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // "Insert" adds the pattern: an item with a deeper one under it.
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Toggle list")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("- Toggle\n  - Hidden until it opens", store.on(Shelf.Notes).values.single().text)
+        // The reading view folds the deeper item away, and shows it again.
+        window.click("read-note")
+        window.renderFrame()
+        assertTrue(window.shows("Hidden until it opens"))
+        window.click("md-tg-0")
+        window.renderFrame()
+        assertFalse(window.shows("Hidden until it opens"))
+        assertTrue(window.shows("Toggle"))
+        window.click("md-tg-0")
+        window.renderFrame()
+        assertTrue(window.shows("Hidden until it opens"))
+    }
+
+    @Test
+    fun aCellKeepsWhatIsTypedKeyByKey() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val table = model.draft!!.blocks.last()
+        // A key at a time, with a frame between: the space after "Rye" is not trimmed away
+        // while the table is written back and read again under the caret.
+        window.click("cell-${table.id}-1-0")
+        for (key in "Rye 1.90") {
+            window.window.textInput(key.toString())
+            window.renderFrame()
+        }
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun aTableInsertedAfterATableStaysATableOfItsOwn() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.renderFrame()
+        // The first table has the focus: a second one goes after it.
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val saved = store.on(Shelf.Notes).values.single().text
+        val tables = dev.kpui.examples.apps.notes.markdown.Markdown.parse(saved)
+            .count { it is dev.kpui.examples.apps.notes.markdown.MdBlock.Table }
+        assertEquals(2, tables, "two tables, read back from: $saved")
+    }
+
+    @Test
+    fun aTableIsEditedAsAGridOfCells() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val table = model.draft!!.blocks.last()
+        // The snippet shows as cells now, not as the one field of text it was.
+        assertTrue(window.find { it.key == "cell-${table.id}-0-0" }.isNotEmpty(), "the header's first cell")
+        assertTrue(window.find { it.key == "cell-${table.id}-1-1" }.isNotEmpty(), "the row's last cell")
+        assertTrue(window.find { it.key == "block-${table.id}" }.isEmpty())
+        // What is typed into a cell is written back as the table's Markdown, and saved.
+        window.click("cell-${table.id}-1-0")
+        window.window.textInput("Rye 1.90")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |", store.on(Shelf.Notes).values.single().text)
+        // The keys under the grid grow and shrink it; at least one column stays.
+        window.click("table-add-row-${table.id}")
+        window.click("table-add-col-${table.id}")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals(
+            "Prices\n\n| Column | Column |  |\n| --- | --- | --- |\n| Rye 1.90 |  |  |\n|  |  |  |",
+            store.on(Shelf.Notes).values.single().text,
+        )
+        window.click("table-del-col-${table.id}")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals(
+            "Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |\n|  |  |",
+            store.on(Shelf.Notes).values.single().text,
+        )
+        window.click("table-del-row-${table.id}")
+        window.click("table-del-row-${table.id}")
+        window.click("table-del-row-${table.id}")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |", store.on(Shelf.Notes).values.single().text)
+        // A block that is no longer a table goes back to a field of text, as it was written.
+        model.draft!!.edit(table.id, "| a |\nno divider here")
+        window.renderFrame()
+        assertTrue(window.find { it.key == "block-${table.id}" }.isNotEmpty())
+        assertTrue(window.find { it.key.toString().startsWith("cell-") }.isEmpty())
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| a |\nno divider here", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun aTableInAStoredNoteOpensAsAGrid() {
+        val store = MemoryNoteStore(SampleNotes.notes)
+        val (window, model) = open(store)
+        model.open(model.notes.first { it.name == "talk.md" })
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // The table is a block of its own among the runs of text, and shows as a grid.
+        val table = model.draft!!.blocks.first { Markdown.tableOf(it.text) != null }
+        assertEquals(listOf("Green", "Brown", "Ratio"), Markdown.tableOf(table.text)!!.header)
+        assertTrue(window.find { it.key == "cell-${table.id}-0-2" }.isNotEmpty(), "the header's last cell")
+        assertTrue(window.find { it.key == "cell-${table.id}-1-2" }.isNotEmpty(), "the row's last cell")
+        // The text around it stays fields of text, with the Markdown as it is written.
+        assertTrue(window.shows("## Green and brown"))
+        // Ticking a cell of the header edits it; the reading view shows the new word.
+        model.draft!!.editCell(table.id, 0, 0, "Leafy")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertTrue("| Leafy | Brown | Ratio |" in store.on(Shelf.Notes).getValue("talk.md").text)
     }
 
     @Test
@@ -413,6 +604,319 @@ class NotesTest {
         window.advance(NAV_SLIDE_MILLIS.toLong())
         assertEquals(listOf(true, false), presenting)
         assertEquals(NotesScreen.Open("talk.md"), model.nav.top)
+    }
+
+    @Test
+    fun aNoteKeepsItsColourInTheSettingsAndLosesItWithTheNote() {
+        val store = MemoryNoteStore(SampleNotes.notes)
+        val settings = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned))
+        val (window, model) = open(store, settings)
+        window.click("note-shopping.md")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.click("note-menu")
+        window.renderFrame()
+        window.click("color-Amber")
+        window.renderFrame()
+        assertEquals(NoteColor.Amber, model.colorOf("shopping.md"))
+        assertEquals("shopping.md\tAmber", settings["colors"])
+        // The Markdown file never holds it.
+        model.close()
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        assertFalse("Amber" in store.on(Shelf.Notes).getValue("shopping.md").text)
+        // Another start reads it again; a line that names no colour is skipped.
+        settings.setLines("colors", settings.lines("colors") + "broken" + "soup.md\tMauve")
+        val again = NotesModel(MemoryNoteStore(SampleNotes.notes), settings, SampleDates())
+        assertEquals(NoteColor.Amber, again.colorOf("shopping.md"))
+        assertEquals(NoteColor.None, again.colorOf("soup.md"))
+        again.release()
+        // Taking the colour off removes its line.
+        model.setColor("shopping.md", NoteColor.None)
+        assertEquals(emptyList(), settings.lines("colors"))
+        // A note in the trash keeps its colour; deleted for good, it loses it.
+        model.setColor("soup.md", NoteColor.Blue)
+        model.moveToTrash("soup.md")
+        assertEquals(NoteColor.Blue, model.colorOf("soup.md"))
+        model.deleteForever(model.trash.single { it.name == "soup.md" })
+        assertEquals(NoteColor.None, model.colorOf("soup.md"))
+        assertEquals(emptyList(), settings.lines("colors"))
+    }
+
+    @Test
+    fun aNoteThatExpiresInTheTrashLosesItsColour() {
+        val store = MemoryNoteStore(SampleNotes.notes, listOf(Note("ancient.md", "# Ancient", now - 31 * SampleDates.DAY)))
+        val settings = SettingsStore.inMemory(mapOf("colors" to "ancient.md\tGreen"))
+        val (_, model) = open(store, settings)
+        assertEquals(NoteColor.None, model.colorOf("ancient.md"))
+        assertEquals(emptyList(), settings.lines("colors"))
+    }
+
+    @Test
+    fun enterInARunOfTextGoesOnWithTheListItsLineHolds() {
+        fun edit(text: String, caret: Int = text.length, end: Int = caret) = NoteText.listEnter(text, caret, end)
+        // A bullet repeats, a number counts on, a tick starts unticked, the indent stays.
+        assertEquals(ListEdit(10, 10, "\n- "), edit("- buy milk"))
+        assertEquals(ListEdit(3, 3, "\n* "), edit("* a"))
+        assertEquals(ListEdit(8, 8, "\n2. "), edit("1. first"))
+        assertEquals(ListEdit(7, 7, "\n3) "), edit("2) next"))
+        assertEquals(ListEdit(4, 4, "\n10. "), edit("9. x"))
+        assertEquals(ListEdit(10, 10, "\n- [ ] "), edit("- [x] done"))
+        assertEquals(ListEdit(8, 8, "\n2. [ ] "), edit("1. [x] a"))
+        assertEquals(ListEdit(7, 7, "\n  - "), edit("  - sub"))
+        // The entry is the line the caret is on, here the second.
+        assertEquals(ListEdit(8, 8, "\n- "), edit("text\n- a"))
+        // In the middle of the entry's text, what follows the caret moves into the next entry.
+        assertEquals(ListEdit(6, 6, "\n- "), edit("- buy milk", 6))
+        assertEquals(ListEdit(2, 2, "\n- "), edit("- buy", 2))
+        // A selection is replaced by the break and the marker.
+        assertEquals(ListEdit(2, 6, "\n- "), edit("- a\n- b", 2, 6))
+        // At a line's start, or inside the marker, the field breaks the line plainly: the entry
+        // moves down whole and the line above is left as it was.
+        assertNull(edit("- a\n- b", 4))
+        assertNull(edit("- a", 0))
+        assertNull(edit("- [x] done", 3))
+        assertNull(edit("- \n- b", 3))
+        // No entry, no edit.
+        assertNull(edit("hello"))
+        assertNull(edit("hello", 0))
+        assertNull(edit(""))
+        assertNull(edit("-no space"))
+        assertNull(edit("- - -"))
+        assertNull(edit("* * *"))
+        // Enter on an entry that holds nothing yet ends the list: its marker goes, no break.
+        assertEquals(ListEdit(0, 2, ""), edit("- "))
+        assertEquals(ListEdit(0, 3, ""), edit("1. "))
+        assertEquals(ListEdit(0, 4, ""), edit("  - "))
+        assertEquals(ListEdit(0, 6, ""), edit("- [ ] "))
+        assertEquals(ListEdit(2, 4, ""), edit("a\n- "))
+        assertEquals(ListEdit(0, 2, ""), edit("- \n- b", 2))
+    }
+
+    @Test
+    fun enterContinuesAListInATextBlockAndAnEmptyEntryLeavesIt() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // The body's text block has the focus; a list written into it goes on with Enter.
+        window.window.textInput("- Milk")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Eggs")
+        window.renderFrame()
+        assertEquals(listOf("- Milk\n- Eggs"), model.draft!!.blocks.map { it.text })
+        // Enter on the entry still empty leaves the list; the next line is plain text.
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Ask Ben")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("- Milk\n- Eggs\nAsk Ben", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun enterCountsANumberedListOnAndBreaksPlainlyAtALinesStart() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("1. First")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Second")
+        window.renderFrame()
+        assertEquals(listOf("1. First\n2. Second"), model.draft!!.blocks.map { it.text })
+        // At the start of the second entry, Enter only moves it down a line.
+        window.window.keyDown(Keys.Home)
+        window.renderFrame()
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertEquals(listOf("1. First\n\n2. Second"), model.draft!!.blocks.map { it.text })
+    }
+
+    /** A platform whose picker answers with [folder], counting how often it was asked. */
+    private class ExportPlatform(val folder: suspend () -> NotesFolder?) : NotesPlatform {
+        var asked = 0
+        override suspend fun pickExportFolder(): NotesFolder? {
+            asked++
+            return folder()
+        }
+    }
+
+    /** A folder that keeps what is written, by name. */
+    private class MapFolder(val failAfter: Int = Int.MAX_VALUE) : NotesFolder {
+        val files = LinkedHashMap<String, String>()
+        override fun write(name: String, text: String) {
+            if (files.size == failAfter) throw IOException("No space left")
+            files[name] = text
+        }
+    }
+
+    private fun HeadlessWindow.export() {
+        click("list-menu")
+        renderFrame()
+        click("menu-export")
+        renderFrame()
+    }
+
+    @Test
+    fun exportWritesEveryNoteIntoThePickedFolderOffTheUiThread() {
+        val folder = MapFolder()
+        // A dispatcher that runs at once but says whether the write went through it.
+        var onIo = false
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                onIo = true
+                try { block.run() } finally { onIo = false }
+            }
+        }
+        val writesOnIo = ArrayList<Boolean>()
+        val watched = object : NotesFolder {
+            override fun write(name: String, text: String) {
+                writesOnIo += onIo
+                folder.write(name, text)
+            }
+        }
+        val (window, model) = open(platform = ExportPlatform { watched }, io = io)
+        window.export()
+        // Every note as its Markdown file, the trash not among them, each written on `io`.
+        assertEquals(SampleNotes.notes.associate { it.name to it.text }, folder.files)
+        assertEquals(List(SampleNotes.notes.size) { true }, writesOnIo)
+        assertEquals(ExportResult(SampleNotes.notes.size, SampleNotes.notes.size), model.exported)
+        assertFalse(model.exporting)
+        val message = "${SampleNotes.notes.size} notes exported"
+        assertTrue(window.shows(message))
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.renderFrame()
+        assertFalse(window.shows(message))
+    }
+
+    @Test
+    fun aFailingExportSaysSoAndTheAppGoesOn() {
+        // The folder fills up after two notes.
+        val (window, model) = open(platform = ExportPlatform { MapFolder(failAfter = 2) })
+        window.export()
+        val total = SampleNotes.notes.size
+        assertEquals(ExportResult(2, total, "No space left"), model.exported)
+        assertTrue(window.shows("Export failed after 2 of $total"))
+        assertTrue(window.shows("No space left"))
+        assertFalse(model.exporting)
+        // The picker itself failing is reported the same way, and the next export can start.
+        val (window2, model2) = open(platform = ExportPlatform { throw IllegalStateException("No picker") })
+        window2.export()
+        assertEquals(ExportResult(0, total, "No picker"), model2.exported)
+        assertFalse(model2.exporting)
+        assertTrue(window2.shows("Export failed after 0 of $total"))
+        assertTrue(window2.shows("No picker"))
+    }
+
+    @Test
+    fun aCancelledExportWritesNothingAndWithoutNotesNoFolderIsAskedFor() {
+        val empty = ExportPlatform { null }
+        val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory(), platform = empty)
+        window.export()
+        assertEquals(0, empty.asked)
+        assertTrue(window.shows("No notes to export"))
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.renderFrame()
+        assertFalse(window.shows("No notes to export"))
+        assertNull(model.exported)
+        // With notes the picker comes up, and the user lets it be.
+        val cancelled = ExportPlatform { null }
+        val (window2, model2) = open(platform = cancelled)
+        window2.export()
+        assertEquals(1, cancelled.asked)
+        assertNull(model2.exported)
+        assertFalse(model2.exporting)
+    }
+
+    @Test
+    fun aSecondExportWaitsForTheFirstAndWhatWasTypedMeanwhileGoesWithIt() {
+        val answer = CompletableDeferred<NotesFolder?>()
+        val platform = ExportPlatform { answer.await() }
+        val (window, model) = open(platform = platform)
+        window.export()
+        assertTrue(model.exporting)
+        // A second tap while the picker is up asks for no second folder.
+        model.export()
+        assertEquals(1, platform.asked)
+        // A note changed while the picker is up goes out as it is then.
+        model.open(model.notes.first { it.name == "door-code.md" })
+        model.draft!!.edit(model.draft!!.blocks.first().id, "Gate 1234")
+        val folder = MapFolder()
+        answer.complete(folder)
+        window.advance(0)
+        assertEquals("# Door code\n\nGate 1234", folder.files["door-code.md"])
+        assertFalse(model.exporting)
+    }
+
+    /** A provider's folder in memory: documents by id, and what was asked of it. */
+    private class FakeTree(names: Map<String, String>) : DocumentTree {
+        val documents = names.entries.associate { (name, text) -> "id-$name" to (name to text) }.toMutableMap()
+        var listings = 0
+        override fun children(): Map<String, String> {
+            listings++
+            return documents.entries.associate { (id, doc) -> doc.first to id }
+        }
+        override fun create(name: String): String {
+            val id = "new-$name"
+            documents[id] = name to ""
+            return id
+        }
+        override fun overwrite(id: String, bytes: ByteArray) {
+            val (name, _) = documents.getValue(id)
+            documents[id] = name to bytes.decodeToString()
+        }
+        fun byName(): Map<String, String> = documents.values.groupBy({ it.first }, { it.second }).mapValues { it.value.single() }
+    }
+
+    @Test
+    fun anExportIntoADocumentTreeWritesOverItsEarlierFilesAndDeletesNothing() {
+        val tree = FakeTree(mapOf("soup.md" to "an older, longer soup", "photo.jpg" to "jpeg"))
+        val folder = DocumentTreeFolder(tree)
+        folder.write("soup.md", "soup")
+        folder.write("books.md", "books")
+        // The earlier file is written over in place, a new one created once; the folder's
+        // other files stay, and its children are read once for the whole export.
+        assertEquals(mapOf("soup.md" to "soup", "photo.jpg" to "jpeg", "books.md" to "books"), tree.byName())
+        assertEquals("soup", tree.documents.getValue("id-soup.md").second)
+        assertEquals(1, tree.listings)
+        // Exporting again makes no copies.
+        val again = DocumentTreeFolder(tree)
+        again.write("soup.md", "soup 2")
+        again.write("books.md", "books 2")
+        assertEquals(mapOf("soup.md" to "soup 2", "photo.jpg" to "jpeg", "books.md" to "books 2"), tree.byName())
+        assertEquals(3, tree.documents.size)
+    }
+
+    @Test
+    fun theExportFolderKeepsOneLastingGrant() {
+        val taken = ArrayList<String>()
+        val released = ArrayList<String>()
+        val grants = object : FolderGrants {
+            override fun take(uri: String) { taken += uri }
+            override fun release(uri: String) {
+                released += uri
+                if (uri == "gone") throw SecurityException("No grant for $uri")
+            }
+        }
+        val settings = SettingsStore.inMemory()
+        val memory = ExportFolderMemory(settings, grants)
+        assertNull(memory.last)
+        memory.picked("tree-a")
+        assertEquals(listOf("tree-a"), taken)
+        assertEquals("tree-a", memory.last)
+        // The same folder again keeps its grant; another one releases the one before.
+        memory.picked("tree-a")
+        assertEquals(emptyList(), released)
+        memory.picked("tree-b")
+        assertEquals(listOf("tree-a"), released)
+        assertEquals("tree-b", ExportFolderMemory(settings, grants).last)
+        // A grant that is gone already does not stop the next export.
+        memory.picked("gone")
+        memory.picked("tree-c")
+        assertEquals(listOf("tree-a", "tree-b", "gone"), released)
+        assertEquals("tree-c", memory.last)
     }
 
     @Test

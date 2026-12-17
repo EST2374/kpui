@@ -119,6 +119,7 @@ final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native
         final fun <get-clipboardText>(): kotlin/String? // dev.kpui.native/SdlWindow.clipboardText.<get-clipboardText>|<get-clipboardText>(){}[0]
         final fun <set-clipboardText>(kotlin/String?) // dev.kpui.native/SdlWindow.clipboardText.<set-clipboardText>|<set-clipboardText>(kotlin.String?){}[0]
 
+    final fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui.native/SdlWindow.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
     final fun close() // dev.kpui.native/SdlWindow.close|close(){}[0]
     final fun requestFrame() // dev.kpui.native/SdlWindow.requestFrame|requestFrame(){}[0]
     final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/SdlWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]

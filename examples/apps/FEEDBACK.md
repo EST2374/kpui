@@ -588,6 +588,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (`onFocusChange`), not at the caret. *Would help:* the selection on the value
     (`TextFieldValue` in Compose's terms), or a handle with `selection` and
     `replace(range, text)`.
+    *Partly done* (2026-12-17): `TextInput.onEnter { }` hands Enter in a text area to the app
+    as an `EnterEvent` with the text and the selection, and `EnterEvent.replace` edits it with
+    the caret after the edit; the notes' text blocks continue a Markdown list with it. Reading
+    and setting the selection outside Enter is still missing, so "Insert" and "Checklist" still
+    add after the field's text.
 52. **A model that starts work in `init` runs it on the wrong clock.** `NotesModel` read its
     files with `launch` in `init`; the tests build the model before the `HeadlessWindow`,
     whose `VirtualClock` becomes `Kpui.uiDispatcher` only then, and the entity's scope had
@@ -811,32 +816,53 @@ to press, and the `VirtualClock` let a test wait out the long press.
 96. **What made W6 easy:** K12's `inPlace` was one argument for a preview with controls over
     it; `onPinch`'s `scale` per step was the zoom; a `CameraHardware` interface with a
     `SampleCamera` let the tests and the pictures run without a camera.
-97. **A second `row()` on one element overwrites it silently.** The recording bar meant the
+
+97. **What made the notes' tables easy:** `Markdown.tableAt`, extracted from the reader's
+    parse, is the one judge of what a table is, so the editor's grid, the blocks the draft
+    cuts and the reading view all agree, and a table the reader would not draw stays a field
+    of text. The cells are controlled fields with ids of their own
+    (`cell-<block>-<row>-<column>`), so typing in a cell keeps the caret and the keyboard
+    while the block's whole text is rewritten around it.
+
+98. **"Insert" into a table broke the table.** The snippet went into the focused field's
+    text, and the block stopped being exactly a table: the grid was gone, the raw pipes back.
+    Now a block that is one unit (a checklist item, a table) takes a snippet as a block after
+    it, and a table snippet is spliced in as `NoteText.blocks` would read the note on its
+    next open, so the grid is there at once. A table is written with an empty line after it
+    where the next block starts with a pipe, so a table inserted after a table stays two.
+
+99. **A scroll in a screenshot aims at the hitboxes of the last painted frame.** The shots
+    render once, then run their interactions: a `window.window.scroll` after `model.open` and
+    `advance` still saw the list screen, and the note's page did not move. `renderFrame()`
+    before the scroll draws the open note first. *Would help:* a word in the testing guide
+    that input helpers work on what is drawn, not on what the model has become.
+
+100. **A second `row()` on one element overwrites it silently.** The recording bar meant the
     dot and the running time to ride in a child row, but wrote `row(); itemsCenter();
     gap(6.px); flex1()` on the bar's own `div { }`: the second `row()` re-set the display, and
     `flex1()` made the bar itself a grow-1 child of the screen column. It stretched to half
     the screen, pushed its buttons to the edge, and no test failed — the clicks still worked;
     only the screenshot showed it. *Would help:* the Inspector naming the element whose
     display or flex was set twice, since the mistake is invisible in the code's indentation.
-98. **An `id` without a hitbox cannot be found.** `boundsOf("recording")` failed with "no
+101. **An `id` without a hitbox cannot be found.** `boundsOf("recording")` failed with "no
     visible element with id": the recording bar's row had an `id` but no role and no click,
     and lookup registers only the ids of elements that paint a hitbox. Workaround: probe the
     buttons beside it (`stop-recording`) and infer the row. *Would help:* ids registering for
     lookup and the Inspector on every element, or a word in the testing guide on which ids
     `boundsOf` finds.
-99. **`PermissionAnswer` is a class, not a map.** Answering a `PermissionRequest` in a test's
+102. **`PermissionAnswer` is a class, not a map.** Answering a `PermissionRequest` in a test's
     `answerRequests` with a raw `Map` compiles (the lambda is generic) and fails only when
     the suspended coroutine resumes, which ends the test without a message. Workaround:
     `PermissionAnswer(states)`; the type is easy to guess wrong from `PermissionRequest`'s
     constructor. *Would help:* `answerRequests`'s signature naming the answer type, or a
     sentence in the testing guide.
-100. **What made S4's recording easy:** `MessageRecorder` behind an interface with
+103. **What made S4's recording easy:** `MessageRecorder` behind an interface with
     `NoRecorder` for the desktop let the tests fake the microphone in five lines and the
     screenshots record without one; the attachment rode the composer's existing path, so the
     chip, the MMS threshold and the send came free; `store.report` and a `VirtualClock`
     advance made the delivery-report test three lines; and `clipTime` from the voice bubble
     served the recording bar and the video's badge as it was.
-101. **`shows` matches one line of a wrapped text.** The composer's notice ("“holiday.mp4” is
+104. **`shows` matches one line of a wrapped text.** The composer's notice ("“holiday.mp4” is
     too large for a picture message, which takes at most 300 KB.") wraps on a phone's width,
     and `window.shows(theWholeSentence)` was false while the model held it: lookup reports
     each line as a text of its own. Workaround: look for the first line, and check the whole

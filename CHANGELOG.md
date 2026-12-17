@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
+  picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
+  native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
+  out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
+  and `AndroidFiles.received` hands an app the files another app shared to it.
+- `kpui-core`: `TextInput.onEnter { event -> }` hands Enter in a text area to the app before
+  it becomes a line break. The `EnterEvent` carries the text and the selection, and
+  `event.replace(start, end, text)` edits it once, while the handler runs, with the caret
+  after the edit. Like every handler it takes the event; `event.propagate()` leaves the break
+  to the field. A soft keyboard's Enter, which commits a line break, arrives the same way.
 - `kpui-core` (Android): `KpuiView.addPlatformView(key, view, inPlace = true)` draws a native
   view where its `PlatformView` lies among kpui's elements, inside their clips and layers,
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
@@ -38,6 +48,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   tap, quotes, code, tables, pictures and inline bold, italic, code and links; "Insert" adds
   such blocks while writing; and a presentation mode shows a note as slides, one per section,
   turned by a tap, a swipe or the arrow keys (APPS-ROADMAP.md, W3).
+- The notes example gains Notion-like blocks (APPS-ROADMAP.md, W3): its editor shows a table
+  block as a grid of cells, with keys under it for rows and columns, and a callout
+  (`> [!NOTE]`, GitHub's alerts) shows as a card in its kind's colour with an icon, in the
+  reading view and the presentation.
+- The notes example folds toggle lists (APPS-ROADMAP.md, W3): in the reading view and the
+  presentation, an item with deeper items under it hides them on a tap of its chevron, on
+  screen only, the file keeping the list as it is written; "Insert" adds the pattern. It also
+  reads `==highlight==` as a wash behind the words, kept in the file as it is written.
 - `kpui-core`: `Text.singleLine()` keeps a text on one line and makes it exactly as wide as its
   characters, where other texts round their width up to a whole pixel. A row of such texts puts
   each character where one text of them all would: the editor's code, coloured token by token,
@@ -64,6 +82,26 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The editor example opens projects on another machine (roadmap EM4): `--serve` serves a folder
   and its language servers, and the phone (or `--remote=` on a desktop) edits it with the
   desktop's diagnostics and completion.
+- `kpui-core`: `ZoomPan` and the `zoomPan` builders (roadmap K9): a container a pinch zooms and
+  a drag pans, as a photo viewer's picture. The pinch zooms about the point between the fingers
+  and stops at 1 and `maxZoom`, a double tap zooms one step about the tap and a second goes
+  back, a drag pans and rubber-bands past the edges, and a lift glides the picture back to
+  where its content covers the box. At a zoom of 1 the drag belongs to the container around it;
+  zoomed in, it hands the press to a `pager` there once the picture's edge is reached, and the
+  pager adopts it where the finger is.
+- `kpui-core`: `Styled.translate(x, y)` moves an element's paint from where it is laid out, as
+  a pressed tile sinks a pixel; what a press grabs moves with it. Inside, the pager and the
+  zoom paint their children moved and scaled the same way, without laying them out again, and
+  views kept in their cache move with them. `Style` gains `translateX` and `translateY` as its
+  last properties.
+- `kpui-core`: `Pager` and the `pager` builders (roadmap K11): pages side by side that a drag
+  follows and a fling turns, as a launcher's home pages or a photo viewer's pictures. Only the
+  pages near the shown one are built, as a list's rows are, and the page index is controlled
+  state: a `page` set from outside jumps there, a release reports the page it decided on, and a
+  caller that refuses the report sees the pages go back. A flick turns one page, a slow release
+  keeps the page the position is more than half into, and the glide there follows the finger's
+  speed; past the first and the last page the drag stops at the edge. Each page is a column as
+  tall as the pager, and so is a `zoomPan`: what they hold with `flex1()` fills them.
 - `kpui-core`: real input methods on Android (roadmap M7, part 2). `KpuiView` gives keyboards
   a normal text field instead of a password-like one, so suggestions, autocorrection, gesture
   typing and Japanese or Chinese keyboards work: what they compose is shown underlined in the

@@ -408,6 +408,13 @@ fun <S : Styled> S.shadowNone(): S = apply { style.shadows = emptyList() }
 
 fun <S : Styled> S.opacity(value: Float): S = apply { style.opacity = value.coerceIn(0f, 1f) }
 
+/**
+ * Moves this element's paint by ([x], [y]) from where it is laid out, as a pressed tile sinks
+ * a pixel: what is painted and what a press grabs move together, since both come from the box
+ * painted.
+ */
+fun <S : Styled> S.translate(x: Px, y: Px): S = apply { style.translateX = x.value; style.translateY = y.value }
+
 fun <S : Styled> S.overflowHidden(): S = apply {
     style.overflowX = Overflow.Hidden; style.overflowY = Overflow.Hidden
 }

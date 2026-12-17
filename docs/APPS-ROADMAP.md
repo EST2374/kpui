@@ -1123,6 +1123,14 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   `CalculatorActivity` answers `CATEGORY_APP_CALCULATOR`; `runCalculator` on the desktop.
   Thirteen cases in `CalculatorTest`, three screenshots. Checked on the S24 beside Samsung's
   calculator, which shows its scientific keys only through a button, also on its side.
+  Later, on its side, the scientific grid grew to four columns: the hyperbolic functions,
+  `∛` (exact for exact cubes, like `√`) and `|x|`, and `10ˣ` and `eˣ` beside `π` and the
+  choice of degrees, which `Arithmetic` reads too. A unit converter opens from the tools in
+  place of the expression: eight categories (length, mass, temperature, area, volume, speed,
+  time, data) as chips, the value typed with the same digit keys, the two units on pills with
+  a menu each, and a swap that keeps the pair of numbers on the screen; temperatures go
+  through their offsets, so −5 °C are 23 °F. Nineteen cases in `CalculatorTest`, four
+  screenshots. Not yet checked on a phone.
 
 ### W3 · Notes
 
@@ -1151,7 +1159,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   continues on Enter inside a text, which needs the caret (FEEDBACK.md, apps 51), and sorting
   by title.
 - Second part in (the maintainer's ideas of 2026-12-15): a **reading view** that shows a note's
-  Markdown formatted (`Markdown.kt`, `NoteReader.kt`): headings, paragraphs with their line
+  Markdown formatted (`notes/markdown/`): headings, paragraphs with their line
   breaks kept, nested bulleted and numbered lists, checklist items ticked by a tap, quotes,
   fenced code, rules, GitHub tables (sideways scrolling, aligned columns), pictures
   (`![...](path)` beside the notes, or a `content://` address) and inline bold, italic, code,
@@ -1167,6 +1175,49 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   back. Left: the title field of the editor shows the end of a long title instead of its
   start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
   (apps 51).
+- Third part in (the maintainer's ideas of 2026-12-15, Notion's blocks as the model): the
+  editor's **tables are grids**. `NoteText.blocks` cuts a table into a block of its own, so a
+  table from the file shows as a grid of small fields (the header row over the rows, each cell
+  a field with its own id), writing into a cell rewrites the pipes around it, and keys under
+  the grid add and remove a row or a column, while one column stays. "Insert" splices a table
+  snippet in as the note's next open would read it, so the grid is there at once, and a block
+  that is one unit (a checklist item, a table) takes any snippet as a block after it instead
+  of having its text broken; a table broken by hand goes back to a field of text, as it is
+  written. **Callouts** (`> [!NOTE]` and its cousins, GitHub's alerts, with an optional title
+  after the marker) show as cards in the kind's colour with an icon, in the reading view and
+  the presentation, their content read as Markdown of its own (a checklist inside one shows,
+  but a tap does not tick it yet, as in a quote); "Insert" adds one, and a card in the list shows a callout by its text,
+  not its marker. Three cases more in `NotesTest`, one screenshot more.
+- Fourth part in (Notion's blocks as the model): **toggle lists** — in the reading view and the
+  presentation, a bulleted or numbered item with deeper items under it has a chevron before its
+  marker, and a tap folds those items away or shows them again, however deep they nest. The
+  state is kept while the note is on the screen and not written into the file, for which no
+  Markdown for toggles exists that other readers agree on; in the file the list stays nested as
+  it was written. "Insert" adds the pattern as a snippet. **`==highlight==`** shows as a wash
+  behind the words in the reading view, the presentation and the list's cards (whose preview
+  drops the marks as it drops the others), kept in the file as it is written; `a == b` and an
+  escaped `\=` stay text. A case more in `NotesTest`, its inline and reading cases grown, one
+  screenshot more. Left: Notion's columns and databases.
+- **Colours.** A note can be tinted: six colours and none, chosen from the editor's menu, kept
+  in the settings like the pins (never in the Markdown file), kept in the trash and gone when
+  the note is deleted for good or expires there; the card in the list and the open page, to
+  read and to write, take the colour in the light and the dark theme. Two cases in
+  `NotesTest`, two screenshots. Not yet checked on a phone.
+- **Lists go on with Enter.** In a run of text, Enter on a list entry starts the next one: a
+  bullet repeats, a number counts on, a tick starts unticked, the indent stays; Enter on an
+  entry that holds nothing yet leaves the list by taking its marker away, and Enter at a
+  line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
+  the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
+  `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
+  file under its own name — the Storage Access Framework's document tree on Android, a Swing
+  chooser on the desktop; the trash is not part of it. Exporting again writes over the files
+  an earlier export left, in place: the folder's documents are listed once (its children, not
+  the folder itself) and nothing is ever deleted (`DocumentTreeFolder`). The folder's grant is
+  taken to last, only the last folder's is kept, and the next picker opens there
+  (`ExportFolderMemory`). The files are written off the UI thread; a failing picker or write
+  ends the export with a message saying how far it got, and a second tap while one runs does
+  nothing. Six cases in `NotesTest`, a screenshot of the menu. Not yet checked on a phone.
 
 ### W4 · Files
 

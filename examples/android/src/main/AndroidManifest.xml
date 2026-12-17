@@ -343,6 +343,13 @@
             </intent-filter>
         </activity>
 
+        <!-- A check for picking and sharing files (K5), started with adb; no launcher icon. -->
+        <activity
+            android:name=".FileRequestsActivity"
+            android:label="File requests"
+            android:launchMode="singleTop"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true" />
         <activity
             android:name=".FilesActivity"
             android:icon="@mipmap/ic_files"
@@ -376,6 +383,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- A check for the pager (K11) and the zoom (K9), started by adb only: no icon. -->
+        <activity
+            android:name=".PagerZoomActivity"
+            android:label="Pager and zoom"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true" />
 
         <activity
             android:name=".CalculatorActivity"

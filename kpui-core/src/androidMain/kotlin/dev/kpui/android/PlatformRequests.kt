@@ -12,8 +12,10 @@ import android.os.Bundle
 import dev.kpui.PermissionAnswer
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
+import dev.kpui.PickFilesRequest
 import dev.kpui.PlatformRequest
 import dev.kpui.RoleRequest
+import dev.kpui.ShareFilesRequest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -73,6 +75,10 @@ internal object PlatformRequests {
                 if (!request.ask || roles.isRoleHeld(request.role)) return answer(roles.isRoleHeld(request.role))
             }
             is ActivityResultRequest, is IntentSenderRequest -> {}
+            // The document picker is asked through KpuiRequestActivity, as an activity result
+            // is; the share needs no result, so it opens the sheet from the context itself.
+            is PickFilesRequest -> {}
+            is ShareFilesRequest -> return share(context, request, answer)
             else -> return answer(request.fallback)
         }
         val id = ids.incrementAndGet()
@@ -144,6 +150,7 @@ class KpuiRequestActivity : Activity() {
                     startActivityForResult(roles.createRequestRoleIntent(request.role), CODE)
                 }
                 is ActivityResultRequest -> startActivityForResult(request.intent, CODE)
+                is PickFilesRequest -> startActivityForResult(pickIntent(request), CODE)
                 is IntentSenderRequest -> startIntentSenderForResult(request.sender, CODE, request.fillIn, 0, 0, 0)
                 else -> answer(request.fallback)
             }
@@ -173,6 +180,12 @@ class KpuiRequestActivity : Activity() {
             // The role's dialog has no reliable result code on every phone; whether the role is
             // held now is the answer.
             is RoleRequest -> answer(Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(request.role))
+            // The picker's URIs are this activity's to read, and it finishes a moment later:
+            // granted to the app's package, the access lasts until the device restarts.
+            is PickFilesRequest -> {
+                keepGrants(data)
+                answer(pickAnswer(contentResolver, resultCode, data))
+            }
             else -> {
                 keepGrants(data)
                 answer(ActivityResult(resultCode, data))

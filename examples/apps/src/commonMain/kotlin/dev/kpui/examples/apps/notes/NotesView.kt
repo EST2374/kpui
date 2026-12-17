@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
+import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes' accent: kpui's calm green. */
 private val notesAccent = rgb(0x2E8B57)
@@ -34,6 +35,12 @@ private object NoteIcons {
 /** The drop shape of kpui's apps: round but for the top-right corner. */
 private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
 
+/** What a note tinted [color] shows in this theme: its card, its page, its swatch. */
+private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
+    NoteColor.None -> theme.palette.surface
+    else -> rgb(if (theme.isDark) color.dark else color.light)
+}
+
 /**
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
  * note open for writing, and the trash. On a wide window the list shows two columns of cards.
@@ -64,6 +71,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     // The list
     // -----------------------------------------------------------------------------------------
 
+    /** Whether the list's menu is open. */
+    private var listMenuOpen by state(false)
+
     /** One entry of the list: a heading over a group, or a row of one or two cards. */
     private sealed interface Entry {
         data class Heading(val text: String) : Entry
@@ -78,6 +88,12 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             text("Notes") { size(26.px); weight(FontWeight.Normal) }
             div { flex1() }
             iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+            // The menu hangs from its button, so it opens below it.
+            iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
+                menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                    item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                }
+            }
         }
         div {
             px(16.px); pb(8.px); flexNone()
@@ -132,13 +148,14 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
         }
         val trashed = model.trashed
-        if (trashed != null) undoBar(trashed)
+        val exported = model.exported
+        if (trashed != null) undoBar(trashed) else if (exported != null) exportBar(exported)
     }
 
     private fun ParentElement.noteCard(note: Note) = div {
         val palette = theme.palette
         id("note-${note.name}"); col(); gap(6.px); flex1(); minW(0.px); p(14.px); cursorPointer()
-        drop(18f); bg(palette.surface)
+        drop(18f); bg(tinted(theme, model.colorOf(note.name)))
         active { opacity(0.7f) }
         onClick { model.open(note) }
         val (title, body) = NoteText.split(note.text)
@@ -159,6 +176,25 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             text(shortWhen(note.modified)) { size(12.px); color(palette.textMuted) }
             val (done, all) = NoteText.progress(body)
             if (all > 0) text("$done/$all") { size(12.px); weight(FontWeight.Medium); color(if (done == all) palette.accent else palette.textMuted) }
+        }
+    }
+
+    /** How the export went, at the bottom for a few seconds after it. */
+    private fun Div.exportBar(result: ExportResult) = div {
+        id("export-bar"); absolute(); left(16.px); right(96.px); bottom(28.px); minH(52.px); row(); itemsCenter(); px(18.px); py(8.px)
+        drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
+        val notes = if (result.total == 1) "note" else "notes"
+        val failed = result.failed
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            val message = when {
+                result.total == 0 -> "No notes to export"
+                failed != null -> "Export failed after ${result.written} of ${result.total}"
+                else -> "${result.written} $notes exported"
+            }
+            text(message) { size(14.px); color(Color.White); ellipsis() }
+            // Why, as the platform said it: a full disk, a folder that is gone.
+            if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
         }
     }
 
@@ -255,9 +291,15 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
+    // Which toggle lists the reading view has folded; a change renders the note again.
+    private val toggles = MdToggles { notify() }
+
     override fun render(): Element = div {
         val palette = theme.palette
         col(); flex1(); minH(0.px)
+        // A note's colour tints its page, to read and to write; a plain one keeps the window's.
+        val color = model.colorOf(draft.name)
+        if (color != NoteColor.None) bg(tinted(theme, color))
         div {
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
             iconButton("note-back", AppIcons.Back, "Back") { model.close() }
@@ -274,6 +316,26 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             // The menu hangs from its button, so it opens below it.
             iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
                 menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    section("Colour")
+                    div {
+                        row(); itemsCenter(); gap(6.px); px(10.px); pb(8.px); pt(2.px)
+                        for (swatch in NoteColor.entries) {
+                            div {
+                                id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
+                                label(swatch.label)
+                                bg(tinted(theme, swatch))
+                                when {
+                                    swatch == color -> border(2.px, palette.text)
+                                    swatch == NoteColor.None -> border(1.5.px, palette.border)
+                                }
+                                active { opacity(0.7f) }
+                                onClick {
+                                    model.setColor(draft.name, swatch)
+                                    menuOpen = false
+                                }
+                            }
+                        }
+                    }
                     if (draft.hasItems) {
                         item("Untick all") { draft.uncheckAll() }
                         item("Remove ticked items") { draft.removeChecked() }
@@ -294,7 +356,13 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 bareField(palette, "Title")
             })
             for (block in draft.blocks) {
-                if (block.item) item(block) else textBlock(block)
+                if (block.item) item(block)
+                else {
+                    // A block that is exactly a table shows as a grid of cells, as a checklist
+                    // item shows as a row; text before or after it keeps it a field.
+                    val table = Markdown.tableOf(block.text)
+                    if (table == null) textBlock(block) else tableBlock(block, table)
+                }
             }
             // A tap below the text writes at its end.
             div { flex1(); minH(80.px) }
@@ -315,7 +383,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 if (blocks.isEmpty() && draft.title.isEmpty()) {
                     text("This note is empty.") { color(palette.textMuted) }
                 }
-                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image))
+                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image, toggles = toggles))
             }
         }
         val saved = model.notes.firstOrNull { it.name == draft.name }
@@ -338,10 +406,74 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             id("block-${block.id}"); py(6.px); minLines(1)
             textSize(17.px); lineHeight(1.4f)
             bareField(theme.palette, if (draft.blocks.size == 1) "Note" else "")
+            // Enter goes on with a Markdown list the line holds (FEEDBACK.md, apps 51); on any
+            // other line the field breaks it plainly.
+            onEnter { event ->
+                val edit = NoteText.listEnter(event.text, event.selectionStart, event.selectionEnd)
+                if (edit == null) event.propagate() else event.replace(edit.start, edit.end, edit.replacement)
+            }
             onFocusChange { if (it) draft.focused = block.id }
             if (draft.focusOnShow == block.id) autoFocus()
         }
         add(field)
+    }
+
+    /**
+     * A table block as a grid of small fields, the header row over the rows, each cell writing
+     * its cell of the Markdown back, and keys under the grid to grow and to shrink it.
+     */
+    private fun Div.tableBlock(block: NoteBlock, table: MdBlock.Table) = div {
+        val palette = theme.palette
+        id("table-${block.id}"); col(); gap(4.px); py(6.px)
+        div {
+            // As wide as its columns, scrolling sideways inside the page, as in the reading view.
+            row(); overflowXScroll()
+            div {
+                col(); flexNone(); drop(12f); border(1.px, palette.border); overflowHidden()
+                cellRow(block, table.header, header = true, row = 0)
+                table.rows.forEachIndexed { r, cells -> cellRow(block, cells, header = false, row = r + 1) }
+            }
+        }
+        div {
+            row(); gap(2.px)
+            tableKey("table-add-row-${block.id}", "Add row", "+ Row") { draft.addTableRow(block.id) }
+            tableKey("table-del-row-${block.id}", "Remove row", "− Row") { draft.removeTableRow(block.id) }
+            tableKey("table-add-col-${block.id}", "Add column", "+ Column") { draft.addTableColumn(block.id) }
+            tableKey("table-del-col-${block.id}", "Remove column", "− Column") { draft.removeTableColumn(block.id) }
+        }
+    }
+
+    /** One row of the grid: its cells as fields over the borders between the columns. */
+    private fun Div.cellRow(block: NoteBlock, cells: List<String>, header: Boolean, row: Int) = div {
+        val palette = theme.palette
+        row()
+        if (header) bg(palette.text.withAlpha(0.07f))
+        if (row > 0) { borderT(1.px); borderColor(palette.border) }
+        cells.forEachIndexed { c, cell ->
+            div {
+                w(120.px); flexNone()
+                if (c > 0) { borderL(1.px); borderColor(palette.border) }
+                add(dev.kpui.textArea(draft.cellText(block.id, row, c, cell), { draft.editCell(block.id, row, c, it) }) {
+                    id("cell-${block.id}-$row-$c"); wFull(); px(8.px); py(7.px); minLines(1)
+                    textSize(15.px); lineHeight(1.3f)
+                    if (header) fontWeight(FontWeight.Medium)
+                    bareField(palette, "")
+                    onFocusChange { if (it) draft.focused = block.id else draft.leaveCell(block.id, row, c) }
+                    // A table just inserted takes the focus in its first cell, as an item does.
+                    if (header && c == 0 && draft.focusOnShow == block.id) autoFocus()
+                })
+            }
+        }
+    }
+
+    /** A small key of the table's bar, a word on a drop of its own. */
+    private fun Div.tableKey(key: String, label: String, text: String, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); h(30.px); px(8.px); row(); center(); cursorPointer(); drop(10f)
+        label(label)
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        text(text) { size(12.px); color(palette.textMuted) }
     }
 
     private fun Div.item(block: NoteBlock) = div {
@@ -412,9 +544,11 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             "Heading" to "## Heading",
             "Bulleted list" to "- ",
             "Numbered list" to "1. ",
+            "Toggle list" to "- Toggle\n  - Hidden until it opens",
             "Table" to "| Column | Column |\n| --- | --- |\n|  |  |",
             "Code" to "```\ncode\n```",
             "Quote" to "> ",
+            "Callout" to "> [!NOTE] ",
             "Link" to "[Text](https://)",
             "Divider" to "---",
         )

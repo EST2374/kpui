@@ -4,16 +4,25 @@ import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
+import dev.kpui.PickFilesAnswer
+import dev.kpui.PickFilesRequest
+import dev.kpui.PickedFile
+import dev.kpui.PlatformRequest
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.filterNameOf
+import dev.kpui.knownExtensionsOf
 import dev.kpui.gpu.CpuRenderer
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.native.sdl.*
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.cinterop.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import platform.posix.getenv
 import kotlin.math.abs
@@ -206,6 +215,50 @@ class SdlWindow internal constructor(
             SDL_SetClipboardText(value ?: "")
         }
 
+    override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) {
+        when (request) {
+            is PickFilesRequest ->
+                // SDL wants its dialogs called from the main thread; `ask` runs where the caller
+                // of window.pickFiles does, which is not always the loop's.
+                if (loop.isLoopThread) pickFiles(request, answer)
+                else loop.dispatcher.dispatch(EmptyCoroutineContext) { pickFiles(request, answer) }
+            else -> answer(request.fallback)
+        }
+    }
+
+    /**
+     * Opens SDL's file dialog (the portal's or zenity's on Linux) and answers with the files
+     * chosen, none when the user cancelled or nothing came of the dialog. SDL may call the
+     * answer from a thread of its own, so it is handed to the loop's dispatcher, like anything
+     * else that reaches the window from outside.
+     */
+    @OptIn(dev.kpui.InternalKpuiApi::class)
+    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) = memScoped {
+        val filters = nativeHeap.allocArray<SDL_DialogFileFilter>(request.types.size)
+        val pointers = ArrayList<CPointer<*>>(request.types.size * 2 + 1)
+        pointers += filters
+        val count = request.types.fold(0) { made, type ->
+            val endings = knownExtensionsOf(type)
+            if (endings.isEmpty()) made
+            else {
+                val name = heapCopy(filterNameOf(type))
+                val pattern = heapCopy(endings.joinToString(";"))
+                filters[made].name = name
+                filters[made].pattern = pattern
+                pointers += name
+                pointers += pattern
+                made + 1
+            }
+        }
+        // The stable reference is the callback's only way back into Kotlin: a static function
+        // captures nothing. SDL invokes the callback once, even when the dialog fails, so the
+        // strings and the reference are freed there.
+        val holder = StableRef.create(DialogAnswer(loop, pointers) { paths ->
+            answer(PickFilesAnswer(paths.map { it.asPickedFile() }))
+        }).asCPointer()
+        SDL_ShowOpenFileDialog(staticCFunction(::dialogAnswered), holder, sdl, filters, count, null, request.multiple)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Drawing
     // -----------------------------------------------------------------------------------------
@@ -254,6 +307,14 @@ class SdlWindow internal constructor(
         SDL_RenderClear(renderer)
         SDL_RenderTexture(renderer, shown, null, null)
         SDL_RenderPresent(renderer)
+    }
+
+    /** Whether SDL's text input is on for the window: an on-screen keyboard's cue. For tests. */
+    internal fun sdlTextInputActive(): Boolean = SDL_TextInputActive(sdl)
+
+    /** Resizes the window, in SDL's window coordinates, as a Wayland compositor would. For tests. */
+    internal fun sdlResize(width: Int, height: Int) {
+        SDL_SetWindowSize(sdl, width, height)
     }
 
     /** The text input area SDL holds, as x, y, width and height in its window coordinates. For tests. */
@@ -520,3 +581,77 @@ internal fun keyName(key: UInt): String? = when (key) {
         else -> null
     }
 }
+
+/** What the SDL dialog's callback needs after it runs: the loop the answer goes to, what to free, the answer. */
+private class DialogAnswer(val loop: EventLoop, val pointers: List<CPointer<*>>, val answer: (List<String>) -> Unit)
+
+/**
+ * What SDL's file dialog calls once the user is done, from the loop's thread or one of its own:
+ * [filelist] names the files chosen, is empty when the user cancelled and `null` when the
+ * dialog failed — all three answer with what was picked, even when that is nothing. Everything
+ * the dialog was given (the filters and their strings) is freed here, and the answer goes to
+ * the loop's thread, where the window's is.
+ */
+private fun dialogAnswered(userdata: COpaquePointer?, filelist: CPointer<CPointerVar<ByteVar>>?, filter: Int) {
+    val ref = userdata!!.asStableRef<DialogAnswer>()
+    val holder = ref.get()
+    val paths = ArrayList<String>()
+    if (filelist != null) {
+        var index = 0
+        while (true) {
+            val path = filelist[index] ?: break
+            paths += path.toKString()
+            index++
+        }
+    }
+    for (pointer in holder.pointers) nativeHeap.free(pointer)
+    ref.dispose()
+    val answer = holder.answer
+    holder.loop.dispatcher.dispatch(EmptyCoroutineContext) { answer(paths) }
+}
+
+/** A picked file of the native host: a path of the file system, read through SDL's IO. */
+private fun String.asPickedFile(): PickedFile {
+    val path = this
+    val name = path.trimEnd('/').substringAfterLast('/')
+    // A read blocks its worker for the length of the read; Default's pool takes that.
+    return PickedFile(name, sizeOf(path), null) { withContext(Dispatchers.Default) { readAll(path) } }
+}
+
+/**
+ * The bytes of [text] as a C string in memory of the native heap, which outlives the function
+ * that made it: SDL keeps the dialog's filters until its callback runs. Free with
+ * `nativeHeap.free`, as [dialogAnswered] does.
+ */
+private fun heapCopy(text: String): CPointer<ByteVar> {
+    val bytes = text.encodeToByteArray()
+    val copy = nativeHeap.allocArray<ByteVar>(bytes.size + 1)
+    for (i in bytes.indices) copy[i] = bytes[i]
+    copy[bytes.size] = 0
+    return copy
+}
+
+/** The file's size in bytes, or `null` where it cannot be told. */
+private fun sizeOf(path: String): Long? = memScoped {
+    val info = alloc<SDL_PathInfo>()
+    if (!SDL_GetPathInfo(path, info.ptr)) return null
+    info.size.toLong()
+}
+
+/** Reads a file whole; a file of more than [Int.MAX_VALUE] bytes is refused, not truncated. */
+private fun readAll(path: String): ByteArray = memScoped {
+    val io = SDL_IOFromFile(path, "rb") ?: throw RuntimeException("The file would not open: $path")
+    try {
+        val size = SDL_GetIOSize(io)
+        if (size < 0 || size > Int.MAX_VALUE) throw RuntimeException("The file is too large to read whole: $path")
+        val bytes = ByteArray(size.toInt())
+        if (size > 0) {
+            val read = bytes.usePinned { pinned -> SDL_ReadIO(io, pinned.addressOf(0), size.convert()) }
+            if (read.toLong() < size) throw RuntimeException("The file would not read: $path")
+        }
+        bytes
+    } finally {
+        SDL_CloseIO(io)
+    }
+}
+
