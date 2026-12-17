@@ -33,6 +33,24 @@ class PagerTest {
         return draw(200f, 200f, 1f, millis * 1_000_000L)
     }
 
+    /**
+     * Draws a frame every 16 ms for as long as the window asks for one, as a host does, and
+     * answers the last frame drawn: what stays on the screen once the pager is still.
+     */
+    private fun Window.settleAsAHostDraws(host: FakeHost, from: Long): Scene {
+        var t = from
+        var scene = redraw(t)
+        var frames = 0
+        while (frames++ < 100) {
+            val asked = host.frames
+            t += 16L
+            val next = redraw(t)
+            scene = next
+            if (host.frames == asked) break
+        }
+        return scene
+    }
+
     private fun Scene.pageXs(): Map<String, Float> =
         ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.x }
 
@@ -198,6 +216,47 @@ class PagerTest {
         val midway = window.redraw(60L).pageXs()["Page 1"]!!
         assertTrue(midway in 0f..200f, "page 1 gliding at $midway")
         assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
+    }
+
+    @Test
+    fun aFlickForwardLandsOnItsPageWhenTheWindowMovesAtTheEnd() {
+        // From page 2 the pages built are 1 to 3; the glide to page 3 ends with the window
+        // moved to 2 to 4 in its last frame, which must lay the kept pages out again.
+        val (window, view, host) = window { view ->
+            pager(count = 10, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                text("Page $index")
+            }
+        }
+        view.page = 2
+        window.redraw(0L)
+        assertEquals(0f, window.redraw(0L).pageXs()["Page 2"])
+        window.touchDown(0, 100f, 100f, 0L)
+        window.touchMove(0, 90f, 100f, 16L)
+        window.touchMove(0, 50f, 100f, 32L)
+        window.touchUp(0, 40f, 100f, 48L)
+        assertEquals(listOf(3), view.changes)
+        val xs = window.settleAsAHostDraws(host, from = 48L).pageXs()
+        assertEquals(0f, xs["Page 3"], "page 3 where the pager is: $xs")
+    }
+
+    @Test
+    fun aFlickForwardLandsOnAPageOfViewsInAZoom() {
+        val pages = List(10) { PageView(it) }
+        val (window, view, host) = window { view ->
+            pager(count = 10, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                zoomPan(block = { flex1() }) { child(pages[index]) }
+            }
+        }
+        view.page = 2
+        window.redraw(0L)
+        window.redraw(0L)
+        window.touchDown(0, 100f, 100f, 0L)
+        window.touchMove(0, 90f, 100f, 16L)
+        window.touchMove(0, 50f, 100f, 32L)
+        window.touchUp(0, 40f, 100f, 48L)
+        assertEquals(listOf(3), view.changes)
+        val xs = window.settleAsAHostDraws(host, from = 48L).pageXs()
+        assertEquals(0f, xs["V3"], "page 3 where the pager is: $xs")
     }
 
     @Test

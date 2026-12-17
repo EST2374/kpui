@@ -1025,7 +1025,11 @@ open class Div : Element(), Styled, ParentElement {
                 } else if (nodes[i] !== childNode) {
                     val old = nodes[i]
                     nodes[i] = childNode
-                    if (keeps && previous.laidOut) {
+                    // A node this container already holds, at another place (the pages of a
+                    // pager whose window moved by one), is no replacement: tried in the old
+                    // one's place, it would take a position that its own new neighbour, tried
+                    // in its place, reads afterwards. The container is laid out again instead.
+                    if (keeps && previous.laidOut && childNode.parent !== previous) {
                         // Layout tries the new node in the old one's place before it lays out
                         // this one and its siblings again.
                         childNode.parent = previous
