@@ -811,3 +811,24 @@ to press, and the `VirtualClock` let a test wait out the long press.
 96. **What made W6 easy:** K12's `inPlace` was one argument for a preview with controls over
     it; `onPinch`'s `scale` per step was the zoom; a `CameraHardware` interface with a
     `SampleCamera` let the tests and the pictures run without a camera.
+
+97. **What made the notes' tables easy:** `Markdown.tableAt`, extracted from the reader's
+    parse, is the one judge of what a table is, so the editor's grid, the blocks the draft
+    cuts and the reading view all agree, and a table the reader would not draw stays a field
+    of text. The cells are controlled fields with ids of their own
+    (`cell-<block>-<row>-<column>`), so typing in a cell keeps the caret and the keyboard
+    while the block's whole text is rewritten around it.
+
+98. **"Insert" into a table broke the table.** The snippet went into the focused field's
+    text, and the block stopped being exactly a table: the grid was gone, the raw pipes back.
+    Now a block that is one unit (a checklist item, a table) takes a snippet as a block after
+    it, and a table snippet is spliced in as `NoteText.blocks` would read the note on its
+    next open, so the grid is there at once. A table is written with an empty line after it
+    where the next block starts with a pipe, so a table inserted after a table stays two.
+
+99. **A scroll in a screenshot aims at the hitboxes of the last painted frame.** The shots
+    render once, then run their interactions: a `window.window.scroll` after `model.open` and
+    `advance` still saw the list screen, and the note's page did not move. `renderFrame()`
+    before the scroll draws the open note first. *Would help:* a word in the testing guide
+    that input helpers work on what is drawn, not on what the model has become.
+

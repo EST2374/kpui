@@ -85,7 +85,11 @@ object NoteText {
         return (match.groupValues[1] != " ") to match.groupValues[2]
     }
 
-    /** [body] as blocks: runs of text lines, and each checklist item on its own. */
+    /**
+     * [body] as blocks: runs of text lines (their empty lines among them, so that reading a note
+     * and writing it back changes nothing), each table, and each checklist item on its own. A
+     * table becomes a block of its own so that the editor shows it as a grid of cells.
+     */
     fun blocks(body: String, ids: () -> Int): List<NoteBlock> {
         val out = ArrayList<NoteBlock>()
         val text = ArrayList<String>()
@@ -93,22 +97,48 @@ object NoteText {
             if (text.isNotEmpty()) out += NoteBlock(ids(), text.joinToString("\n"))
             text.clear()
         }
-        for (line in body.split('\n')) {
-            val item = itemOf(line)
+        val lines = body.split('\n')
+        var i = 0
+        while (i < lines.size) {
+            val table = Markdown.tableAt(lines, i)
+            if (table != null) {
+                endText()
+                out += NoteBlock(ids(), lines.subList(i, table.second).joinToString("\n"))
+                i = table.second
+                continue
+            }
+            val item = itemOf(lines[i])
             if (item == null) {
-                text += line
+                text += lines[i]
             } else {
                 endText()
                 out += NoteBlock(ids(), item.second, item = true, checked = item.first)
             }
+            i++
         }
         endText()
         return out
     }
 
-    /** [blocks] written as Markdown, each on its own lines. */
-    fun write(blocks: List<NoteBlock>): String = blocks.joinToString("\n") {
-        if (it.item) "- [${if (it.checked) "x" else " "}] ${it.text}" else it.text
+    /**
+     * [blocks] written as Markdown, each on its own lines. A table is followed by an empty line
+     * where what comes next starts with a `|`: read again, the table would take that line as
+     * one of its rows (a table inserted after a table would join it).
+     */
+    fun write(blocks: List<NoteBlock>): String {
+        val out = StringBuilder()
+        for (i in blocks.indices) {
+            val block = blocks[i]
+            if (i > 0) {
+                out.append('\n')
+                val before = blocks[i - 1]
+                if (!before.item && Markdown.tableOf(before.text) != null && !block.item &&
+                    block.text.substringBefore('\n').contains('|')
+                ) out.append('\n')
+            }
+            out.append(if (block.item) "- [${if (block.checked) "x" else " "}] ${block.text}" else block.text)
+        }
+        return out.toString()
     }
 
     /**
@@ -125,16 +155,20 @@ object NoteText {
                 out += PreviewLine(Markdown.plain(item.second), item = true, checked = item.first)
                 continue
             }
-            // A card shows what the note reads, not its Markdown: no marks, no table rules.
+            // A card shows what the note reads, not its Markdown: no marks, no table rules, and
+            // a callout's card by its text, not by its marker.
             val trimmed = line.trim()
             if (fenceOrRule.matches(trimmed)) continue
-            val shown = Markdown.plain(trimmed.replace(leadingMarks, "").trim().trim('|').replace(" | ", "  ·  "))
+            val shown = Markdown.plain(
+                trimmed.replace(leadingMarks, "").replace(calloutMark, "").trim().trim('|').replace(" | ", "  ·  "),
+            )
             if (shown.isNotBlank()) out += PreviewLine(shown)
         }
         return out
     }
 
     private val leadingMarks = Regex("^(#{1,6}\\s+|>\\s?|[-*+]\\s+)+")
+    private val calloutMark = Regex("^\\[!\\w+]\\s*")
     private val fenceOrRule = Regex("^(```.*|~~~.*|([-*_]\\s*){3,}|\\|?[\\s:|-]*-[\\s:|-]*)$")
 
     /** How many of the checklist items in [body] are done, and how many there are. */
@@ -255,10 +289,11 @@ object SampleNotes {
         Note("books.md", "# Books\n\n- [x] The Left Hand of Darkness\n- [ ] Piranesi\n- [ ] A Psalm for the Wild-Built", NOW - 40 * DAY),
     )
 
-    /** A note that uses more of Markdown: sections to present, a table, code, a quote and links. */
+    /** A note that uses more of Markdown: sections to present, a table, code, a quote, a callout and links. */
     const val TALK = """# Composting at home
 
 A short talk for the garden club, **ten minutes** and a few questions.
+Its point: kitchen and garden ==waste== wants to be soil.
 
 ## Why compost
 
@@ -268,6 +303,9 @@ A short talk for the garden club, **ten minutes** and a few questions.
   - feeds the worms
 
 > The best time to start a heap was last year. The second best is now.
+
+> [!TIP]
+> Start with leaves: they heat the heap up.
 
 ## Green and brown
 

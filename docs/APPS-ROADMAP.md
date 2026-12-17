@@ -1145,6 +1145,29 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   back. Left: the title field of the editor shows the end of a long title instead of its
   start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
   (apps 51).
+- Third part in (the maintainer's ideas of 2026-12-15, Notion's blocks as the model): the
+  editor's **tables are grids**. `NoteText.blocks` cuts a table into a block of its own, so a
+  table from the file shows as a grid of small fields (the header row over the rows, each cell
+  a field with its own id), writing into a cell rewrites the pipes around it, and keys under
+  the grid add and remove a row or a column, while one column stays. "Insert" splices a table
+  snippet in as the note's next open would read it, so the grid is there at once, and a block
+  that is one unit (a checklist item, a table) takes any snippet as a block after it instead
+  of having its text broken; a table broken by hand goes back to a field of text, as it is
+  written. **Callouts** (`> [!NOTE]` and its cousins, GitHub's alerts, with an optional title
+  after the marker) show as cards in the kind's colour with an icon, in the reading view and
+  the presentation, their content read as Markdown of its own (a checklist inside one shows,
+  but a tap does not tick it yet, as in a quote); "Insert" adds one, and a card in the list shows a callout by its text,
+  not its marker. Three cases more in `NotesTest`, one screenshot more.
+- Fourth part in (Notion's blocks as the model): **toggle lists** — in the reading view and the
+  presentation, a bulleted or numbered item with deeper items under it has a chevron before its
+  marker, and a tap folds those items away or shows them again, however deep they nest. The
+  state is kept while the note is on the screen and not written into the file, for which no
+  Markdown for toggles exists that other readers agree on; in the file the list stays nested as
+  it was written. "Insert" adds the pattern as a snippet. **`==highlight==`** shows as a wash
+  behind the words in the reading view, the presentation and the list's cards (whose preview
+  drops the marks as it drops the others), kept in the file as it is written; `a == b` and an
+  escaped `\=` stay text. A case more in `NotesTest`, its inline and reading cases grown, one
+  screenshot more. Left: Notion's columns and databases.
 
 ### W4 · Files
 
