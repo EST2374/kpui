@@ -640,6 +640,14 @@ private fun appShots(shot: Shot) {
     calculator("calculator-history-dark", 390, 800, ThemeMode.Dark,
         listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
     calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
+    // The unit converter: a value typed, its result in the other unit, the categories as chips
+    // and the digit keys under it.
+    run {
+        val model = dev.kpui.examples.apps.calculator.CalculatorModel()
+        model.converter.open = true
+        for (key in listOf("2", "5", "0")) model.converter.press(key)
+        shot("calculator-converter", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
+    }
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
     // with laps, the timer running and its keys, and an alarm that rings.
