@@ -1101,6 +1101,36 @@ class WindowTest {
     }
 
     @Test
+    fun aPressThatTheSystemCancelsTellsTheElementsThatHadIt() {
+        val (window, view) = window {
+            div {
+                sizeFull()
+                onMouseDown { log.add("outer down") }
+                onMouseUp { log.add("outer up") }
+                onPressCancel { log.add("outer cancel") }
+                div {
+                    h(40.px)
+                    onMouseDown { event -> log.add("inner down"); event.propagate() }
+                    onPressCancel { log.add("inner cancel") }
+                    onClick { log.add("click") }
+                }
+            }
+        }
+        window.redraw()
+        window.touchDown(0, 10f, 10f, 0L)
+        window.touchMove(0, 10f, 40f, 50L)
+        window.touchCancel()
+        // Innermost first, and neither a release nor a click.
+        assertEquals(listOf("inner down", "outer down", "inner cancel", "outer cancel"), view.log)
+
+        // A press that ends with a lift is no cancel.
+        view.log.clear()
+        window.touchDown(0, 10f, 10f, 1000L)
+        window.touchUp(0, 10f, 10f, 1050L)
+        assertEquals(listOf("inner down", "outer down", "outer up", "click"), view.log)
+    }
+
+    @Test
     fun aFingerOnTheScrimClosesTheSheetWhenItLiftsAndNotWhenThePlatformTakesItBack() {
         val (window, view) = window {
             div {
