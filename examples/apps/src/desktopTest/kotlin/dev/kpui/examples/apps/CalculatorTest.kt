@@ -47,6 +47,31 @@ class CalculatorTest {
     }
 
     @Test
+    fun inversesLogarithmsChoicesAndRemainders() {
+        assertEquals("30", calc("sin⁻¹(0.5)", degrees = true))
+        assertEquals("60", calc("cos⁻¹(0.5)", degrees = true))
+        assertEquals("45", calc("tan⁻¹(1)", degrees = true))
+        assertEquals("1.57079632679", calc("sin⁻¹(1)"))
+        assertNull(calc("sin⁻¹(2)"), "outside -1 to 1 it has no value")
+        assertEquals("1", calc("sinh⁻¹(sinh(1))"))
+        assertNull(calc("cosh⁻¹(0.5)"))
+        assertNull(calc("tanh⁻¹(1)"))
+        assertEquals("10", calc("log₂(1024)"))
+        assertEquals("2", calc("log(100)"), "log₂ does not shadow log")
+        assertNull(calc("log₂(0)"))
+        assertEquals("10", calc("5C2"))
+        assertEquals("20", calc("5P2"))
+        assertEquals("0", calc("2C5"))
+        assertEquals("100891344545564193334812497256", Arithmetic.evaluate("100C50")!!.toBigInteger().toString(), "exact")
+        assertNull(calc("5.5C2"), "whole numbers only")
+        assertEquals("2", calc("17mod5"))
+        assertEquals("-2", calc("-17mod5"), "the sign of what is divided, as Windows' calculator")
+        assertEquals("1.5", calc("7.5mod3"))
+        assertNull(calc("5mod0"))
+        assertEquals("7", calc("1+17mod5×3"), "mod binds as × does: 1 + (17 mod 5) × 3")
+    }
+
+    @Test
     fun precedenceBracketsAndSigns() {
         assertEquals("7", calc("1+2×3"))
         assertEquals("9", calc("(1+2)×3"))
@@ -191,6 +216,53 @@ class CalculatorTest {
         assertEquals("−3", model.expression)
         model.type("±")
         assertEquals("3", model.expression)
+    }
+
+    @Test
+    fun theScientificKeysComeUprightOnRequestWithSecondAndHyp() {
+        val (window, model) = open()
+        assertFalse(window.shows("sin"), "upright, the basic keys only")
+        window.click("scientific")
+        window.renderFrame()
+        assertTrue(model.scientific)
+        assertTrue(window.shows("sin") && window.shows("nCr") && window.shows("log₂"))
+        // "2nd" turns sin into its inverse, "hyp" on top into the inverse hyperbolic.
+        window.click("key-second")
+        window.renderFrame()
+        assertTrue(window.shows("sin⁻¹") && window.shows("x³"))
+        window.click("key-sin")
+        window.click("key-1")
+        window.click("key-equals")
+        window.renderFrame()
+        assertEquals("1.57079632679", Arithmetic.format(Arithmetic.evaluate(model.expression)!!))
+        window.click("key-hyp")
+        window.renderFrame()
+        assertTrue(window.shows("sinh⁻¹"))
+        // nCr, mod and "C" clear do not mix up.
+        window.click("key-clear")
+        for (key in listOf("key-5", "key-ncr", "key-2", "key-equals")) window.click(key)
+        assertEquals("10", model.expression)
+        window.click("key-clear")
+        for (key in listOf("key-1", "key-7", "key-mod", "key-5", "key-equals")) window.click(key)
+        assertEquals("2", model.expression)
+        // A sign after mod replaces it whole; backspace takes it whole.
+        window.click("key-clear")
+        for (key in listOf("key-9", "key-mod")) window.click(key)
+        window.click("key-plus")
+        assertEquals("9+", model.expression)
+        window.click("key-mod")
+        model.press("⌫")
+        assertEquals("9", model.expression)
+        // Rand writes a number between 0 and 1.
+        model.random = kotlin.random.Random(7)
+        window.click("key-clear")
+        window.click("key-rand")
+        val r = model.expression
+        assertTrue(r.startsWith("0.") && r.length > 2, r)
+        // The choice is kept.
+        window.click("scientific")
+        window.renderFrame()
+        assertFalse(window.shows("nCr"))
     }
 
     private fun open(width: Int = 390, height: Int = 800): Pair<HeadlessWindow, CalculatorModel> {

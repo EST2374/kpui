@@ -15,8 +15,10 @@ import kotlin.math.abs
  * Kotlin's common library has no decimal type; the example apps run only on JVMs (the desktop
  * and Android), so their common code uses `java.math.BigDecimal` (FEEDBACK.md, "Everyday apps").
  *
- * The grammar: `+ - * / ^` (also `× ÷ −`), brackets, a minus in front of a number, `%` after one,
- * `!` for the factorial, `π` and `e`, and the functions `sin cos tan sinh cosh tanh ln log √ ∛
+ * The grammar: `+ - * / ^` (also `× ÷ −`), `mod` (the remainder, with the sign of what is
+ * divided), `C` and `P` (`5C2` is the number of ways to choose 2 of 5, `5P2` to arrange them),
+ * brackets, a minus in front of a number, `%` after one, `!` for the factorial, `π` and `e`, and
+ * the functions `sin cos tan sinh cosh tanh` and their inverses (`sin⁻¹` …), `ln log log₂ √ ∛
  * abs`. A number, a constant, a function or a bracket right after a number multiplies: `2π`,
  * `3(1+2)`. A percentage after `+` or `-` is of what comes before it, as on any pocket
  * calculator: `200 + 10%` is `220`, while `80 × 15%` is `12`.
@@ -94,11 +96,14 @@ object Arithmetic {
 
     // The names a number may be followed by; the longer ones first, so that "sinh" is not read
     // as "sin" and an "h" left over.
-    private val functions = listOf("sinh", "cosh", "tanh", "abs", "sin", "cos", "tan", "ln", "log", "√", "∛")
+    private val functions = listOf(
+        "sinh⁻¹", "cosh⁻¹", "tanh⁻¹", "sinh", "cosh", "tanh", "sin⁻¹", "cos⁻¹", "tan⁻¹",
+        "abs", "sin", "cos", "tan", "ln", "log₂", "log", "√", "∛",
+    )
 
     // Recursive descent:
     //   expression = term (('+'|'-') term)*
-    //   term       = signed (('*'|'/') signed | implicit)*
+    //   term       = signed (('*'|'/'|"mod"|'C'|'P') signed | implicit)*
     //   signed     = '-' signed | power
     //   power      = postfix ('^' signed)?
     //   postfix    = primary ('%' | '!')*
@@ -141,6 +146,13 @@ object Arithmetic {
                         if (right.signum() == 0) throw ArithmeticException("division by zero")
                         value.divide(right, context)
                     }
+                    s.startsWith("mod", i) -> {
+                        i += 3
+                        val right = signed() ?: return null
+                        if (right.signum() == 0) throw ArithmeticException("division by zero")
+                        value.remainder(right, context)
+                    }
+                    c == 'C' || c == 'P' -> { i++; choose(value, signed() ?: return null, ordered = c == 'P') }
                     // A number, a constant, a function or a bracket right after a value multiplies.
                     c == '(' || c == 'π' || c == 'e' || c.isDigit() || c == '.' || startsFunction() ->
                         value.multiply(power() ?: return null, context)
@@ -235,6 +247,15 @@ object Arithmetic {
                 "∛" -> return cbrt(x)
                 // |x| is exact where it matters (the sign and the digits); no Double detour.
                 "abs" -> return x.abs()
+                "sin⁻¹", "cos⁻¹" -> {
+                    if (abs(d) > 1) throw ArithmeticException(name)
+                    angle(if (name == "sin⁻¹") kotlin.math.asin(d) else kotlin.math.acos(d))
+                }
+                "tan⁻¹" -> angle(kotlin.math.atan(d))
+                "sinh⁻¹" -> kotlin.math.asinh(d)
+                "cosh⁻¹" -> { if (d < 1) throw ArithmeticException(name); kotlin.math.acosh(d) }
+                "tanh⁻¹" -> { if (abs(d) >= 1) throw ArithmeticException(name); kotlin.math.atanh(d) }
+                "log₂" -> { if (x.signum() <= 0) throw ArithmeticException("log₂"); kotlin.math.log2(d) }
                 "sinh" -> kotlin.math.sinh(d)
                 "cosh" -> kotlin.math.cosh(d)
                 "tanh" -> kotlin.math.tanh(d)
@@ -251,6 +272,27 @@ object Arithmetic {
             }
             if (!result.isFinite()) throw ArithmeticException(name)
             return BigDecimal(result).round(doubleContext)
+        }
+
+        // An inverse's angle in the unit the calculator reads angles in.
+        private fun angle(radians: Double): Double = if (degrees) Math.toDegrees(radians) else radians
+
+        // n choose k (or arranged, [ordered]): whole numbers only, 0 ≤ k ≤ n ≤ 10000; exact.
+        private fun choose(n: BigDecimal, k: BigDecimal, ordered: Boolean): BigDecimal {
+            val nn = n.stripTrailingZeros()
+            val kk = k.stripTrailingZeros()
+            if (nn.scale() > 0 || kk.scale() > 0 || nn.signum() < 0 || kk.signum() < 0 || nn > BigDecimal(10000)) throw ArithmeticException("choose")
+            val nInt = nn.toInt()
+            val kInt = kk.toInt()
+            if (kInt > nInt) return BigDecimal.ZERO
+            var result = BigInteger.ONE
+            if (ordered) {
+                for (j in 0 until kInt) result = result.multiply(BigInteger.valueOf((nInt - j).toLong()))
+            } else {
+                val r = minOf(kInt, nInt - kInt)
+                for (j in 1..r) result = result.multiply(BigInteger.valueOf((nInt - r + j).toLong())).divide(BigInteger.valueOf(j.toLong()))
+            }
+            return BigDecimal(result)
         }
 
         // sin(180°) is 1.2E-16 in Double; a value that small at a multiple of π/2 is zero.

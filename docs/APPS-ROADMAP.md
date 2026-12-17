@@ -1109,6 +1109,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a menu each, and a swap that keeps the pair of numbers on the screen; temperatures go
   through their offsets, so −5 °C are 23 °F. Nineteen cases in `CalculatorTest`, four
   screenshots. Not yet checked on a phone.
+- More scientific keys (the maintainer's idea): a button among the tools shows them upright
+  too, above the digits (kept), as Samsung's calculator does; on its side they are always
+  there. Six to a row now: "2nd" turns the angle keys into their inverses (`sin⁻¹` …, in the
+  chosen unit) and `x²` into `x³`, "hyp" makes them hyperbolic, both the inverse hyperbolic;
+  `log₂`; `nCr` and `nPr` (exact, whole numbers up to 10000); `mod` (the remainder, with the
+  sign of what is divided, binding as `×`); and "Rand". Two cases in `CalculatorTest`, two
+  screenshots.
 
 ### W3 · Notes
 
