@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `PaintScope.soft(bounds, color, blur)`: a soft, fully rounded shape whose edge is blurred, for
+  glows, haze and clouds in a `canvas`, which quads with falling alpha showed as rings. Drawn
+  as the shadow of a box of no area, so every renderer has it already.
 - `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
   picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files

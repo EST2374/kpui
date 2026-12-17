@@ -1315,6 +1315,7 @@ public final class dev/kpui/PaintScope {
 	public static synthetic fun path-ImQgFxo$default (Ldev/kpui/PaintScope;Ldev/kpui/Path;Ldev/kpui/Color;Ldev/kpui/Color;FILjava/lang/Object;)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Fill;FFI)V
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/PaintScope;Ldev/kpui/Rect;Ldev/kpui/Fill;FFIILjava/lang/Object;)V
+	public final fun soft-SOZt-YQ (Ldev/kpui/Rect;IF)V
 	public final fun text (Ljava/lang/String;FFLdev/kpui/TextStyle;)V
 	public static synthetic fun text$default (Ldev/kpui/PaintScope;Ljava/lang/String;FFLdev/kpui/TextStyle;ILjava/lang/Object;)V
 }

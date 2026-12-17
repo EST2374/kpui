@@ -294,6 +294,21 @@ class PaintScope internal constructor(
         )
     }
 
+    /**
+     * A soft, fully rounded shape filling [bounds] (a circle in a square), its edge blurred over
+     * [blur] pixels: glows, haze and soft clouds, which hard quads with falling alpha show as
+     * rings. Drawn as the shadow of a box of no area, which every renderer already blurs.
+     */
+    fun soft(bounds: Rect, color: Color, blur: Float) {
+        val spread = minOf(bounds.width, bounds.height) / 2f
+        if (spread <= 0f || color.isTransparent) return
+        val core = Rect(
+            origin.x + bounds.x + spread, origin.y + bounds.y + spread,
+            bounds.width - 2f * spread, bounds.height - 2f * spread,
+        )
+        cx.scene.shadow(core, Corners.all(0f), BoxShadow(color, blur = blur, spread = spread))
+    }
+
     fun path(path: Path, fill: Color? = null, stroke: Color? = null, strokeWidth: Float = 1f) {
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }

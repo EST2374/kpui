@@ -1228,6 +1228,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
   Left: the launcher widget (H8), °F and other units, warnings, rain radar, and a forecast
   for the next hour by the minute.
+  The home page now sits on an animated scene in the manner of Samsung's weather (the
+  maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
+  clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
+  place's clock: asleep, waking up, breakfast, the train to work, the desk, the train home, a
+  run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
+  below takes the sky's deep tone, with cards of frosted glass; six screenshots
+  `weather-scene-*` through the day.
 
 ### W6 · Camera
 

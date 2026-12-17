@@ -44,14 +44,19 @@ enum class Activity(val label: String) {
  * its sun or moon and stars, the weather in it (clouds, rain, snow, fog, a flash of lightning),
  * and down on the ground the person of [Activity], whose day follows the place's clock.
  *
- * Drawn in a [canvas] from flat shapes in the apps' calm colours; it moves at [FPS] frames a
- * second while it is shown, and not at all in [still] (screenshots, tests).
+ * The look follows Samsung's weather, which the maintainer named: soft layers in the sky's own
+ * colours, glowing lights, mist and hills, everything on the ground tinted by the hour's air,
+ * and the bottom flowing into [Sky.base], the colour of the page below. It moves at [FPS] frames
+ * a second while it is shown, and not at all in [still] (screenshots, tests).
  */
 class DayScene(
     private val model: WeatherModel,
     private val placeId: String,
     private val still: Boolean = false,
 ) : View() {
+    /** The moment shown; the weather's view moves it on by the minute. */
+    var at: Long by state(0L)
+
     // Seconds of animation; only the scene's own view draws again for it. A still scene stops
     // where the train and the runner are in sight.
     private var phase by state(if (still) 4f else 0f)
@@ -69,46 +74,38 @@ class DayScene(
 
     override fun render(): Element = canvas({ absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px) }) {
         val forecast = model.forecasts[placeId] ?: return@canvas
-        val minute = forecast.minuteOf(model.clockNow())
         val today = forecast.today
         val sunrise = today?.let { forecast.minuteOf(it.sunrise) } ?: (6 * 60)
         val sunset = today?.let { forecast.minuteOf(it.sunset) } ?: (18 * 60)
-        drawDay(minute, sunrise, sunset, forecast.now.kind, phase)
+        drawDay(forecast.minuteOf(at), sunrise, sunset, forecast.now.kind, phase)
     }
 
     companion object {
         /** How often the scene moves: smooth enough for drifting clouds, cheap on a phone. */
         const val FPS = 24
-
-        /** How tall the ground with the person is, at the scene's bottom. */
-        const val STAGE = 150f
     }
 }
 
 // -----------------------------------------------------------------------------------------
-// Drawing
+// The sky
 // -----------------------------------------------------------------------------------------
 
-private val Skin = rgb(0xF0C6A2)
-private val Hair = rgb(0x4A3B33)
-private val Shirt = rgb(0x2E8B57)
-private val Trousers = rgb(0x3E4A5C)
-private val Wood = rgb(0xB0835A)
-private val Lamp = rgb(0xFFD98A)
-
 /** The sky's colours at the top and at the horizon, and how much it is night (0 to 1). */
-private class Sky(val top: Color, val horizon: Color, val night: Float)
+class Sky(val top: Color, val horizon: Color, val night: Float) {
+    /** The deep tone of the page under the scene, which the scene's bottom flows into. */
+    val base: Color get() = horizon.mix(top, 0.6f).mix(rgb(0x10163A), 0.5f + night * 0.15f)
+}
 
-private fun skyAt(minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind): Sky {
-    val nightTop = rgb(0x141B33); val nightLow = rgb(0x2B3558)
-    val dawnTop = rgb(0x3D4E80); val dawnLow = rgb(0xE8936A)
-    val dayTop = rgb(0x3F86C8); val dayLow = rgb(0xA9D2F0)
-    // An hour around sunrise and sunset glows; the rest is day or night.
-    val glow = 45
+/** The sky at [minute] of the day, between [sunrise] and [sunset] (minutes too), in [kind] of weather. */
+fun skyAt(minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind): Sky {
+    val nightTop = rgb(0x131B3C); val nightLow = rgb(0x36437C)
+    val dawnTop = rgb(0x46569B); val dawnLow = rgb(0xE39C80)
+    val dayTop = rgb(0x3F7DC4); val dayLow = rgb(0xA9CCEA)
+    val glow = 50
     fun blend(a: Color, b: Color, t: Float) = a.mix(b, t.coerceIn(0f, 1f))
     var top: Color
     var low: Color
-    var night: Float
+    val night: Float
     when {
         minute < sunrise - glow || minute > sunset + glow -> { top = nightTop; low = nightLow; night = 1f }
         minute < sunrise -> { val t = (minute - (sunrise - glow)) / glow.toFloat(); top = blend(nightTop, dawnTop, t); low = blend(nightLow, dawnLow, t); night = 1f - t * 0.5f }
@@ -117,28 +114,72 @@ private fun skyAt(minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind): Sk
         minute < sunset -> { val t = (minute - (sunset - glow)) / glow.toFloat(); top = blend(dayTop, dawnTop, t); low = blend(dayLow, dawnLow, t); night = t * 0.5f }
         else -> { val t = (minute - sunset) / glow.toFloat(); top = blend(dawnTop, nightTop, t); low = blend(dawnLow, nightLow, t); night = 0.5f + t * 0.5f }
     }
-    // Clouds and rain take the colour out of the sky.
+    // Clouds and rain take the colour out of the sky, towards a slate blue as Samsung's does.
     val grey = when {
-        kind == WeatherKind.Overcast || kind == WeatherKind.Fog || kind.wet -> 0.55f
-        kind == WeatherKind.PartlyCloudy -> 0.15f
+        kind == WeatherKind.Overcast || kind == WeatherKind.Fog || kind.wet -> 0.6f
+        kind == WeatherKind.PartlyCloudy -> 0.2f
         else -> 0f
     }
     if (grey > 0f) {
-        top = top.mix(rgb(0x6F7884).mix(nightTop, night), grey)
-        low = low.mix(rgb(0x9AA3AE).mix(nightLow, night), grey)
+        top = top.mix(rgb(0x55607E).mix(nightTop, night * 0.7f), grey)
+        low = low.mix(rgb(0x8E9AB4).mix(nightLow, night * 0.7f), grey)
     }
     return Sky(top, low, night)
 }
 
-/** A circle as the scene draws its round things: a quad with full corners. */
+/** The sky of this forecast's place at [millis]. */
+fun Forecast.skyAt(millis: Long): Sky {
+    val day = today
+    return skyAt(
+        minuteOf(millis),
+        day?.let { minuteOf(it.sunrise) } ?: (6 * 60),
+        day?.let { minuteOf(it.sunset) } ?: (18 * 60),
+        now.kind,
+    )
+}
+
+// -----------------------------------------------------------------------------------------
+// Drawing
+// -----------------------------------------------------------------------------------------
+
+private val Skin = rgb(0xEBC3A6)
+private val Hair = rgb(0x2F2A3A)
+private val Coat = rgb(0x3F48B4)
+private val Trousers = rgb(0x2C3150)
+private val Wood = rgb(0x9C7A62)
+private val Lamp = rgb(0xFFD58A)
+private val Deep = rgb(0x10163A)
+
+// The air of the hour, which everything on the ground is seen through: set while the ground is
+// drawn, so that the drawing below need not pass it to every shape. Painting is single-threaded.
+private var air: Sky? = null
+
+/** This colour seen through [air]: a little of the sky's haze, darker at night. */
+private fun Color.hazed(): Color {
+    val sky = air ?: return this
+    return mix(sky.horizon, 0.22f).mix(Deep, sky.night * 0.5f)
+}
+
 private fun PaintScope.circle(x: Float, y: Float, r: Float, color: Color) =
-    quad(Rect(x - r, y - r, 2 * r, 2 * r), color, radius = r)
+    quad(Rect(x - r, y - r, 2 * r, 2 * r), color.hazed(), radius = r)
 
 private fun PaintScope.box(x: Float, y: Float, w: Float, h: Float, color: Color, radius: Float = 0f) =
+    quad(Rect(x, y, w, h), color.hazed(), radius = radius)
+
+private fun PaintScope.shape(path: Path, color: Color) = path(path, fill = color.hazed())
+
+/** A light that shines through the haze: drawn as it is. */
+private fun PaintScope.bright(x: Float, y: Float, w: Float, h: Float, color: Color, radius: Float = 0f) =
     quad(Rect(x, y, w, h), color, radius = radius)
 
-private fun PaintScope.limb(x1: Float, y1: Float, x2: Float, y2: Float, color: Color, width: Float = 5f) {
-    line(Point(x1, y1), Point(x2, y2), color, width)
+/** A soft glow of radius [r] around ([x], [y]): a wide faint halo and a brighter core. */
+private fun PaintScope.glow(x: Float, y: Float, r: Float, color: Color, strength: Float) {
+    soft(Rect(x - r * 0.6f, y - r * 0.6f, r * 1.2f, r * 1.2f), color.withAlpha(strength * 0.22f), r * 0.8f)
+    soft(Rect(x - r * 0.25f, y - r * 0.25f, r * 0.5f, r * 0.5f), color.withAlpha(strength * 0.3f), r * 0.4f)
+}
+
+private fun PaintScope.limb(x1: Float, y1: Float, x2: Float, y2: Float, color: Color, width: Float = 4f) {
+    line(Point(x1, y1), Point(x2, y2), color.hazed(), width)
     // Round ends, which a line alone does not have.
     circle(x1, y1, width / 2, color)
     circle(x2, y2, width / 2, color)
@@ -151,278 +192,313 @@ private fun hash(i: Int, salt: Int = 0): Float {
     return ((h xor (h ushr 16)) and 0xFFFF) / 65535f
 }
 
+/** A ridge of hills across the width around [y], at most [height] high, closed down to [bottom]. */
+private fun ridge(width: Float, y: Float, height: Float, bottom: Float, seed: Int): Path {
+    val path = Path().moveTo(0f, bottom).lineTo(0f, y - hash(seed) * height * 0.5f)
+    val steps = 5
+    for (k in 1..steps) {
+        path.quadTo(width * (k - 0.5f) / steps, y - height * (0.5f + hash(seed + k, 1) * 0.7f), width * k / steps, y - hash(seed + k, 2) * height * 0.5f)
+    }
+    return path.lineTo(width, bottom).close()
+}
+
 private fun PaintScope.drawDay(minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float) {
     val w = width
     val h = height
     val sky = skyAt(minute, sunrise, sunset, kind)
+    val groundTop = h - 46f
+    air = null
     quad(Rect(0f, 0f, w, h), linearGradient(90f, sky.top, sky.horizon))
 
-    // Stars and the moon at night, the sun by day, on an arc from sunrise to sunset.
+    // Stars, then the sun or the moon on its arc, each with a halo.
     val clear = kind == WeatherKind.Clear || kind == WeatherKind.MostlyClear || kind == WeatherKind.PartlyCloudy
     if (sky.night > 0.3f && clear) {
-        for (i in 0 until 26) {
-            val twinkle = 0.5f + 0.5f * sin(phase * (1.3f + hash(i, 3)) + i)
-            circle(hash(i) * w, hash(i, 1) * (h - DayScene.STAGE) * 0.9f, 1f + hash(i, 2), Color.White.withAlpha((sky.night - 0.3f) * twinkle))
+        for (i in 0 until 40) {
+            val twinkle = 0.55f + 0.45f * sin(phase * (1.1f + hash(i, 3)) + i)
+            circle(hash(i) * w, hash(i, 1) * groundTop * 0.7f, 0.6f + hash(i, 2) * 1.1f, Color.White.withAlpha((sky.night - 0.3f) * twinkle))
         }
     }
     val dayLength = (sunset - sunrise).coerceAtLeast(1)
     if (minute in sunrise..sunset) {
         val f = (minute - sunrise) / dayLength.toFloat()
-        val sx = w * (0.12f + 0.76f * f)
-        val sy = h * 0.55f - sin(PI.toFloat() * f) * h * 0.42f
-        val hidden = if (clear) 1f else 0.35f
-        circle(sx, sy, 34f, rgb(0xFFE7A0).withAlpha(0.25f * hidden))
-        circle(sx, sy, 20f, rgb(0xFFE08A).withAlpha(hidden))
+        val x = w * (0.45f + 0.45f * f)
+        val y = groundTop * 0.72f - sin(PI.toFloat() * f) * groundTop * 0.5f
+        val veil = if (clear) 1f else 0.35f
+        glow(x, y, 90f, rgb(0xFFE6A8), veil)
+        circle(x, y, 16f, rgb(0xFFEDC2).withAlpha(veil))
     } else if (sky.night > 0.5f) {
-        val nightLength = 1440 - dayLength
-        val f = Math.floorMod(minute - sunset, 1440) / nightLength.toFloat()
-        val mx = w * (0.12f + 0.76f * f)
-        val my = h * 0.5f - sin(PI.toFloat() * f) * h * 0.36f
-        circle(mx, my, 15f, rgb(0xF4EBC8).withAlpha(if (clear) 1f else 0.4f))
-        // A crescent: the sky's own colour over most of the disc.
-        circle(mx + 6f, my - 4f, 13f, sky.top.mix(sky.horizon, (my / h).coerceIn(0f, 1f)))
+        val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
+        val x = w * (0.45f + 0.45f * f)
+        val y = groundTop * 0.7f - sin(PI.toFloat() * f) * groundTop * 0.48f
+        val veil = if (clear) 1f else 0.3f
+        glow(x, y, 60f, rgb(0xEDEBFF), veil * 0.8f)
+        circle(x, y, 12f, rgb(0xF1EEFF).withAlpha(veil))
     }
 
-    // Clouds drift; more and darker the worse the weather.
+    // Soft clouds: piles of faint discs, drifting; a lid of them when it is grey.
     val clouds = when {
         kind == WeatherKind.Clear -> 0
-        kind == WeatherKind.MostlyClear -> 1
-        kind == WeatherKind.PartlyCloudy -> 3
-        else -> 5
+        kind == WeatherKind.MostlyClear -> 2
+        kind == WeatherKind.PartlyCloudy -> 4
+        else -> 8
     }
-    val cloudColor = (if (kind.wet || kind == WeatherKind.Overcast) rgb(0xC9CED6) else Color.White).mix(rgb(0x4B556B), sky.night * 0.7f)
+    val cloudColor = Color.White.mix(sky.horizon, 0.35f).mix(sky.top, sky.night * 0.6f)
     for (i in 0 until clouds) {
-        val speed = 6f + hash(i, 5) * 6f
-        val span = w + 160f
-        val cx = ((hash(i, 6) * span + phase * speed) % span) - 80f
-        val cy = 40f + hash(i, 7) * (h - DayScene.STAGE - 60f).coerceAtLeast(40f)
-        val s = 0.7f + hash(i, 8) * 0.6f
-        cloud(cx, cy, s, cloudColor.withAlpha(0.7f))
+        val span = w + 300f
+        val cx = ((hash(i, 6) * span + phase * (3f + hash(i, 5) * 4f)) % span) - 150f
+        val cy = groundTop * (0.08f + hash(i, 7) * 0.45f)
+        val cw = 150f + hash(i, 10) * 120f
+        val ch = 34f + hash(i, 11) * 26f
+        val a = if (clouds > 4) 0.3f else 0.24f
+        soft(Rect(cx - cw / 2, cy - ch / 2, cw, ch), cloudColor.withAlpha(a), 30f)
+        soft(Rect(cx - cw * 0.2f, cy - ch * 0.8f, cw * 0.45f, ch * 0.9f), cloudColor.withAlpha(a * 0.8f), 24f)
     }
-    // A shade under the weather's white type, which a cloud or the sun would wash out.
-    val textBand = h - DayScene.STAGE
-    quad(Rect(0f, 0f, w, textBand), linearGradient(90f, 0f to Color.Black.withAlpha(0.22f), 0.75f to Color.Black.withAlpha(0.12f), 1f to Color.Black.withAlpha(0f)))
 
-    // The ground and what the person does on it.
-    when (Activity.at(minute)) {
-        Activity.ToWork -> train(phase, sky, forward = true)
-        Activity.Home -> train(phase, sky, forward = false)
-        Activity.Sport -> park(phase, sky)
-        else -> house(Activity.at(minute), phase, sky)
+    // Hills, the far ones paler as there is more air between, and mist lying on them.
+    shape(ridge(w, groundTop - 70f, 50f, groundTop, 11), sky.horizon.mix(sky.top, 0.4f).mix(Deep, 0.25f))
+    shape(ridge(w, groundTop - 40f, 34f, groundTop, 29), sky.horizon.mix(Deep, 0.45f))
+    val mistiness = if (kind == WeatherKind.Fog) 0.22f else if (kind.wet || kind == WeatherKind.Overcast) 0.12f else 0.07f
+    for (i in 0 until 3) {
+        val mw = w * (0.6f + hash(i, 30) * 0.5f)
+        val mx = ((hash(i, 31) * (w + mw) + phase * (4f + i)) % (w + mw)) - mw
+        soft(Rect(mx, groundTop - 74f + i * 14f, mw, 24f), Color.White.mix(sky.horizon, 0.3f).withAlpha(mistiness * 1.6f), 18f)
     }
+
+    // The ground and what the person does on it, all seen through the hour's air.
+    air = sky
+    val activity = Activity.at(minute)
+    when (activity) {
+        Activity.ToWork -> train(groundTop, phase, sky, forward = true)
+        Activity.Home -> train(groundTop, phase, sky, forward = false)
+        Activity.Sport -> park(groundTop, phase, sky)
+        else -> house(groundTop, activity, phase, sky)
+    }
+    air = null
 
     // Weather in front of everything.
     when (kind) {
-        WeatherKind.Snow, WeatherKind.SnowShowers -> for (i in 0 until 50) {
-            val y = (hash(i, 9) * h + phase * (18f + hash(i, 10) * 14f)) % h
-            val x = (hash(i, 11) * w + sin(phase * 0.8f + i) * 8f)
-            circle(x, y, 1.5f + hash(i, 12) * 1.5f, Color.White.withAlpha(0.85f))
+        WeatherKind.Snow, WeatherKind.SnowShowers -> for (i in 0 until 70) {
+            val y = (hash(i, 9) * h + phase * (14f + hash(i, 10) * 12f)) % h
+            val x = hash(i, 11) * w + sin(phase * 0.7f + i) * 10f
+            circle(x, y, 1.2f + hash(i, 12) * 1.8f, Color.White.withAlpha(0.75f))
         }
         WeatherKind.Fog -> for (i in 0 until 4) {
-            val y = h - DayScene.STAGE + i * 32f
-            box(-20f + sin(phase * 0.2f + i) * 20f, y, w + 40f, 22f, Color.White.withAlpha(0.08f), 11f)
+            val y = groundTop - 60f + i * 22f
+            soft(Rect(-40f + sin(phase * 0.2f + i) * 30f, y, w + 80f, 30f), Color.White.withAlpha(0.16f), 24f)
         }
         else -> if (kind.wet) {
-            val drops = if (kind == WeatherKind.Drizzle) 30 else if (kind == WeatherKind.HeavyRain || kind == WeatherKind.Thunder) 90 else 60
-            val rain = rgb(0xCFE0F2).withAlpha(0.55f)
+            val drops = when (kind) {
+                WeatherKind.Drizzle -> 40
+                WeatherKind.HeavyRain, WeatherKind.Thunder -> 120
+                else -> 80
+            }
+            val rain = Color.White.mix(sky.horizon, 0.3f).withAlpha(0.35f)
             for (i in 0 until drops) {
-                val y = (hash(i, 13) * (h + 40f) + phase * (260f + hash(i, 14) * 80f)) % (h + 40f) - 20f
+                val y = (hash(i, 13) * (h + 40f) + phase * (300f + hash(i, 14) * 90f)) % (h + 40f) - 20f
                 val x = hash(i, 15) * (w + 40f) - 20f
-                line(Point(x, y), Point(x - 3f, y + 11f), rain, 1.4f)
+                line(Point(x, y), Point(x - 2.5f, y + 14f), rain, 1.1f)
             }
         }
     }
-    if (kind == WeatherKind.Thunder && (phase % 7f) < 0.12f) box(0f, 0f, w, h, Color.White.withAlpha(0.35f))
+    if (kind == WeatherKind.Thunder && (phase % 7f) < 0.12f) quad(Rect(0f, 0f, w, h), Color.White.withAlpha(0.3f))
+
+    // A shade at the top for the white type, and the bottom flowing into the page's colour.
+    quad(Rect(0f, 0f, w, h * 0.5f), linearGradient(90f, Color.Black.withAlpha(0.16f), Color.Black.withAlpha(0f)))
+    quad(Rect(0f, h - 30f, w, 31f), linearGradient(90f, sky.base.withAlpha(0f), sky.base))
 }
 
-private fun PaintScope.cloud(x: Float, y: Float, s: Float, color: Color) {
-    circle(x - 18f * s, y + 4f * s, 14f * s, color)
-    circle(x, y - 4f * s, 20f * s, color)
-    circle(x + 20f * s, y + 3f * s, 15f * s, color)
-    box(x - 32f * s, y + 2f * s, 66f * s, 16f * s, color, 8f * s)
+/** The ground at [top]: a soft slope with grass that moves in the wind. */
+private fun PaintScope.ground(top: Float, phase: Float, sky: Sky) {
+    val green = rgb(0x4E7E68)
+    val slope = Path().moveTo(0f, height).lineTo(0f, top + 4f)
+        .quadTo(width * 0.4f, top - 8f, width, top + 2f).lineTo(width, height).close()
+    shape(slope, green)
+    for (i in 0 until 50) {
+        val gx = hash(i, 40) * width
+        val gy = top + 2f + hash(i, 43) * 6f
+        val sway = sin(phase * 1.5f + i) * 2f
+        val tip = Point(gx + sway + (hash(i, 41) - 0.5f) * 6f, gy - 5f - hash(i, 42) * 8f)
+        line(Point(gx, gy), tip, green.mix(Color.White, 0.15f).hazed().withAlpha(0.8f), 1.2f)
+    }
 }
 
-/** The grass at the bottom, in the light of the hour. */
-private fun PaintScope.ground(sky: Sky): Float {
-    val top = height - 34f
-    val grass = rgb(0x6E9E62).mix(rgb(0x22302A), sky.night * 0.8f)
-    box(0f, top, width, 34f, grass)
-    return top
-}
-
-/** A person standing at [x] on [ground], arms and legs as the pose wants. */
+/** A slender person standing at [x] on [ground] in a long coat; arms and legs as the pose wants. */
 private fun PaintScope.standing(x: Float, ground: Float, armL: Float, armR: Float, legL: Float = 0f, legR: Float = 0f) {
-    val hip = ground - 26f
-    val shoulder = hip - 22f
+    val hip = ground - 32f
+    val shoulder = hip - 30f
     // Legs and arms are angles from straight down, in radians.
-    limb(x - 3f, hip, x - 3f + sin(legL) * 24f, hip + cos(legL) * 24f, Trousers, 6f)
-    limb(x + 3f, hip, x + 3f + sin(legR) * 24f, hip + cos(legR) * 24f, Trousers, 6f)
-    box(x - 8f, shoulder - 2f, 16f, 26f, Shirt, 6f)
-    limb(x - 6f, shoulder + 2f, x - 6f + sin(armL) * 20f, shoulder + 2f + cos(armL) * 20f, Skin, 4.5f)
-    limb(x + 6f, shoulder + 2f, x + 6f + sin(armR) * 20f, shoulder + 2f + cos(armR) * 20f, Skin, 4.5f)
-    head(x, shoulder - 11f)
+    limb(x - 2.5f, hip, x - 2.5f + sin(legL) * 30f, hip + cos(legL) * 30f, Trousers, 4f)
+    limb(x + 2.5f, hip, x + 2.5f + sin(legR) * 30f, hip + cos(legR) * 30f, Trousers, 4f)
+    shape(Path().moveTo(x - 6f, shoulder).lineTo(x + 6f, shoulder).lineTo(x + 9f, hip + 6f).lineTo(x - 9f, hip + 6f).close(), Coat)
+    limb(x - 5f, shoulder + 2f, x - 5f + sin(armL) * 24f, shoulder + 2f + cos(armL) * 24f, Coat, 3.5f)
+    limb(x + 5f, shoulder + 2f, x + 5f + sin(armR) * 24f, shoulder + 2f + cos(armR) * 24f, Coat, 3.5f)
+    head(x, shoulder - 8f)
 }
 
 private fun PaintScope.head(x: Float, y: Float) {
-    circle(x, y, 9f, Skin)
-    box(x - 9f, y - 10f, 18f, 8f, Hair, 5f)
+    box(x - 6f, y - 7f, 12f, 15f, Hair, 6f)
+    circle(x + 1f, y, 5.5f, Skin)
 }
 
 /** A person sitting at [x] with the seat at [seat]; [armUp] lifts the forearm (0 to 1). */
 private fun PaintScope.sitting(x: Float, seat: Float, armUp: Float) {
-    val shoulder = seat - 24f
-    limb(x, seat - 3f, x + 18f, seat - 3f, Trousers, 7f)
-    limb(x + 18f, seat - 3f, x + 18f, seat + 20f, Trousers, 6f)
-    box(x - 7f, shoulder - 2f, 15f, 26f, Shirt, 6f)
-    head(x, shoulder - 11f)
+    val shoulder = seat - 30f
+    limb(x, seat - 3f, x + 20f, seat - 3f, Trousers, 5f)
+    limb(x + 20f, seat - 3f, x + 20f, seat + 24f, Trousers, 4f)
+    shape(Path().moveTo(x - 5f, shoulder).lineTo(x + 6f, shoulder).lineTo(x + 8f, seat).lineTo(x - 8f, seat).close(), Coat)
+    head(x, shoulder - 8f)
     val ex = x + 12f
-    val ey = shoulder + 14f
-    limb(x + 4f, shoulder + 3f, ex, ey, Skin, 4.5f)
-    limb(ex, ey, ex + 12f, ey - 4f - armUp * 14f, Skin, 4.5f)
+    val ey = shoulder + 16f
+    limb(x + 3f, shoulder + 3f, ex, ey, Coat, 3.5f)
+    limb(ex, ey, ex + 12f, ey - 4f - armUp * 16f, Coat, 3.5f)
 }
 
 /**
  * A house cut open, as in a picture book: the room of the hour with the person in it, the sky
  * around it. A lamp burns when it is dark.
  */
-private fun PaintScope.house(activity: Activity, phase: Float, sky: Sky) {
-    val ground = ground(sky)
+private fun PaintScope.house(ground: Float, activity: Activity, phase: Float, sky: Sky) {
+    ground(ground, phase, sky)
     val roomW = minOf(260f, width - 40f)
-    val roomH = 104f
+    val roomH = 112f
     val left = (width - roomW) / 2
     val top = ground - roomH
-    val wall = if (activity == Activity.Work) rgb(0xD9DEE4) else rgb(0xEFE4D6)
-    val dim = sky.night * 0.25f
+    val wall = if (activity == Activity.Work) rgb(0xCDD3E0) else rgb(0xE6DCD6)
     // The roof, then the room's back wall and its floor.
     val roof = Path().moveTo(left - 14f, top + 2f).lineTo(width / 2, top - 38f).lineTo(left + roomW + 14f, top + 2f).close()
-    path(roof, fill = (if (activity == Activity.Work) rgb(0x7D8794) else rgb(0xB5654A)).mix(Color.Black, dim))
-    box(left, top, roomW, roomH, wall.mix(rgb(0x3A3440), sky.night * 0.55f))
-    box(left, ground - 8f, roomW, 8f, Wood.mix(Color.Black, dim + 0.1f))
+    shape(roof, if (activity == Activity.Work) rgb(0x5E6684) else rgb(0x8E5A5A))
+    box(left, top, roomW, roomH, wall.mix(rgb(0x2A2E4A), sky.night * 0.45f))
+    box(left, ground - 8f, roomW, 8f, Wood)
     // A window with the sky in it.
     val winX = left + roomW - 64f
     val winY = top + 16f
-    quad(Rect(winX, winY, 44f, 38f), linearGradient(90f, sky.top, sky.horizon), radius = 4f, borderWidth = 3f, borderColor = rgb(0xFFFFFF).mix(Color.Black, dim))
-    val lit = sky.night > 0.4f
-    if (lit && activity != Activity.Sleep) {
+    quad(Rect(winX, winY, 44f, 38f), linearGradient(90f, sky.top, sky.horizon), radius = 4f, borderWidth = 3f, borderColor = Color.White.hazed())
+    if (sky.night > 0.4f && activity != Activity.Sleep) {
         // Warm light in the room.
-        circle(left + 70f, top + 18f, 70f, Lamp.withAlpha(0.18f))
-        box(left + 66f, top, 2f, 12f, rgb(0x55505A))
-        circle(left + 67f, top + 16f, 7f, Lamp)
+        glow(left + 70f, top + 20f, 80f, Lamp, 0.7f)
+        box(left + 69f, top, 2f, 12f, rgb(0x3A3A4A))
+        bright(left + 63f, top + 12f, 14f, 10f, Lamp, 5f)
     }
     val x = left + 70f
     when (activity) {
         Activity.Sleep -> {
             // A bed, the person under the blanket, and z's rising.
-            box(left + 24f, ground - 30f, 120f, 22f, Wood.mix(Color.Black, 0.1f), 4f)
-            box(left + 26f, ground - 38f, 28f, 12f, Color.White.mix(Color.Black, dim), 6f)
-            head(left + 42f, ground - 42f)
-            box(left + 50f, ground - 40f, 92f, 16f, rgb(0x5D7FB8).mix(Color.Black, dim), 8f)
+            box(left + 24f, ground - 30f, 120f, 22f, Wood, 4f)
+            box(left + 26f, ground - 38f, 28f, 12f, Color.White, 6f)
+            head(left + 40f, ground - 42f)
+            box(left + 50f, ground - 40f, 92f, 16f, rgb(0x5468B0), 8f)
             for (k in 0 until 3) {
                 val t = ((phase * 0.5f + k / 3f) % 1f)
                 zed(left + 60f + t * 26f + k * 4f, ground - 52f - t * 40f, 5f + t * 4f, Color.White.withAlpha(1f - t))
             }
         }
         Activity.WakeUp -> {
-            box(left + 24f, ground - 30f, 120f, 22f, Wood.mix(Color.Black, 0.1f), 4f)
+            box(left + 24f, ground - 30f, 120f, 22f, Wood, 4f)
             box(left + 26f, ground - 38f, 28f, 12f, Color.White, 6f)
-            box(left + 56f, ground - 40f, 86f, 16f, rgb(0x5D7FB8), 8f)
+            box(left + 56f, ground - 40f, 86f, 16f, rgb(0x5468B0), 8f)
             // A stretch, arms up and swaying.
             val sway = sin(phase * 2f) * 0.25f
-            standing(left + 170f, ground - 8f, PI.toFloat() - 0.35f + sway, PI.toFloat() + 0.35f + sway)
+            standing(left + 176f, ground - 8f, PI.toFloat() - 0.35f + sway, PI.toFloat() + 0.35f + sway)
         }
         Activity.Breakfast -> {
             // A table with a cup that goes up to the mouth now and then.
-            box(x + 26f, ground - 44f, 70f, 6f, Wood, 2f)
-            box(x + 56f, ground - 38f, 6f, 30f, Wood)
+            box(x + 26f, ground - 46f, 70f, 5f, Wood, 2f)
+            box(x + 58f, ground - 41f, 5f, 33f, Wood)
             box(x - 12f, ground - 30f, 26f, 4f, Wood)
-            box(x - 10f, ground - 26f, 4f, 18f, Wood)
+            box(x - 10f, ground - 26f, 3f, 18f, Wood)
             val sip = ((sin(phase * 1.2f) + 1f) / 2f).let { if (it > 0.75f) (it - 0.75f) * 4f else 0f }
             sitting(x, ground - 30f, sip)
-            box(x + 62f, ground - 54f, 12f, 10f, Color.White, 3f)
-            box(x + 80f, ground - 50f, 18f, 5f, rgb(0xE0B060), 2f)
+            box(x + 64f, ground - 56f, 10f, 10f, Color.White, 3f)
+            box(x + 80f, ground - 50f, 16f, 4f, rgb(0xD9AE6A), 2f)
             for (k in 0 until 2) {
                 val t = (phase * 0.6f + k * 0.5f) % 1f
-                circle(x + 68f + sin(t * 6f + k) * 3f, ground - 58f - t * 18f, 2.5f, Color.White.withAlpha(0.6f * (1f - t)))
+                circle(x + 69f + sin(t * 6f + k) * 3f, ground - 60f - t * 18f, 2.5f, Color.White.withAlpha(0.5f * (1f - t)))
             }
         }
         Activity.Work -> {
-            // A desk with a laptop; the hands type.
-            box(x + 20f, ground - 44f, 90f, 6f, rgb(0x8A929C), 2f)
-            box(x + 100f, ground - 38f, 5f, 30f, rgb(0x8A929C))
-            box(x - 12f, ground - 30f, 26f, 4f, rgb(0x55606C))
-            box(x - 10f, ground - 26f, 4f, 18f, rgb(0x55606C))
+            // A desk with a laptop that lights the face; the hands type.
+            box(x + 20f, ground - 46f, 90f, 5f, rgb(0x707A94), 2f)
+            box(x + 100f, ground - 41f, 4f, 33f, rgb(0x707A94))
+            box(x - 12f, ground - 30f, 26f, 4f, rgb(0x4A5270))
+            box(x - 10f, ground - 26f, 3f, 18f, rgb(0x4A5270))
             val tap = abs(sin(phase * 9f)) * 0.25f
             sitting(x, ground - 30f, tap)
-            val screen = Path().moveTo(x + 44f, ground - 44f).lineTo(x + 50f, ground - 68f).lineTo(x + 78f, ground - 68f).lineTo(x + 74f, ground - 44f).close()
-            path(screen, fill = rgb(0x39424E))
-            box(x + 50f, ground - 64f, 24f, 14f, rgb(0x7FC5A0).withAlpha(0.8f), 2f)
+            shape(Path().moveTo(x + 44f, ground - 46f).lineTo(x + 50f, ground - 70f).lineTo(x + 76f, ground - 70f).lineTo(x + 72f, ground - 46f).close(), rgb(0x2E3450))
+            glow(x + 60f, ground - 58f, 26f, rgb(0xBFE0FF), 0.6f)
+            bright(x + 50f, ground - 66f, 22f, 14f, rgb(0xA8D8F0).withAlpha(0.9f), 2f)
             // A plant, as offices have.
-            box(left + roomW - 34f, ground - 26f, 16f, 18f, rgb(0xB5654A), 3f)
-            circle(left + roomW - 26f, ground - 34f, 11f, rgb(0x4F8F5A))
+            box(left + roomW - 34f, ground - 26f, 16f, 18f, rgb(0x9A6458), 3f)
+            circle(left + roomW - 26f, ground - 34f, 11f, rgb(0x4E7E68))
         }
         else -> {
-            // An armchair, a book, the page turning now and then.
-            box(x - 22f, ground - 46f, 14f, 38f, rgb(0x8E6B9E), 6f)
-            box(x - 22f, ground - 30f, 56f, 22f, rgb(0x8E6B9E), 6f)
+            // An armchair, a book, the page turning now and then, a cat asleep.
+            box(x - 22f, ground - 50f, 14f, 42f, rgb(0x7A6492), 6f)
+            box(x - 22f, ground - 30f, 56f, 22f, rgb(0x7A6492), 6f)
             sitting(x, ground - 30f, 0.6f)
             val turn = ((phase * 0.25f) % 1f).let { if (it > 0.9f) (it - 0.9f) * 10f else 0f }
-            box(x + 22f, ground - 54f, 12f, 16f, rgb(0xC84F45), 2f)
-            box(x + 34f - turn * 12f, ground - 54f, 12f, 16f, Color.White, 2f)
-            // A cat asleep at the foot of the chair.
-            circle(x + 58f, ground - 16f, 8f, rgb(0xD7A46A))
-            circle(x + 66f, ground - 20f, 5f, rgb(0xD7A46A))
+            box(x + 22f, ground - 58f, 11f, 15f, rgb(0xB0524A), 2f)
+            box(x + 33f - turn * 11f, ground - 58f, 11f, 15f, Color.White, 2f)
+            circle(x + 58f, ground - 15f, 8f, rgb(0xC9986A))
+            circle(x + 66f, ground - 19f, 5f, rgb(0xC9986A))
         }
     }
 }
 
 private fun PaintScope.zed(x: Float, y: Float, s: Float, color: Color) {
-    val z = Path().moveTo(x, y).lineTo(x + s, y).lineTo(x, y + s).lineTo(x + s, y + s)
-    path(z, stroke = color, strokeWidth = 1.6f)
+    path(Path().moveTo(x, y).lineTo(x + s, y).lineTo(x, y + s).lineTo(x + s, y + s), stroke = color, strokeWidth = 1.6f)
 }
 
-/** The train between home and work, the person at a window; it rolls through the scene. */
-private fun PaintScope.train(phase: Float, sky: Sky, forward: Boolean) {
-    val ground = ground(sky)
-    // A town on the horizon, the rails in front.
-    val town = rgb(0x8C97A6).mix(rgb(0x2C3446), sky.night * 0.8f)
+/** The train between home and work, the person at a window; it rolls past a town. */
+private fun PaintScope.train(ground: Float, phase: Float, sky: Sky, forward: Boolean) {
+    // The town behind, its windows lit in the dark.
+    val town = sky.horizon.mix(Deep, 0.5f)
     for (i in 0 until 9) {
         val bw = 26f + hash(i, 20) * 22f
         val bh = 30f + hash(i, 21) * 60f
         box(i * width / 9f, ground - bh, bw, bh, town)
         if (sky.night > 0.4f) for (k in 0 until 3) {
-            if (hash(i * 3 + k, 22) > 0.5f) box(i * width / 9f + 6f + k * 7f, ground - bh + 8f + hash(i, 23 + k) * (bh - 20f), 4f, 5f, Lamp.withAlpha(0.8f))
+            if (hash(i * 3 + k, 22) > 0.5f) bright(i * width / 9f + 6f + k * 7f, ground - bh + 8f + hash(i, 23 + k) * (bh - 20f), 4f, 5f, Lamp.withAlpha(0.8f))
         }
     }
-    box(0f, ground - 6f, width, 3f, rgb(0x5A5A5A))
+    ground(ground, phase, sky)
+    box(0f, ground - 6f, width, 3f, rgb(0x3A3E52))
     val trainW = 230f
     val span = width + trainW + 60f
     val run = (phase * 70f) % span
     val tx = if (forward) run - trainW - 30f else width + 30f - run
-    val body = rgb(0xE9EEF2)
-    box(tx, ground - 50f, trainW, 40f, body, 10f)
-    box(tx, ground - 22f, trainW, 6f, Shirt)
+    box(tx, ground - 50f, trainW, 40f, rgb(0xDDE2EC), 10f)
+    box(tx, ground - 22f, trainW, 5f, Coat)
+    val lit = sky.night > 0.3f
     for (k in 0 until 5) {
         val wx = tx + 14f + k * 43f
-        box(wx, ground - 44f, 32f, 16f, sky.top.mix(rgb(0x2C3446), 0.4f), 4f)
+        if (lit) bright(wx, ground - 44f, 32f, 16f, Lamp.withAlpha(0.85f), 4f)
+        else box(wx, ground - 44f, 32f, 16f, sky.top.mix(Deep, 0.4f), 4f)
         // The person at the second window, others as shadows.
         if (k == 1) {
-            circle(wx + 16f, ground - 36f, 6f, Skin)
-            box(wx + 10f, ground - 43f, 12f, 5f, Hair, 3f)
+            box(wx + 10f, ground - 43f, 12f, 13f, Hair, 5f)
+            circle(wx + 17f, ground - 36f, 5f, Skin)
         } else if (hash(k, 30) > 0.5f) {
-            circle(wx + 16f, ground - 36f, 6f, rgb(0x4B556B).withAlpha(0.6f))
+            circle(wx + 16f, ground - 36f, 6f, Deep.withAlpha(0.45f))
         }
     }
-    for (k in 0 until 4) circle(tx + 30f + k * 56f, ground - 8f, 5f, rgb(0x3A3F47))
+    for (k in 0 until 4) circle(tx + 30f + k * 56f, ground - 8f, 5f, rgb(0x2A2E40))
 }
 
-/** A park with trees, the person running across it. */
-private fun PaintScope.park(phase: Float, sky: Sky) {
-    val ground = ground(sky)
+/** A park with trees and a lamp post, the person running across it. */
+private fun PaintScope.park(ground: Float, phase: Float, sky: Sky) {
+    ground(ground, phase, sky)
     for (i in 0 until 4) {
         val tx = width * (0.1f + i * 0.27f)
-        val leaf = rgb(0x4F8F5A).mix(rgb(0x1E2E24), sky.night * 0.8f)
-        box(tx - 3f, ground - 36f, 6f, 30f, Wood.mix(Color.Black, sky.night * 0.5f))
-        circle(tx, ground - 46f, 20f + hash(i, 40) * 6f, leaf)
+        box(tx - 2.5f, ground - 40f, 5f, 36f, Wood.mix(Deep, 0.3f))
+        val r = 20f + hash(i, 40) * 6f
+        circle(tx, ground - 50f, r, rgb(0x3F6E5C))
+        circle(tx - r * 0.4f, ground - 56f, r * 0.6f, rgb(0x4E7E68))
+    }
+    if (sky.night > 0.3f) {
+        val lx = width * 0.5f
+        box(lx - 1.5f, ground - 86f, 3f, 82f, rgb(0x2A2E40))
+        glow(lx, ground - 88f, 60f, Lamp, 0.7f)
+        bright(lx - 4f, ground - 92f, 8f, 6f, Lamp, 2f)
     }
     val span = width + 60f
     val x = (phase * 45f) % span - 30f

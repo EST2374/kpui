@@ -1502,6 +1502,7 @@ final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]
     final fun line(dev.kpui/Point, dev.kpui/Point, dev.kpui/Color, kotlin/Float = ...) // dev.kpui/PaintScope.line|line(dev.kpui.Point;dev.kpui.Point;dev.kpui.Color;kotlin.Float){}[0]
     final fun path(dev.kpui/Path, dev.kpui/Color? = ..., dev.kpui/Color? = ..., kotlin/Float = ...) // dev.kpui/PaintScope.path|path(dev.kpui.Path;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
     final fun quad(dev.kpui/Rect, dev.kpui/Fill?, kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ...) // dev.kpui/PaintScope.quad|quad(dev.kpui.Rect;dev.kpui.Fill?;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
+    final fun soft(dev.kpui/Rect, dev.kpui/Color, kotlin/Float) // dev.kpui/PaintScope.soft|soft(dev.kpui.Rect;dev.kpui.Color;kotlin.Float){}[0]
     final fun text(kotlin/String, kotlin/Float, kotlin/Float, dev.kpui/TextStyle = ...) // dev.kpui/PaintScope.text|text(kotlin.String;kotlin.Float;kotlin.Float;dev.kpui.TextStyle){}[0]
 }
 
