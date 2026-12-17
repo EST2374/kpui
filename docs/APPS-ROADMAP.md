@@ -1179,6 +1179,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
   the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
   `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **Two menus instead of "Insert"** (the maintainer's idea): the editor's bar has *Markdown*
+  (headings, lists, a quote, code, a link, a divider: text as Markdown writes it) and
+  *Components* (a checklist item, a table, a toggle list, note, tip and warning callouts:
+  blocks the note draws). The checklist button beside them is an icon only, so that both
+  names and the time of the last edit fit on a phone. A case in `NotesTest`.
 - **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
   file under its own name — the Storage Access Framework's document tree on Android, a Swing
   chooser on the desktop; the trash is not part of it. Exporting again writes over the files

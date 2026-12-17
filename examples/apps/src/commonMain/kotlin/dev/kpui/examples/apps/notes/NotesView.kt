@@ -29,7 +29,8 @@ private object NoteIcons {
     const val Read = "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1zM12 6.5V20"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Present = "M3 4h18v12H3zM12 16v4M8 20h8M10 7.5v5l4.5-2.5z"
-    const val Insert = "M12 5v14M5 12h14"
+    const val Markdown = "M3 6h18v12H3zM6.5 15V9l2.5 3 2.5-3v6M15.5 9v6M13.5 13l2 2 2-2"
+    const val Components = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
 }
 
 /** The drop shape of kpui's apps: round but for the top-right corner. */
@@ -511,46 +512,74 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         row(); itemsCenter(); h(52.px); px(8.px); flexNone(); bg(palette.surface)
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
+        // The checklist item, which is written most, keeps a button of its own beside the menus;
+        // an icon only, so that the two menus' names fit beside it on a phone.
         div {
-            id("add-item"); h(44.px); px(12.px); row(); itemsCenter(); gap(8.px); cursorPointer(); drop(14f)
+            id("add-item"); size(44.px); row(); center(); cursorPointer(); drop(14f); flexNone()
+            label("Checklist item")
             active { bg(palette.surfacePressed) }
             onClick { draft.addItem() }
             icon(NoteIcons.Checklist) { size(22.px); stroke(1.7f); color(palette.accent) }
-            text("Checklist") { size(14.px); weight(FontWeight.Medium) }
         }
-        div {
-            id("insert"); h(44.px); px(12.px); row(); itemsCenter(); gap(6.px); cursorPointer(); drop(14f)
-            active { bg(palette.surfacePressed) }
-            onClick { insertOpen = !insertOpen }
-            icon(NoteIcons.Insert) { size(20.px); stroke(1.8f); color(palette.accent) }
-            text("Insert") { size(14.px); weight(FontWeight.Medium) }
-            // The menu opens upwards: below the bar is the keyboard.
-            menu(insertOpen, onClose = { insertOpen = false }, placement = Placement.AboveStart) {
-                for ((label, snippet) in Snippets) item(label) { draft.insert(snippet) }
-            }
+        // Two menus, as the maintainer asked: what Markdown writes as text, and the components
+        // that the note shows as blocks of their own.
+        insertButton("insert-markdown", NoteIcons.Markdown, "Markdown", markdownOpen, { markdownOpen = it }) {
+            for ((label, snippet) in MarkdownSnippets) item(label) { draft.insert(snippet) }
+        }
+        insertButton("insert-components", NoteIcons.Components, "Components", componentsOpen, { componentsOpen = it }) {
+            item("Checklist item") { draft.addItem() }
+            for ((label, snippet) in ComponentSnippets) item(label) { draft.insert(snippet) }
         }
         div { flex1() }
         val saved = model.notes.firstOrNull { it.name == draft.name }
         if (saved != null) {
-            text("Edited ${whenText(saved.modified)}") { pr(12.px); size(12.px); color(palette.textMuted) }
+            text("Edited ${whenText(saved.modified)}") { pr(8.px); minW(0.px); size(12.px); color(palette.textMuted); ellipsis() }
         }
     }
 
-    private var insertOpen by state(false)
+    private var markdownOpen by state(false)
+    private var componentsOpen by state(false)
+
+    /** A button of the bar that opens a menu of what it inserts, upwards: below is the keyboard. */
+    private fun ParentElement.insertButton(
+        key: String,
+        path: String,
+        label: String,
+        open: Boolean,
+        setOpen: (Boolean) -> Unit,
+        items: MenuScope.() -> Unit,
+    ) = div {
+        val palette = theme.palette
+        id(key); h(44.px); px(10.px); row(); itemsCenter(); gap(6.px); cursorPointer(); drop(14f); flexNone()
+        active { bg(palette.surfacePressed) }
+        onClick { setOpen(!open) }
+        icon(path) { size(20.px); stroke(1.8f); color(palette.accent) }
+        text(label) { size(14.px); weight(FontWeight.Medium) }
+        menu(open, onClose = { setOpen(false) }, placement = Placement.AboveStart) {
+            items()
+        }
+    }
 
     private companion object {
-        /** What "Insert" adds, as Markdown with a place to write in. */
-        val Snippets = listOf(
+        /** What the Markdown menu adds: text as Markdown writes it, with a place to write in. */
+        val MarkdownSnippets = listOf(
             "Heading" to "## Heading",
+            "Subheading" to "### Subheading",
             "Bulleted list" to "- ",
             "Numbered list" to "1. ",
-            "Toggle list" to "- Toggle\n  - Hidden until it opens",
-            "Table" to "| Column | Column |\n| --- | --- |\n|  |  |",
-            "Code" to "```\ncode\n```",
             "Quote" to "> ",
-            "Callout" to "> [!NOTE] ",
+            "Code" to "```\ncode\n```",
             "Link" to "[Text](https://)",
             "Divider" to "---",
+        )
+
+        /** What the components menu adds besides a checklist item: blocks the note draws. */
+        val ComponentSnippets = listOf(
+            "Table" to "| Column | Column |\n| --- | --- |\n|  |  |",
+            "Toggle list" to "- Toggle\n  - Hidden until it opens",
+            "Note" to "> [!NOTE] ",
+            "Tip" to "> [!TIP] ",
+            "Warning" to "> [!WARNING] ",
         )
     }
 }
