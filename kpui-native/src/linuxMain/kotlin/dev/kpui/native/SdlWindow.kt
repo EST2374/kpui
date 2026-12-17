@@ -232,6 +232,7 @@ class SdlWindow internal constructor(
      * answer from a thread of its own, so it is handed to the loop's dispatcher, like anything
      * else that reaches the window from outside.
      */
+    @OptIn(dev.kpui.InternalKpuiApi::class)
     private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) = memScoped {
         val filters = nativeHeap.allocArray<SDL_DialogFileFilter>(request.types.size)
         val pointers = ArrayList<CPointer<*>>(request.types.size * 2 + 1)

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import dev.kpui.PickFilesAnswer
 import dev.kpui.PickFilesRequest
@@ -14,6 +15,8 @@ import dev.kpui.SharedFile
 import dev.kpui.ShareFilesRequest
 import dev.kpui.Kpui
 import dev.kpui.onReadThread
+import dev.kpui.safeName
+import dev.kpui.uniqueName
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -99,7 +102,9 @@ internal fun share(context: Context, request: ShareFilesRequest, answer: (Any?) 
     staging.launch {
         val uris = try {
             stage(context, request.files)
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // A file that cannot be read (a picked file whose grant ran out: SecurityException)
+            // or written: nothing is shared, and the app stays up.
             withContext(Kpui.uiDispatcher) { answer(Unit) }
             return@launch
         }
@@ -123,12 +128,17 @@ private suspend fun stage(context: Context, files: List<SharedFile>): List<Uri> 
     val kept = 24 * 60 * 60 * 1000L
     for (old in root.listFiles() ?: emptyArray()) if (old.lastModified() < System.currentTimeMillis() - kept) old.deleteRecursively()
     val folder = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
+    val taken = HashSet<String>()
     return files.map { file ->
-        val target = File(folder, file.name)
-        target.writeBytes(file.read())
-        KpuiShareProvider.uriOf(context, folder.name, file.name)
+        // The name may come from another app (a file shared to this one and passed on): only
+        // its last part counts, so it stays inside the folder, and two of the same name do not
+        // overwrite each other.
+        val name = uniqueName(safeName(file.name), taken)
+        File(folder, name).writeBytes(file.read())
+        KpuiShareProvider.uriOf(context, folder.name, name)
     }
 }
+
 
 /** Opens the system's share sheet for [uris]; nothing answers where no app takes files. */
 private fun openShareSheet(context: Context, uris: List<Uri>, files: List<SharedFile>, subject: String?) {
@@ -147,19 +157,36 @@ private fun openShareSheet(context: Context, uris: List<Uri>, files: List<Shared
 }
 
 /**
- * The files another app shared to the app, as [PickedFile]s: an [Intent.ACTION_SEND] or
- * [Intent.ACTION_SEND_MULTIPLE] with [Intent.EXTRA_STREAM], as the app's activity receives it
- * in `onCreate` and `onNewIntent`. Shares of text only, and intents that share nothing, answer
- * an empty list; the text is the app's to read from the intent itself.
+ * What another app shares to the app, read from the intent its activity receives.
  */
 object AndroidFiles {
+    /**
+     * The files another app shared to the app, as [PickedFile]s: an [Intent.ACTION_SEND] or
+     * [Intent.ACTION_SEND_MULTIPLE] with [Intent.EXTRA_STREAM] (or, from senders that only set
+     * it, the intent's clip data), as the app's activity receives it in `onCreate` and
+     * `onNewIntent`. Shares of text only, and intents that share nothing, answer an empty list;
+     * the text is the app's to read from the intent itself.
+     */
     fun received(intent: Intent): List<PickedFile> {
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return emptyList()
-        val uris = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
-            else -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        val streams = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(streamOf(intent))
+            else -> streamsOf(intent)
+        }
+        val clip = intent.clipData
+        val uris = streams.ifEmpty {
+            if (clip == null) emptyList() else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
         }
         val resolver = KpuiInitProvider.context?.contentResolver ?: return emptyList()
         return uris.map { pickedFile(resolver, it) }
     }
 }
+
+// The typed getters came with Android 13; below it the untyped ones are the only ones there.
+private fun streamOf(intent: Intent): Uri? =
+    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    else @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
+
+private fun streamsOf(intent: Intent): List<Uri> =
+    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+    else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()

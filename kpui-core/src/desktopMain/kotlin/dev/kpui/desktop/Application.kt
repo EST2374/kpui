@@ -13,6 +13,7 @@ import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.knownExtensionsOf
+import dev.kpui.InternalKpuiApi
 import dev.kpui.filterNameOf
 import dev.kpui.onReadThread
 import java.awt.Dimension
@@ -317,6 +318,7 @@ class DesktopWindow internal constructor(
      * cancelled. The dialog runs on the AWT event thread, where `ask` is called; a modal dialog
      * pumps events while it waits, so the windows keep drawing behind it.
      */
+    @OptIn(InternalKpuiApi::class)
     private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
         val chooser = JFileChooser().apply {
             fileSelectionMode = JFileChooser.FILES_ONLY
@@ -336,7 +338,7 @@ class DesktopWindow internal constructor(
                 isAcceptAllFileFilterUsed = false
             }
         }
-        val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chooser.selectedFiles else emptyArray()
+        val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
         answer(PickFilesAnswer(chosen.map { file ->
             PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
                 onReadThread { file.readBytes() }
@@ -504,3 +506,10 @@ private fun detectSystemAppearance() {
         start()
     }
 }
+
+/**
+ * The files a [JFileChooser] that was approved holds: a chooser of one file keeps it in
+ * `selectedFile` and leaves `selectedFiles` empty, one of several the other way round.
+ */
+internal fun chosenFiles(chooser: JFileChooser): List<File> =
+    if (chooser.isMultiSelectionEnabled) chooser.selectedFiles.toList() else listOfNotNull(chooser.selectedFile)

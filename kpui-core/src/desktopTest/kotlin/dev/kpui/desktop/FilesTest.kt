@@ -53,6 +53,7 @@ private class FileAskingView(val model: FileAsking) : View() {
     }
 }
 
+@OptIn(dev.kpui.InternalKpuiApi::class)
 class FilesTest {
     @AfterTest
     fun reset() {
@@ -105,9 +106,11 @@ class FilesTest {
         val model = FileAsking()
         val window = window(model)
         val shared = ArrayList<SharedFile>()
+        var subject: String? = null
         window.answerRequests = { request ->
             if (request is ShareFilesRequest) {
                 shared += request.files
+                subject = request.subject
                 Unit
             } else request.fallback
         }
@@ -118,7 +121,7 @@ class FilesTest {
             assertEquals("note.txt", shared.single().name)
             assertEquals("text/plain", shared.single().type)
             assertEquals("hello", kotlinx.coroutines.runBlocking { shared.single().read() }.decodeToString())
-            assertEquals(ShareFilesRequest(shared, subject = "A note").files, shared)
+            assertEquals("A note", subject)
         } finally {
             window.dispose()
         }
@@ -157,5 +160,22 @@ class FilesTest {
         assertTrue(knownExtensionsOf("application/x-unknown").isEmpty())
         assertEquals("Images", filterNameOf("image/*"))
         assertEquals("PDF", filterNameOf("application/pdf"))
+    }
+
+    @Test
+    fun aChooserOfOneFileAnswersTheFileItHolds() {
+        // Swing keeps a single choice in selectedFile and leaves selectedFiles empty.
+        val single = javax.swing.JFileChooser().apply { selectedFile = java.io.File("/tmp/one.txt") }
+        assertEquals(listOf("one.txt"), chosenFiles(single).map { it.name })
+        val several = javax.swing.JFileChooser().apply {
+            isMultiSelectionEnabled = true
+            selectedFiles = arrayOf(java.io.File("/tmp/a.txt"), java.io.File("/tmp/b.txt"))
+        }
+        assertEquals(listOf("a.txt", "b.txt"), chosenFiles(several).map { it.name })
+    }
+
+    @Test
+    fun aShareOfNothingIsRefused() {
+        kotlin.test.assertFailsWith<IllegalArgumentException> { ShareFilesRequest(emptyList()) }
     }
 }

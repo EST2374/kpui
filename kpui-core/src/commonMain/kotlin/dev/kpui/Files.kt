@@ -68,9 +68,14 @@ class SharedFile(val name: String, val type: String? = null, private val readByt
 /**
  * Offers [files] to other apps, with [subject] where they take one. Where the platform has no
  * way to share (the desktop, the native hosts), nothing happens, as [fallback] answers. Asked
- * with [Window.shareFiles], which suspends until the share sheet was shown.
+ * with [Window.shareFiles], which suspends until the share sheet was shown. [files] is not
+ * empty.
  */
 class ShareFilesRequest(val files: List<SharedFile>, val subject: String? = null) : PlatformRequest<Unit>() {
+    init {
+        require(files.isNotEmpty()) { "Nothing to share: a share needs at least one file" }
+    }
+
     override val fallback: Unit get() = Unit
 
     override fun toString(): String = "ShareFilesRequest($files, subject=$subject)"
@@ -91,8 +96,9 @@ suspend fun Window.pickFiles(types: List<String> = emptyList(), multiple: Boolea
     ask(PickFilesRequest(types, multiple)).files
 
 /**
- * Offers [files] to other apps ([ShareFilesRequest]); suspends while the share sheet is up,
- * which is at once where the platform has none.
+ * Offers [files] to other apps ([ShareFilesRequest]); returns once the share sheet is shown
+ * (Android answers when it opens, not when the user chose), and at once where the platform has
+ * no share sheet (the desktop, the native hosts), where nothing is shown.
  */
 suspend fun Window.shareFiles(files: List<SharedFile>, subject: String? = null) {
     ask(ShareFilesRequest(files, subject))
@@ -104,6 +110,7 @@ suspend fun Window.shareFiles(files: List<SharedFile>, subject: String? = null) 
  * wrongly hiding some. For the hosts that build a file dialog of their own (the JVM desktop's,
  * the native one); a host that asks the system's picker for types hands them over as they are.
  */
+@InternalKpuiApi
 fun knownExtensionsOf(type: String): List<String> = when (type) {
     "image/*" -> listOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "heif")
     "video/*" -> listOf("mp4", "webm", "mkv", "avi", "mov", "m4v")
@@ -124,6 +131,7 @@ fun knownExtensionsOf(type: String): List<String> = when (type) {
  * What a file dialog calls the filter for [type] ("Images", "PDF"), taken from the type's own
  * words. For the hosts that build a file dialog of their own, beside [knownExtensionsOf].
  */
+@InternalKpuiApi
 fun filterNameOf(type: String): String = when (type) {
     "image/*" -> "Images"
     "video/*" -> "Videos"
@@ -137,3 +145,24 @@ fun filterNameOf(type: String): String = when (type) {
  * for it; the browser reads on its own, in the one thread there is.
  */
 internal expect suspend fun <T> onReadThread(read: () -> T): T
+
+/**
+ * [name] without any folders before it, or "file" where nothing usable is left:
+ * the name a host stages a shared file under, which may come from another app.
+ */
+internal fun safeName(name: String): String {
+    val last = name.substringAfterLast('/').substringAfterLast('\\').trim()
+    return if (last.isEmpty() || last == "." || last == "..") "file" else last
+}
+
+/** [name], or "name (2).ext" and on where [taken] has it already; adds what it answers to [taken]. */
+internal fun uniqueName(name: String, taken: MutableSet<String>): String {
+    if (taken.add(name)) return name
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    var n = 2
+    while (true) {
+        val candidate = "${name.substring(0, dot)} ($n)${name.substring(dot)}"
+        if (taken.add(candidate)) return candidate
+        n++
+    }
+}
