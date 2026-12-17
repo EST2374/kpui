@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.notes.markdown.*
 import kotlin.math.abs
 
 /**

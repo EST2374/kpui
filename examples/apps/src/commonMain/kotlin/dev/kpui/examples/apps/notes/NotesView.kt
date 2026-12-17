@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
+import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes' accent: kpui's calm green. */
 private val notesAccent = rgb(0x2E8B57)
