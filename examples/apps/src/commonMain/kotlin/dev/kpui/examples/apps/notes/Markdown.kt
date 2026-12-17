@@ -33,6 +33,14 @@ sealed interface MdBlock {
     /** `> text`: its lines, read as Markdown of their own. */
     data class Quote(override val line: Int, val blocks: List<MdBlock>) : MdBlock
 
+    /**
+     * A callout, `> [!NOTE] text`: a quote that opens with one of [MdCallout]'s markers, shown as
+     * a card of its own. [title] is what the marker's line holds after the marker, empty when it
+     * holds nothing and the card takes the kind's name; [blocks] is the rest of the quote, read as
+     * Markdown of its own.
+     */
+    data class Callout(override val line: Int, val kind: MdCallout, val title: String, val blocks: List<MdBlock>) : MdBlock
+
     /** A fenced code block (```` ``` ````), shown as written; [language] is what follows the fence. */
     data class Code(override val line: Int, val language: String, val text: String) : MdBlock
 
@@ -50,9 +58,15 @@ sealed interface MdBlock {
 enum class MdAlign { Start, Center, End }
 
 /**
+ * The kinds of callout (`> [!NOTE]`, GitHub's alerts), with the name a card shows when its
+ * marker's line has no title of its own.
+ */
+enum class MdCallout { Note, Tip, Important, Warning, Caution }
+
+/**
  * A run of inline text with one look: [bold] (`**`), [italic] (`*` or `_`), [code] (`` ` ``),
- * [strike] (`~~`), and [link], the address it opens (`[text](url)`, `<url>`, or a bare
- * `https://` address).
+ * [strike] (`~~`), [highlight] (`==`, shown as a wash behind the words), and [link], the address
+ * it opens (`[text](url)`, `<url>`, or a bare `https://` address).
  */
 data class MdSpan(
     val text: String,
@@ -60,10 +74,11 @@ data class MdSpan(
     val italic: Boolean = false,
     val code: Boolean = false,
     val strike: Boolean = false,
+    val highlight: Boolean = false,
     val link: String? = null,
 ) {
     /** Whether it looks like plain text. */
-    val plain: Boolean get() = !bold && !italic && !code && !strike && link == null
+    val plain: Boolean get() = !bold && !italic && !code && !strike && !highlight && link == null
 }
 
 /**
@@ -80,6 +95,7 @@ object Markdown {
     private val fence = Regex("^ {0,3}(```+|~~~+)\\s*(\\S*).*$")
     private val image = Regex("^\\s*!\\[([^]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)\\s*$")
     private val tableDivider = Regex("^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)*\\|?\\s*$")
+    private val callout = Regex("^\\s*\\[!\\s*([A-Za-z]+)\\s*]\\s*(.*)$")
 
     /** [text] as blocks. */
     fun parse(text: String): List<MdBlock> = parseLines(text.split('\n'), 0)
@@ -134,7 +150,11 @@ object Markdown {
                     quoted += lines[j].trimStart().removePrefix(">").removePrefix(" ")
                     j++
                 }
-                out += MdBlock.Quote(at, parseLines(quoted, at))
+                // A quote that opens with a callout's marker is one; an unknown kind stays a quote.
+                val marked = quoted.firstOrNull()?.let { callout.find(it) }
+                val kind = marked?.groupValues?.get(1)?.let { name -> MdCallout.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+                out += if (kind == null) MdBlock.Quote(at, parseLines(quoted, at))
+                else MdBlock.Callout(at, kind, marked!!.groupValues[2].trim(), parseLines(quoted.drop(1), at))
                 i = j
                 continue
             }
@@ -145,29 +165,12 @@ object Markdown {
                 i++
                 continue
             }
-            if ('|' in line && i + 1 < lines.size && tableDivider.matches(lines[i + 1]) && '|' in lines[i + 1] + line) {
-                val header = cells(line)
-                val align = cells(lines[i + 1]).map { cell ->
-                    val c = cell.trim()
-                    when {
-                        c.startsWith(":") && c.endsWith(":") -> MdAlign.Center
-                        c.endsWith(":") -> MdAlign.End
-                        else -> MdAlign.Start
-                    }
-                }
-                if (header.size == align.size) {
-                    endPara()
-                    val rows = ArrayList<List<String>>()
-                    var j = i + 2
-                    while (j < lines.size && lines[j].isNotBlank() && '|' in lines[j]) {
-                        val row = cells(lines[j])
-                        rows += List(header.size) { row.getOrElse(it) { "" } }
-                        j++
-                    }
-                    out += MdBlock.Table(at, header, align, rows)
-                    i = j
-                    continue
-                }
+            val table = tableAt(lines, i)
+            if (table != null) {
+                endPara()
+                out += table.first
+                i = table.second
+                continue
             }
             val item = itemOf(line, at)
             if (item != null) {
@@ -202,6 +205,15 @@ object Markdown {
         var spaces = 0
         for (c in indent) spaces += if (c == '\t') 4 else 1
         return (spaces / 2).coerceAtMost(6)
+    }
+
+    private fun alignOf(cell: String): MdAlign {
+        val c = cell.trim()
+        return when {
+            c.startsWith(":") && c.endsWith(":") -> MdAlign.Center
+            c.endsWith(":") -> MdAlign.End
+            else -> MdAlign.Start
+        }
     }
 
     private fun cells(line: String): List<String> {
@@ -244,6 +256,60 @@ object Markdown {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Tables
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The table that begins on [start] of [lines], with the index of the first line after it, or
+     * `null` when none begins there: a header, a divider under it with as many columns, then the
+     * rows, each padded to the header's width. [NoteText.blocks] uses it to cut a note's tables
+     * into blocks of their own, so the editor shows them as grids.
+     */
+    fun tableAt(lines: List<String>, start: Int): Pair<MdBlock.Table, Int>? {
+        val header = lines.getOrNull(start) ?: return null
+        val divider = lines.getOrNull(start + 1) ?: return null
+        if ('|' !in header || !tableDivider.matches(divider) || '|' !in divider + header) return null
+        val align = cells(divider).map { alignOf(it) }
+        val columns = cells(header)
+        if (columns.size != align.size) return null
+        val rows = ArrayList<List<String>>()
+        var j = start + 2
+        while (j < lines.size && lines[j].isNotBlank() && '|' in lines[j]) {
+            val row = cells(lines[j])
+            rows += List(columns.size) { row.getOrElse(it) { "" } }
+            j++
+        }
+        return MdBlock.Table(start, columns, align, rows) to j
+    }
+
+    /**
+     * The table the whole [text] is, or `null` when text before or after it keeps it from being
+     * one: this is what makes the editor show a block as a grid of cells rather than as text.
+     */
+    fun tableOf(text: String): MdBlock.Table? {
+        val lines = text.split('\n')
+        val table = tableAt(lines, 0) ?: return null
+        return table.first.takeIf { table.second == lines.size }
+    }
+
+    /**
+     * A table written back as its lines: [header] over the divider of [align] over [rows], each
+     * cell's pipe kept out of the shape with a backslash.
+     */
+    fun writeTable(header: List<String>, align: List<MdAlign>, rows: List<List<String>>): String {
+        fun line(cells: List<String>) =
+            "| " + cells.joinToString(" | ") { it.replace("|", "\\|").replace("\n", " ") } + " |"
+        val divider = "| " + align.joinToString(" | ") {
+            when (it) {
+                MdAlign.Center -> ":-:"
+                MdAlign.End -> "--:"
+                MdAlign.Start -> "---"
+            }
+        } + " |"
+        return (listOf(line(header), divider) + rows.map { line(it) }).joinToString("\n")
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Inline
     // -----------------------------------------------------------------------------------------
 
@@ -267,7 +333,7 @@ object Markdown {
         while (i < text.length) {
             val c = text[i]
             // A backslash keeps the next mark as it is.
-            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~[]()#>|!-+.") {
+            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~[]()#>|=!-+.") {
                 plain.append(text[i + 1])
                 i += 2
                 continue
@@ -286,6 +352,8 @@ object Markdown {
                 val pair = when {
                     text.startsWith("***", i) || text.startsWith("___", i) -> text.substring(i, i + 3)
                     text.startsWith("**", i) || text.startsWith("__", i) || text.startsWith("~~", i) -> text.substring(i, i + 2)
+                    // An equals pair marks a highlight; `a == b` opens on nothing and stays text.
+                    text.startsWith("==", i) -> "=="
                     c == '*' || c == '_' -> c.toString()
                     else -> null
                 }
@@ -296,6 +364,7 @@ object Markdown {
                         val inner = text.substring(i + pair.length, end)
                         val next = when (pair) {
                             "~~" -> look.copy(strike = true)
+                            "==" -> look.copy(highlight = true)
                             "**", "__" -> look.copy(bold = true)
                             "*", "_" -> look.copy(italic = true)
                             else -> look.copy(bold = true, italic = true)
