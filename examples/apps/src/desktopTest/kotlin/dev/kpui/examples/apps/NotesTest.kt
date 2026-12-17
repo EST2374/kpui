@@ -441,6 +441,53 @@ class NotesTest {
     }
 
     @Test
+    fun aCellKeepsWhatIsTypedKeyByKey() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val table = model.draft!!.blocks.last()
+        // A key at a time, with a frame between: the space after "Rye" is not trimmed away
+        // while the table is written back and read again under the caret.
+        window.click("cell-${table.id}-1-0")
+        for (key in "Rye 1.90") {
+            window.window.textInput(key.toString())
+            window.renderFrame()
+        }
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("Prices\n\n| Column | Column |\n| --- | --- |\n| Rye 1.90 |  |", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun aTableInsertedAfterATableStaysATableOfItsOwn() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Prices")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.renderFrame()
+        // The first table has the focus: a second one goes after it.
+        window.click("insert")
+        window.renderFrame()
+        window.clickText("Table")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        val saved = store.on(Shelf.Notes).values.single().text
+        val tables = Markdown.parse(saved)
+            .count { it is dev.kpui.examples.apps.notes.MdBlock.Table }
+        assertEquals(2, tables, "two tables, read back from: $saved")
+    }
+
+    @Test
     fun aTableIsEditedAsAGridOfCells() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())

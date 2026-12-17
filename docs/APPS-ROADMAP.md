@@ -1155,8 +1155,8 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   of having its text broken; a table broken by hand goes back to a field of text, as it is
   written. **Callouts** (`> [!NOTE]` and its cousins, GitHub's alerts, with an optional title
   after the marker) show as cards in the kind's colour with an icon, in the reading view and
-  the presentation, their content read as Markdown of its own and their checklist items
-  ticked as anywhere; "Insert" adds one, and a card in the list shows a callout by its text,
+  the presentation, their content read as Markdown of its own (a checklist inside one shows,
+  but a tap does not tick it yet, as in a quote); "Insert" adds one, and a card in the list shows a callout by its text,
   not its marker. Three cases more in `NotesTest`, one screenshot more.
 - Fourth part in (Notion's blocks as the model): **toggle lists** — in the reading view and the
   presentation, a bulleted or numbered item with deeper items under it has a chevron before its

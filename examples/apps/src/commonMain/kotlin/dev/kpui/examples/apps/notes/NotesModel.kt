@@ -435,6 +435,23 @@ class NoteDraft(
     /** The block whose field has the focus, where [addItem] adds; not state, nothing shows it. */
     var focused: Int? = null
 
+    /**
+     * The cell being typed in, as it was typed: the table is written back and read again on
+     * every key, which trims its cells, so a field that showed the table's value would lose the
+     * space just typed after a word. Shown in place of the table's cell while it has the focus.
+     */
+    private var typedCell: TypedCell? by state(null)
+
+    /** What [cellText] shows for the cell at [row] and [column] of the table block [id]. */
+    fun cellText(id: Int, row: Int, column: Int, inTable: String): String =
+        typedCell?.takeIf { it.id == id && it.row == row && it.column == column }?.text ?: inTable
+
+    /** The cell lost the focus: from now on it shows what the table holds. */
+    fun leaveCell(id: Int, row: Int, column: Int) {
+        val typed = typedCell ?: return
+        if (typed.id == id && typed.row == row && typed.column == column) typedCell = null
+    }
+
     /** Whether the note shows formatted, to read, rather than in fields to write in. */
     var reading: Boolean by state(false)
 
@@ -569,6 +586,7 @@ class NoteDraft(
             target != null && column < target.size -> rows[row - 1][column] = value
             else -> return
         }
+        typedCell = TypedCell(id, row, column, value)
         writeTable(id, header, table.align, rows)
     }
 
@@ -633,3 +651,6 @@ class NoteDraft(
         onChange()
     }
 }
+
+/** A cell of a table block and the text typed into it, see [NoteDraft.cellText]. */
+private data class TypedCell(val id: Int, val row: Int, val column: Int, val text: String)

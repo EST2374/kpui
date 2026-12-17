@@ -120,9 +120,25 @@ object NoteText {
         return out
     }
 
-    /** [blocks] written as Markdown, each on its own lines. */
-    fun write(blocks: List<NoteBlock>): String = blocks.joinToString("\n") {
-        if (it.item) "- [${if (it.checked) "x" else " "}] ${it.text}" else it.text
+    /**
+     * [blocks] written as Markdown, each on its own lines. A table is followed by an empty line
+     * where what comes next starts with a `|`: read again, the table would take that line as
+     * one of its rows (a table inserted after a table would join it).
+     */
+    fun write(blocks: List<NoteBlock>): String {
+        val out = StringBuilder()
+        for (i in blocks.indices) {
+            val block = blocks[i]
+            if (i > 0) {
+                out.append('\n')
+                val before = blocks[i - 1]
+                if (!before.item && Markdown.tableOf(before.text) != null && !block.item &&
+                    block.text.substringBefore('\n').contains('|')
+                ) out.append('\n')
+            }
+            out.append(if (block.item) "- [${if (block.checked) "x" else " "}] ${block.text}" else block.text)
+        }
+        return out.toString()
     }
 
     /**

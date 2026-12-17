@@ -388,12 +388,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             div {
                 w(120.px); flexNone()
                 if (c > 0) { borderL(1.px); borderColor(palette.border) }
-                add(dev.kpui.textArea(cell, { draft.editCell(block.id, row, c, it) }) {
+                add(dev.kpui.textArea(draft.cellText(block.id, row, c, cell), { draft.editCell(block.id, row, c, it) }) {
                     id("cell-${block.id}-$row-$c"); wFull(); px(8.px); py(7.px); minLines(1)
                     textSize(15.px); lineHeight(1.3f)
                     if (header) fontWeight(FontWeight.Medium)
                     bareField(palette, "")
-                    onFocusChange { if (it) draft.focused = block.id }
+                    onFocusChange { if (it) draft.focused = block.id else draft.leaveCell(block.id, row, c) }
                     // A table just inserted takes the focus in its first cell, as an item does.
                     if (header && c == 0 && draft.focusOnShow == block.id) autoFocus()
                 })
