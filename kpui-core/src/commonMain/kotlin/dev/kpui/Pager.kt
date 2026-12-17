@@ -1,0 +1,357 @@
+package dev.kpui
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * What a [Pager] keeps across frames and renders, in its [ElementState]: where it is between its
+ * pages as a fractional index, the gesture in course, and the pages of the window it built.
+ */
+internal class PagerMemory {
+    /** The position at the pager's left edge, in pages: 3.0 is page 3, 3.4 is a third into page 4. */
+    var position = 0f
+
+    /**
+     * The `page` the position last followed. A `page` that differs is a change from outside:
+     * the position jumps to it and a settle or a drag in course is given up.
+     */
+    var followedPage = -1
+
+    /** The inner width of one page as the last paint left it; NaN before the first paint. */
+    var pageWidth = Float.NaN
+
+    /** The width the pages of the window were built at. */
+    var builtWidth = Float.NaN
+
+    /** The window built: the pages from [from] up to [to], not counting [to]. */
+    var from = 0
+    var to = 0
+
+    /** The pages built for [from] until [to]; [spare] takes them apart while a window is rebuilt. */
+    var shown = ArrayList<Div>()
+    var spare = ArrayList<Div>()
+
+    /** The pager element that built [shown]; another one (after a `render`) builds its own. */
+    var builtBy: Pager? = null
+
+    var dragging = false
+    var dragX = 0f
+    var dragPosition = 0f
+
+    /** The window's [Window.pressEpoch] as the press that [dragX] belongs to began. */
+    var pressEpoch = 0
+
+    var settleFrom = 0f
+    var settleTo = 0f
+    var settleStart = 0L
+    var settleMillis = 0f
+}
+
+/**
+ * Pages side by side that a drag follows and a fling turns, as a launcher's home pages or a
+ * photo viewer's pictures: the framework item K11. Only the pages near the shown one are built,
+ * so tens of thousands of pages cost no more than the few in view, and a page's index is
+ * controlled state, as an input's value is:
+ *
+ * ```
+ * pager(count = model.pages.size, page = model.page, onPageChange = { model.showPage(it) },
+ *         block = { flex1() }) { index ->
+ *     icon(model.pages[index].icon)
+ * }
+ * ```
+ *
+ * A drag moves the pages with the finger (a touch's drag that no scroll container took arrives
+ * as pointer events, with the speed the finger lifted at on [MouseEvent.velocityX]); past the
+ * first and the last page it stops at the edge. On release the pager snaps to a page: a flick
+ * ([TouchSettings.minFlingVelocity] and faster) turns one page in the direction of the flick, a
+ * slow release keeps the page the position is more than half into, and the glide to where it
+ * goes takes as long as the finger's speed suggests, within [MAX_SETTLE_MILLIS]. The page it
+ * lands on is reported through [onPageChange] when the release decides it; a caller that does
+ * not take the report sees the pages go back. A `page` set from outside jumps there at once.
+ *
+ * The pager is a row of page-sized boxes and clips what falls outside; give it a size in
+ * [block] (`flex1()` or an explicit one), as a list's block gives the list its height. Each
+ * page is a column as tall as the pager: what a page holds with `flex1()` fills it. The
+ * pointer handlers are the pager's own: a page whose content takes a press itself (a text
+ * field) drags nothing; put handlers on a page's content rather than on the pager.
+ */
+class Pager internal constructor(
+    private val count: Int,
+    private val keyOf: ((Int) -> Any)?,
+    private val page: Int,
+    private val onPageChange: ((Int) -> Unit)?,
+    private val content: Div.(Int) -> Unit,
+) : Div() {
+    init {
+        row()
+        style.overflowX = Overflow.Hidden
+        style.overflowY = Overflow.Hidden
+        onMouseDown(::press)
+        onMouseMove(::drag)
+        onMouseUp(::release)
+    }
+
+    override val kind: String get() = "pager"
+
+    // The pages are built while the pager is laid out, from [content], which cannot be compared.
+    override val renderedChildren: List<Element> get() = emptyList()
+
+    override fun describe(into: MutableList<String>) {
+        into.add("count=$count")
+        into.add("page=$page")
+        super.describe(into)
+    }
+
+    private fun memoryOf(cx: Window): PagerMemory = cx.state(elementId).slot(MEMORY) { PagerMemory() }
+
+    // -----------------------------------------------------------------------------------------
+    // Layout: follow the controlled page, step a settle, build the window of pages
+    // -----------------------------------------------------------------------------------------
+
+    override fun prepare(cx: Window) {
+        val mem = memoryOf(cx)
+        val n = max(0, count)
+        // The controlled page wins over everything: a change from outside lands here, and so
+        // does the caller taking or refusing what a release reported.
+        val asked = page.coerceIn(0, max(0, n - 1))
+        if (asked != mem.followedPage) {
+            mem.followedPage = asked
+            mem.position = asked.toFloat()
+            mem.dragging = false
+            mem.settleMillis = 0f
+        }
+        // A settle in course advances by the time since the frame before; the next frame is
+        // asked of the host as the pager is painted, below.
+        if (mem.settleMillis > 0f) {
+            val t = ((cx.nowNanos() - mem.settleStart) / 1e6f) / mem.settleMillis
+            if (t >= 1f) {
+                mem.position = mem.settleTo
+                mem.settleMillis = 0f
+            } else {
+                val ease = 1f - (1f - t) * (1f - t) * (1f - t)
+                mem.position = mem.settleFrom + (mem.settleTo - mem.settleFrom) * ease
+            }
+        }
+        if (n == 0) {
+            mem.from = 0
+            mem.to = 0
+            if (children.isNotEmpty()) clearChildren()
+            return
+        }
+        // One page's width: the box the last paint left, the window's width before it. Paint
+        // asks for another frame when the guess was wrong, as the lists do.
+        val width = if (mem.pageWidth.isNaN()) cx.width else mem.pageWidth
+        val first = floor(mem.position).toInt().coerceIn(0, n - 1)
+        val from = (first - 1).coerceAtLeast(0)
+        val to = min(n, first + 2)
+        build(mem, from, to, width)
+    }
+
+    /** Makes the pages of the window, keeping those a narrower window already had. */
+    private fun build(mem: PagerMemory, from: Int, to: Int, width: Float) {
+        // The pages kept are this element's: a pager that `render` made again brings a
+        // [content] that may build them differently (another label, other handlers), so its
+        // pages are built anew. Their element state stays, keyed as before.
+        if (mem.builtBy !== this) {
+            mem.builtBy = this
+            mem.shown.clear()
+        } else if (from == mem.from && to == mem.to && width == mem.builtWidth && children.isNotEmpty()) {
+            return
+        }
+        val keep = HashMap<Any, Div>(mem.shown.size)
+        for (page in mem.shown) keep[page.explicitKey!!] = page
+        val pages = mem.spare
+        pages.clear()
+        val build = content
+        for (index in from until to) {
+            val key = keyOf?.invoke(index) ?: index
+            val kept = keep.remove(key)
+            if (kept == null) {
+                val page = Div()
+                page.id(key)
+                page.style.width = Px(width)
+                page.shrink0()
+                // A column, so that what a page holds with `flex1()` fills it, as a photo does.
+                page.col()
+                build(page, index)
+                pages.add(page)
+            } else {
+                val known = kept.style.width
+                if (known !is Px || known.value != width) kept.style.width = Px(width)
+                pages.add(kept)
+            }
+        }
+        mem.spare = mem.shown
+        mem.shown = pages
+        mem.from = from
+        mem.to = to
+        mem.builtWidth = width
+
+        clearChildren()
+        for (page in pages) add(page)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The gesture: a press follows the finger, a release snaps
+    // -----------------------------------------------------------------------------------------
+
+    private fun press(event: MouseEvent) {
+        val mem = memoryOf(event.window)
+        mem.dragging = true
+        mem.dragX = event.position.x
+        mem.dragPosition = mem.position
+        mem.pressEpoch = event.window.pressEpoch
+        // A finger down takes over from a settle, wherever it was.
+        mem.settleMillis = 0f
+    }
+
+    private fun drag(event: MouseEvent) {
+        val mem = memoryOf(event.window)
+        if (!event.isDragging) return
+        // A press an inner gesture took (a photo its page zooms) reaches here again when that
+        // gesture hands it over at the picture's edge: the drag is adopted where the finger is
+        // now, without the jump the press's anchor would give. Only an inner element that lets
+        // the moves through (`event.propagate()`) hands a press over; one that keeps them never
+        // reaches here.
+        if (mem.pressEpoch != event.window.pressEpoch) {
+            mem.pressEpoch = event.window.pressEpoch
+            mem.dragging = true
+            mem.dragX = event.position.x
+            mem.dragPosition = mem.position
+            mem.settleMillis = 0f
+        }
+        if (!mem.dragging) return
+        val width = mem.pageWidth
+        if (width.isNaN() || width <= 0f) return
+        // The pages follow the finger: it moving left takes the position forward.
+        val moved = mem.dragPosition + (mem.dragX - event.position.x) / width
+        val clamped = moved.coerceIn(0f, max(0, count - 1).toFloat())
+        if (clamped != mem.position) {
+            mem.position = clamped
+            event.window.invalidate(elementId)
+        }
+    }
+
+    private fun release(event: MouseEvent) {
+        val mem = memoryOf(event.window)
+        if (!mem.dragging) return
+        mem.dragging = false
+        val width = mem.pageWidth
+        if (width.isNaN() || width <= 0f) return
+        val target = snapTarget(mem.position, event.velocityX, event.window.touchSettings.minFlingVelocity, count)
+        // The page the release decided on is the caller's to take; while the pager glides
+        // there, it follows its own position, and a caller that refuses snaps it back.
+        if (target != mem.followedPage) {
+            onPageChange?.invoke(target)
+            if (onPageChange != null) mem.followedPage = target
+        }
+        if (target.toFloat() != mem.position) {
+            mem.settleFrom = mem.position
+            mem.settleTo = target.toFloat()
+            mem.settleStart = event.window.nowNanos()
+            val distance = abs(mem.settleTo - mem.settleFrom) * width
+            val speed = abs(event.velocityX)
+            mem.settleMillis = if (speed > 1f) {
+                // As fast as the finger, eased out from three times its mean speed, as the
+                // launcher's drawer glides; never longer than an unhurried settle.
+                (3_000f * distance / speed).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
+            } else {
+                (MAX_SETTLE_MILLIS * abs(mem.settleTo - mem.settleFrom)).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
+            }
+            event.window.invalidate(elementId)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Paint: the row where the position says, one page's width, and the settle's next frame
+    // -----------------------------------------------------------------------------------------
+
+    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
+        val mem = memoryOf(cx)
+        val width = mem.pageWidth
+        // Page i is laid out at (i - from) widths and stands at (i - position) ones; the row is
+        // moved the rest of the way while it is painted, which keeps the pages' layout, which a
+        // drag does not change, from being made again on every frame of it.
+        if (width.isNaN()) return false
+        val shift = (mem.from - mem.position) * width
+        if (shift == 0f) return false
+        cx.pushPaintTransform(1f, shift, 0f)
+        return true
+    }
+
+    override fun paintOverlay(bounds: Rect, cx: Window) {
+        val mem = memoryOf(cx)
+        val s = node.style
+        val inner = node.width - s.padding.horizontal - s.borderWidths.horizontal
+        val previous = mem.pageWidth
+        mem.pageWidth = inner
+        // The settle's next step is a layout away, and so is a page width other than the one
+        // the pages were built at: both ask for the pager to be laid out again.
+        if (previous.isNaN() || previous != inner || mem.settleMillis > 0f) cx.invalidate(elementId)
+    }
+
+    private companion object {
+        const val MEMORY = "kpui.pager"
+
+        /** How long an unhurried settle takes, at the most; a short one is quicker. */
+        const val MAX_SETTLE_MILLIS = 280f
+
+        /** The shortest a settle takes, so that a flick's turn is seen. */
+        const val MIN_SETTLE_MILLIS = 100f
+    }
+}
+
+/**
+ * The page a release at [position] with the finger's [velocityX] (logical pixels a second,
+ * positive to the right) goes to. A flick from [minVelocity] turns one page in the direction of
+ * the flick; without one, the page the position is more than half into keeps the pager.
+ */
+internal fun snapTarget(position: Float, velocityX: Float, minVelocity: Float, count: Int): Int {
+    val last = max(0, count - 1)
+    return when {
+        velocityX <= -minVelocity -> (floor(position) + 1f).toInt().coerceIn(0, last)
+        velocityX >= minVelocity -> (ceil(position) - 1f).toInt().coerceIn(0, last)
+        position - floor(position) >= 0.5f -> (floor(position) + 1f).toInt().coerceIn(0, last)
+        else -> floor(position).toInt().coerceIn(0, last)
+    }
+}
+
+// -----------------------------------------------------------------------------------------
+// Builder functions
+// -----------------------------------------------------------------------------------------
+
+/** Creates a standalone [Pager], see [ParentElement.pager]. */
+fun pager(
+    count: Int,
+    page: Int,
+    onPageChange: (Int) -> Unit,
+    key: ((Int) -> Any)? = null,
+    block: Pager.() -> Unit = {},
+    content: Div.(Int) -> Unit,
+): Pager = Pager(count, key, page, onPageChange, content).apply(block)
+
+/**
+ * Adds a [Pager]: pages side by side that a drag follows and a fling turns, of which only the
+ * ones near [page] are built. [block] styles the pager itself (give it a size or `flex1()`);
+ * [content] builds the page for an index:
+ *
+ * ```
+ * pager(count = photos.size, page = shown, onPageChange = { shown = it }, block = { flex1() }) { index ->
+ *     img(photos[index])
+ * }
+ * ```
+ *
+ * [key] names the page at an index, so that a page keeps its element, with the state it made,
+ * while the pages around it change; without it the index is the key.
+ */
+fun ParentElement.pager(
+    count: Int,
+    page: Int,
+    onPageChange: (Int) -> Unit,
+    key: ((Int) -> Any)? = null,
+    block: Pager.() -> Unit = {},
+    content: Div.(Int) -> Unit,
+): Pager = add(dev.kpui.pager(count, page, onPageChange, key, block, content))

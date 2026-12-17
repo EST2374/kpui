@@ -67,12 +67,26 @@ abstract class Element {
     /** For `Kpui.staleReadCheck`: the children `render` gave this element, not those it makes itself. */
     internal open val renderedChildren: List<Element> get() = emptyList()
 
-    /** Emits draw operations. [origin] is the parent's top-left corner in window coordinates. */
+    /** Emits draw operations. [origin] is the parent's top-left corner, in the layout
+     * coordinates its children are placed in; what paints follows the paint transforms of the
+     * containers around it ([Div.pushChildTransform]), which every reader applies to this. */
     abstract fun paint(origin: Point, cx: Window)
 
-    /** This element's border box in window coordinates, aligned to device pixels. */
-    protected fun boundsAt(origin: Point, cx: Window): Rect =
-        cx.snap(origin.x + node.x, origin.y + node.y, node.width, node.height)
+    /**
+     * This element's border box as it paints, aligned to device pixels: [transformedBounds] of
+     * where the layout puts it by [origin]. Every element that carries a style moves its paint
+     * by what its [translate] says (a checkcast, not a lookup per frame: the few elements
+     * without a style have nothing to move by).
+     */
+    protected fun boundsAt(origin: Point, cx: Window): Rect {
+        val s = (this as? Styled)?.style
+        return cx.transformedBounds(
+            origin.x + node.x + (s?.translateX ?: 0f),
+            origin.y + node.y + (s?.translateY ?: 0f),
+            node.width,
+            node.height,
+        )
+    }
 }
 
 /** An element that can have children. The builder functions (`div`, `text`, ...) extend this. */
@@ -277,6 +291,10 @@ class ViewElement(val view: View) : Element() {
         // A view out of sight is not recorded: a list of thousands of rows would write where
         // each of them lies in every frame it scrolls. If one of them changes, the view around
         // it paints in full instead of around it.
+        // A pager or a zoom between the two views moves this one's paint: repainting it alone
+        // from the place it is laid out at would leave that out, so the view around paints in
+        // full when this one changes.
+        if (cx.paintTransformDepth != outer.paintTransformDepth) outer.pictureLoose = true
         if (paintView(cache, origin, cx)) return
         if (outer === outerCache && outer.holdsAt(slot, cache)) {
             cx.recordSlot(outer, slot, ops, floats, ints, objects, boxes, clip, clips, origin)
@@ -289,11 +307,18 @@ class ViewElement(val view: View) : Element() {
      */
     private fun paintView(cache: ViewCache, origin: Point, cx: Window): Boolean {
         val content = cache.content ?: return false
-        val x = origin.x + node.x
-        val y = origin.y + node.y
+        // A kept picture is placed where the view paints, not where it is laid out: a pager's
+        // row or a zoom moves the view without laying it out again, and the picture follows.
+        val x = cx.paintedX(origin.x + node.x)
+        val y = cx.paintedY(origin.y + node.y)
+        // A picture painted at another scale cannot be moved into place; under a zoom the
+        // elements paint, and the picture they leave is not kept for a later frame.
+        val scaled = cx.paintScale() != 1f
         // A kept picture is shown as it is, or one that is no longer whole is put together
         // again around what changed; never both.
-        if (cache.painted) {
+        if (scaled) {
+            // Painted in full below.
+        } else if (cache.painted) {
             if (cx.replayView(cache, x, y)) return cx.replayedOutOfSight
         } else if (cx.repaintAround(cache, x, y)) {
             return false
@@ -308,6 +333,7 @@ class ViewElement(val view: View) : Element() {
             complete = true
         } finally {
             cx.endViewPaint(cache, x, y, complete)
+            if (scaled) cache.painted = false
             cx.popId()
         }
         return false
@@ -999,7 +1025,11 @@ open class Div : Element(), Styled, ParentElement {
                 } else if (nodes[i] !== childNode) {
                     val old = nodes[i]
                     nodes[i] = childNode
-                    if (keeps && previous.laidOut) {
+                    // A node this container already holds, at another place (the pages of a
+                    // pager whose window moved by one), is no replacement: tried in the old
+                    // one's place, it would take a position that its own new neighbour, tried
+                    // in its place, reads afterwards. The container is laid out again instead.
+                    if (keeps && previous.laidOut && childNode.parent !== previous) {
                         // Layout tries the new node in the old one's place before it lays out
                         // this one and its siblings again.
                         childNode.parent = previous
@@ -1075,12 +1105,19 @@ open class Div : Element(), Styled, ParentElement {
         }
         if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
 
-        val childOrigin = Point(bounds.x - scrollX, bounds.y - scrollY)
-        // What a child paints may read the values, as a `Canvas` that asks for the theme.
+        // The children start where the layout put them, untransformed: each of them makes its
+        // own box painted from this, so a chain of containers applies a transform once.
+        val childOrigin = Point(
+            origin.x + node.x + s.translateX - scrollX,
+            origin.y + node.y + s.translateY - scrollY,
+        )
+        // What is painted may read the values, as a `Canvas` that asks for the theme.
         val outerValues = cx.inherited
         val values = provided
         if (values != null) cx.inherited = values
+        val transformed = pushChildTransform(childOrigin, cx)
         for (i in children.indices) children[i].paint(childOrigin, cx)
+        if (transformed) cx.popPaintTransform()
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
 
@@ -1105,6 +1142,19 @@ open class Div : Element(), Styled, ParentElement {
      * keeps its position on an item does; [stickToBottom] is then its business too.
      */
     internal open val placesOwnScroll: Boolean get() = false
+
+    /**
+     * Moves and scales what the children paint from where they are laid out, as a scroll
+     * container's offset moves its content: an element whose content follows a gesture (a
+     * pager's row of pages, a photo a pinch zooms) keeps the layout it had and paints it where
+     * the gesture says, through [Window.pushPaintTransform]. Returns whether it pushed one, which
+     * [paint] pops after the children. The children's hitboxes follow what is painted, so a
+     * press lands where it is seen. What is painted at another scale is the content moved and
+     * scaled as whole boxes; a text inside keeps its glyphs' size. [childOrigin] is where the
+     * children are laid out from, in the layout coordinates the transform is given in; the
+     * transforms of the containers around apply after it.
+     */
+    internal open fun pushChildTransform(childOrigin: Point, cx: Window): Boolean = false
 
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}
