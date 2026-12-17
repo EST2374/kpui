@@ -19,6 +19,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - A camera example (APPS-ROADMAP.md, W6), photos for now: Camera2 into a `TextureView` drawn
   in place (K12) with the grid, the focus ring and the zoom steps over it, flash, self-timer,
   front and back, and other apps' `IMAGE_CAPTURE`.
+- `kpui-core`: `Div.onPressCancel { }` tells the elements of a press that it ended without a
+  release (it became a scroll or a pinch, a native view took it, or Android sent
+  `ACTION_CANCEL`). The launcher uses it: a pull of the drawer that the system took away left
+  the home screen half faded, like a pale veil, until the drawer was opened once.
 - A files example (APPS-ROADMAP.md, W4): the phone's storage with recent files, categories,
   folders with a path bar, sorting and a search, a selection to share, copy, move, rename and
   delete, and a trash with undo; on Android with access to all files, opening and sharing

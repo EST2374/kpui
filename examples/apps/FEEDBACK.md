@@ -832,3 +832,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     before the scroll draws the open note first. *Would help:* a word in the testing guide
     that input helpers work on what is drawn, not on what the model has become.
 
+100. **A press the system took away never told the element.** The launcher follows a pull of
+    the drawer with `onMouseDown`, `onMouseMove` and `onMouseUp`. When Android cancelled the
+    touch (a widget under the finger kept it), no `onMouseUp` came, the pull stayed half done
+    and the home screen half faded, a pale veil until the drawer was opened. *Done:*
+    `onPressCancel { }` says that a press ended without a release.
