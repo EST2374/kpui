@@ -54,22 +54,26 @@ private val basicRows = listOf(
 
 /** The scientific keys beside them when the phone lies on its side. */
 private val scientificRows = listOf(
-    listOf(Key("sin", KeyKind.Function), Key("cos", KeyKind.Function), Key("tan", KeyKind.Function)),
-    listOf(Key("ln", KeyKind.Function), Key("log", KeyKind.Function), Key("√", KeyKind.Function, id = "root")),
-    listOf(Key("x²", KeyKind.Function, id = "square"), Key("xʸ", KeyKind.Function, "^", "power"), Key("x!", KeyKind.Function, "!", "factorial")),
-    listOf(Key("(", KeyKind.Function, id = "open"), Key(")", KeyKind.Function, id = "close"), Key("1/x", KeyKind.Function, id = "inverse")),
+    listOf(Key("sin", KeyKind.Function), Key("cos", KeyKind.Function), Key("tan", KeyKind.Function), Key("√", KeyKind.Function, id = "root")),
+    listOf(Key("sinh", KeyKind.Function, id = "sinh"), Key("cosh", KeyKind.Function, id = "cosh"), Key("tanh", KeyKind.Function, id = "tanh"), Key("ln", KeyKind.Function)),
+    listOf(Key("log", KeyKind.Function), Key("x²", KeyKind.Function, id = "square"), Key("xʸ", KeyKind.Function, "^", "power"), Key("x!", KeyKind.Function, "!", "factorial")),
+    listOf(Key("∛", KeyKind.Function, id = "cbrt"), Key("|x|", KeyKind.Function, "abs", "abs"), Key("1/x", KeyKind.Function, id = "inverse"), Key("e", KeyKind.Function, id = "e")),
 )
 
 /**
  * The calculator's screen: what is typed and its value above, the keys below, and the history
- * in their place when it is open. Lying on its side, the phone shows the scientific keys too.
- * A keyboard types the digits.
+ * or the unit converter in their place when one of them is open. Lying on its side, the phone
+ * shows the scientific keys too. A keyboard types the digits.
  */
 class CalculatorView(
     val model: CalculatorModel,
     val themes: Themes = calculatorThemes(),
     val symbols: NumberSymbols = NumberSymbols.system(),
 ) : View() {
+    // Which unit menu of the converter is open; they hang from their pills.
+    private var fromMenuOpen by state(false)
+    private var toMenuOpen by state(false)
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         val size = windowSize()
@@ -80,21 +84,38 @@ class CalculatorView(
         focusable(); autoFocus()
         onKeyDown { event ->
             when (event.key) {
-                in DIGIT_KEYS -> model.press(event.key)
-                Keys.Enter -> model.press("=")
-                Keys.Backspace -> model.press("⌫")
-                Keys.Escape -> if (model.historyOpen) model.historyOpen = false else model.press("C")
+                in DIGIT_KEYS -> if (model.converter.open) model.converter.press(event.key) else model.press(event.key)
+                Keys.Enter -> if (!model.converter.open) model.press("=")
+                Keys.Backspace -> if (model.converter.open) model.converter.press("⌫") else model.press("⌫")
+                Keys.Escape -> when {
+                    model.historyOpen -> model.historyOpen = false
+                    model.converter.open -> model.converter.open = false
+                    else -> model.press("C")
+                }
                 else -> event.propagate()
             }
         }
-        display(landscape)
+        if (model.converter.open) converterPanel() else display(landscape)
         toolRow(landscape)
         div {
             id("keys"); row(); gap(10.px); grow(if (landscape) 3f else 1.6f); shrink(1f); basis(0.px); minH(0.px); px(14.px); pb(14.px)
             if (model.historyOpen) {
                 historyList()
             } else {
-                if (landscape) keyGrid(scientificRows.take(3) + listOf(listOf(Key("π", KeyKind.Function, id = "pi"), Key("e", KeyKind.Function), degreesKey())) + scientificRows.drop(3), 0.8f)
+                // The scientific keys name numbers and functions; the converter wants digits.
+                if (landscape && !model.converter.open) {
+                    keyGrid(
+                        scientificRows + listOf(
+                            listOf(
+                                Key("10ˣ", KeyKind.Function, "10^", "pow10"),
+                                Key("eˣ", KeyKind.Function, "e^", "powe"),
+                                Key("π", KeyKind.Function, id = "pi"),
+                                degreesKey(),
+                            ),
+                        ),
+                        0.8f,
+                    )
+                }
                 keyGrid(basicRows.map { row -> row.map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it } }, 1f)
             }
         }
@@ -157,16 +178,115 @@ class CalculatorView(
         }
     }
 
-    /** The history button on the left, backspace on the right, above the keys. */
+    /** The history and the converter buttons on the left, backspace on the right, above the keys. */
     private fun Div.toolRow(landscape: Boolean) = div {
         val palette = theme.palette
         row(); itemsCenter(); h(52.px); px(14.px); flexNone()
-        iconButton("history", AppIcons.Clock, active = model.historyOpen) { model.historyOpen = !model.historyOpen }
-        if (landscape && model.degrees) {
+        iconButton("history", AppIcons.Clock, active = model.historyOpen) { openHistory(!model.historyOpen) }
+        iconButton("convert", AppIcons.Convert, active = model.converter.open) { openConverter(!model.converter.open) }
+        if (landscape && model.degrees && !model.converter.open) {
             text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
         }
         div { flex1() }
-        iconButton("backspace", AppIcons.Backspace, active = false) { model.press("⌫") }
+        iconButton("backspace", AppIcons.Backspace, active = false) {
+            if (model.converter.open) model.converter.press("⌫") else model.press("⌫")
+        }
+    }
+
+    // The history and the converter take each other's place; both open makes no sense.
+    private fun openHistory(open: Boolean) {
+        model.historyOpen = open
+        if (open) model.converter.open = false
+    }
+
+    private fun openConverter(open: Boolean) {
+        model.converter.open = open
+        if (open) model.historyOpen = false
+    }
+
+    /**
+     * The converter in the display's place: the categories as chips, then the value typed and
+     * the one it converts to, each with its unit on a pill that opens the unit menu, and the
+     * swap between them. The digit keys under it write what is typed.
+     */
+    private fun Div.converterPanel() = div {
+        val palette = theme.palette
+        val converter = model.converter
+        // Down by the keys, as the expression sits, where a thumb reaches the chips and pills.
+        id("converter"); col(); justifyEnd(); flex1(); minH(0.px); px(20.px); pt(16.px); pb(8.px)
+        div {
+            id("categories"); row(); wrap(); gap(6.px); pb(8.px)
+            for (category in ConverterCategory.entries) {
+                val chosen = category == converter.category
+                div {
+                    id("cat-${category.name}"); h(30.px); px(11.px); row(); center(); cursorPointer(); flexNone()
+                    roundedFull(); bg(if (chosen) palette.accent else palette.surface)
+                    active { opacity(0.7f) }
+                    onClick { converter.choose(category) }
+                    text(category.label) {
+                        size(13.px); weight(FontWeight.Medium)
+                        color(if (chosen) palette.onAccent else palette.textMuted)
+                    }
+                }
+            }
+        }
+        div {
+            id("convert-from"); row(); itemsEnd(); gap(10.px); pb(4.px)
+            val typed = converter.input
+            if (typed.isEmpty()) {
+                text("0") { grow(); minW(0.px); textEnd(); size(36f.px); weight(FontWeight.Light); color(palette.textMuted) }
+            } else {
+                text(grouped(typed.replace('-', '−'), symbols)) {
+                    grow(); minW(0.px); textEnd(); size(36f.px); weight(FontWeight.Light)
+                }
+            }
+            unitPill("from-unit", converter.from, fromMenuOpen, { fromMenuOpen = it }, converter::chooseFrom)
+        }
+        div {
+            row(); justifyEnd(); py(2.px)
+            div {
+                id("swap"); size(40.px); row(); center(); cursorPointer(); roundedFull(); flexNone()
+                active { bg(palette.surfacePressed) }
+                onClick { converter.swap() }
+                icon(AppIcons.Convert) { size(22.px); stroke(1.8f); color(palette.accent) }
+            }
+        }
+        div {
+            id("convert-to"); row(); itemsEnd(); gap(10.px)
+            val answer = converter.result
+            text(if (answer == null) "" else shown(answer)) {
+                grow(); minW(0.px); textEnd(); size(28f.px); weight(FontWeight.Light); color(palette.textMuted)
+            }
+            unitPill("to-unit", converter.to, toMenuOpen, { toMenuOpen = it }, converter::chooseTo)
+        }
+    }
+
+    /** A unit's name on a pill; tapping it opens the menu with the category's units. */
+    private fun ParentElement.unitPill(
+        key: String,
+        unit: ConvertUnit,
+        open: Boolean,
+        setOpen: (Boolean) -> Unit,
+        pick: (ConvertUnit) -> Unit,
+    ) = div {
+        val palette = theme.palette
+        id(key); h(40.px); px(14.px); row(); center(); cursorPointer(); flexNone()
+        roundedFull(); bg(palette.surface)
+        active { opacity(0.7f) }
+        onClick { setOpen(!open) }
+        text(unit.name) { size(16.px); weight(FontWeight.Medium) }
+        menu(open, onClose = { setOpen(false) }, placement = Placement.BelowEnd) {
+            section(model.converter.category.label)
+            for (candidate in model.converter.category.units) item(candidate.name) { pick(candidate) }
+        }
+    }
+
+    /** [value] as this phone writes numbers: grouped, with the decimal sign of the place. */
+    private fun shown(value: Double): String {
+        if (!value.isFinite()) return "—"
+        // Twelve significant digits, as the display rounds, take a Double's conversion noise away.
+        val text = Arithmetic.format(java.math.BigDecimal(value), digits = 12, group = symbols.group.toString())
+        return text.replace('.', symbols.decimal).replace('-', '−')
     }
 
     private fun ParentElement.iconButton(key: String, path: String, active: Boolean, onTap: () -> Unit) = div {
@@ -203,7 +323,12 @@ class CalculatorView(
         rounded(20.px, 6.px, 20.px, 20.px); bg(fill)
         active { opacity(0.6f) }
         onClick {
-            if (key.id == "angle") model.degrees = !model.degrees else model.press(key.press)
+            when {
+                key.id == "angle" -> model.degrees = !model.degrees
+                // While the converter is open the keys write its input, not the expression.
+                model.converter.open -> model.converter.press(key.press)
+                else -> model.press(key.press)
+            }
         }
         val color = when (key.kind) {
             KeyKind.Equals -> palette.onAccent

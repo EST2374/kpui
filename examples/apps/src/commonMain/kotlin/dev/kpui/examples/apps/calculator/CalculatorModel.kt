@@ -19,6 +19,9 @@ data class Calculation(val expression: String, val result: String)
  * the app was closed.
  */
 class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemory()) : Entity() {
+    /** The unit converter, shown in place of the expression while it is open and fed by the same keys. */
+    val converter = ConverterModel()
+
     /** What is typed. */
     var expression: String by state("")
         private set
@@ -113,9 +116,17 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
             ")" -> close()
             "±" -> toggleSign()
             "π", "e" -> constant(label)
-            "sin", "cos", "tan", "ln", "log", "√" -> function(label)
+            "10^", "e^" -> literal(label)
+            "sin", "cos", "tan", "ln", "log", "√", "sinh", "cosh", "tanh", "∛", "abs" -> function(label)
             else -> if (label.length == 1 && label[0].isDigit()) digit(label[0])
         }
+    }
+
+    // A written-out piece the keys cannot build one sign at a time: the bases of "10ˣ" and "eˣ".
+    private fun literal(text: String) {
+        startAnew()
+        if (endsWithValue()) append('×')
+        expression += text
     }
 
     /** Puts [calculation]'s result where the next number goes. */
@@ -305,9 +316,17 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
             body.contains('e') && body.length > 1
     }
 
+    override fun release() {
+        converter.release()
+        super.release()
+    }
+
     private companion object {
         const val OPERATORS = "+−×÷^"
-        val FUNCTIONS = listOf("sin", "cos", "tan", "ln", "log", "√")
+
+        // The names a key writes followed by "("; the longer ones first, so that backspace
+        // takes "sinh(" whole instead of stopping after "sin".
+        val FUNCTIONS = listOf("sinh", "cosh", "tanh", "sin", "cos", "tan", "ln", "log", "√", "∛", "abs")
         const val MAX_DIGITS = 15
         const val HISTORY_SIZE = 100
         const val HISTORY = "history"
