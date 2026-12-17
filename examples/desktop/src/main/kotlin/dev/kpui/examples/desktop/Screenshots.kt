@@ -733,6 +733,16 @@ private fun appShots(shot: Shot) {
     )
     notes("notes-coloured", 390, 800, ThemeMode.Light, colours = tints)
     notes("notes-coloured-dark", 390, 800, ThemeMode.Dark, open = "trip.md", colours = tints)
+    // The export: the list's menu, and the bar that says how it went.
+    run {
+        val model = dev.kpui.examples.apps.notes.NotesModel()
+        shot("notes-export", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            window.click("list-menu")
+            window.advance(0)
+        }
+    }
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
