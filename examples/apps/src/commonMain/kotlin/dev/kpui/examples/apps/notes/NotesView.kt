@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
+import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes' accent: kpui's calm green. */
 private val notesAccent = rgb(0x2E8B57)
@@ -261,6 +262,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
+    // Which toggle lists the reading view has folded; a change renders the note again.
+    private val toggles = MdToggles { notify() }
+
     override fun render(): Element = div {
         val palette = theme.palette
         col(); flex1(); minH(0.px)
@@ -323,7 +327,13 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 bareField(palette, "Title")
             })
             for (block in draft.blocks) {
-                if (block.item) item(block) else textBlock(block)
+                if (block.item) item(block)
+                else {
+                    // A block that is exactly a table shows as a grid of cells, as a checklist
+                    // item shows as a row; text before or after it keeps it a field.
+                    val table = Markdown.tableOf(block.text)
+                    if (table == null) textBlock(block) else tableBlock(block, table)
+                }
             }
             // A tap below the text writes at its end.
             div { flex1(); minH(80.px) }
@@ -344,7 +354,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 if (blocks.isEmpty() && draft.title.isEmpty()) {
                     text("This note is empty.") { color(palette.textMuted) }
                 }
-                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image))
+                markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image, toggles = toggles))
             }
         }
         val saved = model.notes.firstOrNull { it.name == draft.name }
@@ -377,6 +387,64 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             if (draft.focusOnShow == block.id) autoFocus()
         }
         add(field)
+    }
+
+    /**
+     * A table block as a grid of small fields, the header row over the rows, each cell writing
+     * its cell of the Markdown back, and keys under the grid to grow and to shrink it.
+     */
+    private fun Div.tableBlock(block: NoteBlock, table: MdBlock.Table) = div {
+        val palette = theme.palette
+        id("table-${block.id}"); col(); gap(4.px); py(6.px)
+        div {
+            // As wide as its columns, scrolling sideways inside the page, as in the reading view.
+            row(); overflowXScroll()
+            div {
+                col(); flexNone(); drop(12f); border(1.px, palette.border); overflowHidden()
+                cellRow(block, table.header, header = true, row = 0)
+                table.rows.forEachIndexed { r, cells -> cellRow(block, cells, header = false, row = r + 1) }
+            }
+        }
+        div {
+            row(); gap(2.px)
+            tableKey("table-add-row-${block.id}", "Add row", "+ Row") { draft.addTableRow(block.id) }
+            tableKey("table-del-row-${block.id}", "Remove row", "− Row") { draft.removeTableRow(block.id) }
+            tableKey("table-add-col-${block.id}", "Add column", "+ Column") { draft.addTableColumn(block.id) }
+            tableKey("table-del-col-${block.id}", "Remove column", "− Column") { draft.removeTableColumn(block.id) }
+        }
+    }
+
+    /** One row of the grid: its cells as fields over the borders between the columns. */
+    private fun Div.cellRow(block: NoteBlock, cells: List<String>, header: Boolean, row: Int) = div {
+        val palette = theme.palette
+        row()
+        if (header) bg(palette.text.withAlpha(0.07f))
+        if (row > 0) { borderT(1.px); borderColor(palette.border) }
+        cells.forEachIndexed { c, cell ->
+            div {
+                w(120.px); flexNone()
+                if (c > 0) { borderL(1.px); borderColor(palette.border) }
+                add(dev.kpui.textArea(draft.cellText(block.id, row, c, cell), { draft.editCell(block.id, row, c, it) }) {
+                    id("cell-${block.id}-$row-$c"); wFull(); px(8.px); py(7.px); minLines(1)
+                    textSize(15.px); lineHeight(1.3f)
+                    if (header) fontWeight(FontWeight.Medium)
+                    bareField(palette, "")
+                    onFocusChange { if (it) draft.focused = block.id else draft.leaveCell(block.id, row, c) }
+                    // A table just inserted takes the focus in its first cell, as an item does.
+                    if (header && c == 0 && draft.focusOnShow == block.id) autoFocus()
+                })
+            }
+        }
+    }
+
+    /** A small key of the table's bar, a word on a drop of its own. */
+    private fun Div.tableKey(key: String, label: String, text: String, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); h(30.px); px(8.px); row(); center(); cursorPointer(); drop(10f)
+        label(label)
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        text(text) { size(12.px); color(palette.textMuted) }
     }
 
     private fun Div.item(block: NoteBlock) = div {
@@ -447,9 +515,11 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             "Heading" to "## Heading",
             "Bulleted list" to "- ",
             "Numbered list" to "1. ",
+            "Toggle list" to "- Toggle\n  - Hidden until it opens",
             "Table" to "| Column | Column |\n| --- | --- |\n|  |  |",
             "Code" to "```\ncode\n```",
             "Quote" to "> ",
+            "Callout" to "> [!NOTE] ",
             "Link" to "[Text](https://)",
             "Divider" to "---",
         )

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.notes.markdown.*
 import kotlin.math.abs
 
 /**
@@ -14,6 +15,9 @@ class PresentationView(private val model: NotesModel, private val themes: Themes
     private var downY = 0f
     // A press that turned a slide by a swipe: its release is no tap.
     private var swiped = false
+
+    // Which toggle lists a slide has folded; a change renders the slide again.
+    private val toggles = MdToggles { notify() }
 
     override fun render(): Element = div {
         val palette = themes.dark.palette
@@ -74,7 +78,7 @@ class PresentationView(private val model: NotesModel, private val themes: Themes
                     inline(first.text, MdLook(palette, scale), ((if (first.level == 1) 34f else 28f) * scale).px, FontWeight.Medium, palette.text)
                     div { h((18f * scale).px) }
                 }
-                markdown(if (first != null) blocks.drop(1) else blocks, MdLook(palette, scale, onLink = model::openLink, image = model::image, keys = "slide"))
+                markdown(if (first != null) blocks.drop(1) else blocks, MdLook(palette, scale, onLink = model::openLink, image = model::image, keys = "slide", toggles = toggles))
             }
         }
         // How far into the slides: a thin bar along the bottom.

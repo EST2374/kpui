@@ -5,6 +5,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.notes.markdown.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -468,6 +469,23 @@ class NoteDraft(
     /** The block whose field has the focus, where [addItem] adds; not state, nothing shows it. */
     var focused: Int? = null
 
+    /**
+     * The cell being typed in, as it was typed: the table is written back and read again on
+     * every key, which trims its cells, so a field that showed the table's value would lose the
+     * space just typed after a word. Shown in place of the table's cell while it has the focus.
+     */
+    private var typedCell: TypedCell? by state(null)
+
+    /** What [cellText] shows for the cell at [row] and [column] of the table block [id]. */
+    fun cellText(id: Int, row: Int, column: Int, inTable: String): String =
+        typedCell?.takeIf { it.id == id && it.row == row && it.column == column }?.text ?: inTable
+
+    /** The cell lost the focus: from now on it shows what the table holds. */
+    fun leaveCell(id: Int, row: Int, column: Int) {
+        val typed = typedCell ?: return
+        if (typed.id == id && typed.row == row && typed.column == column) typedCell = null
+    }
+
     /** Whether the note shows formatted, to read, rather than in fields to write in. */
     var reading: Boolean by state(false)
 
@@ -486,19 +504,32 @@ class NoteDraft(
     /**
      * Adds [snippet], a piece of Markdown (a table, a code block, ...), on lines of its own after
      * the text that has the focus, or at the end of the note. A field's caret cannot be read
-     * (FEEDBACK.md, apps 51), so it goes after the field's text, not where the caret is.
+     * (FEEDBACK.md, apps 51), so it goes after the field's text, not where the caret is. A block
+     * that is one unit of its own (a checklist item, a table) takes the snippet as a block after
+     * it: appending to the table's text would break the table that the grid is showing, and a
+     * table snippet is spliced in as one, so the grid is there at once.
      */
     fun insert(snippet: String) {
         val list = blocks.toMutableList()
         val at = list.indexOfFirst { it.id == focused }.takeIf { it >= 0 } ?: list.lastIndex
         val here = list[at]
-        if (!here.item) {
-            val text = here.text.trimEnd('\n')
-            list[at] = here.copy(text = if (text.isBlank()) snippet else "$text\n\n$snippet")
-        } else {
+        if (here.item || Markdown.tableOf(here.text) != null) {
             val block = NoteBlock(nextId++, snippet)
             list.add(at + 1, block)
             focusOnShow = block.id
+        } else {
+            val text = here.text.trimEnd('\n')
+            val combined = if (text.isBlank()) snippet else "$text\n\n$snippet"
+            // Read back as the note would be on its next open: only a table comes out as a block
+            // of its own; the rest stays one field of text, where the caret is.
+            val split = NoteText.blocks(combined) { nextId++ }
+            if (split.size > 1 && split.last().text == snippet) {
+                list.removeAt(at)
+                list.addAll(at, split)
+                focusOnShow = split.last().id
+            } else {
+                list[at] = here.copy(text = combined)
+            }
         }
         blocks = list
         onChange()
@@ -560,6 +591,65 @@ class NoteDraft(
         onChange()
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Tables
+    // -----------------------------------------------------------------------------------------
+
+    /** The table of the block [id], or `null` when that block is not exactly a table any more. */
+    private fun tableOf(id: Int): MdBlock.Table? =
+        blocks.firstOrNull { it.id == id }?.let { Markdown.tableOf(it.text) }
+
+    /** Writes [rows] under [header] back into the table block [id], keeping its columns' alignment. */
+    private fun writeTable(id: Int, header: List<String>, align: List<MdAlign>, rows: List<List<String>>) {
+        edit(id, Markdown.writeTable(header, align, rows))
+    }
+
+    /**
+     * The cell at [row] and [column] of the table block [id] (the header is row 0) was written as
+     * [text]; a line break in a cell becomes a space, so the table stays a table. Nothing happens
+     * when the block is no longer a table, which the field of text beside it shows.
+     */
+    fun editCell(id: Int, row: Int, column: Int, text: String) {
+        val table = tableOf(id) ?: return
+        val header = table.header.toMutableList()
+        val rows = table.rows.map { it.toMutableList() }
+        val value = text.replace('\n', ' ')
+        val target = if (row == 0) null else rows.getOrNull(row - 1)
+        when {
+            row == 0 && column < header.size -> header[column] = value
+            target != null && column < target.size -> rows[row - 1][column] = value
+            else -> return
+        }
+        typedCell = TypedCell(id, row, column, value)
+        writeTable(id, header, table.align, rows)
+    }
+
+    /** Adds a row of empty cells at the end of the table block [id]. */
+    fun addTableRow(id: Int) {
+        val table = tableOf(id) ?: return
+        writeTable(id, table.header, table.align, table.rows + listOf(List(table.header.size) { "" }))
+    }
+
+    /** Adds a column of empty cells at the right end of the table block [id]. */
+    fun addTableColumn(id: Int) {
+        val table = tableOf(id) ?: return
+        writeTable(id, table.header + "", table.align + MdAlign.Start, table.rows.map { it + "" })
+    }
+
+    /** Takes the last row of cells out of the table block [id], while a row is left to take. */
+    fun removeTableRow(id: Int) {
+        val table = tableOf(id) ?: return
+        if (table.rows.isEmpty()) return
+        writeTable(id, table.header, table.align, table.rows.dropLast(1))
+    }
+
+    /** Takes the last column out of the table block [id], while one column is left to show. */
+    fun removeTableColumn(id: Int) {
+        val table = tableOf(id) ?: return
+        if (table.header.size <= 1) return
+        writeTable(id, table.header.dropLast(1), table.align.dropLast(1), table.rows.map { it.dropLast(1) })
+    }
+
     /**
      * Adds an empty checklist item after the block that has the focus, or at the end, and gives
      * it the focus. An empty line of text where it goes becomes the item.
@@ -595,3 +685,6 @@ class NoteDraft(
         onChange()
     }
 }
+
+/** A cell of a table block and the text typed into it, see [NoteDraft.cellText]. */
+private data class TypedCell(val id: Int, val row: Int, val column: Int, val text: String)
