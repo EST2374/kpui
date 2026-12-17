@@ -797,18 +797,24 @@ Then:
   push like an announcement and is parsed (`MmsPdu.DELIVERY_IND`, `MmsDeliveryReport`), the
   message turns Delivered — which survives the process in the phone's preferences — and the
   line under the bubble says "· MMS · Delivered". **The phone's own number** is learned from
-  the "to" of the MMS it receives (`learnedSelf`, kept as "own_number") where the SIM carries
-  none, so a group message finds the conversation of all its people. **Voice messages**
+  the "to" of the MMS it receives (`OwnNumber`, kept as "own_number_seen") where the SIM
+  carries none, once two different senders named it, since a message the phone got as Bcc
+  names someone else there; so a group message finds the conversation of all its people. **Voice messages**
   record from a mic button in the composer (`MessageRecorder`; on Android MediaRecorder, AAC
   at 24 kbit/s and 16 kHz, mono, into the cache): while it records, the bar shows a red dot
-  and the running time; cancel throws the take away, stop keeps it as an attachment, and at
-  three minutes it stops by itself, as networks take no longer ones; with it, a text goes as
-  MMS. **Videos** the photo picker takes (`image/* video/*`): the bubble shows a frame the
+  and the running time beside how long it may run; cancel throws the take away, stop keeps it
+  as an attachment, and it stops by itself where the message is full (about a minute and a
+  half in 300 KB, three minutes at most); leaving the conversation throws it away, and the
+  file goes once it was sent or taken out; with it, a text goes as MMS. **Videos** the photo
+  picker offers beside pictures (no type set): the bubble shows a frame the
   platform pulls out of the file (MediaMetadataRetriever), with its length and a play button
   over it, and a tap opens it in the viewer; **any other file** (a PDF, a contact card) comes
-  through ACTION_GET_CONTENT and goes as a part of the MMS like the rest. Four cases more in
-  `MmsTest`, five in `MessagesMmsTest`. Checked on the desktop, in the suite and in the
-  messages' screenshots.
+  through ACTION_GET_CONTENT and goes as a part of the MMS like the rest. **Size**: a video,
+  sound or file larger than what the carrier's MMS takes is refused when it is picked, with a
+  word above the composer; one whose size the picker did not say is read only up to that
+  limit when it is sent, and if it does not fit nothing goes and the composer gets the message
+  back. Four cases more in `MmsTest`, twelve in `MessagesMmsTest`. Checked on the desktop, in
+  the suite and in the messages' screenshots.
   Left: on the phone, with a second phone, to check the report under a sent MMS, a recording
   sent on, a video attached and played, and a group of three; and the gallery's own picker.
 

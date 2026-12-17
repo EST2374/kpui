@@ -836,3 +836,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     chip, the MMS threshold and the send came free; `store.report` and a `VirtualClock`
     advance made the delivery-report test three lines; and `clipTime` from the voice bubble
     served the recording bar and the video's badge as it was.
+101. **`shows` matches one line of a wrapped text.** The composer's notice ("“holiday.mp4” is
+    too large for a picture message, which takes at most 300 KB.") wraps on a phone's width,
+    and `window.shows(theWholeSentence)` was false while the model held it: lookup reports
+    each line as a text of its own. Workaround: look for the first line, and check the whole
+    sentence on the model. *Would help:* `shows` matching across the lines of one `Text`, or
+    its KDoc saying that it does not.
