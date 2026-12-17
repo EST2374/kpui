@@ -1574,10 +1574,13 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
 - [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
+- [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
+- [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
@@ -1626,6 +1629,31 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
   `ImageLoadingTest`. Not done: JPEG and the other formats on the native desktop (only PNG),
   the EXIF orientation on the desktop, a fade-in, and tiles of very large pictures (K9).
+
+**K9 · Zoom and pan.**
+- A container a pinch zooms and a drag pans, as a photo viewer's picture:
+  `zoomPan(maxZoom = 5f) { … }`. It lives in `kpui-core`, beside the pager, whose edge handoff
+  it shares (APPS-ROADMAP.md's K9 planned the container; the viewer's tiles of very large
+  pictures stay with the viewer, G2).
+- A zoom and a pan are paint, not layout: the content keeps its nodes, and the container moves
+  and scales what its children paint through a paint transform (`Div.pushChildTransform`), the
+  way the pager's drag moves its row of pages. What is painted and what a press grabs stay
+  together: hitboxes come from the boxes painted, so a press lands on the picture as it shows.
+- The gesture: a pinch zooms about the point between the fingers and stops at 1 and `maxZoom`,
+  a double tap zooms one step about the tap and a second goes back, a drag pans and
+  rubber-bands past the edges, and a lift glides the picture back to where its content covers
+  the box. At a zoom of 1 the drag belongs to the container around it; zoomed in, it is the
+  viewer's until the picture's edge, where it hands the press to the pager, which adopts it
+  where the finger is and turns the page as its own drag would.
+- Paint transforms compose: a zoom inside a pager's page inside a zoom paints right, and
+  `Styled.translate(x, y)` moves a single element's paint the same way, without laying it out
+  again (the `translate` FEEDBACK and launcher 10 ask for).
+- **Done.** `ZoomPan` with the paint-transform plumbing in `Window` (`pushPaintTransform`,
+  `transformedBounds`, `untransformedX`) and `translate` on `Styled`; eight cases in
+  `ZoomPanTest` (the pinch, its limits, the double tap, the pan's rubber band and glide, the
+  handoff at both zooms, the hitbox, the translate) beside the pager's nine. Not done: the
+  tiles a 200 MP picture needs once zoomed in (the viewer's `BitmapRegionDecoder`, with K8's
+  cache).
 
 **K6 · System notifications.**
 - Notifications in the system's status bar and shade, posted from common code, with buttons,
@@ -1715,6 +1743,62 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   in the settings as an activity result, with the app visible under the system's dialog.
   Not done: the launcher's widget binding still routes its results by hand (it moves to
   `ActivityResultRequest` with the next launcher change).
+
+**K5 · Picking and sharing files.**
+- `Window.pickFiles(types, multiple)` returns the files' names, sizes and a way to read their
+  bytes. Android uses the system's document picker (`ACTION_OPEN_DOCUMENT`), the JVM AWT's or
+  the portal's file dialog, and native SDL's dialog. An app also receives files shared to it
+  (Android's `ACTION_SEND`) and can share files with other apps.
+- **Done** (built on K10's `PlatformRequest`). `PickFilesRequest` and `ShareFilesRequest` ride
+  the hosts' existing `ask` plumbing, so no new activity or callback: Android's request goes
+  through `KpuiRequestActivity` with `ACTION_OPEN_DOCUMENT`, `CATEGORY_OPENABLE`,
+  `EXTRA_MIME_TYPES` and `EXTRA_ALLOW_MULTIPLE`, and keeps the document grants for as long as
+  the app runs. The answer's `PickedFile(name, size, type)` reads its bytes in a suspend
+  `read()`, which leaves the UI thread for the read (an expect per platform: `Dispatchers.IO`
+  on the desktop and Android, the default dispatcher on native, a direct call on the web).
+  `Window.pickFiles(types, multiple)` and `Window.shareFiles(files, subject)` are suspend
+  `Window` extensions in common code, so the calls look the same everywhere. The desktop's
+  dialog is a Swing `JFileChooser` rather than AWT's `FileDialog`, whose GTK peer ignores the
+  chosen filters; the mime types translate through a common table (`knownExtensionsOf`,
+  `filterNameOf`, public for the hosts), which shows every file for a kind it does not know.
+  The native dialog is SDL's `SDL_ShowOpenFileDialog`, dispatched to the loop thread when the
+  app asks from another one. Sharing hands a `SharedFile` (from bytes, a `PickedFile` or the
+  platforms' own data) to the system's chooser; on Android the bytes are staged into the app's
+  cache first and served read-only by `KpuiShareProvider` (`content://<package>.kpui-share/...`,
+  in kpui-core's manifest, `exported=false`, grants per share), so the receiving app gets its
+  own grant and the staged copy is what it reads. `AndroidFiles.received(intent)` turns an
+  `ACTION_SEND` or `ACTION_SEND_MULTIPLE` with `EXTRA_STREAM` into `PickedFile`s, for an app
+  that is started from a share. Five cases in `FilesTest` (K10's headless plumbing: the answer
+  reaches the model, the fallback, sharing, the one-at-a-time queue, the filter table); the
+  dialogs themselves are checked on the platform, not in the headless tests, and the Android
+  round-trip was not driven on a phone for this item.
+- Not done: the browser (the web host answers with its fallback, an empty answer — the File
+  System Access API wants a user gesture inside the page, which a window call has none of), a
+  saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
+  (none has a share sheet).
+
+**K11 · A pager.**
+- Pages side by side that a drag follows and a fling turns, as a launcher's home pages or a
+  photo viewer's pictures: `pager(count, page, onPageChange) { index -> … }`. It lives in
+  `kpui-core`, beside the lists, whose windowing and keyed reuse it shares — the lists are
+  there, and only core reaches `children` and the keys a page keeps (APPS-ROADMAP.md's K11
+  planned the component for `kpui-components`).
+- Only the pages near the shown one are built, as a list's rows are, so tens of thousands of
+  pages cost no more than the few in view, and a page is built once while it stays near the
+  position.
+- The page index is controlled state, as an input's value is: a `page` set from outside jumps
+  there at once, and a release reports the page it decided on through `onPageChange`, which a
+  caller that keeps its own page takes and one that refuses sees the pages go back.
+- A drag follows the finger and stops at the first and last page. On release a flick
+  (`TouchSettings.minFlingVelocity` and faster) turns one page in the flick's direction, a slow
+  release keeps the page the position is more than half into, and the glide to where it goes
+  takes as long as the finger's speed suggests, within 280 ms.
+- The pages' layout does not follow the drag: they keep their nodes, and paint moves the row,
+  as a scroll container's offset moves its content, through the paint transform `pushChildTransform`
+  on `Div` (K9 made it the one way a container paints its children elsewhere).
+- **Done.** `Pager` with the snap's rule on its own (`snapTarget`) and nine cases in
+  `PagerTest`: what is shown and built, a controlled jump, the drag and the flick, a refused
+  report snapping back, the edges, a page built once while it stays near, and the snap's rule.
 
 ### Actions track (A)
 
