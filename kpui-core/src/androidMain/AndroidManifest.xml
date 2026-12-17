@@ -19,5 +19,12 @@
             android:name="dev.kpui.android.KpuiInitProvider"
             android:authorities="${applicationId}.kpui-init"
             android:exported="false" />
+        <!-- Hands the files of Window.shareFiles (K5), staged in the cache, to the app the
+             user sends them to, each with a read permission of its own. -->
+        <provider
+            android:name="dev.kpui.android.KpuiShareProvider"
+            android:authorities="${applicationId}.kpui-share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -743,6 +743,8 @@ class Window(private val host: WindowHost, private val root: View) {
         partialWalk = false
         clips.clear()
         currentClip = null
+        // A paint that threw inside a pager or a zoom left its transform pushed.
+        paintDepth = 0
         textStyles.clear()
         textStyles.add(defaultTextStyle)
         currentTextStyle = defaultTextStyle
@@ -861,6 +863,107 @@ class Window(private val host: WindowHost, private val root: View) {
         val left = snap(x)
         val top = snap(y)
         return Rect(left, top, snap(x + width) - left, snap(y + height) - top)
+    }
+
+    // What a zoom container being painted moves and scales its content by, innermost last, kept
+    // as composed triples of scale, x and y: what an element paints is mapped by the topmost
+    // one. Paint only: the elements' layout stays as it is, and hitboxes follow, since they are
+    // registered from the boxes painted.
+    private var paintTransforms = FloatArray(9)
+    private var paintDepth = 0
+
+    /**
+     * Moves and scales what the children paint: a point [p] of their layout lands at
+     * `scale * p + (tx, ty)` in the layout of the container that pushes it, and from there goes
+     * through what the containers around it apply. The inner transform is applied first, so a
+     * container's numbers are its own and do not depend on where it stands (a zoom's pivot is
+     * the middle of its box in the layout, whatever pager or zoom is around it). See
+     * [transformedBounds].
+     */
+    internal fun pushPaintTransform(scale: Float, tx: Float, ty: Float) {
+        val at = paintDepth * 3
+        if (at + 3 > paintTransforms.size) paintTransforms = paintTransforms.copyOf(max(9, paintTransforms.size * 2))
+        if (paintDepth == 0) {
+            paintTransforms[at] = scale
+            paintTransforms[at + 1] = tx
+            paintTransforms[at + 2] = ty
+        } else {
+            val outerScale = paintTransforms[at - 3]
+            paintTransforms[at] = outerScale * scale
+            paintTransforms[at + 1] = outerScale * tx + paintTransforms[at - 2]
+            paintTransforms[at + 2] = outerScale * ty + paintTransforms[at - 1]
+        }
+        paintDepth++
+    }
+
+    /** Ends the innermost [pushPaintTransform]. */
+    internal fun popPaintTransform() {
+        paintDepth--
+    }
+
+    /**
+     * The box an element at ([x], [y]) of the size given paints at: what the zoom containers
+     * around it make of it, snapped to device pixels as paint is. What is drawn and what a
+     * press can grab stay together, since hitboxes are registered from the box painted.
+     */
+    internal fun transformedBounds(x: Float, y: Float, width: Float, height: Float): Rect {
+        if (paintDepth == 0) return snap(x, y, width, height)
+        val at = (paintDepth - 1) * 3
+        val scale = paintTransforms[at]
+        val left = snap(scale * x + paintTransforms[at + 1])
+        val top = snap(scale * y + paintTransforms[at + 2])
+        return Rect(left, top, snap(scale * (x + width) + paintTransforms[at + 1]) - left, snap(scale * (y + height) + paintTransforms[at + 2]) - top)
+    }
+
+    /**
+     * Where a point of the layout paints, snapped: the layout coordinate a paint is given
+     * ([Element.paint]'s origin plus the element's own position) made painted by the transforms
+     * of the containers around it. A text under a paint transform moves with it; its glyphs'
+     * size stays the layout's.
+     */
+    internal fun transformedPointX(x: Float): Float {
+        if (paintDepth == 0) return snap(x)
+        val at = (paintDepth - 1) * 3
+        return snap(paintTransforms[at] * x + paintTransforms[at + 1])
+    }
+
+    internal fun transformedPointY(y: Float): Float {
+        if (paintDepth == 0) return snap(y)
+        val at = (paintDepth - 1) * 3
+        return snap(paintTransforms[at] * y + paintTransforms[at + 2])
+    }
+
+    /**
+     * The scale the innermost [pushPaintTransform] composes onto the layout, the whole chain of
+     * the containers being painted inside; 1 without one. A paint that has already transformed
+     * points adds only its own local offsets scaled by this to them.
+     */
+    internal fun paintScale(): Float =
+        if (paintDepth == 0) 1f else paintTransforms[(paintDepth - 1) * 3]
+
+    /**
+     * Where a layout point paints, not snapped: what a kept view's picture is placed by, so that
+     * a view inside a pager's row moves with it when the row's transform changes.
+     */
+    internal fun paintedX(x: Float): Float =
+        if (paintDepth == 0) x else paintTransforms[(paintDepth - 1) * 3] * x + paintTransforms[(paintDepth - 1) * 3 + 1]
+
+    internal fun paintedY(y: Float): Float =
+        if (paintDepth == 0) y else paintTransforms[(paintDepth - 1) * 3] * y + paintTransforms[(paintDepth - 1) * 3 + 2]
+
+    /** How many paint transforms are pushed; a view notes it to see whether one lies between it and a view inside. */
+    internal val paintTransformDepth: Int get() = paintDepth
+
+    /**
+     * Counts the presses a window has begun, taken back, or handed to an element's own gesture
+     * ([claimPress]). An element whose press an inner gesture took reads it to find that out:
+     * the pager adopts a drag that reaches it after a zoomed photo's edge gave it over.
+     */
+    internal var pressEpoch = 0
+        private set
+
+    internal fun bumpPressEpoch() {
+        pressEpoch++
     }
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
@@ -1248,6 +1351,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.deferredStart = deferred.size
         cache.clipDepth = clips.size
         cache.painted = false
+        cache.paintTransformDepth = paintDepth
         cache.startCapture()
         enterView(cache)
     }
@@ -2534,6 +2638,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val chain = chainAt(point)
         if (button == MouseButton.Left) {
             pressed = chain.map { it.id }
+            bumpPressEpoch()
             pressHeld = false
             platformPress = sharedWith
             platformPressTaken = false
@@ -2640,6 +2745,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (pressed.isEmpty()) return
         holdPress()
         pressClaimed = true
+        bumpPressEpoch()
     }
 
     private fun releasePress() {
@@ -2648,6 +2754,7 @@ class Window(private val host: WindowHost, private val root: View) {
         platformPress = null
         platformPressTaken = false
         pressed = emptyList()
+        bumpPressEpoch()
         if (active.isNotEmpty()) {
             for (id in active) if (elementOf(id)?.activeStyle != null) invalidate(id)
             active = emptySet()
