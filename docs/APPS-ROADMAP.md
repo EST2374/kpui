@@ -792,9 +792,31 @@ Then:
   `MessagesVoiceTest`. Checked on the S24 with a voice message from a second phone: its
   length shows before it plays, the bar moves along, and the music that played paused for it
   and went on after it.
-  Left: a group of three on a real network, recording voice messages, videos and other
-  files, delivery reports (M-Delivery.ind), the gallery's own picker, and learning this
-  phone's number from the "to" of messages it received, since the S24's SIM does not carry it.
+- Second part in: **delivery reports**. An outgoing MMS asks for one: the M-Send.req carries
+  the request and the telephony row keeps it, the network's M-Delivery.ind arrives as a WAP
+  push like an announcement and is parsed (`MmsPdu.DELIVERY_IND`, `MmsDeliveryReport`), the
+  message turns Delivered — which survives the process in the phone's preferences — and the
+  line under the bubble says "· MMS · Delivered". **The phone's own number** is learned from
+  the "to" of the MMS it receives (`OwnNumber`, kept as "own_number_seen") where the SIM
+  carries none, once two different senders named it, since a message the phone got as Bcc
+  names someone else there; so a group message finds the conversation of all its people. **Voice messages**
+  record from a mic button in the composer (`MessageRecorder`; on Android MediaRecorder, AAC
+  at 24 kbit/s and 16 kHz, mono, into the cache): while it records, the bar shows a red dot
+  and the running time beside how long it may run; cancel throws the take away, stop keeps it
+  as an attachment, and it stops by itself where the message is full (about a minute and a
+  half in 300 KB, three minutes at most); leaving the conversation throws it away, and the
+  file goes once it was sent or taken out; with it, a text goes as MMS. **Videos** the photo
+  picker offers beside pictures (no type set): the bubble shows a frame the
+  platform pulls out of the file (MediaMetadataRetriever), with its length and a play button
+  over it, and a tap opens it in the viewer; **any other file** (a PDF, a contact card) comes
+  through ACTION_GET_CONTENT and goes as a part of the MMS like the rest. **Size**: a video,
+  sound or file larger than what the carrier's MMS takes is refused when it is picked, with a
+  word above the composer; one whose size the picker did not say is read only up to that
+  limit when it is sent, and if it does not fit nothing goes and the composer gets the message
+  back. Four cases more in `MmsTest`, twelve in `MessagesMmsTest`. Checked on the desktop, in
+  the suite and in the messages' screenshots.
+  Left: on the phone, with a second phone, to check the report under a sent MMS, a recording
+  sent on, a video attached and played, and a group of three; and the gallery's own picker.
 
 ### S5 · Notifications with reply
 
@@ -1187,6 +1209,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
   the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
   `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
+  file under its own name — the Storage Access Framework's document tree on Android, a Swing
+  chooser on the desktop; the trash is not part of it. Exporting again writes over the files
+  an earlier export left, in place: the folder's documents are listed once (its children, not
+  the folder itself) and nothing is ever deleted (`DocumentTreeFolder`). The folder's grant is
+  taken to last, only the last folder's is kept, and the next picker opens there
+  (`ExportFolderMemory`). The files are written off the UI thread; a failing picker or write
+  ends the export with a message saying how far it got, and a second tap while one runs does
+  nothing. Six cases in `NotesTest`, a screenshot of the menu. Not yet checked on a phone.
 
 ### W4 · Files
 
