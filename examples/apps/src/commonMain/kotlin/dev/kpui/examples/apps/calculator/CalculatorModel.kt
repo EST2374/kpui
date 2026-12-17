@@ -22,6 +22,9 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
     /** The unit converter, shown in place of the expression while it is open and fed by the same keys. */
     val converter = ConverterModel()
 
+    /** The programmer's mode, shown in place of the expression while it is open, with keys of its own. */
+    val programmer = ProgrammerModel()
+
     /** What is typed. */
     var expression: String by state("")
         private set
@@ -42,6 +45,9 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
 
     /** Whether the scientific keys show while the phone stands upright too; lying, they always do. */
     var scientific: Boolean by saved(SCIENTIFIC, false, settings)
+
+    /** Which group of scientific keys shows upright ([ScienceGroup]'s name); kept. */
+    var scienceGroup: String by saved(SCIENCE_GROUP, "Trig", settings)
 
     /** "2nd": the angle and hyperbolic keys write their inverses (`sin⁻¹` …), `x²` becomes `x³`. */
     var inverse: Boolean by state(false)
@@ -353,6 +359,7 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
 
     override fun release() {
         converter.release()
+        programmer.release()
         super.release()
     }
 
@@ -375,6 +382,7 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
         const val HISTORY = "history"
         const val DEGREES = "degrees"
         const val SCIENTIFIC = "scientific"
+        const val SCIENCE_GROUP = "science-group"
 
         // A line of the saved history: the expression, a tab, the result. Neither holds a tab,
         // since only the keys write them.

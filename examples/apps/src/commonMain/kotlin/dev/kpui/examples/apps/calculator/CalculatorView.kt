@@ -40,6 +40,39 @@ private class Key(val label: String, val kind: KeyKind, val press: String = labe
 
 private fun digit(d: String) = Key(d, KeyKind.Digit)
 
+/** The groups the scientific keys come in upright, by the ids of [CalculatorView]'s keys. */
+private enum class ScienceGroup(val label: String, val keys: List<String>) {
+    Trig("Trig", listOf("angle", "second", "hyp", "sin", "cos", "tan")),
+    Powers("Powers", listOf("square", "power", "root", "cbrt", "inverse", "abs")),
+    Log("Log", listOf("ln", "log", "log2", "powe", "pow10", "e")),
+    More("More", listOf("pi", "factorial", "ncr", "npr", "mod", "rand")),
+}
+
+/** The programmer's keys: the hexadecimal digits on the left, the bitwise operators on top. */
+private val programmerRows = listOf(
+    listOf(Key("A", KeyKind.Digit, "a", "hex-a"), Key("AND", KeyKind.Function, id = "and"), Key("OR", KeyKind.Function, id = "or"), Key("XOR", KeyKind.Function, id = "xor"), Key("C", KeyKind.Clear, id = "clear")),
+    listOf(Key("B", KeyKind.Digit, "b", "hex-b"), Key("NOT", KeyKind.Function, id = "not"), Key("<<", KeyKind.Function, id = "shl"), Key(">>", KeyKind.Function, id = "shr"), Key("÷", KeyKind.Operator, id = "divide")),
+    listOf(Key("C", KeyKind.Digit, "c", "hex-c"), digit("7"), digit("8"), digit("9"), Key("×", KeyKind.Operator, id = "times")),
+    listOf(Key("D", KeyKind.Digit, "d", "hex-d"), digit("4"), digit("5"), digit("6"), Key("−", KeyKind.Operator, id = "minus")),
+    listOf(Key("E", KeyKind.Digit, "e", "hex-e"), digit("1"), digit("2"), digit("3"), Key("+", KeyKind.Operator, id = "plus")),
+    listOf(Key("F", KeyKind.Digit, "f", "hex-f"), Key("+/−", KeyKind.Digit, "±", "sign"), digit("0"), Key("mod", KeyKind.Function, id = "mod"), Key("=", KeyKind.Equals, id = "equals")),
+)
+
+/** The programmer's mode's button: angle brackets around a slash, as code is drawn. */
+private const val ProgrammerIcon = "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"
+
+/** [digits] in groups of [size] from the right, a thin space between: `1111 0000`. */
+internal fun groupedDigits(digits: String, size: Int): String {
+    val negative = digits.startsWith("−")
+    val body = digits.removePrefix("−")
+    val out = StringBuilder()
+    for ((i, c) in body.withIndex()) {
+        if (i > 0 && (body.length - i) % size == 0) out.append(' ')
+        out.append(c)
+    }
+    return (if (negative) "−" else "") + out
+}
+
 /** The scientific keys' button: a root sign over a line, as "f(x)" would be too small. */
 private const val ScientificIcon = "M3 13h3l3 7 5-16h7M14.5 10.5l5 5M19.5 10.5l-5 5"
 
@@ -82,24 +115,33 @@ class CalculatorView(
         focusable(); autoFocus()
         onKeyDown { event ->
             when (event.key) {
-                in DIGIT_KEYS -> if (model.converter.open) model.converter.press(event.key) else model.press(event.key)
-                Keys.Enter -> if (!model.converter.open) model.press("=")
-                Keys.Backspace -> if (model.converter.open) model.converter.press("⌫") else model.press("⌫")
+                in DIGIT_KEYS -> pressDigit(event.key)
+                Keys.Enter -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
+                Keys.Backspace -> backspace()
                 Keys.Escape -> when {
                     model.historyOpen -> model.historyOpen = false
                     model.converter.open -> model.converter.open = false
+                    model.programmer.open -> model.programmer.open = false
                     else -> model.press("C")
                 }
                 else -> event.propagate()
             }
         }
-        if (model.converter.open) converterPanel() else display(landscape)
+        when {
+            model.converter.open -> converterPanel()
+            model.programmer.open -> programmerPanel(landscape)
+            else -> display(landscape)
+        }
         toolRow(landscape)
         div {
-            id("keys"); row(); gap(10.px); grow(if (landscape) 3f else if (model.scientific && !model.converter.open) 3f else 1.6f); shrink(1f); basis(0.px); minH(0.px); px(14.px); pb(14.px)
+            id("keys"); row(); gap(10.px); grow(if (landscape) 3f else if (model.programmer.open) 2f else if (model.scientific && !model.converter.open) 2.2f else 1.6f); shrink(1f); basis(0.px); minH(0.px); px(14.px); pb(14.px)
             if (model.historyOpen) {
                 historyList()
             } else {
+                if (model.programmer.open) {
+                    keyGrid(programmerRows, 1f, small = landscape)
+                    return@div
+                }
                 val basic = basicRows.map { row -> row.map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it } }
                 // The scientific keys name numbers and functions; the converter wants digits.
                 val withScience = !model.converter.open && (landscape || model.scientific)
@@ -110,10 +152,13 @@ class CalculatorView(
                         keyGrid(scientificRows(), 1.1f, small = true)
                         keyGrid(basic, 1f)
                     }
+                    // Upright, one group at a time: its chips, and one row of its keys above the
+                    // digits, so that the screen keeps the calm of the basic keys.
                     else -> div {
                         col(); gap(8.px); flex1(); minW(0.px)
-                        div { col(); grow(0.9f); basis(0.px); minH(0.px); keyGrid(scientificRows(), 1f, small = true) }
-                        div { col(); grow(1.6f); basis(0.px); minH(0.px); keyGrid(basic, 1f) }
+                        scienceChips()
+                        div { col(); h(48.px); flexNone(); keyGrid(listOf(groupKeys()), 1f, small = true) }
+                        div { col(); flex1(); minH(0.px); keyGrid(basic, 1f) }
                     }
                 }
             }
@@ -183,26 +228,84 @@ class CalculatorView(
         row(); itemsCenter(); h(52.px); px(14.px); flexNone()
         iconButton("history", AppIcons.Clock, active = model.historyOpen) { openHistory(!model.historyOpen) }
         iconButton("convert", AppIcons.Convert, active = model.converter.open) { openConverter(!model.converter.open) }
+        iconButton("programmer", ProgrammerIcon, active = model.programmer.open) { openProgrammer(!model.programmer.open) }
         // Upright, the scientific keys come on request, as on Samsung's calculator.
-        if (!landscape) iconButton("scientific", ScientificIcon, active = model.scientific) { model.scientific = !model.scientific }
-        if ((landscape || model.scientific) && model.degrees && !model.converter.open) {
+        if (!landscape && !model.programmer.open) iconButton("scientific", ScientificIcon, active = model.scientific) { model.scientific = !model.scientific }
+        if ((landscape || model.scientific) && model.degrees && !model.converter.open && !model.programmer.open) {
             text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
         }
         div { flex1() }
-        iconButton("backspace", AppIcons.Backspace, active = false) {
-            if (model.converter.open) model.converter.press("⌫") else model.press("⌫")
-        }
+        iconButton("backspace", AppIcons.Backspace, active = false) { backspace() }
     }
 
-    // The history and the converter take each other's place; both open makes no sense.
+    private fun pressDigit(key: String) = when {
+        model.converter.open -> model.converter.press(key)
+        model.programmer.open -> model.programmer.press(key)
+        else -> model.press(key)
+    }
+
+    private fun backspace() = pressDigit("⌫")
+
+    // The history, the converter and the programmer's mode take each other's place; two open
+    // makes no sense.
     private fun openHistory(open: Boolean) {
         model.historyOpen = open
-        if (open) model.converter.open = false
+        if (open) {
+            model.converter.open = false
+            model.programmer.open = false
+        }
     }
 
     private fun openConverter(open: Boolean) {
         model.converter.open = open
-        if (open) model.historyOpen = false
+        if (open) {
+            model.historyOpen = false
+            model.programmer.open = false
+        }
+    }
+
+    private fun openProgrammer(open: Boolean) {
+        model.programmer.open = open
+        if (open) {
+            model.historyOpen = false
+            model.converter.open = false
+        }
+    }
+
+    /**
+     * The programmer's mode in the display's place: what is typed, in its base, and its value in
+     * all four bases, one to a row; a tap on a row types in its base.
+     */
+    private fun Div.programmerPanel(landscape: Boolean) = div {
+        val palette = theme.palette
+        val programmer = model.programmer
+        id("programmer"); col(); justifyEnd(); flex1(); minH(0.px); px(20.px); pb(8.px); gap(if (landscape) 2.px else 4.px)
+        val typed = programmer.written()
+        text(typed.ifEmpty { "0" }) {
+            textEnd(); size((if (landscape) 26 else if (typed.length > 18) 26 else 36).px); weight(FontWeight.Light)
+            if (typed.isEmpty()) color(palette.textMuted)
+        }
+        val error = programmer.error
+        if (error != null) text(error) { textEnd(); size(16.px); color(palette.danger) }
+        val value = programmer.value ?: 0L
+        for (base in NumberBase.entries) {
+            val chosen = base == programmer.base
+            div {
+                id("base-${base.name}"); row(); itemsCenter(); gap(12.px); px(10.px); py(if (landscape) 2.px else 5.px); cursorPointer()
+                rounded(12.px, 4.px, 12.px, 12.px)
+                if (chosen) bg(palette.accent.withAlpha(0.14f))
+                active { bg(palette.surfacePressed) }
+                onClick { programmer.base = base }
+                text(base.label) {
+                    w(40.px); flexNone(); size(13.px); weight(FontWeight.Medium)
+                    color(if (chosen) palette.accent else palette.textMuted)
+                }
+                text(groupedDigits(base.write(value), if (base == NumberBase.Dec) 3 else 4)) {
+                    flex1(); minW(0.px); textEnd(); size(if (base == NumberBase.Bin) 13.px else 16.px)
+                    color(if (chosen) palette.text else palette.textMuted)
+                }
+            }
+        }
     }
 
     /**
@@ -317,6 +420,33 @@ class CalculatorView(
         )
     }
 
+    /** The scientific keys' groups as chips, as the converter shows its categories. */
+    private fun Div.scienceChips() = div {
+        val palette = theme.palette
+        id("science-groups"); row(); gap(6.px); flexNone()
+        for (group in ScienceGroup.entries) {
+            val chosen = group.name == model.scienceGroup
+            div {
+                id("group-${group.name}"); h(32.px); flex1(); row(); center(); cursorPointer(); roundedFull()
+                bg(if (chosen) palette.accent else palette.surface)
+                active { opacity(0.7f) }
+                onClick { model.scienceGroup = group.name }
+                text(group.label) {
+                    size(13.px); weight(FontWeight.Medium)
+                    color(if (chosen) palette.onAccent else palette.textMuted)
+                }
+            }
+        }
+    }
+
+    /** The keys of the chosen group, one row: the same keys the grid on its side has, in parts. */
+    private fun groupKeys(): List<Key> {
+        val rows = scientificRows()
+        val all = rows.flatten().associateBy { it.id }
+        val group = ScienceGroup.entries.firstOrNull { it.name == model.scienceGroup } ?: ScienceGroup.Trig
+        return group.keys.mapNotNull { all[it] }
+    }
+
     /** Rows of keys that share the height; [weight] is the grid's share of the width. */
     private fun Div.keyGrid(rows: List<List<Key>>, weight: Float, small: Boolean = false) = div {
         col(); gap(if (small) 6.px else 10.px); grow(weight); shrink(1f); basis(0.px); minW(0.px)
@@ -346,8 +476,11 @@ class CalculatorView(
         val radius = if (small) 14f else 20f
         rounded(radius.px, 6.px, radius.px, radius.px); bg(fill)
         active { opacity(0.6f) }
+        val disabled = model.programmer.open && !model.programmer.accepts(key.press)
+        if (disabled) opacity(0.3f)
         onClick {
             when {
+                model.programmer.open -> model.programmer.press(key.press)
                 key.id == "angle" -> model.degrees = !model.degrees
                 key.id == "second" -> model.inverse = !model.inverse
                 key.id == "hyp" -> model.hyperbolic = !model.hyperbolic

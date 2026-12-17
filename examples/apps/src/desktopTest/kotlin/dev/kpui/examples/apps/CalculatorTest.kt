@@ -225,11 +225,24 @@ class CalculatorTest {
         window.click("scientific")
         window.renderFrame()
         assertTrue(model.scientific)
-        assertTrue(window.shows("sin") && window.shows("nCr") && window.shows("log₂"))
+        // One group at a time, the angles first.
+        assertTrue(window.shows("sin") && window.shows("Trig"))
+        assertFalse(window.shows("nCr") || window.shows("log₂"))
+        window.click("group-Log")
+        window.renderFrame()
+        assertTrue(window.shows("log₂"))
+        assertFalse(window.shows("sin"))
+        window.click("group-Trig")
+        window.renderFrame()
         // "2nd" turns sin into its inverse, "hyp" on top into the inverse hyperbolic.
         window.click("key-second")
         window.renderFrame()
-        assertTrue(window.shows("sin⁻¹") && window.shows("x³"))
+        assertTrue(window.shows("sin⁻¹"))
+        window.click("group-Powers")
+        window.renderFrame()
+        assertTrue(window.shows("x³"), "2nd holds in the other groups too")
+        window.click("group-Trig")
+        window.renderFrame()
         window.click("key-sin")
         window.click("key-1")
         window.click("key-equals")
@@ -239,6 +252,8 @@ class CalculatorTest {
         window.renderFrame()
         assertTrue(window.shows("sinh⁻¹"))
         // nCr, mod and "C" clear do not mix up.
+        window.click("group-More")
+        window.renderFrame()
         window.click("key-clear")
         for (key in listOf("key-5", "key-ncr", "key-2", "key-equals")) window.click(key)
         assertEquals("10", model.expression)
@@ -259,10 +274,58 @@ class CalculatorTest {
         window.click("key-rand")
         val r = model.expression
         assertTrue(r.startsWith("0.") && r.length > 2, r)
-        // The choice is kept.
+        // The choices are kept.
+        assertEquals("More", model.scienceGroup)
         window.click("scientific")
         window.renderFrame()
         assertFalse(window.shows("nCr"))
+    }
+
+    @Test
+    fun theProgrammersModeTypesInFourBasesWithBitwiseOperators() {
+        val (window, model) = open()
+        window.click("programmer")
+        window.renderFrame()
+        val p = model.programmer
+        assertTrue(p.open && window.shows("HEX") && window.shows("BIN"))
+        // In decimal the letters do nothing.
+        for (key in listOf("key-hex-a", "key-1", "key-2")) window.click(key)
+        assertEquals("12", p.written())
+        // 12 AND 10 = 8; × before AND, as in C: 12 AND 5 × 2 = 12 AND 10.
+        for (key in listOf("key-and", "key-5", "key-times", "key-2", "key-equals")) window.click(key)
+        assertEquals(8L, p.value)
+        // In hexadecimal: FF << 4 = FF0, shown in every base.
+        window.click("key-clear")
+        window.click("base-Hex")
+        window.renderFrame()
+        for (key in listOf("key-hex-f", "key-hex-f", "key-shl", "key-4")) window.click(key)
+        assertEquals("FF << 4", p.written())
+        assertEquals(0xFF0L, p.value)
+        window.renderFrame()
+        assertTrue(window.shows("4,080".replace(",", "")) || window.shows("4 080"))
+        assertTrue(window.shows("1111 1111 0000"))
+        // NOT flips the 64 bits of the number typed last; binary digits only 0 and 1.
+        window.click("key-clear")
+        window.click("base-Bin")
+        window.renderFrame()
+        for (key in listOf("key-1", "key-7", "key-0", "key-1")) window.click(key)
+        assertEquals("101", p.written())
+        window.click("key-not")
+        assertEquals(-6L, p.value)
+        // XOR, OR, mod, a division by zero.
+        window.click("key-clear")
+        window.click("base-Dec")
+        for (k in listOf("6", "XOR", "3", "OR", "8", "=")) p.press(k)
+        assertEquals(13L, p.value, "(6 XOR 3) OR 8")
+        p.press("C")
+        for (k in listOf("1", "7", "mod", "5", "=")) p.press(k)
+        assertEquals(2L, p.value)
+        p.press("÷"); p.press("0"); p.press("=")
+        assertEquals("Can't divide by zero", p.error)
+        // Back to the expression: the converter and the mode take each other's place.
+        window.click("convert")
+        window.renderFrame()
+        assertFalse(p.open)
     }
 
     private fun open(width: Int = 390, height: Int = 800): Pair<HeadlessWindow, CalculatorModel> {

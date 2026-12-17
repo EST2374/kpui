@@ -11,8 +11,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
   out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
   and `AndroidFiles.received` hands an app the files another app shared to it.
-- The calculator shows its scientific keys upright on request, with "2nd" for the inverse
-  angle functions, "hyp", `log₂`, `nCr`, `nPr`, `mod` and "Rand".
+- The calculator shows its scientific keys upright on request, one group at a time (Trig,
+  Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
+  `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,
+  decimal, octal and binary with the bitwise operators and the shifts.
 - `kpui-core` (Android): `KpuiView.addPlatformView(key, view, inPlace = true)` draws a native
   view where its `PlatformView` lies among kpui's elements, inside their clips and layers,
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
