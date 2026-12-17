@@ -367,6 +367,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             id("block-${block.id}"); py(6.px); minLines(1)
             textSize(17.px); lineHeight(1.4f)
             bareField(theme.palette, if (draft.blocks.size == 1) "Note" else "")
+            // Enter goes on with a Markdown list the line holds (FEEDBACK.md, apps 51); on any
+            // other line the field breaks it plainly.
+            onEnter { event ->
+                val edit = NoteText.listEnter(event.text, event.selectionStart, event.selectionEnd)
+                if (edit == null) event.propagate() else event.replace(edit.start, edit.end, edit.replacement)
+            }
             onFocusChange { if (it) draft.focused = block.id }
             if (draft.focusOnShow == block.id) autoFocus()
         }

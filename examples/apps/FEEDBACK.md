@@ -588,6 +588,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (`onFocusChange`), not at the caret. *Would help:* the selection on the value
     (`TextFieldValue` in Compose's terms), or a handle with `selection` and
     `replace(range, text)`.
+    *Partly done* (2026-12-17): `TextInput.onEnter { }` hands Enter in a text area to the app
+    as an `EnterEvent` with the text and the selection, and `EnterEvent.replace` edits it with
+    the caret after the edit; the notes' text blocks continue a Markdown list with it. Reading
+    and setting the selection outside Enter is still missing, so "Insert" and "Checklist" still
+    add after the field's text.
 52. **A model that starts work in `init` runs it on the wrong clock.** `NotesModel` read its
     files with `launch` in `init`; the tests build the model before the `HeadlessWindow`,
     whose `VirtualClock` becomes `Kpui.uiDispatcher` only then, and the entity's scope had

@@ -1150,6 +1150,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   the note is deleted for good or expires there; the card in the list and the open page, to
   read and to write, take the colour in the light and the dark theme. Two cases in
   `NotesTest`, two screenshots. Not yet checked on a phone.
+- **Lists go on with Enter.** In a run of text, Enter on a list entry starts the next one: a
+  bullet repeats, a number counts on, a tick starts unticked, the indent stays; Enter on an
+  entry that holds nothing yet leaves the list by taking its marker away, and Enter at a
+  line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
+  the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
+  `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
 
 ### W4 · Files
 

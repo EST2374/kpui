@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.notes.MdAlign
 import dev.kpui.examples.apps.notes.MdBlock
 import dev.kpui.examples.apps.notes.MdSpan
 import dev.kpui.examples.apps.notes.Slides
+import dev.kpui.examples.apps.notes.ListEdit
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NoteColor
@@ -458,6 +459,90 @@ class NotesTest {
         val (_, model) = open(store, settings)
         assertEquals(NoteColor.None, model.colorOf("ancient.md"))
         assertEquals(emptyList(), settings.lines("colors"))
+    }
+
+    @Test
+    fun enterInARunOfTextGoesOnWithTheListItsLineHolds() {
+        fun edit(text: String, caret: Int = text.length, end: Int = caret) = NoteText.listEnter(text, caret, end)
+        // A bullet repeats, a number counts on, a tick starts unticked, the indent stays.
+        assertEquals(ListEdit(10, 10, "\n- "), edit("- buy milk"))
+        assertEquals(ListEdit(3, 3, "\n* "), edit("* a"))
+        assertEquals(ListEdit(8, 8, "\n2. "), edit("1. first"))
+        assertEquals(ListEdit(7, 7, "\n3) "), edit("2) next"))
+        assertEquals(ListEdit(4, 4, "\n10. "), edit("9. x"))
+        assertEquals(ListEdit(10, 10, "\n- [ ] "), edit("- [x] done"))
+        assertEquals(ListEdit(8, 8, "\n2. [ ] "), edit("1. [x] a"))
+        assertEquals(ListEdit(7, 7, "\n  - "), edit("  - sub"))
+        // The entry is the line the caret is on, here the second.
+        assertEquals(ListEdit(8, 8, "\n- "), edit("text\n- a"))
+        // In the middle of the entry's text, what follows the caret moves into the next entry.
+        assertEquals(ListEdit(6, 6, "\n- "), edit("- buy milk", 6))
+        assertEquals(ListEdit(2, 2, "\n- "), edit("- buy", 2))
+        // A selection is replaced by the break and the marker.
+        assertEquals(ListEdit(2, 6, "\n- "), edit("- a\n- b", 2, 6))
+        // At a line's start, or inside the marker, the field breaks the line plainly: the entry
+        // moves down whole and the line above is left as it was.
+        assertNull(edit("- a\n- b", 4))
+        assertNull(edit("- a", 0))
+        assertNull(edit("- [x] done", 3))
+        assertNull(edit("- \n- b", 3))
+        // No entry, no edit.
+        assertNull(edit("hello"))
+        assertNull(edit("hello", 0))
+        assertNull(edit(""))
+        assertNull(edit("-no space"))
+        assertNull(edit("- - -"))
+        assertNull(edit("* * *"))
+        // Enter on an entry that holds nothing yet ends the list: its marker goes, no break.
+        assertEquals(ListEdit(0, 2, ""), edit("- "))
+        assertEquals(ListEdit(0, 3, ""), edit("1. "))
+        assertEquals(ListEdit(0, 4, ""), edit("  - "))
+        assertEquals(ListEdit(0, 6, ""), edit("- [ ] "))
+        assertEquals(ListEdit(2, 4, ""), edit("a\n- "))
+        assertEquals(ListEdit(0, 2, ""), edit("- \n- b", 2))
+    }
+
+    @Test
+    fun enterContinuesAListInATextBlockAndAnEmptyEntryLeavesIt() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // The body's text block has the focus; a list written into it goes on with Enter.
+        window.window.textInput("- Milk")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Eggs")
+        window.renderFrame()
+        assertEquals(listOf("- Milk\n- Eggs"), model.draft!!.blocks.map { it.text })
+        // Enter on the entry still empty leaves the list; the next line is plain text.
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Ask Ben")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("- Milk\n- Eggs\nAsk Ben", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun enterCountsANumberedListOnAndBreaksPlainlyAtALinesStart() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("1. First")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Second")
+        window.renderFrame()
+        assertEquals(listOf("1. First\n2. Second"), model.draft!!.blocks.map { it.text })
+        // At the start of the second entry, Enter only moves it down a line.
+        window.window.keyDown(Keys.Home)
+        window.renderFrame()
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertEquals(listOf("1. First\n\n2. Second"), model.draft!!.blocks.map { it.text })
     }
 
     @Test
