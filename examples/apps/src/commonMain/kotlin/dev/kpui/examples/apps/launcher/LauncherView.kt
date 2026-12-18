@@ -473,12 +473,25 @@ class LauncherView(
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
-            val what = when (removal) {
-                is Removal.App -> removal.label
-                is Removal.Widget -> removal.label
+            val question = when (removal) {
+                is Removal.App -> "Remove ${removal.label} from the home screen?"
+                is Removal.Widget -> "Remove ${removal.label} from the home screen?"
+                is Removal.Page -> "Remove page ${removal.index + 1}?"
             }
-            text("Remove $what from the home screen?") { size(18.px); weight(FontWeight.Medium) }
-            if (removal is Removal.App && model.isPin(removal.id)) {
+            text(question) { size(18.px); weight(FontWeight.Medium) }
+            if (removal is Removal.Page) {
+                val (apps, widgets) = model.pageContents(removal.index)
+                val parts = listOfNotNull(
+                    if (apps > 0) "$apps ${if (apps == 1) "app" else "apps"}" else null,
+                    if (widgets > 0) "$widgets ${if (widgets == 1) "widget" else "widgets"}" else null,
+                )
+                val note = when {
+                    parts.isEmpty() -> "The page is empty."
+                    apps > 0 -> "Its ${parts.joinToString(" and ")} leave the home screen. The apps stay installed and in All apps."
+                    else -> "Its ${parts.joinToString(" and ")} leave the home screen."
+                }
+                text(note) { size(14.px); color(Color.White.withAlpha(0.7f)) }
+            } else if (removal is Removal.App && model.isPin(removal.id)) {
                 text("The shortcut is deleted; its app stays installed.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
             } else if (removal is Removal.App && !model.isFolder(removal.id)) {
                 text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
@@ -1007,7 +1020,7 @@ class LauncherView(
         editButton("wallpaper", "Wallpaper", WallpaperIcon, ink) { model.pickWallpaper() }
         editButton("add-page", "Add page", PlusIcon, ink) { model.addPage() }
         editButton("open-widgets", "Widgets", WidgetsIcon, ink) { model.openWidgetPicker() }
-        editButton("remove-page", "Remove page", TrashIcon, ink) { model.removePage() }
+        editButton("remove-page", "Remove page", TrashIcon, ink) { model.askRemoval(Removal.Page(model.page)) }
         editButton("open-settings", "Settings", SlidersIcon, ink) { model.openSettings() }
         editButton("done", "Done", CheckIcon, ink) { model.stopEditing() }
     }

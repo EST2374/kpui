@@ -1251,6 +1251,7 @@ class LauncherModel(
         when (val removal = pendingRemoval ?: return) {
             is Removal.App -> (app(removal.id) ?: folders[removal.id]?.let { asApp(it) })?.let { removeFromHome(it) }
             is Removal.Widget -> removeWidget(removal.id)
+            is Removal.Page -> removePage(removal.index)
         }
         pendingRemoval = null
     }
@@ -1441,6 +1442,12 @@ class LauncherModel(
             ?.let { WidgetSpot(page, it, rows) }
     }
 
+    /** How many apps and folders, and how many widgets, page [index] holds: what removing it takes away. */
+    fun pageContents(index: Int): Pair<Int, Int> {
+        val apps = pages.getOrNull(index)?.count { it != null } ?: 0
+        return apps to widgets.values.count { it.page == index }
+    }
+
     /** Adds an empty page after the last one and shows it; it stays until it is removed. */
     fun addPage() {
         changeLayout(dockIds, pages + listOf(emptyPage()))
@@ -1448,11 +1455,12 @@ class LauncherModel(
     }
 
     /**
-     * Removes the page shown, with its apps (they stay in the drawer) and its widgets. The last
-     * page stays, emptied.
+     * Removes page [removed] (the one shown unless said), with its apps (they stay in the
+     * drawer) and its widgets. The last page stays, emptied. The edit mode's button asks first
+     * ([askRemoval] with [Removal.Page]): the page's apps and widgets would be gone at a touch.
      */
-    fun removePage() {
-        val removed = page
+    fun removePage(removed: Int = page) {
+        if (removed !in pages.indices) return
         val rest = pages.filterIndexed { i, _ -> i != removed }.ifEmpty { listOf(emptyPage()) }
         changeWidgets(
             widgets.filterValues { it.page != removed }
@@ -2085,4 +2093,7 @@ sealed class Removal {
 
     /** A widget, the clock included. */
     data class Widget(val id: String, val label: String) : Removal()
+
+    /** A page (by its index), with what is on it. */
+    data class Page(val index: Int) : Removal()
 }

@@ -226,6 +226,13 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         window.window.touchUp(0, 300f, 440f, window.timeNanos / 1_000_000)
     }
+    // "Remove page" asks first, saying what goes with the page.
+    launcher("launcher-remove-page") { window, model ->
+        model.startEditing()
+        window.renderPng()
+        window.window.click("remove-page")
+        window.advance(600)
+    }
     // The clock lifted in the edit mode and carried down the page, where two rows are free.
     val fourApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page - - - - - - - - sample.mail sample.calendar sample.maps sample.notes\n"
