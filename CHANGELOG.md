@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a terminal (roadmap K14). `Terminal` keeps a grid of cells with a scrollback and
+  understands what `xterm` does (cursor moves, erasing, scroll regions, 16, 256 and 24-bit
+  colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`
+  shows it, fits it to its box, and sends keys, typed text, pastes and the mouse to the
+  program through `Terminal.onSend`. Running the program is the host's part.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
