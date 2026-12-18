@@ -70,8 +70,17 @@ interface CameraHardware {
     /** Focuses and meters on the point [x], [y] of the preview, each from 0 to 1. */
     fun focus(x: Float, y: Float)
 
-    /** Takes a photo with [flash]; the answer comes through the listener. */
-    fun capture(flash: Flash)
+    /**
+     * Whether the law of the place wants every photo heard (Japan and Korea, for one): then
+     * the shutter sounds whatever the camera's setting says.
+     */
+    val soundRequired: Boolean get() = false
+
+    /**
+     * Takes a photo with [flash], with the shutter's sound if [sound] (and the phone is not
+     * silenced); the answer comes through the listener.
+     */
+    fun capture(flash: Flash, sound: Boolean)
 
     /** Shows [shot] in the gallery. */
     fun review(shot: Shot) {}
@@ -125,6 +134,16 @@ class CameraModel(
 
     var grid: Boolean by state(settings.boolean(GRID) ?: false)
         private set
+
+    /**
+     * Whether a photo makes the shutter's sound: the owner's choice, kept. Where the law wants
+     * the sound ([CameraHardware.soundRequired]) it sounds anyway.
+     */
+    var sound: Boolean by state(settings.boolean(SOUND) ?: true)
+        private set
+
+    /** Whether the next photo will sound: the setting, or the law. */
+    val soundOn: Boolean get() = sound || hardware.soundRequired
 
     /** The zoom now, 1 for the main lens. */
     var zoom: Float by state(1f)
@@ -257,7 +276,7 @@ class CameraModel(
     private fun take() {
         capturing = true
         shots++
-        hardware.capture(flash)
+        hardware.capture(flash, soundOn)
     }
 
     private fun cancelTimer() {
@@ -287,6 +306,17 @@ class CameraModel(
     fun nextTimer() {
         timer = SelfTimer.entries[(timer.ordinal + 1) % SelfTimer.entries.size]
         settings[TIMER] = timer.name
+    }
+
+    /** Turns the shutter's sound off or on; where the law wants it, says so instead. */
+    fun toggleSound() {
+        if (hardware.soundRequired) {
+            say("The shutter sound cannot be turned off here")
+            return
+        }
+        sound = !sound
+        settings[SOUND] = sound
+        say(if (sound) "Shutter sound on" else "Shutter sound off")
     }
 
     /** Shows or hides the grid of thirds over the preview. */
@@ -364,6 +394,7 @@ class CameraModel(
         private const val FLASH = "flash"
         private const val TIMER = "timer"
         private const val GRID = "grid"
+        private const val SOUND = "sound"
     }
 }
 
@@ -409,8 +440,11 @@ class SampleCamera(
         calls.add("focus")
     }
 
-    override fun capture(flash: Flash) {
-        calls.add("capture $flash")
+    /** As [CameraHardware.soundRequired]: set it to try a place whose law wants the sound. */
+    override var soundRequired = false
+
+    override fun capture(flash: Flash, sound: Boolean) {
+        calls.add(if (sound) "capture $flash" else "capture $flash silent")
         if (answerAtOnce) finishCapture()
     }
 

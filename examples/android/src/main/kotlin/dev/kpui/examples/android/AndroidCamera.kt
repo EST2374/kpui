@@ -15,6 +15,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
+import android.media.AudioManager
 import android.media.ExifInterface
 import android.media.ImageReader
 import android.media.MediaActionSound
@@ -83,6 +84,7 @@ internal class AndroidCamera(
     private var zoom = 1f
     private var deviceDegrees = 0
     private var flashFor: Flash = Flash.Off
+    private var soundFor = true
     private var waitingForExposure = false
     // How far the photo being taken is turned, in degrees clockwise.
     @Volatile private var turn = 0
@@ -307,7 +309,12 @@ internal class AndroidCamera(
         }, REFOCUS_MILLIS)
     }
 
-    override fun capture(flash: Flash) {
+    // Android 13 says where the law wants every photo heard; before it, the old property.
+    override val soundRequired: Boolean
+        get() = if (Build.VERSION.SDK_INT >= 33) MediaActionSound.mustPlayShutterSound() else false
+
+    override fun capture(flash: Flash, sound: Boolean) {
+        soundFor = sound
         val request = preview
         val s = session
         if (request == null || s == null) {
@@ -351,6 +358,15 @@ internal class AndroidCamera(
         takeStill()
     }
 
+    // MediaActionSound always plays as "enforced audible", through silent mode too, so the
+    // ringer is asked here: a silenced phone takes its photos silently, unless the law says no.
+    private fun shouldSound(): Boolean {
+        if (soundRequired) return true
+        if (!soundFor) return false
+        val audio = context.getSystemService(AudioManager::class.java) ?: return true
+        return audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
+    }
+
     private fun aeMode(flash: Flash) = when (flash) {
         Flash.Off -> CaptureRequest.CONTROL_AE_MODE_ON
         Flash.Auto -> CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
@@ -382,7 +398,7 @@ internal class AndroidCamera(
             }
             s.capture(still.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
-                    sound.play(MediaActionSound.SHUTTER_CLICK)
+                    if (shouldSound()) sound.play(MediaActionSound.SHUTTER_CLICK)
                 }
 
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: android.hardware.camera2.CaptureFailure) {
