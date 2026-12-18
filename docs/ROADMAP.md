@@ -910,6 +910,26 @@ host.
   zip), and the CI matrix. It needs a Mac and a Windows machine, as M5b does. Deferred with
   M5b on 2026-12-04; it starts by building with `-Pkpui.allNativeTargets` again. ([#16](https://github.com/EST2374/kpui/issues/16))
 
+  Windows, started on 2026-12-18 on a Windows 11 machine. The common tests of `kpui-core` and
+  `kpui-gpu` pass as Windows programs (364 and 23). `kpui-native` builds `mingwX64` on Windows
+  with fontconfig shipped along, the first of the two ways above: FreeType, HarfBuzz,
+  fontconfig, ICU, libpng and SDL3 are MSYS2's mingw64 packages, which link against msvcrt as
+  Kotlin/Native's toolchain does, and wgpu-native's MSVC release is linked through its import
+  library. The code all systems share is in `nativeMain`; `Platform.kt` holds what differs: the
+  WebGPU surface (the window's `HWND` there), the screen reader adapter (none on Windows yet),
+  and how a weight a family lacks is chosen (on Windows the nearest on the OpenType scale, ties
+  going heavier, as DirectWrite and so the JVM's Skia choose it: Segoe UI's Medium is its
+  Semibold). All 26 tests of `kpui-native` pass there; the gallery matches the JVM's screenshots
+  with the same glyphs in the same places, on average within 0.34 to 0.50 per channel rather
+  than 0.3, since the JVM's glyphs are DirectWrite's there, hinted another way than FreeType's.
+  `examples/native` builds `kpui-gallery.exe` (3.8 MB) and opens an SDL window drawn with
+  WebGPU (Vulkan on an RTX 3070 Ti: 0.55 ms a gallery frame at twice the resolution). Its first
+  frame comes after about 1.3 s and a 166 MB working set, against 198 ms on Linux: fontconfig
+  reads the whole of `C:\Windows\Fonts` (the very first start builds its cache, 53 s), which
+  DirectWrite would not. Open on Windows: DirectWrite font discovery, IME with a real input
+  method (M7), AccessKit's Windows adapter (M8), the zip with its DLLs and fontconfig's
+  configuration, and the CI job.
+
 ### M7 · IME
 
 - [ ] Done · JVM and Android parts independent; native part depends on M6
