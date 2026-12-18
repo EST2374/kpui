@@ -57,6 +57,18 @@ for other people only once encryption, push and the privacy page are in.
   (C11) in a separate Gradle task, which `verify` does not run.
 - **Nothing leaves the device except to the user's homeserver.** No analytics, no crash
   reporting to third parties, no Firebase. C8 and C10 hold to this.
+- **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
+  (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
+  first, so every message, member list and file stays on that server and erasure (GDPR
+  Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
+  provider, so one account serves notes, files and chat. The app still works with any other
+  homeserver, federated or not (C2); only the project's own server starts without federation.
+- **The project's homeserver runs in [kpui-backend](https://github.com/EST2374/kpui-backend)**
+  (its D1 and B15, decided 2026-12-18): Tuwunel beside the backend, with federation off at
+  first, so every message, member list and file stays on that server and erasure (GDPR
+  Art. 17) is complete. Sign-in goes through kpui-backend as the homeserver's OpenID Connect
+  provider, so one account serves notes, files and chat. The app still works with any other
+  homeserver, federated or not (C2); only the project's own server starts without federation.
 
 ## Framework work this needs
 
@@ -208,12 +220,16 @@ own and lands in the framework with tests. Once one starts, it moves into ROADMA
 
 ### C11 · A homeserver of our own for tests and use
 
-- `examples/messenger-matrix/server/`: a Docker Compose file for a small homeserver (Tuwunel or
-  Synapse) with two test accounts, used by the Matrix module's integration tests
-  (`./gradlew :examples:messenger-matrix:serverTest`, which starts it and stops it).
-- A short guide to run the same server for real use: a domain, TLS, an EU host, backups. It
-  covers the push gateway and the authentication service if C2 needs one.
-- C12 turns that guide into a server that the project runs for its users.
+The server itself is built in kpui-backend (its item B15): Tuwunel in its Compose file (the
+`matrix` profile), federation off, sign-in through kpui-backend's OpenID Connect provider,
+pushes through its ntfy, the test accounts `alice` and `bob`, and the guide to run it for real
+use. This item is the app's side of it:
+
+- `./gradlew :examples:messenger-matrix:serverTest` starts kpui-backend's `matrix` profile
+  (from a checkout named by `-Pkpui.backendDir`, or the published image), signs in both test
+  accounts, runs the Matrix module's integration tests and stops it.
+- C2's sign-in works against it: the OIDC flow through kpui-backend, in the browser and back.
+- C12 turns that server into one the project runs for its users.
 
 ### C12 · A hosted server for the app's users (Hetzner, Germany)
 
@@ -227,11 +243,11 @@ away.
 - **Where:** Hetzner Cloud in Germany (Falkenstein or Nuremberg), so the data stays in the EU
   under German law, with Hetzner's data processing agreement (Art. 28 GDPR) signed for the
   account. One region; a second one only when the number of users asks for it.
-- **What runs:** the homeserver (Synapse, which has the most mature support for the Matrix
-  Authentication Service, Simplified Sliding Sync and moderation tools; C11's comparison with
-  Tuwunel decides whether a lighter server is enough for the start), PostgreSQL, the Matrix
-  Authentication Service for OIDC sign-in and registration (C2), a push gateway (Sygnal) for
-  C8 with UnifiedPush and a ntfy server of our own, and Caddy in front for TLS. Media goes to
+- **What runs:** kpui-backend's hosted server (its B16): kpui-backend itself, which holds the
+  accounts and is the OpenID Connect provider for sign-in and registration (C2), the Tuwunel
+  homeserver of C11 (Synapse only if C11 shows Tuwunel lacks something the app needs), a ntfy
+  server of our own that is also the Matrix push gateway for C8 with UnifiedPush, and Caddy in
+  front for TLS. Media goes to
   Hetzner's object storage once the disk is not enough. No TURN server, as calls are not
   planned.
 - **What the server can see:** messages and files of encrypted rooms (C4, on by default) are
@@ -241,17 +257,19 @@ away.
   Hetzner server, firewall and volumes; Compose files and the configuration for the
   services), so the server can be rebuilt from scratch in one command. Secrets never go into
   the repository; they live in the server's environment and in the maintainer's password
-  manager. Updates of Synapse follow its releases within a week, security fixes the same day.
+  manager. Updates of the homeserver follow its releases within a week, security fixes the same day.
 - **Backups:** a nightly `pg_dump` and the media, encrypted with restic, to a Hetzner Storage
   Box in another location, kept for 30 days, and a restore tried on a fresh server before
   launch and then every quarter. The users' message keys are not in it: those are in each
   user's own key backup (C4), encrypted with their recovery key.
-- **Registration and abuse:** registration through MAS with e-mail verification and a rate
-  limit per address; a captcha only if spam starts. A contact for abuse reports and a way to
+- **Registration and abuse:** registration through kpui-backend (invites at first, then open
+  with a rate limit); a captcha only if spam starts. A contact for abuse reports and a way to
   report a message from the app (Matrix's report API), handled under the Digital Services
   Act's rules for hosting services (notice and action, with a reason given to the user).
-  Federation with other servers is on, as the point of Matrix is to reach everyone on it;
-  rooms and servers that spread abuse are blocked with Synapse's moderation tools.
+  Federation is off at the start (kpui-backend's D4 decides when to turn it on): users of
+  this server reach each other, and nothing is copied to other servers, so erasure stays
+  complete. Turning it on later needs a new privacy policy and moderation for rooms and
+  servers that spread abuse.
 - **Legal pages** before the first user who is not the maintainer: an imprint, a privacy
   policy (the project as controller for the server, Hetzner as processor, what is stored and
   for how long, deletion on account deactivation with `erase: true`), terms of use, and the
@@ -259,16 +277,15 @@ away.
   name and address and are checked by someone who knows the law, not written by an agent
   alone.
 - **Watching it:** the services' health and the disk, with an alert to the maintainer;
-  Synapse's metrics stay on the server (Prometheus and Grafana there, or nothing), so no
+  the metrics stay on the server (Prometheus and Grafana there, or nothing), so no
   third party sees how the server is used.
 - **Stages:** first a server for the maintainer and a few testers (registration by invite
-  token), then open registration with limits, and only with real load Synapse's workers and a
-  larger server. Costs are a few euros a month at the first stage; the page of the project
+  token), then open registration with limits, and only with real load a larger server. Costs are a few euros a month at the first stage; the page of the project
   says who pays for it and what happens to the accounts if the server is ever shut down (a
   notice months ahead, and the export of C10).
 - Check: rebuild the server from `deploy/` on an empty Hetzner project, restore last night's
-  backup into it, sign in from the desktop and the phone, write between this server and an
-  account on matrix.org, get a push on the locked phone, report a message and deactivate a
+  backup into it, sign in from the desktop and the phone, write between two accounts on it,
+  check that it reaches no other server, get a push on the locked phone, report a message and deactivate a
   test account.
 
 ## Not planned
