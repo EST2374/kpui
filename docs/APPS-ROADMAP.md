@@ -1131,6 +1131,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a menu each, and a swap that keeps the pair of numbers on the screen; temperatures go
   through their offsets, so −5 °C are 23 °F. Nineteen cases in `CalculatorTest`, four
   screenshots. Not yet checked on a phone.
+- More scientific keys (the maintainer's idea): a button among the tools shows them upright
+  too (kept), as Samsung's calculator does, but one group at a time so that the screen stays
+  calm (the maintainer found all of them at once too crowded): chips for *Trig* (degrees,
+  "2nd", "hyp", sin, cos, tan), *Powers*, *Log* and *More*, and one row of the chosen group's
+  keys above the digits. On its side the whole grid shows, six to a row. "2nd" turns the angle
+  keys into their inverses (`sin⁻¹` …, in the chosen unit) and `x²` into `x³`, "hyp" makes
+  them hyperbolic, both the inverse hyperbolic; new are `log₂`, `nCr` and `nPr` (exact, whole
+  numbers up to 10000), `mod` (the remainder, with the sign of what is divided, binding as
+  `×`) and "Rand".
+- A programmer's mode (`ProgrammerModel`), from its own button among the tools, in the
+  expression's place as the converter is: whole numbers of 64 bits typed in hexadecimal,
+  decimal, octal or binary (a tap on a base's row), shown in all four at once, with
+  `+ − × ÷ mod`, `<< >>`, `AND OR XOR` (C's binding) and NOT on the number typed last; digits
+  beyond the base are dimmed. Three cases in `CalculatorTest`, three screenshots.
 
 ### W3 · Notes
 

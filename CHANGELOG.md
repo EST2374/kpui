@@ -16,6 +16,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
   out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
   and `AndroidFiles.received` hands an app the files another app shared to it.
+- The calculator shows its scientific keys upright on request, one group at a time (Trig,
+  Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
+  `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,
+  decimal, octal and binary with the bitwise operators and the shifts.
 - `kpui-core`: `TextInput.onEnter { event -> }` hands Enter in a text area to the app before
   it becomes a line break. The `EnterEvent` carries the text and the selection, and
   `event.replace(start, end, text)` edits it once, while the handler runs, with the caret

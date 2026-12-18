@@ -22,6 +22,9 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
     /** The unit converter, shown in place of the expression while it is open and fed by the same keys. */
     val converter = ConverterModel()
 
+    /** The programmer's mode, shown in place of the expression while it is open, with keys of its own. */
+    val programmer = ProgrammerModel()
+
     /** What is typed. */
     var expression: String by state("")
         private set
@@ -39,6 +42,21 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
 
     /** Whether `sin`, `cos` and `tan` read degrees instead of radians. */
     var degrees: Boolean by saved(DEGREES, false, settings)
+
+    /** Whether the scientific keys show while the phone stands upright too; lying, they always do. */
+    var scientific: Boolean by saved(SCIENTIFIC, false, settings)
+
+    /** Which group of scientific keys shows upright ([ScienceGroup]'s name); kept. */
+    var scienceGroup: String by saved(SCIENCE_GROUP, "Trig", settings)
+
+    /** "2nd": the angle and hyperbolic keys write their inverses (`sin⁻¹` …), `x²` becomes `x³`. */
+    var inverse: Boolean by state(false)
+
+    /** "hyp": the angle keys write the hyperbolic functions (`sinh` …). */
+    var hyperbolic: Boolean by state(false)
+
+    /** Where "Rand" takes its numbers from; the tests pass a seeded one. */
+    var random: kotlin.random.Random = kotlin.random.Random.Default
 
     /**
      * Where the next key goes, as an index into [expression], or `null` for its end. A tap into
@@ -62,7 +80,10 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
         return Arithmetic.evaluate(text, degrees)?.let(::written)
     }
 
-    /** Presses the key with [label] (`"7"`, `"+"`, `"sin"`, `"x²"`, `"1/x"`, `"()"`, `"="`, `"C"`, `"⌫"` …). */
+    /**
+     * Presses the key with [label] (`"7"`, `"+"`, `"sin"`, `"sin⁻¹"`, `"x²"`, `"1/x"`, `"()"`,
+     * `"mod"`, `"nCr"`, `"rand"`, `"="`, `"C"`, `"⌫"` …).
+     */
     fun press(label: String) {
         error = null
         when (label) {
@@ -104,10 +125,15 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
         when (label) {
             "⌫" -> backspace()
             "." -> point()
-            "+", "−", "×", "÷", "^" -> operator(label[0])
-            "-" -> operator('−')
-            "*" -> operator('×')
-            "/" -> operator('÷')
+            "+", "−", "×", "÷", "^", "mod" -> operator(label)
+            // "C" is the clear key: the operators of nCr and nPr have their keys' names.
+            "nCr" -> operator("C")
+            "nPr" -> operator("P")
+            "-" -> operator("−")
+            "*" -> operator("×")
+            "/" -> operator("÷")
+            "x³" -> postfix("^3")
+            "rand" -> randomNumber()
             "%", "!" -> postfix(label)
             "x²" -> postfix("^2")
             "1/x" -> postfix("^(−1)")
@@ -117,7 +143,7 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
             "±" -> toggleSign()
             "π", "e" -> constant(label)
             "10^", "e^" -> literal(label)
-            "sin", "cos", "tan", "ln", "log", "√", "sinh", "cosh", "tanh", "∛", "abs" -> function(label)
+            in FUNCTIONS -> function(label)
             else -> if (label.length == 1 && label[0].isDigit()) digit(label[0])
         }
     }
@@ -166,14 +192,18 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
         if (text.isEmpty()) return
         // A function goes as a whole, with its bracket: "sin(".
         val function = FUNCTIONS.firstOrNull { text.endsWith("$it(") }
-        expression = text.dropLast(if (function != null) function.length + 1 else 1)
+        expression = when {
+            function != null -> text.dropLast(function.length + 1)
+            text.endsWith("mod") -> text.dropLast(3)
+            else -> text.dropLast(1)
+        }
     }
 
     private fun equals() {
         val text = expression
         if (text.isEmpty() || evaluated) return
         // Something unfinished ("3 +") waits for the rest, as the phone's own calculator does.
-        if (text.last() in OPERATORS || text.last() == '(') return
+        if (trailingOperator(text) != null || text.last() == '(') return
         val value = Arithmetic.evaluate(text, degrees)
         if (value == null) {
             error = if (Regex("÷0(?![.\\d])").containsMatchIn(text)) "Can't divide by zero" else "Can't calculate this"
@@ -209,24 +239,35 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
         }
     }
 
-    private fun operator(op: Char) {
+    // An operator after an operator replaces it, but for a minus that makes the next number
+    // negative ("×−"); "mod" counts as one sign.
+    private fun operator(op: String) {
         evaluated = false
         val text = expression
-        val last = text.lastOrNull()
+        val last = trailingOperator(text)
         when {
-            last == null || last == '(' -> if (op == '−') append(op)
-            last in OPERATORS -> {
-                val before = text.getOrNull(text.length - 2)
+            text.isEmpty() || text.last() == '(' -> if (op == "−") expression += op
+            last != null -> {
+                val rest = text.dropLast(last.length)
+                val before = trailingOperator(rest)
                 when {
                     // "×−" for a negative factor; a third sign replaces both.
-                    op == '−' && last != '−' && last != '+' -> append(op)
-                    before != null && before in OPERATORS -> expression = text.dropLast(2) + op
-                    text.length == 1 -> if (op == '−') expression = "−"
-                    else -> expression = text.dropLast(1) + op
+                    op == "−" && last != "−" && last != "+" -> expression += op
+                    before != null -> expression = rest.dropLast(before.length) + op
+                    rest.isEmpty() -> if (op == "−") expression = "−"
+                    else -> expression = rest + op
                 }
             }
-            else -> append(op)
+            else -> expression += op
         }
+    }
+
+    // A number between 0 and 1 where the next number goes, as Samsung's "Rand" writes one.
+    private fun randomNumber() {
+        startAnew()
+        if (endsWithValue()) append('×')
+        val digits = (random.nextLong(1, 1_000_000_000L)).toString().padStart(9, '0').trimEnd('0')
+        expression += "0.$digits"
     }
 
     private fun postfix(sign: String) {
@@ -312,25 +353,36 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
     private fun isCalculation(text: String): Boolean {
         if (text.isEmpty()) return false
         val body = text.removePrefix("−")
-        return body.any { it in OPERATORS || it == '%' || it == '!' || it == 'π' || it == '(' } ||
+        return body.any { it in OPERATORS || it == '%' || it == '!' || it == 'π' || it == '(' } || "mod" in body ||
             body.contains('e') && body.length > 1
     }
 
     override fun release() {
         converter.release()
+        programmer.release()
         super.release()
     }
 
     private companion object {
-        const val OPERATORS = "+−×÷^"
+        const val OPERATORS = "+−×÷^CP"
+
+        // The signs between two values, "mod" among them; at most one of them ends a text.
+        val OPERATOR_SIGNS = listOf("mod", "+", "−", "×", "÷", "^", "C", "P")
+
+        fun trailingOperator(text: String): String? = OPERATOR_SIGNS.firstOrNull { text.endsWith(it) }
 
         // The names a key writes followed by "("; the longer ones first, so that backspace
         // takes "sinh(" whole instead of stopping after "sin".
-        val FUNCTIONS = listOf("sinh", "cosh", "tanh", "sin", "cos", "tan", "ln", "log", "√", "∛", "abs")
+        val FUNCTIONS = listOf(
+            "sinh⁻¹", "cosh⁻¹", "tanh⁻¹", "sinh", "cosh", "tanh", "sin⁻¹", "cos⁻¹", "tan⁻¹",
+            "sin", "cos", "tan", "ln", "log₂", "log", "√", "∛", "abs",
+        )
         const val MAX_DIGITS = 15
         const val HISTORY_SIZE = 100
         const val HISTORY = "history"
         const val DEGREES = "degrees"
+        const val SCIENTIFIC = "scientific"
+        const val SCIENCE_GROUP = "science-group"
 
         // A line of the saved history: the expression, a tab, the result. Neither holds a tab,
         // since only the keys write them.

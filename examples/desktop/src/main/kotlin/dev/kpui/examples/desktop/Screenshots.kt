@@ -651,9 +651,17 @@ private fun appShots(shot: Shot) {
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
-    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false) {
+    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false, scientific: Boolean = false, second: Boolean = false, group: String = "Trig", programmer: Boolean = false) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
-        for (key in keys) model.press(key)
+        model.scientific = scientific
+        model.inverse = second
+        model.scienceGroup = group
+        if (programmer) {
+            model.programmer.open = true
+            model.programmer.base = dev.kpui.examples.apps.calculator.NumberBase.Hex
+            for (key in keys) model.programmer.press(key)
+        }
+        if (!programmer) for (key in keys) model.press(key)
         // The light one shows the caret, placed after "1,250" and before "×".
         if (name == "calculator") model.placeCaret(4)
         model.historyOpen = history
@@ -663,6 +671,9 @@ private fun appShots(shot: Shot) {
     calculator("calculator-history-dark", 390, 800, ThemeMode.Dark,
         listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
     calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
+    calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
+    calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
+    calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
