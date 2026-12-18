@@ -98,6 +98,20 @@ fun main(args: Array<String>) {
                     val file = File(root, source).canonicalFile
                     return if (file.path.startsWith(root.path + File.separator) && file.isFile) FileImage(file) else null
                 }
+
+                // On the UI thread, which is AWT's here: the modal chooser runs the events while
+                // it waits, as any dialog does.
+                override suspend fun pickExportFolder(): dev.kpui.examples.apps.notes.NotesFolder? {
+                    val chooser = javax.swing.JFileChooser().apply {
+                        fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                        dialogTitle = "Export the notes to a folder"
+                    }
+                    if (chooser.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) return null
+                    val dir = chooser.selectedFile
+                    return object : dev.kpui.examples.apps.notes.NotesFolder {
+                        override fun write(name: String, text: String) = File(dir, name).writeText(text)
+                    }
+                }
             }
             val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
