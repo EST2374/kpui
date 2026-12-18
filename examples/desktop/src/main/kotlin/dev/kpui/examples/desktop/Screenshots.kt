@@ -931,7 +931,7 @@ private fun appShots(shot: Shot) {
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 165),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
-                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Strip, 165, 80),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Strip, 125, 60),
                     )) {
                         div {
                             w(w.px); h(h.px); flexNone()

@@ -95,7 +95,7 @@ class WeatherTest {
         assertTrue(small.shows(temperature) && small.shows(place.name))
         assertFalse(small.shows(forecast.weekday(forecast.days[1])), "only the basics")
         small.dispose()
-        val strip = widget(WeatherWidgetKind.Strip, 165, 80)
+        val strip = widget(WeatherWidgetKind.Strip, 125, 60)
         assertTrue(strip.shows(temperature) && strip.shows(place.name), "one row, two cells")
         assertFalse(strip.shows(forecast.now.kind.label), "no room for the sky's name")
         strip.dispose()

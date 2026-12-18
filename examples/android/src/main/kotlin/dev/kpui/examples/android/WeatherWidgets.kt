@@ -165,7 +165,7 @@ object WeatherWidgets {
         if (w > 0 && h > 0) return w.toFloat() to h.toFloat()
         return when (kind) {
             WeatherWidgetKind.Small -> 160f to 160f
-            WeatherWidgetKind.Strip -> 160f to 70f
+            WeatherWidgetKind.Strip -> 125f to 60f
             else -> 320f to 170f
         }
     }

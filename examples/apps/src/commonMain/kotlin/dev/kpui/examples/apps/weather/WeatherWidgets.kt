@@ -148,19 +148,16 @@ class WeatherWidget(
     }
 
     private fun Div.stripWidget(place: Place, forecast: Forecast) {
-        // Two cells by one: about as high as an app's icon with its name, so one line each
-        // beside the icon, and the day's range only where the width allows.
-        val today = forecast.today
+        // Two cells by one: on a phone's home screen about 125 by 60 dp once the launcher's
+        // padding is off, so the temperature with the sky above the place, nothing beside.
         div {
-            row(); sizeFull(); itemsCenter(); px(12.px); gap(6.px)
-            weatherIcon(forecast.now.kind, forecast.now.day, 24.px, ink, 1.6f)
-            text(degrees(forecast.now.temperature)) { size(28.px); weight(FontWeight.Light); flexNone() }
+            col(); sizeFull(); justifyCenter(); px(14.px); gap(0.px)
             div {
-                col(); flex1(); minW(0.px); gap(1.px); pl(2.px)
-                placeLine(place, 12f)
-                // High and low without arrows: two cells leave room for little more.
-                if (today != null) text("${degrees(today.high)} / ${degrees(today.low)}") { size(11.px); color(soft); ellipsis() }
+                row(); itemsCenter(); gap(6.px)
+                weatherIcon(forecast.now.kind, forecast.now.day, 20.px, ink, 1.6f)
+                text(degrees(forecast.now.temperature)) { size(24.px); weight(FontWeight.Light); lineHeight(1.1f) }
             }
+            placeLine(place, 11f)
         }
     }
 
