@@ -28,22 +28,24 @@ import kotlin.math.roundToInt
 
 /**
  * Lets desktop windows draw with WebGPU: `KPUI_RENDERER=gpu`. Found by the desktop host through
- * `META-INF/services`. Needs Linux with X11 (or XWayland) for now, a WebGPU adapter, and these
- * JVM options, which give access to the window behind an AWT component:
+ * `META-INF/services`. Needs Linux with X11 (or XWayland) or Windows for now, a WebGPU adapter,
+ * and these JVM options, which give access to the window behind an AWT component:
  *
  * ```
  * --enable-native-access=ALL-UNNAMED
  * --add-opens=java.desktop/java.awt=ALL-UNNAMED
- * --add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED
+ * --add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED      (Linux)
+ * --add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED  (Windows)
  * ```
+ *
+ * The JVM warns about an export of a package its OS does not have, so pass only the OS's own.
  */
 class WgpuSurfaceFactory : DesktopSurfaceFactory {
     override val name = "gpu"
 
     override fun create(window: Window, background: Color): DesktopSurface? {
-        val os = System.getProperty("os.name").lowercase()
-        if (!os.contains("linux")) {
-            System.err.println("kpui: the WebGPU renderer draws into windows on Linux only so far")
+        if (NativeOs.current == NativeOs.Other) {
+            System.err.println("kpui: the WebGPU renderer draws into windows on Linux and Windows only so far")
             return null
         }
         val context = shared ?: return null
@@ -57,8 +59,9 @@ class WgpuSurfaceFactory : DesktopSurfaceFactory {
 }
 
 /**
- * Draws a window's frames with WebGPU into an AWT [Canvas]: a surface on the canvas's X11
- * window, presented in step with the display (vsync). Frames are drawn on the UI thread.
+ * Draws a window's frames with WebGPU into an AWT [Canvas]: a surface on the canvas's native
+ * window (X11 on Linux, an `HWND` on Windows), presented in step with the display (vsync).
+ * Frames are drawn on the UI thread.
  */
 class WgpuDesktopSurface internal constructor(
     private val context: WgpuContext,
@@ -143,23 +146,13 @@ class WgpuDesktopSurface internal constructor(
         }
     }
 
-    /** A surface on the X11 window of the canvas, through an X11 connection of its own. */
     private fun createSurface(): Boolean {
-        val xid = AwtWindows.x11Window(canvas)
-        if (xid == null) {
-            failed = true
-            return false
-        }
-        display = X11.openDisplay()
-        if (display == MemorySegment.NULL) {
-            System.err.println("kpui: no X11 display to draw the WebGPU surface on")
-            failed = true
-            return false
-        }
         Arena.ofConfined().use { scope ->
-            val source = Structs.SurfaceSourceXlibWindow.allocate(scope)
-            Structs.SurfaceSourceXlibWindow.write(source).int("chain.sType", Enums.SType_SurfaceSourceXlibWindow)
-                .ptr("display", display).long("window", xid)
+            val source = if (NativeOs.current == NativeOs.Windows) windowsSource(scope) else x11Source(scope)
+            if (source == null) {
+                failed = true
+                return false
+            }
             val descriptor = Structs.SurfaceDescriptor.allocate(scope)
             Structs.SurfaceDescriptor.write(descriptor).ptr("nextInChain", source)
             surface = lib.instanceCreateSurface.invoke(context.instance, descriptor) as MemorySegment
@@ -181,6 +174,33 @@ class WgpuDesktopSurface internal constructor(
         renderer = WgpuRenderer(context, atlas, format, images)
         context.checkErrors()
         return true
+    }
+
+    /** The canvas's X11 window, through an X11 connection of the surface's own, or `null` (reason printed). */
+    private fun x11Source(scope: Arena): MemorySegment? {
+        val xid = AwtWindows.x11Window(canvas) ?: return null
+        display = X11.openDisplay()
+        if (display == MemorySegment.NULL) {
+            System.err.println("kpui: no X11 display to draw the WebGPU surface on")
+            return null
+        }
+        val source = Structs.SurfaceSourceXlibWindow.allocate(scope)
+        Structs.SurfaceSourceXlibWindow.write(source).int("chain.sType", Enums.SType_SurfaceSourceXlibWindow)
+            .ptr("display", display).long("window", xid)
+        return source
+    }
+
+    /**
+     * The canvas's `HWND`, a child window that AWT's toolkit thread owns, or `null` (reason
+     * printed). The instance handle is the program's: D3D12 does not use it, and Vulkan wants
+     * a module of the process the window belongs to.
+     */
+    private fun windowsSource(scope: Arena): MemorySegment? {
+        val hwnd = AwtWindows.windowsHwnd(canvas) ?: return null
+        val source = Structs.SurfaceSourceWindowsHWND.allocate(scope)
+        Structs.SurfaceSourceWindowsHWND.write(source).int("chain.sType", Enums.SType_SurfaceSourceWindowsHWND)
+            .ptr("hinstance", Win32.moduleHandle()).ptr("hwnd", MemorySegment.ofAddress(hwnd))
+        return source
     }
 
     private fun list(capabilities: MemorySegment, count: String, items: String): List<Int> {
@@ -212,14 +232,32 @@ class WgpuDesktopSurface internal constructor(
     }
 }
 
+/** The OSes whose windows the WebGPU surface can draw into, and the rest. */
+internal enum class NativeOs {
+    Linux, Windows, Other;
+
+    companion object {
+        val current: NativeOs = System.getProperty("os.name").lowercase().let {
+            when {
+                it.contains("linux") -> Linux
+                it.startsWith("windows") -> Windows
+                else -> Other
+            }
+        }
+    }
+}
+
 /** The native windows behind AWT components, found in AWT's internals: there is no public API. */
 internal object AwtWindows {
-    /** The X11 window of [component], or `null` (with a reason printed) if it cannot be reached. */
-    fun x11Window(component: Component): Long? = try {
+    private fun peer(component: Component): Any {
         val field = Component::class.java.getDeclaredField("peer")
         field.isAccessible = true
-        val peer = field.get(component) ?: error("the component has no native window yet")
-        Class.forName("sun.awt.X11.XBaseWindow").getMethod("getWindow").invoke(peer) as Long
+        return field.get(component) ?: error("the component has no native window yet")
+    }
+
+    /** The X11 window of [component], or `null` (with a reason printed) if it cannot be reached. */
+    fun x11Window(component: Component): Long? = try {
+        Class.forName("sun.awt.X11.XBaseWindow").getMethod("getWindow").invoke(peer(component)) as Long
     } catch (failure: Exception) {
         System.err.println(
             "kpui: cannot reach the X11 window of an AWT component ($failure). Run with " +
@@ -227,6 +265,34 @@ internal object AwtWindows {
         )
         null
     }
+
+    /**
+     * The `HWND` of [component] (`WComponentPeer.getHWnd`), or `null` (with a reason printed) if
+     * it cannot be reached.
+     */
+    fun windowsHwnd(component: Component): Long? = try {
+        val peer = peer(component)
+        val hwnd = Class.forName("sun.awt.windows.WComponentPeer").getMethod("getHWnd").invoke(peer) as Long
+        check(hwnd != 0L) { "the component's window is not created yet" }
+        hwnd
+    } catch (failure: Exception) {
+        System.err.println(
+            "kpui: cannot reach the HWND of an AWT component ($failure). Run with " +
+                "--add-opens=java.desktop/java.awt=ALL-UNNAMED --add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED",
+        )
+        null
+    }
+}
+
+/** The one function of the Win32 API kpui needs. */
+internal object Win32 {
+    private val getModuleHandle by lazy {
+        val kernel32 = SymbolLookup.libraryLookup("kernel32.dll", Arena.global())
+        Linker.nativeLinker().downcallHandle(kernel32.find("GetModuleHandleW").orElseThrow(), FunctionDescriptor.of(PTR, PTR))
+    }
+
+    /** The `HINSTANCE` of the program that runs the JVM (`java.exe`). */
+    fun moduleHandle(): MemorySegment = getModuleHandle.invoke(MemorySegment.NULL) as MemorySegment
 }
 
 /** The two functions of Xlib kpui needs: a connection of its own to the X server. */

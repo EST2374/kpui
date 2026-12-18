@@ -28,12 +28,14 @@ dependencies {
 
 application {
     mainClass.set("dev.kpui.examples.desktop.MainKt")
-    // What the WebGPU renderer needs: calls into wgpu-native, and the X11 window behind the
-    // AWT canvas, which AWT does not publish. Harmless when drawing with Skia.
+    // What the WebGPU renderer needs: calls into wgpu-native, and the native window behind the
+    // AWT canvas (X11 on Linux, an HWND on Windows), which AWT does not publish. Harmless when
+    // drawing with Skia. Only this OS's package is exported: the JVM warns about a missing one.
+    val awtPeers = if (System.getProperty("os.name").lowercase().startsWith("windows")) "sun.awt.windows" else "sun.awt.X11"
     applicationDefaultJvmArgs = listOf(
         "--enable-native-access=ALL-UNNAMED",
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
-        "--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED",
+        "--add-exports=java.desktop/$awtPeers=ALL-UNNAMED",
     )
 }
 

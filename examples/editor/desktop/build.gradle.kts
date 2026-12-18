@@ -27,10 +27,12 @@ dependencies {
 
 application {
     mainClass.set("dev.kpui.editor.desktop.MainKt")
+    // The WebGPU renderer's options (see examples/desktop); only this OS's AWT package is exported.
+    val awtPeers = if (System.getProperty("os.name").lowercase().startsWith("windows")) "sun.awt.windows" else "sun.awt.X11"
     applicationDefaultJvmArgs = listOf(
         "--enable-native-access=ALL-UNNAMED",
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
-        "--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED",
+        "--add-exports=java.desktop/$awtPeers=ALL-UNNAMED",
     )
 }
 

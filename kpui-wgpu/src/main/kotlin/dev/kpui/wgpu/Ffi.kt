@@ -34,6 +34,9 @@ internal val FLAGS = U64
  */
 internal class CStruct(vararg fields: Pair<String, Any>) {
     private val offsets = HashMap<String, Long>()
+
+    /** The names of the fields, in order, as the tests compare them with `webgpu.h`. */
+    val names: List<String> = fields.map { it.first }
     val size: Long
     val align: Long
     val layout: StructLayout
@@ -209,6 +212,7 @@ internal object Structs {
 
     val SurfaceDescriptor = CStruct("nextInChain" to PTR, "label" to StringView)
     val SurfaceSourceXlibWindow = CStruct("chain" to ChainedStruct, "display" to PTR, "window" to U64)
+    val SurfaceSourceWindowsHWND = CStruct("chain" to ChainedStruct, "hinstance" to PTR, "hwnd" to PTR)
     val SurfaceCapabilities = CStruct(
         "nextInChain" to PTR, "usages" to FLAGS, "formatCount" to SIZE, "formats" to PTR,
         "presentModeCount" to SIZE, "presentModes" to PTR, "alphaModeCount" to SIZE, "alphaModes" to PTR,
@@ -266,6 +270,7 @@ internal object Enums {
     const val LoadOp_Clear = 2
     const val StoreOp_Store = 1
 
+    const val SType_SurfaceSourceWindowsHWND = 5
     const val SType_SurfaceSourceXlibWindow = 6
     const val TextureFormat_BGRA8Unorm = 0x1B
     const val PresentMode_Fifo = 1
