@@ -828,7 +828,9 @@ class LauncherModel(
     fun pageCells(index: Int): List<HomeCell> {
         val cells = pages.getOrNull(index) ?: return emptyList()
         val current = drag
-        var shown = if (current == null) cells else withoutApp(cells, current.app.id)
+        // An app dragged within the dock keeps its copy on the pages, which the drop leaves.
+        val movesHomeCopy = current != null && !(current.source == DragSource.Dock && current.over !is DropSlot.Page && current.over !is DropSlot.Folder)
+        var shown = if (current == null || !movesHomeCopy) cells else withoutApp(cells, current.app.id)
         val over = current?.over as? DropSlot.Page
         if (over?.page == index) shown = place(shown, over.index, LANDING, blocked(index)) ?: shown
         val dragged = widgetDrag?.id
@@ -842,7 +844,7 @@ class LauncherModel(
                 id == null -> HomeCell.Free
                 id == LANDING -> HomeCell.Landing
                 id in folders -> folders.getValue(id).let { folder ->
-                    HomeCell.Folder(folder, appsOf(folder).filter { it.id != current?.app?.id })
+                    HomeCell.Folder(folder, appsOf(folder).filter { !movesHomeCopy || it.id != current?.app?.id })
                 }
                 else -> app(id)?.let { HomeCell.App(it) } ?: HomeCell.Free
             }
@@ -872,7 +874,9 @@ class LauncherModel(
     fun dockEntries(): List<LauncherApp?> = entries(dockIds, (drag?.over as? DropSlot.Dock)?.index ?: -1)
 
     private fun entries(ids: List<String>, gap: Int): List<LauncherApp?> {
-        val dragged = drag?.app?.id
+        // The dock stands apart from the pages and the folders: its copy of the dragged app
+        // leaves it only when the drag starts there or ends there.
+        val dragged = drag?.takeIf { it.source == DragSource.Dock || it.over is DropSlot.Dock }?.app?.id
         val list = ArrayList<LauncherApp?>(ids.size + 1)
         for (id in ids) if (id != dragged) app(id)?.let { list.add(it) }
         if (gap >= 0) list.add(gap.coerceAtMost(list.size), null)
@@ -1174,20 +1178,22 @@ class LauncherModel(
     }
 
     /**
-     * Puts [app] at the end of the dock, off the pages, or takes it out of the dock. A full dock
-     * takes no more: the menu offers no "Add to dock" there, instead of pushing another app out
-     * unasked.
+     * Puts [app] at the end of the dock, or takes it out of the dock. The dock stands apart from
+     * the pages and the folders: an app may be in the dock and on a page or in a folder as well
+     * (the phone in the dock and in a folder of calls), and either place leaves the other
+     * alone. A full dock takes no more: the menu offers no "Add to dock" there, instead of
+     * pushing another app out unasked.
      */
     fun toggleDock(app: LauncherApp) {
         when {
             app.id in dockIds -> changeLayout(dockIds - app.id, pages)
-            !dockIsFull -> changeLayout(dockIds + app.id, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
+            !dockIsFull -> changeLayout(dockIds + app.id, pages)
         }
     }
 
     /**
      * Puts [app] on the first free cell, from the first page on, or on a new page when every
-     * page is full; it leaves the dock. Shows that page.
+     * page is full; a copy in the dock stays. Shows that page.
      */
     fun addToHome(app: LauncherApp) {
         menu = null
@@ -1198,17 +1204,22 @@ class LauncherModel(
         } else {
             pages + listOf(emptyPage().toMutableList().apply { set(0, app.id) })
         }
-        changeLayout(dockIds - app.id, newPages)
+        changeLayout(dockIds, newPages)
         page = if (target >= 0) target else newPages.lastIndex
     }
 
     /**
-     * Takes [app] off the home screen, out of its folder and out of the dock; it stays in the
-     * drawer, its cell stays free. A folder's id takes the folder away, and its apps with it.
+     * Takes [app] off the pages and out of its folder, or with [fromDock] out of the dock only;
+     * it stays in the drawer, its cell stays free. A folder's id takes the folder away, and its
+     * apps with it.
      */
-    fun removeFromHome(app: LauncherApp) {
+    fun removeFromHome(app: LauncherApp, fromDock: Boolean = false) {
         menu = null
-        changeLayout(dockIds - app.id, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
+        if (fromDock) {
+            changeLayout(dockIds - app.id, pages)
+        } else {
+            changeLayout(dockIds, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1275,7 +1286,7 @@ class LauncherModel(
     /** Does what the user was asked about. */
     fun confirmRemoval() {
         when (val removal = pendingRemoval ?: return) {
-            is Removal.App -> (app(removal.id) ?: folders[removal.id]?.let { asApp(it) })?.let { removeFromHome(it) }
+            is Removal.App -> (app(removal.id) ?: folders[removal.id]?.let { asApp(it) })?.let { removeFromHome(it, removal.fromDock) }
             is Removal.Widget -> removeWidget(removal.id)
             is Removal.Page -> removePage(removal.index)
         }
@@ -1654,12 +1665,16 @@ class LauncherModel(
         val off = pages.map { withoutApp(it, id) }
         // The app leaves the folder it came out of, wherever it lands (not when it goes back).
         val offFolders = foldersWithout(id)
+        // The dock stands apart: its copy leaves only when the app is dragged out of the dock,
+        // and the copy on the pages or in a folder only when that one is dragged (or the app
+        // comes from the drawer to a page or folder, where it may be once).
+        val dock = if (current.source == DragSource.Dock) dockIds - id else dockIds
         when (val over = current.over) {
             is DropSlot.Page -> {
                 val placed = off.getOrNull(over.page)?.let { place(it, over.index, id, blocked(over.page)) }
                 if (placed != null) {
                     val newPages = off.mapIndexed { i, cells -> if (i == over.page) placed else cells }
-                    changeLayout(dockIds - id, withoutDraggedOpenPage(newPages), folders = offFolders)
+                    changeLayout(dock, withoutDraggedOpenPage(newPages), folders = offFolders)
                     page = over.page.coerceAtMost(pages.lastIndex)
                 } else {
                     changeLayout(dockIds, withoutDraggedOpenPage(pages))
@@ -1671,7 +1686,7 @@ class LauncherModel(
                 when {
                     target == null -> changeLayout(dockIds, withoutDraggedOpenPage(pages))
                     folder != null -> changeLayout(
-                        dockIds - id, withoutDraggedOpenPage(off),
+                        dock, withoutDraggedOpenPage(off),
                         folders = offFolders + (target to folder.copy(apps = folder.apps + id)),
                     )
                     else -> {
@@ -1679,7 +1694,7 @@ class LauncherModel(
                         val newPages = off.mapIndexed { i, cells ->
                             if (i == over.page) cells.toMutableList().apply { set(over.index, made.id) } else cells
                         }
-                        changeLayout(dockIds - id, withoutDraggedOpenPage(newPages), folders = offFolders + (made.id to made))
+                        changeLayout(dock, withoutDraggedOpenPage(newPages), folders = offFolders + (made.id to made))
                     }
                 }
                 page = over.page.coerceAtMost(pages.lastIndex)
@@ -1693,10 +1708,18 @@ class LauncherModel(
             }
             is DropSlot.Dock -> {
                 val newDock = (dockIds - id).toMutableList().apply { add(over.index.coerceAtMost(size), id) }
-                changeLayout(newDock, withoutDraggedOpenPage(off), folders = offFolders)
+                // From a page or a folder the app moves into the dock; from the drawer a copy
+                // goes there and the one on the home screen stays.
+                if (current.source == DragSource.Home || current.source == DragSource.Folder) {
+                    changeLayout(newDock, withoutDraggedOpenPage(off), folders = offFolders)
+                } else {
+                    changeLayout(newDock, withoutDraggedOpenPage(pages))
+                }
             }
-            DropSlot.Remove -> if (current.source != DragSource.Drawer) {
-                changeLayout(dockIds - id, withoutDraggedOpenPage(off), folders = offFolders)
+            DropSlot.Remove -> if (current.source == DragSource.Dock) {
+                changeLayout(dockIds - id, withoutDraggedOpenPage(pages))
+            } else if (current.source != DragSource.Drawer) {
+                changeLayout(dockIds, withoutDraggedOpenPage(off), folders = offFolders)
             } else {
                 changeLayout(dockIds, withoutDraggedOpenPage(pages))
             }
@@ -1822,9 +1845,9 @@ class LauncherModel(
         return ids.filter { id -> app(id) != null }.distinct().take(DOCK_SIZE)
     }
 
-    /** The saved folders, with their installed apps that are not in the dock or another folder. */
+    /** The saved folders, with their installed apps that are not in another folder (the dock may hold them too). */
     private fun initialFolders(): Map<String, LauncherFolder> {
-        val seen = HashSet<String>(dockIds)
+        val seen = HashSet<String>()
         return LauncherLayout.parse(store.load())?.folders.orEmpty()
             .filter { it.id.startsWith(FOLDER) }
             .associate { folder -> folder.id to folder.copy(apps = folder.apps.filter { app(it) != null && seen.add(it) }) }
@@ -1832,14 +1855,14 @@ class LauncherModel(
 
     /**
      * The saved pages if there are some, else the catalog's first page, each [PAGE_SIZE] cells;
-     * uninstalled apps, apps in the dock or a folder and an app's second place leave their cells
-     * free. A folder left with one app is that app again.
+     * uninstalled apps, apps in a folder and an app's second place leave their cells free (one
+     * in the dock may be on a page too). A folder left with one app is that app again.
      */
     private fun initialPages(): List<List<String?>> {
         // A new home screen has the clock widget at the top of its first page and the apps below.
         val saved = LauncherLayout.parse(store.load())?.pages
             ?: (List<String?>(WIDGET_ROWS * COLUMNS) { null } + catalog.defaultHome()).chunked(PAGE_SIZE)
-        val seen = HashSet<String>(dockIds)
+        val seen = HashSet<String>()
         for (folder in folders.values) seen.addAll(folder.apps)
         val pages = saved.map { page ->
             List(PAGE_SIZE) { i -> page.getOrNull(i)?.takeIf { id -> (app(id) != null || id in folders) && seen.add(id) } }
@@ -2121,8 +2144,8 @@ class SampleCatalog : AppCatalog {
 
 /** Something a minus in the edit mode takes off the home screen. */
 sealed class Removal {
-    /** An app or a folder (by its id), from a page or the dock. */
-    data class App(val id: String, val label: String) : Removal()
+    /** An app or a folder (by its id), from a page or a folder, or with [fromDock] from the dock. */
+    data class App(val id: String, val label: String, val fromDock: Boolean = false) : Removal()
 
     /** A widget, the clock included. */
     data class Widget(val id: String, val label: String) : Removal()

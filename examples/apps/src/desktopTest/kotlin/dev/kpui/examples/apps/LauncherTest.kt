@@ -137,10 +137,10 @@ class LauncherTest {
         model.toggleDock(model.dock.last())
         model.toggleDock(pin)
         assertTrue(model.isInDock(pin))
-        assertFalse(model.isOnHome(pin))
+        assertTrue(model.isOnHome(pin), "the dock holds a copy, the page keeps its own")
         assertEquals(emptyList(), catalog.unpinned)
-        // And back onto a page.
-        model.addToHome(pin)
+        // Out of the dock again: the page still has it, and it stays pinned.
+        model.toggleDock(pin)
         assertFalse(model.isInDock(pin))
         assertTrue(model.isOnHome(pin))
         assertEquals(emptyList(), catalog.unpinned)
@@ -965,6 +965,41 @@ class LauncherTest {
     }
 
     @Test
+    fun anAppMayBeInTheDockAndInAFolderAtOnce() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        val folder = model.folders.values.single()
+        val phone = model.apps.first { it.id == "sample.phone" }
+        if (!model.isInDock(phone)) model.toggleDock(phone)
+        // From the drawer into the folder: the dock keeps its phone.
+        model.startDrag(phone, DragSource.Drawer, Point(0f, 0f))
+        model.dragOver(DropSlot.Folder(0, 13))
+        model.drop()
+        assertTrue(model.isInDock(phone))
+        assertEquals(listOf("sample.gallery", "sample.maps", "sample.phone"), model.folders.getValue(folder.id).apps)
+        host.renderPng()
+        // Saved so, and loaded so.
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertTrue(again.isInDock(phone) && "sample.phone" in again.folders.getValue(folder.id).apps)
+
+        // Out of the dock with its minus: the folder keeps it.
+        model.startEditing()
+        model.askRemoval(Removal.App(phone.id, phone.label, fromDock = true))
+        model.confirmRemoval()
+        assertFalse(model.isInDock(phone))
+        assertTrue("sample.phone" in model.folders.getValue(folder.id).apps)
+        // And the menu puts it in the dock again, still leaving the folder alone.
+        model.toggleDock(phone)
+        assertTrue(model.isInDock(phone))
+        assertTrue(model.isOnHome(phone))
+    }
+
+    @Test
     fun theKeyboardForAFolderNameSqueezesNothingAndCoversNoName() {
         lift("sample.maps")
         liftFinger(moveTo("cell-0-13"))
@@ -1435,9 +1470,9 @@ class LauncherTest {
         val m = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = MemoryStore(older))
         assertEquals(listOf("sample.phone"), m.dockIds)
         assertEquals(listOf(home(*firstPage.toTypedArray())), m.pages)
-        // An app in the dock is not on a page too, and a page holds no app twice.
+        // An app in the dock may be on a page too, but a page holds no app twice.
         val twice = "kpui-launcher 2\ndock sample.mail\npage sample.mail sample.maps sample.maps\n"
-        assertEquals(listOf(page(null, "sample.maps")), LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(twice)).pages)
+        assertEquals(listOf(page("sample.mail", "sample.maps")), LauncherModel(catalog, LauncherClock { "" to "" }, store = MemoryStore(twice)).pages)
     }
 
     // -----------------------------------------------------------------------------------------

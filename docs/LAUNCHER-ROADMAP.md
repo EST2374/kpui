@@ -318,6 +318,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   in `LauncherTest`, screenshots `launcher-widget-narrow` and `-edit`.
 - **"Remove page" asks first (2026-12-18).** The same question as for an app or a widget, with
   how many apps and widgets go with the page (`launcher-remove-page`).
+- **The dock stands apart (2026-12-18).** An app may be in the dock and on a page or in a
+  folder as well, the phone in the dock and in a folder of calls: "Add to dock" leaves the
+  home screen's copy where it is, a drag from the drawer into a folder leaves the dock's, and
+  the dock's minus takes only the dock's copy. A drag out of the dock still moves the app.
+  Renaming a folder no longer squeezes the home screen above the keyboard: it keeps its height
+  (`SystemAppearance.keyboardHeight`) and the panel moves to the top.
 - **Since, from the maintainer's daily use on the S24.** The picker lists the apps that have
   widgets; one tap shows that app's widgets with previews (Android 12's `previewLayout`
   inflated through `RemoteViews`, else `previewImage`). It leaves out providers marked

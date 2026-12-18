@@ -1653,7 +1653,7 @@ class LauncherView(
             text(app.label) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         }
         if (model.editing && source != DragSource.Drawer) {
-            removeBadge("remove") { model.askRemoval(Removal.App(app.id, app.label)) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove") { model.askRemoval(Removal.App(app.id, app.label, fromDock = source == DragSource.Dock)) }.absolute().top((-6).px).left((-2).px)
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
@@ -1662,7 +1662,7 @@ class LauncherView(
             if (shortcuts.isNotEmpty()) separator()
             when {
                 model.isOnHome(app) -> item("Remove from home") { model.removeFromHome(app) }
-                !model.isInDock(app) -> item("Add to home") { model.addToHome(app) }
+                else -> item("Add to home") { model.addToHome(app) }
             }
             when {
                 model.isInDock(app) -> item("Remove from dock") { model.toggleDock(app) }
