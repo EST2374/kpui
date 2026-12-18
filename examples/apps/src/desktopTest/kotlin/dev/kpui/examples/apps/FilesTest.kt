@@ -60,7 +60,7 @@ class FilesTest {
     }
 
     private fun HeadlessWindow.go() {
-        advance(NAV_SLIDE_MILLIS.toLong())
+        advance(Nav.SLIDE_MILLIS.toLong())
         renderFrame()
     }
 

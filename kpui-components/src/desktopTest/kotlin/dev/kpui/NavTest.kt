@@ -1,6 +1,5 @@
-package dev.kpui.examples.apps
+package dev.kpui
 
-import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -8,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** U4 of APPS-ROADMAP.md: one stack of screens and one back for every app. */
+/** The navigation library: one stack of screens and one back, as the example apps use it (U4 of APPS-ROADMAP.md). */
 class NavTest {
     private sealed interface Screen {
         data object Home : Screen
@@ -55,7 +54,7 @@ class NavTest {
         return window to model
     }
 
-    private fun HeadlessWindow.slide() = advance(NAV_SLIDE_MILLIS.toLong())
+    private fun HeadlessWindow.slide() = advance(Nav.SLIDE_MILLIS.toLong())
 
     @Test
     fun backPopsAndLeavesOnlyAtTheFirstScreen() {
@@ -78,7 +77,7 @@ class NavTest {
     fun aPushedScreenSlidesInOverTheOneBelow() {
         val (window, _) = open()
         window.click("open-1")
-        window.advance(NAV_SLIDE_MILLIS / 2L)
+        window.advance(Nav.SLIDE_MILLIS / 2L)
         val half = window.boundsOf("next").x
         assertTrue(half > 0f && half < 390f, "half way in: $half")
         assertTrue(window.find { it.key == "open-1" }.isNotEmpty(), "the screen below is drawn while the new one slides in")
@@ -86,7 +85,7 @@ class NavTest {
         assertEquals(0f, window.boundsOf("next").x)
 
         window.window.back()
-        window.advance(NAV_SLIDE_MILLIS / 2L)
+        window.advance(Nav.SLIDE_MILLIS / 2L)
         assertTrue(window.shows("Item 1"), "the popped screen slides out over the one below")
         assertTrue(window.boundsOf("next").x > 0f)
         window.slide()
@@ -155,7 +154,7 @@ class NavTest {
 
         assertTrue(window.window.back())
         window.renderFrame()
-        window.advance(NAV_SLIDE_MILLIS / 4L)
+        window.advance(Nav.SLIDE_MILLIS / 4L)
         val leaving = window.boundsOf("next").x
         assertTrue(leaving > moved && leaving < 390f, "the pop goes on from where the gesture left the screen: $leaving")
         window.slide()
@@ -176,7 +175,7 @@ class NavTest {
         window.window.backCancelled()
         // The glide starts with the first frame drawn after the change.
         window.renderFrame()
-        window.advance(NAV_SLIDE_MILLIS / 2L)
+        window.advance(Nav.SLIDE_MILLIS / 2L)
         val half = window.boundsOf("next").x
         assertTrue(half > 0f && half < moved, "half way back: $half")
         assertTrue(window.find { it.key == "open-1" }.isNotEmpty(), "the screen below stays drawn until the top one is in place")
@@ -198,7 +197,7 @@ class NavTest {
         assertTrue(window.boundsOf("open-1").x > 0f, "the one below shows on the right")
         window.window.back()
         window.renderFrame()
-        window.advance(NAV_SLIDE_MILLIS / 2L)
+        window.advance(Nav.SLIDE_MILLIS / 2L)
         assertTrue(window.boundsOf("next").x < 0f, "and the popped screen leaves to the left")
         window.slide()
         assertEquals(Screen.Home, model.nav.top)
@@ -258,5 +257,67 @@ class NavTest {
         assertEquals(listOf(Screen.Home, Screen.Item(5)), model.nav.stack)
         assertTrue(model.nav.popTo { it == Screen.Home })
         assertFalse(model.nav.popTo { it == Screen.Home }, "already there")
+    }
+
+    @Test
+    fun aScreensOwnStylesKeepItsBoxInPlace() {
+        val nav = Nav<Screen>(Screen.Home)
+        val view = StyledScreens(nav)
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        host = window
+        window.advance(0)
+        // relative() on the screen once replaced the box's absolute(): the screen shrank to its
+        // content and the slide moved nothing (FEEDBACK.md of the apps, 53).
+        assertEquals(800f, window.boundsOf("fill").height, "the screen fills the host")
+        assertEquals(390f - 24f - 56f, window.boundsOf("fab").x, "the floating button keeps to the screen's right edge")
+        assertEquals(800f - 24f - 56f, window.boundsOf("fab").y, "and to its bottom")
+        nav.push(Screen.Item(1))
+        window.renderFrame() // the frame in which the slide starts
+        window.advance(Nav.SLIDE_MILLIS / 2L)
+        assertTrue(window.boundsOf("item-fill").x > 0f, "the pushed screen slides in although it styles itself")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(0f, window.boundsOf("item-fill").x)
+        assertEquals(800f, window.boundsOf("item-fill").height)
+    }
+
+    @Test
+    fun theHostTakesStyleRulesAndAChainBuildsTheSame() {
+        val nav = Nav<Screen>(Screen.Home)
+        val sheet = StyleSheet.Empty.extend { rule("navhost.screen") { p(10.px) } }
+        val view = ChainedHost(nav, sheet)
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        host = window
+        window.advance(0)
+        assertTrue(window.shows("Home"))
+        assertEquals(390f - 2 * 10f, window.boundsOf("label").width, "the host fills the window's width")
+        assertEquals(10f, window.boundsOf("label").x, "the theme's rule for the screen's box applied")
+        nav.push(Screen.Item(1))
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Item 1"))
+        assertTrue(window.window.back())
+    }
+
+    // The empty onClick handlers make the boxes findable: boundsOf sees elements that take input.
+    private class StyledScreens(val nav: Nav<Screen>) : View() {
+        override fun render(): Element = surface(Themes(light = Theme.light(), dark = Theme.dark())) {
+            col()
+            navHost(nav) { screen ->
+                relative(); p(0.px)
+                when (screen) {
+                    Screen.Home -> {
+                        div { id("fill"); flex1(); onClick { } }
+                        div { id("fab"); absolute(); right(24.px); bottom(24.px); w(56.px); h(56.px); onClick { } }
+                    }
+                    is Screen.Item -> div { id("item-fill"); flex1(); onClick { } }
+                }
+            }
+        }
+    }
+
+    private class ChainedHost(val nav: Nav<Screen>, val sheet: StyleSheet) : View() {
+        override fun render(): Element = surface(Themes(light = Theme.light().copy(styles = sheet), dark = Theme.dark())) {
+            col()
+            add(navHost(nav, key = "chained") { screen -> div { id("label"); onClick { }; text(if (screen == Screen.Home) "Home" else "Item 1") } })
+        }
     }
 }

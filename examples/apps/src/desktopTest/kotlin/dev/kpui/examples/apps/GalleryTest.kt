@@ -264,7 +264,7 @@ class GalleryTest {
         assertTrue(window.shows(albumCount(screenshots)))
 
         window.click("album-${Album.folder("Screenshots")}")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(screenshots, model.album)
         assertTrue(window.shows(albumCount(screenshots)))
         assertFalse(window.shows("Today"), "an album has no day headers")
@@ -279,7 +279,7 @@ class GalleryTest {
         assertEquals(screenshots, model.album, "back from the photo is the album")
         window.advance(0)
         window.click("album-back")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertNull(model.album)
         assertTrue(window.shows("Favourites"))
         assertFalse(model.back(), "the albums are a top page: back leaves the app")
@@ -296,7 +296,7 @@ class GalleryTest {
         model.show(GalleryTab.Albums)
         val favourites = model.albums.first { it.key == Album.FAVOURITES }
         model.openAlbum(model.albums.first { it.name == "Download" })
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         val before = model.album!!.items.size
         source.add(MediaItem(10_000, taken = dates.now(), bucket = "Download", mime = "image/jpeg"))
         window.advance(0)
@@ -306,7 +306,7 @@ class GalleryTest {
         model.back()
         assertTrue(favourites.items.isNotEmpty(), "the samples have favourites")
         model.openAlbum(Album("empty", "Empty", emptyList()))
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertNull(model.album)
     }
 
@@ -345,7 +345,7 @@ class GalleryTest {
         model.show(GalleryTab.Albums)
         window.advance(0)
         window.click("open-trash")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(listOf(second.id), model.trashed.map { it.id })
         assertTrue(window.shows("30 days"), "the days it has left")
         window.click("media-${second.id}")
@@ -385,7 +385,7 @@ class GalleryTest {
         }
         model.back()
         model.openTrash()
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(3, model.trashed.size)
         model.open(model.trashed.first())
         model.deleteShown()
@@ -509,7 +509,7 @@ class GalleryTest {
         window.advance(0)
         assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
         model.openTrash()
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(picked.map { it.id }.toSet(), model.trashed.map { it.id }.toSet())
     }
 

@@ -4,7 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.ImageRequest
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
-import dev.kpui.examples.apps.Nav
+import dev.kpui.Nav
 import dev.kpui.examples.apps.SampleDates
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

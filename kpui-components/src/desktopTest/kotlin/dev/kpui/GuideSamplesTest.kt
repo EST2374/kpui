@@ -215,6 +215,30 @@ val editorKeys = Keymap {
     bind("ctrl-k ctrl-m", OpenMenu)
 }
 
+sealed interface MailScreen {
+    data object Inbox : MailScreen
+    data class Mail(val subject: String) : MailScreen
+}
+
+class MailModel : Entity() {
+    val nav = Nav<MailScreen>(MailScreen.Inbox)
+}
+
+class MailView(private val model: MailModel) : View() {
+    override fun render() = surface {
+        col()
+        navHost(model.nav) { screen ->
+            p(4); gap(2)
+            when (screen) {
+                MailScreen.Inbox -> button("Hello") {
+                    onClick { model.nav.push(MailScreen.Mail("Hello")) }
+                }
+                is MailScreen.Mail -> text("Subject: ${screen.subject}")
+            }
+        }
+    }
+}
+
 // --- Buttons (site/components/buttons.html) --------------------------------------------------------
 
 class ButtonsSample : View() {
@@ -368,6 +392,21 @@ class GuideSamplesTest {
         val window = HeadlessWindow(360, 240) { Counter() }
         window.clickText("+1")
         assertTrue(window.shows("Count: 1"))
+        window.dispose()
+    }
+
+    @Test
+    fun theMailScreensGoForwardAndBack() {
+        val model = MailModel()
+        val window = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(model) }
+        window.advance(0)
+        window.clickText("Hello")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Subject: Hello"))
+        assertTrue(window.window.back())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Hello"))
+        assertEquals(listOf<MailScreen>(MailScreen.Inbox), model.nav.stack)
         window.dispose()
     }
 

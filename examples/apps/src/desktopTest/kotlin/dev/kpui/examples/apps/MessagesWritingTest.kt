@@ -42,7 +42,7 @@ class MessagesWritingTest {
 
     private fun HeadlessWindow.openConversation(id: Long) {
         click("conversation-$id")
-        advance(NAV_SLIDE_MILLIS.toLong())
+        advance(Nav.SLIDE_MILLIS.toLong())
     }
 
     @Test
@@ -120,7 +120,7 @@ class MessagesWritingTest {
         window.window.textInput("Half a thought")
         window.advance(0)
         assertTrue(window.window.back())
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals("Half a thought", runBlocking { store.draft(1) })
         window.advance(0)
         assertTrue(window.shows("Draft:"), "the list says there is a draft")
@@ -129,7 +129,7 @@ class MessagesWritingTest {
         window.openConversation(2)
         assertEquals("", model.draft)
         window.click("back")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         window.openConversation(1)
         window.advance(0)
         assertEquals("Half a thought", model.draft)
@@ -154,7 +154,7 @@ class MessagesWritingTest {
         assertFalse(group.shows("Text message"))
         assertTrue(group.shows("MMS"))
         group.click("back")
-        group.advance(NAV_SLIDE_MILLIS.toLong())
+        group.advance(Nav.SLIDE_MILLIS.toLong())
         group.openConversation(1)
         assertNotNull(group.boundsOf("composer"))
         assertTrue(group.shows("Text message"))
@@ -208,7 +208,7 @@ class MessagesWritingTest {
         window.openConversation(2)
         window.hold("The train is 20 minutes late, sorry")
         window.click("message-forward")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Forward to…"))
         window.openConversation(1)
         window.advance(0)

@@ -10,7 +10,7 @@ import dev.kpui.NotificationResponse
 import dev.kpui.NotificationStyle
 import dev.kpui.RecordedNotifications
 import dev.kpui.SettingsStore
-import dev.kpui.examples.apps.Nav
+import dev.kpui.Nav
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.util.TimeZone

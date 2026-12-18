@@ -56,6 +56,12 @@ in parallel on branches of their own.
    navigation library (routes, a back stack, arguments between screens), shaped by what the
    example apps and the editor ended up needing; and further renderer back ends beyond Skia,
    Android's canvas and WebGPU.
+   Started 2026-12-18 with the navigation library: `Nav` and `navHost`, which the example apps
+   had grown since U4 ([APPS-ROADMAP.md](APPS-ROADMAP.md)), are public API of
+   `kpui-components` (`Navigation.kt`, `NavTest`, the guide's "Screens and back"). Left for it:
+   keeping a screen's element state while it is below the top (FEEDBACK.md of the apps, 32),
+   the stack across an Android activity's recreation (issue #28), and whatever the editor's
+   phone shell and the messenger ask of it.
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to

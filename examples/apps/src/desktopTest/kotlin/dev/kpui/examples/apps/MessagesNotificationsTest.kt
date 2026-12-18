@@ -147,7 +147,7 @@ class MessagesNotificationsTest {
             model.resume()
             window.advance(0)
             window.click("conversation-1")
-            window.advance(NAV_SLIDE_MILLIS.toLong())
+            window.advance(Nav.SLIDE_MILLIS.toLong())
             window.click("conversation-menu")
             window.advance(0)
             window.clickText("Notifications")
