@@ -1042,6 +1042,12 @@ class LauncherView(
                 text("18°") { size(34.px); weight(FontWeight.Light) }
                 text("Berlin") { size(12.px); color(Color.White.withAlpha(0.85f)); ellipsis() }
             }
+            SampleWidget.StripWeather -> {
+                px(12.px); row(); itemsCenter(); gap(8.px); bg(rgb(0x2F6FB5).withAlpha(0.85f)); textColor(Color.White)
+                div { size(22.px); roundedFull(); bg(rgb(0xFFD54F)); flexNone() }
+                text("18°") { size(26.px); weight(FontWeight.Light); flexNone() }
+                text("Berlin") { size(12.px); color(Color.White.withAlpha(0.85f)); ellipsis(); minW(0.px) }
+            }
             SampleWidget.NowPlaying -> {
                 px(14.px); row(); itemsCenter(); gap(12.px); bg(rgb(0x3A2A4A).withAlpha(0.9f)); textColor(Color.White)
                 div { size(40.px); rounded(10.px); bg(rgb(0xE0679F)); flexNone() }

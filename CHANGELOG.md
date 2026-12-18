@@ -14,6 +14,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
+- The launcher example moves apps aside for a widget: one dragged onto apps lands there, and
+  the apps move on in reading order into the page's free cells (shown while the finger rests);
+  one added from the picker takes the top of the page shown, before it goes to another page.
+  The weather example has a 2×1 widget, the temperature and the place in one row.
 - The launcher example asks before "Remove page" takes a page, and says how many apps and
   widgets go with it.
 - The launcher example places widgets narrower than the page (a 2×2 left, in the middle or

@@ -394,6 +394,17 @@
                 android:resource="@xml/weather_widget_small" />
         </receiver>
         <receiver
+            android:name=".WeatherStripWidget"
+            android:label="@string/weather_widget_strip"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_strip" />
+        </receiver>
+        <receiver
             android:name=".WeatherClockWidget"
             android:label="@string/weather_widget_clock"
             android:exported="true">

@@ -836,6 +836,8 @@ class LauncherModel(
         val dragged = widgetDrag?.id
         val onPage = widgets.entries.filter { (id, spot) -> spot.page == index && id != dragged }
         val landing = widgetDrag?.over?.takeIf { it.page == index }
+        // The apps where the widget would land are already moved aside, as for a dragged app.
+        if (landing != null) shown = withWidget(landing, except = dragged) ?: shown
         return shown.mapIndexed { i, id ->
             val widget = onPage.firstOrNull { it.value.covers(i) }
             when {
@@ -1416,17 +1418,41 @@ class LauncherModel(
     /**
      * Puts widget [id], [rows] high and [cols] wide, on page [from] or the first page after it
      * with room, from the top and the left, or on a new page after the last; shows that page.
+     * A page whose free cells are elsewhere takes it too: at the top, with its apps moved aside
+     * ([withWidget]), as Samsung's home screen does.
      */
     private fun addWidget(id: String, rows: Int, from: Int, cols: Int = COLUMNS) {
         val order = (from.coerceIn(0, pages.lastIndex)..pages.lastIndex) + (0 until from.coerceIn(0, pages.lastIndex))
         var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows, cols) }
+        var cells: List<String?>? = null
+        if (spot == null) {
+            for (p in order) {
+                spot = shovedSpot(p, rows, cols) ?: continue
+                cells = withWidget(spot)
+                break
+            }
+        }
         if (spot == null) {
             pages = pages + listOf(emptyPage())
             spot = WidgetSpot(pages.lastIndex, 0, rows, 0, cols)
         }
         changeWidgets(widgets + (id to spot))
+        val moved = cells
+        if (moved != null) {
+            val at = spot.page
+            changeLayout(dockIds, pages.mapIndexed { i, p -> if (i == at) moved else p })
+        }
         page = spot.page
         save()
+    }
+
+    /** The highest, then leftmost place on page [page] for a widget [rows] high and [cols] wide with its apps moved aside, or `null`. */
+    private fun shovedSpot(page: Int, rows: Int, cols: Int): WidgetSpot? {
+        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+            val spot = WidgetSpot(page, row, rows, col, cols)
+            if (withWidget(spot) != null) return spot
+        }
+        return null
     }
 
     /** The highest, then leftmost place on page [page] where a widget [rows] high and [cols] wide fits, or `null`. */
@@ -1444,6 +1470,19 @@ class LauncherModel(
         if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return false
         val blocked = blocked(spot.page, except)
         return (0 until PAGE_SIZE).all { !spot.covers(it) || (cells[it] == null && !blocked[it]) }
+    }
+
+    /**
+     * Page [spot]'s cells with widget [except] at [spot] and the apps it would cover moved
+     * aside, onward in reading order as a dropped app moves them; `null` if [spot] is off the
+     * page, on another widget, or the page has no room for the apps.
+     */
+    private fun withWidget(spot: WidgetSpot, except: String? = null): List<String?>? {
+        val cells = pages.getOrNull(spot.page) ?: return null
+        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return null
+        val blocked = blocked(spot.page, except)
+        if ((0 until PAGE_SIZE).any { spot.covers(it) && blocked[it] }) return null
+        return shove(cells, spot, blocked)
     }
 
     /**
@@ -1471,8 +1510,8 @@ class LauncherModel(
     /**
      * Where the dragged widget lands with the finger over cell [index] of page [page]: the band
      * of rows that starts at the finger's row, or the one that ends there, and for a narrow
-     * widget the columns that start at the finger's, or end there; `null` if something is in
-     * the way.
+     * widget the columns that start at the finger's, or end there. Apps there move aside
+     * ([withWidget]); `null` if another widget is in the way or the page has no room for them.
      */
     private fun widgetSpotAt(drag: WidgetDrag, page: Int, index: Int): WidgetSpot? {
         val spot = widgets[drag.id] ?: return null
@@ -1481,7 +1520,7 @@ class LauncherModel(
         for (r in listOf(row, row - spot.rows + 1).distinct()) {
             for (c in listOf(col, col - spot.cols + 1).distinct()) {
                 val candidate = WidgetSpot(page, r, spot.rows, c, spot.cols)
-                if (fitsWidget(candidate, except = drag.id)) return candidate
+                if (withWidget(candidate, except = drag.id) != null) return candidate
             }
         }
         return null
@@ -1651,8 +1690,13 @@ class LauncherModel(
             when {
                 widget.removing -> changeWidgets(widgets - widget.id)
                 widget.over != null -> {
-                    changeWidgets(widgets + (widget.id to widget.over))
-                    page = widget.over.page
+                    val cells = withWidget(widget.over, except = widget.id)
+                    if (cells != null) {
+                        changeWidgets(widgets + (widget.id to widget.over))
+                        changeLayout(dockIds, withoutDraggedOpenPage(pages.mapIndexed { i, p -> if (i == widget.over.page) cells else p }))
+                        page = widget.over.page
+                        return
+                    }
                 }
             }
             changeLayout(dockIds, withoutDraggedOpenPage(pages))
@@ -1976,6 +2020,47 @@ class LauncherModel(
          * up to the next free cell; with none after it, the ones before it move back. `null`
          * when no cell is free.
          */
+        /**
+         * [cells] with the apps under [spot] moved out: each goes on in reading order and pushes
+         * the apps after it along, as far as the next free cell (cells under [blocked] are
+         * skipped); what finds none there takes the free cells before the widget, from its end.
+         * `null` if the page has too few free cells.
+         */
+        internal fun shove(cells: List<String?>, spot: WidgetSpot, blocked: BooleanArray): List<String?>? {
+            val result = cells.toMutableList()
+            val moving = ArrayDeque<String>()
+            for (i in result.indices) {
+                if (blocked[i]) continue
+                if (spot.covers(i)) {
+                    result[i]?.let { moving.addLast(it) }
+                    result[i] = null
+                    continue
+                }
+                if (moving.isEmpty()) continue
+                val here = result[i]
+                result[i] = moving.removeFirst()
+                if (here != null) moving.addLast(here)
+            }
+            // Left over at the page's end: back into the gaps before, the nearest first, so the
+            // order stays as it was.
+            for (i in result.indices.reversed()) {
+                if (moving.isEmpty()) break
+                if (blocked[i] || spot.covers(i) || result[i] != null) continue
+                // Everything between this gap and the end moves one back to keep the order.
+                var j = i
+                var k = i + 1
+                while (k < result.size) {
+                    if (!blocked[k] && !spot.covers(k)) {
+                        result[j] = result[k]
+                        j = k
+                    }
+                    k++
+                }
+                result[j] = moving.removeFirst()
+            }
+            return if (moving.isEmpty()) result else null
+        }
+
         private fun place(cells: List<String?>, at: Int, id: String, blocked: BooleanArray): List<String?>? {
             if (blocked[at]) return null
             val result = cells.toMutableList()

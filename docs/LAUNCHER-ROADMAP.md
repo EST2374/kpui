@@ -316,6 +316,15 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   still span it. On the page, rows of apps and the rows of widgets make bands, and a narrow
   widget lies over its cells in a box of its columns. `aNarrowWidgetStandsLeftInTheMiddle...`
   in `LauncherTest`, screenshots `launcher-widget-narrow` and `-edit`.
+- **Apps move aside for widgets (2026-12-18, the maintainer's wish).** A widget dragged onto
+  apps lands there: the apps it covers move on in reading order and push the ones after them
+  as far as the next free cell; what finds none takes the free cells before the widget. While
+  the finger rests, the page already shows them there, as for a dragged app. A widget added
+  from the picker takes the top of the page shown with its apps moved aside, when no free
+  rows are left and the page has room for them, before it goes to another page. Another
+  widget still blocks: widgets do not push each other. `aClockOverAppsMovesThemAside` and
+  `aWidgetWhereAPageIsFullOfAppsLandsNowhere` in `LauncherTest`, screenshot
+  `launcher-widget-shove`.
 - **"Remove page" asks first (2026-12-18).** The same question as for an app or a widget, with
   how many apps and widgets go with the page (`launcher-remove-page`).
 - **The dock stands apart (2026-12-18).** An app may be in the dock and on a page or in a
