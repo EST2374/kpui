@@ -85,10 +85,29 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
      continuous and has momentum;
    - menus and popovers open where they should, also near a screen's edge.
 3. **Input methods.** Typing in a text field with the emoji panel (Win+. or Ctrl+Cmd+Space) and
-   with a Japanese or Chinese input method: the composition is shown where the caret is.
-4. **Screen readers.** NVDA on Windows after `jabswitch -enable` (the Java Access Bridge),
-   VoiceOver on macOS (Cmd+F5): buttons, fields and lists are announced with their names; see
-   [ACCESSIBILITY.md](ACCESSIBILITY.md).
+   with a Japanese or Chinese input method: the composition is shown where the caret is. On
+   Windows the input methods come with their languages, added and taken away again in
+   PowerShell (the display language stays as it is); Win+Space switches between them:
+
+   ```powershell
+   $l = Get-WinUserLanguageList; $l.Add("zh-CN"); $l.Add("ja-JP"); Set-WinUserLanguageList $l -Force
+   ```
+
+   ```powershell
+   Set-WinUserLanguageList ((Get-WinUserLanguageList) | Where-Object { $_.LanguageTag -notin "zh-Hans-CN", "ja" }) -Force
+   ```
+
+   This check needs a person at a keyboard. Keys sent by a program (`SendInput`, a test robot)
+   reach the window past the input method: on 2026-12-18 Microsoft Pinyin, switched on in the
+   window and opened, let `nihao` through as Latin letters in kpui's gallery and in a plain
+   Swing `JTextField` of the same JDK alike.
+4. **Screen readers.** NVDA on Windows after `jabswitch -enable` (the Java Access Bridge, which
+   writes `%USERPROFILE%\.accessibility.properties`; `jabswitch -disable` undoes it), VoiceOver
+   on macOS (Cmd+F5): buttons, fields and lists are announced with their names; see
+   [ACCESSIBILITY.md](ACCESSIBILITY.md). NVDA's speech viewer (NVDA+N, Tools) shows what it
+   says as text. Close a program that does not respond first: on 2026-12-18 NVDA, started
+   behind such a window, opened no speech viewer. NVDA runs with raised rights, so only NVDA+Q,
+   or its icon in the tray, ends it.
 5. **The example apps:** `gradlew.bat :examples:desktop:runChat`, `runMusic`, `runLauncher`, and
    the editor with `gradlew.bat :examples:editor:desktop:run --args=README.md` (paths with
    backslashes and drive letters, a file with CRLF line endings).
