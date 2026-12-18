@@ -6,14 +6,19 @@ plugins {
 
 // The gallery as a native program (roadmap M6): no JVM, one binary, wgpu-native's library and
 // AccessKit's, which the program loads to talk to screen readers (and runs without).
-// Linux for now. Run it with ./gradlew :examples:native:runReleaseExecutableLinuxX64, with
+// Run it with ./gradlew :examples:native:runReleaseExecutableLinuxX64, with
 // -PrunArgs=--bench for what a frame costs or -PrunArgs=--startup for its start; pack it with
-// ./gradlew :examples:native:linuxTarball.
+// ./gradlew :examples:native:linuxTarball. On Windows (roadmap M6 part 6, built there with
+// -Pkpui.allNativeTargets and MSYS2's libraries, see kpui-native) runReleaseExecutableMingwX64.
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 // 64-bit ARM (roadmap M11), cross-compiled against the arm64 sysroot the root project fetches.
 val linuxArm64Sysroot = rootProject.extra["linuxArm64Sysroot"] as File
 val wgpuNativeLinuxArm64Directory = rootProject.extra["wgpuNativeLinuxArm64Directory"] as File
+// Windows: as in kpui-native, only built on Windows and with the libraries' Windows targets.
+val windowsTarget = System.getProperty("os.name").lowercase().contains("windows") &&
+    providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)
+val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
 
 kotlin {
     linuxX64 {
@@ -36,6 +41,19 @@ kotlin {
             if (buildType == NativeBuildType.DEBUG) linkerOpts("-rpath", "$lib")
         }
     }
+    if (windowsTarget) mingwX64 {
+        compilations.getByName("main").cinterops.create("memory") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/memory.def"))
+            packageName("dev.kpui.examples.native.memory")
+        }
+        binaries.executable {
+            entryPoint = "dev.kpui.examples.native.main"
+            baseName = "kpui-gallery"
+            // MSYS2's import libraries, and wgpu-native's (MSVC's) taken by its path. Windows finds
+            // the DLLs next to the program or on PATH; there is no run path.
+            linkerOpts("-L${mingwPrefix.resolve("lib")}", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
+        }
+    }
 
     sourceSets {
         all { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
@@ -47,7 +65,8 @@ kotlin {
     }
 }
 
-tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && !it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative") }
 tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.configureEach {
     dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
 }
@@ -60,10 +79,16 @@ tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {
     )
 }
 
+// On Windows the same through PATH: MSYS2's libraries and wgpu-native's.
+tasks.matching { it.name.startsWith("run") && it.name.endsWith("ExecutableMingwX64") }.configureEach {
+    val path = listOf(mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, System.getenv("PATH").orEmpty())
+    (this as AbstractExecTask<*>).environment("PATH", path.joinToString(File.pathSeparator))
+}
+
 // A native run task is a plain Exec task, which has no --args option (only JavaExec does), so
 // the program's arguments come in as a property: -PrunArgs="--bench".
 val runArgs = providers.gradleProperty("runArgs").orNull?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
-tasks.matching { it.name.startsWith("run") && it.name.endsWith("ExecutableLinuxX64") }.configureEach {
+tasks.matching { it.name.startsWith("run") && (it.name.endsWith("ExecutableLinuxX64") || it.name.endsWith("ExecutableMingwX64")) }.configureEach {
     (this as AbstractExecTask<*>).args(runArgs)
 }
 

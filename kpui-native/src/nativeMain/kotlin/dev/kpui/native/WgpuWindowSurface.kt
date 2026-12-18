@@ -3,21 +3,13 @@ package dev.kpui.native
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
-import dev.kpui.native.sdl.SDL_GetCurrentVideoDriver
-import dev.kpui.native.sdl.SDL_GetNumberProperty
-import dev.kpui.native.sdl.SDL_GetPointerProperty
-import dev.kpui.native.sdl.SDL_GetWindowProperties
-import dev.kpui.native.sdl.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER
-import dev.kpui.native.sdl.SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER
-import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_DISPLAY_POINTER
-import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_WINDOW_NUMBER
 import dev.kpui.native.wgpu.*
 import kotlinx.cinterop.*
 
 /**
  * Draws an SDL window's frames with WebGPU, the native counterpart of kpui-wgpu's
- * `WgpuDesktopSurface`: a surface on the window's Wayland surface or X11 window, presented in
- * step with the display (vsync).
+ * `WgpuDesktopSurface`: a surface on the window's Wayland surface or X11 window (Linux) or its
+ * HWND (Windows), presented in step with the display (vsync).
  */
 internal class WgpuWindowSurface private constructor(
     private val context: WgpuContext,
@@ -81,31 +73,15 @@ internal class WgpuWindowSurface private constructor(
 
     companion object {
         /**
-         * A WebGPU surface on [window], or null if there is no adapter, or SDL's video driver is
-         * neither Wayland nor X11 (the offscreen driver of the tests, for instance).
+         * A WebGPU surface on [window], or null if there is no adapter, or SDL's video driver
+         * gives no window WebGPU can draw on (the offscreen driver of the tests, for instance).
          */
         fun create(window: CPointer<cnames.structs.SDL_Window>, atlas: GlyphAtlas, images: ImageStore): WgpuWindowSurface? {
-            val driver = SDL_GetCurrentVideoDriver()?.toKString()
-            if (driver != "wayland" && driver != "x11") return null
+            if (!hasSurfaceSource()) return null
             val context = WgpuContext.shared ?: return null.also { println("kpui: no WebGPU adapter; drawing on the CPU") }
-            val properties = SDL_GetWindowProperties(window)
             val surface = memScoped {
                 val descriptor = zeroed<WGPUSurfaceDescriptor>()
-                if (driver == "wayland") {
-                    val source = zeroed<WGPUSurfaceSourceWaylandSurface>()
-                    source.chain.sType = WGPUSType_SurfaceSourceWaylandSurface
-                    source.display = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null)
-                    source.surface = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null)
-                    if (source.display == null || source.surface == null) return null
-                    descriptor.nextInChain = source.chain.ptr
-                } else {
-                    val source = zeroed<WGPUSurfaceSourceXlibWindow>()
-                    source.chain.sType = WGPUSType_SurfaceSourceXlibWindow
-                    source.display = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, null)
-                    source.window = SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0).toULong()
-                    if (source.display == null || source.window == 0uL) return null
-                    descriptor.nextInChain = source.chain.ptr
-                }
+                if (!chainSurfaceSource(window, descriptor)) return null
                 wgpuInstanceCreateSurface(context.instance, descriptor.ptr)
             } ?: return null
 

@@ -103,7 +103,7 @@ class SdlWindow internal constructor(
     private var inputArea: dev.kpui.Rect? = null
 
     /** What tells screen readers about the window; null where AccessKit's library is missing. */
-    internal val accessibility: NativeAccessibility?
+    internal val accessibility: WindowAccessibility?
 
     init {
         val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
@@ -127,7 +127,7 @@ class SdlWindow internal constructor(
         id = SDL_GetWindowID(sdl)
         window = Window(this, root)
         loop.register(this)
-        accessibility = NativeAccessibility.create(this, loop.accessibilityType)
+        accessibility = windowAccessibility(this, loop.accessibilityType)
         // Shown before the first frame: on Wayland a surface takes no picture before it is a window.
         SDL_ShowWindow(sdl)
         drawIfWanted(nowMillis())

@@ -53,8 +53,9 @@ abstract class FetchWgpuNative : DefaultTask() {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
                 // Only the shared library and the headers: nothing else from the archive is used.
+                // On Windows also the DLL's import library, which kpui-native's mingwX64 programs link.
                 val keep = !entry.isDirectory && (name.startsWith("include/") ||
-                    (name.startsWith("lib/") && !name.endsWith(".a") && !name.endsWith(".lib")))
+                    (name.startsWith("lib/") && !name.endsWith(".a") && (!name.endsWith(".lib") || name.endsWith(".dll.lib"))))
                 if (!keep || name.contains("..")) continue
                 val file = out.resolve(name)
                 file.parentFile.mkdirs()
