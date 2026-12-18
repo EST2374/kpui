@@ -836,7 +836,7 @@ private fun appShots(shot: Shot) {
             window.click("feedback")
             window.advance(0)
             window.click("feedback-bug")
-            window.window.click("feedback-text")
+            window.window.clickText("What happened, and what did you expect?")
             window.window.textInput("The list jumps when I delete a note.")
             window.advance(300)
         }

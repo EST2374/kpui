@@ -119,7 +119,7 @@ class FeedbackButton(
                     }
                 }
             }
-            textArea(text, placeholder = placeholder(kind), minLines = 4, style = { id("feedback-text") }) { text = it }
+            textArea(text, placeholder = placeholder(kind), minLines = 4) { text = it }
             checkbox(details, "Add the app, kpui's version and the platform (${Feedback.platform})") { details = it }
             div {
                 row(); gap(8.px); justifyEnd()
