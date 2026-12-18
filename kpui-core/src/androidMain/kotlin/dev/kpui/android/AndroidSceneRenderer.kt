@@ -298,6 +298,35 @@ class AndroidSceneRenderer : SceneVisitor {
         inPlace?.invoke(target(), key, x, y)
     }
 
+    private val vertexPaint = Paint().apply { color = Color.White.argb }
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
+        if (count == 0) return
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        if (Build.VERSION.SDK_INT < 29 && canvas.isHardwareAccelerated) {
+            // Before Android 10 a hardware canvas skips drawVertices: each triangle as a path in
+            // the colour of its middle. Slow, and without the blend across it, but there.
+            resetPaint()
+            for (t in 0 until count) {
+                path.rewind()
+                path.fillType = AndroidPath.FillType.WINDING
+                path.moveTo(xy[6 * t], xy[6 * t + 1])
+                path.lineTo(xy[6 * t + 2], xy[6 * t + 3])
+                path.lineTo(xy[6 * t + 4], xy[6 * t + 5])
+                path.close()
+                paint.color = Color(colors[3 * t]).mix(Color(colors[3 * t + 1]), 0.5f).mix(Color(colors[3 * t + 2]), 1f / 3f).argb
+                canvas.drawPath(path, paint)
+            }
+        } else {
+            canvas.drawVertices(
+                Canvas.VertexMode.TRIANGLES, count * 6, xy, 0, null, 0, colors, 0, null, 0, 0, vertexPaint,
+            )
+        }
+        canvas.restore()
+    }
+
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()
         val p = source.coordinates

@@ -44,6 +44,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     val id = frame.texture(c)
                     for (i in 0 until frame.count(c)) image(frame, frame.first(c) + i, store, id, current)
                 }
+                GpuFrame.DRAW_TRIANGLES -> for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current)
                 GpuFrame.BEGIN_LAYER -> {
                     if (layers.size <= depth) layers.add(IntArray(frame.width * frame.height))
                     val layer = layers[depth]
@@ -377,6 +378,68 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
     }
 
     // -----------------------------------------------------------------------------------------
+    // Triangles
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * A triangle as a GPU rasterises it without multisampling: a pixel is in when its centre
+     * is inside, and a centre exactly on an edge counts for the top and left edges only, so
+     * that two triangles sharing an edge draw each pixel along it once. The colours of the
+     * corners, premultiplied, are blended by where the centre lies between them.
+     */
+    private fun triangle(frame: GpuFrame, index: Int, target: IntArray) {
+        val d = frame.triangles.data
+        val at = index * TriangleInstance.SIZE
+        val x0 = d[at]
+        val y0 = d[at + 1]
+        var x1 = d[at + 2]
+        var y1 = d[at + 3]
+        var x2 = d[at + 4]
+        var y2 = d[at + 5]
+        var c1 = at + TriangleInstance.COLORS + 4
+        var c2 = at + TriangleInstance.COLORS + 8
+        val c0 = at + TriangleInstance.COLORS
+        var area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+        if (area == 0f) return
+        if (area < 0f) {
+            // The same triangle the other way round, so that inside is where all edges are positive.
+            val tx = x1; x1 = x2; x2 = tx
+            val ty = y1; y1 = y2; y2 = ty
+            val tc = c1; c1 = c2; c2 = tc
+            area = -area
+        }
+        // With y downwards and the corners clockwise on screen, a top edge runs right along a
+        // row and a left edge runs up.
+        val topLeft0 = isTopLeft(x1, y1, x2, y2)
+        val topLeft1 = isTopLeft(x2, y2, x0, y0)
+        val topLeft2 = isTopLeft(x0, y0, x1, y1)
+        val r0 = d[c0] * d[c0 + 3]; val g0 = d[c0 + 1] * d[c0 + 3]; val b0 = d[c0 + 2] * d[c0 + 3]; val a0 = d[c0 + 3]
+        val r1 = d[c1] * d[c1 + 3]; val g1 = d[c1 + 1] * d[c1 + 3]; val b1 = d[c1 + 2] * d[c1 + 3]; val a1 = d[c1 + 3]
+        val r2 = d[c2] * d[c2 + 3]; val g2 = d[c2 + 1] * d[c2 + 3]; val b2 = d[c2 + 2] * d[c2 + 3]; val a2 = d[c2 + 3]
+        val left = min(x0, min(x1, x2))
+        val top = min(y0, min(y1, y2))
+        val right = max(x0, max(x1, x2))
+        val bottom = max(y0, max(y1, y2))
+        forPixels(frame, d, at + TriangleInstance.CLIP_RECT, left, top, right, bottom) { px, py, clip, pixel ->
+            val w0 = edge(x1, y1, x2, y2, px, py)
+            val w1 = edge(x2, y2, x0, y0, px, py)
+            val w2 = edge(x0, y0, x1, y1, px, py)
+            if (w0 < 0f || w1 < 0f || w2 < 0f) return@forPixels
+            if ((w0 == 0f && !topLeft0) || (w1 == 0f && !topLeft1) || (w2 == 0f && !topLeft2)) return@forPixels
+            val l0 = w0 / area
+            val l1 = w1 / area
+            val l2 = w2 / area
+            blend(
+                target, pixel,
+                (r0 * l0 + r1 * l1 + r2 * l2) * clip,
+                (g0 * l0 + g1 * l1 + g2 * l2) * clip,
+                (b0 * l0 + b1 * l1 + b2 * l2) * clip,
+                (a0 * l0 + a1 * l1 + a2 * l2) * clip,
+            )
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Shared
     // -----------------------------------------------------------------------------------------
 
@@ -447,6 +510,14 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             val outside = sqrt(max(dx, 0f) * max(dx, 0f) + max(dy, 0f) * max(dy, 0f))
             return outside + min(max(dx, dy), 0f) - radius
         }
+
+        /** Twice the area of the triangle a, b, p: positive when p is to the right of a to b on screen. */
+        fun edge(ax: Float, ay: Float, bx: Float, by: Float, px: Float, py: Float): Float =
+            (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+
+        /** Whether the edge from a to b of a clockwise triangle (on screen) is a top or a left one. */
+        fun isTopLeft(ax: Float, ay: Float, bx: Float, by: Float): Boolean =
+            (ay == by && bx > ax) || by < ay
 
         /** How much of a pixel lies inside an edge at signed [distance] from its centre. */
         fun coverage(distance: Float): Float = (0.5f - distance).coerceIn(0f, 1f)

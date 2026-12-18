@@ -395,6 +395,7 @@ abstract interface dev.kpui/SceneVisitor { // dev.kpui/SceneVisitor|null[0]
     abstract fun quad(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Fill?, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color) // dev.kpui/SceneVisitor.quad|quad(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Fill?;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
     abstract fun shadow(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/BoxShadow) // dev.kpui/SceneVisitor.shadow|shadow(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.BoxShadow){}[0]
     abstract fun text(dev.kpui/TextLayout, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.text|text(dev.kpui.TextLayout;kotlin.Float;kotlin.Float){}[0]
+    abstract fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
     abstract fun vector(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color, dev.kpui/Color, kotlin/Float) // dev.kpui/SceneVisitor.vector|vector(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color;dev.kpui.Color;kotlin.Float){}[0]
     open fun glyphShadow(dev.kpui/GlyphRun, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.glyphShadow|glyphShadow(dev.kpui.GlyphRun;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun platformView(kotlin/Any, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.platformView|platformView(kotlin.Any;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
@@ -579,6 +580,21 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
             final fun <get-x>(): kotlin/Float // dev.kpui/DrawOp.Text.x.<get-x>|<get-x>(){}[0]
         final val y // dev.kpui/DrawOp.Text.y|{}y[0]
             final fun <get-y>(): kotlin/Float // dev.kpui/DrawOp.Text.y.<get-y>|<get-y>(){}[0]
+    }
+
+    final class Triangles : dev.kpui/DrawOp { // dev.kpui/DrawOp.Triangles|null[0]
+        constructor <init>(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/DrawOp.Triangles.<init>|<init>(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
+
+        final val colors // dev.kpui/DrawOp.Triangles.colors|{}colors[0]
+            final fun <get-colors>(): kotlin/IntArray // dev.kpui/DrawOp.Triangles.colors.<get-colors>|<get-colors>(){}[0]
+        final val count // dev.kpui/DrawOp.Triangles.count|{}count[0]
+            final fun <get-count>(): kotlin/Int // dev.kpui/DrawOp.Triangles.count.<get-count>|<get-count>(){}[0]
+        final val x // dev.kpui/DrawOp.Triangles.x|{}x[0]
+            final fun <get-x>(): kotlin/Float // dev.kpui/DrawOp.Triangles.x.<get-x>|<get-x>(){}[0]
+        final val xy // dev.kpui/DrawOp.Triangles.xy|{}xy[0]
+            final fun <get-xy>(): kotlin/FloatArray // dev.kpui/DrawOp.Triangles.xy.<get-xy>|<get-xy>(){}[0]
+        final val y // dev.kpui/DrawOp.Triangles.y|{}y[0]
+            final fun <get-y>(): kotlin/Float // dev.kpui/DrawOp.Triangles.y.<get-y>|<get-y>(){}[0]
     }
 
     final class Vector : dev.kpui/DrawOp { // dev.kpui/DrawOp.Vector|null[0]
@@ -778,6 +794,23 @@ final class dev.kpui/Breakpoints { // dev.kpui/Breakpoints|null[0]
     final fun toString(): kotlin/String // dev.kpui/Breakpoints.toString|toString(){}[0]
 }
 
+final class dev.kpui/Camera { // dev.kpui/Camera|null[0]
+    constructor <init>(dev.kpui/Point3D, dev.kpui/Point3D = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Point3D = ...) // dev.kpui/Camera.<init>|<init>(dev.kpui.Point3D;dev.kpui.Point3D;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Point3D){}[0]
+
+    final val far // dev.kpui/Camera.far|{}far[0]
+        final fun <get-far>(): kotlin/Float // dev.kpui/Camera.far.<get-far>|<get-far>(){}[0]
+    final val fieldOfView // dev.kpui/Camera.fieldOfView|{}fieldOfView[0]
+        final fun <get-fieldOfView>(): kotlin/Float // dev.kpui/Camera.fieldOfView.<get-fieldOfView>|<get-fieldOfView>(){}[0]
+    final val near // dev.kpui/Camera.near|{}near[0]
+        final fun <get-near>(): kotlin/Float // dev.kpui/Camera.near.<get-near>|<get-near>(){}[0]
+    final val position // dev.kpui/Camera.position|{}position[0]
+        final fun <get-position>(): dev.kpui/Point3D // dev.kpui/Camera.position.<get-position>|<get-position>(){}[0]
+    final val target // dev.kpui/Camera.target|{}target[0]
+        final fun <get-target>(): dev.kpui/Point3D // dev.kpui/Camera.target.<get-target>|<get-target>(){}[0]
+    final val up // dev.kpui/Camera.up|{}up[0]
+        final fun <get-up>(): dev.kpui/Point3D // dev.kpui/Camera.up.<get-up>|<get-up>(){}[0]
+}
+
 final class dev.kpui/Canvas : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Canvas|null[0]
     constructor <init>(kotlin/Function1<dev.kpui/PaintScope, kotlin/Unit>) // dev.kpui/Canvas.<init>|<init>(kotlin.Function1<dev.kpui.PaintScope,kotlin.Unit>){}[0]
 
@@ -920,6 +953,17 @@ final class dev.kpui/EnterEvent : dev.kpui/InputEvent { // dev.kpui/EnterEvent|n
         final fun <get-text>(): kotlin/String // dev.kpui/EnterEvent.text.<get-text>|<get-text>(){}[0]
 
     final fun replace(kotlin/Int, kotlin/Int, kotlin/String) // dev.kpui/EnterEvent.replace|replace(kotlin.Int;kotlin.Int;kotlin.String){}[0]
+}
+
+final class dev.kpui/Fog { // dev.kpui/Fog|null[0]
+    constructor <init>(dev.kpui/Color, kotlin/Float, kotlin/Float) // dev.kpui/Fog.<init>|<init>(dev.kpui.Color;kotlin.Float;kotlin.Float){}[0]
+
+    final val color // dev.kpui/Fog.color|{}color[0]
+        final fun <get-color>(): dev.kpui/Color // dev.kpui/Fog.color.<get-color>|<get-color>(){}[0]
+    final val end // dev.kpui/Fog.end|{}end[0]
+        final fun <get-end>(): kotlin/Float // dev.kpui/Fog.end.<get-end>|<get-end>(){}[0]
+    final val start // dev.kpui/Fog.start|{}start[0]
+        final fun <get-start>(): kotlin/Float // dev.kpui/Fog.start.<get-start>|<get-start>(){}[0]
 }
 
 final class dev.kpui/FontMetrics { // dev.kpui/FontMetrics|null[0]
@@ -1232,6 +1276,26 @@ final class dev.kpui/LayoutNode { // dev.kpui/LayoutNode|null[0]
         final fun <set-y>(kotlin/Float) // dev.kpui/LayoutNode.y.<set-y>|<set-y>(kotlin.Float){}[0]
 }
 
+final class dev.kpui/Lighting { // dev.kpui/Lighting|null[0]
+    constructor <init>(dev.kpui/Point3D = ..., dev.kpui/Color = ..., dev.kpui/Color = ..., kotlin.collections/List<dev.kpui/PointLight> = ..., dev.kpui/Fog? = ...) // dev.kpui/Lighting.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;dev.kpui.Color;kotlin.collections.List<dev.kpui.PointLight>;dev.kpui.Fog?){}[0]
+
+    final val ambient // dev.kpui/Lighting.ambient|{}ambient[0]
+        final fun <get-ambient>(): dev.kpui/Color // dev.kpui/Lighting.ambient.<get-ambient>|<get-ambient>(){}[0]
+    final val color // dev.kpui/Lighting.color|{}color[0]
+        final fun <get-color>(): dev.kpui/Color // dev.kpui/Lighting.color.<get-color>|<get-color>(){}[0]
+    final val direction // dev.kpui/Lighting.direction|{}direction[0]
+        final fun <get-direction>(): dev.kpui/Point3D // dev.kpui/Lighting.direction.<get-direction>|<get-direction>(){}[0]
+    final val fog // dev.kpui/Lighting.fog|{}fog[0]
+        final fun <get-fog>(): dev.kpui/Fog? // dev.kpui/Lighting.fog.<get-fog>|<get-fog>(){}[0]
+    final val points // dev.kpui/Lighting.points|{}points[0]
+        final fun <get-points>(): kotlin.collections/List<dev.kpui/PointLight> // dev.kpui/Lighting.points.<get-points>|<get-points>(){}[0]
+
+    final object Companion { // dev.kpui/Lighting.Companion|null[0]
+        final val Default // dev.kpui/Lighting.Companion.Default|{}Default[0]
+            final fun <get-Default>(): dev.kpui/Lighting // dev.kpui/Lighting.Companion.Default.<get-Default>|<get-Default>(){}[0]
+    }
+}
+
 final class dev.kpui/LinearGradient : dev.kpui/Fill { // dev.kpui/LinearGradient|null[0]
     constructor <init>(kotlin/Float, kotlin.collections/List<dev.kpui/LinearGradient.Stop>) // dev.kpui/LinearGradient.<init>|<init>(kotlin.Float;kotlin.collections.List<dev.kpui.LinearGradient.Stop>){}[0]
 
@@ -1305,6 +1369,36 @@ final class dev.kpui/MemorySettingsHost : dev.kpui/SettingsHost { // dev.kpui/Me
 
     final fun read(kotlin/String): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui/MemorySettingsHost.read|read(kotlin.String){}[0]
     final fun write(kotlin/String, kotlin/String, kotlin/String?) // dev.kpui/MemorySettingsHost.write|write(kotlin.String;kotlin.String;kotlin.String?){}[0]
+}
+
+final class dev.kpui/Mesh { // dev.kpui/Mesh|null[0]
+    constructor <init>() // dev.kpui/Mesh.<init>|<init>(){}[0]
+
+    final var triangleCount // dev.kpui/Mesh.triangleCount|{}triangleCount[0]
+        final fun <get-triangleCount>(): kotlin/Int // dev.kpui/Mesh.triangleCount.<get-triangleCount>|<get-triangleCount>(){}[0]
+    final var vertexCount // dev.kpui/Mesh.vertexCount|{}vertexCount[0]
+        final fun <get-vertexCount>(): kotlin/Int // dev.kpui/Mesh.vertexCount.<get-vertexCount>|<get-vertexCount>(){}[0]
+
+    final fun add(dev.kpui/Mesh, dev.kpui/Transform3D? = ...): dev.kpui/Mesh // dev.kpui/Mesh.add|add(dev.kpui.Mesh;dev.kpui.Transform3D?){}[0]
+    final fun clear(): dev.kpui/Mesh // dev.kpui/Mesh.clear|clear(){}[0]
+    final fun color(kotlin/Int): dev.kpui/Color // dev.kpui/Mesh.color|color(kotlin.Int){}[0]
+    final fun corner(kotlin/Int, kotlin/Int): kotlin/Int // dev.kpui/Mesh.corner|corner(kotlin.Int;kotlin.Int){}[0]
+    final fun normal(kotlin/Int): dev.kpui/Point3D // dev.kpui/Mesh.normal|normal(kotlin.Int){}[0]
+    final fun position(kotlin/Int): dev.kpui/Point3D // dev.kpui/Mesh.position|position(kotlin.Int){}[0]
+    final fun recolor(dev.kpui/Color): dev.kpui/Mesh // dev.kpui/Mesh.recolor|recolor(dev.kpui.Color){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Mesh.toString|toString(){}[0]
+    final fun triangle(kotlin/Int, kotlin/Int, kotlin/Int): dev.kpui/Mesh // dev.kpui/Mesh.triangle|triangle(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun vertex(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color): kotlin/Int // dev.kpui/Mesh.vertex|vertex(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
+
+    final object Companion { // dev.kpui/Mesh.Companion|null[0]
+        final fun box(kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color): dev.kpui/Mesh // dev.kpui/Mesh.Companion.box|box(kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
+        final fun cone(kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.cone|cone(kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Int;kotlin.Boolean){}[0]
+        final fun cylinder(kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.cylinder|cylinder(kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Int;kotlin.Boolean){}[0]
+        final fun extrude(dev.kpui/Path, kotlin/Float, dev.kpui/Color, kotlin/Float = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.extrude|extrude(dev.kpui.Path;kotlin.Float;dev.kpui.Color;kotlin.Float){}[0]
+        final fun lathe(kotlin.collections/List<dev.kpui/Point>, dev.kpui/Color, kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.lathe|lathe(kotlin.collections.List<dev.kpui.Point>;dev.kpui.Color;kotlin.Int;kotlin.Boolean){}[0]
+        final fun plane(kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Int = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.plane|plane(kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Int){}[0]
+        final fun sphere(kotlin/Float, dev.kpui/Color, kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.sphere|sphere(kotlin.Float;dev.kpui.Color;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    }
 }
 
 final class dev.kpui/MinMax : dev.kpui/GridTrack { // dev.kpui/MinMax|null[0]
@@ -1513,6 +1607,7 @@ final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]
     final fun line(dev.kpui/Point, dev.kpui/Point, dev.kpui/Color, kotlin/Float = ...) // dev.kpui/PaintScope.line|line(dev.kpui.Point;dev.kpui.Point;dev.kpui.Color;kotlin.Float){}[0]
     final fun path(dev.kpui/Path, dev.kpui/Color? = ..., dev.kpui/Color? = ..., kotlin/Float = ...) // dev.kpui/PaintScope.path|path(dev.kpui.Path;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
     final fun quad(dev.kpui/Rect, dev.kpui/Fill?, kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ...) // dev.kpui/PaintScope.quad|quad(dev.kpui.Rect;dev.kpui.Fill?;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
+    final fun scene3d(dev.kpui/Camera, dev.kpui/Lighting = ..., kotlin/Function1<dev.kpui/Scene3DScope, kotlin/Unit>) // dev.kpui/PaintScope.scene3d|scene3d(dev.kpui.Camera;dev.kpui.Lighting;kotlin.Function1<dev.kpui.Scene3DScope,kotlin.Unit>){}[0]
     final fun soft(dev.kpui/Rect, dev.kpui/Color, kotlin/Float) // dev.kpui/PaintScope.soft|soft(dev.kpui.Rect;dev.kpui.Color;kotlin.Float){}[0]
     final fun text(kotlin/String, kotlin/Float, kotlin/Float, dev.kpui/TextStyle = ...) // dev.kpui/PaintScope.text|text(kotlin.String;kotlin.Float;kotlin.Float;dev.kpui.TextStyle){}[0]
 }
@@ -1698,6 +1793,49 @@ final class dev.kpui/Point { // dev.kpui/Point|null[0]
     }
 }
 
+final class dev.kpui/Point3D { // dev.kpui/Point3D|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/Point3D.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+
+    final val length // dev.kpui/Point3D.length|{}length[0]
+        final fun <get-length>(): kotlin/Float // dev.kpui/Point3D.length.<get-length>|<get-length>(){}[0]
+    final val x // dev.kpui/Point3D.x|{}x[0]
+        final fun <get-x>(): kotlin/Float // dev.kpui/Point3D.x.<get-x>|<get-x>(){}[0]
+    final val y // dev.kpui/Point3D.y|{}y[0]
+        final fun <get-y>(): kotlin/Float // dev.kpui/Point3D.y.<get-y>|<get-y>(){}[0]
+    final val z // dev.kpui/Point3D.z|{}z[0]
+        final fun <get-z>(): kotlin/Float // dev.kpui/Point3D.z.<get-z>|<get-z>(){}[0]
+
+    final fun component1(): kotlin/Float // dev.kpui/Point3D.component1|component1(){}[0]
+    final fun component2(): kotlin/Float // dev.kpui/Point3D.component2|component2(){}[0]
+    final fun component3(): kotlin/Float // dev.kpui/Point3D.component3|component3(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ...): dev.kpui/Point3D // dev.kpui/Point3D.copy|copy(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    final fun cross(dev.kpui/Point3D): dev.kpui/Point3D // dev.kpui/Point3D.cross|cross(dev.kpui.Point3D){}[0]
+    final fun dot(dev.kpui/Point3D): kotlin/Float // dev.kpui/Point3D.dot|dot(dev.kpui.Point3D){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/Point3D.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/Point3D.hashCode|hashCode(){}[0]
+    final fun minus(dev.kpui/Point3D): dev.kpui/Point3D // dev.kpui/Point3D.minus|minus(dev.kpui.Point3D){}[0]
+    final fun normalized(): dev.kpui/Point3D // dev.kpui/Point3D.normalized|normalized(){}[0]
+    final fun plus(dev.kpui/Point3D): dev.kpui/Point3D // dev.kpui/Point3D.plus|plus(dev.kpui.Point3D){}[0]
+    final fun times(kotlin/Float): dev.kpui/Point3D // dev.kpui/Point3D.times|times(kotlin.Float){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Point3D.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/Point3D.Companion|null[0]
+        final val Origin // dev.kpui/Point3D.Companion.Origin|{}Origin[0]
+            final fun <get-Origin>(): dev.kpui/Point3D // dev.kpui/Point3D.Companion.Origin.<get-Origin>|<get-Origin>(){}[0]
+    }
+}
+
+final class dev.kpui/PointLight { // dev.kpui/PointLight|null[0]
+    constructor <init>(dev.kpui/Point3D, dev.kpui/Color = ..., kotlin/Float = ...) // dev.kpui/PointLight.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;kotlin.Float){}[0]
+
+    final val color // dev.kpui/PointLight.color|{}color[0]
+        final fun <get-color>(): dev.kpui/Color // dev.kpui/PointLight.color.<get-color>|<get-color>(){}[0]
+    final val position // dev.kpui/PointLight.position|{}position[0]
+        final fun <get-position>(): dev.kpui/Point3D // dev.kpui/PointLight.position.<get-position>|<get-position>(){}[0]
+    final val range // dev.kpui/PointLight.range|{}range[0]
+        final fun <get-range>(): kotlin/Float // dev.kpui/PointLight.range.<get-range>|<get-range>(){}[0]
+}
+
 final class dev.kpui/Popover : dev.kpui/Element { // dev.kpui/Popover|null[0]
     final val box // dev.kpui/Popover.box|{}box[0]
         final fun <get-box>(): dev.kpui/Div // dev.kpui/Popover.box.<get-box>|<get-box>(){}[0]
@@ -1830,7 +1968,31 @@ final class dev.kpui/Scene { // dev.kpui/Scene|null[0]
     final fun replay(dev.kpui/SceneVisitor) // dev.kpui/Scene.replay|replay(dev.kpui.SceneVisitor){}[0]
     final fun shadow(dev.kpui/Rect, dev.kpui/Corners, dev.kpui/BoxShadow) // dev.kpui/Scene.shadow|shadow(dev.kpui.Rect;dev.kpui.Corners;dev.kpui.BoxShadow){}[0]
     final fun text(dev.kpui/TextLayout, kotlin/Float, kotlin/Float) // dev.kpui/Scene.text|text(dev.kpui.TextLayout;kotlin.Float;kotlin.Float){}[0]
+    final fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/Scene.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
     final fun vector(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color?, dev.kpui/Color?, kotlin/Float) // dev.kpui/Scene.vector|vector(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
+}
+
+final class dev.kpui/Scene3DScope { // dev.kpui/Scene3DScope|null[0]
+    final var camera // dev.kpui/Scene3DScope.camera|{}camera[0]
+        final fun <get-camera>(): dev.kpui/Camera // dev.kpui/Scene3DScope.camera.<get-camera>|<get-camera>(){}[0]
+    final var height // dev.kpui/Scene3DScope.height|{}height[0]
+        final fun <get-height>(): kotlin/Float // dev.kpui/Scene3DScope.height.<get-height>|<get-height>(){}[0]
+    final var lighting // dev.kpui/Scene3DScope.lighting|{}lighting[0]
+        final fun <get-lighting>(): dev.kpui/Lighting // dev.kpui/Scene3DScope.lighting.<get-lighting>|<get-lighting>(){}[0]
+    final var width // dev.kpui/Scene3DScope.width|{}width[0]
+        final fun <get-width>(): kotlin/Float // dev.kpui/Scene3DScope.width.<get-width>|<get-width>(){}[0]
+
+    final fun ground(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ...) // dev.kpui/Scene3DScope.ground|ground(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean){}[0]
+    final fun mesh(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ...) // dev.kpui/Scene3DScope.mesh|mesh(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int){}[0]
+    final fun project(dev.kpui/Point3D): dev.kpui/Point? // dev.kpui/Scene3DScope.project|project(dev.kpui.Point3D){}[0]
+    final fun softShadow(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ...) // dev.kpui/Scene3DScope.softShadow|softShadow(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
+
+    final object Companion { // dev.kpui/Scene3DScope.Companion|null[0]
+        final const val GROUND_LAYER // dev.kpui/Scene3DScope.Companion.GROUND_LAYER|{}GROUND_LAYER[0]
+            final fun <get-GROUND_LAYER>(): kotlin/Int // dev.kpui/Scene3DScope.Companion.GROUND_LAYER.<get-GROUND_LAYER>|<get-GROUND_LAYER>(){}[0]
+        final const val SHADOW_LAYER // dev.kpui/Scene3DScope.Companion.SHADOW_LAYER|{}SHADOW_LAYER[0]
+            final fun <get-SHADOW_LAYER>(): kotlin/Int // dev.kpui/Scene3DScope.Companion.SHADOW_LAYER.<get-SHADOW_LAYER>|<get-SHADOW_LAYER>(){}[0]
+    }
 }
 
 final class dev.kpui/ScrollEvent : dev.kpui/InputEvent { // dev.kpui/ScrollEvent|null[0]
@@ -2530,6 +2692,22 @@ final class dev.kpui/TouchSettings { // dev.kpui/TouchSettings|null[0]
     final var slop // dev.kpui/TouchSettings.slop|{}slop[0]
         final fun <get-slop>(): kotlin/Float // dev.kpui/TouchSettings.slop.<get-slop>|<get-slop>(){}[0]
         final fun <set-slop>(kotlin/Float) // dev.kpui/TouchSettings.slop.<set-slop>|<set-slop>(kotlin.Float){}[0]
+}
+
+final class dev.kpui/Transform3D { // dev.kpui/Transform3D|null[0]
+    constructor <init>() // dev.kpui/Transform3D.<init>|<init>(){}[0]
+
+    final fun apply(dev.kpui/Point3D): dev.kpui/Point3D // dev.kpui/Transform3D.apply|apply(dev.kpui.Point3D){}[0]
+    final fun get(kotlin/Int, kotlin/Int): kotlin/Float // dev.kpui/Transform3D.get|get(kotlin.Int;kotlin.Int){}[0]
+    final fun multiply(dev.kpui/Transform3D): dev.kpui/Transform3D // dev.kpui/Transform3D.multiply|multiply(dev.kpui.Transform3D){}[0]
+    final fun reset(): dev.kpui/Transform3D // dev.kpui/Transform3D.reset|reset(){}[0]
+    final fun rotateX(kotlin/Float): dev.kpui/Transform3D // dev.kpui/Transform3D.rotateX|rotateX(kotlin.Float){}[0]
+    final fun rotateY(kotlin/Float): dev.kpui/Transform3D // dev.kpui/Transform3D.rotateY|rotateY(kotlin.Float){}[0]
+    final fun rotateZ(kotlin/Float): dev.kpui/Transform3D // dev.kpui/Transform3D.rotateZ|rotateZ(kotlin.Float){}[0]
+    final fun scale(kotlin/Float, kotlin/Float = ..., kotlin/Float = ...): dev.kpui/Transform3D // dev.kpui/Transform3D.scale|scale(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    final fun set(dev.kpui/Transform3D): dev.kpui/Transform3D // dev.kpui/Transform3D.set|set(dev.kpui.Transform3D){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Transform3D.toString|toString(){}[0]
+    final fun translate(kotlin/Float, kotlin/Float, kotlin/Float): dev.kpui/Transform3D // dev.kpui/Transform3D.translate|translate(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 }
 
 final class dev.kpui/UniformList : dev.kpui/Div { // dev.kpui/UniformList|null[0]

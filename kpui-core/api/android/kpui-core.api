@@ -123,6 +123,17 @@ public final class dev/kpui/Breakpoints {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/Camera {
+	public fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;FFFLdev/kpui/Point3D;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;FFFLdev/kpui/Point3D;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFar ()F
+	public final fun getFieldOfView ()F
+	public final fun getNear ()F
+	public final fun getPosition ()Ldev/kpui/Point3D;
+	public final fun getTarget ()Ldev/kpui/Point3D;
+	public final fun getUp ()Ldev/kpui/Point3D;
+}
+
 public final class dev/kpui/Canvas : dev/kpui/Element, dev/kpui/Styled {
 	public fun <init> (Lkotlin/jvm/functions/Function1;)V
 	public fun getStyle ()Ldev/kpui/Style;
@@ -395,6 +406,15 @@ public final class dev/kpui/DrawOp$Text : dev/kpui/DrawOp {
 	public final fun getY ()F
 }
 
+public final class dev/kpui/DrawOp$Triangles : dev/kpui/DrawOp {
+	public fun <init> ([F[IIFF)V
+	public final fun getColors ()[I
+	public final fun getCount ()I
+	public final fun getX ()F
+	public final fun getXy ()[F
+	public final fun getY ()F
+}
+
 public final class dev/kpui/DrawOp$Vector : dev/kpui/DrawOp {
 	public synthetic fun <init> (Ldev/kpui/Path;FFFFLdev/kpui/Color;Ldev/kpui/Color;FLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFill-pBnECoE ()Ldev/kpui/Color;
@@ -575,6 +595,13 @@ public final class dev/kpui/FlexDirection : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/FlexDirection;
 	public static fun values ()[Ldev/kpui/FlexDirection;
+}
+
+public final class dev/kpui/Fog {
+	public synthetic fun <init> (IFFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor-YtzwoA8 ()I
+	public final fun getEnd ()F
+	public final fun getStart ()F
 }
 
 public final class dev/kpui/FontId {
@@ -993,6 +1020,22 @@ public final class dev/kpui/LayoutNode {
 public abstract interface class dev/kpui/Length : dev/kpui/GridTrack {
 }
 
+public final class dev/kpui/Lighting {
+	public static final field Companion Ldev/kpui/Lighting$Companion;
+	public fun <init> ()V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAmbient-YtzwoA8 ()I
+	public final fun getColor-YtzwoA8 ()I
+	public final fun getDirection ()Ldev/kpui/Point3D;
+	public final fun getFog ()Ldev/kpui/Fog;
+	public final fun getPoints ()Ljava/util/List;
+}
+
+public final class dev/kpui/Lighting$Companion {
+	public final fun getDefault ()Ldev/kpui/Lighting;
+}
+
 public final class dev/kpui/LinearGradient : dev/kpui/Fill {
 	public fun <init> (FLjava/util/List;)V
 	public final fun component1 ()F
@@ -1068,6 +1111,40 @@ public final class dev/kpui/MemorySettingsHost : dev/kpui/SettingsHost {
 	public fun <init> ()V
 	public fun read (Ljava/lang/String;)Ljava/util/Map;
 	public fun write (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+}
+
+public final class dev/kpui/Mesh {
+	public static final field Companion Ldev/kpui/Mesh$Companion;
+	public fun <init> ()V
+	public final fun add (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;)Ldev/kpui/Mesh;
+	public static synthetic fun add$default (Ldev/kpui/Mesh;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun clear ()Ldev/kpui/Mesh;
+	public final fun color-77tOVko (I)I
+	public final fun corner (II)I
+	public final fun getTriangleCount ()I
+	public final fun getVertexCount ()I
+	public final fun normal (I)Ldev/kpui/Point3D;
+	public final fun position (I)Ldev/kpui/Point3D;
+	public final fun recolor-pUXEatA (I)Ldev/kpui/Mesh;
+	public fun toString ()Ljava/lang/String;
+	public final fun triangle (III)Ldev/kpui/Mesh;
+	public final fun vertex-_Cbh7oU (FFFFFFI)I
+}
+
+public final class dev/kpui/Mesh$Companion {
+	public final fun box-afbkNxo (FFFI)Ldev/kpui/Mesh;
+	public final fun cone-RlKnnNY (FFIIZ)Ldev/kpui/Mesh;
+	public static synthetic fun cone-RlKnnNY$default (Ldev/kpui/Mesh$Companion;FFIIZILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun cylinder-RlKnnNY (FFIIZ)Ldev/kpui/Mesh;
+	public static synthetic fun cylinder-RlKnnNY$default (Ldev/kpui/Mesh$Companion;FFIIZILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun extrude-CBkLLDk (Ldev/kpui/Path;FIF)Ldev/kpui/Mesh;
+	public static synthetic fun extrude-CBkLLDk$default (Ldev/kpui/Mesh$Companion;Ldev/kpui/Path;FIFILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun lathe-e8HseIU (Ljava/util/List;IIZ)Ldev/kpui/Mesh;
+	public static synthetic fun lathe-e8HseIU$default (Ldev/kpui/Mesh$Companion;Ljava/util/List;IIZILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun plane-CBkLLDk (FFII)Ldev/kpui/Mesh;
+	public static synthetic fun plane-CBkLLDk$default (Ldev/kpui/Mesh$Companion;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun sphere-rFNcWLA (FIIIZ)Ldev/kpui/Mesh;
+	public static synthetic fun sphere-rFNcWLA$default (Ldev/kpui/Mesh$Companion;FIIIZILjava/lang/Object;)Ldev/kpui/Mesh;
 }
 
 public final class dev/kpui/MinMax : dev/kpui/GridTrack {
@@ -1323,6 +1400,8 @@ public final class dev/kpui/PaintScope {
 	public static synthetic fun path-ImQgFxo$default (Ldev/kpui/PaintScope;Ldev/kpui/Path;Ldev/kpui/Color;Ldev/kpui/Color;FILjava/lang/Object;)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Fill;FFI)V
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/PaintScope;Ldev/kpui/Rect;Ldev/kpui/Fill;FFIILjava/lang/Object;)V
+	public final fun scene3d (Ldev/kpui/Camera;Ldev/kpui/Lighting;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun scene3d$default (Ldev/kpui/PaintScope;Ldev/kpui/Camera;Ldev/kpui/Lighting;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun soft-SOZt-YQ (Ldev/kpui/Rect;IF)V
 	public final fun text (Ljava/lang/String;FFLdev/kpui/TextStyle;)V
 	public static synthetic fun text$default (Ldev/kpui/PaintScope;Ljava/lang/String;FFLdev/kpui/TextStyle;ILjava/lang/Object;)V
@@ -1505,6 +1584,41 @@ public final class dev/kpui/Point {
 
 public final class dev/kpui/Point$Companion {
 	public final fun getZero ()Ldev/kpui/Point;
+}
+
+public final class dev/kpui/Point3D {
+	public static final field Companion Ldev/kpui/Point3D$Companion;
+	public fun <init> (FFF)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun copy (FFF)Ldev/kpui/Point3D;
+	public static synthetic fun copy$default (Ldev/kpui/Point3D;FFFILjava/lang/Object;)Ldev/kpui/Point3D;
+	public final fun cross (Ldev/kpui/Point3D;)Ldev/kpui/Point3D;
+	public final fun dot (Ldev/kpui/Point3D;)F
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLength ()F
+	public final fun getX ()F
+	public final fun getY ()F
+	public final fun getZ ()F
+	public fun hashCode ()I
+	public final fun minus (Ldev/kpui/Point3D;)Ldev/kpui/Point3D;
+	public final fun normalized ()Ldev/kpui/Point3D;
+	public final fun plus (Ldev/kpui/Point3D;)Ldev/kpui/Point3D;
+	public final fun times (F)Ldev/kpui/Point3D;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/Point3D$Companion {
+	public final fun getOrigin ()Ldev/kpui/Point3D;
+}
+
+public final class dev/kpui/PointLight {
+	public synthetic fun <init> (Ldev/kpui/Point3D;IFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor-YtzwoA8 ()I
+	public final fun getPosition ()Ldev/kpui/Point3D;
+	public final fun getRange ()F
 }
 
 public final class dev/kpui/PointerKind : java/lang/Enum {
@@ -1690,7 +1804,28 @@ public final class dev/kpui/Scene {
 	public final fun replay (Ldev/kpui/SceneVisitor;)V
 	public final fun shadow (Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/BoxShadow;)V
 	public final fun text (Ldev/kpui/TextLayout;FF)V
+	public final fun triangles ([F[IIFF)V
 	public final fun vector-QP1HL1A (Ldev/kpui/Path;FFFFLdev/kpui/Color;Ldev/kpui/Color;F)V
+}
+
+public final class dev/kpui/Scene3DScope {
+	public static final field Companion Ldev/kpui/Scene3DScope$Companion;
+	public static final field GROUND_LAYER I
+	public static final field SHADOW_LAYER I
+	public final fun getCamera ()Ldev/kpui/Camera;
+	public final fun getHeight ()F
+	public final fun getLighting ()Ldev/kpui/Lighting;
+	public final fun getWidth ()F
+	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
+	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
+	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZI)V
+	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIILjava/lang/Object;)V
+	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
+	public final fun softShadow-fHICWn0 (FFFFFI)V
+	public static synthetic fun softShadow-fHICWn0$default (Ldev/kpui/Scene3DScope;FFFFFIILjava/lang/Object;)V
+}
+
+public final class dev/kpui/Scene3DScope$Companion {
 }
 
 public abstract interface class dev/kpui/SceneRenderer {
@@ -1709,6 +1844,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public abstract fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public abstract fun text (Ldev/kpui/TextLayout;FF)V
+	public abstract fun triangles ([F[IIFF)V
 	public abstract fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 
@@ -2527,6 +2663,22 @@ public final class dev/kpui/TouchSettings {
 	public final fun setSlop (F)V
 }
 
+public final class dev/kpui/Transform3D {
+	public fun <init> ()V
+	public final fun apply (Ldev/kpui/Point3D;)Ldev/kpui/Point3D;
+	public final fun get (II)F
+	public final fun multiply (Ldev/kpui/Transform3D;)Ldev/kpui/Transform3D;
+	public final fun reset ()Ldev/kpui/Transform3D;
+	public final fun rotateX (F)Ldev/kpui/Transform3D;
+	public final fun rotateY (F)Ldev/kpui/Transform3D;
+	public final fun rotateZ (F)Ldev/kpui/Transform3D;
+	public final fun scale (FFF)Ldev/kpui/Transform3D;
+	public static synthetic fun scale$default (Ldev/kpui/Transform3D;FFFILjava/lang/Object;)Ldev/kpui/Transform3D;
+	public final fun set (Ldev/kpui/Transform3D;)Ldev/kpui/Transform3D;
+	public fun toString ()Ljava/lang/String;
+	public final fun translate (FFF)Ldev/kpui/Transform3D;
+}
+
 public final class dev/kpui/UniformList : dev/kpui/Div {
 	public fun <init> (IFLkotlin/jvm/functions/Function2;)V
 }
@@ -2807,6 +2959,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
 	public fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public fun text (Ldev/kpui/TextLayout;FF)V
+	public fun triangles ([F[IIFF)V
 	public fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 

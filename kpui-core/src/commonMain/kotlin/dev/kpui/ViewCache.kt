@@ -533,6 +533,7 @@ internal class ViewCache(
                     val y = f[at + 1] + f[at + 3]
                     include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
                 }
+                Scene.TRIANGLES -> include(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5])
                 Scene.VECTOR -> {
                     val path = scene.objects[obj] as Path
                     val points = path.coordinates

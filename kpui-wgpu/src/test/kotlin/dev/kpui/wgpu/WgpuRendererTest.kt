@@ -11,6 +11,7 @@ import dev.kpui.Scene
 import dev.kpui.TextStyle
 import dev.kpui.ThemeManager
 import dev.kpui.ThemeMode
+import dev.kpui.canvas
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaTextSystem
 import dev.kpui.examples.gallery.GalleryView
@@ -22,8 +23,10 @@ import dev.kpui.gpu.SkiaGlyphRasterizer
 import dev.kpui.gpu.SkiaPathRasterizer
 import dev.kpui.gpu.skiaImageStore
 import dev.kpui.linearGradient
+import dev.kpui.px
 import dev.kpui.rgb
 import dev.kpui.rgba
+import dev.kpui.size
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
@@ -77,7 +80,12 @@ class WgpuRendererTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float) {
+    /**
+     * The GPU against the CPU, within 2 per channel. [edgePixels] may differ by more: GPUs snap
+     * the corners of triangles to a fraction of a pixel (a 256th for most), so the centre of a
+     * pixel that close to the edge of a triangle can fall on either side of it.
+     */
+    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
         val context = context ?: return println("WGPU no adapter: $name skipped")
         val renderer = renderer!!
         val frame = GpuFrame()
@@ -93,7 +101,10 @@ class WgpuRendererTest {
         val difference = compare(cpu, gpu)
         val mean = "%.4f".format(difference.mean)
         println("WGPU $name: worst ${difference.worst}, ${difference.over} pixels over 2, mean $mean")
-        assertTrue(difference.worst <= 2, "$name: the GPU differs from the CPU by up to ${difference.worst}")
+        assertTrue(
+            difference.worst <= 2 || difference.over <= edgePixels,
+            "$name: the GPU differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
+        )
     }
 
     @Test
@@ -151,6 +162,68 @@ class WgpuRendererTest {
         }
         for (scale in listOf(1f, 1.5f, 2f)) {
             check("paths-images-$scale", scene, (320 * scale).toInt(), (150 * scale).toInt(), scale)
+        }
+    }
+
+    /** Triangles (K16): a fan sharing edges, colours blended across, a rounded clip, a layer, and 3D. */
+    @Test
+    fun triangles() {
+        val fan = FloatArray(6 * 8)
+        val colours = IntArray(3 * 8)
+        for (t in 0 until 8) {
+            val a0 = (t * 45.0) * Math.PI / 180.0
+            val a1 = ((t + 1) * 45.0) * Math.PI / 180.0
+            fan[6 * t] = 0f; fan[6 * t + 1] = 0f
+            fan[6 * t + 2] = (40.0 * Math.cos(a0)).toFloat(); fan[6 * t + 3] = (40.0 * Math.sin(a0)).toFloat()
+            fan[6 * t + 4] = (40.0 * Math.cos(a1)).toFloat(); fan[6 * t + 5] = (40.0 * Math.sin(a1)).toFloat()
+            colours[3 * t] = rgb(0xFFFFFF).argb
+            colours[3 * t + 1] = rgb(if (t % 2 == 0) 0xD63B30 else 0x2F6FEB).argb
+            colours[3 * t + 2] = rgb(if (t % 2 == 0) 0x2F6FEB else 0xD63B30).argb
+        }
+        val pair = floatArrayOf(0f, 0f, 60.3f, 0.4f, 0.2f, 40.7f, 60.3f, 0.4f, 60.1f, 40.9f, 0.2f, 40.7f)
+        val faded = intArrayOf(
+            rgba(0x0F9D6EFF).argb, rgba(0x0F9D6E80).argb, rgba(0x0F9D6E20).argb,
+            rgba(0x0F9D6E80).argb, rgba(0x1B1D21FF).argb, rgba(0x0F9D6E20).argb,
+        )
+        val scene = Scene().apply {
+            triangles(fan, colours, 8, 55.5f, 50.25f)
+            pushClip(Rect(110f, 10f, 70f, 70f), Corners.all(18f))
+            triangles(fan, colours, 8, 145f, 45f)
+            popClip()
+            triangles(pair, faded, 2, 195.3f, 15.6f)
+            pushLayer(0.5f)
+            triangles(pair, faded, 2, 240f, 40f)
+            triangles(fan, colours, 4, 270f, 60f)
+            popLayer()
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            check("triangles-$scale", scene, (320 * scale).toInt(), (110 * scale).toInt(), scale)
+        }
+        val host = HeadlessWindow(320, 200, scale = 2f) { ThreeD() }
+        try {
+            host.renderPng()
+            check("scene3d", host.window.scene, 640, 400, 2f, edgePixels = 640 * 400 / 10_000)
+        } finally {
+            host.dispose()
+        }
+    }
+
+    private class ThreeD : dev.kpui.View() {
+        override fun render(): dev.kpui.Element = dev.kpui.div {
+            canvas({ size(320.px, 200.px) }) {
+                val camera = dev.kpui.Camera(dev.kpui.Point3D(3f, 2.5f, 5f), target = dev.kpui.Point3D(0f, 0.6f, 0f), fieldOfView = 40f)
+                scene3d(camera, dev.kpui.Lighting(fog = dev.kpui.Fog(rgb(0xE8F1FA), 6f, 14f))) {
+                    ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
+                    softShadow(0f, 0f, 0.9f)
+                    mesh(SPHERE, dev.kpui.Transform3D().translate(0f, 0.7f, 0f))
+                    mesh(CUBE, dev.kpui.Transform3D().translate(-1.6f, 0f, -0.5f).rotateY(30f))
+                }
+            }
+        }
+
+        companion object {
+            val SPHERE = dev.kpui.Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 24)
+            val CUBE = dev.kpui.Mesh.box(1f, 1f, 1f, rgb(0xD9603B))
         }
     }
 

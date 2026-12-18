@@ -180,7 +180,9 @@ keeps its position by item key when the data changes.</p>
     }
 }</code></pre>
 <p>For drawing of your own, <code>canvas(draw = { … })</code> paints with rectangles, paths and
-text; <code>icon(…)</code> draws SVG path data; <code>img(…)</code> shows a picture.</p>
+text, and inside it <code>scene3d(camera) { mesh(Mesh.box(…), transform) }</code> draws simple 3D
+shapes, lit and sorted back to front; <code>icon(…)</code> draws SVG path data; <code>img(…)</code>
+shows a picture.</p>
 <p class="next">Next: <a href="theming.html">Components and theming</a></p>
     </main>
   </div>

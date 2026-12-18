@@ -116,6 +116,8 @@ class GalleryView : View() {
     private var openMenu by state<String?>(null)
     private var paletteOpen by state(false)
     private var paletteQuery by state("")
+    private var turn by state(35f)
+    private val housePlace = Transform3D()
 
     init {
         GalleryKeys.install()
@@ -154,6 +156,7 @@ class GalleryView : View() {
                 section { todoSection() }
                 section { listSection() }
                 section { chartSection() }
+                section { threeDSection() }
                 section { textSection() }
                 section { overlaySection() }
                 section { commandSection() }
@@ -495,5 +498,63 @@ class GalleryView : View() {
                 quad(Rect(i * (barWidth + gap), height - barHeight, barWidth, barHeight), bar.withAlpha(0.45f + 0.55f * wave), radius = 3f)
             }
         }
+    }
+
+    private fun ParentElement.threeDSection() = div {
+        col(); gap(12.px)
+        heading("3D", level = 2)
+        caption("Meshes in a canvas, lit and sorted back to front; the slider turns the house.")
+        val degrees = turn
+        val air = theme.palette.surface
+        canvas({ h(180.px) }) {
+            val camera = Camera(Point3D(0.3f, 1.9f, 5f), target = Point3D(0.5f, 0.75f, 0f), fieldOfView = 34f)
+            val lighting = Lighting(
+                direction = Point3D(-0.6f, 1f, 0.5f),
+                points = listOf(PointLight(Point3D(1.2f, 0.5f, 1.4f), rgb(0xFFC06A), range = 2.5f)),
+                fog = Fog(air, 7f, 13f),
+            )
+            scene3d(camera, lighting) {
+                ground(Village.lawn)
+                softShadow(0f, 0f, 1.3f, radiusZ = 1.1f)
+                softShadow(1.9f, -0.6f, 0.5f)
+                mesh(Village.house, housePlace.reset().rotateY(degrees))
+                // On the wall: sorted by their middles, the wall's large triangles could come out
+                // in front of them, so they go in a layer above. Flat, they vanish with the wall
+                // when it turns away.
+                mesh(Village.doorAndWindows, housePlace, layer = 1)
+                mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f))
+            }
+        }
+        div {
+            row(); itemsCenter(); gap(12.px)
+            slider(turn, range = 0f..360f, style = { flex1(); label("Turn") }) { turn = it }
+            text("${turn.roundToInt()}°") { minW(48.px) }
+        }
+    }
+}
+
+/** The models of the gallery's 3D section, built once. */
+private object Village {
+    val lawn = Mesh.plane(14f, 14f, rgb(0x8DBF6A), segments = 8)
+
+    // Walls and a roof made from the outline of a gable.
+    val house: Mesh = Mesh().apply {
+        add(Mesh.box(1.6f, 1f, 1.2f, rgb(0xEDE3D1)))
+        val gable = Path().moveTo(-0.95f, 0f).lineTo(0.95f, 0f).lineTo(0f, -0.75f).close()
+        add(Mesh.extrude(gable, 1.4f, rgb(0xB5523B)), Transform3D().translate(0f, 1f, 0f))
+    }
+
+    // A door and two windows on the front wall: flat rectangles, turned from lying to facing +z.
+    val doorAndWindows: Mesh = Mesh().apply {
+        add(Mesh.plane(0.3f, 0.55f, rgb(0x6B4A33)), Transform3D().translate(0f, 0.275f, 0.601f).rotateX(90f))
+        for (x in listOf(-0.5f, 0.5f)) {
+            add(Mesh.plane(0.3f, 0.28f, rgb(0x9CC7F0)), Transform3D().translate(x, 0.55f, 0.601f).rotateX(90f))
+        }
+    }
+
+    val tree: Mesh = Mesh().apply {
+        add(Mesh.cylinder(0.09f, 0.5f, rgb(0x7A5634), segments = 8))
+        add(Mesh.cone(0.45f, 1.1f, rgb(0x3E8E4C), segments = 12), Transform3D().translate(0f, 0.45f, 0f))
+        add(Mesh.cone(0.34f, 0.8f, rgb(0x4CA35A), segments = 12), Transform3D().translate(0f, 1.05f, 0f))
     }
 }
