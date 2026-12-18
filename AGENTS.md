@@ -34,7 +34,7 @@ new contributors.
 | Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
 | Render the site's component demos (`SiteDemos`) to the pictures in `site/components/images/` | `./gradlew :examples:desktop:siteImages` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
-| The same, drawn with WebGPU (Linux) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
+| The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |

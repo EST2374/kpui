@@ -54,8 +54,8 @@ fun main() = application {
 ```
 
 Windows draw with Skia. With `kpui-wgpu` on the class path (Java 22 or later) and
-`KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland), see
-[the roadmap](docs/ROADMAP.md) (M5, and M5b for macOS and Windows).
+`KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland) and
+Windows, see [the roadmap](docs/ROADMAP.md) (M5, and M5b for macOS).
 Windows follow the screen's scale, on Wayland desktops too, where AWT runs under XWayland;
 `KPUI_SCALE=1.5` sets one by hand.
 
@@ -216,7 +216,8 @@ dependencies {
 
 `kpui-core` and `kpui-components` cover the JVM desktop, Android (API 24+) and Kotlin/Native on
 Linux, macOS and Windows. `kpui-gpu`, `kpui-wgpu` and `kpui-native` are experimental and run on
-Linux. What is stable and what is not: [docs/STABILITY.md](docs/STABILITY.md); how releases are
+Linux, `kpui-wgpu` also on Windows when built there. What is stable and what is not:
+[docs/STABILITY.md](docs/STABILITY.md); how releases are
 made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Project layout

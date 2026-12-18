@@ -1156,12 +1156,18 @@ frames and takes the input. Skia's (`SkiaDesktopSurface`, Skiko's layer) is the 
 Another module brings its own with a `DesktopSurfaceFactory`, found by `ServiceLoader` and
 picked by name with `KPUI_RENDERER` (or the property `kpui.renderer`); one that cannot draw
 here returns `null`, and the window draws with Skia after saying why. `kpui-wgpu`'s, `gpu`,
-puts a WebGPU surface on the X11 window of an AWT `Canvas`, through an X11 connection of its
-own, presents in step with the display and draws on the UI thread. AWT does not publish the
-native window behind a component, so it is read from AWT's internals, which takes
+puts a WebGPU surface on the native window of an AWT `Canvas`, presents in step with the
+display and draws on the UI thread. On Linux that is the canvas's X11 window, drawn into
+through an X11 connection of the surface's own; on Windows it is the canvas's `HWND`, a child
+window that AWT's toolkit thread owns, with the program's module handle as its `HINSTANCE`
+(roadmap M5b). AWT does not publish the native window behind a component, so it is read from
+AWT's internals (`XBaseWindow.getWindow`, `WComponentPeer.getHWnd`), which takes
 `--add-opens=java.desktop/java.awt=ALL-UNNAMED` and
-`--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED`. The atlas of a window and its device
-outlive frames; one device serves all windows.
+`--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED` on Linux,
+`--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` on Windows. The JVM warns about an
+export of a package its OS lacks, so the examples' builds pass only the one of the OS they run
+on. The atlas of a window and its device outlive frames; one device serves all
+windows.
 
 **Scale on the desktop.** A surface draws at `desktopScale(component)`, which is AWT's scale
 for the component's screen unless one of two things says otherwise: `KPUI_SCALE` (or

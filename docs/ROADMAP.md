@@ -20,7 +20,7 @@ issue, linked next to the item.
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
+| Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
 | Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -123,7 +123,7 @@ M0 benchmark ─► M1 view caching ─► M2 allocation diet ──────
                                                                     ▼
 M4 text pipeline ─► M5 GPU renderer ─► M6 Kotlin/Native desktop ─► M9 K/N performance
                          │                  │
-                         └─► M5b GPU on macOS and Windows (deferred)
+                         └─► M5b GPU on macOS and Windows (Windows done, macOS deferred)
                                             │
                                             ├─► M11 Linux on ARM64 (part 3, phones, + I4)
                                             │
@@ -793,7 +793,7 @@ within 0.0046 on average. macOS and Windows are M5b's.
 
 ### M5b · GPU renderer on macOS and Windows
 
-- [ ] Done · Depends on: M5 · Deferred ([#13](https://github.com/EST2374/kpui/issues/13))
+- [ ] Done · Depends on: M5 · Windows done, macOS deferred ([#13](https://github.com/EST2374/kpui/issues/13))
 
 **Goal.** `KPUI_RENDERER=gpu` draws windows on macOS and Windows as it does on Linux.
 
@@ -818,6 +818,54 @@ M6 part 6; until then the Windows and macOS targets are built only with
 the same window drawn with Skia within what Linux measures (on average within 0.005 of 255 per
 channel); `./gradlew :kpui-wgpu:test` passes on both with a hardware adapter; resizing and
 moving between screens of different scales keep working.
+
+**Progress.**
+- [x] Windows (2026-12-18): `KPUI_RENDERER=gpu` draws the JVM desktop's windows with WebGPU.
+- [ ] macOS: `CAMetalLayer` under the canvas's view, and the menu bar in `NSMenu`.
+
+**As built (Windows).** See "Windows" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- **The canvas's `HWND`** comes from AWT's internals, `WComponentPeer.getHWnd()` on the
+  component's peer, which takes `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED`
+  besides the `--add-opens` of `java.awt` that Linux needs too. The `HINSTANCE` is the
+  program's (`GetModuleHandleW(NULL)`, `java.exe`): Vulkan's `vkCreateWin32SurfaceKHR` takes
+  one, D3D12 does not. Both go into `WGPUSurfaceSourceWindowsHWND`. The surface draws into the
+  canvas's child window, which AWT's toolkit thread owns, from the UI thread; nothing more was
+  needed, also not while Windows' modal loop runs as a border is dragged.
+- **The JVM warns about an export of a package its OS lacks** (`sun.awt.X11` on Windows), so
+  the examples' builds pass only the one of the OS they run on.
+- **`BindingsTest` reads the pinned `webgpu.h`** and compares every struct of `Ffi.kt`, field by
+  field and in order, and every enum value with it. The surface sources of the other OSes are
+  never drawn with where the tests run, so this is what checks them.
+- **`WindowSurfaceTest`** shows the gallery in a window drawn with WebGPU and in one drawn with
+  Skia, reads both off the screen, resizes them and reads them again. It also compares the
+  WebGPU window with the same frame drawn offscreen. It needs a display and an uncovered screen,
+  so it runs only with `-Pkpui.windowTest` (`=2` draws at a scale of 2).
+- Measured on Windows 11 with an NVIDIA RTX 3070 Ti (wgpu-native picks Vulkan), two screens at
+  100 %, the gallery in light mode, on average per channel of 255:
+
+  | Window | WebGPU window against Skia's | against the same frame offscreen |
+  | --- | --- | --- |
+  | 900 × 480 at a scale of 2 | 0.0017 | 0.0000 |
+  | 560 × 440 at a scale of 2, after a resize | 0.0025 | 0.0000 |
+  | 900 × 480 at a scale of 1 | 0.0038 | 0.0000 |
+  | 560 × 440 at a scale of 1, after a resize | 0.0059 | 0.0000 |
+  | 1100 × 760 at a scale of 1 | 0.0084 | 0.0000 |
+
+  The window shows the renderer's frame to the bit, so the surface adds nothing. At a scale of
+  2, as `PipelinesTest` compares, the gallery is within the 0.005 of the acceptance. At 1 it is
+  not always: the edges of small circles (radio buttons, slider thumbs, the accent swatches)
+  and lines thinner than a pixel (struck-out to-dos) take a larger share of the picture there,
+  and the two renderers cover them slightly differently; the test allows 0.01 at that scale.
+  Skia's window on Windows is drawn by Skiko's Direct3D backend, not by the raster backend of
+  the offscreen pictures. The scale at which Linux measured its 0.0046 is not recorded.
+- Checked by hand in `:examples:desktop:run` with `KPUI_RENDERER=gpu`: no fallback, dragging a
+  border redraws while the button is held (the gallery reflows to one column), maximising and
+  restoring, typing into a field, scrolling.
+- Not checked: D3D12 (wgpu-native takes no `WGPU_BACKEND` and picks Vulkan here; choosing the
+  backend needs `WGPUInstanceExtras`), moving between screens of different scales (both screens
+  here are at 100 %), and an application that uses the published `kpui-wgpu` jar: it carries
+  only the library of the machine that built it, and releases are built on Linux.
 
 ### M6 · Kotlin/Native desktop
 
