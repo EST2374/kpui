@@ -35,4 +35,5 @@ dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
     implementation(project(":examples:editor:shared"))
+    implementation(libs.zxing.core)
 }

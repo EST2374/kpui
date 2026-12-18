@@ -8,10 +8,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.Settings
+import android.view.KeyEvent
+import android.widget.Toast
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.ScannedCode
 import java.io.File
 
 /**
@@ -27,7 +31,7 @@ class CameraActivity : Activity() {
     private val requested get() = intent?.action == MediaStore.ACTION_IMAGE_CAPTURE
 
     private val model by lazy {
-        camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver)
+        camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver, onOpenCode = ::openCode)
         CameraModel(camera, Kpui.settings("camera"), AndroidAsker(this) { view }, request = requested)
     }
 
@@ -55,6 +59,40 @@ class CameraActivity : Activity() {
         model.release()
         if (::camera.isInitialized) camera.release()
         super.onDestroy()
+    }
+
+    // The volume keys take a photo, as on every phone's camera; holding one does not repeat.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_CAMERA) {
+            if (event.repeatCount == 0) model.shutter()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_CAMERA) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    /** What a QR code holds, in the app that opens it. */
+    private fun openCode(code: ScannedCode) {
+        val intent = when (code) {
+            is ScannedCode.Link -> Intent(Intent.ACTION_VIEW, Uri.parse(code.url))
+            is ScannedCode.Phone -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", code.number, null))
+            is ScannedCode.Email -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", code.address, null))
+            is ScannedCode.Place -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:${code.latitude},${code.longitude}?q=${code.latitude},${code.longitude}"))
+            // Joining needs the system's question; the Wi-Fi settings are one tap from it.
+            is ScannedCode.Wifi -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            is ScannedCode.Text -> return
+        }
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** The last photo in kpui's viewer, among the others of the library (G6). */

@@ -12,6 +12,8 @@ sqlite-jdbc = "3.55.0.0"
 compose = "1.12.2"
 # The API reference on the project's site (site/docs, published by the Pages workflow).
 dokka = "2.3.0"
+# The camera example's QR codes (APPS-ROADMAP W6): a decoder in plain Java, no Google services.
+zxing = "3.5.3"
 android-compileSdk = "37"
 android-minSdk = "24"
 
@@ -22,6 +24,7 @@ coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", 
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 compose-foundation-desktop = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 
