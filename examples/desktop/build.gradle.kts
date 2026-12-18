@@ -69,3 +69,13 @@ tasks.register<JavaExec>("siteImages") {
     args(rootProject.layout.projectDirectory.dir("site/components/images").asFile.absolutePath)
     systemProperty("java.awt.headless", "true")
 }
+
+// Renders the example apps with their made-up data into the pictures of the site's apps section.
+tasks.register<JavaExec>("appImages") {
+    group = "documentation"
+    description = "Renders the example apps into site/images/apps."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.AppImagesKt")
+    args(rootProject.layout.projectDirectory.dir("site/images/apps").asFile.absolutePath)
+    systemProperty("java.awt.headless", "true")
+}

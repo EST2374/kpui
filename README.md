@@ -180,7 +180,7 @@ desktop program without a JVM (Linux today), and when you want rendering you can
 **Take Compose** for forms and business apps, for iOS and the web, and whenever you need what
 its ecosystem brings: Material, navigation, accessibility, tooling, libraries and a team that
 already knows it. With lazy lists and ordinary screens it is close to kpui in speed, and kpui is
-young: not on Maven yet, screen readers only on Android, no macOS or Windows native windows.
+young: at version 0.1, screen readers checked on Android and Linux only, no macOS or Windows native windows.
 
 ## Building and running
 
@@ -200,10 +200,8 @@ Chrome listed in [AGENTS.md](AGENTS.md).
 
 ## Using it in your project
 
-kpui is not on Maven Central yet; the first release, 0.1.0, will put it there (see
-[CHANGELOG.md](CHANGELOG.md)). Until then, build against a clone as the
-[getting-started guide](https://est2374.github.io/kpui/docs/getting-started.html) shows. Once
-it is out, a build depends on it like this:
+kpui is on Maven Central (see [CHANGELOG.md](CHANGELOG.md) for what each release brought). A
+build depends on it like this:
 
 ```kotlin
 // build.gradle.kts of a Kotlin Multiplatform or Kotlin/JVM module
@@ -230,7 +228,8 @@ kpui-native/       Kotlin/Native on Linux: text, SDL3 windows, the WebGPU render
 kpui-web/          the browser (Kotlin/Wasm): fonts, HarfBuzz shaping, glyphs drawn in Kotlin,
                    a canvas host and the WebGPU renderer
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
-examples/          gallery (shared), example apps (chat, music, launcher), desktop, Android, native and web apps
+examples/          gallery (shared), example apps (launcher, phone, messages, notes, files, weather,
+                   ...), the code editor, and the desktop, Android, native and web hosts
 docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md, STABILITY.md, ...
 site/              the project site and its guides, published to GitHub Pages with docs/images
                    and the API reference that Dokka makes
@@ -246,11 +245,11 @@ Version 0.1, an early but working foundation. Verified so far: the test suites, 
 rendering on Linux, and the gallery on an Android emulator and a phone (rendering, taps, text entry with
 the soft keyboard, drag scrolling, theme switching). Not there yet:
 
-- IME composition on Android, layouts mirrored for right-to-left
-  languages (right-to-left text itself is shaped, selected and edited)
+- layouts mirrored for right-to-left languages (right-to-left text itself is shaped,
+  selected and edited)
 - blurred shadows on Android below API 28 (they render with hard edges)
-- iOS; Safari and browsers without WebGPU beyond a slow CPU fallback; screen readers on the
-  desktop (Android has TalkBack)
+- iOS; Safari and browsers without WebGPU beyond a slow CPU fallback; screen readers on
+  Windows and macOS (Android has TalkBack, Linux AT-SPI)
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in

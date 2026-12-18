@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>kpui · GPUI's architecture for Kotlin</title>
-  <meta name="description" content="kpui is a Kotlin Multiplatform UI framework modelled on GPUI, the framework behind the Zed editor, with the ergonomics of Jetpack Compose. Desktop, Kotlin/Native and Android.">
+  <meta name="description" content="kpui is a Kotlin Multiplatform UI framework modelled on GPUI, the framework behind the Zed editor, with the ergonomics of Jetpack Compose. Desktop, Kotlin/Native, Android and the browser; version 0.1.0 on Maven Central.">
   <meta property="og:title" content="kpui">
   <meta property="og:description" content="GPUI's architecture with Compose's ergonomics, for Kotlin Multiplatform.">
   <meta property="og:image" content="images/gallery-dark.png">
@@ -18,6 +18,7 @@
       <nav aria-label="Sections">
         <a href="#code">Code</a>
         <a href="#platforms">Platforms</a>
+        <a href="#apps">Apps</a>
         <a href="#numbers">Numbers</a>
         <a href="#status">Status</a>
         <a class="keep" href="docs/">Docs</a>
@@ -30,14 +31,15 @@
   <main>
     <section class="hero">
       <div class="wrap">
-        <p class="eyebrow">Kotlin Multiplatform UI · version 0.1</p>
+        <p class="eyebrow">Kotlin Multiplatform UI · 0.1.0 on Maven Central</p>
         <h1>GPUI's architecture,<br>Compose's ergonomics.</h1>
         <p class="lead">
           kpui brings the model of <a href="https://www.gpui.rs/">GPUI</a>, the framework behind
           the Zed editor, to Kotlin: state in entities, views that are reused when nothing
           changed, a flat display list and a GPU renderer of its own. One code base runs on the
           desktop, as a native program, on Android, including plain Android projects, and in the
-          browser.
+          browser. A code editor and thirteen example apps are built on it, and they are what decides
+          what comes next.
         </p>
         <div class="actions">
           <a class="btn primary" href="docs/getting-started.html">Get started</a>
@@ -134,9 +136,11 @@
           coroutines tied to an entity's life.</p>
       </article>
       <article>
-        <h3>Flexbox and styles</h3>
-        <p>Rows, columns, wrapping, gaps, absolute positioning, gradients, shadows, scrolling,
-          and <code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> as plain blocks.</p>
+        <h3>Flexbox, grid and styles</h3>
+        <p>Rows, columns, wrapping, CSS grids with <code>fr</code> tracks and spans,
+          <code>margin: auto</code>, baselines, absolute positioning, gradients, shadows,
+          scrolling, and <code>hover { }</code>, <code>active { }</code>, <code>focus { }</code>
+          as plain blocks.</p>
       </article>
       <article>
         <h3>Theming the Qt way</h3>
@@ -145,19 +149,37 @@
       </article>
       <article>
         <h3>Input</h3>
-        <p>Mouse, touch with fling, wheel, Tab traversal with focus rings only for the
-          keyboard, shortcuts like <code>onKey("ctrl-s")</code>, text entry with selection,
-          clipboard and IME on the desktop.</p>
+        <p>Mouse, touch gestures, a pager and pinch-to-zoom, Tab traversal, typed actions with
+          keymaps like <code>"ctrl-k ctrl-s"</code>, text fields and areas with selection
+          handles, password fields, and input methods that compose in place on the desktop and
+          on Android.</p>
       </article>
       <article>
         <h3><a href="components/">Components</a></h3>
-        <p>Button, checkbox, radio, switch, slider, text field, progress bar, card and more,
-          plus a virtualised list tested with 100,000 rows and a canvas for custom drawing.</p>
+        <p>Buttons, switches, sliders, text fields, menus, dialogs, sheets, a drawer, a command
+          palette, tabs, a tree and split panes, plus lists tested with 100,000 rows and a canvas
+          for custom drawing.</p>
       </article>
       <article>
         <h3>Its own GPU renderer</h3>
         <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into four kinds of
           instances with a glyph atlas, and WGSL shaders draw them with WebGPU.</p>
+      </article>
+      <article>
+        <h3>The platform, from common code</h3>
+        <p>System notifications with replies, settings and encrypted secrets, picking and
+          sharing files, asking for permissions, and native views such as a camera preview drawn
+          in place among kpui's elements.</p>
+      </article>
+      <article>
+        <h3>Screen readers</h3>
+        <p>Roles, labels, values and actions on elements; TalkBack on Android, AT-SPI on Linux
+          through AccessKit, and the JVM's accessibility API, down to the lines of an editor.</p>
+      </article>
+      <article>
+        <h3>Tests that look</h3>
+        <p>A headless window clicks by what is shown (<code>clickText("Send")</code>), a virtual
+          clock runs animations, and the gallery is compared with its screenshots on the JVM, natively and in the browser.</p>
       </article>
     </section>
 
@@ -174,13 +196,14 @@
           <article>
             <h3>Kotlin/Native</h3>
             <p>No JVM: an SDL3 window drawn with WebGPU, text by HarfBuzz and FreeType. The
-              gallery is a 3 MB program.</p>
-            <span class="tag ok">Linux</span>
+              gallery is a 3 MB program, the editor 5 MB.</p>
+            <span class="tag ok">Linux x86-64 · ARM64</span>
           </article>
           <article>
             <h3>Android</h3>
             <p><code>setKpuiContent { Counter() }</code> in any Activity, drawn with
-              <code>android.graphics</code>. Works in projects without KMP.</p>
+              <code>android.graphics</code>. Works in projects without KMP. Keyboards with
+              suggestions, gesture typing and TalkBack work.</p>
             <span class="tag ok">Android 7+ (API 24)</span>
           </article>
           <article>
@@ -188,7 +211,7 @@
             <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with the browser's WebGPU
               (on the CPU where there is none), text by HarfBuzz.
               <a href="gallery/">The gallery runs live here.</a></p>
-            <span class="tag ok">Browsers with WebGPU, others on the CPU</span>
+            <span class="tag ok">Chrome · Firefox, others on the CPU</span>
           </article>
         </div>
         <figure class="shot phone">
@@ -199,16 +222,83 @@
       </div>
     </section>
 
+    <section id="apps" class="wrap">
+      <h2>Built with kpui</h2>
+      <p class="sub">The example apps are written the way an app developer would use kpui, and
+        every rough edge they hit becomes an item on the roadmap. On Android they take over the
+        system's roles: home screen, phone, SMS, camera.</p>
+      <div class="apps">
+        <figure>
+          <img src="images/apps/launcher.png" width="390" height="800" loading="lazy"
+               alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
+          <figcaption><strong>Launcher</strong> Pages, folders, widgets, search, a kids' mode</figcaption>
+        </figure>
+        <figure>
+          <picture>
+            <source srcset="images/apps/notes-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="images/apps/notes-light.png" width="390" height="800" loading="lazy"
+                 alt="The notes app: pinned notes with checklists, and other notes below.">
+          </picture>
+          <figcaption><strong>Notes</strong> Markdown, tables, callouts, slides</figcaption>
+        </figure>
+        <figure>
+          <img src="images/apps/weather.png" width="390" height="800" loading="lazy"
+               alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
+          <figcaption><strong>Weather</strong> A drawn scene, 24 hours, ten days, widgets</figcaption>
+        </figure>
+        <figure>
+          <picture>
+            <source srcset="images/apps/files-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="images/apps/files-light.png" width="390" height="800" loading="lazy"
+                 alt="The files app: recent files, categories such as images and documents, and the storage.">
+          </picture>
+          <figcaption><strong>Files</strong> Folders, previews, sharing, a trash with undo</figcaption>
+        </figure>
+        <figure>
+          <picture>
+            <source srcset="images/apps/calculator-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="images/apps/calculator-light.png" width="390" height="800" loading="lazy"
+                 alt="The calculator: 12 × 37 with the result 444 above the keys.">
+          </picture>
+          <figcaption><strong>Calculator</strong> Scientific, programmer's mode, units</figcaption>
+        </figure>
+      </div>
+      <p class="more">Also: phone with call screen, messages with SMS and MMS, contacts, photos with
+        videos and an editor, camera, clock, music player and chat. Pictures rendered headless by
+        <code>./gradlew :examples:desktop:appImages</code>.</p>
+
+      <div class="editor-card">
+        <div>
+          <h3>The kpui editor</h3>
+          <p>The project's capstone, to kpui what Zed is to GPUI: an IDE-like code editor with
+            a file tree, tabs, split panes, go to file, a command palette and language servers
+            for diagnostics and completion. On a phone it edits with touch, completes offline
+            and opens projects served from a desktop.</p>
+        </div>
+        <dl class="stats compact">
+          <div><dt>Native, 100,000-line file on screen</dt><dd>243<span> ms</span></dd><p>JVM: 1.65 s</p></div>
+          <div><dt>Native, typing a character</dt><dd>2.7<span> ms</span></dd><p>JVM with Skia: 6.4 ms</p></div>
+        </dl>
+      </div>
+    </section>
+
     <section id="numbers" class="wrap">
       <h2>Measured, not promised</h2>
-      <p class="sub">On a Linux laptop, from the repository's benchmarks
-        (<a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>).</p>
+      <p class="sub">On a Linux laptop with integrated graphics, from the repository's benchmarks
+        (<a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>).
+        Against Compose Desktop, both draw the same views with the same Skia on the CPU.</p>
       <dl class="stats">
-        <div><dt>Gallery frame, native + WebGPU</dt><dd>3.0<span> ms</span></dd></div>
+        <div><dt>Scrolling a tree of 10,000 rows</dt><dd>5.1<span> ms</span></dd><p>Compose: 188 ms</p></div>
+        <div><dt>First frame of a window with a lazy list</dt><dd>3.2<span> ms</span></dd><p>Compose: 48 ms</p></div>
+        <div><dt>Scroll latency, lazy list</dt><dd>1.2<span> ms</span></dd><p>Compose: 3.6 ms</p></div>
+        <div><dt>Text-heavy frame, WebGPU</dt><dd>7.0<span> ms</span></dd><p>Skia on the CPU: 40.2 ms</p></div>
         <div><dt>Native start-up, first frame</dt><dd>198<span> ms</span></dd><p>JVM: 1.1 s</p></div>
         <div><dt>Native memory at start</dt><dd>97<span> MB</span></dd><p>JVM: 211 MB</p></div>
-        <div><dt>Text-heavy frame, WebGPU</dt><dd>7.0<span> ms</span></dd><p>Skia on the CPU: 40.2 ms</p></div>
+        <div><dt>Gallery frame in Chrome, WebGPU</dt><dd>0.84<span> ms</span></dd><p>Native: 0.85 ms</p></div>
+        <div><dt>Web gallery's code, compressed</dt><dd>422<span> KB</span></dd><p>With fonts: 1.8 MB</p></div>
       </dl>
+      <p class="sub small">Where Compose does better: it allocates less per frame in the text-heavy
+        editor scenario (13 kB against 44 kB), and the two take the same time there.</p>
     </section>
 
     <section class="band">
@@ -222,7 +312,8 @@
               <tr><td><code>impl Render for T</code></td><td><code>class T : View()</code> with <code>render()</code></td></tr>
               <tr><td><code>div().flex().gap_2()</code></td><td><code>div().flex().gap(2)</code> or <code>div { flex(); gap(2) }</code></td></tr>
               <tr><td><code>.hover(|s| …)</code></td><td><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code></td></tr>
-              <tr><td><code>uniform_list</code>, <code>canvas</code>, <code>svg</code></td><td><code>uniformList</code>, <code>canvas</code>, <code>icon</code></td></tr>
+              <tr><td><code>uniform_list</code>, <code>list</code>, <code>canvas</code>, <code>svg</code></td><td><code>uniformList</code>, <code>list</code>, <code>canvas</code>, <code>icon</code></td></tr>
+              <tr><td>Actions, key contexts, keymaps</td><td><code>onAction&lt;Save&gt; { }</code>, <code>keyContext("Editor")</code>, rebindable keymaps</td></tr>
               <tr><td><code>Scene</code> and platform renderers</td><td><code>Scene</code> and <code>SceneRenderer</code></td></tr>
             </tbody>
           </table>
@@ -234,25 +325,32 @@
       <div>
         <h2>Early, and honest about it</h2>
         <p>
-          kpui is at version 0.1 and not on Maven yet: try it by adding a module next to the
-          examples. Grid layout, multi-line editing, popovers, accessibility and the macOS and
-          Windows GPU windows are still open; each has a design and an issue.
+          kpui 0.1.0 is on Maven Central as <code>io.github.est2374:kpui-*</code>, and its API
+          can still change. About 1,200 tests run on the JVM, on Kotlin/Native, in a headless
+          Chrome and under qemu for ARM64.
         </p>
         <p>
-          The goal that ties them together is a code editor in the style of an IntelliJ-like
-          IDE, built on kpui, on the desktop and on Android phones. It is to kpui what Zed is
-          to GPUI.
+          Still open, each with a design and an issue: GPU and native windows on macOS and
+          Windows, screen readers there, Linux phones on real hardware, iOS, and browsers
+          without WebGPU beyond the CPU fallback. Further out: a component set on par with
+          Material, navigation, and the phone apps on F-Droid.
         </p>
         <div class="actions">
           <a class="btn primary" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>
           <a class="btn" href="https://github.com/EST2374/kpui/blob/main/CONTRIBUTING.md">Contribute</a>
         </div>
       </div>
-<pre class="term"><code><span class="c"># the gallery in a window</span>
+<pre class="term"><code><span class="c"># build.gradle.kts</span>
+implementation(<span class="s">"io.github.est2374:kpui-components:0.1.0"</span>)
+
+<span class="c"># the gallery in a window</span>
 ./gradlew :examples:desktop:run
 
 <span class="c"># the same as a native program</span>
 ./gradlew :examples:native:runReleaseExecutableLinuxX64
+
+<span class="c"># an example app: runNotes, runWeather, runLauncher, ...</span>
+./gradlew :examples:desktop:runNotes
 
 <span class="c"># tests, screenshots, Android build</span>
 ./gradlew verify</code></pre>
