@@ -907,6 +907,16 @@ Then:
   may change; blocked messages are not notified.
 - Search over all messages, with the hits as a list that jumps to the message (V2's
   `ListHandle`).
+- First part in, the search: a field over the conversations searches every conversation a
+  moment after the typing stops (`MessageStore.search`; on Android SMS bodies and the text
+  parts of MMS with SQLite's `LIKE`, which ignores case for ASCII letters only). The hits
+  replace the list while the field holds something, the latest first, each with its
+  conversation and the words around the match; a tap opens the conversation, moves its list to
+  the message with the `ListHandle` and marks it until the conversation is left. Five cases in
+  `MessagesSearchTest`, screenshot `messages-search`. Left: two SIMs, blocking (the system
+  already drops SMS from numbers blocked in its own list before they reach the default app),
+  spam, and hits older than the 500 latest messages of a conversation, which the conversation
+  does not load yet.
 
 ### S7 · Backup and moving back
 

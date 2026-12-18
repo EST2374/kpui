@@ -185,6 +185,12 @@ data class Message(
 }
 
 /**
+ * A message that a search found (S6): in conversation [conversation], with its [text] and when
+ * it came ([at]).
+ */
+data class MessageHit(val conversation: Long, val messageId: String, val text: String, val at: Long, val outgoing: Boolean)
+
+/**
  * Where the messages app keeps the phone's messages (APPS-ROADMAP.md, S1 and S2). On Android it
  * reads and writes `Telephony.Sms` and `Telephony.Mms`; the desktop, the tests and the
  * screenshots use [SampleMessages]. RCS chats are not in these providers, so no app but the
@@ -266,6 +272,12 @@ interface MessageStore {
 
     /** The picture [key] of an MMS, made to be shown at most [maxSide] pixels wide and high. */
     suspend fun picture(key: String, maxSide: Int): Image? = null
+
+    /**
+     * The messages of every conversation whose text holds [query], whatever its case, the
+     * latest first and at most [limit] of them (S6). Drafts are not messages.
+     */
+    suspend fun search(query: String, limit: Int): List<MessageHit> = emptyList()
 
     /** Calls [onChange] when a message came, was sent, read or deleted. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
@@ -474,6 +486,14 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     override suspend fun messages(id: Long): List<Message> = threads[id].orEmpty().sortedBy { it.at }
 
     override suspend fun picture(key: String, maxSide: Int): Image? = pictures[key]
+
+    override suspend fun search(query: String, limit: Int): List<MessageHit> {
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return emptyList()
+        return threads.flatMap { (id, messages) ->
+            messages.filter { it.text.contains(wanted, ignoreCase = true) }.map { MessageHit(id, it.id, it.text, it.at, it.outgoing) }
+        }.sortedByDescending { it.at }.take(limit)
+    }
 
     override fun observe(onChange: () -> Unit): Subscription {
         listeners = listeners + onChange

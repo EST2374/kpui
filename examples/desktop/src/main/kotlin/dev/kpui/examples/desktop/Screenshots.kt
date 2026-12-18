@@ -582,6 +582,7 @@ private fun appShots(shot: Shot) {
         isDefault: Boolean = writing || chosen || picked,
         menu: Boolean = false,
         backup: Boolean = false,
+        search: String? = null,
     ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
@@ -677,6 +678,13 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (search != null) {
+                // A search over every conversation (S6).
+                model.search(search)
+                window.advance(dev.kpui.examples.apps.messages.SEARCH_DELAY_MILLIS)
+                window.renderFrame()
+                window.advance(0)
+            }
             if (backup) {
                 // The backup page (S7), after a backup was saved.
                 model.showBackup()
@@ -705,6 +713,7 @@ private fun appShots(shot: Shot) {
     messages("messages-mms", ThemeMode.Light, 3, picked = true)
     messages("messages-recording", ThemeMode.Light, 1, recording = true, isDefault = true)
     messages("messages-backup", ThemeMode.Light, null, isDefault = true, backup = true)
+    messages("messages-search", ThemeMode.Light, null, search = "the")
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with

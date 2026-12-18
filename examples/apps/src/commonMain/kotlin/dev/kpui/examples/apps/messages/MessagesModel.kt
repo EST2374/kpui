@@ -17,6 +17,7 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -31,6 +32,12 @@ object MessagePermissions {
     /** The microphone, for recording a voice message (S4). */
     const val RecordAudio = "android.permission.RECORD_AUDIO"
 }
+
+/** How long the typing in the messages' search field rests before the messages are searched (S6). */
+const val SEARCH_DELAY_MILLIS = 250L
+
+/** The most messages a search of the messages shows. */
+const val SEARCH_LIMIT = 200
 
 /** What the sheet of a long-pressed message shows. */
 enum class ChosenView { Actions, Details, ConfirmDelete }
@@ -517,6 +524,8 @@ class MessagesModel(
     init {
         observe(access) { if (it.allowed) start() }
         observe(nav) {
+            // The message a search led to is marked while its conversation is open.
+            if (marked != null && nav.top !is MessagesScreen.Thread) marked = null
             // A voice message stops when its conversation is left, and one being recorded goes.
             if ((nav.top as? MessagesScreen.Thread)?.id != messagesOf) voice.stop()
             if (recordingFor != Long.MIN_VALUE && (nav.top as? MessagesScreen.Thread)?.id != recordingFor) cancelRecording()
@@ -575,6 +584,59 @@ class MessagesModel(
     /** Shows what changes when kpui becomes the default SMS app. */
     fun showBecomeDefault() {
         if (nav.top != MessagesScreen.BecomeDefault) nav.push(MessagesScreen.BecomeDefault)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Search over all messages (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** What the list's search field holds; while it holds something, the list shows [hits]. */
+    var query: String by state("")
+        private set
+
+    /** The messages that hold [query], the latest first, once the search came back. */
+    var hits: List<MessageHit> by state(emptyList())
+        private set
+
+    /** Whether [hits] are those of [query]: to tell "nothing found" from "still looking". */
+    var searched: Boolean by state(false)
+        private set
+
+    private var searchJob: Job? = null
+
+    /**
+     * The search field changed: a moment after the typing stops, every conversation is searched
+     * for [text]. An empty field shows the conversations again.
+     */
+    fun search(text: String) {
+        query = text
+        searchJob?.cancel()
+        val wanted = text.trim()
+        if (wanted.isEmpty()) {
+            hits = emptyList()
+            searched = false
+            return
+        }
+        searched = false
+        searchJob = launch {
+            delay(SEARCH_DELAY_MILLIS)
+            val found = store.search(wanted, SEARCH_LIMIT)
+            if (query.trim() == wanted) {
+                hits = found
+                searched = true
+            }
+        }
+    }
+
+    /** The message a search led to: its conversation scrolls to it and marks it. */
+    var marked: String? by state(null)
+        private set
+
+    /** Opens the conversation of [hit] at its message. */
+    fun openHit(hit: MessageHit) {
+        val conversation = conversationOf(hit.conversation)
+        if (conversation != null) openConversation(conversation) else openConversation(hit.conversation)
+        marked = hit.messageId
     }
 
     // -----------------------------------------------------------------------------------------

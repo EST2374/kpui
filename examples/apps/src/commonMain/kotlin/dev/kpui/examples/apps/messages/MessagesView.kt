@@ -36,6 +36,11 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // The list's menu in its header (S7).
     private var listMenuOpen by state(false)
 
+    // The open conversation's list, which a search moves to the message it found (S6), and
+    // the message it moved to last, so that it moves there once.
+    private val messagesHandle = ListHandle()
+    private var jumpedTo: String? = null
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         navHost(model.nav) { screen ->
@@ -105,6 +110,16 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     private fun Div.conversationList() {
+        div {
+            row(); px(16.px); pb(8.px); flexNone()
+            textField(model.query, placeholder = "Search messages", style = {
+                includeComposition(); id("message-search"); flex1(); h(40.px); rounded(20.px); px(16.px)
+            }) { model.search(it) }
+        }
+        if (model.query.isNotBlank()) {
+            hitList()
+            return
+        }
         val conversations = model.conversations
         if (model.loaded && conversations.isEmpty()) {
             div {
@@ -117,6 +132,39 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             block = { id("conversations"); flex1() }) { index ->
             conversationRow(conversations[index])
         }
+    }
+
+    /** What a search found (S6): a row per message, with its conversation and the words around the match. */
+    private fun Div.hitList() {
+        val hits = model.hits
+        if (hits.isEmpty()) {
+            div {
+                id("no-hits"); col(); flex1(); center()
+                text(if (model.searched) "No message holds “${model.query.trim()}”." else "Searching…") { color(theme.palette.textMuted) }
+            }
+            return
+        }
+        list(count = hits.size, key = { hits[it].messageId }, estimatedHeight = 76.px, block = { id("hits"); flex1() }) { index ->
+            hitRow(hits[index])
+        }
+    }
+
+    private fun Div.hitRow(hit: MessageHit) {
+        val palette = theme.palette
+        val conversation = model.conversationOf(hit.conversation)
+        id("hit-${hit.messageId}")
+        row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
+        active { bg(palette.surfacePressed) }
+        onClick { model.openHit(hit) }
+        if (conversation != null) portrait(conversation, 48.px)
+        div {
+            col(); flex1(); minW(0.px); gap(3.px)
+            text(conversation?.title ?: "Conversation") { size(16.px); ellipsis() }
+            text((if (hit.outgoing) "You: " else "") + excerpt(hit.text, model.query.trim())) {
+                size(14.px); ellipsis(); color(palette.textMuted)
+            }
+        }
+        text(model.timeOf(hit.at)) { size(12.px); flexNone(); color(palette.textMuted) }
     }
 
     private fun Div.conversationRow(conversation: Conversation) {
@@ -223,8 +271,19 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             rows += message
         }
+        // A search led here: the list moves to the message it found, once it is loaded.
+        val target = model.marked
+        if (target == null) {
+            jumpedTo = null
+        } else if (target != jumpedTo) {
+            val at = rows.indexOfFirst { it is Message && it.id == target }
+            if (at >= 0) {
+                jumpedTo = target
+                messagesHandle.scrollToItem(maxOf(0, at - 1))
+            }
+        }
         list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
-            estimatedHeight = 56.px, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
+            estimatedHeight = 56.px, handle = messagesHandle, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
             when (val row = rows[index]) {
                 is Message -> {
                     val next = rows.getOrNull(index + 1) as? Message
@@ -689,6 +748,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         col(); px(12.px); pt(if (firstOfRun) 8.px else 2.px)
         if (message.outgoing) itemsEnd() else itemsStart()
+        // The message a search led to stands out until the conversation is left.
+        if (message.id == model.marked) {
+            bg(palette.accent.withAlpha(0.14f)); pb(4.px)
+        }
         val from = message.from
         if (conversation.group && !message.outgoing && from != null && firstOfRun) {
             text(from.shown) { size(12.px); color(palette.textMuted); pl(12.px); pb(2.px) }
@@ -890,3 +953,24 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 }
+
+/**
+ * The part of [text] around the first [query], on one line: the start of the text when the
+ * match ends within what a hit's line shows, otherwise from a few words before the match,
+ * after an ellipsis.
+ */
+internal fun excerpt(text: String, query: String): String {
+    val line = text.replace('\n', ' ')
+    val at = if (query.isEmpty()) -1 else line.indexOf(query, ignoreCase = true)
+    // Cutting a text whose match is in view anyway only hides its start.
+    if (at < EXCERPT_LEAD || at + query.length <= EXCERPT_SHOWN) return line
+    // Start at a word: the space after the lead's start, where there is one close by.
+    val from = line.lastIndexOf(' ', at - EXCERPT_LEAD / 2).takeIf { it >= at - EXCERPT_LEAD } ?: (at - EXCERPT_LEAD / 2)
+    return "…" + line.substring(from).trimStart()
+}
+
+/** How many characters before a match a search's excerpt keeps at most. */
+private const val EXCERPT_LEAD = 24
+
+/** About how many characters of a hit's text its line shows on a phone. */
+private const val EXCERPT_SHOWN = 36

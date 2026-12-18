@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.messages.Fetch
 import dev.kpui.examples.apps.messages.IncomingSms
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessageArchive
+import dev.kpui.examples.apps.messages.MessageHit
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MmsDeliveryReport
@@ -520,6 +521,43 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             resolver.unregisterContentObserver(observer)
             listeners -= onChange
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Search (S6)
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun search(query: String, limit: Int): List<MessageHit> = withContext(Dispatchers.IO) {
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return@withContext emptyList()
+        // SQLite's LIKE ignores the case of ASCII letters only; "%" and "_" in the query are
+        // meant as themselves.
+        val like = "%" + wanted.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        val out = ArrayList<MessageHit>()
+        resolver.query(
+            Telephony.Sms.CONTENT_URI, arrayOf("_id", "thread_id", "body", "date", "type"),
+            "body LIKE ? ESCAPE '\\' AND type != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}", arrayOf(like), "date DESC LIMIT $limit",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                out += MessageHit(c.getLong(1), "sms-${c.getLong(0)}", c.getString(2).orEmpty(), c.getLong(3), c.getInt(4) != Telephony.Sms.MESSAGE_TYPE_INBOX)
+            }
+        }
+        // An MMS's text is in its parts: the parts that match, then their messages.
+        val texts = HashMap<Long, String>()
+        resolver.query(MMS_PARTS, arrayOf("mid", "text"), "ct = 'text/plain' AND text LIKE ? ESCAPE '\\'", arrayOf(like), null)?.use { c ->
+            while (c.moveToNext() && texts.size < limit) texts.merge(c.getLong(0), c.getString(1).orEmpty()) { a, b -> "$a\n$b" }
+        }
+        if (texts.isNotEmpty()) {
+            val ids = texts.keys.joinToString(",")
+            resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id", "thread_id", "date", "msg_box"), "_id IN ($ids)", null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    out += MessageHit(c.getLong(1), "mms-$id", texts[id].orEmpty(), c.getLong(2) * 1000, c.getInt(3) != Telephony.Mms.MESSAGE_BOX_INBOX)
+                }
+            }
+        }
+        out.sortByDescending { it.at }
+        if (out.size > limit) out.subList(0, limit).toList() else out
     }
 
     // -----------------------------------------------------------------------------------------
