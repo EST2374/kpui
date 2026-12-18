@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
+  Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
 - `kpui-core`: a terminal (roadmap K14). `Terminal` keeps a grid of cells with a scrollback and
   understands what `xterm` does (cursor moves, erasing, scroll regions, 16, 256 and 24-bit
   colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`
