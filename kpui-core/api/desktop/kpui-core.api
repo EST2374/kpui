@@ -2290,12 +2290,14 @@ public final class dev/kpui/SystemAppearance {
 	public static final field INSTANCE Ldev/kpui/SystemAppearance;
 	public final fun getContentIsDark ()Ljava/lang/Boolean;
 	public final fun getFontScale ()Ldev/kpui/FontScale;
+	public final fun getKeyboardHeight ()F
 	public final fun getSafeArea ()Ldev/kpui/Edges;
 	public final fun getWindowColor-pBnECoE ()Ldev/kpui/Color;
 	public final fun isDark ()Z
 	public final fun setContentIsDark (Ljava/lang/Boolean;)V
 	public final fun setDark (Z)V
 	public final fun setFontScale (Ldev/kpui/FontScale;)V
+	public final fun setKeyboardHeight (F)V
 	public final fun setSafeArea (Ldev/kpui/Edges;)V
 	public final fun setWindowColor-QcI4YJc (Ldev/kpui/Color;)V
 }

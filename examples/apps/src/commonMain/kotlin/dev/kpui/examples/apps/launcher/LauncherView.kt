@@ -513,7 +513,15 @@ class LauncherView(
         // The home screen fades out in the first part of the drawer's way, the drawer's apps
         // come in the rest, so that the icons of the two never show through each other.
         animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t -> fade(1f - t / CROSSFADE) }
-        flex1(); col()
+        // The keyboard (a folder's name being edited) covers the pages and the dock as the
+        // wallpaper does: they keep the height they have without it, instead of being squeezed
+        // into what is left above it.
+        val keyboard = SystemAppearance.keyboardHeight
+        if (keyboard > 0f) {
+            flexNone(); col(); h((windowHeight - SystemAppearance.safeArea.vertical + keyboard).px)
+        } else {
+            flex1(); col()
+        }
         // Light text gets a soft dark shadow, as on Android's launchers, so that it reads on a
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
@@ -1732,7 +1740,14 @@ class LauncherView(
     private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
         id("folder-open")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
-        col(); itemsCenter(); justifyCenter(); px(20.px)
+        col(); itemsCenter(); px(20.px)
+        // With the keyboard up (its name being edited) the panel goes to the top of the room
+        // above it, so the name and the first apps stay in sight; else it sits in the middle.
+        if (SystemAppearance.keyboardHeight > 0f) {
+            justifyStart(); pt((12f + SystemAppearance.safeArea.top).px)
+        } else {
+            justifyCenter()
+        }
         bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
         // A swipe here turns no page and pulls no drawer.
         control()

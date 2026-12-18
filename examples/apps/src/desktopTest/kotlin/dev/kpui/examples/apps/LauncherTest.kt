@@ -965,6 +965,31 @@ class LauncherTest {
     }
 
     @Test
+    fun theKeyboardForAFolderNameSqueezesNothingAndCoversNoName() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        val folder = model.folders.values.single()
+        val dock = model.dockIds.first()
+        try {
+            SystemAppearance.safeArea = Edges(24f, 0f, 34f, 0f)
+            host.renderPng()
+            val dockBefore = window.boundsOf(dock)
+            window.click(folder.id)
+            host.renderPng()
+            // The keyboard opens for the name: 300 pixels at the bottom, above 34 of bars.
+            SystemAppearance.safeArea = Edges(24f, 0f, 334f, 0f)
+            SystemAppearance.keyboardHeight = 300f
+            host.renderPng()
+            assertEquals(dockBefore.y, window.boundsOf(dock).y, "the dock stays down, under the keyboard")
+            val name = window.boundsOf("folder-name")
+            assertTrue(name.y >= 24f && name.y + name.height <= 800f - 334f, "the name stays above the keyboard and below the bar")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+            SystemAppearance.keyboardHeight = 0f
+        }
+    }
+
+    @Test
     fun anAppDraggedOutOfAFolderOfTwoTurnsItBackIntoTheOther() {
         lift("sample.maps")
         liftFinger(moveTo("cell-0-13"))
