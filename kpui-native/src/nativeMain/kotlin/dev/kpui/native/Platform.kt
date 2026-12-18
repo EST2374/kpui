@@ -1,0 +1,54 @@
+package dev.kpui.native
+
+import dev.kpui.native.wgpu.WGPUSurfaceDescriptor
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.MemScope
+
+/*
+ * What differs between the operating systems kpui-native runs on (roadmap M6). The rest of the
+ * module is the same everywhere: SDL3, FreeType, HarfBuzz, fontconfig, ICU and libpng exist on
+ * Linux and, from MSYS2, on Windows.
+ */
+
+/**
+ * What tells screen readers about an [SdlWindow]. AccessKit's Unix adapter on Linux; none on
+ * Windows yet, where AccessKit's adapter is a different one (roadmap M8).
+ */
+internal interface WindowAccessibility {
+    /** Does what the screen reader asked for, on the UI thread; the loop calls it when woken for it. */
+    fun handleRequests()
+
+    /** The window moved or changed its size. */
+    fun windowMoved()
+
+    fun windowFocused(focused: Boolean)
+
+    /** Ends with the window. */
+    fun close()
+}
+
+/**
+ * The screen reader adapter for [host], or null where this system has none or its library is
+ * missing. It wakes the loop with an event of [eventType] when a screen reader asks for something.
+ */
+internal expect fun windowAccessibility(host: SdlWindow, eventType: UInt): WindowAccessibility?
+
+/**
+ * Whether a family's face is picked by the nearest weight on the OpenType scale, ties going to
+ * the heavier one, as Windows does (DirectWrite, and so Skia there), rather than by fontconfig's
+ * own scale, as Skia does on Linux. The JVM's text on the same system is what native text is
+ * held against.
+ */
+internal expect val weightTiesGoHeavier: Boolean
+
+/** Whether SDL's video driver gives windows WebGPU can draw on (not the tests' offscreen driver). */
+internal expect fun hasSurfaceSource(): Boolean
+
+/**
+ * Chains the native window behind [window] into [descriptor], allocated in this scope.
+ * Returns false where SDL does not say what it is.
+ */
+internal expect fun MemScope.chainSurfaceSource(
+    window: CPointer<cnames.structs.SDL_Window>,
+    descriptor: WGPUSurfaceDescriptor,
+): Boolean

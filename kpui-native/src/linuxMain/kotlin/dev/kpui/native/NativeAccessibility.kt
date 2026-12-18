@@ -24,13 +24,13 @@ import kotlinx.cinterop.*
 internal class NativeAccessibility private constructor(
     private val host: SdlWindow,
     private val adapter: CPointer<KpuiAccessKit>,
-) {
+) : WindowAccessibility {
     /** Whether a screen reader listens, as AccessKit last said. */
     var active = false
         private set
 
     /** Does what AccessKit queued: start or stop listening, or an action of a screen reader. */
-    fun handleRequests() = memScoped {
+    override fun handleRequests(): Unit = memScoped {
         val request = alloc<KpuiAkRequest>()
         while (kpui_ak_take(adapter, request.ptr) != 0) {
             val text = request.text
@@ -126,7 +126,7 @@ internal class NativeAccessibility private constructor(
     }
 
     /** The window moved or changed its size: AT-SPI gives positions on the screen (on X11). */
-    fun windowMoved() {
+    override fun windowMoved() {
         if (!active) return
         val bounds = host.screenBounds()
         kpui_ak_set_window_bounds(
@@ -136,12 +136,12 @@ internal class NativeAccessibility private constructor(
         )
     }
 
-    fun windowFocused(focused: Boolean) {
+    override fun windowFocused(focused: Boolean) {
         if (active) kpui_ak_set_window_focused(adapter, if (focused) 1 else 0)
     }
 
     /** Ends the adapter with the window. */
-    fun close() {
+    override fun close() {
         if (active) host.window.onSemanticsChanged = null
         active = false
         kpui_ak_free(adapter)

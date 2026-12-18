@@ -16,13 +16,6 @@ import dev.kpui.native.WgpuRenderer
 import dev.kpui.native.application
 import kotlin.system.exitProcess
 import kotlin.time.TimeSource
-import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.toKString
-import platform.posix.fclose
-import platform.posix.fgets
-import platform.posix.fopen
 
 /**
  * The gallery in a window; Ctrl+Shift+I shows the inspector. With `--bench` it draws the gallery offscreen instead, frame after
@@ -44,21 +37,12 @@ fun main(args: Array<String>) {
 
 /** Prints the resident memory now and at most so far, and ends the program. */
 private fun reportAndExit() {
-    val file = fopen("/proc/self/status", "r")
-    val memory = ArrayList<String>()
-    if (file != null) {
-        memScoped {
-            val line = allocArray<ByteVar>(256)
-            while (fgets(line, 256, file) != null) {
-                val text = line.toKString().trim()
-                if (text.startsWith("VmRSS") || text.startsWith("VmHWM")) memory.add(text.replace(Regex("\\s+"), " "))
-            }
-        }
-        fclose(file)
-    }
-    println("first frame: ${memory.joinToString(", ")}")
+    println("first frame: ${residentMemory()}")
     exitProcess(0)
 }
+
+/** The process's resident memory now and at most so far, as the system says it. */
+internal expect fun residentMemory(): String
 
 private fun bench() {
     val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
