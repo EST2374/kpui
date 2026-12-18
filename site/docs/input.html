@@ -159,8 +159,8 @@ class MailView(private val model: MailModel) : View() {
 <p>What lies over a screen closes first: a menu, a sheet or anything inside the screen with its
 own <code>onBack</code> takes back before the stack does. A model whose back first closes
 something of its own passes it as <code>navHost(nav, back = model::back)</code>. Only the top
-screen is drawn once a slide is over, so a screen below keeps what its model keeps, not where
-it was scrolled to. In a test, advance the <code>VirtualClock</code> by
+screen is drawn once a slide is over, but a screen below keeps its element state (where it was
+scrolled to, the text in a field) and shows as it was left when the screens above it close. In a test, advance the <code>VirtualClock</code> by
 <code>Nav.SLIDE_MILLIS</code> after a push or a pop.</p>
 
 <h2 id="scrolling">Scrolling from code</h2>

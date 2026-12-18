@@ -3715,6 +3715,39 @@ class WindowTest {
     }
 
     @Test
+    fun aHiddenElementKeepsTheStateOfItsContent() {
+        val (window, view, _) = window {
+            div {
+                when (count) {
+                    0 -> div {
+                        id("page")
+                        div {
+                            size(100.px); overflowYScroll()
+                            for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+                        }
+                    }
+                    // Hidden and empty: what was inside it is not rendered at all.
+                    1 -> div { id("page"); hidden() }
+                    else -> {}
+                }
+            }
+        }
+        fun firstRowY() = window.redraw().quad(rgb(0)).bounds.y
+        window.scroll(10f, 10f, 0f, 120f)
+        assertEquals(-120f, firstRowY())
+
+        view.count = 1
+        repeat(4) { window.redraw() }
+        view.count = 0
+        assertEquals(-120f, firstRowY(), "shown again, the list is where it was scrolled to")
+
+        view.count = 2
+        repeat(4) { window.redraw() }
+        view.count = 0
+        assertEquals(0f, firstRowY(), "gone rather than hidden, it starts afresh")
+    }
+
+    @Test
     fun aScrollHandleReadsAndMovesItsContainer() {
         val handle = ScrollHandle()
         // Asked before the list was ever painted: it waits for the first paint.

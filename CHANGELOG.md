@@ -19,6 +19,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`
   shows it, fits it to its box, and sends keys, typed text, pastes and the mouse to the
   program through `Terminal.onSend`. Running the program is the host's part.
+- `kpui-core`: a `hidden()` element keeps the element state of what is inside it (scroll
+  offsets, carets, a list's row heights) as long as it stays in the tree, even with no
+  children, so content that shows again under the same id finds it. `navHost` uses it: a
+  screen below the top shows as it was left (where it was scrolled to) when the screens above
+  it close, while a replaced screen, or one pushed where another was, starts afresh.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.

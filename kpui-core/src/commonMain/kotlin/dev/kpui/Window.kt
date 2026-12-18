@@ -108,6 +108,10 @@ class ElementState internal constructor() {
     internal var scrollbarsShown = false
     internal var lastFrame = 0L
 
+    // Set on the state of a hidden element: the states of the elements inside it live as long
+    // as it does, although they are not shown (see keepStatesInside).
+    internal var holdsInside = false
+
     /**
      * The view cache whose elements used this state last. While it is kept as it is, its
      * elements are not visited, and their state lives on without being asked for.
@@ -280,6 +284,10 @@ class Window(private val host: WindowHost, private val root: View) {
     // painted last, or of the one being painted as far as it got.
     internal val hitboxes = HitboxList()
     private val states = HashMap<ElementId, ElementState>()
+
+    // How many states hold the states inside them (hidden elements); none spares the drop of
+    // unused states its walk up each id.
+    private var statesHolders = 0
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
     private var pressed: List<ElementId> = emptyList()
@@ -642,6 +650,7 @@ class Window(private val host: WindowHost, private val root: View) {
         viewCaches.clear()
         for (state in states.values) state.drop()
         states.clear()
+        statesHolders = 0
         // Only there after a frame that threw before it got to release them.
         for (i in replacedCaches.indices) replacedCaches[i].release()
         replacedCaches.clear()
@@ -836,6 +845,19 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** How tall [node] is at [width] when its content decides; for elements that measure children while laid out. */
     internal fun measureHeight(node: LayoutNode, width: Float): Float = layoutEngine.measureHeight(node, width)
+
+    /**
+     * Keeps the element state of everything inside [id] for as long as [id] is shown, although
+     * those elements are not laid out or painted: a hidden element ([hidden]) holds the scroll
+     * offsets, carets and list memory of its content, which finds them again when it shows.
+     */
+    internal fun keepStatesInside(id: ElementId) {
+        val state = state(id)
+        if (!state.holdsInside) {
+            state.holdsInside = true
+            statesHolders++
+        }
+    }
 
     fun state(id: ElementId): ElementState {
         val state = states.getOrPut(id) { ElementState() }
@@ -1749,18 +1771,38 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Drops element state that no element uses any more. State that was not asked for in the
      * last two frames goes, unless the view whose elements used it was not laid out in full
-     * since: its elements were not visited, but they are still there.
+     * since: its elements were not visited, but they are still there. State inside a hidden
+     * element that is still shown stays too ([keepStatesInside]).
      */
     private fun dropUnusedStates() {
         val entries = states.entries.iterator()
         while (entries.hasNext()) {
-            val state = entries.next().value
-            if (state.lastFrame >= frame - 1) continue
-            val owner = state.owner as ViewCache?
-            if (owner != null && owner.registered && owner.fullFrame <= state.lastFrame) continue
+            val entry = entries.next()
+            val state = entry.value
+            if (isInUse(state)) continue
+            if (statesHolders > 0 && heldInside(entry.key)) continue
             entries.remove()
+            if (state.holdsInside) statesHolders--
             state.drop()
         }
+    }
+
+    private fun isInUse(state: ElementState): Boolean {
+        if (state.lastFrame >= frame - 1) return true
+        val owner = state.owner as ViewCache?
+        return owner != null && owner.registered && owner.fullFrame <= state.lastFrame
+    }
+
+    // Whether a hidden element around [id] that is still in use holds its state. One that went
+    // in this same pass is no longer in the map, so what it held goes with it.
+    private fun heldInside(id: ElementId): Boolean {
+        var outer = id.parent
+        while (outer != null) {
+            val state = states[outer]
+            if (state != null && state.holdsInside && isInUse(state)) return true
+            outer = outer.parent
+        }
+        return false
     }
 
     // -----------------------------------------------------------------------------------------

@@ -34,6 +34,18 @@ class Nav<S : Any>(first: S) : Entity() {
     var stack: List<S> by state(listOf(first))
         private set
 
+    // One key per screen of the stack, given when it was pushed: the screen's element state is
+    // kept under it, so a screen pushed or put in place of another does not find the one of a
+    // screen that was at its place before.
+    internal var keys: List<Int> by state(listOf(0))
+        private set
+
+    private var nextKey = 1
+
+    // The key of [leaving].
+    internal var leavingKey: Int = 0
+        private set
+
     /**
      * How far the system's back gesture has gone, from 0 to 1, while the user performs it
      * (Android 14's predictive back); `null` when no gesture is running. [navHost] moves the top
@@ -72,6 +84,7 @@ class Nav<S : Any>(first: S) : Entity() {
     /** Opens [screen] over the one shown; it slides in. */
     fun push(screen: S) {
         stack = stack + screen
+        keys = keys + nextKey++
         exitSign = 1f
         startSlide(forward = true, leaving = null)
     }
@@ -83,7 +96,9 @@ class Nav<S : Any>(first: S) : Entity() {
     fun pop(): Boolean {
         if (!canPop) return false
         val gone = top
+        leavingKey = keys.last()
         stack = stack.dropLast(1)
+        keys = keys.dropLast(1)
         startSlide(forward = false, leaving = gone)
         return true
     }
@@ -96,7 +111,9 @@ class Nav<S : Any>(first: S) : Entity() {
         val index = stack.indexOfLast(where)
         if (index < 0 || index == stack.lastIndex) return false
         val gone = top
+        leavingKey = keys.last()
         stack = stack.subList(0, index + 1).toList()
+        keys = keys.subList(0, index + 1).toList()
         startSlide(forward = false, leaving = gone)
         return true
     }
@@ -108,6 +125,7 @@ class Nav<S : Any>(first: S) : Entity() {
     fun replace(screen: S) {
         if (top == screen) return
         stack = stack.dropLast(1) + screen
+        keys = keys.dropLast(1) + nextKey++
         stopSlide()
     }
 
@@ -119,6 +137,7 @@ class Nav<S : Any>(first: S) : Entity() {
         require(screens.isNotEmpty()) { "A stack has at least one screen" }
         if (stack == screens) return
         stack = screens.toList()
+        keys = List(screens.size) { nextKey++ }
         stopSlide()
     }
 
@@ -186,8 +205,10 @@ class Nav<S : Any>(first: S) : Entity() {
  * `flex1()`, so its parent is a column: `col()`), and takes back to pop
  * while there is a screen below. A pushed screen slides in from the right over the one below,
  * which moves a little to the left; a popped one slides out to the right. During the slide both
- * are drawn, afterwards only the top one, so a screen below the top keeps nothing of its element
- * state (where it was scrolled to) unless its model keeps it.
+ * are drawn, afterwards only the top one. A screen below the top is neither rendered nor laid
+ * out, but its element state stays (where it was scrolled to, the text in a field), so it shows
+ * as it was left when the screens above it close. A screen that is replaced, or pushed again
+ * after it was closed, starts afresh.
  *
  * Back is the system's: Android's button and gesture, the mouse's back button, and Escape that
  * no element used. All of them call [back], which pops by default; a model whose back first
@@ -278,24 +299,34 @@ private fun <S : Any> buildNavHost(
 private fun <S : Any> Div.layers(nav: Nav<S>, current: Theme, screen: Div.(S) -> Unit) {
     val width = windowSize().width.coerceAtLeast(1f)
     val stack = nav.stack
+    val keys = nav.keys
     val top = stack.lastIndex
     val sign = nav.exitSign
     // The screen below rests a quarter of the width away, on the side the top one leaves from.
     val shift = -width * 0.25f * sign
     val gesture = nav.gesture
+    // The screens that are not drawn keep their element state in an empty hidden box under
+    // their key, so that each finds where it was scrolled to when it is on top again.
+    val drawnFrom = if (top > 0 && (gesture != null || nav.sliding && nav.forward)) top - 1 else top
+    for (i in 0 until drawnFrom) {
+        val kept = Div()
+        kept.id(screenKey(keys[i]))
+        kept.hidden()
+        add(kept)
+    }
     if (gesture != null && top > 0) {
         // Each step jumps: the platform eases the progress already. The values each layer keeps
         // under its id are where a pop or a cancel glides on from.
         val below = shift * (1f - gesture)
-        navLayer(top - 1, stack[top - 1], current, screen) { animate(below, 0, Easing.Linear, from = below) { left(it.px) } }
-        navLayer(top, stack[top], current, screen) { navShadow(); animate(width * GESTURE_SHIFT * gesture * sign, 0, Easing.Linear) { left(it.px) } }
+        navLayer(keys[top - 1], stack[top - 1], current, screen) { animate(below, 0, Easing.Linear, from = below) { left(it.px) } }
+        navLayer(keys[top], stack[top], current, screen) { navShadow(); animate(width * GESTURE_SHIFT * gesture * sign, 0, Easing.Linear) { left(it.px) } }
         return
     }
     val millis = Nav.SLIDE_MILLIS
     if (nav.sliding && nav.forward && top > 0) {
-        navLayer(top - 1, stack[top - 1], current, screen) { animate(shift, millis, Easing.EaseOut) { left(it.px) } }
+        navLayer(keys[top - 1], stack[top - 1], current, screen) { animate(shift, millis, Easing.EaseOut) { left(it.px) } }
     }
-    navLayer(top, stack[top], current, screen) {
+    navLayer(keys[top], stack[top], current, screen) {
         when {
             nav.sliding && nav.forward -> { navShadow(); animate(0f, millis, Easing.EaseOut, from = width) { left(it.px) } }
             nav.sliding -> animate(0f, millis, Easing.EaseOut, from = shift) { left(it.px) }
@@ -303,16 +334,19 @@ private fun <S : Any> Div.layers(nav: Nav<S>, current: Theme, screen: Div.(S) ->
     }
     val leaving = nav.leaving
     if (nav.sliding && !nav.forward && leaving != null) {
-        navLayer(top + 1, leaving, current, screen) { navShadow(); animate(width * sign, millis, Easing.EaseOut, from = 0f) { left(it.px) } }
+        navLayer(nav.leavingKey, leaving, current, screen) { navShadow(); animate(width * sign, millis, Easing.EaseOut, from = 0f) { left(it.px) } }
     }
 }
 
-// One screen's box. Absolute, because `left` moves nothing laid out in the flow; keyed by depth,
-// so that the screen keeps its element state while it is on top. The screen draws into a column
+// The id of the box of the screen with [key]; a string, as the inspector shows it.
+private fun screenKey(key: Int): String = "screen-$key"
+
+// One screen's box. Absolute, because `left` moves nothing laid out in the flow; keyed by the
+// screen's key in the stack, so that the screen keeps its element state while it is there. The screen draws into a column
 // inside it, so that its own styles (relative() for a floating button, say) cannot undo the
 // positioning that the slide depends on.
 private fun <S : Any> Div.navLayer(
-    depth: Int,
+    key: Int,
     screen: S,
     current: Theme,
     content: Div.(S) -> Unit,
@@ -320,7 +354,7 @@ private fun <S : Any> Div.navLayer(
 ) {
     val box = Div()
     box.apply {
-        id("screen-$depth")
+        id(screenKey(key))
         absolute(); top(0.px); bottom(0.px); left(0.px); w(100.percent); col()
         bg(current.palette.window)
         motion()
