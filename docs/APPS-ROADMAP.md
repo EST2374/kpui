@@ -1244,6 +1244,9 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
   of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
   compressing and extracting, details of a file, and a grid view.
+  An own order over the folders (a library by origin and kind, collections, an inbox for new
+  files, a clutter finder), since apps store their files wherever they like: a concept in
+  [FILES-CONCEPT.md](FILES-CONCEPT.md), not started.
 - Previews (from the maintainer's ideas, as in Samsung's My Files): pictures and videos show
   themselves in their rows (a video with a play mark) and as wide cards among the recent
   files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
