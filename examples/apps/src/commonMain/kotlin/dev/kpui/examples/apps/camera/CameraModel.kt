@@ -503,7 +503,8 @@ class CameraModel(
         private const val SCAN = "scan"
 
         /** How long a code's chip stays after the code left the picture. */
-        const val CODE_MILLIS = 2500L
+        // Long enough to reach for the chip: moving the hand takes the code out of the picture.
+        const val CODE_MILLIS = 6000L
     }
 }
 

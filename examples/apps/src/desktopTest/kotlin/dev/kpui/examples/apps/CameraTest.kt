@@ -280,6 +280,13 @@ class CameraTest {
         window.renderFrame()
         assertEquals("Hello from a poster", window.window.clipboardText)
 
+        // The chip itself does what its button says.
+        camera.showCode("https://example.org/")
+        window.renderFrame()
+        window.clickText("example.org")
+        window.renderFrame()
+        assertEquals("open code https://example.org/", camera.calls.last())
+
         // Out of the picture, the chip goes after a moment.
         camera.showCode("tel:+43 1 234")
         window.renderFrame()

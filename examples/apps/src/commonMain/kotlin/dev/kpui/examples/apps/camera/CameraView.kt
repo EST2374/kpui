@@ -139,7 +139,10 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             absolute(); left(16.px); right(16.px); bottom((if (raised) 72 else 16).px); row(); justifyCenter()
             div {
                 id("code"); row(); itemsCenter(); gap(10.px); pl(14.px); pr(6.px); py(6.px); rounded(20.px); bg(Shade.withAlpha(0.7f))
-                maxW(420.px); minW(0.px); shrink()
+                maxW(420.px); minW(0.px); shrink(); cursorPointer()
+                // The whole chip does what its button says: a thumb that aims at it while the
+                // phone shakes should not have to hit the button.
+                onClick { event -> model.useCode()?.let { event.window.clipboardText = it } }
                 icon(CameraIcons.Qr) { size(22.px); stroke(1.8f); color(Sun); flexNone() }
                 div {
                     col(); minW(0.px); shrink()
