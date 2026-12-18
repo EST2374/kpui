@@ -912,3 +912,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     were sorted by their middle points, so the wall's large triangles came out in front of
     them. The workaround was to make them flat planes in `layer = 1`. *Would help:* a GPU
     depth buffer (a later part of K16), or a sort by the nearest point and not the middle.
+
+112. **The keyboard was part of the bars.** Renaming a launcher folder squeezed the whole home
+    screen above the keyboard, icons over each other, and the folder's panel slid under it:
+    `SystemAppearance.safeArea` holds the keyboard with the bars, and `surface` pads by all of
+    it, so a screen cannot tell "the bar" from "the keyboard". *Done:*
+    `SystemAppearance.keyboardHeight`, the keyboard's part of the bottom; the home screen keeps
+    its height under it and the panel moves above it. *Would help still:* `surface` (or a
+    flag of it) that leaves the keyboard's room to the screen, for screens that must not move.
