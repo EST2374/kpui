@@ -242,6 +242,15 @@ public final class dev/kpui/Cursor : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Cursor;
 }
 
+public final class dev/kpui/CursorShape : java/lang/Enum {
+	public static final field Bar Ldev/kpui/CursorShape;
+	public static final field Block Ldev/kpui/CursorShape;
+	public static final field Underline Ldev/kpui/CursorShape;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/CursorShape;
+	public static fun values ()[Ldev/kpui/CursorShape;
+}
+
 public final class dev/kpui/Display : java/lang/Enum {
 	public static final field Block Ldev/kpui/Display;
 	public static final field Flex Ldev/kpui/Display;
@@ -1206,6 +1215,16 @@ public final class dev/kpui/MouseEvent : dev/kpui/InputEvent {
 	public final fun getVelocityX ()F
 	public final fun getVelocityY ()F
 	public final fun isDragging ()Z
+}
+
+public final class dev/kpui/MouseTracking : java/lang/Enum {
+	public static final field Clicks Ldev/kpui/MouseTracking;
+	public static final field Drags Ldev/kpui/MouseTracking;
+	public static final field Moves Ldev/kpui/MouseTracking;
+	public static final field None Ldev/kpui/MouseTracking;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/MouseTracking;
+	public static fun values ()[Ldev/kpui/MouseTracking;
 }
 
 public final class dev/kpui/Notification {
@@ -2440,6 +2459,89 @@ public final class dev/kpui/SystemAppearance {
 
 public final class dev/kpui/SystemAppearanceKt {
 	public static final fun reportContentBehindBars-GKXrQ6I (ZI)V
+}
+
+public final class dev/kpui/Terminal : dev/kpui/Entity {
+	public fun <init> ()V
+	public fun <init> (III)V
+	public synthetic fun <init> (IIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun cellStyle (II)Ldev/kpui/TerminalCellStyle;
+	public final fun charAt (II)Ljava/lang/String;
+	public final fun focusChanged (Z)V
+	public final fun getApplicationCursorKeys ()Z
+	public final fun getBracketedPaste ()Z
+	public final fun getColumns ()I
+	public final fun getCursorColumn ()I
+	public final fun getCursorRow ()I
+	public final fun getCursorShape ()Ldev/kpui/CursorShape;
+	public final fun getCursorVisible ()Z
+	public final fun getMouseTracking ()Ldev/kpui/MouseTracking;
+	public final fun getOnBell ()Lkotlin/jvm/functions/Function0;
+	public final fun getOnResize ()Lkotlin/jvm/functions/Function2;
+	public final fun getOnSend ()Lkotlin/jvm/functions/Function1;
+	public final fun getRows ()I
+	public final fun getScreenText ()Ljava/lang/String;
+	public final fun getScrollbackLimit ()I
+	public final fun getScrollbackSize ()I
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun isAlternateScreen ()Z
+	public final fun lineText (I)Ljava/lang/String;
+	public final fun paste (Ljava/lang/String;)V
+	public final fun press (Ljava/lang/String;Ldev/kpui/Modifiers;)Z
+	public static synthetic fun press$default (Ldev/kpui/Terminal;Ljava/lang/String;Ldev/kpui/Modifiers;ILjava/lang/Object;)Z
+	public final fun resize (II)V
+	public final fun setOnBell (Lkotlin/jvm/functions/Function0;)V
+	public final fun setOnResize (Lkotlin/jvm/functions/Function2;)V
+	public final fun setOnSend (Lkotlin/jvm/functions/Function1;)V
+	public final fun type (Ljava/lang/String;)V
+	public final fun write (Ljava/lang/String;)V
+	public final fun write ([BII)V
+	public static synthetic fun write$default (Ldev/kpui/Terminal;[BIIILjava/lang/Object;)V
+}
+
+public final class dev/kpui/TerminalCellStyle {
+	public final fun getBackgroundIndex ()I
+	public final fun getBackgroundRgb-pBnECoE ()Ldev/kpui/Color;
+	public final fun getBold ()Z
+	public final fun getDim ()Z
+	public final fun getForegroundIndex ()I
+	public final fun getForegroundRgb-pBnECoE ()Ldev/kpui/Color;
+	public final fun getHidden ()Z
+	public final fun getInverse ()Z
+	public final fun getItalic ()Z
+	public final fun getStrikethrough ()Z
+	public final fun getUnderline ()Z
+	public final fun isDefaultColors ()Z
+}
+
+public final class dev/kpui/TerminalGrid : dev/kpui/Div {
+	public fun <init> (Ldev/kpui/Terminal;)V
+	public final fun getSelection ()Ljava/lang/String;
+	public final fun getTerminal ()Ldev/kpui/Terminal;
+	public final fun palette (Ldev/kpui/TerminalPalette;)Ldev/kpui/TerminalGrid;
+}
+
+public final class dev/kpui/TerminalGridKt {
+	public static final fun terminalGrid (Ldev/kpui/ParentElement;Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
+	public static final fun terminalGrid (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TerminalGrid;
+	public static synthetic fun terminalGrid$default (Ldev/kpui/ParentElement;Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
+	public static synthetic fun terminalGrid$default (Ldev/kpui/Terminal;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TerminalGrid;
+}
+
+public final class dev/kpui/TerminalPalette {
+	public static final field Companion Ldev/kpui/TerminalPalette$Companion;
+	public synthetic fun <init> (IIIILjava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun color-77tOVko (I)I
+	public final fun getAnsi ()Ljava/util/List;
+	public final fun getBackground-YtzwoA8 ()I
+	public final fun getCursor-YtzwoA8 ()I
+	public final fun getForeground-YtzwoA8 ()I
+	public final fun getSelection-YtzwoA8 ()I
+}
+
+public final class dev/kpui/TerminalPalette$Companion {
+	public final fun getDark ()Ldev/kpui/TerminalPalette;
+	public final fun getLight ()Ldev/kpui/TerminalPalette;
 }
 
 public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
