@@ -160,7 +160,7 @@ object WeatherWidgets {
         val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
         if (w > 0 && h > 0) return w.toFloat() to h.toFloat()
         return when (kind) {
-            WeatherWidgetKind.Small -> 160f to 72f
+            WeatherWidgetKind.Small -> 160f to 160f
             else -> 320f to 170f
         }
     }

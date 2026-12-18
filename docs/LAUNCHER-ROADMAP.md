@@ -308,8 +308,16 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   weather and now-playing samples. Five cases in `LauncherTest`. Checked on the Pixel 8
   emulator: the bind dialog (cancelled), Clock's "Digital" with its configuration, Chrome's
   search bar, dragging, removing (the host's widget count drops), a tap that opens Chrome, a
-  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing and widgets
-  narrower than the page.
+  swipe that starts on a widget, the drawer over it, and a restart. Not yet: resizing.
+- **Narrow widgets (2026-12-18, the maintainer's wish for the small weather widget).** A widget
+  that asks for fewer columns (`targetCellWidth`) takes only those: a 2×2 stands left, in the
+  middle or right, where it is dragged, with apps in the cells beside it. Saved as
+  `app-7:1:3:2:1:2` (rows, then column and columns) when narrower than the page; older lines
+  still span it. On the page, rows of apps and the rows of widgets make bands, and a narrow
+  widget lies over its cells in a box of its columns. `aNarrowWidgetStandsLeftInTheMiddle...`
+  in `LauncherTest`, screenshots `launcher-widget-narrow` and `-edit`.
+- **"Remove page" asks first (2026-12-18).** The same question as for an app or a widget, with
+  how many apps and widgets go with the page (`launcher-remove-page`).
 - **Since, from the maintainer's daily use on the S24.** The picker lists the apps that have
   widgets; one tap shows that app's widgets with previews (Android 12's `previewLayout`
   inflated through `RemoteViews`, else `previewImage`). It leaves out providers marked

@@ -10,7 +10,7 @@ enum class WeatherWidgetKind(val label: String, val description: String) {
     /** Now and the next days beside it, as Samsung's "current weather and forecast". */
     Forecast("Weather and forecast", "Now, and the next four days"),
 
-    /** Small: the temperature, the sky and the place. */
+    /** Small (2×2): the temperature, the sky, the day's range and the place. */
     Small("Weather", "The temperature and the sky now"),
 
     /** The time and the date beside the weather now. */
@@ -125,14 +125,21 @@ class WeatherWidget(
     }
 
     private fun Div.smallWidget(place: Place, forecast: Forecast) {
+        // Square, two cells by two: the weather above, what it means below.
+        val today = forecast.today
         div {
-            col(); sizeFull(); px(14.px); py(10.px); justifyCenter(); gap(2.px)
+            col(); sizeFull(); px(14.px); py(12.px); justifyBetween()
             div {
-                row(); itemsCenter(); gap(8.px)
+                row(); itemsCenter(); gap(6.px)
                 weatherIcon(forecast.now.kind, forecast.now.day, 30.px, ink, 1.6f)
-                text(degrees(forecast.now.temperature)) { size(30.px); weight(FontWeight.Light) }
+                text(degrees(forecast.now.temperature)) { size(38.px); weight(FontWeight.Light) }
             }
-            placeLine(place, 12f)
+            div {
+                col(); gap(1.px); minW(0.px)
+                text(forecast.now.kind.label) { size(13.px); weight(FontWeight.Medium); ellipsis() }
+                if (today != null) text("↑ ${degrees(today.high)}  ↓ ${degrees(today.low)}") { size(12.px); color(soft) }
+                placeLine(place, 12f)
+            }
         }
     }
 
@@ -257,7 +264,7 @@ class WeatherWidgetSettings(
             // The preview, on a light and a dark half, since a transparent widget lies on the
             // wallpaper, whichever it is.
             div {
-                relative(); wFull(); h(if (kind == WeatherWidgetKind.Small) 120.px else 210.px); rounded(16.px); overflowHidden()
+                relative(); wFull(); h(210.px); rounded(16.px); overflowHidden()
                 div {
                     absolute(); left(0.px); top(0.px); bottom(0.px); w(50.percent)
                     bg(linearGradient(90f, rgb(0xF6C9CF), rgb(0xFBE7D6)))
@@ -269,8 +276,7 @@ class WeatherWidgetSettings(
                 div {
                     absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px); row(); center(); p(16.px)
                     div {
-                        wFull(); h(if (kind == WeatherWidgetKind.Small) 80.px else 170.px)
-                        if (kind == WeatherWidgetKind.Small) maxW(200.px)
+                        if (kind == WeatherWidgetKind.Small) { w(170.px); h(170.px) } else { wFull(); h(170.px) }
                         child(kind.name + look.line(), { WeatherWidget(place, forecast, kind, at, look = look) })
                     }
                 }

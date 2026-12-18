@@ -905,7 +905,7 @@ private fun appShots(shot: Shot) {
         val at = noon + (hour * 3_600_000L).toLong()
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
-        shot("weather-widgets-$label", 390, 470, ThemeMode.Light, {
+        shot("weather-widgets-$label", 390, 570, ThemeMode.Light, {
             object : View() {
                 override fun render() = div {
                     val place = model.place
@@ -913,7 +913,7 @@ private fun appShots(shot: Shot) {
                     col(); sizeFull(); bg(if (!look.sky && !look.dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
                     for ((kind, w, h) in listOf(
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
-                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 76),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 165),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
                     )) {
                         div {
