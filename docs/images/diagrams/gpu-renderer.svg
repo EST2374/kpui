@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-label="The GPU renderer: SceneBatcher turns a Scene into a GpuFrame for WebGPU or the CPU reference">
+  <title>The GPU renderer: SceneBatcher turns a Scene into a GpuFrame for WebGPU or the CPU reference</title>
+  <style>
+  .bg { fill: #F4F4F2 }
+  .box { fill: #FFFFFF; stroke: #D6D6D2; stroke-width: 1.2 }
+  .box.key { stroke: #2E8B57; stroke-width: 1.6 }
+  .box.later { fill: #F4F4F2; stroke-dasharray: 5 4 }
+  .panel { fill: none; stroke: #D6D6D2; stroke-width: 1 }
+  text { font-family: Inter, "Noto Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #111111 }
+  .t { font-size: 15px; font-weight: 500 }
+  .s { font-size: 12.5px; fill: #6B6B68 }
+  .h { font-size: 13px; font-weight: 600; fill: #6B6B68; letter-spacing: .04em }
+  .code { font-family: "JetBrains Mono", "Noto Sans Mono", Menlo, Consolas, monospace; font-size: 12.5px; fill: #2E8B57 }
+  .edge { stroke: #9A9A96; stroke-width: 1.5; fill: none }
+  .edge.key { stroke: #2E8B57; stroke-width: 2 }
+  .edge.soft { stroke-dasharray: 4 4 }
+  .head { fill: #9A9A96 }
+  .head.key { fill: #2E8B57 }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #111111 }
+    .box { fill: #1F1F1F; stroke: #3A3A38 }
+    .box.later { fill: #111111 }
+    .panel { stroke: #3A3A38 }
+    text { fill: #F2F2F0 }
+    .s, .h { fill: #A3A39F }
+    .code { fill: #5CC28A }
+    .edge { stroke: #77776F }
+    .edge.key { stroke: #5CC28A }
+    .head { fill: #77776F }
+    .head.key { fill: #5CC28A }
+    .box.key { stroke: #5CC28A }
+  }
+  </style>
+  <rect class="bg" width="100%" height="100%"/>
+  <path class="box " d="M36,40 H144 V80 Q144,92 132,92 H36 Q24,92 24,80 V52 Q24,40 36,40 Z"/>
+  <text class="t" x="38" y="71.0" text-anchor="start">Scene</text>
+  <path class="box key" d="M202,40 H360 V80 Q360,92 348,92 H202 Q190,92 190,80 V52 Q190,40 202,40 Z"/>
+  <text class="t" x="204" y="71.0" text-anchor="start">SceneBatcher</text>
+  <path class="box " d="M418,34 H676 V86 Q676,98 664,98 H418 Q406,98 406,86 V46 Q406,34 418,34 Z"/>
+  <text class="t" x="420" y="63.0" text-anchor="start">GpuFrame</text>
+  <text class="s" x="420" y="80.0" text-anchor="start">commands + instance buffers</text>
+  <path class="box " d="M744,34 H976 V86 Q976,98 964,98 H744 Q732,98 732,86 V46 Q732,34 744,34 Z"/>
+  <text class="t" x="746" y="63.0" text-anchor="start">WgpuRenderer</text>
+  <text class="s" x="746" y="80.0" text-anchor="start">kpui-wgpu, WebGPU</text>
+  <path class="box " d="M744,118 H976 V158 Q976,170 964,170 H744 Q732,170 732,158 V130 Q732,118 744,118 Z"/>
+  <text class="t" x="746" y="149.0" text-anchor="start">CpuRenderer</text>
+  <text class="s" x="964" y="149" text-anchor="end">the tests' reference</text>
+  <path class="box " d="M262,150 H420 V190 Q420,202 408,202 H262 Q250,202 250,190 V162 Q250,150 262,150 Z"/>
+  <text class="t" x="264" y="181.0" text-anchor="start">GlyphAtlas</text>
+  <path class="box " d="M488,150 H728 V190 Q728,202 716,202 H488 Q476,202 476,190 V162 Q476,150 488,150 Z"/>
+  <text class="t" x="490" y="181.0" text-anchor="start">GlyphRasterizer, PathRasterizer</text>
+  <path class="box " d="M262,226 H420 V266 Q420,278 408,278 H262 Q250,278 250,266 V238 Q250,226 262,226 Z"/>
+  <text class="t" x="264" y="257.0" text-anchor="start">ImageStore</text>
+  <path class="box " d="M488,226 H728 V266 Q728,278 716,278 H488 Q476,278 476,266 V238 Q476,226 488,226 Z"/>
+  <text class="t" x="490" y="257.0" text-anchor="start">the pixels of an Image</text>
+  <text class="s" x="476" y="218" text-anchor="start">Skia's on the desktop</text>
+  <path class="edge key" d="M144,66.0 L190,66.0"/>
+  <path class="head key" d="M190,66.0 L181.0,70.5 L181.0,61.5 Z"/>
+  <path class="edge key" d="M360,66.0 L406,66.0"/>
+  <path class="head key" d="M406,66.0 L397.0,70.5 L397.0,61.5 Z"/>
+  <path class="edge key" d="M676,66.0 L732,66.0"/>
+  <path class="head key" d="M732,66.0 L723.0,70.5 L723.0,61.5 Z"/>
+  <path class="edge " d="M696,66.0 L696,144.0 L732,144.0"/>
+  <path class="head " d="M732,144.0 L723.0,148.5 L723.0,139.5 Z"/>
+  <path class="edge " d="M220,92 L220,176.0 L250,176.0"/>
+  <path class="head " d="M250,176.0 L241.0,180.5 L241.0,171.5 Z"/>
+  <path class="edge " d="M220,176.0 L220,252.0 L250,252.0"/>
+  <path class="head " d="M250,252.0 L241.0,256.5 L241.0,247.5 Z"/>
+  <path class="edge " d="M476,176.0 L420,176.0"/>
+  <path class="head " d="M420,176.0 L429.0,171.5 L429.0,180.5 Z"/>
+  <path class="edge " d="M476,252.0 L420,252.0"/>
+  <path class="head " d="M420,252.0 L429.0,247.5 L429.0,256.5 Z"/>
+</svg>
