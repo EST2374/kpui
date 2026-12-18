@@ -1,11 +1,19 @@
 package dev.kpui.benchmarks
 
+import dev.kpui.Camera
 import dev.kpui.Color
 import dev.kpui.Element
+import dev.kpui.Fog
+import dev.kpui.Lighting
+import dev.kpui.Mesh
+import dev.kpui.Point3D
+import dev.kpui.PointLight
+import dev.kpui.Transform3D
 import dev.kpui.View
 import dev.kpui.bg
 import dev.kpui.borderB
 import dev.kpui.borderColor
+import dev.kpui.canvas
 import dev.kpui.child
 import dev.kpui.col
 import dev.kpui.div
@@ -128,6 +136,49 @@ class FeedView(private val count: Int) : View() {
             hover { bg(Hover) }
             text(post.author) { semibold() }
             text(post.body)
+        }
+    }
+}
+
+/**
+ * 3D in a canvas (K16): a ring of 22 lit spheres, about 5000 triangles in one mesh, on a floor,
+ * with a lamp and fog, turned by [angle] degrees. Assigning [angle] renders the view again
+ * and the canvas transforms, lights, culls and sorts every triangle anew.
+ */
+class Scene3DView : View() {
+    var angle by state(0f)
+    private val turn = Transform3D()
+
+    override fun render(): Element {
+        val degrees = angle
+        return div {
+            sizeFull(); bg(rgb(0xDDE8F3))
+            canvas({ sizeFull() }) {
+                scene3d(CAMERA, LIGHTING) {
+                    ground(FLOOR)
+                    mesh(RING, turn.reset().rotateY(degrees))
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** Triangles in the ring of spheres. */
+        val triangles: Int get() = RING.triangleCount
+
+        private val CAMERA = Camera(Point3D(0f, 4f, 9f), target = Point3D(0f, 0.5f, 0f), fieldOfView = 45f)
+        private val LIGHTING = Lighting(
+            points = listOf(PointLight(Point3D(0f, 2f, 0f), rgb(0xFFC27A), range = 5f)),
+            fog = Fog(rgb(0xDDE8F3), 8f, 16f),
+        )
+        private val FLOOR = Mesh.plane(20f, 20f, rgb(0x9CC484), segments = 10)
+        private val RING = Mesh().apply {
+            val sphere = Mesh.sphere(0.45f, rgb(0x3B7DD8), segments = 16, rings = 8)
+            val place = Transform3D()
+            for (i in 0 until 22) {
+                place.reset().rotateY(i * 360f / 22f).translate(3f, 0.45f + (i % 3) * 0.3f, 0f)
+                add(sphere.recolor(if (i % 2 == 0) rgb(0x3B7DD8) else rgb(0xD9603B)), place)
+            }
         }
     }
 }

@@ -314,9 +314,35 @@ class Mesh {
             }
         }
 
-        /** A flat rectangle [width] by [depth] on y = 0, centred on the origin and facing up: a floor. */
-        fun plane(width: Float, depth: Float, color: Color): Mesh =
-            Mesh().apply { quad(-width / 2f, 0f, depth / 2f, width, 0f, 0f, 0f, 0f, -depth, color) }
+        /**
+         * A flat rectangle [width] by [depth] on y = 0, centred on the origin and facing up: a
+         * floor, cut into [segments] by [segments] squares. Light and fog are worked out at the
+         * vertices and blended between them, so a floor that reaches from near the camera into
+         * the distance, or that a lamp lights in a spot, needs its squares to show it.
+         */
+        fun plane(width: Float, depth: Float, color: Color, segments: Int = 1): Mesh {
+            require(segments >= 1) { "A plane needs at least one segment" }
+            val mesh = Mesh()
+            for (row in 0..segments) {
+                for (column in 0..segments) {
+                    val x = -width / 2f + width * column / segments
+                    val z = depth / 2f - depth * row / segments
+                    mesh.vertex(x, 0f, z, 0f, 1f, 0f, color)
+                }
+            }
+            // Row by row away from the viewer of the front (+z), anticlockwise seen from above.
+            for (row in 0 until segments) {
+                for (column in 0 until segments) {
+                    val a = row * (segments + 1) + column
+                    val b = a + 1
+                    val c = a + segments + 2
+                    val d = a + segments + 1
+                    mesh.triangle(a, b, c)
+                    mesh.triangle(a, c, d)
+                }
+            }
+            return mesh
+        }
 
         /**
          * A cylinder of [radius] and [height] standing on y = 0 about the y axis, with

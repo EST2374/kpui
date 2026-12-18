@@ -45,6 +45,11 @@ class Fog(val color: Color, val start: Float, val end: Float)
  * (the sun or the moon) shining from [direction], so on what faces that way, in [color], and
  * the [points], lamps that light what is near them. [fog] fades distant colours. A surface
  * gets its own colour times the light that falls on it.
+ *
+ * Light and fog are worked out at each vertex and blended across the triangles, which is what
+ * keeps thousands of triangles within a millisecond. A large face has only its corners to
+ * show them: cut it finer where a lamp's spot or the fog should show on it ([Mesh.plane] takes
+ * a number of segments for this).
  */
 class Lighting(
     val direction: Point3D = Point3D(-0.4f, 1f, 0.6f),
