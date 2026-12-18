@@ -40,6 +40,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+    <!-- Recording a voice message to send as MMS (S4). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- The gallery: photos and videos (G1); Android 14 lets the user allow only some of them. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

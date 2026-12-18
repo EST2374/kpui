@@ -514,6 +514,13 @@ public final class dev/kpui/ElementsKt {
 	public static synthetic fun uniformList-LtpqysY$default (IFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/UniformList;
 }
 
+public final class dev/kpui/EnterEvent : dev/kpui/InputEvent {
+	public final fun getSelectionEnd ()I
+	public final fun getSelectionStart ()I
+	public final fun getText ()Ljava/lang/String;
+	public final fun replace (IILjava/lang/String;)V
+}
+
 public class dev/kpui/Entity {
 	public fun <init> ()V
 	public final fun emit (Ljava/lang/Object;)V
@@ -2336,6 +2343,7 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun isReadOnly ()Z
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
+	public final fun onEnter (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
