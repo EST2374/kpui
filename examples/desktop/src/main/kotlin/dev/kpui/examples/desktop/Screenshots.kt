@@ -871,6 +871,71 @@ private fun appShots(shot: Shot) {
         weather("weather-scene-$label", ThemeMode.Light, noon + (hour * 3_600_000L).toLong())
     }
 
+    // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
+    // forecast (4×2), the small one (2×1) and the clock (4×2).
+    // And transparent, with dark and with light type, at noon.
+    val clearDark = dev.kpui.examples.apps.weather.WeatherWidgetLook(sky = false, dark = true)
+    val clearLight = dev.kpui.examples.apps.weather.WeatherWidgetLook(sky = false)
+    for ((label, hour, look) in listOf(
+        Triple("noon", 0.0, dev.kpui.examples.apps.weather.WeatherWidgetLook()),
+        Triple("dusk", 4.6, dev.kpui.examples.apps.weather.WeatherWidgetLook()),
+        Triple("night", 10.5, dev.kpui.examples.apps.weather.WeatherWidgetLook()),
+        Triple("clear-dark", 0.0, clearDark),
+        Triple("clear-light", 0.0, clearLight),
+    )) {
+        val at = noon + (hour * 3_600_000L).toLong()
+        val service = dev.kpui.examples.apps.weather.SampleWeather { at }
+        val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
+        shot("weather-widgets-$label", 390, 470, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    val place = model.place
+                    val forecast = place?.let { model.forecasts[it.id] }
+                    col(); sizeFull(); bg(if (!look.sky && !look.dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
+                    for ((kind, w, h) in listOf(
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 76),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
+                    )) {
+                        div {
+                            w(w.px); h(h.px); flexNone()
+                            child(dev.kpui.examples.apps.weather.WeatherWidget(place, forecast, kind, at, look = look))
+                        }
+                    }
+                }
+            }
+        }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            window.advance(0)
+        }
+    }
+
+    // A widget's settings: transparent with dark type chosen.
+    run {
+        val service = dev.kpui.examples.apps.weather.SampleWeather { noon }
+        val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { noon })
+        shot("weather-widget-settings", 390, 800, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    sizeFull()
+                    val place = model.place
+                    child(place?.id ?: "none", {
+                        dev.kpui.examples.apps.weather.WeatherWidgetSettings(
+                            dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, place,
+                            place?.let { model.forecasts[it.id] }, noon,
+                            dev.kpui.examples.apps.weather.WeatherWidgetLook(),
+                        ) {}
+                    })
+                }
+            }
+        }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            window.advance(0)
+            window.clickText("Transparent")
+            window.clickText("Dark, for a bright wallpaper")
+        }
+    }
+
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.
     fun swatch(item: dev.kpui.examples.apps.gallery.MediaItem, width: Int, height: Int): Image {

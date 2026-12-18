@@ -33,7 +33,7 @@ class WeatherActivity : Activity() {
     private lateinit var view: KpuiView
     private val model by lazy {
         WeatherModel(
-            OpenMeteo(::get, Locale.getDefault().language),
+            weatherService(),
             Kpui.settings("weather"),
             AndroidLocation(applicationContext),
             AndroidAsker(this) { view },
@@ -52,24 +52,17 @@ class WeatherActivity : Activity() {
         model.resume()
     }
 
+    // What the app fetched shows on the home screen's widgets as it goes.
+    override fun onPause() {
+        super.onPause()
+        WeatherWidgets.updateAll(this)
+    }
+
     override fun onDestroy() {
         if (isFinishing) model.release()
         super.onDestroy()
     }
 
-    private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("User-Agent", "kpui-weather-example")
-            val code = connection.responseCode
-            if (code !in 200..299) throw java.io.IOException("HTTP $code")
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
 }
 
 /**
@@ -121,5 +114,22 @@ private class AndroidLocation(private val context: Context) : WeatherPlatform {
 
     companion object {
         const val TIMEOUT_MILLIS = 15_000L
+    }
+}
+
+/** The weather's service as the app and its widgets use it: Open-Meteo in the phone's language. */
+internal fun weatherService(): OpenMeteo = OpenMeteo(::weatherGet, Locale.getDefault().language)
+
+private suspend fun weatherGet(url: String): String = withContext(Dispatchers.IO) {
+    val connection = URL(url).openConnection() as HttpURLConnection
+    try {
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("User-Agent", "kpui-weather-example")
+        val code = connection.responseCode
+        if (code !in 200..299) throw java.io.IOException("HTTP $code")
+        connection.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+        connection.disconnect()
     }
 }

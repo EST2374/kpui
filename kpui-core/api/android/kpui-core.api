@@ -2882,6 +2882,10 @@ public final class dev/kpui/android/IntentSenderRequest : dev/kpui/PlatformReque
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/android/KpuiBitmapKt {
+	public static final fun renderBitmap (FFFLkotlin/jvm/functions/Function0;)Landroid/graphics/Bitmap;
+}
+
 public final class dev/kpui/android/KpuiInitProvider : android/content/ContentProvider {
 	public fun <init> ()V
 	public fun delete (Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I

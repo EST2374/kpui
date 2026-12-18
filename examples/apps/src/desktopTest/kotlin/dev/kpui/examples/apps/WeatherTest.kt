@@ -2,6 +2,10 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.weather.WeatherWidgetKind
+import dev.kpui.examples.apps.weather.WeatherWidget
+import dev.kpui.examples.apps.weather.WeatherWidgetSettings
+import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
@@ -68,6 +72,64 @@ class WeatherTest {
         model.resume()
         window.advance(0)
         return window to model
+    }
+
+    @Test
+    fun theWidgetsShowTheWeatherOfThePlaceTheAppShows() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        val place = model.place!!
+        val forecast = model.forecasts.getValue(place.id)
+        val temperature = degrees(forecast.now.temperature)
+        fun widget(kind: WeatherWidgetKind, w: Int, h: Int, drawClock: Boolean = true): HeadlessWindow {
+            val shown = HeadlessWindow(w, h) { WeatherWidget(place, forecast, kind, now, drawClock) }
+            shown.renderFrame()
+            return shown
+        }
+        val big = widget(WeatherWidgetKind.Forecast, 350, 170)
+        assertTrue(big.shows(temperature) && big.shows(place.name) && big.shows(forecast.now.kind.label))
+        assertTrue(big.shows(forecast.weekday(forecast.days[1])), "the next days")
+        big.dispose()
+        val small = widget(WeatherWidgetKind.Small, 160, 72)
+        assertTrue(small.shows(temperature) && small.shows(place.name))
+        assertFalse(small.shows(forecast.weekday(forecast.days[1])), "only the basics")
+        small.dispose()
+        val clock = widget(WeatherWidgetKind.Clock, 350, 150)
+        assertTrue(clock.shows(forecast.clock(now)) && clock.shows(temperature))
+        clock.dispose()
+        val system = widget(WeatherWidgetKind.Clock, 350, 150, drawClock = false)
+        assertFalse(system.shows(forecast.clock(now)), "the home screen's own clock goes there")
+        system.dispose()
+        val empty = HeadlessWindow(160, 72) { WeatherWidget(null, null, WeatherWidgetKind.Small, now) }
+        empty.renderFrame()
+        // Lines are found one by one; on the small widget the hint takes two.
+        assertTrue(empty.shows("Open Weather"))
+        empty.dispose()
+    }
+
+    @Test
+    fun aWidgetCanBeTransparentWithDarkType() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        val place = model.place!!
+        val forecast = model.forecasts.getValue(place.id)
+        var chosen: WeatherWidgetLook? = null
+        val settings = HeadlessWindow(390, 800) {
+            WeatherWidgetSettings(WeatherWidgetKind.Forecast, place, forecast, now, WeatherWidgetLook()) { chosen = it }
+        }
+        settings.renderFrame()
+        assertTrue(settings.shows(degrees(forecast.now.temperature)), "a preview")
+        settings.clickText("Transparent")
+        settings.clickText("Dark, for a bright wallpaper")
+        settings.clickText("Done")
+        assertEquals(WeatherWidgetLook(sky = false, dark = true), chosen)
+        settings.dispose()
+        // Kept as a line, and read back; a line it does not know is the default.
+        assertEquals(chosen, WeatherWidgetLook.read(chosen!!.line()))
+        assertEquals(WeatherWidgetLook(), WeatherWidgetLook.read(null))
+        assertEquals(WeatherWidgetLook(), WeatherWidgetLook.read("whatever"))
     }
 
     @Test
