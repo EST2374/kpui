@@ -651,9 +651,17 @@ private fun appShots(shot: Shot) {
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
-    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false) {
+    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false, scientific: Boolean = false, second: Boolean = false, group: String = "Trig", programmer: Boolean = false) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
-        for (key in keys) model.press(key)
+        model.scientific = scientific
+        model.inverse = second
+        model.scienceGroup = group
+        if (programmer) {
+            model.programmer.open = true
+            model.programmer.base = dev.kpui.examples.apps.calculator.NumberBase.Hex
+            for (key in keys) model.programmer.press(key)
+        }
+        if (!programmer) for (key in keys) model.press(key)
         // The light one shows the caret, placed after "1,250" and before "×".
         if (name == "calculator") model.placeCaret(4)
         model.historyOpen = history
@@ -663,6 +671,9 @@ private fun appShots(shot: Shot) {
     calculator("calculator-history-dark", 390, 800, ThemeMode.Dark,
         listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
     calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
+    calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
+    calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
+    calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
@@ -730,7 +741,7 @@ private fun appShots(shot: Shot) {
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap()) {
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList()) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
@@ -754,6 +765,12 @@ private fun appShots(shot: Shot) {
                 window.advance(0)
                 window.renderFrame()
             }
+            // Taps on the open note, a frame apart: the insert button and its menus.
+            for (key in taps) {
+                window.click(key)
+                window.advance(0)
+                window.renderFrame()
+            }
             if (present != null) {
                 model.present()
                 repeat(present) { model.turn(1) }
@@ -763,6 +780,8 @@ private fun appShots(shot: Shot) {
     }
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
+    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("insert"))
+    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("insert", "insert-components"))
     notes("notes-wide", 900, 700, ThemeMode.Light)
     notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
@@ -793,17 +812,30 @@ private fun appShots(shot: Shot) {
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
         val root = java.nio.file.Files.createTempDirectory("kpui-files").toFile()
         dev.kpui.examples.apps.files.SampleFiles.create(root, dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON)
-        val source = dev.kpui.examples.apps.files.DiskFiles(root, io = kotlinx.coroutines.Dispatchers.Unconfined)
+        // The sample files are empty: made-up pictures stand for the photos and the videos.
+        val source = dev.kpui.examples.apps.files.DiskFiles(root, io = kotlinx.coroutines.Dispatchers.Unconfined, pictures = { file, _ ->
+            object : dev.kpui.ImageRequest() {
+                override val key: Any = file.path
+                override suspend fun load(width: Int, height: Int): Image =
+                    fileSwatch(file.name.hashCode() and 0xFFFF, width, height)
+            }
+        })
         val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates())
         shot(name, width, height, mode, { dev.kpui.examples.apps.files.FilesView(model, dev.kpui.examples.apps.files.filesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
             step(model)
             window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            // Twice: the first frame asks for the previews it shows, the second draws them.
+            repeat(2) {
+                window.renderFrame()
+                window.advance(0)
+            }
         }
         root.deleteRecursively()
     }
     files("files", 390, 800, ThemeMode.Light)
+    files("files-camera", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera") }
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
@@ -1050,4 +1082,19 @@ private fun imageOf(p: dev.kpui.examples.apps.gallery.Pixels): dev.kpui.Image {
         p.width * 4,
     )
     return dev.kpui.Image(p.width, p.height, image)
+}
+
+/** A made-up photo for a sample file: sky, hills and a sun, its hue from [seed]. */
+private fun fileSwatch(seed: Int, width: Int, height: Int): Image {
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+    val canvas = surface.canvas
+    val hue = (seed * 47 % 360).toFloat()
+    val sky = org.jetbrains.skia.Paint().apply { color = hsla(hue, 0.55f, 0.72f).argb }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeWH(width.toFloat(), height.toFloat()), sky)
+    val ground = org.jetbrains.skia.Paint().apply { color = hsla((hue + 40) % 360, 0.45f, 0.38f).argb }
+    canvas.drawCircle(width * 0.3f, height * 1.05f, height * 0.55f, ground)
+    canvas.drawCircle(width * 0.85f, height * 1.1f, height * 0.5f, ground)
+    val sun = org.jetbrains.skia.Paint().apply { color = 0xFFFFF1B8.toInt() }
+    canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
+    return Image(width, height, surface.makeImageSnapshot())
 }

@@ -39,6 +39,7 @@ internal object FileIcons {
     const val SelectAll = "M4 4h16v16H4zM8 12l3 3 5-6"
     const val NewFolder = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5zM12 11v6M9 14h6"
     const val Chevron = "M9 5l7 7-7 7"
+    const val Play = "M8 5.5v13l11-6.5z"
 }
 
 /** The drop shape of kpui's apps: round but for the top-right corner. */
@@ -61,6 +62,27 @@ private fun ParentElement.kindTile(kind: FileKind, side: Float) = div {
     val (path, color) = iconOf(kind)
     size(side.px); flexNone(); row(); center(); drop(side * 0.3f); bg(color.withAlpha(0.16f))
     icon(path) { size((side * 0.55f).px); stroke(1.8f); color(color) }
+}
+
+/**
+ * [item] as a square of [side]: its picture where it has one ([FilesModel.preview]), a video
+ * with a play mark on it, otherwise its kind's icon. The icon stays under the picture until it
+ * has loaded, and stays where it cannot be read.
+ */
+private fun ParentElement.fileTile(item: FileItem, preview: ImageRequest?, side: Float) = div {
+    size(side.px); flexNone(); relative()
+    kindTile(item.kind, side)
+    if (preview != null) {
+        img(preview) { absolute(); inset(0.px); fit(ObjectFit.Cover); drop(side * 0.3f) }
+        if (item.kind == FileKind.Video) {
+            val mark = (side * 0.42f).coerceAtLeast(14f)
+            div {
+                absolute(); left(((side - mark) / 2).px); top(((side - mark) / 2).px); size(mark.px)
+                roundedFull(); row(); center(); bg(Color.Black.withAlpha(0.45f))
+                icon(FileIcons.Play) { size((mark * 0.55f).px); color(Color.White) }
+            }
+        }
+    }
 }
 
 /**
@@ -175,7 +197,25 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         id("recent-${item.path}"); col(); gap(8.px); w(132.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
         active { opacity(0.7f) }
         onClick { model.tap(item) }
-        kindTile(item.kind, 40f)
+        val preview = model.preview(item)
+        if (preview != null) {
+            // A picture or a video shows itself, wide, as in Samsung's recent files.
+            div {
+                h(84.px); relative(); mx((-4).px); mt((-4).px); drop(10f); bg(iconOf(item.kind).second.withAlpha(0.16f))
+                img(preview) { absolute(); inset(0.px); fit(ObjectFit.Cover); drop(10f) }
+                if (item.kind == FileKind.Video) {
+                    div {
+                        absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px); row(); center()
+                        div {
+                            size(30.px); roundedFull(); row(); center(); bg(Color.Black.withAlpha(0.45f))
+                            icon(FileIcons.Play) { size(16.px); color(Color.White) }
+                        }
+                    }
+                }
+            }
+        } else {
+            kindTile(item.kind, 40f)
+        }
         text(item.name) { size(13.px); maxLines(2) }
         text(whenText(item.modified)) { size(11.px); color(palette.textMuted) }
     }
@@ -398,7 +438,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         onLongPress { model.toggle(item.path) }
         div {
             relative()
-            kindTile(item.kind, 40f)
+            fileTile(item, model.preview(item), 40f)
             if (picked) {
                 div {
                     absolute(); right((-4).px); bottom((-4).px); size(18.px); roundedFull(); row(); center(); bg(palette.accent)

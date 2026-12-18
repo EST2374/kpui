@@ -869,6 +869,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     sentence on the model. *Would help:* `shows` matching across the lines of one `Text`, or
     its KDoc saying that it does not.
 
+105. **A press the system took away never told the element.** The launcher follows a pull of
+    the drawer with `onMouseDown`, `onMouseMove` and `onMouseUp`. When Android cancelled the
+    touch (a widget under the finger kept it), no `onMouseUp` came, the pull stayed half done
+    and the home screen half faded, a pale veil until the drawer was opened. *Done:*
+    `onPressCancel { }` says that a press ended without a release.
+
 106. **A canvas had nothing soft.** The weather's scene (glows round the sun and the lamps,
     clouds, mist) was built of quads with falling alpha first, and they showed as rings. The
     scene already blurs box shadows, the canvas just did not reach them. *Done:*

@@ -424,6 +424,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var clickHandler: ((ClickEvent) -> Unit)? = null
     internal var mouseDownHandler: ((MouseEvent) -> Unit)? = null
     internal var mouseUpHandler: ((MouseEvent) -> Unit)? = null
+    internal var pressCancelHandler: (() -> Unit)? = null
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
@@ -542,6 +543,7 @@ open class Div : Element(), Styled, ParentElement {
         actionHandlers?.let { handlers -> into.add("onAction=" + handlers.joinToString(",") { it.type.simpleName.toString() }) }
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
+            "onPressCancel" to pressCancelHandler,
             "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
@@ -677,6 +679,15 @@ open class Div : Element(), Styled, ParentElement {
     fun onClick(handler: (ClickEvent) -> Unit): Div = apply { clickHandler = handler }
     fun onMouseDown(handler: (MouseEvent) -> Unit): Div = apply { mouseDownHandler = handler }
     fun onMouseUp(handler: (MouseEvent) -> Unit): Div = apply { mouseUpHandler = handler }
+
+    /**
+     * Called when a press that started on the element ends without a release: the touch became a
+     * scroll or a pinch, a native view took it, or the system cancelled it (Android's
+     * `ACTION_CANCEL`, for example when a widget under the finger keeps the touch). No
+     * [onMouseUp] and no click follow. An element that follows a drag with [onMouseDown] and
+     * [onMouseMove] puts its state back here, or it stays where the finger left it.
+     */
+    fun onPressCancel(handler: () -> Unit): Div = apply { pressCancelHandler = handler }
 
     /** Called while the pointer moves over the element, and during a drag that started on it. */
     fun onMouseMove(handler: (MouseEvent) -> Unit): Div = apply { mouseMoveHandler = handler }
@@ -911,7 +922,7 @@ open class Div : Element(), Styled, ParentElement {
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll
 
     private val isInteractive: Boolean
-        get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null ||
+        get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null || pressCancelHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
