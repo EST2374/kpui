@@ -378,43 +378,35 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             return
         }
+        // As in the chat apps people know: the text in a filled, round field that also holds the
+        // buttons for files and pictures, and one round button beside it that sends, or records a
+        // voice message while there is nothing to send.
         div {
             id("composer-bar")
-            row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone()
-            if (attachments.isEmpty()) { borderT(1.px); borderColor(palette.border) }
+            // No line above it: the filled field sets the bar apart from the conversation.
+            row(); itemsEnd(); gap(6.px); px(8.px); py(8.px); flexNone()
             div {
-                id("attach")
-                size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-                keepFocus()
-                active { bg(palette.surfacePressed) }
-                onClick { model.attach() }
-                icon(AppIcons.Photo) { size(22.px); stroke(2f); color(palette.textMuted) }
-            }
-            div {
-                id("attach-file")
-                role(Role.Button); label("Attach a file")
-                size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-                keepFocus()
-                active { bg(palette.surfacePressed) }
-                onClick { model.attachFile() }
-                icon(AppIcons.Attach) { size(22.px); stroke(2f); color(palette.textMuted) }
-            }
-            if (model.canRecord) {
-                div {
-                    id("record")
-                    role(Role.Button); label("Record voice message")
-                    size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-                    keepFocus()
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.startRecording() }
-                    icon(AppIcons.Mic) { size(22.px); stroke(2f); color(palette.textMuted) }
+                id("composer-field")
+                row(); itemsEnd(); flex1(); minW(0.px); minH(48.px); pl(6.px); pr(2.px); rounded(24.px)
+                // White on the light window, like the bubbles of the other side; a lighter grey on
+                // the dark one, where the bubbles' grey would hardly stand out.
+                bg(if (theme.isDark) palette.surfacePressed else palette.surface)
+                textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
+                    id("composer"); flex1(); minW(0.px); maxH(140.px); px(10.px)
+                    // One line sits in the middle of the round field.
+                    py(14.px)
+                    // The round field around it is the look: the text area itself shows nothing.
+                    bg(Color.Transparent); border(0.px, Color.Transparent)
+                    hover { borderColor(Color.Transparent) }
+                    focus { borderColor(Color.Transparent); shadow(Color.Transparent, blur = 0.px, spread = 0.px) }
+                }) { model.editDraft(it) }
+                fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
+                fieldButton("attach", "Attach pictures", AppIcons.Photo) { model.attach() }
+                // With only attachments to send, the round button sends: the microphone moves in here.
+                if (model.canRecord && !empty && draft.isBlank()) {
+                    fieldButton("record", "Record voice message", AppIcons.Mic) { model.startRecording() }
                 }
             }
-            textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
-                id("composer"); flex1(); maxH(140.px); rounded(22.px); px(16.px)
-                // As tall as the send button for one line, with the line in the middle.
-                py(12.px)
-            }) { model.editDraft(it) }
             div {
                 col(); itemsCenter(); gap(2.px); flexNone()
                 if (mms) {
@@ -422,21 +414,42 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 } else if (draft.isNotBlank() && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
                     text("${length.remaining} / ${length.parts}") { size(11.px); color(palette.textMuted) }
                 }
+                val records = empty && model.canRecord
                 div {
-                    id("send")
-                    size(44.px); roundedFull(); row(); center(); flexNone()
+                    id(if (records) "record" else "send")
+                    role(Role.Button); label(if (records) "Record voice message" else "Send")
+                    size(48.px); roundedFull(); row(); center(); flexNone()
                     // The field keeps the focus, and with it the keyboard and the word being typed.
                     keepFocus()
-                    if (empty) {
+                    if (empty && !records) {
                         bg(palette.surfacePressed)
                     } else {
                         bg(palette.accent); cursorPointer()
                         active { bg(palette.accent.darken(0.1f)) }
                     }
-                    onClick { model.send() }
-                    icon(AppIcons.Send) { size(20.px); color(if (empty) palette.textMuted else palette.onAccent) }
+                    if (records) {
+                        onClick { model.startRecording() }
+                        icon(AppIcons.Mic) { size(22.px); stroke(2f); color(palette.onAccent) }
+                    } else {
+                        onClick { model.send() }
+                        icon(AppIcons.Send) { size(20.px); color(if (empty) palette.textMuted else palette.onAccent) }
+                    }
                 }
             }
+        }
+    }
+
+    /** A button inside the composer's round field: an icon in a circle that lights up when pressed. */
+    private fun ParentElement.fieldButton(key: String, name: String, glyph: String, action: () -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key)
+            role(Role.Button); label(name)
+            size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+            keepFocus()
+            active { bg(palette.border) }
+            onClick { action() }
+            icon(glyph) { size(22.px); stroke(2f); color(palette.textMuted) }
         }
     }
 

@@ -789,6 +789,12 @@ Then:
   arrived on the second phone, the long one as one message. The field
   showed its line at the top while it was taller than the line; it now gets its height from
   its padding (FEEDBACK.md 69).
+- The composer in the manner of the chat apps people know (the maintainer's wish of
+  2026-12-18, WhatsApp as the model): the text sits in a filled, round field that also holds
+  the buttons for a file and for pictures, and one round button beside it sends, or records a
+  voice message while there is nothing to send; with only attachments in the composer the
+  microphone moves into the field. Screenshots `messages-writing`, `messages-mms`,
+  `messages-recording`.
 
 ### S4 · MMS: pictures and group chats
 
