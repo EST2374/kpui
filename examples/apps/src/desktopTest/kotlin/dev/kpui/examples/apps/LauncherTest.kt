@@ -1732,7 +1732,7 @@ class LauncherTest {
         host.renderPng()
     }
 
-    /** Adds the sample widget [kind] (`Weather`, `NowPlaying`) through the edit mode's picker. */
+    /** Adds the sample widget [kind] (`Weather`, `NowPlaying`, `SmallWeather`) through the edit mode's picker. */
     private fun pickWidget(kind: String) {
         model.startEditing()
         host.renderPng()
@@ -1797,7 +1797,7 @@ class LauncherTest {
         host.renderPng()
         window.click("open-widgets")
         host.renderPng()
-        assertTrue(window.shows("2 widgets"), "the app, with how many it has")
+        assertTrue(window.shows("3 widgets"), "the app, with how many it has")
         assertTrue(runCatching { window.boundsOf("pick-sample-Weather") }.isFailure, "its widgets one tap further")
         window.click("widget-app-kpui")
         host.renderPng()
@@ -1896,6 +1896,48 @@ class LauncherTest {
         assertNull(model.widgets[id])
         assertEquals(listOf(id), widgets.deleted)
         assertEquals(emptySet(), widgets.shown.last())
+    }
+
+    @Test
+    fun aNarrowWidgetStandsLeftInTheMiddleOrRightWithAppsBesideIt() {
+        openWith(MemoryStore(), RecordingWidgets())
+        model.addPage()
+        pickWidget("SmallWeather")
+        val id = "sample-SmallWeather-1"
+        assertEquals(WidgetSpot(1, 0, 2, col = 0, cols = 2), model.widgets[id], "at the top left")
+        val page = window.boundsOf("pager")
+        val box = window.boundsOf("widget-$id")
+        assertTrue(box.width < page.width * 0.6f, "half the page's width, not all of it")
+
+        // Dragged to the middle, then to the right.
+        fun dragTo(cell: String) {
+            val start = centerOf("widget-$id")
+            fingerDown(start.x, start.y)
+            fingerMove(start.x + 4f, start.y + 20f)
+            host.renderPng()
+            liftFinger(moveTo(cell))
+        }
+        dragTo("cell-1-1")
+        assertEquals(WidgetSpot(1, 0, 2, col = 1, cols = 2), model.widgets[id], "in the middle")
+        dragTo("cell-1-3")
+        assertEquals(WidgetSpot(1, 0, 2, col = 2, cols = 2), model.widgets[id], "on the right")
+        assertTrue(window.boundsOf("widget-$id").x > page.x + page.width * 0.45f)
+
+        // The cells beside it take an app.
+        model.stopEditing()
+        host.renderPng()
+        val app = model.dockIds.first()
+        lift(app)
+        liftFinger(moveTo("cell-1-4"))
+        assertEquals(app, model.pages[1][4], "beside the widget, in its rows")
+
+        // Saved and read again where it stands; a line from before columns spans the page.
+        val layout = LauncherLayout(model.dockIds, model.pages, model.widgets)
+        assertEquals(model.widgets[id], LauncherLayout.parse(layout.write())?.widgets?.get(id))
+        assertEquals(
+            WidgetSpot(0, 1, 2),
+            LauncherLayout.parse("kpui-launcher 2\ndock a\nwidgets w:0:1:2\n")?.widgets?.get("w"),
+        )
     }
 
     @Test

@@ -594,7 +594,7 @@ class LauncherView(
         val cells = model.pageCells(index)
         if (landscape) {
             // Both halves have room for the same number of rows, so that all rows are as high.
-            val split = landscapeSplit(cells)
+            val split = landscapeSplit(index)
             val slots = maxOf(split, LauncherModel.ROWS - split)
             div {
                 flex1(); row(); py(4.px)
@@ -618,26 +618,90 @@ class LauncherView(
      * [split] is the row where the second half begins on a phone on its side.
      */
     private fun ParentElement.pageRows(index: Int, from: Int, to: Int, cells: List<HomeCell>, ink: Color, split: Int) {
+        val items = bandItems(index)
         var row = from
         while (row < to) {
-            row += when (val first = cells[row * LauncherModel.COLUMNS]) {
-                is HomeCell.Widget -> {
-                    if (first.id == LauncherModel.CLOCK) {
-                        clockWidget(ink).grow(first.rows.toFloat()).basis(Px.Zero)
-                    } else {
-                        hostedWidget(first.id).grow(first.rows.toFloat()).basis(Px.Zero)
-                    }
-                    first.rows
+            val end = bandEnd(items, row).coerceAtMost(to)
+            val inBand = items.filter { it.second.row in row until end }
+            val single = inBand.singleOrNull()?.takeIf { (_, spot) -> spot.wide && spot.row == row && spot.rows == end - row }
+            when {
+                inBand.isEmpty() -> gridRow(index, row, cells, split)
+                single != null -> when (val id = single.first) {
+                    null -> widgetLanding(index, row, end - row, cells, split)
+                    LauncherModel.CLOCK -> clockWidget(ink).grow((end - row).toFloat()).basis(Px.Zero)
+                    else -> hostedWidget(id).grow((end - row).toFloat()).basis(Px.Zero)
                 }
-                is HomeCell.WidgetLanding -> {
-                    widgetLanding(index, row, first.rows, cells, split)
-                    first.rows
-                }
-                else -> {
-                    gridRow(index, row, cells, split)
-                    1
+                else -> widgetBand(index, row, end, inBand, cells, ink, split)
+            }
+            row = end
+        }
+    }
+
+    /**
+     * The widgets of page [page] as this frame shows them, by id: all but the dragged one, and
+     * (with a `null` id) the place it would land on.
+     */
+    private fun bandItems(page: Int): List<Pair<String?, WidgetSpot>> {
+        val dragged = model.widgetDrag
+        val items = model.widgets.entries
+            .filter { (id, spot) -> spot.page == page && id != dragged?.id }
+            .map { (id, spot) -> id as String? to spot }
+        val landing = dragged?.over?.takeIf { it.page == page }
+        return if (landing == null) items else items + (null to landing)
+    }
+
+    /**
+     * Where the band that begins at [row] ends: a row of apps ends after itself, rows that a
+     * widget spans end with it, and widgets side by side whose rows overlap make one band.
+     */
+    private fun bandEnd(items: List<Pair<String?, WidgetSpot>>, row: Int): Int {
+        var end = row + 1
+        var grown = true
+        while (grown) {
+            grown = false
+            for ((_, spot) in items) {
+                if (spot.row < end && spot.row + spot.rows > row && spot.row + spot.rows > end) {
+                    end = spot.row + spot.rows
+                    grown = true
                 }
             }
+        }
+        return end
+    }
+
+    /**
+     * Rows [from] until [to] of page [page] where narrower widgets stand ([items]): the rows of
+     * cells as everywhere, which take apps beside the widgets, and each widget over its cells
+     * in a box of its columns and rows.
+     */
+    private fun ParentElement.widgetBand(
+        page: Int,
+        from: Int,
+        to: Int,
+        items: List<Pair<String?, WidgetSpot>>,
+        cells: List<HomeCell>,
+        ink: Color,
+        split: Int,
+    ) = div {
+        grow((to - from).toFloat()); basis(Px.Zero); col(); relative()
+        for (r in from until to) gridRow(page, r, cells, split)
+        val rows = (to - from).toFloat()
+        for ((id, spot) in items) {
+            val box = Div()
+            box.apply {
+                absolute(); col()
+                left(Fraction(spot.col.toFloat() / LauncherModel.COLUMNS)); w(Fraction(spot.cols.toFloat() / LauncherModel.COLUMNS))
+                top(Fraction((spot.row - from) / rows)); h(Fraction(spot.rows / rows))
+            }
+            when (id) {
+                null -> box.apply {
+                    // Only an outline: the cells under it keep taking the finger.
+                    div { id("widget-landing"); flex1(); mx(8.px); rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f)) }
+                }
+                LauncherModel.CLOCK -> box.clockWidget(ink).flex1()
+                else -> box.hostedWidget(id).flex1()
+            }
+            add(box)
         }
     }
 
@@ -646,17 +710,14 @@ class LauncherView(
      * nearest place beside it that cuts through no widget. A widget as high as the page leaves
      * the second half empty.
      */
-    private fun landscapeSplit(cells: List<HomeCell>): Int {
-        // The rows where a widget or a row of apps begins.
+    private fun landscapeSplit(page: Int): Int {
+        // The rows where a band begins: a row of apps, or the rows of widgets.
         val starts = BooleanArray(LauncherModel.ROWS + 1)
+        val items = bandItems(page)
         var row = 0
         while (row < LauncherModel.ROWS) {
             starts[row] = true
-            row += when (val first = cells[row * LauncherModel.COLUMNS]) {
-                is HomeCell.Widget -> first.rows
-                is HomeCell.WidgetLanding -> first.rows
-                else -> 1
-            }
+            row = bandEnd(items, row)
         }
         val middle = (LauncherModel.ROWS + 1) / 2
         for (distance in 0 until LauncherModel.ROWS) {
@@ -966,6 +1027,12 @@ class LauncherView(
                 }
                 text("Partly cloudy · Berlin") { size(13.px); color(Color.White.withAlpha(0.85f)) }
                 text("H 21°  L 12°") { size(12.px); color(Color.White.withAlpha(0.7f)) }
+            }
+            SampleWidget.SmallWeather -> {
+                p(12.px); col(); justifyCenter(); gap(4.px); bg(rgb(0x2F6FB5).withAlpha(0.85f)); textColor(Color.White)
+                div { size(26.px); roundedFull(); bg(rgb(0xFFD54F)); flexNone() }
+                text("18°") { size(34.px); weight(FontWeight.Light) }
+                text("Berlin") { size(12.px); color(Color.White.withAlpha(0.85f)); ellipsis() }
             }
             SampleWidget.NowPlaying -> {
                 px(14.px); row(); itemsCenter(); gap(12.px); bg(rgb(0x3A2A4A).withAlpha(0.9f)); textColor(Color.White)
@@ -1489,7 +1556,7 @@ class LauncherView(
                     div {
                         row(); itemsCenter(); gap(8.px)
                         text(provider.label) { size(15.px); flex1(); ellipsis() }
-                        text("${LauncherModel.COLUMNS} × ${provider.rows}") { size(12.px); color(Color.White.withAlpha(0.6f)) }
+                        text("${provider.cols} × ${provider.rows}") { size(12.px); color(Color.White.withAlpha(0.6f)) }
                     }
                 }
             }

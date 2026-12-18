@@ -157,7 +157,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * ids never contain spaces (Android's component names cannot). Each page is a line of its own, an
  * empty one included, with its cells in reading order: an app's or a folder's id, or `-` for a
  * free cell (free cells at the end are left out). The widgets are one line of `name:page:row`,
- * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high,
+ * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high, and `:col:cols`
+ * after that for one narrower than the page,
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
  * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids. Unknown keys are skipped, so an
@@ -192,7 +193,8 @@ data class LauncherLayout(
             append("widgets")
             for ((name, spot) in widgets) {
                 append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
-                if (spot.rows != LauncherModel.WIDGET_ROWS) append(':').append(spot.rows)
+                if (spot.rows != LauncherModel.WIDGET_ROWS || !spot.wide) append(':').append(spot.rows)
+                if (!spot.wide) append(':').append(spot.col).append(':').append(spot.cols)
             }
             append('\n')
         }
@@ -248,12 +250,17 @@ data class LauncherLayout(
                     "dock" -> dock = parts.drop(1)
                     "page" -> pages.add(parts.drop(1).map { if (it == FREE) null else it })
                     "widgets" -> widgets = parts.drop(1).mapNotNull { entry ->
-                        val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 } ?: return@mapNotNull null
-                        val rows = if (fields.size == 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
+                        val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 || it.size == 6 } ?: return@mapNotNull null
+                        val rows = if (fields.size >= 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
+                        val col = if (fields.size == 6) fields[4].toIntOrNull() ?: return@mapNotNull null else 0
+                        val cols = if (fields.size == 6) fields[5].toIntOrNull() ?: return@mapNotNull null else LauncherModel.COLUMNS
+                        if (cols < 1 || col < 0 || col + cols > LauncherModel.COLUMNS) return@mapNotNull null
                         WidgetSpot(
                             fields[1].toIntOrNull() ?: return@mapNotNull null,
                             fields[2].toIntOrNull() ?: return@mapNotNull null,
                             rows,
+                            col,
+                            cols,
                         ).let { fields[0] to it }
                     }.toMap()
                     // Ids hold colons of their own (none of Android's do, but be safe): the count is after the last.
@@ -305,8 +312,28 @@ sealed interface HomeCell {
  */
 data class LauncherFolder(val id: String, val name: String, val apps: List<String>)
 
-/** Where a widget is: on page [page], from row [row] down, [rows] rows high; it spans the page's width. */
-data class WidgetSpot(val page: Int, val row: Int, val rows: Int = LauncherModel.WIDGET_ROWS)
+/**
+ * Where a widget is: on page [page], from row [row] down, [rows] rows high, and from column
+ * [col] over [cols] columns: the page's width unless the widget asks for less (a 2×2 widget may
+ * stand left, in the middle or right, with apps beside it).
+ */
+data class WidgetSpot(
+    val page: Int,
+    val row: Int,
+    val rows: Int = LauncherModel.WIDGET_ROWS,
+    val col: Int = 0,
+    val cols: Int = LauncherModel.COLUMNS,
+) {
+    /** Whether the widget covers cell [index] of its page. */
+    fun covers(index: Int): Boolean {
+        val r = index / LauncherModel.COLUMNS - row
+        val c = index % LauncherModel.COLUMNS - col
+        return r in 0 until rows && c in 0 until cols
+    }
+
+    /** Whether it spans the page's width. */
+    val wide: Boolean get() = col == 0 && cols == LauncherModel.COLUMNS
+}
 
 /**
  * The widget [id] being dragged: where the finger is ([at]) and where it would land ([over]),
@@ -808,11 +835,10 @@ class LauncherModel(
         val onPage = widgets.entries.filter { (id, spot) -> spot.page == index && id != dragged }
         val landing = widgetDrag?.over?.takeIf { it.page == index }
         return shown.mapIndexed { i, id ->
-            val row = i / COLUMNS
-            val widget = onPage.firstOrNull { row - it.value.row in 0 until it.value.rows }
+            val widget = onPage.firstOrNull { it.value.covers(i) }
             when {
                 widget != null -> HomeCell.Widget(widget.key, widget.value.rows)
-                landing != null && row - landing.row in 0 until landing.rows -> HomeCell.WidgetLanding(landing.rows)
+                landing != null && landing.covers(i) -> HomeCell.WidgetLanding(landing.rows)
                 id == null -> HomeCell.Free
                 id == LANDING -> HomeCell.Landing
                 id in folders -> folders.getValue(id).let { folder ->
@@ -828,7 +854,7 @@ class LauncherModel(
         val blocked = BooleanArray(PAGE_SIZE)
         for ((id, spot) in widgets) {
             if (spot.page != index || id == except) continue
-            for (i in spot.row * COLUMNS until (spot.row + spot.rows) * COLUMNS) blocked[i] = true
+            for (i in 0 until PAGE_SIZE) if (spot.covers(i)) blocked[i] = true
         }
         return blocked
     }
@@ -1372,39 +1398,41 @@ class LauncherModel(
         closeWidgetPicker()
         val from = page
         widgetHost.create(provider) { id ->
-            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from)
+            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from, provider.cols.coerceIn(1, COLUMNS))
         }
     }
 
     /**
-     * Puts widget [id], [rows] high, on page [from] or the first page after it with room, from
-     * the top, or on a new page after the last; shows that page.
+     * Puts widget [id], [rows] high and [cols] wide, on page [from] or the first page after it
+     * with room, from the top and the left, or on a new page after the last; shows that page.
      */
-    private fun addWidget(id: String, rows: Int, from: Int) {
+    private fun addWidget(id: String, rows: Int, from: Int, cols: Int = COLUMNS) {
         val order = (from.coerceIn(0, pages.lastIndex)..pages.lastIndex) + (0 until from.coerceIn(0, pages.lastIndex))
-        var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows) }
+        var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows, cols) }
         if (spot == null) {
             pages = pages + listOf(emptyPage())
-            spot = WidgetSpot(pages.lastIndex, 0, rows)
+            spot = WidgetSpot(pages.lastIndex, 0, rows, 0, cols)
         }
         changeWidgets(widgets + (id to spot))
         page = spot.page
         save()
     }
 
-    /** The highest place on page [page] where a widget [rows] high fits, or `null`. */
-    private fun firstSpot(page: Int, rows: Int, except: String? = null): WidgetSpot? =
-        (0..ROWS - rows).firstOrNull { fitsWidget(page, it, rows, except) }?.let { WidgetSpot(page, it, rows) }
+    /** The highest, then leftmost place on page [page] where a widget [rows] high and [cols] wide fits, or `null`. */
+    private fun firstSpot(page: Int, rows: Int, cols: Int = COLUMNS, except: String? = null): WidgetSpot? {
+        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+            val spot = WidgetSpot(page, row, rows, col, cols)
+            if (fitsWidget(spot, except)) return spot
+        }
+        return null
+    }
 
-    /**
-     * Whether rows [row] to [row] + [rows] - 1 of page [page] hold no app and no widget but
-     * [except].
-     */
-    private fun fitsWidget(page: Int, row: Int, rows: Int, except: String? = null): Boolean {
-        val cells = pages.getOrNull(page) ?: return false
-        if (row < 0 || row > ROWS - rows) return false
-        val blocked = blocked(page, except)
-        return (row * COLUMNS until (row + rows) * COLUMNS).all { cells[it] == null && !blocked[it] }
+    /** Whether the cells [spot] would cover hold no app and no widget but [except]. */
+    private fun fitsWidget(spot: WidgetSpot, except: String? = null): Boolean {
+        val cells = pages.getOrNull(spot.page) ?: return false
+        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return false
+        val blocked = blocked(spot.page, except)
+        return (0 until PAGE_SIZE).all { !spot.covers(it) || (cells[it] == null && !blocked[it]) }
     }
 
     /**
@@ -1431,15 +1459,21 @@ class LauncherModel(
 
     /**
      * Where the dragged widget lands with the finger over cell [index] of page [page]: the band
-     * of rows that starts at the finger's row, or the one that ends there; `null` if something
-     * is in the way.
+     * of rows that starts at the finger's row, or the one that ends there, and for a narrow
+     * widget the columns that start at the finger's, or end there; `null` if something is in
+     * the way.
      */
     private fun widgetSpotAt(drag: WidgetDrag, page: Int, index: Int): WidgetSpot? {
-        val rows = widgets[drag.id]?.rows ?: return null
-        val row = (index / COLUMNS).coerceAtMost(ROWS - rows)
-        return listOf(row, row - rows + 1).distinct()
-            .firstOrNull { fitsWidget(page, it, rows, except = drag.id) }
-            ?.let { WidgetSpot(page, it, rows) }
+        val spot = widgets[drag.id] ?: return null
+        val row = (index / COLUMNS).coerceAtMost(ROWS - spot.rows)
+        val col = (index % COLUMNS).coerceAtMost(COLUMNS - spot.cols)
+        for (r in listOf(row, row - spot.rows + 1).distinct()) {
+            for (c in listOf(col, col - spot.cols + 1).distinct()) {
+                val candidate = WidgetSpot(page, r, spot.rows, c, spot.cols)
+                if (fitsWidget(candidate, except = drag.id)) return candidate
+            }
+        }
+        return null
     }
 
     /** How many apps and folders, and how many widgets, page [index] holds: what removing it takes away. */
@@ -1827,9 +1861,8 @@ class LauncherModel(
         fun fits(spot: WidgetSpot): Boolean {
             val cells = pages.getOrNull(spot.page) ?: return false
             if (spot.rows < 1 || spot.row < 0 || spot.row > ROWS - spot.rows) return false
-            return (spot.row until spot.row + spot.rows).all { row ->
-                (row * COLUMNS until (row + 1) * COLUMNS).all { cells[it] == null } &&
-                    taken.values.none { it.page == spot.page && row - it.row in 0 until it.rows }
+            return (0 until PAGE_SIZE).all { i ->
+                !spot.covers(i) || (cells[i] == null && taken.values.none { it.page == spot.page && it.covers(i) })
             }
         }
         for ((id, spot) in saved.orEmpty()) {

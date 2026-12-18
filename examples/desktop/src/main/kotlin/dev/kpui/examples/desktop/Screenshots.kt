@@ -253,7 +253,19 @@ private fun launcherShots(shot: Shot) {
     val clockOnly = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page" + " -".repeat(LauncherModel.PAGE_SIZE) + "\n"
     launcher("launcher-widgets", layout = clockOnly) { window, model ->
-        for (provider in SampleWidgets().providers()) model.pickWidget(provider)
+        for (provider in SampleWidgets().providers().filter { it.cols == LauncherModel.COLUMNS }) model.pickWidget(provider)
+        window.advance(600)
+    }
+    // A widget half the page wide, in the middle, with apps beside it; and in the edit mode.
+    val narrow = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page" + " -".repeat(8) + " sample.mail - - sample.calendar sample.maps - - sample.notes" +
+        " sample.camera sample.music sample.clock sample.terminal\n" +
+        "widgets clock:0:0 sample-SmallWeather-1:0:2:2:1:2\n"
+    launcher("launcher-widget-narrow", layout = narrow) { window, _ ->
+        window.advance(600)
+    }
+    launcher("launcher-widget-narrow-edit", layout = narrow) { window, model ->
+        model.startEditing()
         window.advance(600)
     }
     launcher("launcher-widget-picker") { window, model ->

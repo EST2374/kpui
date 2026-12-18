@@ -73,6 +73,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
                 app = app,
                 rows = rowsOf(info),
                 icon = info.loadIcon(activity, activity.resources.displayMetrics.densityDpi)?.toImage(iconSide),
+                cols = colsOf(info),
             )
         }
     }
@@ -94,6 +95,15 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
             ceil(info.minHeight / density / ROW_DP).toInt()
         }
         return rows.coerceIn(1, LauncherModel.ROWS)
+    }
+
+    /**
+     * How many columns [info]'s widget takes: what it asks for from Android 12 on (a 2×2 stands
+     * beside apps), else the page's width, as older widgets' least widths say little.
+     */
+    private fun colsOf(info: AppWidgetProviderInfo): Int {
+        val cols = if (Build.VERSION.SDK_INT >= 31 && info.targetCellWidth > 0) info.targetCellWidth else LauncherModel.COLUMNS
+        return cols.coerceIn(1, LauncherModel.COLUMNS)
     }
 
     override fun create(provider: WidgetProvider, done: (String?) -> Unit) {
@@ -171,7 +181,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         val component = ComponentName.unflattenFromString(provider.id) ?: return null
         val info = manager.installedProviders.firstOrNull { it.provider == component } ?: return null
         val metrics = activity.resources.displayMetrics
-        val width = metrics.widthPixels - (88 * density).toInt()
+        val width = (metrics.widthPixels - (88 * density).toInt()) * provider.cols / LauncherModel.COLUMNS
         val height = (provider.rows * ROW_DP * density).toInt()
         // Android 12's preview is the widget's own layout, as its launcher shows it; older apps
         // give a picture.
