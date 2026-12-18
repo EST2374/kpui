@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 
 /** The calculator's accent: kpui's calm green. */
@@ -101,6 +102,9 @@ class CalculatorView(
     val themes: Themes = calculatorThemes(),
     val symbols: NumberSymbols = NumberSymbols.system(),
 ) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Calculator", look = { textColor(theme.palette.textMuted) })
+
     // Which unit menu of the converter is open; they hang from their pills.
     private var fromMenuOpen by state(false)
     private var toMenuOpen by state(false)
@@ -235,6 +239,7 @@ class CalculatorView(
             text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
         }
         div { flex1() }
+        child(feedback)
         iconButton("backspace", AppIcons.Backspace, active = false) { backspace() }
     }
 

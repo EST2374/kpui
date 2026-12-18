@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
 
@@ -52,6 +53,9 @@ class ChatView(
     /** The app's look, which it brings into whatever window shows it. */
     val themes: Themes = chatThemes(),
 ) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Chat")
+
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
@@ -86,6 +90,7 @@ class ChatView(
             bg(colors.bar)
             text("Chats") { size(20.px); weight(FontWeight.Bold) }
             spacer()
+            child(feedback)
             iconButton(AppIcons.Chat, stroke = true) {}
             iconButton(AppIcons.MoreVertical, stroke = false) {}
         }

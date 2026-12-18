@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
@@ -147,6 +148,9 @@ class LauncherView(
     val themes: Themes = launcherThemes(),
     val systemWallpaper: Boolean = false,
 ) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Launcher")
+
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
     // last: an app, a widget, or a control whose long press means nothing.
@@ -1434,6 +1438,7 @@ class LauncherView(
         div {
             row(); itemsCenter(); flexNone()
             text("Settings") { size(20.px); weight(FontWeight.Medium); flex1() }
+            child(feedback)
             div {
                 id("close-settings"); px(14.px); py(8.px); roundedFull(); cursorPointer(); bg(Color.White.withAlpha(0.12f))
                 active { opacity(0.6f) }

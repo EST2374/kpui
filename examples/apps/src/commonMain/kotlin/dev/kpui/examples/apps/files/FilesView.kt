@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
 
@@ -90,6 +91,9 @@ private fun ParentElement.fileTile(item: FileItem, preview: ImageRequest?, side:
  * recent files; folders with a path bar, sorting and a selection; and the trash.
  */
 class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Files")
+
     // Which dialog is open: renaming a file, or a new folder in the folder shown.
     private var renaming by state<FileItem?>(null)
     private var naming by state(false)
@@ -145,6 +149,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         div {
             row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
             text("Files") { flex1(); size(26.px); weight(FontWeight.Normal) }
+            child(feedback)
             moreButton(null)
         }
         searchField("Search all files")

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.camera
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import kotlin.math.roundToInt
 
 private val White = Color.White
@@ -35,6 +36,9 @@ object CameraIcons {
  * above it and the shutter below.
  */
 class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Camera", look = { textColor(Color.White) })
+
     override fun render(): Element = surface(themes) {
         // Black under the system bars; `surface` keeps the camera out of them.
         col(); bg(Color.Black)
@@ -113,6 +117,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             barButton("grid", CameraIcons.Grid, if (model.grid) "Hide grid" else "Show grid", lit = model.grid) { model.toggleGrid() }
             val on = model.soundOn
             barButton("sound", if (on) CameraIcons.Sound else CameraIcons.SoundOff, if (on) "Turn shutter sound off" else "Turn shutter sound on") { model.toggleSound() }
+            child(feedback)
         }
     }
 

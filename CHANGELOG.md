@@ -36,6 +36,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.
+- Every example app has a feedback button: a form for a wish or a bug that opens as a filled-in
+  issue of the project, to look over and send.
 - `PaintScope.soft(bounds, color, blur)`: a soft, fully rounded shape whose edge is blurred, for
   glows, haze and clouds in a `canvas`, which quads with falling alpha showed as rings. Drawn
   as the shadow of a box of no area, so every renderer has it already.

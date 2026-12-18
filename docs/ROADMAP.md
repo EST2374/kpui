@@ -82,13 +82,21 @@ SMS, then the phone app, each with the Android roles it needs and acceptance on 
 Besides I1, I4 and M7's Android part, it adds K8 (loading images) to K13 (a window over the lock
 screen), and K15 (a view in an input method's window) for its own keyboard (W10).
 
-For later (noted 2026-12-08): a universal feedback button that every kpui app (the launcher,
+For later (noted 2026-12-08), first part in (2026-12-18, the maintainer's wish from the S24):
+a universal feedback button that every kpui app (the launcher,
 the messenger, the everyday apps, the gallery) can include in one line. Users write wishes,
 criticism or bug reports into it, and the text reaches the maintainer together with the app,
 its version and the platform, so the work can follow what people actually ask for. Still open:
 where the feedback goes (an issue on GitHub, a mail, a service of our own), whether a
 screenshot of the current window may be attached, and that nothing is sent without the user
 seeing it first.
+The first part is `FeedbackButton` in `examples/apps` (`Feedback.kt`), in the bar of each of
+the thirteen example apps (the launcher's in its settings): a form (wish, bug or feedback, the
+text, whether the app, kpui's version and the platform go along) that opens a new issue of the
+project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
+GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
+sends nothing itself. Left: a way without a GitHub account (a small service of our own, see the
+privacy track), and a screenshot of the window. `FeedbackTest`, screenshot `feedback-form`.
 
 Also for later (noted 2026-12-08): languages. Today every text of the apps is English and
 written into the code. kpui needs a way to keep an app's texts per language (English, German,

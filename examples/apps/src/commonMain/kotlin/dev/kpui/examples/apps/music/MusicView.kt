@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.music
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.formatDuration
@@ -53,6 +54,12 @@ class MusicView(
     /** The app's look, which it brings into whatever window shows it. */
     val themes: Themes = musicThemes(),
 ) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedbackWide = FeedbackButton("Music")
+
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Music")
+
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
@@ -112,7 +119,8 @@ class MusicView(
             div {
                 row(); itemsCenter(); gap(12.px); p(16.px, 16.px); flexNone()
                 icon(AppIcons.Library) { size(22.px); stroke(2f); color(theme.palette.textMuted) }
-                text("Your Library") { weight(FontWeight.Bold); color(theme.palette.textMuted) }
+                text("Your Library") { flex1(); weight(FontWeight.Bold); color(theme.palette.textMuted) }
+                child(feedbackWide)
             }
             div {
                 col(); flex1(); overflowYScroll(); p(0.px, 8.px)
@@ -268,7 +276,11 @@ class MusicView(
 
     private fun ParentElement.libraryPage(colors: MusicColors) = div {
         col(); gap(8.px); p(16.px)
-        text("Your Library") { size(24.px); weight(FontWeight.Bold); pb(8.px) }
+        div {
+            row(); itemsCenter(); pb(8.px)
+            text("Your Library") { flex1(); size(24.px); weight(FontWeight.Bold) }
+            child(feedback)
+        }
         for (list in model.playlists) libraryRow(colors, list)
     }
 
