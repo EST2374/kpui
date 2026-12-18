@@ -837,3 +837,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scene already blurs box shadows, the canvas just did not reach them. *Done:*
     `PaintScope.soft(bounds, color, blur)` draws a blurred, fully rounded shape. *Would still
     help:* radial gradients, and blur for a path, for soft shapes that are not round.
+
+102. **No way to draw a view without a screen.** The weather's home-screen widgets need a
+    picture (`RemoteViews` take bitmaps, not views), and kpui could only draw into a
+    `KpuiView` on screen. The way out was reading `KpuiView` for what a window needs: a
+    `WindowHost` with text, `Window.draw`, `AndroidSceneRenderer`. *Done:* `renderBitmap` in
+    kpui-core's androidMain. *Would still help:* the same on the desktop (an image for a tray
+    or a notification), and a way to wait for images that load, which one frame does not.
+    The first picture on the phone filled a third of the widget: `Window.draw(w, h, scale)`
+    takes the scale for text and pixel snapping, but the scene stays in logical pixels and
+    the canvas must be scaled as well, which only `KpuiView.onDraw` showed. *Would help:* the
+    KDoc of `Window.draw` and of `SceneRenderer` saying which side scales.

@@ -1260,8 +1260,8 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   place. Every forecast is kept as Open-Meteo sent it, so the app opens at once offline, says
   how old the forecast is, and fetches it again after half an hour. `runWeather` on the
   desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
-  Left: the launcher widget (H8), °F and other units, warnings, rain radar, and a forecast
-  for the next hour by the minute.
+  Left: °F and other units, warnings, rain radar, and a forecast for the next hour by the
+  minute.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
@@ -1269,6 +1269,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
   below takes the sky's deep tone, with cards of frosted glass; six screenshots
   `weather-scene-*` through the day.
+  Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
+  the next four days (4×2, as Samsung's on the phone's second page), a small one with the
+  temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
+  lies on the place's sky at its hour; kpui draws it into a bitmap (`renderBitmap`), the
+  clock's time and date are the system's `TextClock`s over it, and a tap opens the app. They
+  are drawn again when the app goes to the background and every half hour, when they also
+  fetch a forecast older than that (`WeatherWidget` in common code, `WeatherWidgets.kt` in
+  examples/android; screenshots `weather-widgets-*`). They work in kpui's launcher (H8) and in
+  any other.
 
 ### W6 · Camera
 

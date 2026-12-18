@@ -368,6 +368,40 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- The weather's home-screen widgets (W5). -->
+        <receiver
+            android:name=".WeatherForecastWidget"
+            android:label="@string/weather_widget_forecast"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_forecast" />
+        </receiver>
+        <receiver
+            android:name=".WeatherSmallWidget"
+            android:label="@string/weather_widget_small"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_small" />
+        </receiver>
+        <receiver
+            android:name=".WeatherClockWidget"
+            android:label="@string/weather_widget_clock"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_clock" />
+        </receiver>
         <activity
             android:name=".WeatherActivity"
             android:icon="@mipmap/ic_weather"

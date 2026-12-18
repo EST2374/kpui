@@ -15,4 +15,10 @@
     <string name="editor_name">kpui Editor</string>
     <string name="launcher_name">kpui Launcher</string>
     <string name="lock_service_description">Lets kpui Launcher lock the screen when you double tap a free place on the home screen. It reads nothing on the screen and does nothing else.</string>
+    <string name="weather_widget_forecast">Weather and forecast</string>
+    <string name="weather_widget_forecast_description">Now, and the next four days</string>
+    <string name="weather_widget_small">Weather</string>
+    <string name="weather_widget_small_description">The temperature and the sky now</string>
+    <string name="weather_widget_clock">Weather and clock</string>
+    <string name="weather_widget_clock_description">The time, the date and the weather now</string>
 </resources>
