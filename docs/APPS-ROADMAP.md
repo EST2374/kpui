@@ -66,7 +66,7 @@ More apps (added 2026-12-10, after the phone app)
 - [x] W2 Calculator · Depends on: U4
 - [ ] W3 Notes · Depends on: U2, U4, I1
 - [ ] W4 Files · Depends on: U1, U4, K5
-- [ ] W5 Weather · Depends on: U2, U4
+- [ ] W5 Weather · Depends on: U2, U4 (its scene in 3D: K16)
 - [ ] W6 Camera · Depends on: U1, U4, K12, G6 (photos in; videos to come)
 - [ ] W7 PDF reader (maybe) · Depends on: W4, K9, K11
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
@@ -226,6 +226,40 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   came in. Its memory stays small, since the system kills a keyboard that grows. Tests drive
   a window of keyboard size with a fake `InputConnection`; the PR measures touch-to-commit on
   the phone.
+- **K16 · 3D in a canvas** (for W5's scene, added 2026-12-18). The maintainer wants the
+  weather's scene in 3D, as Samsung's is. Samsung's are pre-rendered; kpui's would be live, so
+  that the house, the person and the train move and the light follows the hour. GPUI and
+  Compose have no 3D to borrow from; the design keeps to what kpui's renderers already do.
+  - *Models.* A `Mesh` in common code: positions, normals and a colour per vertex, indices, in
+    kept float and int arrays. Builders for what a scene is made of: `box`, `cylinder`, `cone`,
+    `sphere` (low-poly, by segments), `extrude(path, depth)` and `lathe(profile)`, and `merge`
+    with a transform. A `Transform3D` (a 4×4 matrix: translate, rotate, scale, multiply) places
+    a mesh and moves its parts per frame (an arm, a wheel).
+  - *Drawing.* `PaintScope.scene3d(camera, light) { mesh(m, transform) }` inside a `canvas`, so
+    that a 2D sky and 3D ground mix. A perspective `Camera` (position, target, field of view);
+    `Lighting` with one directional light (the sun or the moon), ambient light, a few point
+    lights (lamps) and distance fog towards a colour (the sky's, which gives Samsung's soft
+    air for nothing).
+  - *First path, every renderer.* Common code transforms the vertices, lights them (Lambert
+    per vertex plus ambient and fog), drops faces turned away, clips at the near plane, sorts
+    the triangles back to front and writes them into the `Scene` as one new op,
+    `triangles(xy, colours, count)`, from kept arrays (hot paths do not allocate). Skia and
+    Android draw it with `Canvas.drawVertices`, the GPU batcher with the triangle pipeline
+    that paths already use, the CPU reference by rasterising it. Sorting whole triangles is
+    enough for scenes of a few thousand that do not cut through each other; a model that
+    does is split by its maker, and the KDoc says so.
+  - *Shadows.* First a soft blob under each object (`PaintScope.soft`), then the silhouette
+    projected on the ground along the light, blurred.
+  - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
+    into the frame) for large or intersecting meshes; the other renderers keep the sort.
+  - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
+    Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
+    Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
+    and a lathe against the CPU reference in `kpui-gpu`; a 3D page in the gallery.
+  - *Then W5.* The scene rebuilt from low-poly models (the house, its furniture, a person
+    with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
+    the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
+    stay as they are.
 
 ## Shared groundwork
 
@@ -1293,6 +1327,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
   Left: the launcher widget (H8), °F and other units, warnings, rain radar, and a forecast
   for the next hour by the minute.
+  The home page now sits on an animated scene in the manner of Samsung's weather (the
+  maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
+  clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
+  place's clock: asleep, waking up, breakfast, the train to work, the desk, the train home, a
+  run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
+  below takes the sky's deep tone, with cards of frosted glass; six screenshots
+  `weather-scene-*` through the day.
 
 ### W6 · Camera
 

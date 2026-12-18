@@ -845,7 +845,7 @@ private fun appShots(shot: Shot) {
     fun weather(name: String, mode: ThemeMode, at: Long, places: Boolean = false, search: String = "") {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
-        shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it)) }) { window ->
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
             model.select(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
@@ -865,6 +865,11 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    // The day's scene behind the weather, through a day: its hours side by side in one picture
+    // each, for a look at all of them.
+    for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
+        weather("weather-scene-$label", ThemeMode.Light, noon + (hour * 3_600_000L).toLong())
+    }
 
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.

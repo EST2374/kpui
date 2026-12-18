@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `PaintScope.soft(bounds, color, blur)`: a soft, fully rounded shape whose edge is blurred, for
+  glows, haze and clouds in a `canvas`, which quads with falling alpha showed as rings. Drawn
+  as the shadow of a box of no area, so every renderer has it already.
 - The notes' editor has a round insert button that unfolds into a Markdown menu (headings,
   lists, quote, code, link, divider) and a Components menu (checklist item, table, toggle
   list, callouts), in place of the bar's single "Insert".

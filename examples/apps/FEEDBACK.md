@@ -874,3 +874,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     touch (a widget under the finger kept it), no `onMouseUp` came, the pull stayed half done
     and the home screen half faded, a pale veil until the drawer was opened. *Done:*
     `onPressCancel { }` says that a press ended without a release.
+
+106. **A canvas had nothing soft.** The weather's scene (glows round the sun and the lamps,
+    clouds, mist) was built of quads with falling alpha first, and they showed as rings. The
+    scene already blurs box shadows, the canvas just did not reach them. *Done:*
+    `PaintScope.soft(bounds, color, blur)` draws a blurred, fully rounded shape. *Would still
+    help:* radial gradients, and blur for a path, for soft shapes that are not round.
