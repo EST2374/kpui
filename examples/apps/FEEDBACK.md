@@ -881,7 +881,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `PaintScope.soft(bounds, color, blur)` draws a blurred, fully rounded shape. *Would still
     help:* radial gradients, and blur for a path, for soft shapes that are not round.
 
-102. **No way to draw a view without a screen.** The weather's home-screen widgets need a
+107. **No way to draw a view without a screen.** The weather's home-screen widgets need a
     picture (`RemoteViews` take bitmaps, not views), and kpui could only draw into a
     `KpuiView` on screen. The way out was reading `KpuiView` for what a window needs: a
     `WindowHost` with text, `Window.draw`, `AndroidSceneRenderer`. *Done:* `renderBitmap` in
@@ -892,7 +892,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the canvas must be scaled as well, which only `KpuiView.onDraw` showed. *Would help:* the
     KDoc of `Window.draw` and of `SceneRenderer` saying which side scales.
 
-103. **`p(...)` on a `surface` undoes its room for the system's bars.** The widget settings
+108. **`p(...)` on a `surface` undoes its room for the system's bars.** The widget settings
     page wrote `surface(themes) { p(20.px) }`, and on the phone its title lay under the
     status bar and its button under the navigation bar: `surface` keeps the bars free with
     its own padding, and the page's replaced it. Screenshots have no bars, so only the phone
