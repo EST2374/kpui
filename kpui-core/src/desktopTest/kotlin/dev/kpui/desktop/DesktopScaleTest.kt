@@ -54,7 +54,12 @@ class DesktopScaleTest {
         ServerSocketChannel.open(StandardProtocolFamily.UNIX).use { server ->
             server.bind(UnixDomainSocketAddress.of(socket))
             val compositor = thread { server.accept().use { FakeCompositor(it).serve() } }
-            val outputs = queryWaylandOutputs(env = mapOf("WAYLAND_DISPLAY" to "wayland-test", "XDG_RUNTIME_DIR" to dir.toString())::get)
+            // The 500 ms a window waits for a real compositor also covers the first selector this
+            // test JVM opens and the start of the thread above. On Windows that once stalled for
+            // seconds, the deadline ran out before a message was exchanged, and the timeout
+            // looked like a protocol failure (no outputs). The exchange checked is the same.
+            val env = mapOf("WAYLAND_DISPLAY" to "wayland-test", "XDG_RUNTIME_DIR" to dir.toString())
+            val outputs = queryWaylandOutputs(env = env::get, timeoutMillis = 30_000)
             compositor.join(2000)
             // A 3072 × 1920 laptop at 2 and a 2560 × 1440 monitor turned upright at 1.25.
             assertEquals(listOf(WaylandOutput(3072, 1920, 2f), WaylandOutput(1440, 2560, 1.25f)), outputs)
