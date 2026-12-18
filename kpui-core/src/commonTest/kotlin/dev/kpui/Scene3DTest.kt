@@ -271,6 +271,27 @@ class Scene3DTest {
     }
 
     @Test
+    fun scaledMeshesKeepTheirLightAndStretchedOnesTurnIt() {
+        // A triangle facing the camera whose normals lean towards +x, lit by a sun from +x.
+        fun leaning(length: Float) = Mesh().apply {
+            val n = length / kotlin.math.sqrt(2f)
+            val a = vertex(-0.5f, -0.5f, 0f, n, n, 0f, Color.White)
+            val b = vertex(0.5f, -0.5f, 0f, n, n, 0f, Color.White)
+            val c = vertex(0f, 0.5f, 0f, n, n, 0f, Color.White)
+            triangle(a, b, c)
+        }
+        val sun = Lighting(direction = Point3D(1f, 0f, 0f), ambient = Color.Black)
+        fun red(mesh: Mesh, transform: Transform3D?) =
+            Color(triangles(lighting = sun) { mesh(mesh, transform) }.single().colors[0]).red.toFloat()
+        val leaningBy45 = 255f / kotlin.math.sqrt(2f)
+        assertNear(leaningBy45, red(leaning(1f), null), 1f, "as built")
+        assertNear(leaningBy45, red(leaning(3f), null), 1f, "a normal given longer counts as one of length 1")
+        assertNear(leaningBy45, red(leaning(1f), Transform3D().scale(3f)), 1f, "scaled the same way along every axis")
+        // Twice as wide, the surface leans less: its normal (1, 1, 0) becomes (1, 2, 0).
+        assertNear(255f / kotlin.math.sqrt(5f), red(leaning(1f), Transform3D().scale(2f, 1f, 1f)), 1f, "stretched along x")
+    }
+
+    @Test
     fun aLampLightsWhatIsNearIt() {
         val camera = Camera(Point3D(0f, 0.5f, 5f), target = Point3D(0f, 0.5f, 0f))
         val dark = Lighting(direction = Point3D(0f, -1f, 0f), ambient = Color.Black)

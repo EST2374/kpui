@@ -164,13 +164,16 @@ class Mesh {
 
     /**
      * Adds a vertex at ([x], [y], [z]) whose surface faces ([nx], [ny], [nz]), in [color], and
-     * returns its index for [triangle]. The normal is used as given; give it a length of 1.
+     * returns its index for [triangle]. Only the normal's direction counts; it is kept with a
+     * length of 1, which spares the lighting of each frame from scaling it.
      */
     fun vertex(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, color: Color): Int {
         if (vertexCount == colors.size) grow(vertexCount + 1, 0)
         val at = vertexCount * 3
         positions[at] = x; positions[at + 1] = y; positions[at + 2] = z
-        normals[at] = nx; normals[at + 1] = ny; normals[at + 2] = nz
+        val l = sqrt(nx * nx + ny * ny + nz * nz)
+        val k = if (l > 0f) 1f / l else 0f
+        normals[at] = nx * k; normals[at + 1] = ny * k; normals[at + 2] = nz * k
         colors[vertexCount] = color.argb
         return vertexCount++
     }

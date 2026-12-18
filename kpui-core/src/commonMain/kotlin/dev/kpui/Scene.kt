@@ -230,6 +230,25 @@ class Scene {
             i += 2
         }
         if (count == 0) { left = 0f; top = 0f; right = 0f; bottom = 0f }
+        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom)
+    }
+
+    /**
+     * [triangles] whose bounds, relative to ([x], [y]), the caller already knows: a 3D scene's
+     * are its canvas, which it is clipped to, and looking through thousands of points again
+     * would cost more than the rest of writing it.
+     */
+    internal fun trianglesWithin(
+        xy: FloatArray,
+        colors: IntArray,
+        count: Int,
+        x: Float,
+        y: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+    ) {
         val at = begin(TRIANGLES)
         val f = floats
         f[at] = x

@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -125,12 +126,30 @@ class Scene3DScope internal constructor() {
     private var vc = IntArray(256)
     private var px = FloatArray(256)
     private var py = FloatArray(256)
+    // Whether a vertex is used by a triangle that is kept, and so has been lit: about half of
+    // a closed mesh's vertices are only on faces turned away, and need neither light nor a
+    // place on the canvas.
+    private var used = BooleanArray(256)
     private var vertices = 0
 
-    // The triangles: three vertices each, and a key per triangle that sorts them.
+    // The mesh's triangles that cross the near plane, to cut once its vertices are lit.
+    private var crossings = IntArray(3 * 16)
+    private var crossing = 0
+
+    // The triangles: three vertices each, their layer and the depth of their middle.
     private var corners = IntArray(3 * 256)
-    private var keys = LongArray(256)
+    private var levels = IntArray(256)
+    private var depths = FloatArray(256)
+    private var nearest = 0f
+    private var furthest = 0f
     private var triangles = 0
+
+    // Sorting them: a key each (layer, then depth from far to near) and the order, sorted by
+    // radix, which a few thousand keys of three bytes are faster with than by comparison.
+    private var sortKeys = IntArray(256)
+    private var order = IntArray(256)
+    private var spare = IntArray(256)
+    private val counts = IntArray(256)
 
     // What the scene gets; kept, see Scene.triangles.
     private var xy = FloatArray(6 * 256)
@@ -289,49 +308,142 @@ class Scene3DScope internal constructor() {
         val mirrored = Mesh.determinant3(mv) < 0f
 
         ensureVertices(vertices + nv)
-        val tr = ((tint ushr 16) and 0xFF) / 255f
-        val tg = ((tint ushr 8) and 0xFF) / 255f
-        val tb = (tint and 0xFF) / 255f
-        val ta = ((tint ushr 24) and 0xFF) / 255f
         val positions = mesh.positions
-        val meshNormals = mesh.normals
-        val meshColors = mesh.colors
-        val n = normalsView
         val base = vertices
+        val m0 = mv[0]; val m1 = mv[1]; val m2 = mv[2]
+        val m4 = mv[4]; val m5 = mv[5]; val m6 = mv[6]
+        val m8 = mv[8]; val m9 = mv[9]; val m10 = mv[10]
+        val m12 = mv[12]; val m13 = mv[13]; val m14 = mv[14]
+        // The arrays in locals, which the loops below read faster than fields; only cutting
+        // at the near plane grows them, and that comes last.
+        val vx = vx; val vy = vy; val vz = vz; val used = used
         for (i in 0 until nv) {
             val at = i * 3
             val x = positions[at]; val y = positions[at + 1]; val z = positions[at + 2]
-            val ex = mv[0] * x + mv[4] * y + mv[8] * z + mv[12]
-            val ey = mv[1] * x + mv[5] * y + mv[9] * z + mv[13]
-            val ez = mv[2] * x + mv[6] * y + mv[10] * z + mv[14]
+            val k = base + i
+            vx[k] = m0 * x + m4 * y + m8 * z + m12
+            vy[k] = m1 * x + m5 * y + m9 * z + m13
+            vz[k] = m2 * x + m6 * y + m10 * z + m14
+            used[k] = false
+        }
+        vertices += nv
+
+        // The triangles that show: in front of the near plane and facing the camera. Their
+        // vertices are marked; those that cross the near plane are cut after the lighting,
+        // since a cut takes its colour from the two ends of an edge.
+        val indices = mesh.indices
+        val limit = -near
+        val beyond = -far
+        crossing = 0
+        for (t in 0 until mesh.triangleCount) {
+            val a = base + indices[t * 3]
+            val b = base + indices[t * 3 + 1]
+            val c = base + indices[t * 3 + 2]
+            val az = vz[a]; val bz = vz[b]; val cz = vz[c]
+            // Beyond the far plane, or wholly behind the near one.
+            if (az < beyond && bz < beyond && cz < beyond) continue
+            val aIn = az <= limit
+            val bIn = bz <= limit
+            val cIn = cz <= limit
+            if (!aIn && !bIn && !cIn) continue
+            // Its front faces the camera, at the origin, when its normal points back at it.
+            val ax = vx[a]; val ay = vy[a]
+            val e1x = vx[b] - ax; val e1y = vy[b] - ay; val e1z = bz - az
+            val e2x = vx[c] - ax; val e2y = vy[c] - ay; val e2z = cz - az
+            val facing = (e1y * e2z - e1z * e2y) * ax + (e1z * e2x - e1x * e2z) * ay + (e1x * e2y - e1y * e2x) * az
+            if (if (mirrored) facing <= 0f else facing >= 0f) continue
+            used[a] = true; used[b] = true; used[c] = true
+            if (aIn && bIn && cIn) {
+                keep(a, b, c, layer)
+            } else {
+                if (crossing * 3 + 3 > crossings.size) crossings = crossings.copyOf(crossings.size * 2)
+                crossings[crossing * 3] = a; crossings[crossing * 3 + 1] = b; crossings[crossing * 3 + 2] = c
+                crossing++
+            }
+        }
+
+        shade(mesh, base, lit, tint)
+
+        for (j in 0 until crossing) {
+            val a = crossings[j * 3]; val b = crossings[j * 3 + 1]; val c = crossings[j * 3 + 2]
+            clipNear(a, b, c, this.vz[a] <= limit, this.vz[b] <= limit, this.vz[c] <= limit, layer)
+        }
+    }
+
+    /** Lights the vertices of [mesh], added from [base] on, that a triangle kept uses. */
+    private fun shade(mesh: Mesh, base: Int, lit: Boolean, tint: Int) {
+        val tr = ((tint ushr 16) and 0xFF) / 255f / 255f
+        val tg = ((tint ushr 8) and 0xFF) / 255f / 255f
+        val tb = (tint and 0xFF) / 255f / 255f
+        val ta = ((tint ushr 24) and 0xFF) / 255f / 255f
+        val meshNormals = mesh.normals
+        val meshColors = mesh.colors
+        val vx = vx; val vy = vy; val vz = vz; val vc = vc; val used = used
+        val n = normalsView
+        var n0 = n[0]; var n1 = n[1]; var n2 = n[2]
+        var n3 = n[3]; var n4 = n[4]; var n5 = n[5]
+        var n6 = n[6]; var n7 = n[7]; var n8 = n[8]
+        // A mesh's normals have a length of 1 (Mesh.vertex). Turned and moved, and scaled the
+        // same way along every axis, they all keep one length, which the matrix can take out
+        // once; only a mesh stretched along some axis needs each normal scaled on its own.
+        val c0 = n0 * n0 + n1 * n1 + n2 * n2
+        val c1 = n3 * n3 + n4 * n4 + n5 * n5
+        val c2 = n6 * n6 + n7 * n7 + n8 * n8
+        val d01 = n0 * n3 + n1 * n4 + n2 * n5
+        val d02 = n0 * n6 + n1 * n7 + n2 * n8
+        val d12 = n3 * n6 + n4 * n7 + n5 * n8
+        val tolerance = c0 * 1e-4f
+        val uniform = c0 > 0f && abs(c1 - c0) < tolerance && abs(c2 - c0) < tolerance &&
+            abs(d01) < tolerance && abs(d02) < tolerance && abs(d12) < tolerance
+        if (uniform) {
+            val k = 1f / sqrt(c0)
+            n0 *= k; n1 *= k; n2 *= k; n3 *= k; n4 *= k; n5 *= k; n6 *= k; n7 *= k; n8 *= k
+        }
+        val sunX = light[0]; val sunY = light[1]; val sunZ = light[2]
+        val points = points
+        val lamps = pointCount
+        val fog = hasFog
+        val fogFrom = fogStart
+        val fogOver = 1f / (fogEnd - fogStart)
+        for (i in 0 until mesh.vertexCount) {
+            val k = base + i
+            if (!used[k]) continue
+            val ex = vx[k]; val ey = vy[k]; val ez = vz[k]
             val argb = meshColors[i]
-            var r = ((argb ushr 16) and 0xFF) / 255f * tr
-            var g = ((argb ushr 8) and 0xFF) / 255f * tg
-            var b = (argb and 0xFF) / 255f * tb
-            val a = ((argb ushr 24) and 0xFF) / 255f * ta
+            var r = ((argb ushr 16) and 0xFF) * tr
+            var g = ((argb ushr 8) and 0xFF) * tg
+            var b = (argb and 0xFF) * tb
+            val a = ((argb ushr 24) and 0xFF) * ta
             if (lit) {
+                val at = i * 3
                 val mx = meshNormals[at]; val my = meshNormals[at + 1]; val mz = meshNormals[at + 2]
-                var nx = n[0] * mx + n[3] * my + n[6] * mz
-                var ny = n[1] * mx + n[4] * my + n[7] * mz
-                var nz = n[2] * mx + n[5] * my + n[8] * mz
-                val nl = sqrt(nx * nx + ny * ny + nz * nz)
-                if (nl > 0f) { nx /= nl; ny /= nl; nz /= nl }
-                val sun = max(0f, nx * light[0] + ny * light[1] + nz * light[2])
+                var nx = n0 * mx + n3 * my + n6 * mz
+                var ny = n1 * mx + n4 * my + n7 * mz
+                var nz = n2 * mx + n5 * my + n8 * mz
+                if (!uniform) {
+                    val nl = nx * nx + ny * ny + nz * nz
+                    if (nl > 0f) {
+                        val inverse = 1f / sqrt(nl)
+                        nx *= inverse; ny *= inverse; nz *= inverse
+                    }
+                }
+                val sun = max(0f, nx * sunX + ny * sunY + nz * sunZ)
                 var lr = ambientR + lightR * sun
                 var lg = ambientG + lightG * sun
                 var lb = ambientB + lightB * sun
-                for (k in 0 until pointCount) {
-                    val p = 7 * k
+                for (q in 0 until lamps) {
+                    val p = 7 * q
                     val dx = points[p] - ex
                     val dy = points[p + 1] - ey
                     val dz = points[p + 2] - ez
-                    val distance = sqrt(dx * dx + dy * dy + dz * dz)
                     val range = points[p + 6]
-                    if (distance >= range || distance == 0f) continue
-                    val facing = (nx * dx + ny * dy + nz * dz) / distance
+                    val squared = dx * dx + dy * dy + dz * dz
+                    if (squared >= range * range || squared == 0f) continue
+                    val facing = nx * dx + ny * dy + nz * dz
                     if (facing <= 0f) continue
+                    val distance = sqrt(squared)
                     val fade = 1f - distance / range
-                    val strength = facing * fade * fade
+                    val strength = facing / distance * fade * fade
                     lr += points[p + 3] * strength
                     lg += points[p + 4] * strength
                     lb += points[p + 5] * strength
@@ -340,45 +452,16 @@ class Scene3DScope internal constructor() {
                 g = min(1f, g * lg)
                 b = min(1f, b * lb)
             }
-            if (hasFog) {
+            if (fog) {
                 val distance = sqrt(ex * ex + ey * ey + ez * ez)
-                val t = ((distance - fogStart) / (fogEnd - fogStart)).coerceIn(0f, 1f)
+                // Clamped by hand: coerceIn is a call on Android's runtime, here once a vertex.
+                var t = (distance - fogFrom) * fogOver
+                if (t < 0f) t = 0f else if (t > 1f) t = 1f
                 r += (fogR - r) * t
                 g += (fogG - g) * t
                 b += (fogB - b) * t
             }
-            val k = base + i
-            vx[k] = ex; vy[k] = ey; vz[k] = ez
             vc[k] = argb(r, g, b, a)
-        }
-        vertices += nv
-
-        val indices = mesh.indices
-        val limit = -near
-        for (t in 0 until mesh.triangleCount) {
-            val a = base + indices[t * 3]
-            val b = base + indices[t * 3 + 1]
-            val c = base + indices[t * 3 + 2]
-            val az = vz[a]; val bz = vz[b]; val cz = vz[c]
-            // Beyond the far plane, or wholly behind the near one.
-            if (az < -far && bz < -far && cz < -far) continue
-            val aIn = az <= limit
-            val bIn = bz <= limit
-            val cIn = cz <= limit
-            if (!aIn && !bIn && !cIn) continue
-            // Its front faces the camera, at the origin, when its normal points back at it.
-            val e1x = vx[b] - vx[a]; val e1y = vy[b] - vy[a]; val e1z = bz - az
-            val e2x = vx[c] - vx[a]; val e2y = vy[c] - vy[a]; val e2z = cz - az
-            val nx = e1y * e2z - e1z * e2y
-            val ny = e1z * e2x - e1x * e2z
-            val nz = e1x * e2y - e1y * e2x
-            val facing = nx * vx[a] + ny * vy[a] + nz * az
-            if (if (mirrored) facing <= 0f else facing >= 0f) continue
-            if (aIn && bIn && cIn) {
-                keep(a, b, c, layer)
-            } else {
-                clipNear(a, b, c, aIn, bIn, cIn, layer)
-            }
         }
     }
 
@@ -413,23 +496,69 @@ class Scene3DScope internal constructor() {
         vy[k] = vy[from] + (vy[to] - vy[from]) * t
         vz[k] = plane
         vc[k] = mixArgb(vc[from], vc[to], t)
+        used[k] = true
         return k
     }
 
     private fun keep(a: Int, b: Int, c: Int, layer: Int) {
-        if (triangles == keys.size) {
-            keys = keys.copyOf(triangles * 2)
-            corners = corners.copyOf(triangles * 6)
+        if (triangles == levels.size) {
+            val size = triangles * 2
+            levels = levels.copyOf(size); depths = depths.copyOf(size); corners = corners.copyOf(size * 3)
+            sortKeys = IntArray(size); order = IntArray(size); spare = IntArray(size)
         }
-        if (triangles >= MAX_TRIANGLES) return
         val at = triangles * 3
         corners[at] = a; corners[at + 1] = b; corners[at + 2] = c
         val distance = -(vz[a] + vz[b] + vz[c]) / 3f
-        // Layer first, then the furthest first, then the order they came in.
-        val farFirst = Int.MAX_VALUE - max(distance, 0f).toRawBits()
-        val level = (layer + 64).coerceIn(0, 255).toLong()
-        keys[triangles] = (level shl 55) or (farFirst.toLong() shl 24) or triangles.toLong()
+        if (triangles == 0) {
+            nearest = distance; furthest = distance
+        } else if (distance < nearest) {
+            nearest = distance
+        } else if (distance > furthest) {
+            furthest = distance
+        }
+        val level = layer + 128
+        levels[triangles] = if (level < 0) 0 else if (level > 255) 255 else level
+        depths[triangles] = distance
         triangles++
+    }
+
+    /**
+     * Puts the triangles' numbers into [order]: by layer, within a layer the furthest first,
+     * and at equal depth in the order they came in. Depths are cut to 16 bits of the range
+     * this frame's triangles span, finer than the sort by middles can make use of.
+     */
+    private fun sort() {
+        val n = triangles
+        val span = furthest - nearest
+        val scale = if (span > 0f) 65535f / span else 0f
+        for (t in 0 until n) {
+            var farFirst = ((furthest - depths[t]) * scale).toInt()
+            if (farFirst < 0) farFirst = 0 else if (farFirst > 65535) farFirst = 65535
+            sortKeys[t] = (levels[t] shl 16) or farFirst
+            order[t] = t
+        }
+        // Least significant byte first; each pass is stable, so the earlier ones hold within ties.
+        var from = order
+        var to = spare
+        for (shift in 0 until 24 step 8) {
+            counts.fill(0)
+            for (i in 0 until n) counts[(sortKeys[from[i]] ushr shift) and 0xFF]++
+            var sum = 0
+            for (d in 0 until 256) {
+                val c = counts[d]
+                counts[d] = sum
+                sum += c
+            }
+            for (i in 0 until n) {
+                val t = from[i]
+                val d = (sortKeys[t] ushr shift) and 0xFF
+                to[counts[d]++] = t
+            }
+            val swap = from; from = to; to = swap
+        }
+        // Three passes leave the result in the other array.
+        order = from
+        spare = to
     }
 
     /** Projects, sorts and writes what was drawn into [scene], at ([x], [y]) on it. */
@@ -437,21 +566,23 @@ class Scene3DScope internal constructor() {
         if (triangles == 0) return
         val halfW = width / 2f
         val halfH = height / 2f
+        val scaleX = halfW * focalX
+        val scaleY = halfH * focalY
         for (i in 0 until vertices) {
-            val z = vz[i]
             // Vertices behind the near plane are used by no triangle that is kept.
-            if (z >= -near * 0.5f) continue
-            px[i] = halfW * (1f + focalX * vx[i] / -z)
-            py[i] = halfH * (1f - focalY * vy[i] / -z)
+            if (!used[i]) continue
+            val w = -1f / vz[i]
+            px[i] = halfW + scaleX * vx[i] * w
+            py[i] = halfH - scaleY * vy[i] * w
         }
-        keys.sort(0, triangles)
+        sort()
         if (xy.size < triangles * 6) {
             xy = FloatArray(max(triangles * 6, xy.size * 2))
             colors = IntArray(max(triangles * 3, colors.size * 2))
         }
         var out = 0
         for (k in 0 until triangles) {
-            val t = (keys[k] and 0xFFFFFF).toInt()
+            val t = order[k]
             val a = corners[t * 3]
             val b = corners[t * 3 + 1]
             val c = corners[t * 3 + 2]
@@ -466,7 +597,7 @@ class Scene3DScope internal constructor() {
         }
         if (out == 0) return
         scene.pushClip(Rect(x, y, width, height))
-        scene.triangles(xy, colors, out, x, y)
+        scene.trianglesWithin(xy, colors, out, x, y, 0f, 0f, width, height)
         scene.popClip()
     }
 
@@ -478,6 +609,7 @@ class Scene3DScope internal constructor() {
         val size = max(count, vx.size * 2)
         vx = vx.copyOf(size); vy = vy.copyOf(size); vz = vz.copyOf(size)
         vc = vc.copyOf(size); px = px.copyOf(size); py = py.copyOf(size)
+        used = used.copyOf(size)
     }
 
     companion object {
@@ -488,23 +620,27 @@ class Scene3DScope internal constructor() {
         const val SHADOW_LAYER = -1
 
         private val DEFAULT_SHADOW = Color(0x40000000)
-
-        // The sort key holds a triangle's number in 24 bits.
-        private const val MAX_TRIANGLES = 1 shl 24
-
-        private fun argb(r: Float, g: Float, b: Float, a: Float): Int =
-            (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
-
-        private fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
-
-        private fun mixArgb(from: Int, to: Int, t: Float): Int {
-            var result = 0
-            for (shift in 0 until 32 step 8) {
-                val a = (from ushr shift) and 0xFF
-                val b = (to ushr shift) and 0xFF
-                result = result or (((a + (b - a) * t) + 0.5f).toInt().coerceIn(0, 255) shl shift)
-            }
-            return result
-        }
     }
+}
+
+// Outside the class: a private function of a companion object is reached through an accessor,
+// a call per use on Android's runtime, and these run once a vertex.
+private fun argb(r: Float, g: Float, b: Float, a: Float): Int =
+    (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
+
+private fun channel(value: Float): Int {
+    val c = (value * 255f + 0.5f).toInt()
+    return if (c < 0) 0 else if (c > 255) 255 else c
+}
+
+private fun mixArgb(from: Int, to: Int, t: Float): Int {
+    var result = 0
+    for (shift in 0 until 32 step 8) {
+        val a = (from ushr shift) and 0xFF
+        val b = (to ushr shift) and 0xFF
+        var c = ((a + (b - a) * t) + 0.5f).toInt()
+        if (c < 0) c = 0 else if (c > 255) c = 255
+        result = result or (c shl shift)
+    }
+    return result
 }
