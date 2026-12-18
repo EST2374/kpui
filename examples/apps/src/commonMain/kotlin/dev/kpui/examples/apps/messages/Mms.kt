@@ -63,6 +63,8 @@ class MmsMessage(
     val retrieveStatus: Int = MmsPdu.STATUS_OK,
     val messageClass: String = "personal",
     val version: Int = 0,
+    /** Whether the sender asked for a delivery report, which arrives as an `M-Delivery.ind`. */
+    val deliveryReport: Boolean = false,
 ) {
     /** Whether the network handed the message over: a fetch can come back with an error instead. */
     val retrieved: Boolean get() = retrieveStatus == MmsPdu.STATUS_OK
@@ -82,12 +84,66 @@ class MmsSendConfirmation(val status: Int, val messageId: String?, val text: Str
     val ok: Boolean get() = status == MmsPdu.STATUS_OK
 }
 
+/**
+ * The recipient's network's report on a sent MMS (`M-Delivery.ind`), which arrives as a WAP
+ * push like an announcement does. [status] is `0x81` when the other phone has it ([retrieved]);
+ * `0x80` expired, `0x82` rejected and `0x84` unrecognised mean it will not arrive, and `0x83`
+ * deferred that the network still tries.
+ */
+class MmsDeliveryReport(val messageId: String, val status: Int, val date: Long = 0) {
+    /** Whether the message reached the other phone. */
+    val retrieved: Boolean get() = status == MmsPdu.RETRIEVED
+
+    companion object {
+        /** `X-Mms-Status` of `M-Delivery.ind`: the other phone has it. */
+        const val RETRIEVED = 0x81
+
+        /**
+         * Reads a delivery report from its PDU, or returns `null` when [pdu] is not an
+         * `M-Delivery.ind` or breaks the encoding, as [MmsNotice.parse] does.
+         */
+        fun parse(pdu: ByteArray): MmsDeliveryReport? = try {
+            read(pdu)
+        } catch (e: IndexOutOfBoundsException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+
+        private fun read(pdu: ByteArray): MmsDeliveryReport? {
+            val r = WspReader(pdu)
+            var type = -1
+            var id: String? = null
+            var status = -1
+            var date = 0L
+            while (r.more()) {
+                val header = r.byte()
+                if (header and 0x80 == 0) {
+                    r.skipText(first = header)
+                    r.skipValue()
+                    continue
+                }
+                when (header and 0x7F) {
+                    MmsPdu.MESSAGE_TYPE -> type = r.byte()
+                    MmsPdu.MESSAGE_ID -> id = r.text()
+                    MmsPdu.DATE -> date = r.longInteger()
+                    MmsPdu.STATUS -> status = r.byte()
+                    else -> r.skipValue()
+                }
+                if (type != -1 && type != MmsPdu.DELIVERY_IND) return null
+            }
+            if (type != MmsPdu.DELIVERY_IND || id == null || status == -1) return null
+            return MmsDeliveryReport(id, status, date)
+        }
+    }
+}
+
 /** Builds and reads the PDUs of MMS. */
 object MmsPdu {
     /** `X-Mms-Response-Status` and `X-Mms-Retrieve-Status` of a request that went through. */
     const val STATUS_OK = 0x80
 
-    /** `X-Mms-Status` of `M-NotifyResp.ind`: the message was fetched. */
+    /** `X-Mms-Status` of `M-NotifyResp.ind` and `M-Delivery.ind`: the message was fetched and reached the other phone. */
     const val RETRIEVED = 0x81
 
     /** `X-Mms-Status` of `M-NotifyResp.ind`: the phone will fetch it later. */
@@ -103,6 +159,7 @@ object MmsPdu {
     internal const val NOTIFYRESP_IND = 0x83
     internal const val RETRIEVE_CONF = 0x84
     internal const val ACKNOWLEDGE_IND = 0x85
+    internal const val DELIVERY_IND = 0x86
 
     // Header field numbers (OMA-TS-MMS_ENC, 7.4), without their high bit.
     internal const val BCC = 0x01
@@ -140,7 +197,9 @@ object MmsPdu {
      * [slides] makes from a text and pictures. With more than one recipient it is a group
      * message: everyone gets it with the others in To, and the answers go to all of them.
      *
-     * The network fills in the sender. [transactionId] ties the network's `M-Send.conf` to it.
+     * [deliveryReport] asks the recipient's network to say when the phone has the message
+     * (`M-Delivery.ind`), as an SMS's delivery report does. The network fills in the sender.
+     * [transactionId] ties the network's `M-Send.conf` to it.
      */
     fun sendRequest(
         transactionId: String,
@@ -183,33 +242,44 @@ object MmsPdu {
     }
 
     /**
-     * The parts of an MMS that carries [text] and [pictures] (each with its content type and
-     * name), with a SMIL layout that shows each picture on a slide of its own and the text
-     * below the last one, as phones lay out what they send.
+     * The parts of an MMS that carries [text] and [media] (each with its content type and
+     * name), with a SMIL layout that shows each picture and video on a slide of its own and the
+     * text below the last one, as phones lay out what they send. Sounds and other files ride
+     * along as parts of their own, which phones play in their player; a message of text and
+     * sounds alone has no layout at all.
      */
-    fun slides(text: String, pictures: List<MmsPart>): List<MmsPart> {
+    fun slides(text: String, media: List<MmsPart>): List<MmsPart> {
         val out = ArrayList<MmsPart>()
-        val named = pictures.mapIndexed { i, p ->
-            val extension = p.name.substringAfterLast('.', "").ifEmpty { extensionOf(p.contentType) }
-            val name = "image$i.$extension"
-            MmsPart(p.contentType, p.data, name, "image$i", p.charset)
+        val named = media.mapIndexed { i, p ->
+            val kind = when {
+                p.contentType.startsWith("video/", ignoreCase = true) -> "video"
+                p.contentType.startsWith("audio/", ignoreCase = true) -> "audio"
+                p.contentType.startsWith("image/", ignoreCase = true) -> "image"
+                else -> "file"
+            }
+            val name = "$kind$i.${p.name.substringAfterLast('.', "").ifEmpty { extensionOf(p.contentType) }}"
+            MmsPart(p.contentType, p.data, name, "$kind$i", p.charset)
         }
         val textPart = text.takeIf { it.isNotBlank() }?.let { MmsPart.text(it) }
-        val smil = StringBuilder()
-        smil.append("<smil><head><layout><root-layout/>")
-        smil.append("""<region id="Image" fit="meet" top="0" left="0" height="80%" width="100%"/>""")
-        smil.append("""<region id="Text" top="80%" left="0" height="20%" width="100%" fit="scroll"/>""")
-        smil.append("</layout></head><body>")
-        if (named.isEmpty() && textPart != null) {
-            smil.append("""<par dur="5000ms"><text src="${textPart.name}" region="Text"/></par>""")
+        val visual = named.filter { it.contentType.startsWith("image/", true) || it.contentType.startsWith("video/", true) }
+        if (visual.isNotEmpty() || textPart != null) {
+            val smil = StringBuilder()
+            smil.append("<smil><head><layout><root-layout/>")
+            smil.append("""<region id="Image" fit="meet" top="0" left="0" height="80%" width="100%"/>""")
+            smil.append("""<region id="Text" top="80%" left="0" height="20%" width="100%" fit="scroll"/>""")
+            smil.append("</layout></head><body>")
+            if (visual.isEmpty() && textPart != null) {
+                smil.append("""<par dur="5000ms"><text src="${textPart.name}" region="Text"/></par>""")
+            }
+            for ((i, p) in visual.withIndex()) {
+                val tag = if (p.contentType.startsWith("video/", ignoreCase = true)) "video" else "img"
+                smil.append("""<par dur="5000ms"><$tag src="${p.name}" region="Image"/>""")
+                if (i == visual.lastIndex && textPart != null) smil.append("""<text src="${textPart.name}" region="Text"/>""")
+                smil.append("</par>")
+            }
+            smil.append("</body></smil>")
+            out += MmsPart(MmsPart.SMIL, smil.toString().encodeToByteArray(), "smil.xml", "smil", MmsCharsets.UTF_8)
         }
-        for ((i, p) in named.withIndex()) {
-            smil.append("""<par dur="5000ms"><img src="${p.name}" region="Image"/>""")
-            if (i == named.lastIndex && textPart != null) smil.append("""<text src="${textPart.name}" region="Text"/>""")
-            smil.append("</par>")
-        }
-        smil.append("</body></smil>")
-        out += MmsPart(MmsPart.SMIL, smil.toString().encodeToByteArray(), "smil.xml", "smil", MmsCharsets.UTF_8)
         out += named
         if (textPart != null) out += textPart
         return out
@@ -305,6 +375,7 @@ object MmsPdu {
         var status = STATUS_OK
         var messageClass = "personal"
         var version = 0
+        var report = false
         var contentType: WspContentType? = null
         while (r.more() && contentType == null) {
             val header = r.byte()
@@ -325,6 +396,7 @@ object MmsPdu {
                 SUBJECT -> subject = r.encodedString()
                 MESSAGE_CLASS -> messageClass = r.messageClass()
                 RETRIEVE_STATUS -> status = r.byte()
+                DELIVERY_REPORT -> report = r.byte() == YES
                 // The last header: the body follows.
                 CONTENT_TYPE -> contentType = r.contentType()
                 else -> r.skipValue()
@@ -342,7 +414,7 @@ object MmsPdu {
         }
         return MmsMessage(
             from, to, cc, date, subject?.takeIf { it.isNotBlank() }, id, transaction, body.type, parts,
-            status, messageClass, version,
+            status, messageClass, version, report,
         )
     }
 
@@ -360,6 +432,15 @@ object MmsPdu {
         "image/heic", "image/heif" -> "heic"
         "video/mp4" -> "mp4"
         "video/3gpp" -> "3gp"
+        "video/webm" -> "webm"
+        "audio/mp4", "audio/mpeg4-generic" -> "m4a"
+        "audio/aac" -> "aac"
+        "audio/amr" -> "amr"
+        "audio/ogg" -> "ogg"
+        "audio/mpeg" -> "mp3"
+        "audio/3gpp" -> "3gp"
+        "application/pdf" -> "pdf"
+        "text/x-vcard" -> "vcf"
         else -> "bin"
     }
 
@@ -420,6 +501,79 @@ fun mmsConversation(from: String, to: List<String>, cc: List<String>, self: List
 
 private fun same(a: String, b: String): Boolean =
     if ('@' in a || '@' in b) a.equals(b, ignoreCase = true) else PhoneNumbers.sameAnywhere(a, b)
+
+/**
+ * What this phone has gathered about its own number from the MMS it received (S4), for the
+ * many SIMs that carry none: a message that came for this phone alone names it in To, but one
+ * it got as Bcc, or through a list or a forwarding, names someone else there. So a number is
+ * only taken once [OWN_NUMBER_WITNESSES] different senders named it, and one that more senders
+ * named later takes over (a new SIM, or a first guess that was wrong).
+ *
+ * [number] is the number taken, `null` while none is; [seen] holds each candidate with the
+ * senders that named it.
+ */
+data class OwnNumber(val number: String? = null, val seen: Map<String, Set<String>> = emptyMap()) {
+    /**
+     * What a message from [from] to [to] and [cc] adds. Only a message to exactly one phone
+     * number that is not its sender's counts: a group's To is everyone, any of whom could be
+     * this phone; an e-mail address or a short code is never this phone's number.
+     */
+    fun learn(from: String, to: List<String>, cc: List<String>): OwnNumber {
+        val one = (to + cc).map { it.substringBefore("/TYPE=").trim() }.filter { it.isNotBlank() }.distinct()
+        if (one.size != 1) return this
+        val address = one[0]
+        if ('@' in address || '@' in from || PhoneNumbers.digits(address).trimStart('+').length < MIN_DIGITS) return this
+        if (PhoneNumbers.sameAnywhere(address, from)) return this
+        val key = seen.keys.firstOrNull { PhoneNumbers.sameAnywhere(it, address) } ?: address
+        val sender = PhoneNumbers.digits(from)
+        val witnesses = seen[key].orEmpty()
+        if (sender in witnesses || witnesses.size >= MAX_WITNESSES) return this
+        var next = seen + (key to (witnesses + sender))
+        if (next.size > MAX_CANDIDATES) {
+            // The candidate fewest senders named goes, never the one just named.
+            val weakest = next.entries.filter { it.key != key }.minByOrNull { it.value.size }!!.key
+            next = next - weakest
+        }
+        val count = next.getValue(key).size
+        val current = number?.let { n -> next.entries.firstOrNull { PhoneNumbers.sameAnywhere(it.key, n) }?.value?.size } ?: 0
+        val taken = if (count >= OWN_NUMBER_WITNESSES && count > current) key else number
+        return OwnNumber(taken, next)
+    }
+
+    /** The lines [parse] reads back, for a settings store that keeps sets of text. */
+    fun lines(): Set<String> = buildSet {
+        number?.let { add("=$it") }
+        for ((candidate, senders) in seen) for (sender in senders) add("$candidate\t$sender")
+    }
+
+    companion object {
+        /** How many different senders must name a number before it is taken as this phone's. */
+        const val OWN_NUMBER_WITNESSES = 2
+
+        private const val MAX_WITNESSES = 4
+        private const val MAX_CANDIDATES = 4
+
+        // Fewer digits are a short code (a service), not a phone.
+        private const val MIN_DIGITS = 7
+
+        /** Reads what [lines] wrote. */
+        fun parse(lines: Set<String>): OwnNumber {
+            var number: String? = null
+            val seen = LinkedHashMap<String, Set<String>>()
+            for (line in lines) {
+                if (line.startsWith("=")) {
+                    number = line.substring(1).takeIf { it.isNotBlank() }
+                    continue
+                }
+                val tab = line.indexOf('\t')
+                if (tab <= 0) continue
+                val candidate = line.substring(0, tab)
+                seen[candidate] = seen[candidate].orEmpty() + line.substring(tab + 1)
+            }
+            return OwnNumber(number, seen)
+        }
+    }
+}
 
 /** A content type with its parameters, as a WSP header or a multipart entry carries it. */
 internal class WspContentType(val type: String, val parameters: Map<String, Any>) {

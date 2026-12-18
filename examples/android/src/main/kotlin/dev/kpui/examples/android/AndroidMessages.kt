@@ -3,6 +3,7 @@ package dev.kpui.examples.android
 import android.content.ContentValues
 import android.content.Context
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
@@ -19,6 +20,7 @@ import dev.kpui.examples.apps.messages.IncomingSms
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
+import dev.kpui.examples.apps.messages.MmsDeliveryReport
 import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.Person
@@ -50,6 +52,19 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     // How long the sound of each MMS part runs, by its row: read from the file once.
     private val durations = ConcurrentHashMap<Long, Long>()
+
+    // The sent MMS the network reported as delivered (S4), by their row. The tables keep no
+    // delivery state, so it lives in the app's own settings, across starts of the process.
+    // Reports arrive on the receivers' threads while the messages are read on others: the set
+    // is never changed, only replaced under the lock.
+    @Volatile
+    private var delivered: Set<String>
+    private val deliveredLock = Any()
+    private val settings = app.getSharedPreferences("messages", Context.MODE_PRIVATE)
+
+    init {
+        delivered = settings.getStringSet(DELIVERED, null)?.toHashSet().orEmpty()
+    }
 
     // Who hears of changes that are not in the tables (a fetch starting or failing).
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -156,6 +171,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     type == "application/smil" -> null
                     type.startsWith("text/plain") -> MessagePart.Text(c.getString(3) ?: readText(c.getLong(0)))
                     type.startsWith("image/") -> MessagePart.Picture("part:${c.getLong(0)}")
+                    type.startsWith("video/") -> MessagePart.Video("part:${c.getLong(0)}", c.getString(4) ?: c.getString(5).orEmpty(), durationOf(c.getLong(0)))
                     type.startsWith("audio/") -> MessagePart.Audio("part:${c.getLong(0)}", c.getString(4) ?: c.getString(5).orEmpty(), durationOf(c.getLong(0)))
                     else -> MessagePart.File(kindOf(type), c.getString(4) ?: c.getString(5).orEmpty())
                 }
@@ -164,9 +180,12 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         }
         return found.map { mms ->
             val outgoing = mms.box != Telephony.Mms.MESSAGE_BOX_INBOX
-            val delivery = when (mms.box) {
-                Telephony.Mms.MESSAGE_BOX_FAILED -> Delivery.Failed
-                Telephony.Mms.MESSAGE_BOX_OUTBOX -> Delivery.Sending
+            val delivery = when {
+                mms.box == Telephony.Mms.MESSAGE_BOX_FAILED -> Delivery.Failed
+                mms.box == Telephony.Mms.MESSAGE_BOX_OUTBOX -> Delivery.Sending
+                // The network said the other phone has it (M-Delivery.ind), which the tables
+                // keep nowhere: it is remembered here.
+                mms.box == Telephony.Mms.MESSAGE_BOX_SENT && delivered.contains(mms.id.toString()) -> Delivery.Delivered
                 else -> Delivery.Sent
             }
             val content = mms.notice?.let { listOfNotNull(subjects[mms.id]?.let { MessagePart.Text(it) }, it) } ?: parts[mms.id].orEmpty()
@@ -199,6 +218,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     when {
                         ct.startsWith("text/plain") -> parts += MessagePart.Text(c.getString(1).orEmpty())
                         ct.startsWith("image/") -> parts += MessagePart.Picture("")
+                        ct.startsWith("video/") -> parts += MessagePart.Video("")
                         ct.startsWith("audio/") -> parts += MessagePart.Audio("")
                         ct != "application/smil" -> parts += MessagePart.File(kindOf(ct))
                     }
@@ -240,9 +260,10 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     }
 
     override suspend fun picture(key: String, maxSide: Int): Image? = withContext(Dispatchers.IO) {
-        // A part of a stored MMS, or a picture the user picked to send (its own URI).
+        // A part of a stored MMS, or a picture or video the user picked to send (its own URI).
         val uri = if (key.startsWith("part:")) Uri.parse("content://mms/part/" + key.removePrefix("part:")) else Uri.parse(key)
         try {
+            if (kindOf(uri)?.startsWith("video/") == true) return@withContext frameOf(uri, maxSide)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             var sample = 1
@@ -253,6 +274,38 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         } catch (e: Exception) {
             // A part that went away or that the decoder cannot read: the placeholder stays.
             null
+        }
+    }
+
+    /** The content type of [uri]: a part's own, or what the store says of a picked one. */
+    private fun kindOf(uri: Uri): String? {
+        if (uri.host == "mms" && uri.path?.startsWith("/part/") == true) {
+            resolver.query(uri, arrayOf("ct"), null, null, null)?.use { c ->
+                if (c.moveToFirst()) return c.getString(0)
+            }
+            return null
+        }
+        return resolver.getType(uri)
+    }
+
+    /** A frame of the video at [uri], its longer side at most [maxSide] pixels. */
+    private fun frameOf(uri: Uri, maxSide: Int): Image? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            val frame = retriever.getFrameAtTime(0) ?: return null
+            val longer = maxOf(frame.width, frame.height)
+            val bitmap = if (longer > maxSide) {
+                val scale = maxSide.toFloat() / longer
+                Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true)
+            } else {
+                frame
+            }
+            Image(bitmap.width, bitmap.height, bitmap)
+        } catch (e: RuntimeException) {
+            null
+        } finally {
+            retriever.release()
         }
     }
 
@@ -312,12 +365,15 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         thread
     }
 
-    override suspend fun sendMms(thread: Long, to: List<String>, text: String, pictures: List<Attachment>) {
+    override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> =
         withContext(Dispatchers.IO) {
-            MmsTransport.send(app, thread, to, text, pictures)
-            deleteDraft(thread)
+            val leftOut = MmsTransport.send(app, thread, to, text, attachments)
+            // Nothing went: the draft stays where the composer gets it back.
+            if (leftOut.isEmpty()) deleteDraft(thread)
+            leftOut
         }
-    }
+
+    override val mmsMaxBytes: Int get() = MmsTransport.maxBytes(app)
 
     override suspend fun fetch(id: String) {
         val row = id.removePrefix("mms-").toLongOrNull()?.takeIf { id.startsWith("mms-") } ?: return
@@ -355,6 +411,33 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         }
         changed()
         threads.orEmpty()
+    }
+
+    /**
+     * A WAP push that is not an announcement: the network's report on a message this phone
+     * sent (`M-Delivery.ind`, S4). It says the other phone has the message, which the bubble
+     * shows as delivered; nothing the tables keep says it, so it is remembered here.
+     */
+    suspend fun deliveryReport(pdu: ByteArray) = withContext(Dispatchers.IO) {
+        val report = MmsDeliveryReport.parse(pdu)?.takeIf { it.retrieved } ?: return@withContext
+        val rows = resolver.query(
+            Telephony.Mms.CONTENT_URI, arrayOf("_id"),
+            "m_id = ? AND msg_box = ${Telephony.Mms.MESSAGE_BOX_SENT}", arrayOf(report.messageId), null,
+        )?.use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out += c.getLong(0).toString()
+            out
+        } ?: return@withContext
+        if (rows.isEmpty()) return@withContext
+        synchronized(deliveredLock) {
+            var next = delivered + rows
+            // The list holds what came: the oldest go when it grows past a screen of history's worth.
+            if (next.size > DELIVERED_KEPT) next = next.sortedBy { it.toLongOrNull() ?: 0L }.takeLast(DELIVERED_KEPT).toSet()
+            delivered = next
+            // A copy of its own: the settings keep the set they are given and write it later.
+            settings.edit().putStringSet(DELIVERED, HashSet(next)).apply()
+        }
+        changed()
     }
 
     override suspend fun markRead(id: Long) {
@@ -461,6 +544,10 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         /** The messages of a conversation that are read, the latest. */
         const val LIMIT = 500
+
+        /** The settings key of the sent MMS reported delivered, and how many are kept. */
+        const val DELIVERED = "delivered"
+        const val DELIVERED_KEPT = 400
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */
         const val PDU_FROM = 137

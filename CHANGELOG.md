@@ -11,6 +11,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
   out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
   and `AndroidFiles.received` hands an app the files another app shared to it.
+- `kpui-core`: `TextInput.onEnter { event -> }` hands Enter in a text area to the app before
+  it becomes a line break. The `EnterEvent` carries the text and the selection, and
+  `event.replace(start, end, text)` edits it once, while the handler runs, with the caret
+  after the edit. Like every handler it takes the event; `event.propagate()` leaves the break
+  to the field. A soft keyboard's Enter, which commits a line break, arrives the same way.
 - `kpui-core` (Android): `KpuiView.addPlatformView(key, view, inPlace = true)` draws a native
   view where its `PlatformView` lies among kpui's elements, inside their clips and layers,
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
@@ -144,6 +149,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the photo picker with a text, group conversations, and announced messages fetched, stored and
   acknowledged; voice messages play in their bubble. The MMS PDUs are built and read in common
   code (`messages/Mms.kt`).
+- The messages example records voice messages and sends videos and files (APPS-ROADMAP.md, S4,
+  second part): a mic button in the composer records with a bar that shows the running time,
+  cancel and stop, and as long as the message still has room for (three minutes at most); a
+  video from the photo picker shows a frame of itself with its length and opens in the viewer;
+  any other file goes as a part of the MMS. An attachment larger than one MMS takes is refused
+  with a word above the composer, and a message the network would not take comes back to the
+  composer instead of going without it. An MMS that asked for a delivery report turns
+  "Delivered" when the network's M-Delivery.ind arrives, and the phone learns its own number
+  from the "to" of the MMS it receives once two senders named it, so group messages find
+  their conversation.
 - `kpui-core`: a drawer and system gestures (roadmap EM2). `Placement.Start` lays a popover
   along the window's left edge, as tall as the window; it slides in, and when it is modal and
   dismissible a drag to the left closes it, as a sheet's drag down does. `Div.systemGestureExclusion()`

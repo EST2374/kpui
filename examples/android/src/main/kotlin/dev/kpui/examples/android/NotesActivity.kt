@@ -2,31 +2,56 @@ package dev.kpui.examples.android
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import dev.kpui.ImageRequest
 import dev.kpui.Kpui
+import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.ContentImage
+import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.notes.DocumentTree
+import dev.kpui.examples.apps.notes.DocumentTreeFolder
+import dev.kpui.examples.apps.notes.ExportFolderMemory
+import dev.kpui.examples.apps.notes.FolderGrants
 import dev.kpui.examples.apps.notes.FolderNoteStore
+import dev.kpui.examples.apps.notes.NotesFolder
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * The notes of APPS-ROADMAP.md (W3). The notes are Markdown files in the app's own storage
  * (`files/notes`), the pinned ones in a preferences file. Text shared from another app
  * (`ACTION_SEND`, `text/plain`) becomes a new note; the activity is the single one of its task,
  * so a share lands in the same list instead of a second copy of the app writing the same files.
+ * The export goes to a folder the user picks with the Storage Access Framework, which opens at
+ * the folder of the last export.
  */
 class NotesActivity : Activity() {
+    private lateinit var view: KpuiView
+    private val asker by lazy { AndroidAsker(this) { view } }
+    private val exportFolders by lazy {
+        ExportFolderMemory(
+            Kpui.settings("notes-export"),
+            object : FolderGrants {
+                private val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                override fun take(uri: String) = contentResolver.takePersistableUriPermission(Uri.parse(uri), flags)
+                override fun release(uri: String) = contentResolver.releasePersistableUriPermission(Uri.parse(uri), flags)
+            },
+        )
+    }
+
     private val model by lazy {
         NotesModel(
             FolderNoteStore(File(filesDir, "notes")),
@@ -86,13 +111,23 @@ class NotesActivity : Activity() {
                             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     }
                 }
+
+                override suspend fun pickExportFolder(): NotesFolder? {
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    val last = exportFolders.last
+                    if (last != null && Build.VERSION.SDK_INT >= 26) pick.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(last))
+                    val result = asker.ask(ActivityResultRequest(pick))
+                    val tree = result.data?.data?.takeIf { result.ok } ?: return null
+                    exportFolders.picked(tree.toString())
+                    return DocumentTreeFolder(SafTree(contentResolver, tree))
+                }
             },
         )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setKpuiContent { NotesView(model) }
+        view = setKpuiContent { NotesView(model) }
         model.start()
         // A share is taken once: not again when the activity is created anew after a rotation.
         if (savedInstanceState == null) receive(intent)
@@ -118,5 +153,39 @@ class NotesActivity : Activity() {
     override fun onDestroy() {
         model.release()
         super.onDestroy()
+    }
+}
+
+/**
+ * A folder the Storage Access Framework gave (`ACTION_OPEN_DOCUMENT_TREE`), through the system's
+ * documents provider. [children] asks for the documents inside the folder (the children's
+ * address), not for the folder's own document, which would answer with the folder alone.
+ */
+private class SafTree(private val resolver: ContentResolver, private val tree: Uri) : DocumentTree {
+    private val folderId = DocumentsContract.getTreeDocumentId(tree)
+
+    override fun children(): Map<String, String> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val out = HashMap<String, String>()
+        resolver.query(children, columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) out[cursor.getString(1)] = cursor.getString(0)
+        } ?: throw FileNotFoundException("The folder cannot be read")
+        return out
+    }
+
+    override fun create(name: String): String {
+        val folder = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
+        val mime = if (name.endsWith(".md")) "text/markdown" else "text/plain"
+        val created = DocumentsContract.createDocument(resolver, folder, mime, name)
+            ?: throw FileNotFoundException("The folder does not take $name")
+        return DocumentsContract.getDocumentId(created)
+    }
+
+    override fun overwrite(id: String, bytes: ByteArray) {
+        // "wt" truncates: a shorter note does not keep the end of the longer one before it.
+        val document = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        val out = resolver.openOutputStream(document, "wt") ?: throw FileNotFoundException("$id cannot be written")
+        out.use { it.write(bytes) }
     }
 }
