@@ -17,6 +17,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `-Pkpui.allNativeTargets` against MSYS2's libraries, it has a `mingwX64` target whose SDL
   windows draw with WebGPU through their `HWND`; the native gallery runs there. Releases, built
   on Linux, do not publish it yet. No change to the public API.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` draws desktop windows with WebGPU on Windows too, into the
+  AWT canvas's `HWND` (roadmap M5b). It needs
+  `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` there, besides the `--add-opens`
+  of `java.awt` that Linux needs as well. No API changed. The jar carries the wgpu-native
+  library of the machine that built it, so on Windows it draws when built there.
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.
