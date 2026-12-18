@@ -10,8 +10,9 @@ plugins {
 // The Kotlin/Native desktop (roadmap M6): what the platform gives a native app, through C.
 // Windows and input are SDL3; text is HarfBuzz, FreeType, fontconfig and ICU; libpng reads
 // images and writes screenshots. The system's own copies are linked (see the .def files), their
-// headers found with pkg-config. Linux only for now: the bindings are made from the headers of
-// the machine that builds, and Windows and macOS come with their hosts.
+// headers found with pkg-config. The bindings are made from the headers of the machine that
+// builds, so each OS builds its own targets: Linux linuxX64 and linuxArm64, Windows mingwX64
+// (M6 part 6) against MSYS2's packages; macOS comes with its host.
 // wgpu-native is fetched once for the build by the root project (gradle/wgpu-native.gradle.kts).
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 // AccessKit's header and library, also fetched by the root project (gradle/accesskit.gradle.kts).
@@ -23,6 +24,43 @@ val nativeLibraries = listOf("freetype2", "harfbuzz", "fontconfig", "icu-uc", "l
 // It is not even started on Windows and macOS, which have neither: the configuration cache
 // fails the build on a process that cannot start, caught or not.
 val linuxHost = System.getProperty("os.name").lowercase().contains("linux")
+val windowsHost = System.getProperty("os.name").lowercase().contains("windows")
+// On Windows the libraries are MSYS2's MinGW-w64 packages of its mingw64 environment, which, like
+// Kotlin/Native's own MinGW toolchain, link against msvcrt (ucrt64's would mix two C runtimes):
+//   pacman -S mingw-w64-x86_64-{freetype,harfbuzz,fontconfig,icu,libpng,sdl3,pkgconf}
+// MSYS2 is looked for in C:/msys64 unless -Pkpui.msys2=<its directory> says otherwise.
+val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
+// mingwX64 needs the libraries' Windows targets, which are there only with -Pkpui.allNativeTargets,
+// and MSYS2's pkg-config. Without it the target is left out, so that a Windows machine without
+// MSYS2 (CI's runners) still builds the other modules' Windows targets: the configuration cache
+// fails the whole build on a process that cannot start, caught or not.
+val windowsTarget = windowsHost &&
+    providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false) &&
+    mingwPrefix.resolve("bin/pkg-config.exe").isFile
+if (windowsHost && !windowsTarget && providers.gradleProperty("kpui.allNativeTargets").isPresent) {
+    logger.lifecycle("kpui-native: no ${mingwPrefix.resolve("bin/pkg-config.exe")}, so no mingwX64 target (see -Pkpui.msys2)")
+}
+
+/**
+ * The include options for the Windows bindings, from MSYS2's pkg-config. Its own include
+ * directory (and glib's, which HarfBuzz names but kpui does not use) is put after Kotlin/Native's
+ * MinGW headers, so that a C runtime header always comes from the toolchain that links.
+ */
+fun mingwHeaders(libraries: List<String>): List<String> {
+    if (!windowsTarget) return emptyList()
+    val flags = try {
+        providers.exec {
+            commandLine(listOf(mingwPrefix.resolve("bin/pkg-config.exe").path, "--cflags") + libraries)
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    } catch (e: Exception) {
+        emptyList()
+    }
+    val include = mingwPrefix.resolve("include").canonicalFile
+    return flags.filter { flag ->
+        !flag.startsWith("-I") || File(flag.removePrefix("-I")).canonicalFile.let { it != include && "glib" !in it.path }
+    } + listOf("-idirafter", include.path)
+}
 fun pkgConfig(libraries: List<String>, vararg arguments: String): List<String> = if (!linuxHost) emptyList() else try {
     providers.exec {
         commandLine(listOf("pkg-config", *arguments) + libraries)
@@ -95,6 +133,30 @@ kotlin {
         }
     }
 
+    // Windows (roadmap M6, part 6), only where it is built: its bindings need MSYS2's headers.
+    // No AccessKit yet: its Windows adapter is another one than the Unix adapter accesskit.def binds.
+    if (windowsTarget) mingwX64 {
+        compilations.getByName("main").cinterops.create("text") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/text.def"))
+            packageName("dev.kpui.native.c")
+            compilerOpts(mingwHeaders(nativeLibraries))
+        }
+        compilations.getByName("main").cinterops.create("wgpu") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/wgpu.def"))
+            packageName("dev.kpui.native.wgpu")
+            compilerOpts("-I${wgpuNativeDirectory.resolve("include")}")
+        }
+        compilations.getByName("main").cinterops.create("sdl") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/sdl.def"))
+            packageName("dev.kpui.native.sdl")
+            compilerOpts(mingwHeaders(listOf("sdl3")))
+        }
+        binaries.all {
+            // wgpu-native's Windows release is built with MSVC; the MinGW linker takes its import library.
+            linkerOpts("-L${mingwPrefix.resolve("lib")}", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
+        }
+    }
+
     sourceSets {
         all { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
 
@@ -111,7 +173,14 @@ kotlin {
 }
 
 // The gallery test compares with the JVM's screenshots; where both run, these come first.
-tasks.matching { it.name == "linuxX64Test" || it.name == "linuxArm64Test" }.configureEach { mustRunAfter(":examples:desktop:screenshots") }
+tasks.matching { it.name == "linuxX64Test" || it.name == "linuxArm64Test" || it.name == "mingwX64Test" }.configureEach {
+    mustRunAfter(":examples:desktop:screenshots")
+}
+// Windows finds a program's libraries next to it or on PATH: MSYS2's and wgpu-native's are put on it.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().matching { it.name == "mingwX64Test" }.configureEach {
+    val path = listOf(mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, System.getenv("PATH").orEmpty())
+    environment("PATH", path.joinToString(File.pathSeparator))
+}
 tasks.matching { it.name.startsWith("cinteropWgpu") }.configureEach { dependsOn(":fetchWgpuNative") }
 tasks.matching { it.name.startsWith("cinteropAccesskit") }.configureEach { dependsOn(":fetchAccessKit") }
 tasks.matching { it.name.startsWith("cinterop") && it.name.endsWith("LinuxArm64") }.configureEach { dependsOn(":fetchLinuxArm64Sysroot") }
@@ -119,7 +188,8 @@ tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.
     dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
 }
 // The tests load AccessKit from where the build fetched it.
-tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && !it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative") }
 
 mavenPublishing {
     pom {

@@ -3,9 +3,9 @@
 kpui is developed on Linux. On Windows and macOS two parts of it can be used today: the JVM
 desktop (AWT and Skiko, `dev.kpui.desktop`) and the Kotlin/Native libraries (`kpui-core`,
 `kpui-components`, `kpui-gpu` for `mingwX64`, `macosArm64`, `macosX64`). Native windows, text
-and the GPU renderer there are roadmap M5b and M6 part 6, deferred until a Windows machine and
-a Mac are part of the work. This page says what checks those two parts, and what to look at
-when one of those machines is at hand.
+and the GPU renderer there are roadmap M5b and M6 part 6; on Windows, where they have begun,
+`kpui-native` and the native gallery run too ([below](#kotlinnative-on-windows)). This page
+says what checks those parts, and what to look at when one of those machines is at hand.
 
 ## What checks what
 
@@ -92,7 +92,42 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
    the editor with `gradlew.bat :examples:editor:desktop:run --args=README.md` (paths with
    backslashes and drive letters, a file with CRLF line endings).
 6. **Not expected to work yet:** `KPUI_RENDERER=gpu` (M5b; it says so and falls back to Skia),
-   `examples:native` and the native editor (M6 part 6; `kpui-native` is Linux only).
+   the native editor (M6 part 6), and on macOS `examples:native` (`kpui-native` has no macOS
+   target yet). On Windows `examples:native` works: see [below](#kotlinnative-on-windows).
 
 Whatever goes wrong becomes an issue with the OS, its version, the screen's scale and a
 screenshot; a failure of the workflow links its run.
+
+## Kotlin/Native on Windows
+
+`kpui-native` and the native gallery (roadmap M6 part 6) are built on Windows itself, against
+MSYS2's MinGW-w64 libraries; the bindings come from their headers, so Linux does not build the
+Windows target of these two. Once, in PowerShell:
+
+```powershell
+winget install --id MSYS2.MSYS2 -e
+```
+
+```powershell
+C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-fontconfig mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf"
+```
+
+They are the `mingw64` environment's, which link against msvcrt as Kotlin/Native's own MinGW
+toolchain does; `ucrt64`'s would put two C runtimes in one program. MSYS2 elsewhere than
+`C:\msys64`: `-Pkpui.msys2=D:\msys64`. Then, with the property quoted (PowerShell splits it
+otherwise):
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:desktop:screenshots :kpui-native:mingwX64Test
+```
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:native:runReleaseExecutableMingwX64
+```
+
+The tests and the run task put `C:\msys64\mingw64\bin` and wgpu-native's directory on `PATH`;
+a program started by hand needs them there too. The first start takes about a minute while
+fontconfig builds its cache of `C:\Windows\Fonts`; later ones about a second. The gallery test
+holds the native pictures to the JVM's screenshots of the same machine, which on Windows have
+DirectWrite's glyphs, hinted otherwise than FreeType's: there it allows a mean of 0.6 per
+channel and checks no single pixel. No screen reader yet (AccessKit's Windows adapter is open).

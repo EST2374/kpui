@@ -6,6 +6,7 @@ import dev.kpui.FontSystem
 import dev.kpui.FontWeight
 import dev.kpui.native.c.*
 import kotlinx.cinterop.*
+import kotlin.math.abs
 
 /**
  * The fonts of the system, found with fontconfig and opened with FreeType, the way Skia does it
@@ -83,11 +84,57 @@ object FreeTypeFonts : FontSystem {
             try {
                 val generic = family.lowercase() in genericFamilies
                 if (!generic && !hasFamily(match, family)) return null
+                if (!generic && weightTiesGoHeavier) nearestWeight(family, weight, italic)?.let { return it }
                 return open(match, weight, italic)
             } finally {
                 FcPatternDestroy(match)
             }
         } finally {
+            FcPatternDestroy(pattern)
+        }
+    }
+
+    /**
+     * The face of [family] in the slant asked for whose weight is nearest to [weight] on the
+     * OpenType scale, the heavier one of two equally near: Windows' own choice, which Skia makes
+     * there through DirectWrite. A Medium (500) of Segoe UI, which has none, is its Semibold
+     * there; fontconfig, whose scale puts Regular nearer, would take Regular. Null where
+     * fontconfig lists no face of the family.
+     */
+    private fun nearestWeight(family: String, weight: Int, italic: Boolean): FontId? {
+        val pattern = FcPatternCreate() ?: return null
+        val objects = FcObjectSetCreate() ?: return null.also { FcPatternDestroy(pattern) }
+        try {
+            FcPatternAddString(pattern, FC_FAMILY, family.utf8Bytes())
+            FcPatternAddInteger(pattern, FC_SLANT, if (italic) FC_SLANT_ITALIC else FC_SLANT_ROMAN)
+            for (name in listOf(FC_FILE, FC_INDEX, FC_WEIGHT, FC_SLANT)) FcObjectSetAdd(objects, name)
+            val set = FcFontList(null, pattern, objects) ?: return null
+            try {
+                var best: CPointer<FcPattern>? = null
+                var bestWeight = 0
+                for (i in 0 until set.pointed.nfont) {
+                    val candidate = set.pointed.fonts!![i] ?: continue
+                    val candidateWeight = memScoped {
+                        val value = alloc<IntVar>()
+                        if (FcPatternGetInteger(candidate, FC_WEIGHT, 0, value.ptr) == _FcResult.FcResultMatch) {
+                            FcWeightToOpenType(value.value)
+                        } else {
+                            400
+                        }
+                    }
+                    val distance = abs(candidateWeight - weight)
+                    val bestDistance = abs(bestWeight - weight)
+                    if (best == null || distance < bestDistance || (distance == bestDistance && candidateWeight > bestWeight)) {
+                        best = candidate
+                        bestWeight = candidateWeight
+                    }
+                }
+                return best?.let { open(it, weight, italic) }
+            } finally {
+                FcFontSetDestroy(set)
+            }
+        } finally {
+            FcObjectSetDestroy(objects)
             FcPatternDestroy(pattern)
         }
     }
@@ -134,7 +181,7 @@ object FreeTypeFonts : FontSystem {
         byFile[key]?.let { return it }
         val face = memScoped {
             val out = alloc<FT_FaceVar>()
-            if (FT_New_Face(library, path, index.toLong(), out.ptr) != 0) return null
+            if (FT_New_Face(library, path, index.convert(), out.ptr) != 0) return null
             out.value!!
         }
         val blob = hb_blob_create_from_file(path)
@@ -259,5 +306,5 @@ object FreeTypeFonts : FontSystem {
     private fun String.utf8Bytes(): CValuesRef<FcChar8Var> = encodeToByteArray().toUByteArray().plus(0u.toUByte()).toCValues()
 
     @Suppress("FunctionName")
-    private fun FT_HAS_COLOR(face: FT_Face): Boolean = (face.pointed.face_flags and FT_FACE_FLAG_COLOR.toLong()) != 0L
+    private fun FT_HAS_COLOR(face: FT_Face): Boolean = (face.pointed.face_flags.toLong() and FT_FACE_FLAG_COLOR.toLong()) != 0L
 }

@@ -10,7 +10,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import platform.posix.memset
-import platform.posix.pthread_self
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -57,7 +56,8 @@ internal class EventLoop private constructor() {
     val dispatcher = UiDispatcher(this)
 
     private val windows = LinkedHashMap<UInt, SdlWindow>()
-    private val thread = pthread_self()
+    // SDL's thread id rather than pthread's: the same on Linux, Windows and macOS.
+    private val thread = SDL_GetCurrentThreadID()
 
     /** An event of kpui's own that only wakes the loop: something was dispatched or a frame wanted. */
     private val wakeType: UInt = SDL_RegisterEvents(1)
@@ -67,7 +67,7 @@ internal class EventLoop private constructor() {
 
     val isEmpty: Boolean get() = windows.isEmpty()
 
-    val isLoopThread: Boolean get() = pthread_self() == thread
+    val isLoopThread: Boolean get() = SDL_GetCurrentThreadID() == thread
 
     fun register(window: SdlWindow) { windows[window.id] = window }
 

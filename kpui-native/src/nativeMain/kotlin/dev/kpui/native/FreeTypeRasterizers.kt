@@ -33,14 +33,14 @@ class FreeTypeGlyphRasterizer : GlyphRasterizer {
         val entry = FreeTypeFonts.face(font)
         val face = entry.face
         if (entry.color && face.pointed.num_fixed_sizes > 0) return colorGlyph(face, glyph, size, subpixelX, into)
-        if (FT_Set_Char_Size(face, 0, (size * 64f).roundToLong(), 72u, 72u) != 0) return false
+        if (FT_Set_Char_Size(face, 0, (size * 64f).roundToLong().convert(), 72u, 72u) != 0) return false
         if (FT_Load_Glyph(face, glyph.toUInt(), LOAD_FLAGS) != 0) return false
         val slot = face.pointed.glyph!!.pointed
         if (slot.format != FT_GLYPH_FORMAT_OUTLINE) return false
         val outline = slot.outline.ptr
         if (entry.embolden) {
             // Skia's strength for a bold made from a regular face: a 24th of the em.
-            val strength = FT_MulFix(face.pointed.units_per_EM.toLong(), face.pointed.size!!.pointed.metrics.y_scale) / 24
+            val strength = FT_MulFix(face.pointed.units_per_EM.convert(), face.pointed.size!!.pointed.metrics.y_scale) / 24
             FT_Outline_Embolden(outline, strength)
         }
         if (entry.slant) memScoped {
@@ -48,7 +48,7 @@ class FreeTypeGlyphRasterizer : GlyphRasterizer {
             val matrix = alloc<FT_Matrix>().apply { xx = 0x10000; xy = 0x4000; yx = 0; yy = 0x10000 }
             FT_Outline_Transform(outline, matrix.ptr)
         }
-        FT_Outline_Translate(outline, (subpixelX * 64f).roundToLong(), 0)
+        FT_Outline_Translate(outline, (subpixelX * 64f).roundToLong().convert(), 0)
         return render(outline, into)
     }
 
@@ -174,8 +174,8 @@ class FreeTypePathRasterizer : PathRasterizer {
                     val point = points[i]
                     val x = point.x / FINE * scaleX + subpixelX - left
                     val y = point.y / FINE * scaleY + subpixelY - top
-                    point.x = (x * 64f).roundToLong()
-                    point.y = ((height - y) * 64f).roundToLong()
+                    point.x = (x * 64f).roundToLong().convert()
+                    point.y = ((height - y) * 64f).roundToLong().convert()
                 }
                 render(outline.ptr, into, translate = false)
             } finally {
@@ -202,8 +202,8 @@ class FreeTypePathRasterizer : PathRasterizer {
         var c = 0
         var i = 0
         fun point(x: Float, y: Float, tag: Int) {
-            outline.points!![n].x = (x * FINE).toLong()
-            outline.points!![n].y = (y * FINE).toLong()
+            outline.points!![n].x = (x * FINE).toLong().convert()
+            outline.points!![n].y = (y * FINE).toLong().convert()
             outline.tags!![n] = tag.convert()
             n++
         }
@@ -232,13 +232,13 @@ class FreeTypePathRasterizer : PathRasterizer {
         val stroker = strokerVar.value
         try {
             FT_Stroker_Set(
-                stroker, (width / 2f * FINE).roundToLong(),
+                stroker, (width / 2f * FINE).roundToLong().convert(),
                 FT_STROKER_LINECAP_ROUND, FT_STROKER_LINEJOIN_ROUND, 0,
             )
             val to = alloc<FT_Vector>()
             val c1 = alloc<FT_Vector>()
             val c2 = alloc<FT_Vector>()
-            fun set(v: FT_Vector, x: Float, y: Float) { v.x = (x * FINE).toLong(); v.y = (y * FINE).toLong() }
+            fun set(v: FT_Vector, x: Float, y: Float) { v.x = (x * FINE).toLong().convert(); v.y = (y * FINE).toLong().convert() }
             fun p(i: Int) = path.coordinate(i)
             var i = 0
             var open = false
@@ -310,7 +310,7 @@ private fun render(outline: CPointer<FT_Outline>, into: GlyphBitmap, translate: 
         into.reset(right - left, top - bottom, color = false)
         into.left = left
         into.top = -top
-        FT_Outline_Translate(outline, -left * 64L, -bottom * 64L)
+        FT_Outline_Translate(outline, (-left * 64L).convert(), (-bottom * 64L).convert())
     }
     val width = into.width
     val height = into.height

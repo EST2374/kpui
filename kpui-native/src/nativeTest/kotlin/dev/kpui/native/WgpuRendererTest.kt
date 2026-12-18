@@ -20,7 +20,7 @@ import dev.kpui.gpu.SceneBatcher
 import dev.kpui.linearGradient
 import dev.kpui.rgb
 import dev.kpui.rgba
-import platform.posix.mkdir
+import dev.kpui.native.sdl.SDL_CreateDirectory
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -76,7 +76,7 @@ class WgpuRendererTest {
         renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
         val gpu = target.read()
         target.close()
-        mkdir("build/wgpu", 0x1EDu)
+        SDL_CreateDirectory("build/wgpu")
         writePng("build/wgpu/$name-cpu.png", Pixels(width, height, cpu))
         writePng("build/wgpu/$name-gpu.png", Pixels(width, height, gpu))
         val difference = compare(cpu, gpu)
