@@ -14,5 +14,11 @@ The WebGPU backend of the JVM: wgpu-native through Java's FFM. The root `AGENTS.
   calling it done: a wrong offset often draws something plausible instead of failing.
   The jar ships wgpu-native's library with its licenses, copied from its repository at the
   pinned tag into `src/main/resources/META-INF/licenses/wgpu-native/`; compare them there too.
+- `BindingsTest` compares every struct and enum value of `Ffi.kt` with `webgpu.h` and `wgpu.h`;
+  a struct from either header goes into `Structs` under the header's name without `WGPU`.
+- `KPUI_WGPU_BACKEND=dx12` (or `vulkan`, `metal`, `gl`) restricts wgpu to one graphics API; on
+  Windows it is how D3D12 is tested on a machine with a Vulkan driver. Gradle does not see the
+  variable: run the tests with `--rerun`. `-Pkpui.windowTest` adds `WindowSurfaceTest`, real
+  windows against Skia's.
 - Call method handles with `invoke`, not `invokeExact`; a function that returns a struct takes
   a `SegmentAllocator` first.

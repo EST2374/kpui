@@ -2,10 +2,11 @@
 
 kpui is developed on Linux. On Windows and macOS two parts of it can be used today: the JVM
 desktop (AWT and Skiko, `dev.kpui.desktop`) and the Kotlin/Native libraries (`kpui-core`,
-`kpui-components`, `kpui-gpu` for `mingwX64`, `macosArm64`, `macosX64`). Native windows, text
-and the GPU renderer there are roadmap M5b and M6 part 6; on Windows, where they have begun,
-`kpui-native` and the native gallery run too ([below](#kotlinnative-on-windows)). This page
-says what checks those parts, and what to look at when one of those machines is at hand.
+`kpui-components`, `kpui-gpu` for `mingwX64`, `macosArm64`, `macosX64`). On Windows the JVM
+desktop also draws with WebGPU (`KPUI_RENDERER=gpu`, roadmap M5b), and `kpui-native` and the
+native gallery run there ([below](#kotlinnative-on-windows), M6 part 6). The GPU renderer,
+native windows and text on macOS wait until a Mac is part of the work. This page says what
+checks those parts, and what to look at when one of those machines is at hand.
 
 ## What checks what
 
@@ -91,9 +92,28 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
 5. **The example apps:** `gradlew.bat :examples:desktop:runChat`, `runMusic`, `runLauncher`, and
    the editor with `gradlew.bat :examples:editor:desktop:run --args=README.md` (paths with
    backslashes and drive letters, a file with CRLF line endings).
-6. **Not expected to work yet:** `KPUI_RENDERER=gpu` (M5b; it says so and falls back to Skia),
-   the native editor (M6 part 6), and on macOS `examples:native` (`kpui-native` has no macOS
-   target yet). On Windows `examples:native` works: see [below](#kotlinnative-on-windows).
+6. **The GPU renderer** (M5b), Windows only so far. In PowerShell:
+
+   ```
+   .\gradlew.bat :kpui-wgpu:test
+   .\gradlew.bat :kpui-wgpu:test --tests dev.kpui.wgpu.WindowSurfaceTest "-Pkpui.windowTest"
+   .\gradlew.bat :kpui-wgpu:test --tests dev.kpui.wgpu.WindowSurfaceTest "-Pkpui.windowTest=2"
+   $env:KPUI_RENDERER = "gpu"; .\gradlew.bat :examples:desktop:run; Remove-Item Env:KPUI_RENDERER
+   ```
+
+   `ContextTest` names the adapter in its report: it must be the GPU, not a software one. The window
+   test opens the gallery drawn with WebGPU and with Skia for a few seconds each, at the top
+   left of the main screen: leave the screen alone meanwhile. It compares them, also after a
+   resize, and writes the pictures to `kpui-wgpu/build/window/`. The gallery must start
+   without "kpui: ... drawing with Skia" on the console, redraw while a border is dragged, and
+   stay sharp when moved to a screen with another scale. wgpu takes Vulkan where the driver
+   has it; `$env:KPUI_WGPU_BACKEND = "dx12"` before the same commands checks D3D12, which
+   machines without Vulkan draw with (with `--rerun` for the tests, which Gradle otherwise
+   takes as done). On macOS `KPUI_RENDERER=gpu` still says it cannot draw there and falls
+   back to Skia.
+7. **Not expected to work yet:** the native editor (M6 part 6), and on macOS `examples:native`
+   (`kpui-native` has no macOS target yet). On Windows `examples:native` works: see
+   [below](#kotlinnative-on-windows).
 
 Whatever goes wrong becomes an issue with the OS, its version, the screen's scale and a
 screenshot; a failure of the workflow links its run.

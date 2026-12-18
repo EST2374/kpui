@@ -34,6 +34,9 @@ internal val FLAGS = U64
  */
 internal class CStruct(vararg fields: Pair<String, Any>) {
     private val offsets = HashMap<String, Long>()
+
+    /** The names of the fields, in order, as the tests compare them with `webgpu.h`. */
+    val names: List<String> = fields.map { it.first }
     val size: Long
     val align: Long
     val layout: StructLayout
@@ -100,6 +103,20 @@ internal object Structs {
     val StringView = CStruct("data" to PTR, "length" to SIZE)
     val ChainedStruct = CStruct("next" to PTR, "sType" to ENUM)
     val Future = CStruct("id" to U64)
+
+    val InstanceDescriptor = CStruct(
+        "nextInChain" to PTR, "requiredFeatureCount" to SIZE, "requiredFeatures" to PTR, "requiredLimits" to PTR,
+    )
+
+    // From wgpu.h, wgpu-native's own header. The handle's `data` is a union of display handles,
+    // stood in for by its largest member: a pointer and an int.
+    val NativeDisplayHandle = CStruct("type" to ENUM, "data" to CStruct("display" to PTR, "screen" to U32))
+    val InstanceExtras = CStruct(
+        "chain" to ChainedStruct, "backends" to FLAGS, "flags" to FLAGS, "dx12ShaderCompiler" to ENUM,
+        "gles3MinorVersion" to ENUM, "glFenceBehaviour" to ENUM, "dxcPath" to StringView, "dxcMaxShaderModel" to ENUM,
+        "dx12PresentationSystem" to ENUM, "budgetForDeviceCreation" to PTR, "budgetForDeviceLoss" to PTR,
+        "displayHandle" to NativeDisplayHandle,
+    )
 
     val RequestAdapterOptions = CStruct(
         "nextInChain" to PTR, "featureLevel" to ENUM, "powerPreference" to ENUM,
@@ -209,6 +226,7 @@ internal object Structs {
 
     val SurfaceDescriptor = CStruct("nextInChain" to PTR, "label" to StringView)
     val SurfaceSourceXlibWindow = CStruct("chain" to ChainedStruct, "display" to PTR, "window" to U64)
+    val SurfaceSourceWindowsHWND = CStruct("chain" to ChainedStruct, "hinstance" to PTR, "hwnd" to PTR)
     val SurfaceCapabilities = CStruct(
         "nextInChain" to PTR, "usages" to FLAGS, "formatCount" to SIZE, "formats" to PTR,
         "presentModeCount" to SIZE, "presentModes" to PTR, "alphaModeCount" to SIZE, "alphaModes" to PTR,
@@ -224,6 +242,12 @@ internal object Structs {
 @Suppress("ConstPropertyName")
 internal object Enums {
     const val SType_ShaderSourceWGSL = 2
+    const val SType_InstanceExtras = 0x00030004
+
+    const val InstanceBackend_Vulkan = 1L shl 0
+    const val InstanceBackend_GL = 1L shl 1
+    const val InstanceBackend_Metal = 1L shl 2
+    const val InstanceBackend_DX12 = 1L shl 3
     const val CallbackMode_AllowSpontaneous = 3
     const val RequestStatus_Success = 1
     const val MapAsyncStatus_Success = 1
@@ -266,6 +290,7 @@ internal object Enums {
     const val LoadOp_Clear = 2
     const val StoreOp_Store = 1
 
+    const val SType_SurfaceSourceWindowsHWND = 5
     const val SType_SurfaceSourceXlibWindow = 6
     const val TextureFormat_BGRA8Unorm = 0x1B
     const val PresentMode_Fifo = 1
