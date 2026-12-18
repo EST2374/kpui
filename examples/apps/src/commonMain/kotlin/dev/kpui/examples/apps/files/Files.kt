@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.files
 
+import dev.kpui.ImageRequest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -95,6 +96,12 @@ interface FileSource {
     /** How much room there is. */
     suspend fun space(): Space
 
+    /**
+     * A picture of [item] for its row and its card, as Samsung's My Files shows one: the photo
+     * itself, a video's frame; `null` where the file has none (the kind's icon stands then).
+     */
+    fun preview(item: FileItem): ImageRequest? = null
+
     /** Makes the folder [name] in [parent] and returns its path. */
     suspend fun makeFolder(parent: String, name: String): String
 
@@ -131,6 +138,12 @@ class DiskFiles(
     override val name: String = "Internal storage",
     /** Where the disk is read and written; the tests pass `Dispatchers.Unconfined`, which does it at once. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Makes the picture of a file of a [FileKind]: the host's, which decodes it as its platform
+     * does (`ContentImage` on Android, `FileImage` on the desktop). Called for pictures and
+     * videos only.
+     */
+    private val pictures: ((File, FileKind) -> ImageRequest?)? = null,
 ) : FileSource {
     private val trashDir = File(root, TRASH)
 
@@ -175,6 +188,13 @@ class DiskFiles(
     }
 
     override suspend fun space(): Space = withContext(io) { Space(root.totalSpace, root.usableSpace) }
+
+    override fun preview(item: FileItem): ImageRequest? {
+        val make = pictures ?: return null
+        val kind = item.kind
+        if (kind != FileKind.Image && kind != FileKind.Video) return null
+        return make(File(root, item.path), kind)
+    }
 
     override suspend fun makeFolder(parent: String, name: String): String = withContext(io) {
         val clean = checkName(name)

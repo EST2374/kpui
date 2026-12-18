@@ -21,6 +21,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
   views that draw into the window, such as a `TextureView` with a video or a camera's preview;
   the gallery's videos now take the whole screen with their controls over them.
+- The files example shows pictures and videos as previews, in their rows and as wide cards
+  among the recent files, from the system's thumbnails on Android.
 - A camera example (APPS-ROADMAP.md, W6), photos for now: Camera2 into a `TextureView` drawn
   in place (K12) with the grid, the focus ring and the zoom steps over it, flash, self-timer,
   front and back, and other apps' `IMAGE_CAPTURE`.
