@@ -248,6 +248,22 @@ private fun launcherShots(shot: Shot) {
         val slot = window.window.boundsOf("cell-0-17")
         window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
     }
+    // The clock carried onto rows that hold apps: they move aside into the rows it left.
+    val eightApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page - - - - - - - - sample.mail sample.calendar sample.maps sample.notes" +
+        " sample.camera sample.music sample.clock sample.terminal\n"
+    launcher("launcher-widget-shove", layout = eightApps) { window, model ->
+        model.startEditing()
+        window.renderPng()
+        val clock = window.window.boundsOf("clock")
+        val x = clock.x + clock.width / 2
+        val y = clock.y + clock.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        val slot = window.window.boundsOf("cell-0-17")
+        window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+    }
     // Widgets added from the picker below the apps (the sample ones kpui draws; Android shows
     // apps' widgets in the same cells), and the picker itself over the edit mode.
     val clockOnly = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
@@ -905,7 +921,7 @@ private fun appShots(shot: Shot) {
         val at = noon + (hour * 3_600_000L).toLong()
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
-        shot("weather-widgets-$label", 390, 570, ThemeMode.Light, {
+        shot("weather-widgets-$label", 390, 670, ThemeMode.Light, {
             object : View() {
                 override fun render() = div {
                     val place = model.place
@@ -915,6 +931,7 @@ private fun appShots(shot: Shot) {
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 165),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Strip, 165, 80),
                     )) {
                         div {
                             w(w.px); h(h.px); flexNone()

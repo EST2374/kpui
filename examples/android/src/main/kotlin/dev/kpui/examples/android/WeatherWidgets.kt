@@ -25,8 +25,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The weather now and the next four days (4×2). */
 class WeatherForecastWidget : WeatherWidgetProvider(WeatherWidgetKind.Forecast)
 
-/** The weather now, small (2×1). */
+/** The weather now, small (2×2). */
 class WeatherSmallWidget : WeatherWidgetProvider(WeatherWidgetKind.Small)
+
+/** The weather now in one row (2×1). */
+class WeatherStripWidget : WeatherWidgetProvider(WeatherWidgetKind.Strip)
 
 /** The time and the date beside the weather now (4×2). */
 class WeatherClockWidget : WeatherWidgetProvider(WeatherWidgetKind.Clock)
@@ -74,6 +77,7 @@ object WeatherWidgets {
         WeatherWidgetKind.Forecast to WeatherForecastWidget::class.java,
         WeatherWidgetKind.Small to WeatherSmallWidget::class.java,
         WeatherWidgetKind.Clock to WeatherClockWidget::class.java,
+        WeatherWidgetKind.Strip to WeatherStripWidget::class.java,
     )
 
     /** Draws every weather widget on the home screen again, from what the app keeps. */
@@ -161,6 +165,7 @@ object WeatherWidgets {
         if (w > 0 && h > 0) return w.toFloat() to h.toFloat()
         return when (kind) {
             WeatherWidgetKind.Small -> 160f to 160f
+            WeatherWidgetKind.Strip -> 160f to 70f
             else -> 320f to 170f
         }
     }

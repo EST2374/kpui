@@ -15,6 +15,9 @@ enum class WeatherWidgetKind(val label: String, val description: String) {
 
     /** The time and the date beside the weather now. */
     Clock("Weather and clock", "The time, the date and the weather now"),
+
+    /** One row, two cells wide (2×1): the sky, the temperature and the place, side by side. */
+    Strip("Weather, one row", "The temperature and the place, in one row"),
 }
 
 /**
@@ -78,6 +81,7 @@ class WeatherWidget(
             WeatherWidgetKind.Forecast -> forecastWidget(place, f)
             WeatherWidgetKind.Small -> smallWidget(place, f)
             WeatherWidgetKind.Clock -> clockWidget(place, f)
+            WeatherWidgetKind.Strip -> stripWidget(place, f)
         }
     }
 
@@ -139,6 +143,23 @@ class WeatherWidget(
                 text(forecast.now.kind.label) { size(13.px); weight(FontWeight.Medium); ellipsis() }
                 if (today != null) text("↑ ${degrees(today.high)}  ↓ ${degrees(today.low)}") { size(12.px); color(soft) }
                 placeLine(place, 12f)
+            }
+        }
+    }
+
+    private fun Div.stripWidget(place: Place, forecast: Forecast) {
+        // Two cells by one: about as high as an app's icon with its name, so one line each
+        // beside the icon, and the day's range only where the width allows.
+        val today = forecast.today
+        div {
+            row(); sizeFull(); itemsCenter(); px(12.px); gap(6.px)
+            weatherIcon(forecast.now.kind, forecast.now.day, 24.px, ink, 1.6f)
+            text(degrees(forecast.now.temperature)) { size(28.px); weight(FontWeight.Light); flexNone() }
+            div {
+                col(); flex1(); minW(0.px); gap(1.px); pl(2.px)
+                placeLine(place, 12f)
+                // High and low without arrows: two cells leave room for little more.
+                if (today != null) text("${degrees(today.high)} / ${degrees(today.low)}") { size(11.px); color(soft); ellipsis() }
             }
         }
     }

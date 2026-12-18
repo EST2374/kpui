@@ -1522,7 +1522,8 @@ class LauncherTest {
     }
 
     @Test
-    fun aClockOverAppsLandsNowhere() {
+    fun aClockOverAppsMovesThemAside() {
+        val before = appsOf(model.pages[0])
         model.startEditing()
         host.renderPng()
         val clock = centerOf("clock")
@@ -1530,9 +1531,25 @@ class LauncherTest {
         fingerMove(clock.x, clock.y + 20f)
         host.renderPng()
         val at = moveTo("cell-0-13")
-        assertNull(model.widgetDrag?.over, "Mail to Settings fill the rows there")
+        assertEquals(WidgetSpot(0, 3), model.widgetDrag?.over, "the rows under the finger, though apps are there")
+        // While the finger is there the apps already show where they will go: in the rows the clock left.
+        val shown = model.pageCells(0)
+        assertEquals(before, shown.take(12).mapNotNull { (it as? HomeCell.App)?.app?.id })
         liftFinger(at)
-        assertEquals(WidgetSpot(0, 0), model.clockSpot)
+        assertEquals(WidgetSpot(0, 3), model.clockSpot)
+        assertEquals(before, appsOf(model.pages[0]), "every app stays on the page, in its order")
+        assertTrue((12 until 20).all { model.pages[0][it] == null }, "nothing under the clock")
+    }
+
+    @Test
+    fun aWidgetWhereAPageIsFullOfAppsLandsNowhere() {
+        // Twelve apps fill the twelve cells beside the clock: there is no room to move any.
+        val full = home(*Array(12) { "app$it" })
+        assertTrue(LauncherModel.shove(full, WidgetSpot(0, 3), BooleanArray(LauncherModel.PAGE_SIZE) { it < 8 }) == null)
+        val some = home("a", "b", "c", "d", "e")
+        val moved = LauncherModel.shove(some, WidgetSpot(0, 2, 1), BooleanArray(LauncherModel.PAGE_SIZE) { it < 8 })
+        assertEquals(listOf("a", "b", "c", "d", "e"), appsOf(moved!!), "in their order, after the widget")
+        assertEquals(page(*arrayOfNulls<String>(12), "a", "b", "c", "d", "e"), moved)
     }
 
     @Test
@@ -1857,7 +1874,7 @@ class LauncherTest {
         host.renderPng()
         window.click("open-widgets")
         host.renderPng()
-        assertTrue(window.shows("3 widgets"), "the app, with how many it has")
+        assertTrue(window.shows("4 widgets"), "the app, with how many it has")
         assertTrue(runCatching { window.boundsOf("pick-sample-Weather") }.isFailure, "its widgets one tap further")
         window.click("widget-app-kpui")
         host.renderPng()
@@ -1881,7 +1898,7 @@ class LauncherTest {
         host.renderPng()
         val top = window.boundsOf("pick-sample-Weather").y
         val at = centerOf("pick-sample-Weather")
-        window.scroll(at.x, at.y, 0f, 400f)
+        window.scroll(at.x, at.y, 0f, 120f)
         host.renderPng()
         assertTrue(window.boundsOf("pick-sample-Weather").y < top - 20f, "the list scrolls")
         window.click("widgets-back")
