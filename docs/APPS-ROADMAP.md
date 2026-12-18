@@ -910,6 +910,28 @@ Then:
 - Export all conversations to a file (a readable format and one the app can import), so that
   trying the app risks nothing. Switching back to Samsung's app is one button that opens the
   system's default apps page.
+- First part in: "Back up and restore" in the list's ⋮ menu opens a page of its own
+  (`MessagesScreen.Backup`). **Back up** writes every SMS and MMS (received, sent and failed;
+  not drafts, the outbox or MMS never fetched), pictures, videos and voice messages included,
+  into one file where the user says (`ACTION_CREATE_DOCUMENT`, `messages-<date>.xml`). The
+  format is the XML of SMS Backup & Restore (`messages/Backup.kt`, `SmsBackupXml`, written
+  without a library): an `sms` element per SMS and an `mms` element with its parts in Base64
+  and its addresses, the fields under the names of Android's `Telephony` columns, so the file
+  is open and other apps can read it. **Save as text** writes the same as text to read, a
+  heading per conversation and a line per message, pictures named but not held. **Restore**
+  reads such a file (`ACTION_OPEN_DOCUMENT`) and puts back what the phone does not have,
+  SMS in batches and each MMS with its parts and addresses in the conversation of its people;
+  a message the phone has (same box, time and text, or the network's id of an MMS) is left
+  out, so a file can be restored twice. Only the default SMS app writes messages, so restoring
+  waits until kpui is the default. Both run off the UI thread a piece at a time, read and
+  written as streams, with the count on the page. **Switch to another app** opens the system's
+  default apps (`Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS`), from this page and from the
+  "Make kpui your messages app" page once kpui is the default. `AndroidMessages` is the
+  `MessageArchive` on Android, `SampleMessages` on the desktop and in the tests. Eleven
+  cases in `MessagesBackupTest`, screenshots `messages-backup` and `messages-backup-dark`.
+  Left: checking it on the S24 (a backup of the maintainer's messages, restored onto a phone
+  that lost some, the file opened in SMS Backup & Restore), the desktop's file dialogs
+  (FEEDBACK.md, apps 116), and S8's captured chats, which join the backup once they exist.
 
 ### S8 · RCS chats through the notifications of the system's app
 

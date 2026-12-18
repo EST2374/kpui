@@ -34,6 +34,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // The conversation's menu in its header.
     private var menuOpen by state(false)
 
+    // The list's menu in its header (S7).
+    private var listMenuOpen by state(false)
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         navHost(model.nav) { screen ->
@@ -41,6 +44,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
+                MessagesScreen.Backup -> backupScreen()
             }
         }
         chosenSheet()
@@ -55,6 +59,18 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
             text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
             child(feedback)
+            if (model.canBackUp && model.access.allowed) {
+                val more = div {
+                    id("list-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                    label("More")
+                    active { bg(theme.palette.surfacePressed) }
+                    onClick { listMenuOpen = !listMenuOpen }
+                    icon(AppIcons.MoreVertical) { size(22.px) }
+                }
+                more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                    item("Back up and restore") { model.showBackup() }
+                }
+            }
         }
         accessGate(
             model.access,
@@ -562,11 +578,98 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.Check) { size(20.px); stroke(2f); color(palette.accent) }
                     text("kpui is your messages app.") { size(15.px) }
                 }
+                if (model.canOpenDefaultApps) {
+                    button("Switch to another app", ButtonVariant.Default) {
+                        id("switch-back"); selfStart(); onClick { model.openDefaultApps() }
+                    }
+                }
             } else {
                 button("Make default", ButtonVariant.Primary, enabled = !model.role.asking) {
                     id("become-default-button"); mt(6.px); selfStart(); onClick { model.becomeDefault() }
                 }
             }
+        }
+    }
+
+    /**
+     * Saving every message into a file and putting a backup back (S7), and the way back to
+     * another messages app: what makes trying kpui as the default safe.
+     */
+    private fun Div.backupScreen() {
+        val palette = theme.palette
+        val progress = model.backupProgress
+        val busy = progress != null
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Back up and restore") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        div {
+            id("backup"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
+            backupSection(
+                "Back up",
+                "Saves all your SMS and MMS, pictures and voice messages included, in one file where you " +
+                    "choose. kpui reads it back, and so does SMS Backup & Restore, whose format it uses.",
+            ) {
+                div {
+                    row(); gap(10.px); wrap()
+                    button("Back up", ButtonVariant.Primary, enabled = !busy) { id("backup-xml"); onClick { model.backUp() } }
+                    button("Save as text", ButtonVariant.Default, enabled = !busy) { id("backup-text"); onClick { model.backUp(asText = true) } }
+                }
+                text("The text is for reading: it names pictures but does not hold them, and it cannot be restored.") {
+                    size(13.px); color(palette.textMuted)
+                }
+            }
+            backupSection(
+                "Restore",
+                "Puts the messages of a backup back on the phone. Messages that are there already are left out, " +
+                    "so a backup can be restored twice.",
+            ) {
+                if (model.role.held == true) {
+                    button("Restore…", ButtonVariant.Default, enabled = !busy) { id("restore"); selfStart(); onClick { model.restore() } }
+                } else {
+                    text("Only the default messages app can write messages. Make kpui the default first.") {
+                        size(13.px); color(palette.textMuted)
+                    }
+                    button("Make default", ButtonVariant.Default) { id("restore-become-default"); selfStart(); onClick { model.showBecomeDefault() } }
+                }
+            }
+            if (progress != null) {
+                div {
+                    id("backup-progress"); col(); gap(8.px); p(14.px); rounded(12.px); bg(palette.surface)
+                    val what = if (progress.restoring) "Restoring" else "Saving"
+                    val count = if (progress.total > 0) "${progress.done} of ${progress.total}" else "${progress.done}"
+                    text("$what… $count") { size(14.px) }
+                    if (progress.total > 0) progressBar((progress.done.toFloat() / progress.total).coerceIn(0f, 1f))
+                }
+            }
+            model.backupResult?.let { result ->
+                div {
+                    id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); rounded(12.px); bg(palette.accent.withAlpha(0.10f))
+                    text(result) { flex1(); size(14.px) }
+                }
+            }
+            backupSection(
+                "Switch to another app",
+                "Your messages stay on the phone, where every messages app finds them. In the phone's settings, " +
+                    "choose another app for SMS; kpui stops receiving messages then.",
+            ) {
+                button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+            }
+        }
+    }
+
+    private fun Div.backupSection(title: String, body: String, content: Div.() -> Unit) {
+        div {
+            col(); gap(8.px)
+            text(title) { size(17.px); weight(FontWeight.SemiBold) }
+            text(body) { size(14.px); color(theme.palette.textMuted) }
+            div { col(); gap(10.px); pt(4.px); content() }
         }
     }
 

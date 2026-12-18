@@ -13,11 +13,13 @@ import dev.kpui.Image
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.messages.Attachment
+import dev.kpui.examples.apps.messages.BackupMessage
 import dev.kpui.examples.apps.messages.Conversation
 import dev.kpui.examples.apps.messages.Delivery
 import dev.kpui.examples.apps.messages.Fetch
 import dev.kpui.examples.apps.messages.IncomingSms
 import dev.kpui.examples.apps.messages.Message
+import dev.kpui.examples.apps.messages.MessageArchive
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MmsDeliveryReport
@@ -28,6 +30,7 @@ import dev.kpui.examples.apps.messages.snippetOf
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -38,7 +41,7 @@ import kotlinx.coroutines.withContext
  * Writing (S2) works only while kpui is the default SMS app; Android drops the writes of any
  * other app without an error.
  */
-class AndroidMessages(context: Context, private val contacts: AndroidContacts) : MessageStore {
+class AndroidMessages(context: Context, private val contacts: AndroidContacts) : MessageStore, MessageArchive {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
 
@@ -519,6 +522,109 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         }
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Backup and restore (S7)
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun backupCount(): Int = withContext(Dispatchers.IO) {
+        val sms = resolver.query(Telephony.Sms.CONTENT_URI, arrayOf("_id"), "type IN ($SMS_KEPT)", null, null)?.use { it.count } ?: 0
+        val mms = resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id"), MMS_KEPT, null, null)?.use { it.count } ?: 0
+        sms + mms
+    }
+
+    override suspend fun backUp(each: (Conversation, BackupMessage) -> Unit) {
+        val all = conversations()
+        withContext(Dispatchers.IO) {
+            for (conversation in all) {
+                ensureActive()
+                val thread = arrayOf(conversation.id.toString())
+                val name = if (conversation.group) null else conversation.people.firstOrNull()?.name
+                // The conversation's SMS as they are, its MMS by their row, read one at a time
+                // below so that only one message's files are in memory at once.
+                class Row(val date: Long, val sms: BackupMessage.Sms?, val mms: Long)
+                val rows = ArrayList<Row>()
+                val columns = arrayOf("address", "body", "date", "date_sent", "type", "read", "status")
+                resolver.query(Telephony.Sms.CONTENT_URI, columns, "thread_id = ? AND type IN ($SMS_KEPT)", thread, "date")?.use { c ->
+                    while (c.moveToNext()) {
+                        val sms = BackupMessage.Sms(
+                            address = c.getString(0).orEmpty(),
+                            body = c.getString(1).orEmpty(),
+                            date = c.getLong(2),
+                            type = c.getInt(4),
+                            dateSent = c.getLong(3),
+                            read = c.getInt(5) != 0,
+                            status = if (c.isNull(6)) -1 else c.getInt(6),
+                            contactName = name,
+                        )
+                        rows += Row(sms.date, sms, -1)
+                    }
+                }
+                resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id", "date"), "thread_id = ? AND $MMS_KEPT", thread, "date")?.use { c ->
+                    while (c.moveToNext()) rows += Row(c.getLong(1) * 1000, null, c.getLong(0))
+                }
+                rows.sortBy { it.date }
+                for (row in rows) {
+                    val message = row.sms ?: MmsTransport.backupOf(app, row.mms, name) ?: continue
+                    each(conversation, message)
+                }
+            }
+        }
+    }
+
+    override suspend fun restore(read: (keep: (BackupMessage) -> Boolean) -> Unit): Int = withContext(Dispatchers.IO) {
+        // What the phone has, so that a message it has already is not stored twice.
+        val known = HashSet<String>()
+        resolver.query(Telephony.Sms.CONTENT_URI, arrayOf("type", "date", "body"), null, null, null)?.use { c ->
+            while (c.moveToNext()) known += smsKey(c.getInt(0), c.getLong(1), c.getString(2).orEmpty())
+        }
+        resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("msg_box", "date", "m_id"), MMS_KEPT, null, null)?.use { c ->
+            while (c.moveToNext()) known += mmsKey(c.getInt(0), c.getLong(1), c.getString(2))
+        }
+        var stored = 0
+        // SMS go in batches: one call to the provider for many rows.
+        val batch = ArrayList<ContentValues>()
+        fun flush() {
+            if (batch.isEmpty()) return
+            resolver.bulkInsert(Telephony.Sms.CONTENT_URI, batch.toTypedArray())
+            batch.clear()
+        }
+        read keep@{ message ->
+            when (message) {
+                is BackupMessage.Sms -> {
+                    if (!known.add(smsKey(message.type, message.date, message.body))) return@keep false
+                    batch += ContentValues().apply {
+                        put(Telephony.Sms.ADDRESS, message.address)
+                        put(Telephony.Sms.BODY, message.body)
+                        put(Telephony.Sms.DATE, message.date)
+                        if (message.dateSent > 0) put(Telephony.Sms.DATE_SENT, message.dateSent)
+                        put(Telephony.Sms.TYPE, message.type)
+                        put(Telephony.Sms.READ, if (message.read || message.outgoing) 1 else 0)
+                        put(Telephony.Sms.SEEN, 1)
+                        put(Telephony.Sms.STATUS, message.status)
+                    }
+                    if (batch.size >= RESTORE_BATCH) flush()
+                    stored++
+                    true
+                }
+                is BackupMessage.Mms -> {
+                    if (!known.add(mmsKey(message.box, message.date / 1000, message.messageId))) return@keep false
+                    if (!MmsTransport.restore(app, message)) return@keep false
+                    stored++
+                    true
+                }
+            }
+        }
+        flush()
+        changed()
+        stored
+    }
+
+    private fun smsKey(type: Int, date: Long, body: String) = "sms|$type|$date|$body"
+
+    // The network's id tells two MMS apart; without one, the box and the second do.
+    private fun mmsKey(box: Int, dateSeconds: Long, messageId: String?) =
+        if (!messageId.isNullOrBlank()) "mms|$messageId" else "mms|$box|$dateSeconds"
+
     private suspend fun person(address: String): Person =
         Person(address, contactOf(address)?.name, if (address.any { it.isLetter() }) address else contacts.format(address))
 
@@ -544,6 +650,16 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         /** The messages of a conversation that are read, the latest. */
         const val LIMIT = 500
+
+        /** The SMS a backup keeps: received, sent and failed ones; not drafts or the outbox. */
+        val SMS_KEPT = "${Telephony.Sms.MESSAGE_TYPE_INBOX}, ${Telephony.Sms.MESSAGE_TYPE_SENT}, ${Telephony.Sms.MESSAGE_TYPE_FAILED}"
+
+        /** The MMS a backup keeps: received and sent messages, not reports or unfetched ones. */
+        val MMS_KEPT = "m_type IN (${MmsTransport.M_SEND_REQ}, ${MmsTransport.M_RETRIEVE_CONF}) AND " +
+            "msg_box IN (${Telephony.Mms.MESSAGE_BOX_INBOX}, ${Telephony.Mms.MESSAGE_BOX_SENT})"
+
+        /** How many SMS a restore hands to the provider at once. */
+        const val RESTORE_BATCH = 200
 
         /** The settings key of the sent MMS reported delivered, and how many are kept. */
         const val DELIVERED = "delivered"
