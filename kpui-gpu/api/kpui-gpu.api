@@ -81,6 +81,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public static final field DRAW_IMAGES I
 	public static final field DRAW_QUADS I
 	public static final field DRAW_SHADOWS I
+	public static final field DRAW_TRIANGLES I
 	public static final field END_LAYER I
 	public fun <init> ()V
 	public final fun count (I)I
@@ -93,6 +94,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public final fun getQuads ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getShadows ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getSkipped ()I
+	public final fun getTriangles ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getWidth ()I
 	public final fun kind (I)I
 	public final fun opacity (I)F
@@ -170,6 +172,8 @@ public final class dev/kpui/gpu/Shaders {
 	public static final field QUAD_VERTEX Ljava/lang/String;
 	public static final field SHADOW_FRAGMENT Ljava/lang/String;
 	public static final field SHADOW_VERTEX Ljava/lang/String;
+	public static final field TRIANGLE_FRAGMENT Ljava/lang/String;
+	public static final field TRIANGLE_VERTEX Ljava/lang/String;
 	public final fun getWGSL ()Ljava/lang/String;
 }
 
@@ -199,5 +203,15 @@ public final class dev/kpui/gpu/SkiaImagesKt {
 public final class dev/kpui/gpu/SkiaPathRasterizer : dev/kpui/gpu/PathRasterizer {
 	public fun <init> ()V
 	public fun rasterize (Ldev/kpui/Path;FFFFZFLdev/kpui/gpu/GlyphBitmap;)Z
+}
+
+public final class dev/kpui/gpu/TriangleInstance {
+	public static final field CLIP_RADII I
+	public static final field CLIP_RECT I
+	public static final field COLORS I
+	public static final field CORNERS I
+	public static final field INSTANCE Ldev/kpui/gpu/TriangleInstance;
+	public static final field SIZE I
+	public static final field THIRD I
 }
 
