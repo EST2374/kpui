@@ -157,7 +157,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * ids never contain spaces (Android's component names cannot). Each page is a line of its own, an
  * empty one included, with its cells in reading order: an app's or a folder's id, or `-` for a
  * free cell (free cells at the end are left out). The widgets are one line of `name:page:row`,
- * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high,
+ * with `:rows` after it for one that is not [LauncherModel.WIDGET_ROWS] high, and `:col:cols`
+ * after that for one narrower than the page,
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
  * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids. Unknown keys are skipped, so an
@@ -192,7 +193,8 @@ data class LauncherLayout(
             append("widgets")
             for ((name, spot) in widgets) {
                 append(' ').append(name).append(':').append(spot.page).append(':').append(spot.row)
-                if (spot.rows != LauncherModel.WIDGET_ROWS) append(':').append(spot.rows)
+                if (spot.rows != LauncherModel.WIDGET_ROWS || !spot.wide) append(':').append(spot.rows)
+                if (!spot.wide) append(':').append(spot.col).append(':').append(spot.cols)
             }
             append('\n')
         }
@@ -248,12 +250,17 @@ data class LauncherLayout(
                     "dock" -> dock = parts.drop(1)
                     "page" -> pages.add(parts.drop(1).map { if (it == FREE) null else it })
                     "widgets" -> widgets = parts.drop(1).mapNotNull { entry ->
-                        val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 } ?: return@mapNotNull null
-                        val rows = if (fields.size == 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
+                        val fields = entry.split(':').takeIf { it.size == 3 || it.size == 4 || it.size == 6 } ?: return@mapNotNull null
+                        val rows = if (fields.size >= 4) fields[3].toIntOrNull() ?: return@mapNotNull null else LauncherModel.WIDGET_ROWS
+                        val col = if (fields.size == 6) fields[4].toIntOrNull() ?: return@mapNotNull null else 0
+                        val cols = if (fields.size == 6) fields[5].toIntOrNull() ?: return@mapNotNull null else LauncherModel.COLUMNS
+                        if (cols < 1 || col < 0 || col + cols > LauncherModel.COLUMNS) return@mapNotNull null
                         WidgetSpot(
                             fields[1].toIntOrNull() ?: return@mapNotNull null,
                             fields[2].toIntOrNull() ?: return@mapNotNull null,
                             rows,
+                            col,
+                            cols,
                         ).let { fields[0] to it }
                     }.toMap()
                     // Ids hold colons of their own (none of Android's do, but be safe): the count is after the last.
@@ -305,8 +312,28 @@ sealed interface HomeCell {
  */
 data class LauncherFolder(val id: String, val name: String, val apps: List<String>)
 
-/** Where a widget is: on page [page], from row [row] down, [rows] rows high; it spans the page's width. */
-data class WidgetSpot(val page: Int, val row: Int, val rows: Int = LauncherModel.WIDGET_ROWS)
+/**
+ * Where a widget is: on page [page], from row [row] down, [rows] rows high, and from column
+ * [col] over [cols] columns: the page's width unless the widget asks for less (a 2×2 widget may
+ * stand left, in the middle or right, with apps beside it).
+ */
+data class WidgetSpot(
+    val page: Int,
+    val row: Int,
+    val rows: Int = LauncherModel.WIDGET_ROWS,
+    val col: Int = 0,
+    val cols: Int = LauncherModel.COLUMNS,
+) {
+    /** Whether the widget covers cell [index] of its page. */
+    fun covers(index: Int): Boolean {
+        val r = index / LauncherModel.COLUMNS - row
+        val c = index % LauncherModel.COLUMNS - col
+        return r in 0 until rows && c in 0 until cols
+    }
+
+    /** Whether it spans the page's width. */
+    val wide: Boolean get() = col == 0 && cols == LauncherModel.COLUMNS
+}
 
 /**
  * The widget [id] being dragged: where the finger is ([at]) and where it would land ([over]),
@@ -801,22 +828,23 @@ class LauncherModel(
     fun pageCells(index: Int): List<HomeCell> {
         val cells = pages.getOrNull(index) ?: return emptyList()
         val current = drag
-        var shown = if (current == null) cells else withoutApp(cells, current.app.id)
+        // An app dragged within the dock keeps its copy on the pages, which the drop leaves.
+        val movesHomeCopy = current != null && !(current.source == DragSource.Dock && current.over !is DropSlot.Page && current.over !is DropSlot.Folder)
+        var shown = if (current == null || !movesHomeCopy) cells else withoutApp(cells, current.app.id)
         val over = current?.over as? DropSlot.Page
         if (over?.page == index) shown = place(shown, over.index, LANDING, blocked(index)) ?: shown
         val dragged = widgetDrag?.id
         val onPage = widgets.entries.filter { (id, spot) -> spot.page == index && id != dragged }
         val landing = widgetDrag?.over?.takeIf { it.page == index }
         return shown.mapIndexed { i, id ->
-            val row = i / COLUMNS
-            val widget = onPage.firstOrNull { row - it.value.row in 0 until it.value.rows }
+            val widget = onPage.firstOrNull { it.value.covers(i) }
             when {
                 widget != null -> HomeCell.Widget(widget.key, widget.value.rows)
-                landing != null && row - landing.row in 0 until landing.rows -> HomeCell.WidgetLanding(landing.rows)
+                landing != null && landing.covers(i) -> HomeCell.WidgetLanding(landing.rows)
                 id == null -> HomeCell.Free
                 id == LANDING -> HomeCell.Landing
                 id in folders -> folders.getValue(id).let { folder ->
-                    HomeCell.Folder(folder, appsOf(folder).filter { it.id != current?.app?.id })
+                    HomeCell.Folder(folder, appsOf(folder).filter { !movesHomeCopy || it.id != current?.app?.id })
                 }
                 else -> app(id)?.let { HomeCell.App(it) } ?: HomeCell.Free
             }
@@ -828,7 +856,7 @@ class LauncherModel(
         val blocked = BooleanArray(PAGE_SIZE)
         for ((id, spot) in widgets) {
             if (spot.page != index || id == except) continue
-            for (i in spot.row * COLUMNS until (spot.row + spot.rows) * COLUMNS) blocked[i] = true
+            for (i in 0 until PAGE_SIZE) if (spot.covers(i)) blocked[i] = true
         }
         return blocked
     }
@@ -846,7 +874,9 @@ class LauncherModel(
     fun dockEntries(): List<LauncherApp?> = entries(dockIds, (drag?.over as? DropSlot.Dock)?.index ?: -1)
 
     private fun entries(ids: List<String>, gap: Int): List<LauncherApp?> {
-        val dragged = drag?.app?.id
+        // The dock stands apart from the pages and the folders: its copy of the dragged app
+        // leaves it only when the drag starts there or ends there.
+        val dragged = drag?.takeIf { it.source == DragSource.Dock || it.over is DropSlot.Dock }?.app?.id
         val list = ArrayList<LauncherApp?>(ids.size + 1)
         for (id in ids) if (id != dragged) app(id)?.let { list.add(it) }
         if (gap >= 0) list.add(gap.coerceAtMost(list.size), null)
@@ -1148,20 +1178,22 @@ class LauncherModel(
     }
 
     /**
-     * Puts [app] at the end of the dock, off the pages, or takes it out of the dock. A full dock
-     * takes no more: the menu offers no "Add to dock" there, instead of pushing another app out
-     * unasked.
+     * Puts [app] at the end of the dock, or takes it out of the dock. The dock stands apart from
+     * the pages and the folders: an app may be in the dock and on a page or in a folder as well
+     * (the phone in the dock and in a folder of calls), and either place leaves the other
+     * alone. A full dock takes no more: the menu offers no "Add to dock" there, instead of
+     * pushing another app out unasked.
      */
     fun toggleDock(app: LauncherApp) {
         when {
             app.id in dockIds -> changeLayout(dockIds - app.id, pages)
-            !dockIsFull -> changeLayout(dockIds + app.id, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
+            !dockIsFull -> changeLayout(dockIds + app.id, pages)
         }
     }
 
     /**
      * Puts [app] on the first free cell, from the first page on, or on a new page when every
-     * page is full; it leaves the dock. Shows that page.
+     * page is full; a copy in the dock stays. Shows that page.
      */
     fun addToHome(app: LauncherApp) {
         menu = null
@@ -1172,17 +1204,22 @@ class LauncherModel(
         } else {
             pages + listOf(emptyPage().toMutableList().apply { set(0, app.id) })
         }
-        changeLayout(dockIds - app.id, newPages)
+        changeLayout(dockIds, newPages)
         page = if (target >= 0) target else newPages.lastIndex
     }
 
     /**
-     * Takes [app] off the home screen, out of its folder and out of the dock; it stays in the
-     * drawer, its cell stays free. A folder's id takes the folder away, and its apps with it.
+     * Takes [app] off the pages and out of its folder, or with [fromDock] out of the dock only;
+     * it stays in the drawer, its cell stays free. A folder's id takes the folder away, and its
+     * apps with it.
      */
-    fun removeFromHome(app: LauncherApp) {
+    fun removeFromHome(app: LauncherApp, fromDock: Boolean = false) {
         menu = null
-        changeLayout(dockIds - app.id, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
+        if (fromDock) {
+            changeLayout(dockIds - app.id, pages)
+        } else {
+            changeLayout(dockIds, pages.map { withoutApp(it, app.id) }, folders = foldersWithout(app.id))
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1249,8 +1286,9 @@ class LauncherModel(
     /** Does what the user was asked about. */
     fun confirmRemoval() {
         when (val removal = pendingRemoval ?: return) {
-            is Removal.App -> (app(removal.id) ?: folders[removal.id]?.let { asApp(it) })?.let { removeFromHome(it) }
+            is Removal.App -> (app(removal.id) ?: folders[removal.id]?.let { asApp(it) })?.let { removeFromHome(it, removal.fromDock) }
             is Removal.Widget -> removeWidget(removal.id)
+            is Removal.Page -> removePage(removal.index)
         }
         pendingRemoval = null
     }
@@ -1371,39 +1409,41 @@ class LauncherModel(
         closeWidgetPicker()
         val from = page
         widgetHost.create(provider) { id ->
-            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from)
+            if (id != null) addWidget(id, provider.rows.coerceIn(1, ROWS), from, provider.cols.coerceIn(1, COLUMNS))
         }
     }
 
     /**
-     * Puts widget [id], [rows] high, on page [from] or the first page after it with room, from
-     * the top, or on a new page after the last; shows that page.
+     * Puts widget [id], [rows] high and [cols] wide, on page [from] or the first page after it
+     * with room, from the top and the left, or on a new page after the last; shows that page.
      */
-    private fun addWidget(id: String, rows: Int, from: Int) {
+    private fun addWidget(id: String, rows: Int, from: Int, cols: Int = COLUMNS) {
         val order = (from.coerceIn(0, pages.lastIndex)..pages.lastIndex) + (0 until from.coerceIn(0, pages.lastIndex))
-        var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows) }
+        var spot = order.firstNotNullOfOrNull { p -> firstSpot(p, rows, cols) }
         if (spot == null) {
             pages = pages + listOf(emptyPage())
-            spot = WidgetSpot(pages.lastIndex, 0, rows)
+            spot = WidgetSpot(pages.lastIndex, 0, rows, 0, cols)
         }
         changeWidgets(widgets + (id to spot))
         page = spot.page
         save()
     }
 
-    /** The highest place on page [page] where a widget [rows] high fits, or `null`. */
-    private fun firstSpot(page: Int, rows: Int, except: String? = null): WidgetSpot? =
-        (0..ROWS - rows).firstOrNull { fitsWidget(page, it, rows, except) }?.let { WidgetSpot(page, it, rows) }
+    /** The highest, then leftmost place on page [page] where a widget [rows] high and [cols] wide fits, or `null`. */
+    private fun firstSpot(page: Int, rows: Int, cols: Int = COLUMNS, except: String? = null): WidgetSpot? {
+        for (row in 0..ROWS - rows) for (col in 0..COLUMNS - cols) {
+            val spot = WidgetSpot(page, row, rows, col, cols)
+            if (fitsWidget(spot, except)) return spot
+        }
+        return null
+    }
 
-    /**
-     * Whether rows [row] to [row] + [rows] - 1 of page [page] hold no app and no widget but
-     * [except].
-     */
-    private fun fitsWidget(page: Int, row: Int, rows: Int, except: String? = null): Boolean {
-        val cells = pages.getOrNull(page) ?: return false
-        if (row < 0 || row > ROWS - rows) return false
-        val blocked = blocked(page, except)
-        return (row * COLUMNS until (row + rows) * COLUMNS).all { cells[it] == null && !blocked[it] }
+    /** Whether the cells [spot] would cover hold no app and no widget but [except]. */
+    private fun fitsWidget(spot: WidgetSpot, except: String? = null): Boolean {
+        val cells = pages.getOrNull(spot.page) ?: return false
+        if (spot.row < 0 || spot.row > ROWS - spot.rows || spot.col < 0 || spot.col > COLUMNS - spot.cols) return false
+        val blocked = blocked(spot.page, except)
+        return (0 until PAGE_SIZE).all { !spot.covers(it) || (cells[it] == null && !blocked[it]) }
     }
 
     /**
@@ -1430,15 +1470,27 @@ class LauncherModel(
 
     /**
      * Where the dragged widget lands with the finger over cell [index] of page [page]: the band
-     * of rows that starts at the finger's row, or the one that ends there; `null` if something
-     * is in the way.
+     * of rows that starts at the finger's row, or the one that ends there, and for a narrow
+     * widget the columns that start at the finger's, or end there; `null` if something is in
+     * the way.
      */
     private fun widgetSpotAt(drag: WidgetDrag, page: Int, index: Int): WidgetSpot? {
-        val rows = widgets[drag.id]?.rows ?: return null
-        val row = (index / COLUMNS).coerceAtMost(ROWS - rows)
-        return listOf(row, row - rows + 1).distinct()
-            .firstOrNull { fitsWidget(page, it, rows, except = drag.id) }
-            ?.let { WidgetSpot(page, it, rows) }
+        val spot = widgets[drag.id] ?: return null
+        val row = (index / COLUMNS).coerceAtMost(ROWS - spot.rows)
+        val col = (index % COLUMNS).coerceAtMost(COLUMNS - spot.cols)
+        for (r in listOf(row, row - spot.rows + 1).distinct()) {
+            for (c in listOf(col, col - spot.cols + 1).distinct()) {
+                val candidate = WidgetSpot(page, r, spot.rows, c, spot.cols)
+                if (fitsWidget(candidate, except = drag.id)) return candidate
+            }
+        }
+        return null
+    }
+
+    /** How many apps and folders, and how many widgets, page [index] holds: what removing it takes away. */
+    fun pageContents(index: Int): Pair<Int, Int> {
+        val apps = pages.getOrNull(index)?.count { it != null } ?: 0
+        return apps to widgets.values.count { it.page == index }
     }
 
     /** Adds an empty page after the last one and shows it; it stays until it is removed. */
@@ -1448,11 +1500,12 @@ class LauncherModel(
     }
 
     /**
-     * Removes the page shown, with its apps (they stay in the drawer) and its widgets. The last
-     * page stays, emptied.
+     * Removes page [removed] (the one shown unless said), with its apps (they stay in the
+     * drawer) and its widgets. The last page stays, emptied. The edit mode's button asks first
+     * ([askRemoval] with [Removal.Page]): the page's apps and widgets would be gone at a touch.
      */
-    fun removePage() {
-        val removed = page
+    fun removePage(removed: Int = page) {
+        if (removed !in pages.indices) return
         val rest = pages.filterIndexed { i, _ -> i != removed }.ifEmpty { listOf(emptyPage()) }
         changeWidgets(
             widgets.filterValues { it.page != removed }
@@ -1612,12 +1665,16 @@ class LauncherModel(
         val off = pages.map { withoutApp(it, id) }
         // The app leaves the folder it came out of, wherever it lands (not when it goes back).
         val offFolders = foldersWithout(id)
+        // The dock stands apart: its copy leaves only when the app is dragged out of the dock,
+        // and the copy on the pages or in a folder only when that one is dragged (or the app
+        // comes from the drawer to a page or folder, where it may be once).
+        val dock = if (current.source == DragSource.Dock) dockIds - id else dockIds
         when (val over = current.over) {
             is DropSlot.Page -> {
                 val placed = off.getOrNull(over.page)?.let { place(it, over.index, id, blocked(over.page)) }
                 if (placed != null) {
                     val newPages = off.mapIndexed { i, cells -> if (i == over.page) placed else cells }
-                    changeLayout(dockIds - id, withoutDraggedOpenPage(newPages), folders = offFolders)
+                    changeLayout(dock, withoutDraggedOpenPage(newPages), folders = offFolders)
                     page = over.page.coerceAtMost(pages.lastIndex)
                 } else {
                     changeLayout(dockIds, withoutDraggedOpenPage(pages))
@@ -1629,7 +1686,7 @@ class LauncherModel(
                 when {
                     target == null -> changeLayout(dockIds, withoutDraggedOpenPage(pages))
                     folder != null -> changeLayout(
-                        dockIds - id, withoutDraggedOpenPage(off),
+                        dock, withoutDraggedOpenPage(off),
                         folders = offFolders + (target to folder.copy(apps = folder.apps + id)),
                     )
                     else -> {
@@ -1637,7 +1694,7 @@ class LauncherModel(
                         val newPages = off.mapIndexed { i, cells ->
                             if (i == over.page) cells.toMutableList().apply { set(over.index, made.id) } else cells
                         }
-                        changeLayout(dockIds - id, withoutDraggedOpenPage(newPages), folders = offFolders + (made.id to made))
+                        changeLayout(dock, withoutDraggedOpenPage(newPages), folders = offFolders + (made.id to made))
                     }
                 }
                 page = over.page.coerceAtMost(pages.lastIndex)
@@ -1651,10 +1708,18 @@ class LauncherModel(
             }
             is DropSlot.Dock -> {
                 val newDock = (dockIds - id).toMutableList().apply { add(over.index.coerceAtMost(size), id) }
-                changeLayout(newDock, withoutDraggedOpenPage(off), folders = offFolders)
+                // From a page or a folder the app moves into the dock; from the drawer a copy
+                // goes there and the one on the home screen stays.
+                if (current.source == DragSource.Home || current.source == DragSource.Folder) {
+                    changeLayout(newDock, withoutDraggedOpenPage(off), folders = offFolders)
+                } else {
+                    changeLayout(newDock, withoutDraggedOpenPage(pages))
+                }
             }
-            DropSlot.Remove -> if (current.source != DragSource.Drawer) {
-                changeLayout(dockIds - id, withoutDraggedOpenPage(off), folders = offFolders)
+            DropSlot.Remove -> if (current.source == DragSource.Dock) {
+                changeLayout(dockIds - id, withoutDraggedOpenPage(pages))
+            } else if (current.source != DragSource.Drawer) {
+                changeLayout(dockIds, withoutDraggedOpenPage(off), folders = offFolders)
             } else {
                 changeLayout(dockIds, withoutDraggedOpenPage(pages))
             }
@@ -1780,9 +1845,9 @@ class LauncherModel(
         return ids.filter { id -> app(id) != null }.distinct().take(DOCK_SIZE)
     }
 
-    /** The saved folders, with their installed apps that are not in the dock or another folder. */
+    /** The saved folders, with their installed apps that are not in another folder (the dock may hold them too). */
     private fun initialFolders(): Map<String, LauncherFolder> {
-        val seen = HashSet<String>(dockIds)
+        val seen = HashSet<String>()
         return LauncherLayout.parse(store.load())?.folders.orEmpty()
             .filter { it.id.startsWith(FOLDER) }
             .associate { folder -> folder.id to folder.copy(apps = folder.apps.filter { app(it) != null && seen.add(it) }) }
@@ -1790,14 +1855,14 @@ class LauncherModel(
 
     /**
      * The saved pages if there are some, else the catalog's first page, each [PAGE_SIZE] cells;
-     * uninstalled apps, apps in the dock or a folder and an app's second place leave their cells
-     * free. A folder left with one app is that app again.
+     * uninstalled apps, apps in a folder and an app's second place leave their cells free (one
+     * in the dock may be on a page too). A folder left with one app is that app again.
      */
     private fun initialPages(): List<List<String?>> {
         // A new home screen has the clock widget at the top of its first page and the apps below.
         val saved = LauncherLayout.parse(store.load())?.pages
             ?: (List<String?>(WIDGET_ROWS * COLUMNS) { null } + catalog.defaultHome()).chunked(PAGE_SIZE)
-        val seen = HashSet<String>(dockIds)
+        val seen = HashSet<String>()
         for (folder in folders.values) seen.addAll(folder.apps)
         val pages = saved.map { page ->
             List(PAGE_SIZE) { i -> page.getOrNull(i)?.takeIf { id -> (app(id) != null || id in folders) && seen.add(id) } }
@@ -1819,9 +1884,8 @@ class LauncherModel(
         fun fits(spot: WidgetSpot): Boolean {
             val cells = pages.getOrNull(spot.page) ?: return false
             if (spot.rows < 1 || spot.row < 0 || spot.row > ROWS - spot.rows) return false
-            return (spot.row until spot.row + spot.rows).all { row ->
-                (row * COLUMNS until (row + 1) * COLUMNS).all { cells[it] == null } &&
-                    taken.values.none { it.page == spot.page && row - it.row in 0 until it.rows }
+            return (0 until PAGE_SIZE).all { i ->
+                !spot.covers(i) || (cells[i] == null && taken.values.none { it.page == spot.page && it.covers(i) })
             }
         }
         for ((id, spot) in saved.orEmpty()) {
@@ -2080,9 +2144,12 @@ class SampleCatalog : AppCatalog {
 
 /** Something a minus in the edit mode takes off the home screen. */
 sealed class Removal {
-    /** An app or a folder (by its id), from a page or the dock. */
-    data class App(val id: String, val label: String) : Removal()
+    /** An app or a folder (by its id), from a page or a folder, or with [fromDock] from the dock. */
+    data class App(val id: String, val label: String, val fromDock: Boolean = false) : Removal()
 
     /** A widget, the clock included. */
     data class Widget(val id: String, val label: String) : Removal()
+
+    /** A page (by its index), with what is on it. */
+    data class Page(val index: Int) : Removal()
 }

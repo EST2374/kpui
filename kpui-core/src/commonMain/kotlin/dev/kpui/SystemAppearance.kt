@@ -15,6 +15,14 @@ object SystemAppearance {
     var safeArea: Edges by globalState(Edges.Zero)
 
     /**
+     * How much of [safeArea]'s bottom the on-screen keyboard takes, in logical pixels: zero
+     * while it is closed, and on the desktop. For a screen that must keep its layout while the
+     * keyboard is up (a home screen behind a field that is being edited), lay it out as high
+     * as `safeArea.bottom - keyboardHeight` allows and let the keyboard cover it.
+     */
+    var keyboardHeight: Float by globalState(0f)
+
+    /**
      * Whether the UI behind the system bars is dark, so their icons should be light, for every
      * window that did not say so itself with [reportContentBehindBars] (the components'
      * `surface { }` does). The Android host applies it; `null` leaves the bars alone.

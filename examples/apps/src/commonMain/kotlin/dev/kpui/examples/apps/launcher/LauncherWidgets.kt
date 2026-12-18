@@ -15,6 +15,8 @@ data class WidgetProvider(
     val app: String,
     val rows: Int,
     val icon: Image? = null,
+    /** How many of the page's columns it takes: all unless it asks for fewer. */
+    val cols: Int = LauncherModel.COLUMNS,
 )
 
 /** What the launcher draws for widget [id] where its native view does not show. */
@@ -27,9 +29,12 @@ data class WidgetInfo(
 )
 
 /** The widgets kpui draws itself, on the desktop and in the tests. */
-enum class SampleWidget(val label: String, val rows: Int) {
+enum class SampleWidget(val label: String, val rows: Int, val cols: Int = LauncherModel.COLUMNS) {
     Weather("Weather", 2),
     NowPlaying("Now playing", 1),
+
+    /** Half the page's width: it stands left, in the middle or right, with apps beside it. */
+    SmallWeather("Weather, small", 2, 2),
 }
 
 /**
@@ -80,7 +85,7 @@ class SampleWidgets : LauncherWidgets {
     private var next = 1
 
     override fun providers(): List<WidgetProvider> =
-        SampleWidget.entries.map { WidgetProvider(PREFIX + it.name, it.label, "kpui", it.rows) }
+        SampleWidget.entries.map { WidgetProvider(PREFIX + it.name, it.label, "kpui", it.rows, cols = it.cols) }
 
     override fun create(provider: WidgetProvider, done: (String?) -> Unit) {
         val kind = SampleWidget.entries.firstOrNull { PREFIX + it.name == provider.id }

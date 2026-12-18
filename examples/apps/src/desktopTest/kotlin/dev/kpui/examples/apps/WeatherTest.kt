@@ -91,7 +91,7 @@ class WeatherTest {
         assertTrue(big.shows(temperature) && big.shows(place.name) && big.shows(forecast.now.kind.label))
         assertTrue(big.shows(forecast.weekday(forecast.days[1])), "the next days")
         big.dispose()
-        val small = widget(WeatherWidgetKind.Small, 160, 72)
+        val small = widget(WeatherWidgetKind.Small, 165, 165)
         assertTrue(small.shows(temperature) && small.shows(place.name))
         assertFalse(small.shows(forecast.weekday(forecast.days[1])), "only the basics")
         small.dispose()
@@ -101,7 +101,7 @@ class WeatherTest {
         val system = widget(WeatherWidgetKind.Clock, 350, 150, drawClock = false)
         assertFalse(system.shows(forecast.clock(now)), "the home screen's own clock goes there")
         system.dispose()
-        val empty = HeadlessWindow(160, 72) { WeatherWidget(null, null, WeatherWidgetKind.Small, now) }
+        val empty = HeadlessWindow(165, 165) { WeatherWidget(null, null, WeatherWidgetKind.Small, now) }
         empty.renderFrame()
         // Lines are found one by one; on the small widget the hint takes two.
         assertTrue(empty.shows("Open Weather"))

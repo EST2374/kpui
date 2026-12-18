@@ -202,7 +202,7 @@ class KpuiView @JvmOverloads constructor(
         // The safe area is one for the whole process, so only the view in front writes it: a
         // view behind another activity would otherwise leave its keyboard's room there.
         val area = safeAreaOf(insets)
-        if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area)
+        if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
         return insets
     }
 
@@ -210,12 +210,21 @@ class KpuiView @JvmOverloads constructor(
         super.onWindowFocusChanged(hasWindowFocus)
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
-        if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it)) }
+        if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it), keyboardOf(it)) }
     }
 
-    private fun claimSafeArea(area: Edges) {
+    private fun claimSafeArea(area: Edges, keyboard: Float) {
         safeAreaOwner = WeakReference(this)
         if (SystemAppearance.safeArea != area) SystemAppearance.safeArea = area
+        if (SystemAppearance.keyboardHeight != keyboard) SystemAppearance.keyboardHeight = keyboard
+    }
+
+    /** How far the keyboard reaches above the bars at the bottom, in logical pixels; 0 while it is closed. */
+    private fun keyboardOf(insets: WindowInsets): Float {
+        if (Build.VERSION.SDK_INT < 30) return 0f
+        val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).bottom
+        return ((ime - bars).coerceAtLeast(0)) / density
     }
 
     private fun safeAreaOf(insets: WindowInsets): Edges {

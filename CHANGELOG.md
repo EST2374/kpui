@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
+  takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
+  launcher example's home screen does, while a folder's name is edited above it.
+- The launcher example asks before "Remove page" takes a page, and says how many apps and
+  widgets go with it.
+- The launcher example places widgets narrower than the page (a 2×2 left, in the middle or
+  right, with apps beside it), and the weather example's small widget is such a 2×2.
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.

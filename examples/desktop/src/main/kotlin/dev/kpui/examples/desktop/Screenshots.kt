@@ -226,6 +226,13 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         window.window.touchUp(0, 300f, 440f, window.timeNanos / 1_000_000)
     }
+    // "Remove page" asks first, saying what goes with the page.
+    launcher("launcher-remove-page") { window, model ->
+        model.startEditing()
+        window.renderPng()
+        window.window.click("remove-page")
+        window.advance(600)
+    }
     // The clock lifted in the edit mode and carried down the page, where two rows are free.
     val fourApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page - - - - - - - - sample.mail sample.calendar sample.maps sample.notes\n"
@@ -246,7 +253,19 @@ private fun launcherShots(shot: Shot) {
     val clockOnly = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page" + " -".repeat(LauncherModel.PAGE_SIZE) + "\n"
     launcher("launcher-widgets", layout = clockOnly) { window, model ->
-        for (provider in SampleWidgets().providers()) model.pickWidget(provider)
+        for (provider in SampleWidgets().providers().filter { it.cols == LauncherModel.COLUMNS }) model.pickWidget(provider)
+        window.advance(600)
+    }
+    // A widget half the page wide, in the middle, with apps beside it; and in the edit mode.
+    val narrow = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page" + " -".repeat(8) + " sample.mail - - sample.calendar sample.maps - - sample.notes" +
+        " sample.camera sample.music sample.clock sample.terminal\n" +
+        "widgets clock:0:0 sample-SmallWeather-1:0:2:2:1:2\n"
+    launcher("launcher-widget-narrow", layout = narrow) { window, _ ->
+        window.advance(600)
+    }
+    launcher("launcher-widget-narrow-edit", layout = narrow) { window, model ->
+        model.startEditing()
         window.advance(600)
     }
     launcher("launcher-widget-picker") { window, model ->
@@ -886,7 +905,7 @@ private fun appShots(shot: Shot) {
         val at = noon + (hour * 3_600_000L).toLong()
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
-        shot("weather-widgets-$label", 390, 470, ThemeMode.Light, {
+        shot("weather-widgets-$label", 390, 570, ThemeMode.Light, {
             object : View() {
                 override fun render() = div {
                     val place = model.place
@@ -894,7 +913,7 @@ private fun appShots(shot: Shot) {
                     col(); sizeFull(); bg(if (!look.sky && !look.dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
                     for ((kind, w, h) in listOf(
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
-                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 76),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 165),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
                     )) {
                         div {

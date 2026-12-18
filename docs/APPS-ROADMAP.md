@@ -1344,8 +1344,8 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   examples/android; screenshots `weather-widgets-*`). They work in kpui's launcher (H8) and in
   any other. Each can be transparent instead, as Samsung's can, with light or dark type: a
   settings page with a preview on a light and a dark wallpaper, which the home screen opens
-  from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). kpui's launcher
-  lays every widget over the whole width, so the small one is 4×1 there and 2×1 in others.
+  from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). The small one is
+  2×2, and stands left, in the middle or right on kpui's launcher as on others.
 
 ### W6 · Camera
 
