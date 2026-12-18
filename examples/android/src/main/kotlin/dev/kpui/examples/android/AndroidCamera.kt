@@ -393,7 +393,7 @@ internal class AndroidCamera(
                 setOrientationHint(hint)
                 prepare()
             }
-            if (shouldSound()) sound.play(MediaActionSound.START_VIDEO_RECORDING)
+            if (shouldSound()) this.sound.play(MediaActionSound.START_VIDEO_RECORDING)
             record = target
             recorder = next
             videoUri = uri
