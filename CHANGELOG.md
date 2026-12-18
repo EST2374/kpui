@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The notes' editor has a round insert button that unfolds into a Markdown menu (headings,
+  lists, quote, code, link, divider) and a Components menu (checklist item, table, toggle
+  list, callouts), in place of the bar's single "Insert".
 - The camera example's shutter sound can be turned off, and stays off on a silenced phone;
   only where the law wants it does it always sound.
 - `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
