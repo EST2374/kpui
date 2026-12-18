@@ -1297,6 +1297,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shows upright, the request with retake and keep, the zoom steps. Found: the S24 ignores
   `JPEG_ORIENTATION`, so the camera writes the turn into the photo's EXIF itself. Not yet:
   videos and `VIDEO_CAPTURE`, the flash on a real scene, how it feels in daily use.
+- The shutter's sound is the owner's choice (the maintainer's wish, 2026-12-18): a speaker in
+  the top bar turns it off, kept like the other settings. `MediaActionSound` always plays as
+  enforced audible, through silent mode too, so the camera asks the ringer itself: a silenced
+  phone takes its photos silently. Where the law wants every photo heard
+  (`MediaActionSound.mustPlayShutterSound()`, Japan and Korea) the sound stays on and the
+  speaker says so. Two cases in `CameraTest`.
 
 ### W7 · PDF reader (maybe)
 

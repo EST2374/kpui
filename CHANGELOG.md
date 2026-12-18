@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The camera example's shutter sound can be turned off, and stays off on a silenced phone;
+  only where the law wants it does it always sound.
 - `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
   picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
