@@ -801,17 +801,30 @@ private fun appShots(shot: Shot) {
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
         val root = java.nio.file.Files.createTempDirectory("kpui-files").toFile()
         dev.kpui.examples.apps.files.SampleFiles.create(root, dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON)
-        val source = dev.kpui.examples.apps.files.DiskFiles(root, io = kotlinx.coroutines.Dispatchers.Unconfined)
+        // The sample files are empty: made-up pictures stand for the photos and the videos.
+        val source = dev.kpui.examples.apps.files.DiskFiles(root, io = kotlinx.coroutines.Dispatchers.Unconfined, pictures = { file, _ ->
+            object : dev.kpui.ImageRequest() {
+                override val key: Any = file.path
+                override suspend fun load(width: Int, height: Int): Image =
+                    fileSwatch(file.name.hashCode() and 0xFFFF, width, height)
+            }
+        })
         val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates())
         shot(name, width, height, mode, { dev.kpui.examples.apps.files.FilesView(model, dev.kpui.examples.apps.files.filesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
             step(model)
             window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            // Twice: the first frame asks for the previews it shows, the second draws them.
+            repeat(2) {
+                window.renderFrame()
+                window.advance(0)
+            }
         }
         root.deleteRecursively()
     }
     files("files", 390, 800, ThemeMode.Light)
+    files("files-camera", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera") }
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
@@ -1053,4 +1066,19 @@ private fun imageOf(p: dev.kpui.examples.apps.gallery.Pixels): dev.kpui.Image {
         p.width * 4,
     )
     return dev.kpui.Image(p.width, p.height, image)
+}
+
+/** A made-up photo for a sample file: sky, hills and a sun, its hue from [seed]. */
+private fun fileSwatch(seed: Int, width: Int, height: Int): Image {
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+    val canvas = surface.canvas
+    val hue = (seed * 47 % 360).toFloat()
+    val sky = org.jetbrains.skia.Paint().apply { color = hsla(hue, 0.55f, 0.72f).argb }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeWH(width.toFloat(), height.toFloat()), sky)
+    val ground = org.jetbrains.skia.Paint().apply { color = hsla((hue + 40) % 360, 0.45f, 0.38f).argb }
+    canvas.drawCircle(width * 0.3f, height * 1.05f, height * 0.55f, ground)
+    canvas.drawCircle(width * 0.85f, height * 1.1f, height * 0.5f, ground)
+    val sun = org.jetbrains.skia.Paint().apply { color = 0xFFFFF1B8.toInt() }
+    canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
+    return Image(width, height, surface.makeImageSnapshot())
 }

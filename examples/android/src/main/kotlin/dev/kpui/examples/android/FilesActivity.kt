@@ -11,7 +11,20 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.media.ThumbnailUtils
+import android.os.CancellationSignal
+import android.util.Size
+import dev.kpui.Image
+import dev.kpui.ImageRequest
 import dev.kpui.Kpui
+import dev.kpui.android.ContentImage
+import dev.kpui.examples.apps.files.FileKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.coroutineContext
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.files.DiskFiles
 import dev.kpui.examples.apps.files.FileItem
@@ -30,7 +43,13 @@ class FilesActivity : Activity() {
 
     private val model by lazy {
         FilesModel(
-            DiskFiles(root),
+            DiskFiles(root, pictures = { file, kind ->
+                when {
+                    Build.VERSION.SDK_INT >= 29 -> FileThumbnail(file, video = kind == FileKind.Video)
+                    kind == FileKind.Image -> ContentImage(this, Uri.fromFile(file))
+                    else -> null
+                }
+            }),
             Kpui.settings("files"),
             AndroidDates(this),
             object : FilesPlatform {
@@ -106,5 +125,37 @@ class FilesActivity : Activity() {
 
     private companion object {
         const val ASK = 41
+    }
+}
+
+/**
+ * The system's thumbnail of a photo or a video on the storage (Android 10 and later), as
+ * Samsung's My Files shows them: a photo's EXIF thumbnail where it is large enough, else the
+ * photo decoded small and upright; a video's frame.
+ */
+private class FileThumbnail(val file: File, val video: Boolean) : ImageRequest() {
+    override val key: Any = "file-thumb:" + file.path
+
+    override suspend fun load(width: Int, height: Int): Image? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val signal = CancellationSignal()
+        // A row scrolled away stops the decoder too, not only the coroutine that waits for it.
+        val job = coroutineContext[Job]
+        val handle = job?.invokeOnCompletion { if (job.isCancelled) signal.cancel() }
+        try {
+            val size = Size(width.coerceAtLeast(1), height.coerceAtLeast(1))
+            val bitmap = withContext(Dispatchers.IO) {
+                try {
+                    if (video) ThumbnailUtils.createVideoThumbnail(file, size, signal)
+                    else ThumbnailUtils.createImageThumbnail(file, size, signal)
+                } catch (e: IOException) {
+                    // Not a picture Android reads, or a video without frames.
+                    null
+                }
+            }
+            return bitmap?.let { Image(it.width, it.height, it) }
+        } finally {
+            handle?.dispose()
+        }
     }
 }

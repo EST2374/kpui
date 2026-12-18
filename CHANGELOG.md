@@ -9,6 +9,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The notes' editor has a round insert button that unfolds into a Markdown menu (headings,
   lists, quote, code, link, divider) and a Components menu (checklist item, table, toggle
   list, callouts), in place of the bar's single "Insert".
+- The camera example's shutter sound can be turned off, and stays off on a silenced phone;
+  only where the law wants it does it always sound.
 - `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
   picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
@@ -24,6 +26,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
   views that draw into the window, such as a `TextureView` with a video or a camera's preview;
   the gallery's videos now take the whole screen with their controls over them.
+- The files example shows pictures and videos as previews, in their rows and as wide cards
+  among the recent files, from the system's thumbnails on Android.
 - A camera example (APPS-ROADMAP.md, W6), photos for now: Camera2 into a `TextureView` drawn
   in place (K12) with the grid, the focus ring and the zoom steps over it, flash, self-timer,
   front and back, and other apps' `IMAGE_CAPTURE`.
