@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native` on Windows (roadmap M6 part 6): built on a Windows machine with
+  `-Pkpui.allNativeTargets` against MSYS2's libraries, it has a `mingwX64` target whose SDL
+  windows draw with WebGPU through their `HWND`; the native gallery runs there. Releases, built
+  on Linux, do not publish it yet. No change to the public API.
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.
