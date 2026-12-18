@@ -1213,6 +1213,18 @@ private fun appShots(shot: Shot) {
         model.shutter()
     }
     camera("camera-request", request = true) { it.shutter() }
+    // A QR code in the picture: its chip over the preview, above the zoom.
+    fun cameraCode(name: String, text: String) {
+        val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })
+        val model = dev.kpui.examples.apps.camera.CameraModel(hardware)
+        model.resume()
+        shot(name, 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.camera.CameraView(model) }) { window ->
+            hardware.showCode(text)
+            window.renderFrame()
+        }
+    }
+    cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
+    cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 
     fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
         val model = MusicModel()
