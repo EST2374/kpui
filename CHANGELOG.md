@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: navigation between an app's screens (the navigation library of the
+  roadmap's step 5). `Nav<S>` is a stack of screens as plain values (`push`, `pop`, `popTo`,
+  `replace`, `reset` for deep links); `navHost(nav) { screen -> }` shows the top one, slides
+  screens in and out, and takes back (Android's button and predictive gesture, the mouse's back
+  button, Escape) while there is a screen below. It comes from the example apps, which used it
+  since U4. Each screen now draws into a column of its own inside the box that slides, so a
+  screen's own styles (`relative()`) no longer undo the slide; style rules `navhost` and
+  `navhost.screen`.
 - `kpui-core`: a terminal (roadmap K14). `Terminal` keeps a grid of cells with a scrollback and
   understands what `xterm` does (cursor moves, erasing, scroll regions, 16, 256 and 24-bit
   colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`

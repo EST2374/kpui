@@ -44,7 +44,7 @@ class ClockViewTest {
     private fun window(view: () -> View = { ClockView(model) }): HeadlessWindow =
         HeadlessWindow(390, 800, clock = VirtualClock(), root = view).also { host = it; it.advance(0) }
 
-    private fun HeadlessWindow.slide() = advance(NAV_SLIDE_MILLIS.toLong())
+    private fun HeadlessWindow.slide() = advance(Nav.SLIDE_MILLIS.toLong())
 
     @Test
     fun anAlarmIsSetOnTheDialAndTurnedOff() {

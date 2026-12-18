@@ -31,6 +31,31 @@ final enum class dev.kpui/ThemeMode : kotlin/Enum<dev.kpui/ThemeMode> { // dev.k
     final fun values(): kotlin/Array<dev.kpui/ThemeMode> // dev.kpui/ThemeMode.values|values#static(){}[0]
 }
 
+final class <#A: kotlin/Any> dev.kpui/Nav : dev.kpui/Entity { // dev.kpui/Nav|null[0]
+    constructor <init>(#A) // dev.kpui/Nav.<init>|<init>(1:0){}[0]
+
+    final val canPop // dev.kpui/Nav.canPop|{}canPop[0]
+        final fun <get-canPop>(): kotlin/Boolean // dev.kpui/Nav.canPop.<get-canPop>|<get-canPop>(){}[0]
+    final val top // dev.kpui/Nav.top|{}top[0]
+        final fun <get-top>(): #A // dev.kpui/Nav.top.<get-top>|<get-top>(){}[0]
+
+    final var gesture // dev.kpui/Nav.gesture|{}gesture[0]
+        final fun <get-gesture>(): kotlin/Float? // dev.kpui/Nav.gesture.<get-gesture>|<get-gesture>(){}[0]
+    final var stack // dev.kpui/Nav.stack|{}stack[0]
+        final fun <get-stack>(): kotlin.collections/List<#A> // dev.kpui/Nav.stack.<get-stack>|<get-stack>(){}[0]
+
+    final fun pop(): kotlin/Boolean // dev.kpui/Nav.pop|pop(){}[0]
+    final fun popTo(kotlin/Function1<#A, kotlin/Boolean>): kotlin/Boolean // dev.kpui/Nav.popTo|popTo(kotlin.Function1<1:0,kotlin.Boolean>){}[0]
+    final fun push(#A) // dev.kpui/Nav.push|push(1:0){}[0]
+    final fun replace(#A) // dev.kpui/Nav.replace|replace(1:0){}[0]
+    final fun reset(kotlin.collections/List<#A>) // dev.kpui/Nav.reset|reset(kotlin.collections.List<1:0>){}[0]
+
+    final object Companion { // dev.kpui/Nav.Companion|null[0]
+        final const val SLIDE_MILLIS // dev.kpui/Nav.Companion.SLIDE_MILLIS|{}SLIDE_MILLIS[0]
+            final fun <get-SLIDE_MILLIS>(): kotlin/Int // dev.kpui/Nav.Companion.SLIDE_MILLIS.<get-SLIDE_MILLIS>|<get-SLIDE_MILLIS>(){}[0]
+    }
+}
+
 final class dev.kpui/MenuBarScope : dev.kpui/ParentElement { // dev.kpui/MenuBarScope|null[0]
     final fun <#A1: dev.kpui/Element> add(#A1): #A1 // dev.kpui/MenuBarScope.add|add(0:0){0§<dev.kpui.Element>}[0]
     final fun menu(kotlin/String, kotlin/Function1<dev.kpui/MenuScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/MenuBarScope.menu|menu(kotlin.String;kotlin.Function1<dev.kpui.MenuScope,kotlin.Unit>){}[0]
@@ -312,6 +337,8 @@ final fun <#A: dev.kpui/Styled> (#A).dev.kpui/roundedT(kotlin/Int): #A // dev.kp
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/size(kotlin/Int): #A // dev.kpui/size|size@0:0(kotlin.Int){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/size(kotlin/Int, kotlin/Int): #A // dev.kpui/size|size@0:0(kotlin.Int;kotlin.Int){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/w(kotlin/Int): #A // dev.kpui/w|w@0:0(kotlin.Int){0§<dev.kpui.Styled>}[0]
+final fun <#A: kotlin/Any> (dev.kpui/ParentElement).dev.kpui/navHost(dev.kpui/Nav<#A>, kotlin/String = ..., kotlin/Function0<kotlin/Boolean> = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, #A, kotlin/Unit>): dev.kpui/Div // dev.kpui/navHost|navHost@dev.kpui.ParentElement(dev.kpui.Nav<0:0>;kotlin.String;kotlin.Function0<kotlin.Boolean>;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,0:0,kotlin.Unit>){0§<kotlin.Any>}[0]
+final fun <#A: kotlin/Any> dev.kpui/navHost(dev.kpui/Nav<#A>, kotlin/String = ..., kotlin/Function0<kotlin/Boolean> = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, #A, kotlin/Unit>): dev.kpui/Div // dev.kpui/navHost|navHost(dev.kpui.Nav<0:0>;kotlin.String;kotlin.Function0<kotlin.Boolean>;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,0:0,kotlin.Unit>){0§<kotlin.Any>}[0]
 final fun dev.kpui/button(kotlin/String? = ..., dev.kpui/ButtonVariant = ..., kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/button|button(kotlin.String?;dev.kpui.ButtonVariant;kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/caption(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/caption|caption(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/card(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/card|card(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]

@@ -124,6 +124,45 @@ drags it down to close it), and
 <code>commandPalette</code> lists the actions that the focused element can take, with their
 keys.</p>
 
+<h2 id="screens">Screens and back</h2>
+<p>An app with more than one screen keeps them in a <code>Nav</code>: a stack of plain values,
+an enum entry or a data class with the screen's arguments. A model changes it with
+<code>push</code>, <code>pop</code>, <code>popTo</code>, <code>replace</code> and, for a deep
+link that lands with the screens a user would have come through below it, <code>reset</code>.
+<code>navHost</code> shows the top screen, slides a pushed one in and a popped one out, and
+takes back while there is a screen below: Android's back button and gesture (the top screen
+follows the finger on Android 14), the mouse's back button and Escape. At the first screen
+back is the platform's, so on Android it leaves the app.</p>
+<pre class="code"><code class="language-kotlin">sealed interface MailScreen {
+    data object Inbox : MailScreen
+    data class Mail(val subject: String) : MailScreen
+}
+
+class MailModel : Entity() {
+    val nav = Nav&lt;MailScreen&gt;(MailScreen.Inbox)
+}
+
+class MailView(private val model: MailModel) : View() {
+    override fun render() = surface {
+        col()
+        navHost(model.nav) { screen -&gt;
+            p(4); gap(2)
+            when (screen) {
+                MailScreen.Inbox -&gt; button(&quot;Hello&quot;) {
+                    onClick { model.nav.push(MailScreen.Mail(&quot;Hello&quot;)) }
+                }
+                is MailScreen.Mail -&gt; text(&quot;Subject: ${screen.subject}&quot;)
+            }
+        }
+    }
+}</code></pre>
+<p>What lies over a screen closes first: a menu, a sheet or anything inside the screen with its
+own <code>onBack</code> takes back before the stack does. A model whose back first closes
+something of its own passes it as <code>navHost(nav, back = model::back)</code>. Only the top
+screen is drawn once a slide is over, so a screen below keeps what its model keeps, not where
+it was scrolled to. In a test, advance the <code>VirtualClock</code> by
+<code>Nav.SLIDE_MILLIS</code> after a push or a pop.</p>
+
 <h2 id="scrolling">Scrolling from code</h2>
 <p>A <code>ScrollHandle</code> kept in a view and given to a container with
 <code>trackScroll(handle)</code> scrolls it (<code>scrollTo</code>,

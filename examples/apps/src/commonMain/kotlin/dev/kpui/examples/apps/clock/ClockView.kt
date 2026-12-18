@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.clock
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
 import java.util.TimeZone
 import kotlin.math.PI

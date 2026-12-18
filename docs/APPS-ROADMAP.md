@@ -377,6 +377,9 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   build. What is left belongs elsewhere: keeping the stack across an activity's recreation is
   issue #28, and the phone app gets a stack with T7. A gesture step renders the whole app
   view (FEEDBACK, apps 35).
+- Graduated (2026-12-18): `Nav` and `navHost` moved into `kpui-components` as the navigation
+  library of step 5 in [ROADMAP.md](ROADMAP.md); the apps use it from there, and `NavTest` went
+  with it. `NAV_SLIDE_MILLIS` is `Nav.SLIDE_MILLIS`.
 
 ## Gallery
 

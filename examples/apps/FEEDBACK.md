@@ -607,6 +607,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: none needed, the layer is a positioned box already, which `navHost`'s KDoc
     does not say. *Would help:* the screen drawn in a box inside the layer, or the KDoc
     saying which styles the layer owns.
+    *Done (navigation library):* the screen draws into a column inside the box that slides,
+    and `navHost`'s KDoc says so.
 54. **What made W3 easy:** `autoFocus()` focusing only on first appearance is exactly what a
     new checklist item needs; `keepFocus()` on the tick box keeps the soft keyboard up while
     ticking; `onBack` and U4's stack gave the editor and the trash their back for free; and

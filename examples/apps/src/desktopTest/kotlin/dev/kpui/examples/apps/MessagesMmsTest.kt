@@ -115,7 +115,7 @@ class MessagesMmsTest {
 
     private fun HeadlessWindow.openConversation(id: Long) {
         click("conversation-$id")
-        advance(NAV_SLIDE_MILLIS.toLong())
+        advance(Nav.SLIDE_MILLIS.toLong())
     }
 
     @Test
@@ -174,7 +174,7 @@ class MessagesMmsTest {
         window.click("attach")
         window.advance(0)
         model.close()
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         window.openConversation(1)
         assertTrue(model.attachments.isEmpty())
     }
@@ -398,7 +398,7 @@ class MessagesMmsTest {
         window.advance(0)
         assertTrue(model.recording)
         model.close()
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertFalse(model.recording, "leaving the conversation throws the recording away")
         assertEquals(1, recorder.cancelled)
         // Another conversation opened straight from a notification does the same.
@@ -407,7 +407,7 @@ class MessagesMmsTest {
         window.advance(0)
         assertTrue(model.recording)
         model.openConversation(1L)
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertFalse(model.recording)
         assertEquals(2, recorder.cancelled)
         assertEquals(0, recorder.stopped, "nothing was handed over")
@@ -443,7 +443,7 @@ class MessagesMmsTest {
         model.close()
         window.advance(0)
         recorder.starting!!.complete(Unit)
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertFalse(model.recording)
         assertEquals(2, recorder.cancelled, "the recording that started after its conversation closed is let go")
     }
@@ -470,7 +470,7 @@ class MessagesMmsTest {
         recorder.next = Attachment("rec:3", "audio/mp4", "voice.m4a", 30_000)
         window.record(model)
         model.close()
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         window.openConversation(1)
         assertEquals(listOf("rec:1", "rec:2", "rec:3"), recorder.discarded, "and one left in a conversation the user left")
     }

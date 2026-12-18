@@ -659,7 +659,7 @@ private fun appShots(shot: Shot) {
             }
             if (menu) {
                 // The conversation's menu (S5), with the way to its notification settings.
-                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
                 window.click("conversation-menu")
                 window.advance(400)
                 window.renderFrame()
@@ -731,7 +731,7 @@ private fun appShots(shot: Shot) {
             if (ringing) dev.kpui.examples.apps.clock.RingingView(model, dev.kpui.examples.apps.clock.clockThemes(it))
             else dev.kpui.examples.apps.clock.ClockView(model, dev.kpui.examples.apps.clock.clockThemes(it))
         }) { window ->
-            window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             window.renderFrame()
             window.advance(0)
         }
@@ -784,7 +784,7 @@ private fun appShots(shot: Shot) {
             window.advance(0)
             if (open != null) {
                 model.open(model.notes.first { it.name == open })
-                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             }
             if (read) {
                 model.readMode(true)
@@ -809,7 +809,7 @@ private fun appShots(shot: Shot) {
             if (present != null) {
                 model.present()
                 repeat(present) { model.turn(1) }
-                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             }
         }
     }
@@ -919,7 +919,7 @@ private fun appShots(shot: Shot) {
             model.start()
             window.advance(0)
             step(model)
-            window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             // Twice: the first frame asks for the previews it shows, the second draws them.
             repeat(2) {
                 window.renderFrame()
@@ -946,7 +946,7 @@ private fun appShots(shot: Shot) {
             window.advance(0)
             if (places) {
                 model.openPlaces()
-                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
                 if (search.isNotEmpty()) {
                     model.search(search)
                     window.advance(dev.kpui.examples.apps.weather.WeatherModel.SEARCH_DELAY_MILLIS + 10)

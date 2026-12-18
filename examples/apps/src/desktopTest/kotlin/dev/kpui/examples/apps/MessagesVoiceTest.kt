@@ -68,7 +68,7 @@ class MessagesVoiceTest {
         window.advance(0)
         // The group with Mia's voice message.
         window.click("conversation-3")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         return window to model
     }
 
@@ -135,7 +135,7 @@ class MessagesVoiceTest {
         window.advance(0)
         val player = audio.players.single()
         model.close()
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(player.released, "its decoder is freed")
         assertNull(model.voice.key)
         // A player stopped since says nothing any more.

@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.files
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.navHost
 
 /** The files' accent: kpui's calm green. */
 private val filesAccent = rgb(0x2E8B57)

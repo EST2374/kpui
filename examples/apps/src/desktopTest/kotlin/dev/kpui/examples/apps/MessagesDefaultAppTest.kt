@@ -171,7 +171,7 @@ class MessagesDefaultAppTest {
         assertEquals("Grüße", conversation.snippet)
         val (window, model) = open(store, null)
         model.openConversation(conversation.id)
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Picture message · 118 KB"))
         assertTrue(window.shows("Not fetched yet"))
         assertEquals(MessagePart.NotFetched(120_000L, now + 604_800_000L), model.messages.last().parts.last())
@@ -188,7 +188,7 @@ class MessagesDefaultAppTest {
         val notifier = MessageNotifier(store, notifications)
         val (window, model) = open(store, notifier)
         window.click("conversation-1")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(0, model.conversations.first { it.id == 1L }.unread, "opening it marks it read")
 
         runBlocking { MessageArrival(store, notifier) { now }.sms(listOf(SmsPart("+49 151 23456789", "Are you there?", now))) }
@@ -213,7 +213,7 @@ class MessagesDefaultAppTest {
         val store = SampleMessages()
         val (window, model) = open(store, MessageNotifier(store, notifications))
         window.click("conversation-1")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(2, model.conversations.first { it.id == 1L }.unread)
         assertTrue(window.shows("To reply, make kpui your"))
     }
@@ -235,13 +235,13 @@ class MessagesDefaultAppTest {
         val (window, model) = open(store, MessageNotifier(store, notifications))
         assertTrue(window.shows("New messages go to another app."))
         window.click("become-default-banner")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Chat messages (RCS) stop"))
         assertTrue(window.shows("You can switch back"))
         assertFalse(asked.any { it.startsWith("RoleRequest") && it.contains("ask=true") }, "nothing is asked before the button")
 
         window.click("become-default-button")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(RoleRequest(MessagePermissions.SmsRole).toString() in asked)
         assertEquals(true, model.role.held)
         assertEquals(listOf(MessagesScreen.Conversations), model.nav.stack, "back to the list once granted")
@@ -254,11 +254,11 @@ class MessagesDefaultAppTest {
         val (window, model) = open(store, null)
         // A number with a conversation already, written differently.
         model.openAddress("0049 170 9876543")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(MessagesScreen.Thread(2L), model.nav.top)
         // A new one: an empty conversation, which the list leaves out until it holds a message.
         model.openAddress("+43 1 5880")
-        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.advance(Nav.SLIDE_MILLIS.toLong())
         val thread = assertIs<MessagesScreen.Thread>(model.nav.top)
         assertEquals("+43 1 5880", model.open?.title)
         assertTrue(window.shows("+43 1 5880"))

@@ -5,7 +5,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
-import dev.kpui.examples.apps.Nav
+import dev.kpui.Nav
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import kotlin.coroutines.CoroutineContext
