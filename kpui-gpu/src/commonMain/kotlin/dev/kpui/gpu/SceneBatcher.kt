@@ -54,6 +54,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     private val shadows = InstanceBuffer(ShadowInstance.SIZE)
     private val glyphs = InstanceBuffer(GlyphInstance.SIZE)
     private val pictures = InstanceBuffer(ImageInstance.SIZE)
+    private val triangles = InstanceBuffer(TriangleInstance.SIZE)
+    private var triangleCommands = IntArray(256)
     private var quadCommands = IntArray(256)
     private var pictureCommands = IntArray(16)
     private var shadowCommands = IntArray(64)
@@ -73,8 +75,9 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     /** Commands before this one are not looked at for batching: a layer begins or ends there. */
     private var segmentStart = 0
 
-    // Open layers, LAYER ints each: their begin command, the instance counts of the four kinds
-    // when they began, and the segment start outside them.
+    // Open layers, LAYER ints each: their begin command, the instance counts of quads, shadows,
+    // glyphs and pictures when they began, the segment start outside them, and the count of
+    // triangles.
     private var layers = IntArray(LAYER * 8)
     private var layerDepth = 0
 
@@ -100,6 +103,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         shadows.clear()
         glyphs.clear()
         pictures.clear()
+        triangles.clear()
         into.clear(width, height)
         frame = into
         atlas.beginFrame()
@@ -473,6 +477,40 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             for (tile in tiles) glyph(tile, pixelX, pixelY, color)
         }
 
+        // Each triangle is an instance of its own; those of one operation follow each other and
+        // so join one draw call, in their order.
+        override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
+            val s = scale
+            for (t in 0 until count) {
+                val c0 = colors[3 * t]
+                val c1 = colors[3 * t + 1]
+                val c2 = colors[3 * t + 2]
+                if ((c0 ushr 24) == 0 && (c1 ushr 24) == 0 && (c2 ushr 24) == 0) continue
+                val p = 6 * t
+                val x0 = (x + xy[p]) * s
+                val y0 = (y + xy[p + 1]) * s
+                val x1 = (x + xy[p + 2]) * s
+                val y1 = (y + xy[p + 3]) * s
+                val x2 = (x + xy[p + 4]) * s
+                val y2 = (y + xy[p + 5]) * s
+                val left = min(x0, min(x1, x2))
+                val top = min(y0, min(y1, y2))
+                val right = max(x0, max(x1, x2))
+                val bottom = max(y0, max(y1, y2))
+                if (!visible(left, top, right, bottom)) continue
+                val command = place(GpuFrame.DRAW_TRIANGLES, 0, left, top, right, bottom)
+                val at = triangles.add()
+                triangleCommands = recordCommand(triangleCommands, triangles.count - 1, command)
+                val d = triangles.data
+                d[at] = x0; d[at + 1] = y0; d[at + 2] = x1; d[at + 3] = y1
+                d[at + 4] = x2; d[at + 5] = y2; d[at + 6] = 0f; d[at + 7] = 0f
+                writeColor(d, at + TriangleInstance.COLORS, c0)
+                writeColor(d, at + TriangleInstance.COLORS + 4, c1)
+                writeColor(d, at + TriangleInstance.COLORS + 8, c2)
+                writeClip(d, at + TriangleInstance.CLIP_RECT)
+            }
+        }
+
         // -----------------------------------------------------------------------------------------
         // Layers
         // -----------------------------------------------------------------------------------------
@@ -488,6 +526,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             layers[at + 3] = glyphs.count
             layers[at + 4] = pictures.count
             layers[at + 5] = segmentStart
+            layers[at + 6] = triangles.count
             layerDepth++
             segmentStart = commands
         }
@@ -499,10 +538,10 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val begin = layers[at]
             var nested = false
             for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
-            if (!nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4])) {
+            if (!nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6])) {
                 // Nothing in the layer is drawn over anything else in it: each instance can take the
                 // opacity itself, and the layer is not needed.
-                fade(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], opacities[begin])
+                fade(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6], opacities[begin])
                 kinds[begin] = NONE
                 segmentStart = layers[at + 5]
             } else {
@@ -512,9 +551,9 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         }
 
         /** Whether any two instances added since the given counts cover a pixel in common. */
-        private fun overlaps(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int): Boolean {
+        private fun overlaps(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int, triangleStart: Int): Boolean {
             val n = (quads.count - quadStart) + (shadows.count - shadowStart) + (glyphs.count - glyphStart) +
-                (pictures.count - pictureStart)
+                (pictures.count - pictureStart) + (triangles.count - triangleStart)
             if (n < 2) return false
             if (n > MAX_FADED) return true
             if (boxes.size < 4 * n) boxes = FloatArray(4 * n)
@@ -526,6 +565,15 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             }
             for (i in glyphStart until glyphs.count) k = box(glyphs.data, i * GlyphInstance.SIZE, 0f, k)
             for (i in pictureStart until pictures.count) k = box(pictures.data, i * ImageInstance.SIZE, 0f, k)
+            for (i in triangleStart until triangles.count) {
+                val d = triangles.data
+                val at = i * TriangleInstance.SIZE
+                boxes[4 * k] = min(d[at], min(d[at + 2], d[at + 4]))
+                boxes[4 * k + 1] = min(d[at + 1], min(d[at + 3], d[at + 5]))
+                boxes[4 * k + 2] = max(d[at], max(d[at + 2], d[at + 4]))
+                boxes[4 * k + 3] = max(d[at + 1], max(d[at + 3], d[at + 5]))
+                k++
+            }
             val b = boxes
             for (i in 0 until n) {
                 for (j in i + 1 until n) {
@@ -547,7 +595,11 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             return k + 1
         }
 
-        private fun fade(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int, opacity: Float) {
+        private fun fade(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int, triangleStart: Int, opacity: Float) {
+            for (i in triangleStart until triangles.count) {
+                val at = i * TriangleInstance.SIZE + TriangleInstance.COLORS
+                for (corner in 0 until 3) triangles.data[at + 4 * corner + 3] *= opacity
+            }
             for (i in quadStart until quads.count) {
                 val at = i * QuadInstance.SIZE
                 quads.data[at + QuadInstance.BORDER_COLOR + 3] *= opacity
@@ -685,6 +737,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         var shadowNext = 0
         var glyphNext = 0
         var pictureNext = 0
+        var triangleNext = 0
         for (c in 0 until commands) {
             when (val kind = kinds[c]) {
                 NONE -> {}
@@ -708,6 +761,11 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                     frame.addCommand(kind, textures[c], pictureNext, counts[c], 1f)
                     pictureNext += counts[c]
                 }
+                GpuFrame.DRAW_TRIANGLES -> {
+                    cursor[c] = triangleNext
+                    frame.addCommand(kind, 0, triangleNext, counts[c], 1f)
+                    triangleNext += counts[c]
+                }
                 else -> frame.addCommand(kind, 0, 0, 0, opacities[c])
             }
         }
@@ -715,6 +773,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         scatter(shadows, shadowCommands, frame.shadows)
         scatter(glyphs, glyphCommands, frame.glyphs)
         scatter(pictures, pictureCommands, frame.images)
+        scatter(triangles, triangleCommands, frame.triangles)
     }
 
     /** Copies [from] into [to] so that the instances of each command are next to each other. */
@@ -738,7 +797,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         const val LOOKBACK = 32
 
         /** Ints per open layer, see [layers]. */
-        const val LAYER = 6
+        const val LAYER = 7
 
         /** How many boxes a command keeps of where its instances are, see [grow]. */
         const val AREAS = 8

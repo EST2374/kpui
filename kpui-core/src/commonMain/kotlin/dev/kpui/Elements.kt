@@ -280,7 +280,13 @@ class PaintScope internal constructor(
     val textStyle: TextStyle,
     private val origin: Point,
     private val cx: Window,
+    // Where what [scene3d] keeps lives: in the state of the canvas's parent, under the canvas's
+    // place among its children. None outside a canvas, or for a canvas without a parent.
+    private val parentId: ElementId? = null,
+    private val place: Int = 0,
 ) {
+    private var scenes3d = 0
+
     fun quad(
         bounds: Rect,
         fill: Fill?,
@@ -327,6 +333,37 @@ class PaintScope internal constructor(
      * Layouts are cached by the window, so asking again in the next frame costs nothing.
      */
     fun layout(content: String, style: TextStyle = textStyle): TextLayout = cx.text.layout(content, style)
+
+    /**
+     * Draws 3D: the meshes [draw] adds ([Scene3DScope.mesh]) as [camera] sees them, lit by
+     * [lighting], filling the canvas and clipped to it. What the canvas drew before stays
+     * behind, so a 2D sky and 3D ground go together; what it draws after lies in front.
+     *
+     * Each call works out the whole scene again (transform, light, sort), which is what lets
+     * parts move from frame to frame; its arrays are kept with the canvas, so a frame like the
+     * one before allocates nothing here. See [Scene3DScope] for what the sorting allows.
+     */
+    fun scene3d(camera: Camera, lighting: Lighting = Lighting.Default, draw: Scene3DScope.() -> Unit) {
+        if (width <= 0f || height <= 0f) return
+        val scope = scene3dScope(scenes3d++)
+        scope.begin(camera, lighting, width, height)
+        scope.draw()
+        scope.finish(cx.scene, origin.x, origin.y)
+    }
+
+    private fun scene3dScope(index: Int): Scene3DScope {
+        val key = parentId ?: return Scene3DScope()
+        val slots = cx.state(key).slots
+        @Suppress("UNCHECKED_CAST")
+        val byPlace = slots.getOrPut(SCENES_3D) { HashMap<Int, ArrayList<Scene3DScope>>() } as HashMap<Int, ArrayList<Scene3DScope>>
+        val kept = byPlace.getOrPut(place) { ArrayList() }
+        while (kept.size <= index) kept.add(Scene3DScope())
+        return kept[index]
+    }
+
+    private companion object {
+        const val SCENES_3D = "kpui.scene3d"
+    }
 }
 
 /** An element you paint yourself, for charts, gauges and the like. Give it a size with `w`/`h`. */
@@ -350,7 +387,7 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx).draw()
+        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull, indexInParent).draw()
     }
 }
 

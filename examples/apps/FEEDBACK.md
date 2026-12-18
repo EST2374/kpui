@@ -898,3 +898,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     its own padding, and the page's replaced it. Screenshots have no bars, so only the phone
     showed it. Workaround: the page's padding on a `div` inside. *Would help:* `surface`
     adding the safe area to a padding set in its block, or at least its KDoc saying so.
+
+109. **A `Canvas` has no element id of its own (K16).** `scene3d` keeps its arrays from frame
+    to frame, and `Canvas` is an `Element`, not a `Div`, so it has no `ElementState`. The
+    arrays now live in the parent's state, keyed by the canvas's place among its siblings.
+    That works, but it breaks if the siblings change order. *Would help:* a canvas with an id
+    and state of its own, like `Div`.
+110. **Light per vertex needs small faces (K16).** A floor made of two big triangles takes
+    its fog and its lamp light only at its four corners, so it looked flat and wrong. The
+    workaround was `Mesh.plane(..., segments = 10)`, which `Lighting`'s KDoc now explains.
+    *Would help:* lighting per pixel, or fog per pixel, on the GPU path.
+111. **Things on a wall need a layer (K16).** Door and window boxes sat right on the wall and
+    were sorted by their middle points, so the wall's large triangles came out in front of
+    them. The workaround was to make them flat planes in `layer = 1`. *Would help:* a GPU
+    depth buffer (a later part of K16), or a sort by the nearest point and not the middle.

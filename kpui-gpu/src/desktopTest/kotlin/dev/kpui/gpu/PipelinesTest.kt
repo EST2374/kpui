@@ -22,6 +22,9 @@ import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.linearGradient
 import dev.kpui.rgb
 import dev.kpui.rgba
+import dev.kpui.canvas
+import dev.kpui.px
+import dev.kpui.size
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
@@ -117,7 +120,7 @@ class PipelinesTest {
         return frame
     }
 
-    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame) {
+    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST) {
         val expected = skia(scene, w, h, scale)
         val actual = gpu(scene, w, h, scale, frame)
         val difference = compare(expected, actual)
@@ -126,7 +129,7 @@ class PipelinesTest {
         save("$name-gpu".replace(' ', '-'), actual, w, h)
         assertTrue(difference.mean <= MEAN, "$name: $difference")
         assertTrue(difference.over <= difference.total * SHARE, "$name: $difference")
-        assertTrue(difference.worst <= WORST, "$name: $difference")
+        assertTrue(difference.worst <= worst, "$name: $difference")
     }
 
     @Test
@@ -310,6 +313,66 @@ class PipelinesTest {
         }
         val image = surface.makeImageSnapshot()
         return Image(width, height, image)
+    }
+
+    /**
+     * 3D in a canvas (K16): a lit, turned cube and a lathe on a floor, with a soft shadow and a
+     * lamp, at three scales. The triangles are not anti-aliased in either renderer; the edge
+     * pixels where Skia's rule and the CPU's differ by a hair are what is left: Skia rounds
+     * corners to a sixteenth of a pixel, so a pixel centre that close to an edge can fall on
+     * either side of it, and the pixel is the colour of one side or the other. Few enough
+     * ([SHARE]), but such a pixel can differ by anything, so the worst is not held to [WORST].
+     */
+    @Test
+    fun triangles() {
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val host = HeadlessWindow(320, 200, scale = scale) { ThreeDView() }
+            try {
+                host.renderPng()
+                val frame = GpuFrame()
+                assertSame(host.window.scene, ceil(320 * scale).toInt(), ceil(200 * scale).toInt(), scale, "triangles at $scale", frame, worst = 255)
+                assertTrue(frame.triangles.count > 100, "${frame.triangles.count} triangles")
+                // The sky, then the triangles, which follow each other: two draw calls.
+                assertEquals(2, frame.drawCalls)
+            } finally {
+                host.dispose()
+            }
+        }
+    }
+
+    /** What [triangles] draws. */
+    private class ThreeDView : dev.kpui.View() {
+        override fun render(): dev.kpui.Element = dev.kpui.div {
+            canvas({ size(320.px, 200.px) }) {
+                quad(Rect(0f, 0f, width, height), dev.kpui.linearGradient(90f, rgb(0x9CC7F0), rgb(0xE8F1FA)))
+                val camera = dev.kpui.Camera(dev.kpui.Point3D(3f, 2.5f, 5f), target = dev.kpui.Point3D(0f, 0.6f, 0f), fieldOfView = 40f)
+                val lighting = dev.kpui.Lighting(
+                    direction = dev.kpui.Point3D(-0.5f, 1f, 0.4f),
+                    ambient = rgb(0x6A6F7A),
+                    points = listOf(dev.kpui.PointLight(dev.kpui.Point3D(1.5f, 1.2f, 1.5f), rgb(0xFFC070), 3f)),
+                    fog = dev.kpui.Fog(rgb(0xE8F1FA), 6f, 14f),
+                )
+                scene3d(camera, lighting) {
+                    ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
+                    softShadow(-0.6f, 0f, 0.9f)
+                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f))
+                    softShadow(1.1f, 0.3f, 0.6f)
+                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f))
+                }
+            }
+        }
+
+        companion object {
+            val CUBE = dev.kpui.Mesh.box(1f, 1f, 1f, rgb(0xD9603B))
+            val VASE = dev.kpui.Mesh.lathe(
+                listOf(
+                    dev.kpui.Point(0f, 0f), dev.kpui.Point(0.35f, 0f), dev.kpui.Point(0.5f, 0.4f),
+                    dev.kpui.Point(0.25f, 1f), dev.kpui.Point(0.35f, 1.3f), dev.kpui.Point(0f, 1.3f),
+                ),
+                rgb(0x3B7DD8),
+                segments = 20,
+            )
+        }
     }
 
     /** The gallery as the screenshots show it: light, dark, and at the width of a phone. */

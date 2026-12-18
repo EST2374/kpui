@@ -134,7 +134,7 @@ class ScenarioResult(val name: String, val measurements: List<Measurement>)
 /** Runs the scenarios of milestone M0 in `docs/ROADMAP.md` on a [BenchmarkHost]. */
 class BenchmarkRunner(private val host: BenchmarkHost, private val config: BenchmarkConfig = BenchmarkConfig()) {
     /** Names of all scenarios. */
-    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorTypePhone", "editorProblems", "editorSemantic", "ideSwitch", "feed", "idle")
+    val scenarios: List<String> = listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "editorTypePhone", "editorProblems", "editorSemantic", "ideSwitch", "feed", "scene3d", "idle")
 
     /** Runs one scenario from [scenarios] and returns its measurements. */
     fun run(scenario: String): ScenarioResult = when (scenario) {
@@ -148,6 +148,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "editorSemantic" -> editorSemantic()
         "ideSwitch" -> ideSwitch()
         "feed" -> feed()
+        "scene3d" -> scene3d()
         "idle" -> idle()
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
@@ -160,6 +161,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "editorTypePhone" -> "phoneEditor"
         "ideSwitch" -> "ide"
         "feed" -> "feed"
+        "scene3d" -> "scene3d"
         else -> throw IllegalArgumentException("Unknown scenario '$scenario'; choose from $scenarios")
     }
 
@@ -173,6 +175,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         "codeEditor" -> openCodeEditor().let { (target, editor) -> editor.show(EDITOR_FILE, editorFile); target }
         "phoneEditor" -> openPhoneEditor().first
         "ide" -> openIde().target
+        "scene3d" -> openScene3d(Scene3DView())
         else -> instrument(
             host.open(EDITOR_WIDTH, config.editorVisibleLines * LINE_HEIGHT) {
                 EditorView(config.editorLines, config.editorColumns)
@@ -207,6 +210,9 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         check(editor.code.wantsExtraKeys) { "A finger's touch should have brought the extra keys" }
         return target to editor
     }
+
+    private fun openScene3d(view: Scene3DView): BenchmarkWindow =
+        instrument(host.open(LIST_WIDTH, LIST_HEIGHT) { view })
 
     private fun openList(view: BigListView): BenchmarkWindow =
         instrument(host.open(LIST_WIDTH, LIST_HEIGHT) { view })
@@ -558,6 +564,20 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
                 Measurement("scroll", "${config.feedRows} posts of mixed heights, scrolling by $FEED_STEP px per frame under a resting pointer", scroll),
                 Measurement("jump", "the same, jumping by $FEED_JUMP px per frame to posts not seen before", jump),
             ),
+        )
+    }
+
+    // 3D in a canvas (K16): the ring of spheres turning by a degree per frame. The view
+    // renders again in every frame, as an app's would whose state moves its scene.
+    private fun scene3d(): ScenarioResult {
+        val view = Scene3DView()
+        val target = openScene3d(view)
+        settle(target)
+        val samples = measure(target) { view.angle += 1f }
+        target.dispose()
+        return ScenarioResult(
+            "scene3d",
+            listOf(Measurement("turn", "${Scene3DView.triangles} lit triangles on a floor, turned by a degree per frame", samples)),
         )
     }
 

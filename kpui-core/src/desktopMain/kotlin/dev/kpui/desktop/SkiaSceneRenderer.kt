@@ -16,6 +16,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Color4f
@@ -32,6 +33,7 @@ import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextBlob
+import org.jetbrains.skia.VertexMode
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
@@ -248,6 +250,38 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
     }
 
     override fun popLayer() { canvas.restore() }
+
+    // Skia takes whole arrays, as many vertices as they hold: these are kept at a power of two
+    // and padded with triangles of no area, so that a scene whose count changes from frame to
+    // frame (a mesh turning, faces culled) does not make new ones each time.
+    private val vertexPaint = Paint().apply { isAntiAlias = false; color = Color.White.argb }
+    private var positions = FloatArray(0)
+    private var vertexColors = IntArray(0)
+    private var used = 0
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
+        if (count == 0) return
+        val vertices = count * 3
+        if (vertexColors.size < vertices) {
+            var size = 64
+            while (size < vertices) size *= 2
+            positions = FloatArray(size * 2)
+            vertexColors = IntArray(size)
+            used = 0
+        }
+        for (i in 0 until vertices) {
+            positions[2 * i] = xy[2 * i] + x
+            positions[2 * i + 1] = xy[2 * i + 1] + y
+        }
+        colors.copyInto(vertexColors, 0, 0, vertices)
+        if (used > vertices) {
+            positions.fill(0f, 2 * vertices, 2 * used)
+            vertexColors.fill(0, vertices, used)
+        }
+        used = vertices
+        // Without a shader the vertex colours are drawn as they are, times the white paint.
+        canvas.drawVertices(VertexMode.TRIANGLES, positions, vertexColors, null, null, BlendMode.MODULATE, vertexPaint)
+    }
 
     private fun buildPath(source: Path): SkiaPath {
         val builder = PathBuilder()

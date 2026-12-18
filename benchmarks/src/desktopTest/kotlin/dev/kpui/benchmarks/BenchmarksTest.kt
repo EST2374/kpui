@@ -190,6 +190,21 @@ class BenchmarksTest {
     }
 
     @Test
+    fun aSceneIn3dTurnsWithoutGrowing() {
+        val result = runner.run("scene3d")
+        val turn = result.measurements.single()
+        assertEquals("turn", turn.name)
+        assertTrue(Scene3DView.triangles in 4500..5500, "${Scene3DView.triangles} triangles")
+        for (sample in turn.samples) {
+            assertPlausible(sample)
+            assertEquals(1, sample.viewsRendered)
+        }
+        // The canvas keeps its arrays: a frame allocates its elements, not thousands of triangles.
+        val bytes = turn.samples.map { it.allocatedBytes }.sorted()
+        assertTrue(bytes[bytes.size / 2] < 16_000, "turning ${Scene3DView.triangles} triangles allocated $bytes bytes")
+    }
+
+    @Test
     fun steadyFramesAllocateLittle() {
         // Bytes do not depend on how fast the machine is, only on what the frame does. The
         // limits are several times what the frames need here, and a fraction of what they
@@ -246,7 +261,7 @@ class BenchmarksTest {
         val host = GpuBenchmarkHost.open() ?: return println("WGPU no adapter: skipped")
         try {
             val gpu = BenchmarkRunner(host, small)
-            for (scenario in listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "feed")) {
+            for (scenario in listOf("bigList", "smallChange", "textHeavy", "editorScroll", "editorType", "feed", "scene3d")) {
                 for (measurement in gpu.run(scenario).measurements) {
                     assertTrue(measurement.samples.isNotEmpty(), "$scenario / ${measurement.name}")
                     for (sample in measurement.samples) {

@@ -26,6 +26,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
   out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
   and `AndroidFiles.received` hands an app the files another app shared to it.
+- `kpui-core`: 3D in a canvas (roadmap K16). `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }`
+  draws `Mesh`es (built with `Mesh.box`, `plane`, `cylinder`, `cone`, `sphere`, `lathe`,
+  `extrude`, put together with `add`) placed by a `Transform3D`, seen through a perspective
+  `Camera` and lit per vertex by `Lighting` (a sun, ambient light, `PointLight`s and `Fog`);
+  `ground` and `softShadow` lie under the rest. Common code transforms, lights, culls, clips
+  and sorts the triangles back to front and writes them as one new scene operation,
+  `Scene.triangles` (`DrawOp.Triangles`, `SceneVisitor.triangles`, which a renderer of its own
+  now implements), drawn by Skia and Android with `drawVertices` and by the GPU renderer with
+  a triangle pipeline (`GpuFrame.DRAW_TRIANGLES`, `TriangleInstance`, `Shaders.TRIANGLE_*`).
+  A `scene3d` benchmark turns 5000 lit triangles; the gallery has a 3D section.
 - The calculator shows its scientific keys upright on request, one group at a time (Trig,
   Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
   `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,
