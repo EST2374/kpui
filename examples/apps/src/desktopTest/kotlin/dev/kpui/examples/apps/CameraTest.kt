@@ -63,6 +63,38 @@ class CameraTest {
     }
 
     @Test
+    fun theShutterSoundCanBeTurnedOffAndStaysOff() {
+        val settings = SettingsStore.inMemory()
+        val camera = SampleCamera()
+        val (window, model) = open(camera, settings)
+        assertTrue(model.sound)
+        window.click("sound")
+        window.renderFrame()
+        assertFalse(model.sound)
+        assertTrue(window.shows("Shutter sound off"))
+        window.click("shutter")
+        assertEquals("capture Auto silent", camera.calls.last())
+        window.dispose()
+
+        val again = SampleCamera()
+        val (window2, _) = open(again, settings)
+        window2.click("shutter")
+        assertEquals("capture Auto silent", again.calls.last(), "the choice is kept")
+    }
+
+    @Test
+    fun whereTheLawWantsTheShutterSoundItStaysOn() {
+        val camera = SampleCamera().apply { soundRequired = true }
+        val (window, model) = open(camera)
+        window.click("sound")
+        window.renderFrame()
+        assertTrue(model.soundOn)
+        assertTrue(window.shows("The shutter sound cannot be turned off here"))
+        window.click("shutter")
+        assertEquals("capture Auto", camera.calls.last())
+    }
+
+    @Test
     fun theShutterWaitsForThePhotoItTakes() {
         val camera = SampleCamera().apply { answerAtOnce = false }
         val (window, model) = open(camera)

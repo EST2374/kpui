@@ -2,11 +2,17 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.notes.DocumentTree
+import dev.kpui.examples.apps.notes.DocumentTreeFolder
+import dev.kpui.examples.apps.notes.ExportFolderMemory
+import dev.kpui.examples.apps.notes.ExportResult
+import dev.kpui.examples.apps.notes.FolderGrants
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NoteColor
+import dev.kpui.examples.apps.notes.NotesFolder
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesScreen
@@ -14,7 +20,11 @@ import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.notesThemes
 import dev.kpui.examples.apps.notes.Shelf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -48,8 +58,9 @@ class NotesTest {
         settings: SettingsStore = SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)),
         platform: NotesPlatform = object : NotesPlatform {},
         width: Int = 390,
+        io: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     ): Pair<HeadlessWindow, NotesModel> {
-        val model = NotesModel(store, settings, SampleDates(), platform)
+        val model = NotesModel(store, settings, SampleDates(), platform, io)
         val window = HeadlessWindow(width, 800, clock = VirtualClock()) { NotesView(model, notesThemes(ThemeMode.Light)) }
         host = window
         model.start()
@@ -395,6 +406,44 @@ class NotesTest {
     }
 
     @Test
+    fun theInsertButtonUnfoldsIntoMarkdownAndComponents() {
+        val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Menus")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.click("insert-markdown")
+        window.renderFrame()
+        // Markdown's text, and none of the components.
+        assertTrue(window.shows("Heading"))
+        assertTrue(window.shows("Numbered list"))
+        assertFalse(window.shows("Toggle list"))
+        window.clickText("Subheading")
+        window.renderFrame()
+        assertTrue(model.draft!!.body().contains("### Subheading"))
+
+        window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
+        assertTrue(window.shows("Toggle list"))
+        assertFalse(window.shows("Numbered list"))
+        window.clickText("Tip")
+        window.renderFrame()
+        assertTrue(model.draft!!.body().contains("> [!TIP]"))
+
+        window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
+        window.clickText("Checklist item")
+        window.renderFrame()
+        assertTrue(model.draft!!.hasItems)
+    }
+
+    @Test
     fun insertAddsMarkdownAfterTheText() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
@@ -403,6 +452,8 @@ class NotesTest {
         window.window.textInput("Prices")
         window.renderFrame()
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -416,8 +467,10 @@ class NotesTest {
         val (window, model) = open(store, SettingsStore.inMemory())
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
-        // "Insert" adds the pattern: an item with a deeper one under it.
+        // "Components" adds the pattern: an item with a deeper one under it.
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Toggle list")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -445,6 +498,8 @@ class NotesTest {
         window.renderFrame()
         window.click("insert")
         window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         val table = model.draft!!.blocks.last()
@@ -469,10 +524,14 @@ class NotesTest {
         window.renderFrame()
         window.click("insert")
         window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
         window.clickText("Table")
         window.renderFrame()
         // The first table has the focus: a second one goes after it.
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -491,6 +550,8 @@ class NotesTest {
         window.window.textInput("Prices")
         window.renderFrame()
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -637,6 +698,275 @@ class NotesTest {
         val (_, model) = open(store, settings)
         assertEquals(NoteColor.None, model.colorOf("ancient.md"))
         assertEquals(emptyList(), settings.lines("colors"))
+    }
+
+    @Test
+    fun enterInARunOfTextGoesOnWithTheListItsLineHolds() {
+        fun edit(text: String, caret: Int = text.length, end: Int = caret) = NoteText.listEnter(text, caret, end)
+        // A bullet repeats, a number counts on, a tick starts unticked, the indent stays.
+        assertEquals(ListEdit(10, 10, "\n- "), edit("- buy milk"))
+        assertEquals(ListEdit(3, 3, "\n* "), edit("* a"))
+        assertEquals(ListEdit(8, 8, "\n2. "), edit("1. first"))
+        assertEquals(ListEdit(7, 7, "\n3) "), edit("2) next"))
+        assertEquals(ListEdit(4, 4, "\n10. "), edit("9. x"))
+        assertEquals(ListEdit(10, 10, "\n- [ ] "), edit("- [x] done"))
+        assertEquals(ListEdit(8, 8, "\n2. [ ] "), edit("1. [x] a"))
+        assertEquals(ListEdit(7, 7, "\n  - "), edit("  - sub"))
+        // The entry is the line the caret is on, here the second.
+        assertEquals(ListEdit(8, 8, "\n- "), edit("text\n- a"))
+        // In the middle of the entry's text, what follows the caret moves into the next entry.
+        assertEquals(ListEdit(6, 6, "\n- "), edit("- buy milk", 6))
+        assertEquals(ListEdit(2, 2, "\n- "), edit("- buy", 2))
+        // A selection is replaced by the break and the marker.
+        assertEquals(ListEdit(2, 6, "\n- "), edit("- a\n- b", 2, 6))
+        // At a line's start, or inside the marker, the field breaks the line plainly: the entry
+        // moves down whole and the line above is left as it was.
+        assertNull(edit("- a\n- b", 4))
+        assertNull(edit("- a", 0))
+        assertNull(edit("- [x] done", 3))
+        assertNull(edit("- \n- b", 3))
+        // No entry, no edit.
+        assertNull(edit("hello"))
+        assertNull(edit("hello", 0))
+        assertNull(edit(""))
+        assertNull(edit("-no space"))
+        assertNull(edit("- - -"))
+        assertNull(edit("* * *"))
+        // Enter on an entry that holds nothing yet ends the list: its marker goes, no break.
+        assertEquals(ListEdit(0, 2, ""), edit("- "))
+        assertEquals(ListEdit(0, 3, ""), edit("1. "))
+        assertEquals(ListEdit(0, 4, ""), edit("  - "))
+        assertEquals(ListEdit(0, 6, ""), edit("- [ ] "))
+        assertEquals(ListEdit(2, 4, ""), edit("a\n- "))
+        assertEquals(ListEdit(0, 2, ""), edit("- \n- b", 2))
+    }
+
+    @Test
+    fun enterContinuesAListInATextBlockAndAnEmptyEntryLeavesIt() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        // The body's text block has the focus; a list written into it goes on with Enter.
+        window.window.textInput("- Milk")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Eggs")
+        window.renderFrame()
+        assertEquals(listOf("- Milk\n- Eggs"), model.draft!!.blocks.map { it.text })
+        // Enter on the entry still empty leaves the list; the next line is plain text.
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Ask Ben")
+        window.advance(NotesModel.SAVE_DELAY_MILLIS)
+        assertEquals("- Milk\n- Eggs\nAsk Ben", store.on(Shelf.Notes).values.single().text)
+    }
+
+    @Test
+    fun enterCountsANumberedListOnAndBreaksPlainlyAtALinesStart() {
+        val store = MemoryNoteStore()
+        val (window, model) = open(store, SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("1. First")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.window.textInput("Second")
+        window.renderFrame()
+        assertEquals(listOf("1. First\n2. Second"), model.draft!!.blocks.map { it.text })
+        // At the start of the second entry, Enter only moves it down a line.
+        window.window.keyDown(Keys.Home)
+        window.renderFrame()
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertEquals(listOf("1. First\n\n2. Second"), model.draft!!.blocks.map { it.text })
+    }
+
+    /** A platform whose picker answers with [folder], counting how often it was asked. */
+    private class ExportPlatform(val folder: suspend () -> NotesFolder?) : NotesPlatform {
+        var asked = 0
+        override suspend fun pickExportFolder(): NotesFolder? {
+            asked++
+            return folder()
+        }
+    }
+
+    /** A folder that keeps what is written, by name. */
+    private class MapFolder(val failAfter: Int = Int.MAX_VALUE) : NotesFolder {
+        val files = LinkedHashMap<String, String>()
+        override fun write(name: String, text: String) {
+            if (files.size == failAfter) throw IOException("No space left")
+            files[name] = text
+        }
+    }
+
+    private fun HeadlessWindow.export() {
+        click("list-menu")
+        renderFrame()
+        click("menu-export")
+        renderFrame()
+    }
+
+    @Test
+    fun exportWritesEveryNoteIntoThePickedFolderOffTheUiThread() {
+        val folder = MapFolder()
+        // A dispatcher that runs at once but says whether the write went through it.
+        var onIo = false
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                onIo = true
+                try { block.run() } finally { onIo = false }
+            }
+        }
+        val writesOnIo = ArrayList<Boolean>()
+        val watched = object : NotesFolder {
+            override fun write(name: String, text: String) {
+                writesOnIo += onIo
+                folder.write(name, text)
+            }
+        }
+        val (window, model) = open(platform = ExportPlatform { watched }, io = io)
+        window.export()
+        // Every note as its Markdown file, the trash not among them, each written on `io`.
+        assertEquals(SampleNotes.notes.associate { it.name to it.text }, folder.files)
+        assertEquals(List(SampleNotes.notes.size) { true }, writesOnIo)
+        assertEquals(ExportResult(SampleNotes.notes.size, SampleNotes.notes.size), model.exported)
+        assertFalse(model.exporting)
+        val message = "${SampleNotes.notes.size} notes exported"
+        assertTrue(window.shows(message))
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.renderFrame()
+        assertFalse(window.shows(message))
+    }
+
+    @Test
+    fun aFailingExportSaysSoAndTheAppGoesOn() {
+        // The folder fills up after two notes.
+        val (window, model) = open(platform = ExportPlatform { MapFolder(failAfter = 2) })
+        window.export()
+        val total = SampleNotes.notes.size
+        assertEquals(ExportResult(2, total, "No space left"), model.exported)
+        assertTrue(window.shows("Export failed after 2 of $total"))
+        assertTrue(window.shows("No space left"))
+        assertFalse(model.exporting)
+        // The picker itself failing is reported the same way, and the next export can start.
+        val (window2, model2) = open(platform = ExportPlatform { throw IllegalStateException("No picker") })
+        window2.export()
+        assertEquals(ExportResult(0, total, "No picker"), model2.exported)
+        assertFalse(model2.exporting)
+        assertTrue(window2.shows("Export failed after 0 of $total"))
+        assertTrue(window2.shows("No picker"))
+    }
+
+    @Test
+    fun aCancelledExportWritesNothingAndWithoutNotesNoFolderIsAskedFor() {
+        val empty = ExportPlatform { null }
+        val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory(), platform = empty)
+        window.export()
+        assertEquals(0, empty.asked)
+        assertTrue(window.shows("No notes to export"))
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.renderFrame()
+        assertFalse(window.shows("No notes to export"))
+        assertNull(model.exported)
+        // With notes the picker comes up, and the user lets it be.
+        val cancelled = ExportPlatform { null }
+        val (window2, model2) = open(platform = cancelled)
+        window2.export()
+        assertEquals(1, cancelled.asked)
+        assertNull(model2.exported)
+        assertFalse(model2.exporting)
+    }
+
+    @Test
+    fun aSecondExportWaitsForTheFirstAndWhatWasTypedMeanwhileGoesWithIt() {
+        val answer = CompletableDeferred<NotesFolder?>()
+        val platform = ExportPlatform { answer.await() }
+        val (window, model) = open(platform = platform)
+        window.export()
+        assertTrue(model.exporting)
+        // A second tap while the picker is up asks for no second folder.
+        model.export()
+        assertEquals(1, platform.asked)
+        // A note changed while the picker is up goes out as it is then.
+        model.open(model.notes.first { it.name == "door-code.md" })
+        model.draft!!.edit(model.draft!!.blocks.first().id, "Gate 1234")
+        val folder = MapFolder()
+        answer.complete(folder)
+        window.advance(0)
+        assertEquals("# Door code\n\nGate 1234", folder.files["door-code.md"])
+        assertFalse(model.exporting)
+    }
+
+    /** A provider's folder in memory: documents by id, and what was asked of it. */
+    private class FakeTree(names: Map<String, String>) : DocumentTree {
+        val documents = names.entries.associate { (name, text) -> "id-$name" to (name to text) }.toMutableMap()
+        var listings = 0
+        override fun children(): Map<String, String> {
+            listings++
+            return documents.entries.associate { (id, doc) -> doc.first to id }
+        }
+        override fun create(name: String): String {
+            val id = "new-$name"
+            documents[id] = name to ""
+            return id
+        }
+        override fun overwrite(id: String, bytes: ByteArray) {
+            val (name, _) = documents.getValue(id)
+            documents[id] = name to bytes.decodeToString()
+        }
+        fun byName(): Map<String, String> = documents.values.groupBy({ it.first }, { it.second }).mapValues { it.value.single() }
+    }
+
+    @Test
+    fun anExportIntoADocumentTreeWritesOverItsEarlierFilesAndDeletesNothing() {
+        val tree = FakeTree(mapOf("soup.md" to "an older, longer soup", "photo.jpg" to "jpeg"))
+        val folder = DocumentTreeFolder(tree)
+        folder.write("soup.md", "soup")
+        folder.write("books.md", "books")
+        // The earlier file is written over in place, a new one created once; the folder's
+        // other files stay, and its children are read once for the whole export.
+        assertEquals(mapOf("soup.md" to "soup", "photo.jpg" to "jpeg", "books.md" to "books"), tree.byName())
+        assertEquals("soup", tree.documents.getValue("id-soup.md").second)
+        assertEquals(1, tree.listings)
+        // Exporting again makes no copies.
+        val again = DocumentTreeFolder(tree)
+        again.write("soup.md", "soup 2")
+        again.write("books.md", "books 2")
+        assertEquals(mapOf("soup.md" to "soup 2", "photo.jpg" to "jpeg", "books.md" to "books 2"), tree.byName())
+        assertEquals(3, tree.documents.size)
+    }
+
+    @Test
+    fun theExportFolderKeepsOneLastingGrant() {
+        val taken = ArrayList<String>()
+        val released = ArrayList<String>()
+        val grants = object : FolderGrants {
+            override fun take(uri: String) { taken += uri }
+            override fun release(uri: String) {
+                released += uri
+                if (uri == "gone") throw SecurityException("No grant for $uri")
+            }
+        }
+        val settings = SettingsStore.inMemory()
+        val memory = ExportFolderMemory(settings, grants)
+        assertNull(memory.last)
+        memory.picked("tree-a")
+        assertEquals(listOf("tree-a"), taken)
+        assertEquals("tree-a", memory.last)
+        // The same folder again keeps its grant; another one releases the one before.
+        memory.picked("tree-a")
+        assertEquals(emptyList(), released)
+        memory.picked("tree-b")
+        assertEquals(listOf("tree-a"), released)
+        assertEquals("tree-b", ExportFolderMemory(settings, grants).last)
+        // A grant that is gone already does not stop the next export.
+        memory.picked("gone")
+        memory.picked("tree-c")
+        assertEquals(listOf("tree-a", "tree-b", "gone"), released)
+        assertEquals("tree-c", memory.last)
     }
 
     @Test

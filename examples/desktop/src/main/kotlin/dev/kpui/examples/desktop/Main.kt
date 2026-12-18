@@ -98,6 +98,20 @@ fun main(args: Array<String>) {
                     val file = File(root, source).canonicalFile
                     return if (file.path.startsWith(root.path + File.separator) && file.isFile) FileImage(file) else null
                 }
+
+                // On the UI thread, which is AWT's here: the modal chooser runs the events while
+                // it waits, as any dialog does.
+                override suspend fun pickExportFolder(): dev.kpui.examples.apps.notes.NotesFolder? {
+                    val chooser = javax.swing.JFileChooser().apply {
+                        fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                        dialogTitle = "Export the notes to a folder"
+                    }
+                    if (chooser.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) return null
+                    val dir = chooser.selectedFile
+                    return object : dev.kpui.examples.apps.notes.NotesFolder {
+                        override fun write(name: String, text: String) = File(dir, name).writeText(text)
+                    }
+                }
             }
             val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
@@ -116,7 +130,9 @@ fun main(args: Array<String>) {
                     runCatching { java.awt.Desktop.getDesktop().open(File(folder, item.path)) }.isSuccess
             }
             val model = dev.kpui.examples.apps.files.FilesModel(
-                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name), Kpui.settings("files"), SystemDates, platform,
+                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name, pictures = { file, kind ->
+                    if (kind == dev.kpui.examples.apps.files.FileKind.Image) dev.kpui.desktop.FileImage(file) else null
+                }), Kpui.settings("files"), SystemDates, platform,
             )
             window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }
             model.start()

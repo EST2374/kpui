@@ -826,9 +826,31 @@ Then:
   `MessagesVoiceTest`. Checked on the S24 with a voice message from a second phone: its
   length shows before it plays, the bar moves along, and the music that played paused for it
   and went on after it.
-  Left: a group of three on a real network, recording voice messages, videos and other
-  files, delivery reports (M-Delivery.ind), the gallery's own picker, and learning this
-  phone's number from the "to" of messages it received, since the S24's SIM does not carry it.
+- Second part in: **delivery reports**. An outgoing MMS asks for one: the M-Send.req carries
+  the request and the telephony row keeps it, the network's M-Delivery.ind arrives as a WAP
+  push like an announcement and is parsed (`MmsPdu.DELIVERY_IND`, `MmsDeliveryReport`), the
+  message turns Delivered — which survives the process in the phone's preferences — and the
+  line under the bubble says "· MMS · Delivered". **The phone's own number** is learned from
+  the "to" of the MMS it receives (`OwnNumber`, kept as "own_number_seen") where the SIM
+  carries none, once two different senders named it, since a message the phone got as Bcc
+  names someone else there; so a group message finds the conversation of all its people. **Voice messages**
+  record from a mic button in the composer (`MessageRecorder`; on Android MediaRecorder, AAC
+  at 24 kbit/s and 16 kHz, mono, into the cache): while it records, the bar shows a red dot
+  and the running time beside how long it may run; cancel throws the take away, stop keeps it
+  as an attachment, and it stops by itself where the message is full (about a minute and a
+  half in 300 KB, three minutes at most); leaving the conversation throws it away, and the
+  file goes once it was sent or taken out; with it, a text goes as MMS. **Videos** the photo
+  picker offers beside pictures (no type set): the bubble shows a frame the
+  platform pulls out of the file (MediaMetadataRetriever), with its length and a play button
+  over it, and a tap opens it in the viewer; **any other file** (a PDF, a contact card) comes
+  through ACTION_GET_CONTENT and goes as a part of the MMS like the rest. **Size**: a video,
+  sound or file larger than what the carrier's MMS takes is refused when it is picked, with a
+  word above the composer; one whose size the picker did not say is read only up to that
+  limit when it is sent, and if it does not fit nothing goes and the composer gets the message
+  back. Four cases more in `MmsTest`, twelve in `MessagesMmsTest`. Checked on the desktop, in
+  the suite and in the messages' screenshots.
+  Left: on the phone, with a second phone, to check the report under a sent MMS, a recording
+  sent on, a video attached and played, and a group of three; and the gallery's own picker.
 
 ### S5 · Notifications with reply
 
@@ -1143,6 +1165,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a menu each, and a swap that keeps the pair of numbers on the screen; temperatures go
   through their offsets, so −5 °C are 23 °F. Nineteen cases in `CalculatorTest`, four
   screenshots. Not yet checked on a phone.
+- More scientific keys (the maintainer's idea): a button among the tools shows them upright
+  too (kept), as Samsung's calculator does, but one group at a time so that the screen stays
+  calm (the maintainer found all of them at once too crowded): chips for *Trig* (degrees,
+  "2nd", "hyp", sin, cos, tan), *Powers*, *Log* and *More*, and one row of the chosen group's
+  keys above the digits. On its side the whole grid shows, six to a row. "2nd" turns the angle
+  keys into their inverses (`sin⁻¹` …, in the chosen unit) and `x²` into `x³`, "hyp" makes
+  them hyperbolic, both the inverse hyperbolic; new are `log₂`, `nCr` and `nPr` (exact, whole
+  numbers up to 10000), `mod` (the remainder, with the sign of what is divided, binding as
+  `×`) and "Rand".
+- A programmer's mode (`ProgrammerModel`), from its own button among the tools, in the
+  expression's place as the converter is: whole numbers of 64 bits typed in hexadecimal,
+  decimal, octal or binary (a tap on a base's row), shown in all four at once, with
+  `+ − × ÷ mod`, `<< >>`, `AND OR XOR` (C's binding) and NOT on the number typed last; digits
+  beyond the base are dimmed. Three cases in `CalculatorTest`, three screenshots.
 
 ### W3 · Notes
 
@@ -1215,6 +1251,27 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   the note is deleted for good or expires there; the card in the list and the open page, to
   read and to write, take the colour in the light and the dark theme. Two cases in
   `NotesTest`, two screenshots. Not yet checked on a phone.
+- **Lists go on with Enter.** In a run of text, Enter on a list entry starts the next one: a
+  bullet repeats, a number counts on, a tick starts unticked, the indent stays; Enter on an
+  entry that holds nothing yet leaves the list by taking its marker away, and Enter at a
+  line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
+  the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
+  `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **An insert button with two menus instead of "Insert"** (the maintainer's ideas): a round
+  button over the page's bottom right, where the thumb is, unfolds into *Markdown* (headings,
+  lists, a quote, code, a link, a divider: text as Markdown writes it) and *Components* (a
+  checklist item, a table, a toggle list, note, tip and warning callouts: blocks the note
+  draws), each opening its menu; the bar keeps "Checklist" and the time of the last edit. A
+  case in `NotesTest`, two screenshots.
+- **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
+  file under its own name — the Storage Access Framework's document tree on Android, a Swing
+  chooser on the desktop; the trash is not part of it. Exporting again writes over the files
+  an earlier export left, in place: the folder's documents are listed once (its children, not
+  the folder itself) and nothing is ever deleted (`DocumentTreeFolder`). The folder's grant is
+  taken to last, only the last folder's is kept, and the next picker opens there
+  (`ExportFolderMemory`). The files are written off the UI thread; a failing picker or write
+  ends the export with a message saying how far it got, and a second tap while one runs does
+  nothing. Six cases in `NotesTest`, a screenshot of the menu. Not yet checked on a phone.
 
 ### W4 · Files
 
@@ -1240,7 +1297,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a long press, delete, restore, opening a text file in another app. Samsung's My Files was
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
   of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
-  compressing and extracting, thumbnails of pictures, details of a file, and a grid view.
+  compressing and extracting, details of a file, and a grid view.
+  An own order over the folders (a library by origin and kind, collections, an inbox for new
+  files, a clutter finder), since apps store their files wherever they like: a concept in
+  [FILES-CONCEPT.md](FILES-CONCEPT.md), not started.
+- Previews (from the maintainer's ideas, as in Samsung's My Files): pictures and videos show
+  themselves in their rows (a video with a play mark) and as wide cards among the recent
+  files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
+  (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
+  `FileImage`. The kind's icon stays under a preview until it has loaded.
 
 ### W5 · Weather
 
@@ -1305,6 +1370,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shows upright, the request with retake and keep, the zoom steps. Found: the S24 ignores
   `JPEG_ORIENTATION`, so the camera writes the turn into the photo's EXIF itself. Not yet:
   videos and `VIDEO_CAPTURE`, the flash on a real scene, how it feels in daily use.
+- The shutter's sound is the owner's choice (the maintainer's wish, 2026-12-18): a speaker in
+  the top bar turns it off, kept like the other settings. `MediaActionSound` always plays as
+  enforced audible, through silent mode too, so the camera asks the ringer itself: a silenced
+  phone takes its photos silently. Where the law wants every photo heard
+  (`MediaActionSound.mustPlayShutterSound()`, Japan and Korea) the sound stays on and the
+  speaker says so. Two cases in `CameraTest`.
 
 ### W7 · PDF reader (maybe)
 

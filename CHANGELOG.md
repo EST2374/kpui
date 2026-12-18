@@ -12,19 +12,39 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `PaintScope.soft(bounds, color, blur)`: a soft, fully rounded shape whose edge is blurred, for
   glows, haze and clouds in a `canvas`, which quads with falling alpha showed as rings. Drawn
   as the shadow of a box of no area, so every renderer has it already.
+- The notes' editor has a round insert button that unfolds into a Markdown menu (headings,
+  lists, quote, code, link, divider) and a Components menu (checklist item, table, toggle
+  list, callouts), in place of the bar's single "Insert".
+- The camera example's shutter sound can be turned off, and stays off on a silenced phone;
+  only where the law wants it does it always sound.
 - `Window.pickFiles` and `Window.shareFiles` (roadmap K5): picking files through the platform's
   picker (Android's document picker, a Swing file chooser on the desktop, SDL's file dialog on
   native), each answer a `PickedFile` with name, size, type and readable bytes; sharing files
   out through the system's chooser (on Android staged read-only through a `KpuiShareProvider`),
   and `AndroidFiles.received` hands an app the files another app shared to it.
+- The calculator shows its scientific keys upright on request, one group at a time (Trig,
+  Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
+  `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,
+  decimal, octal and binary with the bitwise operators and the shifts.
+- `kpui-core`: `TextInput.onEnter { event -> }` hands Enter in a text area to the app before
+  it becomes a line break. The `EnterEvent` carries the text and the selection, and
+  `event.replace(start, end, text)` edits it once, while the handler runs, with the caret
+  after the edit. Like every handler it takes the event; `event.propagate()` leaves the break
+  to the field. A soft keyboard's Enter, which commits a line break, arrives the same way.
 - `kpui-core` (Android): `KpuiView.addPlatformView(key, view, inPlace = true)` draws a native
   view where its `PlatformView` lies among kpui's elements, inside their clips and layers,
   instead of above the whole canvas, so what kpui paints later lies over it (roadmap K12). For
   views that draw into the window, such as a `TextureView` with a video or a camera's preview;
   the gallery's videos now take the whole screen with their controls over them.
+- The files example shows pictures and videos as previews, in their rows and as wide cards
+  among the recent files, from the system's thumbnails on Android.
 - A camera example (APPS-ROADMAP.md, W6), photos for now: Camera2 into a `TextureView` drawn
   in place (K12) with the grid, the focus ring and the zoom steps over it, flash, self-timer,
   front and back, and other apps' `IMAGE_CAPTURE`.
+- `kpui-core`: `Div.onPressCancel { }` tells the elements of a press that it ended without a
+  release (it became a scroll or a pinch, a native view took it, or Android sent
+  `ACTION_CANCEL`). The launcher uses it: a pull of the drawer that the system took away left
+  the home screen half faded, like a pale veil, until the drawer was opened once.
 - A files example (APPS-ROADMAP.md, W4): the phone's storage with recent files, categories,
   folders with a path bar, sorting and a search, a selection to share, copy, move, rename and
   delete, and a trash with undo; on Android with access to all files, opening and sharing
@@ -146,6 +166,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the photo picker with a text, group conversations, and announced messages fetched, stored and
   acknowledged; voice messages play in their bubble. The MMS PDUs are built and read in common
   code (`messages/Mms.kt`).
+- The messages example records voice messages and sends videos and files (APPS-ROADMAP.md, S4,
+  second part): a mic button in the composer records with a bar that shows the running time,
+  cancel and stop, and as long as the message still has room for (three minutes at most); a
+  video from the photo picker shows a frame of itself with its length and opens in the viewer;
+  any other file goes as a part of the MMS. An attachment larger than one MMS takes is refused
+  with a word above the composer, and a message the network would not take comes back to the
+  composer instead of going without it. An MMS that asked for a delivery report turns
+  "Delivered" when the network's M-Delivery.ind arrives, and the phone learns its own number
+  from the "to" of the MMS it receives once two senders named it, so group messages find
+  their conversation.
 - `kpui-core`: a drawer and system gestures (roadmap EM2). `Placement.Start` lays a popover
   along the window's left edge, as tall as the window; it slides in, and when it is modal and
   dismissible a drag to the left closes it, as a sheet's drag down does. `Div.systemGestureExclusion()`

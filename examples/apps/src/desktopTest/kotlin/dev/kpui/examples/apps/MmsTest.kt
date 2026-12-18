@@ -1,7 +1,9 @@
 package dev.kpui.examples.apps
 
+import dev.kpui.examples.apps.messages.MmsDeliveryReport
 import dev.kpui.examples.apps.messages.MmsPart
 import dev.kpui.examples.apps.messages.MmsPdu
+import dev.kpui.examples.apps.messages.OwnNumber
 import dev.kpui.examples.apps.messages.mmsConversation
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -175,6 +177,60 @@ class MmsTest {
     }
 
     @Test
+    fun readsTheNetworksReportOnADeliveredMessage() {
+        // Message-Type m-delivery-ind, Message-ID, Date, X-Mms-Status: retrieved.
+        val report = Bytes()
+            .b(0x8C, 0x86)
+            .b(0x98).text("tid")
+            .b(0x8D, 0x92)
+            .b(0x8B).text("0123ABC@mmsc")
+            .b(0x85, 0x04, 0x67, 0x1E, 0x5A, 0x00)
+            .b(0x95, 0x81)
+            .array()
+        val read = assertNotNull(MmsDeliveryReport.parse(report))
+        assertEquals("0123ABC@mmsc", read.messageId)
+        assertTrue(read.retrieved)
+        assertEquals(0x671E5A00L, read.date)
+        // The other phone did not get it: expired. The bubble says nothing new.
+        val expired = Bytes().b(0x8C, 0x86).b(0x8B).text("x").b(0x95, 0x80).array()
+        assertFalse(assertNotNull(MmsDeliveryReport.parse(expired)).retrieved)
+        // Anything else that arrives as a WAP push is no report.
+        assertNull(MmsDeliveryReport.parse(MmsPdu.notifyResponse("T")))
+        // A PDU cut short is not one.
+        assertNull(MmsDeliveryReport.parse(report.copyOf(4)))
+    }
+
+    @Test
+    fun aSentMessageAsksForItsDeliveryReport() {
+        val asking = MmsPdu.sendRequest("T1", listOf("+436641234567"), MmsPdu.slides("", emptyList()), deliveryReport = true)
+        assertTrue(assertNotNull(MmsPdu.parseSendRequest(asking)).deliveryReport)
+        val quiet = MmsPdu.sendRequest("T2", listOf("+436641234567"), MmsPdu.slides("", emptyList()))
+        assertFalse(assertNotNull(MmsPdu.parseSendRequest(quiet)).deliveryReport)
+    }
+
+    @Test
+    fun aVoiceMessageAndAVideoGoInTheirLayout() {
+        val sound = MmsPart("audio/mp4", ByteArray(50), "voice.m4a")
+        // Sounds alone have no layout: every phone plays them one after the other.
+        val mixed = MmsPdu.slides("", listOf(sound))
+        val read = assertNotNull(MmsPdu.parseSendRequest(MmsPdu.sendRequest("T1", listOf("1"), mixed)))
+        assertEquals("application/vnd.wap.multipart.mixed", read.contentType)
+        assertEquals(listOf("audio/mp4"), read.parts.map { it.contentType })
+        assertEquals("audio0.m4a", read.parts[0].name)
+        // A video shows on a slide, like a picture does.
+        val clip = MmsPart("video/mp4", ByteArray(60), "clip.mp4")
+        val shown = MmsPdu.slides("Look", listOf(clip))
+        val readShown = assertNotNull(MmsPdu.parseSendRequest(MmsPdu.sendRequest("T2", listOf("1"), shown)))
+        assertEquals(listOf("application/smil", "video/mp4", "text/plain"), readShown.parts.map { it.contentType })
+        assertTrue("""<video src="video0.mp4"""" in readShown.parts[0].text, readShown.parts[0].text)
+        assertTrue("""<text src="text_0.txt"""" in readShown.parts[0].text, readShown.parts[0].text)
+        // A picture and a recording go together: the layout shows the picture, the sound rides along.
+        val both = MmsPdu.slides("Hi", listOf(MmsPart("image/jpeg", jpeg, "p.jpg"), sound))
+        val readBoth = assertNotNull(MmsPdu.parseSendRequest(MmsPdu.sendRequest("T3", listOf("1"), both)))
+        assertEquals(listOf("application/smil", "image/jpeg", "audio/mp4", "text/plain"), readBoth.parts.map { it.contentType })
+    }
+
+    @Test
     fun aConversationIsTheOthersOfAMessage() {
         val me = "+43 664 9876543"
         // A message to this phone alone is the conversation with its sender.
@@ -192,6 +248,35 @@ class MmsTest {
             listOf("+436641234567", "+4367612345678"),
             mmsConversation("+436641234567", listOf("+4367612345678", me), listOf("0676 12345678"), listOf(me)),
         )
+    }
+
+    @Test
+    fun thePhoneLearnsItsNumberOnceTwoSendersNamedIt() {
+        val me = "+436649876543"
+        // A message for this phone alone names it in To; one sender is not yet enough, as a
+        // message the phone got as Bcc names someone else there.
+        val once = OwnNumber().learn("+436641234567", listOf("$me/TYPE=PLMN"), emptyList())
+        assertNull(once.number)
+        // The same sender again proves nothing new.
+        assertNull(once.learn("+436641234567", listOf(me), emptyList()).number)
+        val twice = once.learn("0676 1112223", listOf(me), emptyList())
+        assertEquals(me, twice.number)
+        // A group's To is everyone, any of whom could be this phone: nothing is learned.
+        assertEquals(OwnNumber(), OwnNumber().learn("+436641234567", listOf(me, "+4367612345678"), emptyList()))
+        // The sender is the other phone, never this one; an e-mail address or a short code is no number.
+        assertEquals(OwnNumber(), OwnNumber().learn("+436641234567", listOf("+436641234567"), emptyList()))
+        assertEquals(OwnNumber(), OwnNumber().learn("news@example.org", listOf("news@example.org"), emptyList()))
+        assertEquals(OwnNumber(), OwnNumber().learn("+436641234567", listOf("6245"), emptyList()))
+        // A wrong first guess, a Bcc from two senders of a list, gives way to the number more senders named.
+        var guess = OwnNumber()
+        for (sender in listOf("+4366411111111", "+4366422222222")) guess = guess.learn(sender, listOf("+4369912345678"), emptyList())
+        assertEquals("+4369912345678", guess.number)
+        for (sender in listOf("+4366433333333", "+4366444444444")) guess = guess.learn(sender, listOf(me), emptyList())
+        assertEquals("+4369912345678", guess.number, "a tie keeps the number taken")
+        guess = guess.learn("+4366455555555", listOf(me), emptyList())
+        assertEquals(me, guess.number)
+        // What it learned is kept as text in the settings, and read back the same.
+        assertEquals(guess, OwnNumber.parse(guess.lines()))
     }
 
     @Test

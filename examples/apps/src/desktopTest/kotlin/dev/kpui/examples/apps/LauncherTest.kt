@@ -303,6 +303,23 @@ class LauncherTest {
         assertFalse(window.shows("Search apps"))
     }
 
+    @Test
+    fun aPullThatTheSystemTakesAwayLetsTheDrawerGlideBack() {
+        // Half the way up, then Android cancels the touch (a widget under the finger kept it):
+        // the home screen stayed half faded until the drawer was opened once.
+        fingerDown(195f, 500f)
+        fingerMove(195f, 440f)
+        fingerMove(195f, 330f)
+        host.renderPng()
+        assertTrue(window.shows("Search apps"), "the drawer follows the finger")
+        window.touchCancel()
+        settle()
+        assertFalse(model.drawerOpen)
+        assertFalse(window.shows("Search apps"))
+        assertTrue(window.shows("09:41"))
+        assertEquals(emptyList(), catalog.launched)
+    }
+
     /** The window's simulated time in milliseconds, which a finger's touches carry. */
     private val now: Long get() = host.timeNanos / 1_000_000L
 

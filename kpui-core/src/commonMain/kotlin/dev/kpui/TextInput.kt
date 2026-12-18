@@ -161,6 +161,7 @@ class TextInput internal constructor(
     private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
     private var caretColor: Color? = null
     private var submitHandler: (() -> Unit)? = null
+    private var enterHandler: ((EnterEvent) -> Unit)? = null
     private var handleStyle: (Div.() -> Unit)? = null
     private var toolbarStyle: (Div.(List<TextAction>) -> Unit)? = null
     private var magnifierStyle: (Div.() -> Unit)? = null
@@ -466,6 +467,16 @@ class TextInput internal constructor(
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
     /**
+     * Hands Enter in a text area to [handler] before it becomes a line break, with the text and
+     * the selection; the handler edits with [EnterEvent.replace]. Like any handler it takes
+     * the event, and the field adds no break of its own, unless it calls
+     * [EnterEvent.propagate]. A soft keyboard's Enter, which commits a line break, arrives the
+     * same way. Nothing happens on a single line, where Enter calls [onSubmit], nor for
+     * Ctrl+Enter (Cmd+Enter on a Mac).
+     */
+    fun onEnter(handler: (EnterEvent) -> Unit): TextInput = apply { enterHandler = handler }
+
+    /**
      * A text area is at least [count] lines tall, and taller as its text grows, up to a height
      * or maximum height the box is given; beyond that it scrolls. No effect on a single line.
      */
@@ -502,6 +513,7 @@ class TextInput internal constructor(
         into.add("selectionColor=$selectionColor")
         if (caretColor != null) into.add("caretColor=$caretColor")
         if (submitHandler != null) into.add("onSubmit")
+        if (enterHandler != null) into.add("onEnter")
         if (includesComposition) into.add("includeComposition")
         super.describe(into)
     }
@@ -957,6 +969,24 @@ class TextInput internal constructor(
         replace(selectionStart, selectionEnd, typed, upstream = true)
     }
 
+    /**
+     * Gives the Enter of a text area to its [onEnter] handler; `true` when the handler took it,
+     * `false` when there is none or it called [InputEvent.propagate], and the field breaks the
+     * line itself.
+     */
+    private fun takeEnter(source: InputEvent): Boolean {
+        val handler = enterHandler ?: return false
+        val event = EnterEvent(value, selectionStart, selectionEnd) { start, end, text -> replace(start, end, text, upstream = false) }
+        event.window = source.window
+        event.bounds = source.bounds
+        try {
+            handler(event)
+        } finally {
+            event.open = false
+        }
+        return !event.propagating
+    }
+
     private fun singleLine(text: String): String = text.filter { it != '\n' && it != '\r' && it != '\t' }
 
     /** Line breaks as one line feed, as a text area keeps them, whatever the platform sends. */
@@ -982,6 +1012,9 @@ class TextInput internal constructor(
         if (event.isCommit) {
             edit.composition = ""
             when {
+                // A soft keyboard's Enter on a text area commits a line break: it meets the same
+                // hook as the key.
+                isMultiLine && text == "\n" && takeEnter(event) -> {}
                 text.isNotEmpty() -> insert(text)
                 // Nothing committed in place of a selection removes it, as Android's input
                 // methods mean when they compose a word away; a line break filtered from a
@@ -1196,7 +1229,7 @@ class TextInput internal constructor(
             Keys.Enter -> {
                 val submit = submitHandler
                 when {
-                    isMultiLine && !mods.primary -> insert("\n")
+                    isMultiLine && !mods.primary -> if (!takeEnter(event)) insert("\n")
                     submit != null -> submit()
                     else -> event.propagate()
                 }
