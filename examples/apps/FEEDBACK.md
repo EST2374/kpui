@@ -937,3 +937,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
     *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
     bottom and was there, as `VirtualList` already does.
+116. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
+    preview focuses on a tap and changes the mode on a swipe; `onMouseUp` comes before
+    `onClick`, and a drag that ends on the element is still its click, so the view keeps where
+    the finger went down and a flag that the next click skips. An element inside it (the
+    exposure slider) consumes its press, but a drag that leaves it ends on the preview, which
+    then sees a release and a click without a press. *Would help:* an `onSwipe` (or
+    `onDrag` with start, move and end) that claims the press so that no click follows, as
+    `onLongPress` does.
+117. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
+    through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
+    *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
+118. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
+    and a `View` of its own for it kept the many turns a second from rendering the camera's
+    whole screen again.

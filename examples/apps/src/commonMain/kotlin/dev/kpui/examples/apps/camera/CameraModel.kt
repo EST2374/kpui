@@ -16,13 +16,18 @@ enum class Facing { Back, Front }
 /** The flash for a photo: never, when the scene is dark, always. */
 enum class Flash(val label: String) { Off("Flash off"), Auto("Flash auto"), On("Flash on") }
 
+/** What the shutter makes: a photo, or a video while it is held on. */
+enum class CaptureMode(val label: String) { Photo("Photo"), Video("Video") }
+
 /** A wait between the shutter and the photo, for a picture one is in. */
 enum class SelfTimer(val seconds: Int, val label: String) { Off(0, "Timer off"), Three(3, "3 seconds"), Ten(10, "10 seconds") }
 
 /**
  * What a camera that opened can do: a camera facing the other way, a flash, its zoom from
- * [minZoom] to [maxZoom] (below 1 a wider lens), and its preview's shape upright,
- * [aspect] = height over width (4:3 sensors give 4/3).
+ * [minZoom] to [maxZoom] (below 1 a wider lens), its preview's shape upright,
+ * [aspect] = height over width (4:3 sensors give 4/3, a video's 16:9 gives 16/9), and how
+ * much brighter or darker it can expose than it would by itself, from [minExposure] to
+ * [maxExposure] in steps of [exposureStep], all in EV (0 to 0 where it cannot).
  */
 data class CameraInfo(
     val hasOtherSide: Boolean,
@@ -30,10 +35,13 @@ data class CameraInfo(
     val minZoom: Float,
     val maxZoom: Float,
     val aspect: Float = 4f / 3f,
+    val minExposure: Float = 0f,
+    val maxExposure: Float = 0f,
+    val exposureStep: Float = 1f / 3f,
 )
 
-/** A photo that was taken: [uri] names it for other apps, [picture] shows it. */
-class Shot(val uri: String, val picture: ImageRequest?)
+/** A photo or a [video] that was taken: [uri] names it for other apps, [picture] shows it. */
+class Shot(val uri: String, val picture: ImageRequest?, val video: Boolean = false)
 
 /** What the camera hardware tells the model, always on the UI thread. */
 interface CameraListener {
@@ -43,11 +51,20 @@ interface CameraListener {
     /** The camera could not be opened or was lost (another app took it); [reason] says why. */
     fun failed(reason: String)
 
-    /** A photo was taken and kept. */
+    /** A photo was taken and kept, or a video's recording ended and was kept. */
     fun captured(shot: Shot)
 
-    /** Taking a photo failed. */
+    /** Taking a photo failed, or a video could not be started or kept. */
     fun captureFailed()
+
+    /** A video's recording runs (after [CameraHardware.startRecording]). */
+    fun recordingStarted() {}
+
+    /**
+     * How the phone is turned in the plane of its screen, from 0 to 359 degrees clockwise from
+     * upright, or `null` while it lies flat and no side is up.
+     */
+    fun tilted(degrees: Int?) {}
 
     /**
      * The preview shows a QR code holding [text]; told again for every frame that shows it
@@ -64,8 +81,11 @@ interface CameraHardware {
     /** The key of the platform view the preview is drawn in. */
     val previewKey: Any
 
-    /** Opens the camera facing [facing] and tells [listener] how it went; closes the one open. */
-    fun open(facing: Facing, listener: CameraListener)
+    /**
+     * Opens the camera facing [facing], ready for [mode] (a video has a stream of its own and
+     * the 16:9 shape), and tells [listener] how it went; closes the one open.
+     */
+    fun open(facing: Facing, mode: CaptureMode, listener: CameraListener)
 
     /** Closes the camera: the app is in the background. */
     fun close()
@@ -75,6 +95,21 @@ interface CameraHardware {
 
     /** Focuses and meters on the point [x], [y] of the preview, each from 0 to 1. */
     fun focus(x: Float, y: Float)
+
+    /** Exposes [ev] brighter (or darker, below 0) than the camera would by itself. */
+    fun exposure(ev: Float) {}
+
+    /** The flash's light kept on while filming, or off again. */
+    fun torch(on: Boolean) {}
+
+    /**
+     * Starts a video, with the microphone's sound if [audio], with the start's sound if
+     * [sound]; [CameraListener.recordingStarted] or [CameraListener.captureFailed] follows.
+     */
+    fun startRecording(audio: Boolean, sound: Boolean)
+
+    /** Ends the video and keeps it; [CameraListener.captured] or [CameraListener.captureFailed] follows. */
+    fun stopRecording()
 
     /**
      * Whether the law of the place wants every photo heard (Japan and Korea, for one): then
@@ -117,10 +152,11 @@ sealed class CameraState {
 }
 
 /**
- * The camera app of APPS-ROADMAP.md (W6): a preview with a shutter, the front and back
- * cameras, the flash, a self-timer, zoom by pinch or by the steps of the lenses, a tap to
- * focus, a grid, and the last photo, which opens in the gallery. When another app asks for a
- * photo ([request]), the photo taken is shown to be kept or taken again.
+ * The camera app of APPS-ROADMAP.md (W6): a preview with a shutter, photos and videos, the
+ * front and back cameras, the flash (a light while filming), a self-timer, zoom by pinch or by
+ * the steps of the lenses, a tap to focus with a slider for the exposure beside it, a grid
+ * with a level, and the last photo or video, which opens in the gallery. When another app asks
+ * for a photo ([request]), the photo taken is shown to be kept or taken again.
  *
  * The flash, the timer, the grid and the side are kept in [settings]; the camera is opened in
  * [resume] and closed in [pause], as Android wants it given back while the app is away.
@@ -157,6 +193,37 @@ class CameraModel(
     /** Whether the next photo will sound: the setting, or the law. */
     val soundOn: Boolean get() = sound || hardware.soundRequired
 
+    /** Photo or video; the app always starts with photos, as phones' cameras do. */
+    var mode: CaptureMode by state(CaptureMode.Photo)
+        private set
+
+    /** Whether a video is being recorded. */
+    var recording: Boolean by state(false)
+        private set
+
+    /** How long the video being recorded runs, in seconds. */
+    var recordedSeconds: Int by state(0)
+        private set
+
+    /** Whether the flash's light is on while filming: the flash button in video mode. */
+    var light: Boolean by state(false)
+        private set
+
+    /** The exposure set by the slider beside the focus ring, in EV; 0 is the camera's own. */
+    var exposure: Float by state(0f)
+        private set
+
+    /**
+     * How the phone is turned, from 0 to 359 degrees clockwise from upright, `null` when it
+     * lies flat: the grid's level follows it.
+     */
+    var tilt: Int? by state(null)
+        private set
+
+    // Whether videos may have sound: `null` until the microphone was asked for.
+    private var microphone: Boolean? = null
+    private var recordJob: Job? = null
+
     /** The zoom now, 1 for the main lens. */
     var zoom: Float by state(1f)
         private set
@@ -181,12 +248,14 @@ class CameraModel(
     var pending: Shot? by state(null)
         private set
 
-    /** Where the user tapped to focus last, from 0 to 1 over the preview, and how often. */
+    /**
+     * Where the user tapped to focus last, from 0 to 1 over the preview; `null` once the ring
+     * and its exposure slider faded.
+     */
     var focusPoint: Pair<Float, Float>? by state(null)
         private set
 
-    var focusTaps: Int by state(0)
-        private set
+    private var ringJob: Job? = null
 
     /**
      * Whether the camera looks for QR codes in the preview, as Samsung's does: on unless the
@@ -227,10 +296,11 @@ class CameraModel(
         }
     }
 
-    /** The app went away: the camera is given back, and a running self-timer stops. */
+    /** The app went away: the camera is given back, a video is kept, and a running self-timer stops. */
     fun pause() {
         visible = false
         cancelTimer()
+        if (recording) endRecording()
         codeJob?.cancel()
         codeJob = null
         code = null
@@ -252,7 +322,7 @@ class CameraModel(
 
     private fun open() {
         status = CameraState.Opening
-        hardware.open(facing, this)
+        hardware.open(facing, mode, this)
     }
 
     override fun opened(info: CameraInfo) {
@@ -260,11 +330,15 @@ class CameraModel(
         hardware.scanCodes(scanning && pending == null)
         zoom = 1f.coerceIn(info.minZoom, info.maxZoom)
         hardware.zoom(zoom)
+        // A camera opened again starts from its own exposure, and the light comes back on.
+        exposure = 0f
+        if (mode == CaptureMode.Video && light && info.hasFlash) hardware.torch(true)
     }
 
     override fun failed(reason: String) {
         cancelTimer()
         capturing = false
+        stopClock()
         status = CameraState.Failed(reason)
     }
 
@@ -352,12 +426,47 @@ class CameraModel(
 
     override fun captureFailed() {
         capturing = false
-        say("Could not take the photo")
+        val video = recording || mode == CaptureMode.Video
+        stopClock()
+        say(if (video) "Could not record the video" else "Could not take the photo")
     }
 
-    /** The shutter: a photo now, or after the self-timer. A second press stops the timer. */
+    override fun recordingStarted() {
+        capturing = false
+        recording = true
+        recordedSeconds = 0
+        recordJob?.cancel()
+        recordJob = launch {
+            while (true) {
+                delay(1000)
+                recordedSeconds++
+            }
+        }
+    }
+
+    private fun endRecording() {
+        stopClock()
+        capturing = true
+        hardware.stopRecording()
+    }
+
+    private fun stopClock() {
+        recordJob?.cancel()
+        recordJob = null
+        recording = false
+    }
+
+    /**
+     * The shutter: a photo now, or after the self-timer; in video mode the start of a video
+     * (after the timer too), and its end. A second press stops the timer.
+     */
     fun shutter() {
-        if (status !is CameraState.Ready || capturing || pending != null) return
+        if (status !is CameraState.Ready || pending != null) return
+        if (recording) {
+            endRecording()
+            return
+        }
+        if (capturing) return
         if (timerJob != null) {
             cancelTimer()
             return
@@ -379,8 +488,43 @@ class CameraModel(
 
     private fun take() {
         capturing = true
+        if (mode == CaptureMode.Video) {
+            hardware.startRecording(audio = microphone ?: (asker == null), sound = soundOn)
+            return
+        }
         shots++
         hardware.capture(flash, soundOn)
+    }
+
+    /**
+     * Photos or videos: the camera opens again for the other, as a video wants a stream and a
+     * shape of its own. Not while a photo or a video is being taken, nor for another app's
+     * photo. The first time videos are chosen, the microphone is asked for.
+     */
+    fun switchMode(to: CaptureMode) {
+        if (to == mode || request || recording || capturing) return
+        cancelTimer()
+        mode = to
+        light = false
+        focusPoint = null
+        if (to == CaptureMode.Video) askMicrophone()
+        if (status is CameraState.Ready) open()
+    }
+
+    /** The mode on the other side of [mode], for a swipe that way: [next] towards the end. */
+    fun swipeMode(next: Boolean) {
+        val index = mode.ordinal + if (next) 1 else -1
+        CaptureMode.entries.getOrNull(index)?.let { switchMode(it) }
+    }
+
+    private fun askMicrophone() {
+        val asker = asker ?: return
+        launch {
+            val first = microphone == null
+            val allowed = asker.ask(PermissionRequest(listOf(MICROPHONE), ask = first))[MICROPHONE] == PermissionState.Granted
+            microphone = allowed
+            if (!allowed && first) say("Videos are recorded without sound")
+        }
     }
 
     private fun cancelTimer() {
@@ -392,7 +536,7 @@ class CameraModel(
     /** Turns to the camera on the other side. */
     fun switchSide() {
         val ready = status as? CameraState.Ready ?: return
-        if (!ready.info.hasOtherSide || capturing) return
+        if (!ready.info.hasOtherSide || capturing || recording) return
         cancelTimer()
         facing = if (facing == Facing.Back) Facing.Front else Facing.Back
         settings[FACING] = facing.name
@@ -400,8 +544,13 @@ class CameraModel(
         open()
     }
 
-    /** The next flash mode: off, auto, on. */
+    /** The next flash mode: off, auto, on; while filming, the light on or off. */
     fun nextFlash() {
+        if (mode == CaptureMode.Video) {
+            light = !light
+            if (status is CameraState.Ready) hardware.torch(light)
+            return
+        }
         flash = Flash.entries[(flash.ordinal + 1) % Flash.entries.size]
         settings[FLASH] = flash.name
     }
@@ -448,18 +597,48 @@ class CameraModel(
         return if (steps.size > 1) steps else emptyList()
     }
 
-    /** A tap on the preview at [x], [y] (0 to 1): focus and exposure there. */
+    /**
+     * A tap on the preview at [x], [y] (0 to 1): focus and exposure there. The exposure the
+     * slider set for the last point starts again from the camera's own.
+     */
     fun focusAt(x: Float, y: Float) {
         if (status !is CameraState.Ready) return
         focusPoint = x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
-        focusTaps++
         hardware.focus(x, y)
-        // The ring shows where it focused for a moment, as cameras do.
-        val tap = focusTaps
-        launch {
-            delay(FOCUS_RING_MILLIS)
-            if (focusTaps == tap) focusPoint = null
+        if (exposure != 0f) {
+            exposure = 0f
+            hardware.exposure(0f)
         }
+        keepRing()
+    }
+
+    // The ring shows where it focused for a moment, as cameras do; moving its slider keeps it.
+    private fun keepRing() {
+        ringJob?.cancel()
+        ringJob = launch {
+            delay(FOCUS_RING_MILLIS)
+            focusPoint = null
+            ringJob = null
+        }
+    }
+
+    /** Whether the camera can expose brighter or darker than it would: the slider shows. */
+    val canExpose: Boolean
+        get() = (status as? CameraState.Ready)?.info?.let { it.maxExposure > it.minExposure } == true
+
+    /** Sets the exposure to [ev], on the camera's steps and within its range. */
+    fun exposeTo(ev: Float) {
+        val info = (status as? CameraState.Ready)?.info ?: return
+        if (info.maxExposure <= info.minExposure) return
+        if (focusPoint != null) keepRing()
+        val next = ((ev / info.exposureStep).roundToInt() * info.exposureStep).coerceIn(info.minExposure, info.maxExposure)
+        if (next == exposure) return
+        exposure = next
+        hardware.exposure(next)
+    }
+
+    override fun tilted(degrees: Int?) {
+        if (degrees != tilt) tilt = degrees
     }
 
     /** Opens the last photo in the gallery. */
@@ -490,10 +669,13 @@ class CameraModel(
         /** Android's camera permission. */
         const val CAMERA = "android.permission.CAMERA"
 
+        /** Android's microphone permission, for a video's sound. */
+        const val MICROPHONE = "android.permission.RECORD_AUDIO"
+
         const val MESSAGE_MILLIS = 3000L
 
-        /** How long the focus ring stays. */
-        const val FOCUS_RING_MILLIS = 1500L
+        /** How long the focus ring stays: long enough to reach for its exposure slider. */
+        const val FOCUS_RING_MILLIS = 3000L
 
         private const val FACING = "facing"
         private const val FLASH = "flash"
@@ -513,7 +695,10 @@ class CameraModel(
  * with [info], and each photo it "takes" is the next of [pictures] (or none).
  */
 class SampleCamera(
-    private val info: CameraInfo = CameraInfo(hasOtherSide = true, hasFlash = true, minZoom = 0.6f, maxZoom = 10f),
+    private val info: CameraInfo = CameraInfo(
+        hasOtherSide = true, hasFlash = true, minZoom = 0.6f, maxZoom = 10f,
+        minExposure = -2f, maxExposure = 2f, exposureStep = 1f / 3f,
+    ),
     private val pictures: (Int) -> ImageRequest? = { null },
 ) : CameraHardware {
     override val previewKey: Any = "camera-preview"
@@ -531,11 +716,11 @@ class SampleCamera(
 
     private var taken = 0
 
-    override fun open(facing: Facing, listener: CameraListener) {
-        calls.add("open $facing")
+    override fun open(facing: Facing, mode: CaptureMode, listener: CameraListener) {
+        calls.add(if (mode == CaptureMode.Video) "open $facing video" else "open $facing")
         this.listener = listener
         val reason = failure
-        if (reason != null) listener.failed(reason) else listener.opened(info)
+        if (reason != null) listener.failed(reason) else listener.opened(if (mode == CaptureMode.Video) info.copy(aspect = 16f / 9f) else info)
     }
 
     override fun close() {
@@ -548,6 +733,32 @@ class SampleCamera(
 
     override fun focus(x: Float, y: Float) {
         calls.add("focus")
+    }
+
+    override fun exposure(ev: Float) {
+        calls.add("exposure ${(ev * 100).roundToInt() / 100f}")
+    }
+
+    override fun torch(on: Boolean) {
+        calls.add(if (on) "torch on" else "torch off")
+    }
+
+    private var videos = 0
+
+    override fun startRecording(audio: Boolean, sound: Boolean) {
+        calls.add(if (audio) "record" else "record silent")
+        if (answerAtOnce) listener?.recordingStarted()
+    }
+
+    override fun stopRecording() {
+        calls.add("stop")
+        videos++
+        listener?.captured(Shot("sample:video/$videos", pictures(videos), video = true))
+    }
+
+    /** As if the phone were turned [degrees] clockwise from upright, `null` lying flat. */
+    fun turn(degrees: Int?) {
+        listener?.tilted(degrees)
     }
 
     /** As [CameraHardware.soundRequired]: set it to try a place whose law wants the sound. */

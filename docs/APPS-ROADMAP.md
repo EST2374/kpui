@@ -1391,6 +1391,23 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   phone takes its photos silently. Where the law wants every photo heard
   (`MediaActionSound.mustPlayShutterSound()`, Japan and Korea) the sound stays on and the
   speaker says so. Two cases in `CameraTest`.
+- Videos and more of what phones' cameras have (the maintainer's wish "Kamera: weitere
+  moderne Features", 2026-12-18). PHOTO and VIDEO under the preview, or a swipe across it;
+  a swipe up or down turns to the other camera, as on Samsung's. Videos are recorded with
+  `MediaRecorder` from a persistent input surface that the session has from the start (16:9,
+  at most 1920 × 1080, H.264 at 17 Mbit/s, AAC sound), so that the recording starts without
+  making the session again; the microphone is asked for the first time videos are chosen, and
+  without it they are silent. The red shutter starts and ends a video (the volume keys and the
+  self-timer too), the time runs over the preview, the flash button is a light while filming,
+  and a video goes to `DCIM/Camera` with the start's and end's sounds; the app going away
+  keeps it. A tap's focus ring has a slider beside it for the exposure (dragged up brighter,
+  within the camera's `CONTROL_AE_COMPENSATION_RANGE`); once the ring has gone, a badge shows
+  the exposure and gives the camera's own back. With the grid on, a level shows how far the
+  phone is turned from upright or landscape (`OrientationEventListener`), yellow within a
+  degree. Tests in `CameraTest`, screenshots `camera-video` and `camera-exposure`. Not yet:
+  `VIDEO_CAPTURE` for other apps, a photo while filming, pausing a video, 4K and 60 frames,
+  stabilisation; the level's direction and the video's turn are guesses until checked on the
+  S24.
 
 ### W7 · PDF reader (maybe)
 

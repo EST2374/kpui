@@ -1213,6 +1213,29 @@ private fun appShots(shot: Shot) {
         model.shutter()
     }
     camera("camera-request", request = true) { it.shutter() }
+    // A video being recorded for a minute and a quarter; the exposure set brighter beside the
+    // focus ring, and the grid's level with the phone turned a little.
+    fun cameraWindow(name: String, setUp: (dev.kpui.examples.apps.camera.CameraModel, dev.kpui.examples.apps.camera.SampleCamera, HeadlessWindow) -> Unit) {
+        val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })
+        val model = dev.kpui.examples.apps.camera.CameraModel(hardware)
+        model.resume()
+        shot(name, 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.camera.CameraView(model) }) { window ->
+            setUp(model, hardware, window)
+            window.renderFrame()
+        }
+    }
+    cameraWindow("camera-video") { model, _, window ->
+        model.switchMode(dev.kpui.examples.apps.camera.CaptureMode.Video)
+        model.nextFlash()
+        model.shutter()
+        window.advance(75_000)
+    }
+    cameraWindow("camera-exposure") { model, hardware, _ ->
+        model.toggleGrid()
+        hardware.turn(4)
+        model.focusAt(0.4f, 0.45f)
+        model.exposeTo(1f)
+    }
     // A QR code in the picture: its chip over the preview, above the zoom.
     fun cameraCode(name: String, text: String) {
         val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })

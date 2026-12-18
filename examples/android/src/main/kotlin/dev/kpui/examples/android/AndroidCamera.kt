@@ -3,6 +3,7 @@ package dev.kpui.examples.android
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
@@ -19,12 +20,15 @@ import android.media.AudioManager
 import android.media.ExifInterface
 import android.media.ImageReader
 import android.media.MediaActionSound
+import android.media.MediaCodec
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Size
 import android.view.OrientationEventListener
@@ -35,6 +39,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.camera.CameraHardware
 import dev.kpui.examples.apps.camera.CameraInfo
 import dev.kpui.examples.apps.camera.CameraListener
+import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.Facing
 import dev.kpui.examples.apps.camera.Flash
 import dev.kpui.examples.apps.camera.ScannedCode
@@ -60,6 +65,10 @@ import java.util.Locale
  * itself, and only the photos are turned by how the phone is held ([OrientationEventListener]).
  * Photos go to `DCIM/Camera` through the media store; for another app's request,
  * into a file of the cache until the user keeps it ([requested]).
+ *
+ * Videos are recorded with `MediaRecorder` from a persistent input surface, which the camera's
+ * session has as its second stream from the start (in 16:9, at most 1920 × 1080), so that a
+ * recording starts without making the session again; they go to `DCIM/Camera` too.
  */
 internal class AndroidCamera(
     private val context: Context,
@@ -99,9 +108,25 @@ internal class AndroidCamera(
     private var preview: CaptureRequest.Builder? = null
     private var characteristics: CameraCharacteristics? = null
     private var facing = Facing.Back
+    private var mode = CaptureMode.Photo
     // Each open counts up: answers for a camera closed meanwhile are dropped.
     private var generation = 0
     private var wanted: Facing? = null
+    private var wantedMode = CaptureMode.Photo
+
+    // Video: the encoder's input, kept for the session's life; the recorder and the request
+    // that feeds it only while a video is recorded, and where it goes.
+    private var recorderSurface: Surface? = null
+    private var videoSize = Size(1920, 1080)
+    private var recorder: MediaRecorder? = null
+    private var record: CaptureRequest.Builder? = null
+    private var videoUri: Uri? = null
+    private var videoFile: ParcelFileDescriptor? = null
+    private var exposureIndex = 0
+    private var torchOn = false
+    private var lastTilt: Int? = -1
+    // The preview's surface in the session: a video's request targets the same one.
+    private var previewSurface: Surface? = null
     private var zoom = 1f
     private var deviceDegrees = 0
     private var flashFor: Flash = Flash.Off
@@ -113,6 +138,12 @@ internal class AndroidCamera(
     private val orientation = object : OrientationEventListener(context) {
         override fun onOrientationChanged(degrees: Int) {
             if (degrees != ORIENTATION_UNKNOWN) deviceDegrees = ((degrees + 45) / 90 * 90) % 360
+            // On the main thread (the listener has no handler of its own): for the level.
+            val tilt = if (degrees == ORIENTATION_UNKNOWN) null else degrees
+            if (tilt != lastTilt) {
+                lastTilt = tilt
+                listener?.tilted(tilt)
+            }
         }
     }
 
@@ -121,12 +152,15 @@ internal class AndroidCamera(
         // Drawn in place (K12): what the camera paints over the preview lies on it.
         host.addPlatformView(previewKey, texture, inPlace = true)
         sound.load(MediaActionSound.SHUTTER_CLICK)
+        sound.load(MediaActionSound.START_VIDEO_RECORDING)
+        sound.load(MediaActionSound.STOP_VIDEO_RECORDING)
     }
 
-    override fun open(facing: Facing, listener: CameraListener) {
+    override fun open(facing: Facing, mode: CaptureMode, listener: CameraListener) {
         close()
         this.listener = listener
         wanted = facing
+        wantedMode = mode
         orientation.enable()
         if (texture.isAvailable) start()
         // Otherwise once the preview's surface is there: onSurfaceTextureAvailable.
@@ -144,6 +178,9 @@ internal class AndroidCamera(
         val chars = manager.getCameraCharacteristics(id)
         characteristics = chars
         this.facing = facing
+        this.mode = wantedMode
+        exposureIndex = 0
+        torchOn = false
         val gen = ++generation
         try {
             manager.openCamera(id, object : CameraDevice.StateCallback() {
@@ -177,6 +214,7 @@ internal class AndroidCamera(
 
     private fun startSession(camera: CameraDevice, chars: CameraCharacteristics, gen: Int) {
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return fail("The camera could not be opened")
+        if (mode == CaptureMode.Video) return startVideoSession(camera, chars, map, gen)
         // 4:3, the sensor's own shape: the whole picture, as the photo will have it.
         val still = map.getOutputSizes(ImageFormat.JPEG).filter { isFourThree(it) }.maxByOrNull { it.width.toLong() * it.height }
             ?: map.getOutputSizes(ImageFormat.JPEG).maxBy { it.width.toLong() * it.height }
@@ -186,6 +224,7 @@ internal class AndroidCamera(
         val surfaceTexture = texture.surfaceTexture ?: return fail("The camera could not be opened")
         surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
         val surface = Surface(surfaceTexture)
+        previewSurface = surface
         val jpeg = ImageReader.newInstance(still.width, still.height, ImageFormat.JPEG, 2)
         jpeg.setOnImageAvailableListener({ r ->
             val image = r.acquireNextImage() ?: return@setOnImageAvailableListener
@@ -228,6 +267,224 @@ internal class AndroidCamera(
                 }
             }
         }, main)
+    }
+
+    /**
+     * The session for videos: the preview and the encoder's surface, both 16:9 (the preview
+     * shows what the video will hold). No photos and no QR codes meanwhile.
+     */
+    private fun startVideoSession(camera: CameraDevice, chars: CameraCharacteristics, map: android.hardware.camera2.params.StreamConfigurationMap, gen: Int) {
+        val sizes = map.getOutputSizes(MediaRecorder::class.java) ?: emptyArray()
+        videoSize = sizes.filter { isSixteenNine(it) && it.width <= 1920 && it.height <= 1080 }.maxByOrNull { it.width.toLong() * it.height }
+            ?: sizes.filter { it.width <= 1920 && it.height <= 1080 }.maxByOrNull { it.width.toLong() * it.height } ?: Size(1280, 720)
+        val previewSize = map.getOutputSizes(SurfaceTexture::class.java)
+            .filter { it.width * videoSize.height == it.height * videoSize.width && it.width <= 1920 }
+            .maxByOrNull { it.width.toLong() * it.height } ?: videoSize
+        val surfaceTexture = texture.surfaceTexture ?: return fail("The camera could not be opened")
+        surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
+        val surface = Surface(surfaceTexture)
+        previewSurface = surface
+        val input = try {
+            persistentSurface()
+        } catch (e: Exception) {
+            return fail("Videos cannot be recorded on this phone")
+        }
+        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+            addTarget(surface)
+            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+        }
+        preview = request
+        @Suppress("DEPRECATION") // SessionConfiguration is API 28; this one runs on all.
+        camera.createCaptureSession(listOf(surface, input), object : CameraCaptureSession.StateCallback() {
+            override fun onConfigured(s: CameraCaptureSession) {
+                if (gen != generation) {
+                    s.close()
+                    return
+                }
+                session = s
+                applyZoom(request)
+                repeat()
+                listener?.opened(info(chars))
+            }
+
+            override fun onConfigureFailed(s: CameraCaptureSession) {
+                if (gen == generation) fail("The camera could not be opened")
+            }
+        }, main)
+    }
+
+    /**
+     * The encoder's input surface for this session: given its size and format by a recorder
+     * that is prepared and let go at once, as a session needs a surface that is ready (the way
+     * of Android's own Camera2Video sample). Made for each session, as the other camera may
+     * record at another size.
+     */
+    private fun persistentSurface(): Surface {
+        recorderSurface?.release()
+        recorderSurface = null
+        val surface = MediaCodec.createPersistentInputSurface()
+        val probe = File(context.cacheDir, "camera-probe.mp4")
+        newRecorder(surface, audio = false).apply {
+            setOutputFile(probe.path)
+            prepare()
+            release()
+        }
+        probe.delete()
+        recorderSurface = surface
+        return surface
+    }
+
+    @Suppress("DEPRECATION") // MediaRecorder(Context) is API 31.
+    private fun newRecorder(surface: Surface, audio: Boolean): MediaRecorder {
+        val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
+        return recorder.apply {
+            if (audio) setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
+            setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            setVideoEncodingBitRate(VIDEO_BITRATE)
+            setVideoFrameRate(30)
+            setVideoSize(videoSize.width, videoSize.height)
+            setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            if (audio) {
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioEncodingBitRate(128_000)
+                setAudioSamplingRate(48_000)
+            }
+            setInputSurface(surface)
+        }
+    }
+
+    override fun startRecording(audio: Boolean, sound: Boolean) {
+        val camera = device
+        val s = session
+        val input = recorderSurface
+        val chars = characteristics
+        val previewRequest = preview
+        val shown = previewSurface
+        if (camera == null || s == null || input == null || chars == null || previewRequest == null || shown == null || mode != CaptureMode.Video) {
+            listener?.captureFailed()
+            return
+        }
+        soundFor = sound
+        val sensor = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        val hint = if (facing == Facing.Front) (sensor - deviceDegrees + 360) % 360 else (sensor + deviceDegrees) % 360
+        // The microphone only where it is allowed: the model asked, but it may have been taken back.
+        val withSound = audio && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val uri = runCatching { newVideo() }.getOrNull()
+        val file = uri?.let { runCatching { context.contentResolver.openFileDescriptor(it, "w") }.getOrNull() }
+        if (uri == null || file == null) {
+            uri?.let { context.contentResolver.delete(it, null, null) }
+            listener?.captureFailed()
+            return
+        }
+        try {
+            val target = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                addTarget(shown)
+                addTarget(input)
+                set(CaptureRequest.CONTROL_AF_MODE, previewRequest.get(CaptureRequest.CONTROL_AF_MODE) ?: CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
+                if (torchOn) set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+                applyZoom(this)
+            }
+            val next = newRecorder(input, withSound).apply {
+                setOutputFile(file.fileDescriptor)
+                setOrientationHint(hint)
+                prepare()
+            }
+            if (shouldSound()) sound.play(MediaActionSound.START_VIDEO_RECORDING)
+            record = target
+            recorder = next
+            videoUri = uri
+            videoFile = file
+            repeat()
+            next.start()
+        } catch (e: Exception) {
+            recorder?.release()
+            recorder = null
+            record = null
+            runCatching { file.close() }
+            context.contentResolver.delete(uri, null, null)
+            videoUri = null
+            videoFile = null
+            repeat()
+            listener?.captureFailed()
+            return
+        }
+        listener?.recordingStarted()
+    }
+
+    override fun stopRecording() {
+        val active = recorder ?: run {
+            listener?.captureFailed()
+            return
+        }
+        val uri = videoUri
+        val file = videoFile
+        recorder = null
+        record = null
+        videoUri = null
+        videoFile = null
+        // Stopping right after the start has no frame to keep: MediaRecorder throws, and the
+        // video is not kept.
+        val kept = try {
+            active.stop()
+            true
+        } catch (e: RuntimeException) {
+            false
+        }
+        active.release()
+        runCatching { file?.close() }
+        if (shouldSound()) sound.play(MediaActionSound.STOP_VIDEO_RECORDING)
+        repeat()
+        if (uri == null) {
+            listener?.captureFailed()
+            return
+        }
+        if (!kept) {
+            context.contentResolver.delete(uri, null, null)
+            listener?.captureFailed()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+        }
+        listener?.captured(Shot(uri.toString(), ContentImage(context, uri, thumbnail = true), video = true))
+    }
+
+    /** A new, still pending video in `DCIM/Camera`. */
+    private fun newVideo(): Uri? {
+        val name = "VID_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/Camera")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+        }
+        return context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+    }
+
+    override fun exposure(ev: Float) {
+        val step = characteristics?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: return
+        val range = characteristics?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: return
+        exposureIndex = Math.round(ev / step).coerceIn(range.lower, range.upper)
+        preview?.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
+        record?.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
+        repeat()
+    }
+
+    override fun torch(on: Boolean) {
+        if (characteristics?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) != true) return
+        torchOn = on
+        val flash = if (on) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF
+        preview?.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+        preview?.set(CaptureRequest.FLASH_MODE, flash)
+        record?.set(CaptureRequest.FLASH_MODE, flash)
+        repeat()
     }
 
     /** A reader of small frames (at most 1280 wide, 4:3 where it can) for the QR codes. */
@@ -286,11 +543,17 @@ internal class AndroidCamera(
     private fun info(chars: CameraCharacteristics): CameraInfo {
         val (min, max) = zoomRange(chars)
         val other = if (facing == Facing.Back) Facing.Front else Facing.Back
+        val step = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
+        val range = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
         return CameraInfo(
             hasOtherSide = cameraFor(other) != null,
             hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
             minZoom = min,
             maxZoom = max,
+            aspect = if (mode == CaptureMode.Video) videoSize.width.toFloat() / videoSize.height else 4f / 3f,
+            minExposure = if (range != null && step > 0f) range.lower * step else 0f,
+            maxExposure = if (range != null && step > 0f) range.upper * step else 0f,
+            exposureStep = if (step > 0f) step else 1f / 3f,
         )
     }
 
@@ -310,7 +573,8 @@ internal class AndroidCamera(
 
     private fun repeat() {
         val s = session ?: return
-        val request = preview ?: return
+        // While a video is recorded, its request (the preview and the encoder) repeats.
+        val request = record ?: preview ?: return
         try {
             s.setRepeatingRequest(request.build(), exposureWatcher, main)
         } catch (e: Exception) {
@@ -319,10 +583,13 @@ internal class AndroidCamera(
     }
 
     override fun close() {
+        // A video being recorded is kept: the app went away, or the camera turned.
+        if (recorder != null) stopRecording()
         generation++
         wanted = null
         waitingForExposure = false
         orientation.disable()
+        lastTilt = -1
         try {
             session?.close()
         } catch (e: Exception) {
@@ -335,12 +602,17 @@ internal class AndroidCamera(
         reader = null
         scanner = null
         preview = null
+        previewSurface?.release()
+        previewSurface = null
+        recorderSurface?.release()
+        recorderSurface = null
     }
 
     override fun zoom(ratio: Float) {
         zoom = ratio
         val request = preview ?: return
         applyZoom(request)
+        record?.let { applyZoom(it) }
         repeat()
     }
 
@@ -376,14 +648,20 @@ internal class AndroidCamera(
         val cx = (sx * active.width()).toInt().coerceIn(half, active.width() - half)
         val cy = (sy * active.height()).toInt().coerceIn(half, active.height() - half)
         val region = arrayOf(MeteringRectangle(cx - half, cy - half, half * 2, half * 2, MeteringRectangle.METERING_WEIGHT_MAX - 1))
-        if ((chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0) request.set(CaptureRequest.CONTROL_AF_REGIONS, region)
-        if ((chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0) > 0) request.set(CaptureRequest.CONTROL_AE_REGIONS, region)
-        request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+        // While a video is recorded, its request repeats: both learn the point.
+        val builders = listOfNotNull(request, record)
+        for (builder in builders) {
+            if ((chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0) builder.set(CaptureRequest.CONTROL_AF_REGIONS, region)
+            if ((chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0) > 0) builder.set(CaptureRequest.CONTROL_AE_REGIONS, region)
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+        }
+        val trigger = record ?: request
         try {
-            s.stopRepeating()
-            request.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
-            s.capture(request.build(), null, main)
-            request.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
+            // Stopping the repeating request would leave a gap in a video being recorded.
+            if (record == null) s.stopRepeating()
+            trigger.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+            s.capture(trigger.build(), null, main)
+            trigger.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
             repeat()
         } catch (e: Exception) {
             return
@@ -392,7 +670,9 @@ internal class AndroidCamera(
         val gen = generation
         main.postDelayed({
             if (gen != generation) return@postDelayed
-            preview?.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            val following = if (mode == CaptureMode.Video) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+            preview?.set(CaptureRequest.CONTROL_AF_MODE, following)
+            record?.set(CaptureRequest.CONTROL_AF_MODE, following)
             repeat()
         }, REFOCUS_MILLIS)
     }
@@ -482,6 +762,7 @@ internal class AndroidCamera(
                 set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                 set(CaptureRequest.CONTROL_AF_MODE, preview?.get(CaptureRequest.CONTROL_AF_MODE) ?: CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 set(CaptureRequest.CONTROL_AE_MODE, if (hasFlash) aeMode(flashFor) else CaptureRequest.CONTROL_AE_MODE_ON)
+                set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
                 applyZoom(this)
             }
             s.capture(still.build(), object : CameraCaptureSession.CaptureCallback() {
@@ -606,5 +887,10 @@ internal class AndroidCamera(
         const val SCAN_MILLIS = 300L
 
         fun isFourThree(size: Size) = size.width * 3 == size.height * 4
+
+        fun isSixteenNine(size: Size) = size.width * 9 == size.height * 16
+
+        /** About what phones record 1080p at. */
+        const val VIDEO_BITRATE = 17_000_000
     }
 }
