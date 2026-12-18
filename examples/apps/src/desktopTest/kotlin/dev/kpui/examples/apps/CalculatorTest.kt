@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.calculator.Arithmetic
 import dev.kpui.examples.apps.calculator.Calculation
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.ConverterCategory
+import dev.kpui.examples.apps.calculator.ConverterModel
 import dev.kpui.examples.apps.calculator.NumberSymbols
 import dev.kpui.examples.apps.calculator.grouped
 import kotlin.test.AfterTest
@@ -325,5 +327,139 @@ class CalculatorTest {
         window.click(display.x + 10f, display.y + 10f)
         window.renderFrame()
         assertNull(model.caret)
+    }
+
+    @Test
+    fun theHighLevelFunctionsHaveValues() {
+        assertEquals("1.17520119364", calc("sinh(1)"))
+        assertEquals("1.54308063482", calc("cosh(1)"))
+        assertEquals("0.761594155956", calc("tanh(1)"))
+        // The cube root of a negative number is one too.
+        assertEquals("2", calc("∛8"))
+        assertEquals("-2", calc("∛−8"))
+        assertEquals("5", calc("abs(−5)"))
+        assertEquals("1.41421356237", calc("∛2.828427124746"))
+        // Exact cubes stay exact, below one too, and a name the keys never write is no function.
+        assertEquals("0.1", calc("∛0.001"))
+        assertEquals("1.5", calc("∛3.375"))
+        assertNull(calc("cbrt(8)"))
+        // "sinh" is not read as "sin" and a stray "h".
+        assertNull(calc("sinh"))
+        assertEquals("0.841470984808", calc("sin(1)"))
+    }
+
+    @Test
+    fun theLandscapeKeysBuildTheirExpressions() {
+        val model = CalculatorModel()
+        model.type("sinh", "1", ")", "=")
+        assertEquals("1.17520119364", model.expression)
+        // Backspace takes the new functions back whole, with their bracket.
+        model.type("C", "2", "×", "tanh", "⌫")
+        assertEquals("2×", model.expression)
+        // The bases of "10ˣ" and "eˣ" multiply after a value, as a number would.
+        model.type("C", "2", "×", "10^", "3", "=")
+        assertEquals("2000", model.expression)
+        model.type("C", "e^", "1", "=")
+        assertEquals("2.71828182846", model.expression)
+        // ∛ of a negative, typed with the sign key; shown with the calculator's minus.
+        model.type("C", "∛", "±", "8", "=")
+        assertEquals("−2", model.expression)
+    }
+
+    @Test
+    fun theConverterConvertsSwapsAndKeepsTheInput() {
+        val model = ConverterModel()
+        model.press("1")
+        model.press("0")
+        model.press("0")
+        assertEquals("100", model.input)
+        // Length starts at km and m: a hundred kilometres are a hundred thousand metres.
+        assertEquals(100_000.0, model.result!!, 1e-9)
+        model.swap()
+        assertEquals("100000", model.input)
+        assertEquals(100.0, model.result!!, 1e-9)
+        assertEquals("km", model.to.name)
+        // A second point is ignored, ⌫ takes a character back, ± turns the minus on and off.
+        model.press(".")
+        assertEquals("100000.", model.input)
+        model.press("C")
+        model.press("5")
+        model.press(".")
+        model.press(".")
+        assertEquals("5.", model.input)
+        model.press("2")
+        model.press("⌫")
+        assertEquals("5.", model.input)
+        model.press("±")
+        assertEquals("-5.", model.input)
+        // Degrees go through their offsets: −5 °C are 23 °F, 5 °C are 41 °F.
+        model.choose(ConverterCategory.Temperature)
+        assertEquals(23.0, model.result!!, 1e-9)
+        model.press("±")
+        assertEquals(41.0, model.result!!, 1e-9)
+        // The keys that mean nothing here change nothing.
+        model.press("sin")
+        model.press("=")
+        model.press("×")
+        assertEquals("5.", model.input)
+        // Choosing a category keeps what is typed and resets the units to its first two.
+        model.choose(ConverterCategory.Mass)
+        assertEquals("5.", model.input)
+        assertEquals("kg" to "g", model.from.name to model.to.name)
+        assertEquals(5000.0, model.result!!, 1e-9)
+        model.release()
+    }
+
+    @Test
+    fun theConverterOpensFromTheToolsAndTheKeysTypeItsInput() {
+        val (window, model) = open()
+        window.click("convert")
+        window.renderFrame()
+        assertTrue(model.converter.open)
+        // The expression is out of the way, the keypad writes the converter instead.
+        assertTrue(window.find { it.key == "display" }.isEmpty())
+        for (key in listOf("key-1", "key-2", "key-0")) window.click(key)
+        window.renderFrame()
+        assertEquals("120", model.converter.input)
+        assertTrue(window.shows("120"))
+        window.window.keyDown("5")
+        assertEquals("1205", model.converter.input)
+        // The category chips switch; what is typed stays.
+        window.click("cat-Temperature")
+        window.renderFrame()
+        assertEquals(ConverterCategory.Temperature, model.converter.category)
+        assertEquals("1205", model.converter.input)
+        assertEquals("°C" to "°F", model.converter.from.name to model.converter.to.name)
+        // Swapping exchanges the units and keeps the pair of numbers on the screen: what was
+        // typed becomes the old result, and the result what was typed.
+        val typed = model.converter.input
+        window.click("swap")
+        window.renderFrame()
+        assertEquals("2201", model.converter.input)
+        assertEquals(typed.toDouble(), model.converter.result!!, 1e-9)
+        // The unit menu picks another unit.
+        window.click("to-unit")
+        window.renderFrame()
+        window.clickText("K")
+        window.renderFrame()
+        assertEquals("K", model.converter.to.name)
+        // Escape closes the converter; the expression is back.
+        window.window.keyDown(Keys.Escape)
+        window.renderFrame()
+        assertFalse(model.converter.open)
+        assertTrue(window.find { it.key == "display" }.isNotEmpty())
+    }
+
+    @Test
+    fun theConverterHidesTheScientificKeysOnItsSide() {
+        val (wide, model) = open(800, 390)
+        assertTrue(wide.find { it.key == "key-sin" }.isNotEmpty())
+        wide.click("convert")
+        wide.renderFrame()
+        assertTrue(model.converter.open)
+        assertTrue(wide.find { it.key == "key-sin" }.isEmpty())
+        // The digit keys still write the converter's input.
+        wide.click("key-7")
+        assertEquals("7", model.converter.input)
     }
 }
