@@ -848,3 +848,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     takes the scale for text and pixel snapping, but the scene stays in logical pixels and
     the canvas must be scaled as well, which only `KpuiView.onDraw` showed. *Would help:* the
     KDoc of `Window.draw` and of `SceneRenderer` saying which side scales.
+
+103. **`p(...)` on a `surface` undoes its room for the system's bars.** The widget settings
+    page wrote `surface(themes) { p(20.px) }`, and on the phone its title lay under the
+    status bar and its button under the navigation bar: `surface` keeps the bars free with
+    its own padding, and the page's replaced it. Screenshots have no bars, so only the phone
+    showed it. Workaround: the page's padding on a `div` inside. *Would help:* `surface`
+    adding the safe area to a padding set in its block, or at least its KDoc saying so.

@@ -11,4 +11,6 @@
     android:previewImage="@drawable/weather_widget_forecast_preview"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:configure="dev.kpui.examples.android.WeatherWidgetSettingsActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

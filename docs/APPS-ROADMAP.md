@@ -1277,7 +1277,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   are drawn again when the app goes to the background and every half hour, when they also
   fetch a forecast older than that (`WeatherWidget` in common code, `WeatherWidgets.kt` in
   examples/android; screenshots `weather-widgets-*`). They work in kpui's launcher (H8) and in
-  any other.
+  any other. Each can be transparent instead, as Samsung's can, with light or dark type: a
+  settings page with a preview on a light and a dark wallpaper, which the home screen opens
+  from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). kpui's launcher
+  lays every widget over the whole width, so the small one is 4×1 there and 2×1 in others.
 
 ### W6 · Camera
 

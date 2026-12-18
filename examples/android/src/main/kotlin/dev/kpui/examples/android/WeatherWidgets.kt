@@ -16,6 +16,7 @@ import dev.kpui.android.renderBitmap
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherWidget
 import dev.kpui.examples.apps.weather.WeatherWidgetKind
+import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -34,12 +35,17 @@ class WeatherClockWidget : WeatherWidgetProvider(WeatherWidgetKind.Clock)
  * A home-screen widget of the weather (APPS-ROADMAP.md, W5): kpui draws it into a bitmap
  * ([renderBitmap]), since `RemoteViews` carry pictures, not views; the clock's time and date
  * are the system's `TextClock`s over it, which move on by themselves every minute. A tap opens
- * the app. The picture is drawn again when Android asks (every half hour, a new size), when the
+ * the app; its look (the sky or transparent, light or dark type) is set in
+ * [WeatherWidgetSettingsActivity]. The picture is drawn again when Android asks (every half hour, a new size), when the
  * app goes to the background, and after the widget fetched a forecast older than half an hour.
  */
 abstract class WeatherWidgetProvider(private val kind: WeatherWidgetKind) : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         WeatherWidgets.update(context, manager, ids, kind, fetch = true, pending = goAsync())
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        for (id in ids) WeatherWidgets.looks.remove(id.toString())
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
@@ -49,6 +55,21 @@ abstract class WeatherWidgetProvider(private val kind: WeatherWidgetKind) : AppW
 
 /** Draws the weather's widgets. */
 object WeatherWidgets {
+    /** Each widget's look ([WeatherWidgetLook.line]) by its app widget id. */
+    val looks get() = Kpui.settings("weather-widgets")
+
+    /** The kind of the widget [id], from its provider; `null` for one that is not the weather's. */
+    fun kindOf(context: Context, id: Int): WeatherWidgetKind? {
+        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider ?: return null
+        return providers.entries.firstOrNull { it.value.name == provider.className }?.key
+    }
+
+    /** Draws the widget [id] again, as after its settings changed. */
+    fun update(context: Context, id: Int) {
+        val kind = kindOf(context, id) ?: return
+        update(context, AppWidgetManager.getInstance(context), intArrayOf(id), kind, fetch = false, pending = null)
+    }
+
     private val providers = mapOf(
         WeatherWidgetKind.Forecast to WeatherForecastWidget::class.java,
         WeatherWidgetKind.Small to WeatherSmallWidget::class.java,
@@ -106,12 +127,17 @@ object WeatherWidgets {
         val now = System.currentTimeMillis()
         for (id in ids) {
             val (width, height) = size(manager.getAppWidgetOptions(id), kind)
+            val look = WeatherWidgetLook.read(looks[id.toString()])
             val picture = renderBitmap(width, height, density) {
-                WeatherWidget(place, forecast, kind, now, drawClock = kind != WeatherWidgetKind.Clock)
+                WeatherWidget(place, forecast, kind, now, drawClock = kind != WeatherWidgetKind.Clock, look = look)
             }
             val layout = if (kind == WeatherWidgetKind.Clock) R.layout.weather_widget_clock else R.layout.weather_widget
             val views = RemoteViews(context.packageName, layout)
             views.setImageViewBitmap(R.id.weather_widget_picture, picture)
+            if (kind == WeatherWidgetKind.Clock) {
+                views.setTextColor(R.id.weather_widget_time, look.ink.argb)
+                views.setTextColor(R.id.weather_widget_date, look.soft.argb)
+            }
             val open = Intent(context, WeatherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             views.setOnClickPendingIntent(
                 R.id.weather_widget_root,

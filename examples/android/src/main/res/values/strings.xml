@@ -21,4 +21,5 @@
     <string name="weather_widget_small_description">The temperature and the sky now</string>
     <string name="weather_widget_clock">Weather and clock</string>
     <string name="weather_widget_clock_description">The time, the date and the weather now</string>
+    <string name="weather_widget_settings">Weather widget</string>
 </resources>

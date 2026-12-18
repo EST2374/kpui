@@ -403,6 +403,16 @@
                 android:resource="@xml/weather_widget_clock" />
         </receiver>
         <activity
+            android:name=".WeatherWidgetSettingsActivity"
+            android:label="@string/weather_widget_settings"
+            android:taskAffinity="dev.kpui.examples.weather.widgets"
+            android:excludeFromRecents="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".WeatherActivity"
             android:icon="@mipmap/ic_weather"
             android:label="@string/weather_name"

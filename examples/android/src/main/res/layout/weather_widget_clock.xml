@@ -21,6 +21,7 @@
         android:paddingTop="12dp">
 
         <TextClock
+            android:id="@+id/weather_widget_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:format12Hour="h:mm"
@@ -31,6 +32,7 @@
             android:textSize="50sp" />
 
         <TextClock
+            android:id="@+id/weather_widget_date"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

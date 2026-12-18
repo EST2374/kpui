@@ -4,6 +4,8 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.weather.WeatherWidgetKind
 import dev.kpui.examples.apps.weather.WeatherWidget
+import dev.kpui.examples.apps.weather.WeatherWidgetSettings
+import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
@@ -104,6 +106,30 @@ class WeatherTest {
         // Lines are found one by one; on the small widget the hint takes two.
         assertTrue(empty.shows("Open Weather"))
         empty.dispose()
+    }
+
+    @Test
+    fun aWidgetCanBeTransparentWithDarkType() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        val place = model.place!!
+        val forecast = model.forecasts.getValue(place.id)
+        var chosen: WeatherWidgetLook? = null
+        val settings = HeadlessWindow(390, 800) {
+            WeatherWidgetSettings(WeatherWidgetKind.Forecast, place, forecast, now, WeatherWidgetLook()) { chosen = it }
+        }
+        settings.renderFrame()
+        assertTrue(settings.shows(degrees(forecast.now.temperature)), "a preview")
+        settings.clickText("Transparent")
+        settings.clickText("Dark, for a bright wallpaper")
+        settings.clickText("Done")
+        assertEquals(WeatherWidgetLook(sky = false, dark = true), chosen)
+        settings.dispose()
+        // Kept as a line, and read back; a line it does not know is the default.
+        assertEquals(chosen, WeatherWidgetLook.read(chosen!!.line()))
+        assertEquals(WeatherWidgetLook(), WeatherWidgetLook.read(null))
+        assertEquals(WeatherWidgetLook(), WeatherWidgetLook.read("whatever"))
     }
 
     @Test
