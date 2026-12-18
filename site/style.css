@@ -81,9 +81,11 @@ p { margin: 0 0 1em; }
 }
 .top-row { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; color: var(--text); text-decoration: none; }
+/* The mark is favicon.svg, kpui's icon look; the "k" in the markup stays for text-only readers. */
 .logo {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
-  background: var(--accent); color: var(--accent-text); font-weight: 700;
+  display: block; width: 30px; height: 30px; flex: none;
+  background: url("favicon.svg") center / contain no-repeat;
+  font-size: 0; color: transparent; overflow: hidden;
 }
 nav { display: flex; gap: 22px; align-items: center; }
 nav a { color: var(--muted); text-decoration: none; font-size: 0.95rem; }
