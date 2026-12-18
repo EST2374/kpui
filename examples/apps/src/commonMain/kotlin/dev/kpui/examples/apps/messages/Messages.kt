@@ -272,7 +272,7 @@ interface MessageStore {
 }
 
 /** Made-up conversations for the desktop, the tests and the screenshots. */
-class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore {
+class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore, MessageArchive {
     private var listeners = emptyList<() -> Unit>()
     private val threads = LinkedHashMap<Long, MutableList<Message>>()
     private val people = HashMap<Long, List<Person>>()
@@ -478,6 +478,128 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     override fun observe(onChange: () -> Unit): Subscription {
         listeners = listeners + onChange
         return Subscription { listeners = listeners - onChange }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Backup and restore (S7)
+    // -----------------------------------------------------------------------------------------
+
+    /** The bytes of the made-up attachments, by key, which a backup carries. */
+    val files = HashMap<String, ByteArray>()
+
+    override suspend fun backupCount(): Int = threads.values.sumOf { list -> list.count { kept(it) } }
+
+    // What a backup leaves out: messages on their way, and MMS that were never fetched.
+    private fun kept(m: Message): Boolean =
+        m.delivery != Delivery.Sending && m.parts.none { it is MessagePart.NotFetched }
+
+    override suspend fun backUp(each: (Conversation, BackupMessage) -> Unit) {
+        for (conversation in conversations()) {
+            for (m in threads.getValue(conversation.id).sortedBy { it.at }) {
+                if (kept(m)) each(conversation, backupOf(conversation, m))
+            }
+        }
+    }
+
+    private fun backupOf(conversation: Conversation, m: Message): BackupMessage {
+        val name = if (conversation.group) null else conversation.people.first().name
+        if (!m.mms) {
+            val type = when {
+                !m.outgoing -> SmsBox.INBOX
+                m.delivery == Delivery.Failed -> SmsBox.FAILED
+                else -> SmsBox.SENT
+            }
+            return BackupMessage.Sms(
+                conversation.people.first().number, m.text, m.at, type, read = m.read,
+                status = if (m.delivery == Delivery.Delivered) 0 else -1, contactName = name,
+            )
+        }
+        val addresses = if (m.outgoing) {
+            listOf(MmsAddress(MmsAddress.OWN_TOKEN, MmsAddress.FROM)) + conversation.people.map { MmsAddress(it.number, MmsAddress.TO) }
+        } else {
+            val from = m.from ?: conversation.people.first()
+            listOf(MmsAddress(from.number, MmsAddress.FROM)) +
+                conversation.people.filter { it.number != from.number }.map { MmsAddress(it.number, MmsAddress.TO) }
+        }
+        val parts = m.parts.mapNotNull { part ->
+            when (part) {
+                is MessagePart.Text -> BackupPart("text/plain", "text_0.txt", "text_0", text = part.text)
+                is MessagePart.Picture -> BackupPart("image/jpeg", "${part.key}.jpg", part.key, data = files[part.key])
+                is MessagePart.Video -> BackupPart("video/mp4", part.name, part.key, data = files[part.key])
+                is MessagePart.Audio -> BackupPart("audio/mp4", part.name, part.key, data = files[part.key])
+                is MessagePart.File -> BackupPart("application/octet-stream", part.name)
+                is MessagePart.NotFetched -> null
+            }
+        }
+        return BackupMessage.Mms(addresses, m.at, if (m.outgoing) MmsBox.SENT else MmsBox.INBOX, parts, read = m.read, contactName = name)
+    }
+
+    override suspend fun restore(read: (keep: (BackupMessage) -> Boolean) -> Unit): Int {
+        // What the phone has, by what a backup of it says: the same message twice is left out.
+        val known = HashSet<String>()
+        for ((id, list) in threads) {
+            val conversation = Conversation(id, people.getValue(id), "", 0)
+            for (m in list) known += keyOf(backupOf(conversation, m))
+        }
+        var stored = 0
+        read keep@{ message ->
+            if (!known.add(keyOf(message))) return@keep false
+            store(message)
+            stored++
+            true
+        }
+        if (stored > 0) changed()
+        return stored
+    }
+
+    private fun keyOf(m: BackupMessage): String = when (m) {
+        is BackupMessage.Sms -> "sms|${m.outgoing}|${m.date}|${m.body}"
+        is BackupMessage.Mms -> "mms|${m.outgoing}|${m.date / 1000}|${m.text}"
+    }
+
+    private fun store(m: BackupMessage) {
+        when (m) {
+            is BackupMessage.Sms -> {
+                val delivery = when (m.type) {
+                    SmsBox.FAILED -> Delivery.Failed
+                    else -> if (m.status == 0) Delivery.Delivered else Delivery.Sent
+                }
+                threads.getValue(threadOf(m.address)) +=
+                    Message("s${nextId++}", listOf(MessagePart.Text(m.body)), m.date, m.outgoing, delivery = delivery, read = m.read || m.outgoing)
+            }
+            is BackupMessage.Mms -> {
+                val from = m.from
+                val others = m.addresses.map { it.address }.filter { it != MmsAddress.OWN_TOKEN }.distinct()
+                val thread = if (others.size <= 1) threadOf(others.firstOrNull() ?: "Unknown") else groupOf(others)
+                val parts = m.parts.filter { !it.layout }.map { part ->
+                    val type = part.contentType.lowercase()
+                    val key = "restored-${nextId}-${part.name}"
+                    part.data?.let { files[key] = it }
+                    when {
+                        part.text != null -> MessagePart.Text(part.text)
+                        type.startsWith("image/") -> MessagePart.Picture(key)
+                        type.startsWith("video/") -> MessagePart.Video(key, part.name)
+                        type.startsWith("audio/") -> MessagePart.Audio(key, part.name)
+                        else -> MessagePart.File(kindOf(type), part.name)
+                    }
+                }
+                threads.getValue(thread) += Message(
+                    "s${nextId++}", parts, m.date, m.outgoing, mms = true,
+                    from = if (m.outgoing || from == null) null else personOf(from), read = m.read || m.outgoing,
+                )
+            }
+        }
+    }
+
+    // The group conversation of exactly [numbers], made when there is none.
+    private fun groupOf(numbers: List<String>): Long {
+        people.entries.firstOrNull { (_, who) ->
+            who.size == numbers.size && numbers.all { n -> who.any { PhoneNumbers.same(it.number, n) } }
+        }?.let { return it.key }
+        val id = (threads.keys.maxOrNull() ?: 0L) + 1
+        threads[id] = ArrayList()
+        people[id] = numbers.map { personOf(it) }
+        return id
     }
 
     /**

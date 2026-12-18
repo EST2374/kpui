@@ -581,6 +581,7 @@ private fun appShots(shot: Shot) {
         recording: Boolean = false,
         isDefault: Boolean = writing || chosen || picked,
         menu: Boolean = false,
+        backup: Boolean = false,
     ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
@@ -617,7 +618,18 @@ private fun appShots(shot: Shot) {
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
                 if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
-        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder)
+        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder,
+            // Backups into memory (S7): enough for the page and the line about the last one.
+            backups = object : dev.kpui.examples.apps.messages.BackupPlatform {
+                override suspend fun create(name: String, type: String) = object : dev.kpui.examples.apps.messages.BackupSink {
+                    override fun write(text: String) {}
+                    override fun close() {}
+                }
+                override suspend fun open(): dev.kpui.examples.apps.messages.BackupSource? = null
+                override fun openDefaultApps() {}
+            },
+            io = kotlinx.coroutines.Dispatchers.Unconfined,
+        )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -665,6 +677,15 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (backup) {
+                // The backup page (S7), after a backup was saved.
+                model.showBackup()
+                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                model.backUp()
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
             if (becomeDefault) {
                 model.showBecomeDefault()
                 window.advance(0)
@@ -683,6 +704,8 @@ private fun appShots(shot: Shot) {
     messages("messages-menu", ThemeMode.Light, 1, isDefault = true, menu = true)
     messages("messages-mms", ThemeMode.Light, 3, picked = true)
     messages("messages-recording", ThemeMode.Light, 1, recording = true, isDefault = true)
+    messages("messages-backup", ThemeMode.Light, null, isDefault = true, backup = true)
+    messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

@@ -23,6 +23,9 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import dev.kpui.examples.apps.messages.Attachment
+import dev.kpui.examples.apps.messages.BackupMessage
+import dev.kpui.examples.apps.messages.BackupPart
+import dev.kpui.examples.apps.messages.MmsAddress
 import dev.kpui.examples.apps.messages.MMS_MAX_BYTES
 import dev.kpui.examples.apps.messages.MMS_OVERHEAD_BYTES
 import dev.kpui.examples.apps.messages.MmsMessage
@@ -374,6 +377,110 @@ object MmsTransport {
         writeAddress(app, id, "insert-address-token", ADDRESS_FROM)
         for (a in to) writeAddress(app, id, a, ADDRESS_TO)
         return row
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Backups (S7)
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The stored MMS [id] as a backup holds it, its files read whole; `null` when it is gone.
+     * [contactName] is the name of the conversation's person, for people reading the backup.
+     */
+    fun backupOf(context: Context, id: Long, contactName: String?): BackupMessage.Mms? {
+        val app = context.applicationContext
+        val resolver = app.contentResolver
+        val row = Uri.withAppendedPath(Telephony.Mms.CONTENT_URI, id.toString())
+        val columns = arrayOf("date", "date_sent", "msg_box", "read", "sub", "m_id")
+        return resolver.query(row, columns, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val parts = ArrayList<BackupPart>()
+            resolver.query(Uri.parse("content://mms/$id/part"), arrayOf("_id", "ct", "name", "cl", "cid", "text"), null, null, "seq")?.use { p ->
+                while (p.moveToNext()) {
+                    val type = p.getString(1).orEmpty()
+                    val name = p.getString(3) ?: p.getString(2).orEmpty()
+                    val cid = p.getString(4).orEmpty().removePrefix("<").removeSuffix(">")
+                    val textual = type.equals(MmsPart.SMIL, ignoreCase = true) || type.startsWith("text/", ignoreCase = true)
+                    val part = Uri.parse("content://mms/part/${p.getLong(0)}")
+                    parts += if (textual) {
+                        val text = p.getString(5) ?: try {
+                            resolver.openInputStream(part)?.use { it.readBytes().decodeToString() }
+                        } catch (e: Exception) {
+                            null
+                        }
+                        BackupPart(type, name, cid, text = text.orEmpty())
+                    } else {
+                        // A file that went missing is named in the backup without its bytes.
+                        val data = try {
+                            resolver.openInputStream(part)?.use { it.readBytes() }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not read part ${p.getLong(0)} of MMS $id", e)
+                            null
+                        }
+                        BackupPart(type, name, cid, data = data)
+                    }
+                }
+            }
+            val addresses = addresses(app, id.toString()).map { (address, type) -> MmsAddress(address, type) }
+            BackupMessage.Mms(
+                addresses = addresses,
+                // The table keeps an MMS's times in seconds.
+                date = c.getLong(0) * 1000,
+                box = c.getInt(2),
+                parts = parts,
+                dateSent = c.getLong(1) * 1000,
+                read = c.getInt(3) != 0,
+                subject = c.getString(4)?.takeIf { it.isNotBlank() },
+                messageId = c.getString(5)?.takeIf { it.isNotBlank() },
+                contactName = contactName,
+            )
+        }
+    }
+
+    /**
+     * Stores [message] from a backup in the conversation of its people (only the default SMS
+     * app may); `false` when it has no one to be with or the table refused it.
+     */
+    fun restore(context: Context, message: BackupMessage.Mms): Boolean {
+        val app = context.applicationContext
+        val resolver = app.contentResolver
+        val to = message.addresses.filter { it.type == MmsAddress.TO }.map { it.address }
+        val cc = message.addresses.filter { it.type == MmsAddress.CC }.map { it.address }
+        val people = if (message.outgoing) {
+            (to + cc).filter { it.isNotBlank() && it != MmsAddress.OWN_TOKEN }.distinct()
+        } else {
+            mmsConversation(message.from.orEmpty(), to, cc, ownNumbers(app))
+        }
+        if (people.isEmpty()) return false
+        val thread = Telephony.Threads.getOrCreateThreadId(app, people.toSet())
+        val values = ContentValues().apply {
+            put(Telephony.Mms.THREAD_ID, thread)
+            put(Telephony.Mms.DATE, message.date / 1000)
+            if (message.dateSent > 0) put(Telephony.Mms.DATE_SENT, message.dateSent / 1000)
+            put(Telephony.Mms.MESSAGE_BOX, message.box)
+            put(Telephony.Mms.MESSAGE_TYPE, if (message.outgoing) M_SEND_REQ else M_RETRIEVE_CONF)
+            put(Telephony.Mms.READ, if (message.read || message.outgoing) 1 else 0)
+            put(Telephony.Mms.SEEN, 1)
+            put(Telephony.Mms.CONTENT_TYPE, "application/vnd.wap.multipart.related")
+            put(Telephony.Mms.MESSAGE_CLASS, "personal")
+            put(Telephony.Mms.MMS_VERSION, VERSION_1_2)
+            message.messageId?.let { put(Telephony.Mms.MESSAGE_ID, it) }
+            message.subject?.let {
+                put(Telephony.Mms.SUBJECT, it)
+                put(Telephony.Mms.SUBJECT_CHARSET, UTF_8)
+            }
+            put(Telephony.Mms.MESSAGE_SIZE, message.parts.sumOf { it.data?.size ?: it.text?.length ?: 0 })
+        }
+        val box = if (message.outgoing) Telephony.Mms.Sent.CONTENT_URI else Telephony.Mms.Inbox.CONTENT_URI
+        val row = resolver.insert(box, values) ?: return false
+        val id = row.lastPathSegment ?: return false
+        writeParts(app, id, message.parts.map { part ->
+            val text = part.text
+            if (text != null) MmsPart(part.contentType, text.encodeToByteArray(), part.name, part.contentId, UTF_8)
+            else MmsPart(part.contentType, part.data ?: ByteArray(0), part.name, part.contentId)
+        })
+        for (a in message.addresses) writeAddress(app, id, a.address, a.type)
+        return true
     }
 
     private fun writeParts(app: Context, id: String, parts: List<MmsPart>) {
