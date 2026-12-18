@@ -65,7 +65,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
 - **K4 · Haptics.** `Window.performHaptic(kind)`, which a host maps to
   `View.performHapticFeedback` and which does nothing on the desktop. A long press, a drop and a
   page snap should be felt.
-- **K14 · Terminal grid** (for H13c, shared with track E's E0): an element that draws a grid
+- **K14 · Terminal grid** (done, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)) (for H13c, shared with track E's E0): an element that draws a grid
   of monospace cells (character, foreground, background, bold, italic, underline, inverse)
   from a kept buffer, with a scrollback, a cursor, selection, and keys and text input turned
   into bytes for a program. The VT/ANSI parser (cursor moves, erase, SGR colours up to 24 bit,

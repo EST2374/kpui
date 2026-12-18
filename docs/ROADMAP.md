@@ -1585,6 +1585,53 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
+- [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
+
+**K14 · Terminal grid** (for the launcher's terminal page H13c, and the editor's terminal).
+- An element that draws a grid of monospace cells (character, foreground, background, bold,
+  italic, underline, inverse) from a kept buffer, with a scrollback, a cursor, selection, and
+  keys and text input turned into bytes for a program. The VT/ANSI parser (cursor moves,
+  erase, SGR colours up to 24 bit, the alternate screen, bracketed paste) is common code with
+  unit tests, apart from the element. A full screen of 80×40 cells paints without allocating,
+  like `Text`.
+- **Done.** `Terminal` (an `Entity`) is the model: `write(bytes)` takes what a program prints
+  (UTF-8, a character or a sequence cut off at the end of one call is finished by the next),
+  `onSend` gets what goes back (keys, typed text, pastes, answers to `CSI 6 n` and `CSI c`),
+  `onResize` the new size. The parser is Paul Williams' state machine for DEC's terminals:
+  C0 controls, ESC and CSI sequences with private markers, intermediates and colon
+  sub-parameters, OSC 0 and 2 (the title, `Terminal.title`), DCS, SOS, PM and APC skipped to
+  their end. It does cursor moves and addressing (with origin mode), erasing in line and
+  display (with the background colour, as xterm does), inserting and deleting characters and
+  lines, scroll regions, scrolling, tab stops, saving the cursor, autowrap with xterm's
+  pending wrap, insert mode, SGR with 16, 256 and 24-bit colours and every attribute, the
+  alternate screen (47, 1047, 1049), DEC's line drawing set, the cursor's shape (DECSCUSR),
+  cursor keys in application mode, bracketed paste, focus reports and the mouse (1000, 1002,
+  1003, in the old form and SGR's 1006). Wide characters take two cells and combining marks
+  join the cell before, by a small `wcwidth` of its own. Lines are objects that scrolling
+  moves, and a line's id changes with its content, so a grid knows what it drew already. The
+  scrollback is a ring of lines that are used again. A lower screen moves its top lines into
+  the scrollback and a taller one takes them back; lines are cut, not reflowed.
+  `terminalGrid(terminal) { }` is the element: it makes the terminal as large as its box,
+  draws backgrounds as one box per stretch of a colour, shapes a line's text once per stretch
+  of a style and puts every glyph into the cell of its character (a font's fallback glyph is
+  seldom one cell wide), and draws the cursor (block, underline or bar; hollow without the
+  focus, with the character under a block in the background's colour), the selection,
+  underlines and strike-throughs. A line it drew before is drawn from what it kept, also after
+  it moved to another row, so a frame of a full screen that only moved the cursor allocates
+  nothing (`TerminalSkiaTest` measures it with Skia's fonts) and one with a new line shapes that
+  line. Keys go through `Terminal.press` (xterm's sequences, with modifiers as `CSI 1 ; m`),
+  text through `type`; Alt with a letter is sent once although a desktop host types the
+  letter too. Control+Shift+C copies, Control+Shift+V and Shift+Insert paste, Shift+Page
+  Up/Down and the wheel scroll the scrollback (on the alternate screen the wheel sends arrows,
+  as xterm's `alternateScroll`); a drag selects, a double click a word, a triple click a line,
+  and a program that asked for the mouse gets it unless Shift is held. Output while scrolled
+  back leaves what is shown in place. `TerminalPalette.Dark` and `Light` in kpui's colours.
+  52 cases in `TerminalTest`, 14 in `TerminalGridTest`, 4 in `TerminalSkiaTest` (glyphs in
+  their cells, pictures in `kpui-core/build/terminal/`, allocations). Not done: reflowing
+  lines on resize, drawing box-drawing characters as boxes of their own (a font's glyphs leave
+  hairline gaps between rows in some fonts), a blinking cursor, hyperlinks (OSC 8), sixel
+  pictures, an input method's composition shown at the cursor, and a pseudo-terminal: the
+  host runs the program (on Android Termux's session, H13c).
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
