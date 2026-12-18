@@ -73,24 +73,24 @@ platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-co
 </ul>
 
 <h2 id="adding">Adding kpui to a build</h2>
-<p>kpui is not on Maven Central yet. Until it is, there are two ways in:</p>
-<ul>
-  <li><strong>A module next to the examples.</strong> Clone the repository, add a module to
-    <code>settings.gradle.kts</code> and depend on the libraries as projects. This is what CI
-    builds every day.</li>
-  <li><strong>A composite build.</strong> Pull the clone into your own build with
-    <code>includeBuild</code>; Gradle replaces the coordinates <code>io.github.est2374:kpui-…</code> with the
-    projects. This route is not covered by CI yet.</li>
-</ul>
-<pre class="code"><code class="language-kotlin">// settings.gradle.kts of your project
-includeBuild(&quot;../kpui&quot;)
+<p>kpui is on Maven Central. A Kotlin Multiplatform or Kotlin/JVM module depends on the
+components, which bring the core along:</p>
+<pre class="code"><code class="language-kotlin">// build.gradle.kts
+repositories {
+    mavenCentral()
+}
 
-// build.gradle.kts of a desktop app
 dependencies {
     implementation(&quot;io.github.est2374:kpui-components:0.1.0&quot;)
-    // Skia&#x27;s native code for the machine the app runs on, e.g. Linux on x86-64:
+    // Skia&#x27;s native code for the machine a desktop app runs on, e.g. Linux on x86-64:
     runtimeOnly(&quot;org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.2&quot;)
 }</code></pre>
+<p><code>kpui-core</code> and <code>kpui-components</code> cover the JVM desktop, Android
+(API 24 and later), Kotlin/Native and the browser. <code>kpui-gpu</code>, <code>kpui-wgpu</code>
+and <code>kpui-native</code>, the GPU renderer and the native Linux host, are experimental.
+To follow <code>main</code> instead of a release, pull a clone into your build with
+<code>includeBuild(&quot;../kpui&quot;)</code> in <code>settings.gradle.kts</code>: Gradle then
+replaces the coordinates <code>io.github.est2374:kpui-…</code> with the projects.</p>
 <p>The libraries expose only <code>skiko-awt</code>; an application picks the Skiko runtime for
 its operating system and architecture (<code>linux</code>, <code>macos</code>,
 <code>windows</code>; <code>x64</code>, <code>arm64</code>).</p>
