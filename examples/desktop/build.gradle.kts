@@ -22,6 +22,8 @@ java {
 dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
+    // The database client (`--app=database`) opens SQLite files.
+    implementation(libs.sqlite.jdbc)
     runtimeOnly(skikoRuntime)
     runtimeOnly(project(":kpui-wgpu"))
 }
@@ -37,8 +39,8 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather` or `runLauncher`.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runLauncher" to "launcher")) {
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runLauncher`, `runLogs` or `runDatabase`.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runLauncher" to "launcher", "runLogs" to "logs", "runDatabase" to "database")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."

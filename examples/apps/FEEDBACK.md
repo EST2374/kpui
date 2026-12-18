@@ -920,3 +920,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `SystemAppearance.keyboardHeight`, the keyboard's part of the bottom; the home screen keeps
     its height under it and the panel moves above it. *Would help still:* `surface` (or a
     flag of it) that leaves the keyboard's room to the screen, for screens that must not move.
+
+113. **`id(...)` inside a `Text` or a field's style block goes to the element around it (W11).**
+    `text("...") { id("line-count") }` and `textField(..., style = { id("filter") })` do not
+    compile inside a `div { }`, since `Text` and `TextInput` have no `id`; where the block
+    around is not a DSL receiver (the feedback form's `dialog`), the call compiles and quietly
+    names the outer element. Workaround: a `div { id(...) }` around the text or the field.
+    *Would help:* `id` on every element, or at least on `Text` and `TextInput`.
+114. **Lookups find only what has a handler (W11).** `boundsOf("line-details")` said there was
+    no such element though it was on screen: `find` walks the hitboxes, and a `div` without a
+    handler has none. Workaround: `shows(...)` by its text. *Would help:* `find` also over
+    elements with an explicit id, or the error saying that the id exists but has no hitbox.
+115. **A `uniformList` kept at its end shows its rows a frame late (W11).** The log viewer
+    starts following its newest line: the first frame chooses the rows for scroll offset 0,
+    `stickToBottom` moves to the end while painting, and the rows down there come in the next
+    frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
+    *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
+    bottom and was there, as `VirtualList` already does.

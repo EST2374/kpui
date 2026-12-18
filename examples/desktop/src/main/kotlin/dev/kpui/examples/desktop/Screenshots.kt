@@ -827,6 +827,50 @@ private fun appShots(shot: Shot) {
     }
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
 
+    // The tools of the README: a log viewer and a database client.
+    fun logs(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.logs.LogModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        val model = dev.kpui.examples.apps.logs.LogModel("service.log")
+        model.append(dev.kpui.examples.apps.logs.SampleLogs.text(5000))
+        shot(name, width, height, mode, { dev.kpui.examples.apps.logs.LogsView(model, dev.kpui.examples.apps.logs.logsThemes(it)) }) { window ->
+            window.advance(0)
+            window.advance(0)
+            act(model, window)
+            window.advance(0)
+            window.advance(0)
+        }
+    }
+    logs("logs", 1200, 780, ThemeMode.Light)
+    logs("logs-warnings-dark", 1200, 780, ThemeMode.Dark) { model, window ->
+        window.click("level-warn")
+        window.advance(0)
+        window.advance(0)
+        model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
+    }
+    logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    fun database(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.db.DbModel, HeadlessWindow) -> Unit) {
+        // A real SQLite file, made with the sample tables, through JDBC.
+        val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(null), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.db.DbView(model, dev.kpui.examples.apps.db.dbThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            act(model, window)
+            window.advance(0)
+            window.advance(0)
+        }
+    }
+    database("database", 1200, 780, ThemeMode.Light) { model, window ->
+        window.click("table-contacts")
+        window.advance(0)
+        model.cell = 2 to 3
+    }
+    database("database-query-dark", 1200, 780, ThemeMode.Dark) { model, _ ->
+        model.sql = "SELECT folder, COUNT(*) AS notes, SUM(pinned) AS pinned,\n       MAX(changed) AS last_changed\nFROM notes GROUP BY folder ORDER BY notes DESC"
+        model.run()
+    }
+    database("database-phone", 390, 800, ThemeMode.Light) { model, window ->
+        window.click("table-notes")
+    }
+
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
         val root = java.nio.file.Files.createTempDirectory("kpui-files").toFile()

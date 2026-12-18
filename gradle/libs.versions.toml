@@ -5,6 +5,9 @@ skiko = "0.150.2"
 coroutines = "1.11.0"
 # The lock of Kotlin/Native (ThreadLock); kotlinx.coroutines depends on it there already.
 atomicfu = "0.32.1"
+# The database client of the desktop example (examples/desktop): SQLite through JDBC, with
+# the native library inside the jar. Android has SQLite of its own.
+sqlite-jdbc = "3.55.0.0"
 # Only the Compose twin of the benchmarks (benchmarks/compose) uses Compose.
 compose = "1.12.2"
 # The API reference on the project's site (site/docs, published by the Pages workflow).
@@ -19,6 +22,7 @@ coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", 
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 compose-foundation-desktop = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
 
 [plugins]
