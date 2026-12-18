@@ -1006,8 +1006,9 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
 
 ## Scene and renderers
 
-A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector, clip
-push/pop, opacity-layer push/pop and the marker of a platform view, which draws nothing. `scene.text(layout, x, y)` writes a shaped layout as one
+A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector,
+triangles, clip push/pop, opacity-layer push/pop and the marker of a platform view, which
+draws nothing. `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 
@@ -1029,6 +1030,30 @@ of 1.5), where the last bit of the sum decides which row the glyphs are rounded 
 view that moves has to arrive at the same bits as one painted in the new place, and it can
 promise that for a coordinate on a pixel only.
 
+### 3D in a canvas (roadmap K16)
+
+`PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
+so that every renderer can: common code (`Scene3D.kt`, `Mesh.kt`) does the 3D work, and the
+scene gets 2D triangles. Per frame it moves each mesh's vertices into the camera's view,
+lights them there (Lambert per vertex: a sun, ambient light, point lights fading with
+distance, then fog by distance), drops triangles that face away or lie beyond the far plane,
+cuts those that cross the near plane into one or two, sorts all of them back to front by the
+depth of their middles, projects them and writes one `Scene.triangles` operation, clipped to
+the canvas. The sort is one `LongArray.sort` of keys that hold a layer, the depth and the
+triangle's number, and every array is kept in the canvas's parent's `ElementState`, so a
+steady scene allocates nothing; 5000 triangles cost about half a millisecond (the `scene3d`
+benchmark). The triangles operation keeps those arrays rather than copies, which is safe
+because only a new paint of the same canvas changes them.
+
+Sorting whole triangles instead of a depth buffer is what makes it fit every renderer, and
+it is right for scenes of a few thousand triangles whose parts do not cut through each other.
+Two things it cannot sort are handled by layers: a floor (`ground`) and what lies flat on it
+(`softShadow`) go under everything else, and a decal such as a window on a wall goes in a layer
+above it. Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
+without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
+own (below). A depth buffer for large or intersecting meshes would come to the GPU renderer
+only.
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none
@@ -1042,12 +1067,16 @@ Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► Wg
               └─► ImageStore ◄─ the pixels of an Image (skiaImageStore on the desktop)
 ```
 
-- **Instances.** Four kinds, each a fixed number of floats in device pixels, in groups of four
+- **Instances.** Four kinds of boxes, each a fixed number of floats in device pixels, in groups of four
   as a GPU buffer of `vec4`s wants them: quads (rounded box, a border width per side, a colour
   or a gradient of up to four stops), shadows (rounded box, blur, and the box that casts it,
   where the shadow is left out), glyphs (a tile of the atlas, texel for pixel) and images
   (a rounded box, the part of the image it shows, an opacity). `QuadInstance`,
-  `ShadowInstance`, `GlyphInstance` and `ImageInstance` name the offsets.
+  `ShadowInstance`, `GlyphInstance` and `ImageInstance` name the offsets. A fifth kind,
+  triangles (`TriangleInstance`, three corners with a colour each), is drawn as the triangle
+  it is rather than as a box: the vertex shader takes the corners from the instance and the
+  last three of its six vertices fall onto the first. The triangles of one scene operation
+  follow each other and so become one draw call.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
