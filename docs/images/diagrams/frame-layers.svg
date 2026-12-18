@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="392" viewBox="0 0 820 392" role="img" aria-label="The layers of a frame: view, element tree, scene, platform renderer">
+  <title>The layers of a frame: view, element tree, scene, platform renderer</title>
+  <style>
+  .bg { fill: #F4F4F2 }
+  .box { fill: #FFFFFF; stroke: #D6D6D2; stroke-width: 1.2 }
+  .box.key { stroke: #2E8B57; stroke-width: 1.6 }
+  .box.later { fill: #F4F4F2; stroke-dasharray: 5 4 }
+  .panel { fill: none; stroke: #D6D6D2; stroke-width: 1 }
+  text { font-family: Inter, "Noto Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #111111 }
+  .t { font-size: 15px; font-weight: 500 }
+  .s { font-size: 12.5px; fill: #6B6B68 }
+  .h { font-size: 13px; font-weight: 600; fill: #6B6B68; letter-spacing: .04em }
+  .code { font-family: "JetBrains Mono", "Noto Sans Mono", Menlo, Consolas, monospace; font-size: 12.5px; fill: #2E8B57 }
+  .edge { stroke: #9A9A96; stroke-width: 1.5; fill: none }
+  .edge.key { stroke: #2E8B57; stroke-width: 2 }
+  .edge.soft { stroke-dasharray: 4 4 }
+  .head { fill: #9A9A96 }
+  .head.key { fill: #2E8B57 }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #111111 }
+    .box { fill: #1F1F1F; stroke: #3A3A38 }
+    .box.later { fill: #111111 }
+    .panel { stroke: #3A3A38 }
+    text { fill: #F2F2F0 }
+    .s, .h { fill: #A3A39F }
+    .code { fill: #5CC28A }
+    .edge { stroke: #77776F }
+    .edge.key { stroke: #5CC28A }
+    .head { fill: #77776F }
+    .head.key { fill: #5CC28A }
+    .box.key { stroke: #5CC28A }
+  }
+  </style>
+  <rect class="bg" width="100%" height="100%"/>
+  <path class="box key" d="M36,24 H796 V72 Q796,84 784,84 H36 Q24,84 24,72 V36 Q24,24 36,24 Z"/>
+  <text class="t" x="38" y="51.0" text-anchor="start">Entity / View</text>
+  <text class="s" x="38" y="68.0" text-anchor="start">long-lived: your state, observers, coroutines</text>
+  <text class="s" x="780" y="59" text-anchor="end">Entity.kt</text>
+  <path class="box " d="M36,116 H796 V164 Q796,176 784,176 H36 Q24,176 24,164 V128 Q24,116 36,116 Z"/>
+  <text class="t" x="38" y="143.0" text-anchor="start">Element tree</text>
+  <text class="s" x="38" y="160.0" text-anchor="start">per render: Div, Text, Img, Icon, Canvas, ...</text>
+  <text class="s" x="780" y="151" text-anchor="end">Element.kt, Elements.kt</text>
+  <path class="box " d="M36,208 H796 V256 Q796,268 784,268 H36 Q24,268 24,256 V220 Q24,208 36,208 Z"/>
+  <text class="t" x="38" y="235.0" text-anchor="start">Scene</text>
+  <text class="s" x="38" y="252.0" text-anchor="start">per frame: draw operations in flat arrays</text>
+  <text class="s" x="780" y="243" text-anchor="end">Scene.kt</text>
+  <path class="box " d="M36,300 H796 V348 Q796,360 784,360 H36 Q24,360 24,348 V312 Q24,300 36,300 Z"/>
+  <text class="t" x="38" y="327.0" text-anchor="start">Platform</text>
+  <text class="s" x="38" y="344.0" text-anchor="start">Skia (desktop), android.graphics (Android), WebGPU</text>
+  <text class="s" x="780" y="335" text-anchor="end">desktopMain, androidMain, kpui-gpu</text>
+  <path class="edge key" d="M110.0,84 L110.0,116"/>
+  <path class="head key" d="M110.0,116 L105.5,107.0 L114.5,107.0 Z"/>
+  <text class="code" x="124.0" y="105" text-anchor="start">render()</text>
+  <path class="edge key" d="M110.0,176 L110.0,208"/>
+  <path class="head key" d="M110.0,208 L105.5,199.0 L114.5,199.0 Z"/>
+  <text class="code" x="124.0" y="197" text-anchor="start">layout() + paint()</text>
+  <path class="edge key" d="M110.0,268 L110.0,300"/>
+  <path class="head key" d="M110.0,300 L105.5,291.0 L114.5,291.0 Z"/>
+  <text class="code" x="124.0" y="289" text-anchor="start">SceneRenderer</text>
+</svg>

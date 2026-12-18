@@ -118,6 +118,11 @@ app needs it.
 
 ## Dependency graph
 
+![Dependency graph: M0 to M2 and M4 to M6 lead to M9; M6 leads to M11, M7, M8 and, with M4 and M5, to M10; the input, actions, view cost and developer tracks; the editor stages E0 to E4 and the phone lane EM1 to EM4](images/diagrams/roadmap-dependencies.svg)
+
+<details>
+<summary>The same graph as text</summary>
+
 ```
 M0 benchmark ─► M1 view caching ─► M2 allocation diet ─────────────┐
                                                                     ▼
@@ -148,6 +153,11 @@ M1, M4 ─► E0 core and viewer ─► E1 editing core ─┬─► E2 IDE shel
                                                         ▲ I2, I4, I5,          ▲ I3         └─► EM4 remote (+ E3)
                                                           M7 (Android)
 ```
+
+</details>
+
+The picture is drawn by `docs/diagrams/diagrams.py` (`python3 docs/diagrams/diagrams.py`);
+change it there and in the text above together.
 
 ## Milestones
 

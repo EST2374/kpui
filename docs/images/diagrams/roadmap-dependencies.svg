@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1150" viewBox="0 0 1200 1150" role="img" aria-label="kpui roadmap: dependencies between the milestones and tracks">
+  <title>kpui roadmap: dependencies between the milestones and tracks</title>
+  <style>
+  .bg { fill: #F4F4F2 }
+  .box { fill: #FFFFFF; stroke: #D6D6D2; stroke-width: 1.2 }
+  .box.key { stroke: #2E8B57; stroke-width: 1.6 }
+  .box.later { fill: #F4F4F2; stroke-dasharray: 5 4 }
+  .panel { fill: none; stroke: #D6D6D2; stroke-width: 1 }
+  text { font-family: Inter, "Noto Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #111111 }
+  .t { font-size: 15px; font-weight: 500 }
+  .s { font-size: 12.5px; fill: #6B6B68 }
+  .h { font-size: 13px; font-weight: 600; fill: #6B6B68; letter-spacing: .04em }
+  .code { font-family: "JetBrains Mono", "Noto Sans Mono", Menlo, Consolas, monospace; font-size: 12.5px; fill: #2E8B57 }
+  .edge { stroke: #9A9A96; stroke-width: 1.5; fill: none }
+  .edge.key { stroke: #2E8B57; stroke-width: 2 }
+  .edge.soft { stroke-dasharray: 4 4 }
+  .head { fill: #9A9A96 }
+  .head.key { fill: #2E8B57 }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #111111 }
+    .box { fill: #1F1F1F; stroke: #3A3A38 }
+    .box.later { fill: #111111 }
+    .panel { stroke: #3A3A38 }
+    text { fill: #F2F2F0 }
+    .s, .h { fill: #A3A39F }
+    .code { fill: #5CC28A }
+    .edge { stroke: #77776F }
+    .edge.key { stroke: #5CC28A }
+    .head { fill: #77776F }
+    .head.key { fill: #5CC28A }
+    .box.key { stroke: #5CC28A }
+  }
+  </style>
+  <rect class="bg" width="100%" height="100%"/>
+  <rect class="panel" x="16" y="16" width="1168" height="420" rx="16"/>
+  <text class="h" x="34" y="42" text-anchor="start">FRAMEWORK MILESTONES</text>
+  <path class="box key" d="M52,60 H250 V104 Q250,116 238,116 H52 Q40,116 40,104 V72 Q40,60 52,60 Z"/>
+  <text class="t" x="54" y="93.0" text-anchor="start">M0 benchmark</text>
+  <path class="box key" d="M312,60 H510 V104 Q510,116 498,116 H312 Q300,116 300,104 V72 Q300,60 312,60 Z"/>
+  <text class="t" x="314" y="93.0" text-anchor="start">M1 view caching</text>
+  <path class="box key" d="M572,60 H770 V104 Q770,116 758,116 H572 Q560,116 560,104 V72 Q560,60 572,60 Z"/>
+  <text class="t" x="574" y="93.0" text-anchor="start">M2 allocation diet</text>
+  <path class="box key" d="M52,150 H250 V194 Q250,206 238,206 H52 Q40,206 40,194 V162 Q40,150 52,150 Z"/>
+  <text class="t" x="54" y="183.0" text-anchor="start">M4 text pipeline</text>
+  <path class="box key" d="M312,150 H510 V194 Q510,206 498,206 H312 Q300,206 300,194 V162 Q300,150 312,150 Z"/>
+  <text class="t" x="314" y="183.0" text-anchor="start">M5 GPU renderer</text>
+  <path class="box key" d="M572,150 H770 V194 Q770,206 758,206 H572 Q560,206 560,194 V162 Q560,150 572,150 Z"/>
+  <text class="t" x="574" y="183.0" text-anchor="start">M6 Kotlin/Native desktop</text>
+  <path class="box key" d="M832,150 H1150 V194 Q1150,206 1138,206 H832 Q820,206 820,194 V162 Q820,150 832,150 Z"/>
+  <text class="t" x="834" y="183.0" text-anchor="start">M9 Kotlin/Native performance</text>
+  <path class="box later" d="M312,240 H540 V284 Q540,296 528,296 H312 Q300,296 300,284 V252 Q300,240 312,240 Z"/>
+  <text class="t" x="314" y="265.0" text-anchor="start">M5b GPU on macOS, Windows</text>
+  <text class="s" x="314" y="282.0" text-anchor="start">deferred</text>
+  <path class="box " d="M832,240 H1150 V284 Q1150,296 1138,296 H832 Q820,296 820,284 V252 Q820,240 832,240 Z"/>
+  <text class="t" x="834" y="265.0" text-anchor="start">M11 Linux on ARM64</text>
+  <text class="s" x="834" y="282.0" text-anchor="start">part 3 on phones needs I4</text>
+  <path class="box " d="M832,304 H1150 V348 Q1150,360 1138,360 H832 Q820,360 820,348 V316 Q820,304 832,304 Z"/>
+  <text class="t" x="834" y="329.0" text-anchor="start">M7 IME</text>
+  <text class="s" x="834" y="346.0" text-anchor="start">JVM and Android parts could start early</text>
+  <path class="box " d="M832,368 H1150 V412 Q1150,424 1138,424 H832 Q820,424 820,412 V380 Q820,368 832,368 Z"/>
+  <text class="t" x="834" y="393.0" text-anchor="start">M8 accessibility</text>
+  <text class="s" x="834" y="410.0" text-anchor="start">Android part could start early</text>
+  <path class="box " d="M312,368 H510 V412 Q510,424 498,424 H312 Q300,424 300,412 V380 Q300,368 312,368 Z"/>
+  <text class="t" x="314" y="393.0" text-anchor="start">M10 Web (Kotlin/Wasm)</text>
+  <text class="s" x="314" y="410.0" text-anchor="start">needs M4, M5, M6 part 1</text>
+  <path class="box " d="M52,304 H250 V348 Q250,360 238,360 H52 Q40,360 40,348 V316 Q40,304 52,304 Z"/>
+  <text class="t" x="54" y="329.0" text-anchor="start">M3 fluent styling</text>
+  <text class="s" x="54" y="346.0" text-anchor="start">independent</text>
+  <path class="box " d="M52,368 H250 V412 Q250,424 238,424 H52 Q40,424 40,412 V380 Q40,368 52,368 Z"/>
+  <text class="t" x="54" y="393.0" text-anchor="start">Layout track L1–L3</text>
+  <text class="s" x="54" y="410.0" text-anchor="start">independent</text>
+  <path class="edge key" d="M250,88.0 L300,88.0"/>
+  <path class="head key" d="M300,88.0 L291.0,92.5 L291.0,83.5 Z"/>
+  <path class="edge key" d="M510,88.0 L560,88.0"/>
+  <path class="head key" d="M560,88.0 L551.0,92.5 L551.0,83.5 Z"/>
+  <path class="edge key" d="M770,88.0 L880,88.0 L880,150"/>
+  <path class="head key" d="M880,150 L875.5,141.0 L884.5,141.0 Z"/>
+  <path class="edge key" d="M250,178.0 L300,178.0"/>
+  <path class="head key" d="M300,178.0 L291.0,182.5 L291.0,173.5 Z"/>
+  <path class="edge key" d="M510,178.0 L560,178.0"/>
+  <path class="head key" d="M560,178.0 L551.0,182.5 L551.0,173.5 Z"/>
+  <path class="edge key" d="M770,178.0 L820,178.0"/>
+  <path class="head key" d="M820,178.0 L811.0,182.5 L811.0,173.5 Z"/>
+  <path class="edge " d="M405.0,206 L420.0,240"/>
+  <path class="head " d="M420.0,240 L412.3,233.6 L420.5,229.9 Z"/>
+  <path class="edge " d="M740,206 L740,268.0 L820,268.0"/>
+  <path class="head " d="M820,268.0 L811.0,272.5 L811.0,263.5 Z"/>
+  <path class="edge " d="M740,268.0 L740,332.0 L820,332.0"/>
+  <path class="head " d="M820,332.0 L811.0,336.5 L811.0,327.5 Z"/>
+  <path class="edge " d="M740,332.0 L740,396.0 L820,396.0"/>
+  <path class="head " d="M820,396.0 L811.0,400.5 L811.0,391.5 Z"/>
+  <path class="edge soft" d="M600,206 L600,396.0 L510,396.0"/>
+  <path class="head " d="M510,396.0 L519.0,391.5 L519.0,400.5 Z"/>
+  <rect class="panel" x="16" y="456" width="1168" height="330" rx="16"/>
+  <text class="h" x="34" y="482" text-anchor="start">TRACKS</text>
+  <text class="h" x="40" y="530" text-anchor="start">Input</text>
+  <path class="box " d="M212,500 H372 V536 Q372,548 360,548 H212 Q200,548 200,536 V512 Q200,500 212,500 Z"/>
+  <text class="t" x="214" y="529.0" text-anchor="start">I1 multi-line input</text>
+  <path class="box " d="M406,500 H566 V536 Q566,548 554,548 H406 Q394,548 394,536 V512 Q394,500 406,500 Z"/>
+  <text class="t" x="408" y="529.0" text-anchor="start">I2 scroll into view</text>
+  <path class="box " d="M600,500 H718 V536 Q718,548 706,548 H600 Q588,548 588,536 V512 Q588,500 600,500 Z"/>
+  <text class="t" x="602" y="529.0" text-anchor="start">I3 popovers</text>
+  <path class="box " d="M752,500 H902 V536 Q902,548 890,548 H752 Q740,548 740,536 V512 Q740,500 752,500 Z"/>
+  <text class="t" x="754" y="529.0" text-anchor="start">I4 touch gestures</text>
+  <path class="box " d="M936,500 H1094 V536 Q1094,548 1082,548 H936 Q924,548 924,536 V512 Q924,500 936,500 Z"/>
+  <text class="t" x="938" y="521.0" text-anchor="start">I5 touch selection</text>
+  <text class="s" x="938" y="538.0" text-anchor="start">needs I3, I4</text>
+  <path class="edge " d="M902,524.0 L924,524.0"/>
+  <path class="head " d="M924,524.0 L915.0,528.5 L915.0,519.5 Z"/>
+  <text class="h" x="40" y="598" text-anchor="start">Actions</text>
+  <path class="box " d="M212,568 H452 V604 Q452,616 440,616 H212 Q200,616 200,604 V580 Q200,568 212,568 Z"/>
+  <text class="t" x="214" y="597.0" text-anchor="start">A1 typed actions, key contexts</text>
+  <path class="box " d="M486,568 H704 V604 Q704,616 692,616 H486 Q474,616 474,604 V580 Q474,568 486,568 Z"/>
+  <text class="t" x="488" y="589.0" text-anchor="start">A2 menus, command palette</text>
+  <text class="s" x="488" y="606.0" text-anchor="start">+ I3</text>
+  <path class="edge " d="M452,592.0 L474,592.0"/>
+  <path class="head " d="M474,592.0 L465.0,596.5 L465.0,587.5 Z"/>
+  <text class="h" x="40" y="666" text-anchor="start">View cost</text>
+  <path class="box " d="M212,636 H462 V672 Q462,684 450,684 H212 Q200,684 200,672 V648 Q200,636 212,636 Z"/>
+  <text class="t" x="214" y="657.0" text-anchor="start">V1 skip unchanged child views</text>
+  <text class="s" x="214" y="674.0" text-anchor="start">needs M1, M2</text>
+  <path class="box " d="M496,636 H704 V672 Q704,684 692,684 H496 Q484,684 484,672 V648 Q484,636 496,636 Z"/>
+  <text class="t" x="498" y="657.0" text-anchor="start">V2 variable-height list</text>
+  <text class="s" x="498" y="674.0" text-anchor="start">V1 helps</text>
+  <path class="edge " d="M462,660.0 L484,660.0"/>
+  <path class="head " d="M484,660.0 L475.0,664.5 L475.0,655.5 Z"/>
+  <text class="h" x="40" y="734" text-anchor="start">Developer exp.</text>
+  <path class="box " d="M212,704 H346 V740 Q346,752 334,752 H212 Q200,752 200,740 V716 Q200,704 212,704 Z"/>
+  <text class="t" x="214" y="733.0" text-anchor="start">D1 reactive props</text>
+  <path class="box " d="M380,704 H500 V740 Q500,752 488,752 H380 Q368,752 368,740 V716 Q368,704 380,704 Z"/>
+  <text class="t" x="382" y="733.0" text-anchor="start">D2 window size</text>
+  <path class="box " d="M534,704 H668 V740 Q668,752 656,752 H534 Q522,752 522,740 V716 Q522,704 534,704 Z"/>
+  <text class="t" x="536" y="733.0" text-anchor="start">D3 scoped themes</text>
+  <path class="box " d="M702,704 H828 V740 Q828,752 816,752 H702 Q690,752 690,740 V716 Q690,704 702,704 Z"/>
+  <text class="t" x="704" y="733.0" text-anchor="start">D4 lookup, clock</text>
+  <path class="box " d="M862,704 H974 V740 Q974,752 962,752 H862 Q850,752 850,740 V716 Q850,704 862,704 Z"/>
+  <text class="t" x="864" y="725.0" text-anchor="start">D5 inspector</text>
+  <text class="s" x="864" y="742.0" text-anchor="start">+ D4's lookup</text>
+  <path class="box " d="M1008,704 H1122 V740 Q1122,752 1110,752 H1008 Q996,752 996,740 V716 Q996,704 1008,704 Z"/>
+  <text class="t" x="1010" y="733.0" text-anchor="start">D6 one import</text>
+  <text class="s" x="1160" y="482" text-anchor="end">Product: P1 Compose twin (needs M0), P2 Maven publishing</text>
+  <rect class="panel" x="16" y="806" width="1168" height="328" rx="16"/>
+  <text class="h" x="34" y="832" text-anchor="start">EDITOR (CAPSTONE)</text>
+  <path class="box " d="M52,856 H160 V904 Q160,916 148,916 H52 Q40,916 40,904 V868 Q40,856 52,856 Z"/>
+  <text class="t" x="54" y="891.0" text-anchor="start">M1, M4</text>
+  <path class="box key" d="M212,856 H376 V904 Q376,916 364,916 H212 Q200,916 200,904 V868 Q200,856 212,856 Z"/>
+  <text class="t" x="214" y="883.0" text-anchor="start">E0 core, viewer</text>
+  <text class="s" x="214" y="900.0" text-anchor="start">+ I4 (Android), V2</text>
+  <path class="box key" d="M422,856 H586 V904 Q586,916 574,916 H422 Q410,916 410,904 V868 Q410,856 422,856 Z"/>
+  <text class="t" x="424" y="883.0" text-anchor="start">E1 editing core</text>
+  <text class="s" x="424" y="900.0" text-anchor="start">+ I1, M7 (JVM)</text>
+  <path class="box key" d="M632,856 H796 V904 Q796,916 784,916 H632 Q620,916 620,904 V868 Q620,856 632,856 Z"/>
+  <text class="t" x="634" y="883.0" text-anchor="start">E2 IDE shell</text>
+  <text class="s" x="634" y="900.0" text-anchor="start">+ I2, I3, A1, A2</text>
+  <path class="box key" d="M842,856 H980 V904 Q980,916 968,916 H842 Q830,916 830,904 V868 Q830,856 842,856 Z"/>
+  <text class="t" x="844" y="891.0" text-anchor="start">E3 language</text>
+  <path class="box key" d="M1042,856 H1170 V904 Q1170,916 1158,916 H1042 Q1030,916 1030,904 V868 Q1030,856 1042,856 Z"/>
+  <text class="t" x="1044" y="883.0" text-anchor="start">E4 native</text>
+  <text class="s" x="1044" y="900.0" text-anchor="start">+ M5, M6, M8</text>
+  <path class="box " d="M632,956 H836 V1004 Q836,1016 824,1016 H632 Q620,1016 620,1004 V968 Q620,956 632,956 Z"/>
+  <text class="t" x="634" y="983.0" text-anchor="start">EM1 touch editing</text>
+  <text class="s" x="634" y="1000.0" text-anchor="start">+ I2, I4, I5, M7 (Android)</text>
+  <path class="box " d="M878,956 H1006 V1004 Q1006,1016 994,1016 H878 Q866,1016 866,1004 V968 Q866,956 878,956 Z"/>
+  <text class="t" x="880" y="983.0" text-anchor="start">EM2 phone shell</text>
+  <text class="s" x="880" y="1000.0" text-anchor="start">+ I3</text>
+  <path class="box " d="M1042,956 H1170 V1004 Q1170,1016 1158,1016 H1042 Q1030,1016 1030,1004 V968 Q1030,956 1042,956 Z"/>
+  <text class="t" x="1044" y="983.0" text-anchor="start">EM3 offline</text>
+  <text class="s" x="1044" y="1000.0" text-anchor="start">+ E3's choice</text>
+  <path class="box " d="M1042,1046 H1170 V1094 Q1170,1106 1158,1106 H1042 Q1030,1106 1030,1094 V1058 Q1030,1046 1042,1046 Z"/>
+  <text class="t" x="1044" y="1073.0" text-anchor="start">EM4 remote</text>
+  <text class="s" x="1044" y="1090.0" text-anchor="start">+ E3</text>
+  <text class="s" x="40" y="946" text-anchor="start">Shared stages, then</text>
+  <text class="s" x="40" y="964" text-anchor="start">a desktop lane (E)</text>
+  <text class="s" x="40" y="982" text-anchor="start">and a phone lane (EM).</text>
+  <path class="edge key" d="M160,886.0 L200,886.0"/>
+  <path class="head key" d="M200,886.0 L191.0,890.5 L191.0,881.5 Z"/>
+  <path class="edge key" d="M376,886.0 L410,886.0"/>
+  <path class="head key" d="M410,886.0 L401.0,890.5 L401.0,881.5 Z"/>
+  <path class="edge key" d="M586,886.0 L620,886.0"/>
+  <path class="head key" d="M620,886.0 L611.0,890.5 L611.0,881.5 Z"/>
+  <path class="edge key" d="M796,886.0 L830,886.0"/>
+  <path class="head key" d="M830,886.0 L821.0,890.5 L821.0,881.5 Z"/>
+  <path class="edge key" d="M980,886.0 L1030,886.0"/>
+  <path class="head key" d="M1030,886.0 L1021.0,890.5 L1021.0,881.5 Z"/>
+  <path class="edge " d="M498.0,916 L498.0,986.0 L620,986.0"/>
+  <path class="head " d="M620,986.0 L611.0,990.5 L611.0,981.5 Z"/>
+  <path class="edge " d="M836,986.0 L866,986.0"/>
+  <path class="head " d="M866,986.0 L857.0,990.5 L857.0,981.5 Z"/>
+  <path class="edge " d="M1006,986.0 L1030,986.0"/>
+  <path class="head " d="M1030,986.0 L1021.0,990.5 L1021.0,981.5 Z"/>
+  <path class="edge " d="M1018,986.0 L1018,1076.0 L1030,1076.0"/>
+  <path class="head " d="M1030,1076.0 L1021.0,1080.5 L1021.0,1071.5 Z"/>
+</svg>

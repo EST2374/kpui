@@ -7,6 +7,11 @@ frame uses them.
 
 ## The three layers
 
+![Entity or View, render() into an element tree, layout() and paint() into a Scene, a SceneRenderer onto the platform](images/diagrams/frame-layers.svg)
+
+<details>
+<summary>The same as text</summary>
+
 ```
  Entity / View          long-lived: your state, observers, coroutines          Entity.kt
         │ render()
@@ -14,8 +19,13 @@ frame uses them.
         │ layout() + paint()
  Scene                  per frame: draw operations in flat arrays               Scene.kt
         │ SceneRenderer
- Platform               Skia (desktop), android.graphics (Android)              desktopMain, androidMain
+ Platform               Skia (desktop), android.graphics (Android), WebGPU      desktopMain, androidMain, kpui-gpu
 ```
+
+</details>
+
+The picture is drawn by `docs/diagrams/diagrams.py` (`python3 docs/diagrams/diagrams.py`);
+change it there and in the text above together.
 
 `Window` (Window.kt) drives all of it and is platform-independent. A `WindowHost` connects it to
 a platform: it supplies the `TextSystem`, schedules frames, and exposes cursor, clipboard and
@@ -1064,12 +1074,22 @@ Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a grap
 of it needs one, so it is common code, tested on any machine. `kpui-wgpu` draws what it makes
 with WebGPU.
 
+![Scene into SceneBatcher into GpuFrame, drawn by WgpuRenderer or, in the tests, CpuRenderer; the batcher fills a GlyphAtlas and an ImageStore](images/diagrams/gpu-renderer.svg)
+
+<details>
+<summary>The same as text</summary>
+
 ```
 Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► WgpuRenderer (kpui-wgpu)
               │                                                └─► CpuRenderer (tests)
               ├─► GlyphAtlas ◄─ GlyphRasterizer, PathRasterizer (Skia's on the desktop)
               └─► ImageStore ◄─ the pixels of an Image (skiaImageStore on the desktop)
 ```
+
+</details>
+
+The picture is drawn by `docs/diagrams/diagrams.py` (`python3 docs/diagrams/diagrams.py`);
+change it there and in the text above together.
 
 - **Instances.** Four kinds of boxes, each a fixed number of floats in device pixels, in groups of four
   as a GPU buffer of `vec4`s wants them: quads (rounded box, a border width per side, a colour
