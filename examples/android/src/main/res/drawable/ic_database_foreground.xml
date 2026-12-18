@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A stack of discs, the usual sign for a database. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"
+        android:pathData="M34,38 a20,6 0 1 0 40,0 a20,6 0 1 0 -40,0 M34,38 v32 a20,6 0 0 0 40,0 v-32 M34,54 a20,6 0 0 0 40,0" />
+</vector>

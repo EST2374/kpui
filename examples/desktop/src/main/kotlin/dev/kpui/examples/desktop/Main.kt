@@ -42,7 +42,8 @@ import kotlin.system.exitProcess
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`) or
- * `--app=launcher` one of the example apps;
+ * `--app=launcher` one of the example apps; `--app=logs` and `--app=database` the tools, on
+ * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones;
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
  * comparing its start with the native program's (roadmap M6).
@@ -140,6 +141,21 @@ fun main(args: Array<String>) {
                 }), Kpui.settings("files"), SystemDates, platform,
             )
             window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }
+            model.start()
+        }
+        "logs" -> application {
+            // A log file followed as it grows (`--file=...`), or a made-up service log.
+            val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
+            val model = dev.kpui.examples.apps.logs.LogModel(file?.name ?: "service.log (made-up)")
+            if (file != null) FileTail(file) { text, cleared -> model.feed(text, cleared) }.start()
+            else model.append(dev.kpui.examples.apps.logs.SampleLogs.text(20_000))
+            window(title = "Logs", width = 1200, height = 780) { dev.kpui.examples.apps.logs.LogsView(model) }
+        }
+        "database" -> application {
+            // An SQLite file (`--file=...`), or one made with the sample tables.
+            val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
+            val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(file), now = System::currentTimeMillis)
+            window(title = "Database", width = 1200, height = 780) { dev.kpui.examples.apps.db.DbView(model) }
             model.start()
         }
         "weather" -> application {

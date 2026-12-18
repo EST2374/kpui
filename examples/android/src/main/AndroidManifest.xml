@@ -447,6 +447,33 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
             android:exported="true" />
 
+        <!-- The tools of the README: this app's own log, and an SQLite database of its own. -->
+        <activity
+            android:name=".LogsActivity"
+            android:icon="@mipmap/ic_logs"
+            android:label="@string/logs_name"
+            android:taskAffinity="dev.kpui.examples.logs"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".DatabaseActivity"
+            android:icon="@mipmap/ic_database"
+            android:label="@string/database_name"
+            android:taskAffinity="dev.kpui.examples.database"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".CalculatorActivity"
             android:icon="@mipmap/ic_calculator"

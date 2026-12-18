@@ -12,6 +12,8 @@
     <string name="weather_name">kpui Weather</string>
     <string name="clock_name">kpui Clock</string>
     <string name="files_name">kpui Files</string>
+    <string name="logs_name">kpui Logs</string>
+    <string name="database_name">kpui Database</string>
     <string name="editor_name">kpui Editor</string>
     <string name="launcher_name">kpui Launcher</string>
     <string name="lock_service_description">Lets kpui Launcher lock the screen when you double tap a free place on the home screen. It reads nothing on the screen and does nothing else.</string>
