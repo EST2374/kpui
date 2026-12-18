@@ -1223,6 +1223,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
   the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
   `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **An insert button with two menus instead of "Insert"** (the maintainer's ideas): a round
+  button over the page's bottom right, where the thumb is, unfolds into *Markdown* (headings,
+  lists, a quote, code, a link, a divider: text as Markdown writes it) and *Components* (a
+  checklist item, a table, a toggle list, note, tip and warning callouts: blocks the note
+  draws), each opening its menu; the bar keeps "Checklist" and the time of the last edit. A
+  case in `NotesTest`, two screenshots.
 - **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
   file under its own name — the Storage Access Framework's document tree on Android, a Swing
   chooser on the desktop; the trash is not part of it. Exporting again writes over the files
@@ -1257,7 +1263,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a long press, delete, restore, opening a text file in another app. Samsung's My Files was
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
   of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
-  compressing and extracting, thumbnails of pictures, details of a file, and a grid view.
+  compressing and extracting, details of a file, and a grid view.
+  An own order over the folders (a library by origin and kind, collections, an inbox for new
+  files, a clutter finder), since apps store their files wherever they like: a concept in
+  [FILES-CONCEPT.md](FILES-CONCEPT.md), not started.
+- Previews (from the maintainer's ideas, as in Samsung's My Files): pictures and videos show
+  themselves in their rows (a video with a play mark) and as wide cards among the recent
+  files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
+  (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
+  `FileImage`. The kind's icon stays under a preview until it has loaded.
 
 ### W5 · Weather
 
@@ -1303,6 +1317,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shows upright, the request with retake and keep, the zoom steps. Found: the S24 ignores
   `JPEG_ORIENTATION`, so the camera writes the turn into the photo's EXIF itself. Not yet:
   videos and `VIDEO_CAPTURE`, the flash on a real scene, how it feels in daily use.
+- The shutter's sound is the owner's choice (the maintainer's wish, 2026-12-18): a speaker in
+  the top bar turns it off, kept like the other settings. `MediaActionSound` always plays as
+  enforced audible, through silent mode too, so the camera asks the ringer itself: a silenced
+  phone takes its photos silently. Where the law wants every photo heard
+  (`MediaActionSound.mustPlayShutterSound()`, Japan and Korea) the sound stays on and the
+  speaker says so. Two cases in `CameraTest`.
 
 ### W7 · PDF reader (maybe)
 

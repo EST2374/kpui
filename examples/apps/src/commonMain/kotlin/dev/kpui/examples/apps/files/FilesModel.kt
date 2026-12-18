@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.Entity
+import dev.kpui.ImageRequest
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.Nav
@@ -55,6 +56,9 @@ class FilesModel(
     val dates: Dates = SampleDates(),
     private val platform: FilesPlatform = object : FilesPlatform {},
 ) : Entity() {
+    /** The picture that stands for [item] in its row and its card, or `null` for the kind's icon. */
+    fun preview(item: FileItem): ImageRequest? = if (item.folder) null else source.preview(item)
+
     /** The screens. */
     val nav = Nav<FilesScreen>(FilesScreen.Home)
 

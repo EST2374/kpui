@@ -406,6 +406,44 @@ class NotesTest {
     }
 
     @Test
+    fun theInsertButtonUnfoldsIntoMarkdownAndComponents() {
+        val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(NAV_SLIDE_MILLIS.toLong())
+        window.window.textInput("Menus")
+        window.renderFrame()
+        window.click("insert")
+        window.renderFrame()
+        window.click("insert-markdown")
+        window.renderFrame()
+        // Markdown's text, and none of the components.
+        assertTrue(window.shows("Heading"))
+        assertTrue(window.shows("Numbered list"))
+        assertFalse(window.shows("Toggle list"))
+        window.clickText("Subheading")
+        window.renderFrame()
+        assertTrue(model.draft!!.body().contains("### Subheading"))
+
+        window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
+        assertTrue(window.shows("Toggle list"))
+        assertFalse(window.shows("Numbered list"))
+        window.clickText("Tip")
+        window.renderFrame()
+        assertTrue(model.draft!!.body().contains("> [!TIP]"))
+
+        window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
+        window.clickText("Checklist item")
+        window.renderFrame()
+        assertTrue(model.draft!!.hasItems)
+    }
+
+    @Test
     fun insertAddsMarkdownAfterTheText() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
@@ -414,6 +452,8 @@ class NotesTest {
         window.window.textInput("Prices")
         window.renderFrame()
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -427,8 +467,10 @@ class NotesTest {
         val (window, model) = open(store, SettingsStore.inMemory())
         window.click("new-note")
         window.advance(NAV_SLIDE_MILLIS.toLong())
-        // "Insert" adds the pattern: an item with a deeper one under it.
+        // "Components" adds the pattern: an item with a deeper one under it.
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Toggle list")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -456,6 +498,8 @@ class NotesTest {
         window.renderFrame()
         window.click("insert")
         window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         val table = model.draft!!.blocks.last()
@@ -480,10 +524,14 @@ class NotesTest {
         window.renderFrame()
         window.click("insert")
         window.renderFrame()
+        window.click("insert-components")
+        window.renderFrame()
         window.clickText("Table")
         window.renderFrame()
         // The first table has the focus: a second one goes after it.
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -502,6 +550,8 @@ class NotesTest {
         window.window.textInput("Prices")
         window.renderFrame()
         window.click("insert")
+        window.renderFrame()
+        window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)

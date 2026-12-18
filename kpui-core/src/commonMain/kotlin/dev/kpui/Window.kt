@@ -2716,7 +2716,11 @@ class Window(private val host: WindowHost, private val root: View) {
         endScrollbarDrag()
         focusPending = false
         pendingFocus = null
+        val wasPressed = pressed
         releasePress()
+        // The elements that had the press hear that it ended, innermost first, as a release
+        // would bubble: without it a gesture they follow would stay half done.
+        for (id in wasPressed) elementOf(id)?.pressCancelHandler?.invoke()
     }
 
     /**
