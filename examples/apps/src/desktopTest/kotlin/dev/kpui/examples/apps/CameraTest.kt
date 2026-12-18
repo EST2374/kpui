@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.Facing
 import dev.kpui.examples.apps.camera.Flash
 import dev.kpui.examples.apps.camera.SampleCamera
+import dev.kpui.examples.apps.camera.ScannedCode
 import dev.kpui.examples.apps.camera.SelfTimer
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -54,7 +55,7 @@ class CameraTest {
         val camera = SampleCamera()
         val (window, model) = open(camera)
         assertIs<CameraState.Ready>(model.status)
-        assertEquals(listOf("open Back", "zoom 1.0"), camera.calls)
+        assertEquals(listOf("open Back", "scan", "zoom 1.0"), camera.calls)
         window.click("shutter")
         assertEquals("capture Auto", camera.calls.last())
         assertEquals("sample:photo/1", model.last?.uri)
@@ -74,7 +75,6 @@ class CameraTest {
         assertTrue(window.shows("Shutter sound off"))
         window.click("shutter")
         assertEquals("capture Auto silent", camera.calls.last())
-        window.dispose()
 
         val again = SampleCamera()
         val (window2, _) = open(again, settings)
@@ -143,7 +143,6 @@ class CameraTest {
         window.click("switch-camera")
         assertEquals(Facing.Front, model.facing)
         assertEquals("open Front", first.calls.last { it.startsWith("open") })
-        window.dispose()
 
         val again = SampleCamera()
         val (_, kept) = open(again, settings)
@@ -253,5 +252,67 @@ class CameraTest {
         window.renderFrame()
         assertIs<CameraState.Ready>(model.status)
         assertEquals("open Back", camera.calls.first())
+    }
+
+    @Test
+    fun aQrCodeInThePictureOffersWhatItHolds() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        camera.showCode("https://kpui.dev/docs/")
+        window.renderFrame()
+        assertTrue(window.shows("kpui.dev/docs"), "the address, without the scheme")
+        window.click("use-code")
+        window.renderFrame()
+        assertEquals("open code https://kpui.dev/docs/", camera.calls.last())
+        assertNull(model.code, "the chip went away")
+        // Still in the picture: it stays away until it was out of sight for a moment.
+        camera.showCode("https://kpui.dev/docs/")
+        assertNull(model.code)
+        window.advance(CameraModel.CODE_MILLIS + 10)
+        camera.showCode("https://kpui.dev/docs/")
+        assertNotNull(model.code)
+
+        // Text is copied, onto the window's clipboard.
+        camera.showCode("Hello from a poster")
+        window.renderFrame()
+        assertTrue(window.shows("Copy"))
+        window.click("use-code")
+        window.renderFrame()
+        assertEquals("Hello from a poster", window.window.clipboardText)
+
+        // Out of the picture, the chip goes after a moment.
+        camera.showCode("tel:+43 1 234")
+        window.renderFrame()
+        assertTrue(window.shows("+43 1 234"))
+        window.advance(CameraModel.CODE_MILLIS + 10)
+        assertNull(model.code)
+    }
+
+    @Test
+    fun scanningCanBeTurnedOffAndStaysOff() {
+        val camera = SampleCamera()
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(camera, settings)
+        window.click("scan")
+        window.renderFrame()
+        assertEquals("no scan", camera.calls.last())
+        camera.showCode("https://example.com")
+        assertNull(model.code, "not looked for")
+        val again = CameraModel(SampleCamera(), settings)
+        assertFalse(again.scanning, "kept")
+    }
+
+    @Test
+    fun codesAreReadForWhatTheyHold() {
+        val wifi = ScannedCode.read("WIFI:T:WPA;S:Home\\;Net;P:se\\:cret;;")
+        assertIs<ScannedCode.Wifi>(wifi)
+        assertEquals("Home;Net", wifi.network)
+        assertEquals("se:cret", wifi.password)
+        assertEquals("Copy password", wifi.action.label)
+        assertIs<ScannedCode.Link>(ScannedCode.read("www.example.com"))
+        assertEquals("a@b.at", (ScannedCode.read("mailto:a@b.at?subject=Hi") as ScannedCode.Email).address)
+        assertEquals(48.2, (ScannedCode.read("geo:48.2,16.37") as ScannedCode.Place).latitude)
+        assertIs<ScannedCode.Text>(ScannedCode.read("geo:nowhere"))
+        assertIs<ScannedCode.Text>(ScannedCode.read("just words"))
     }
 }

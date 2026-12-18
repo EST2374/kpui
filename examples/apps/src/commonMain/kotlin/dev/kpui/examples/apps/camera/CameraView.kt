@@ -26,6 +26,8 @@ object CameraIcons {
     const val Switch = "M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"
     const val Sound = "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"
     const val SoundOff = "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5l5 5M20.5 9.5l-5 5"
+    const val Qr = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h2M20 14v2"
+    const val Close = "M6 6l12 12M18 6 6 18"
     const val Camera = "M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4zM12 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
 }
 
@@ -97,6 +99,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             }
             val steps = model.zoomSteps()
             if (steps.isNotEmpty()) zoomSteps(steps)
+            model.code?.let { codeChip(it, raised = steps.isNotEmpty()) }
         }
         div { flex1() }
         controls(info)
@@ -110,6 +113,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                 barButton("flash", icon, model.flash.label, badge = if (model.flash == Flash.Auto) "A" else null, lit = model.flash == Flash.On) { model.nextFlash() }
             }
             barButton("timer", CameraIcons.Timer, model.timer.label, badge = if (model.timer.seconds > 0) "${model.timer.seconds}" else null, lit = model.timer != SelfTimer.Off) { model.nextTimer() }
+            barButton("scan", CameraIcons.Qr, if (model.scanning) "Stop scanning QR codes" else "Scan QR codes", lit = model.scanning) { model.toggleScanning() }
             barButton("grid", CameraIcons.Grid, if (model.grid) "Hide grid" else "Show grid", lit = model.grid) { model.toggleGrid() }
             val on = model.soundOn
             barButton("sound", if (on) CameraIcons.Sound else CameraIcons.SoundOff, if (on) "Turn shutter sound off" else "Turn shutter sound on") { model.toggleSound() }
@@ -125,6 +129,37 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             icon(path) { size(24.px); stroke(1.8f); color(if (lit) Sun else White) }
             if (badge != null) {
                 text(badge) { absolute(); right(4.px); bottom(6.px); size(11.px); weight(FontWeight.Bold); color(if (lit) Sun else White) }
+            }
+        }
+    }
+
+    /** The QR code in the picture: what it holds, and a button that opens or copies it. */
+    private fun Div.codeChip(code: ScannedCode, raised: Boolean) {
+        div {
+            absolute(); left(16.px); right(16.px); bottom((if (raised) 72 else 16).px); row(); justifyCenter()
+            div {
+                id("code"); row(); itemsCenter(); gap(10.px); pl(14.px); pr(6.px); py(6.px); rounded(20.px); bg(Shade.withAlpha(0.7f))
+                maxW(420.px); minW(0.px); shrink()
+                icon(CameraIcons.Qr) { size(22.px); stroke(1.8f); color(Sun); flexNone() }
+                div {
+                    col(); minW(0.px); shrink()
+                    text(code.title) { size(12.px); color(Dim) }
+                    text(code.detail) { size(15.px); color(White); weight(FontWeight.Medium); ellipsis() }
+                }
+                div {
+                    id("use-code"); row(); center(); h(40.px); px(16.px); roundedFull(); bg(Accent); cursorPointer(); flexNone()
+                    role(Role.Button); label(code.action.label)
+                    active { opacity(0.85f) }
+                    onClick { event -> model.useCode()?.let { event.window.clipboardText = it } }
+                    text(code.action.label) { size(14.px); color(White); weight(FontWeight.Medium) }
+                }
+                div {
+                    id("dismiss-code"); size(40.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                    role(Role.Button); label("Dismiss")
+                    active { bg(Chip) }
+                    onClick { model.dismissCode() }
+                    icon(CameraIcons.Close) { size(18.px); stroke(2f); color(Dim) }
+                }
             }
         }
     }

@@ -37,7 +37,14 @@ import dev.kpui.examples.apps.camera.CameraInfo
 import dev.kpui.examples.apps.camera.CameraListener
 import dev.kpui.examples.apps.camera.Facing
 import dev.kpui.examples.apps.camera.Flash
+import dev.kpui.examples.apps.camera.ScannedCode
 import dev.kpui.examples.apps.camera.Shot
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.ReaderException
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,6 +68,8 @@ internal class AndroidCamera(
     private val requested: Boolean,
     private val onReview: (Uri) -> Unit,
     private val onDeliver: (File) -> Unit,
+    /** Opens what a QR code holds in the app that fits it. */
+    private val onOpenCode: (ScannedCode) -> Unit = {},
 ) : CameraHardware, TextureView.SurfaceTextureListener {
     override val previewKey: Any = "camera-preview"
 
@@ -75,6 +84,18 @@ internal class AndroidCamera(
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
+    // Small frames of the preview for the QR codes, read on a thread of their own so that a
+    // slow frame never holds up a photo.
+    private var scanner: ImageReader? = null
+    private val scanThread = HandlerThread("kpui-camera-scan").apply { start() }
+    private val scanHandler = Handler(scanThread.looper)
+    private val qr = QRCodeReader()
+    private val qrHints = mapOf(DecodeHintType.CHARACTER_SET to "UTF-8")
+    @Volatile private var scanning = false
+    private var lastScan = 0L
+    private var luminance = ByteArray(0)
+    // Set once a session with the scanner's frames failed: this camera runs without them.
+    private var scanUnsupported = false
     private var preview: CaptureRequest.Builder? = null
     private var characteristics: CameraCharacteristics? = null
     private var facing = Facing.Back
@@ -172,14 +193,17 @@ internal class AndroidCamera(
             save(bytes)
         }, background)
         reader = jpeg
+        val scan = if (scanUnsupported) null else scannerFor(map)
+        scanner = scan
         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(surface)
+            if (scan != null) addTarget(scan.surface)
             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
         }
         preview = request
         @Suppress("DEPRECATION") // SessionConfiguration is API 28; this one runs on all.
-        camera.createCaptureSession(listOf(surface, jpeg.surface), object : CameraCaptureSession.StateCallback() {
+        camera.createCaptureSession(listOfNotNull(surface, jpeg.surface, scan?.surface), object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 if (gen != generation) {
                     s.close()
@@ -192,10 +216,72 @@ internal class AndroidCamera(
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
-                if (gen == generation) fail("The camera could not be opened")
+                if (gen != generation) return
+                if (scan != null) {
+                    // A third stream is more than some cameras take: again, without the codes.
+                    scanUnsupported = true
+                    scan.close()
+                    scanner = null
+                    startSession(camera, chars, gen)
+                } else {
+                    fail("The camera could not be opened")
+                }
             }
         }, main)
     }
+
+    /** A reader of small frames (at most 1280 wide, 4:3 where it can) for the QR codes. */
+    private fun scannerFor(map: android.hardware.camera2.params.StreamConfigurationMap): ImageReader? {
+        val sizes = map.getOutputSizes(ImageFormat.YUV_420_888) ?: return null
+        val size = sizes.filter { isFourThree(it) && it.width <= 1280 }.maxByOrNull { it.width }
+            ?: sizes.filter { it.width <= 1280 }.maxByOrNull { it.width } ?: return null
+        val scan = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
+        scan.setOnImageAvailableListener({ r -> scanFrame(r) }, scanHandler)
+        return scan
+    }
+
+    /** On the scanner's thread: a QR code in the frame goes to the listener. */
+    private fun scanFrame(r: ImageReader) {
+        val image = try { r.acquireLatestImage() } catch (e: IllegalStateException) { null } ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!scanning || now - lastScan < SCAN_MILLIS) {
+            image.close()
+            return
+        }
+        lastScan = now
+        val width = image.width
+        val height = image.height
+        // The Y plane alone is the frame's grey picture, all a QR code needs.
+        image.use {
+            val plane = it.planes[0]
+            val buffer = plane.buffer
+            val stride = plane.rowStride
+            if (luminance.size != width * height) luminance = ByteArray(width * height)
+            if (stride == width) {
+                buffer.get(luminance, 0, width * height)
+            } else {
+                for (row in 0 until height) {
+                    buffer.position(row * stride)
+                    buffer.get(luminance, row * width, width)
+                }
+            }
+        }
+        val text = try {
+            val source = PlanarYUVLuminanceSource(luminance, width, height, 0, 0, width, height, false)
+            qr.decode(BinaryBitmap(HybridBinarizer(source)), qrHints).text
+        } catch (e: ReaderException) {
+            null
+        } finally {
+            qr.reset()
+        }
+        if (text != null) main.post { if (scanning) listener?.codeSeen(text) }
+    }
+
+    override fun scanCodes(on: Boolean) {
+        scanning = on
+    }
+
+    override fun openCode(code: ScannedCode) = onOpenCode(code)
 
     private fun info(chars: CameraCharacteristics): CameraInfo {
         val (min, max) = zoomRange(chars)
@@ -243,9 +329,11 @@ internal class AndroidCamera(
         }
         device?.close()
         reader?.close()
+        scanner?.close()
         session = null
         device = null
         reader = null
+        scanner = null
         preview = null
     }
 
@@ -489,6 +577,7 @@ internal class AndroidCamera(
         host.removePlatformView(previewKey)
         sound.release()
         thread.quitSafely()
+        scanThread.quitSafely()
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
@@ -512,6 +601,9 @@ internal class AndroidCamera(
 
     private companion object {
         const val REFOCUS_MILLIS = 4000L
+
+        /** How often a frame is read for codes: three times a second is quick enough to feel instant. */
+        const val SCAN_MILLIS = 300L
 
         fun isFourThree(size: Size) = size.width * 3 == size.height * 4
     }

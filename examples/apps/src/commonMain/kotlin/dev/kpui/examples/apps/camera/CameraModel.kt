@@ -48,6 +48,12 @@ interface CameraListener {
 
     /** Taking a photo failed. */
     fun captureFailed()
+
+    /**
+     * The preview shows a QR code holding [text]; told again for every frame that shows it
+     * while [CameraHardware.scanCodes] is on.
+     */
+    fun codeSeen(text: String) {}
 }
 
 /**
@@ -81,6 +87,12 @@ interface CameraHardware {
      * silenced); the answer comes through the listener.
      */
     fun capture(flash: Flash, sound: Boolean)
+
+    /** Looks for QR codes in the preview, or stops; the codes come through [CameraListener.codeSeen]. */
+    fun scanCodes(on: Boolean) {}
+
+    /** Opens [code] in the app that fits it: a link in the browser, a number in the dialer. */
+    fun openCode(code: ScannedCode) {}
 
     /** Shows [shot] in the gallery. */
     fun review(shot: Shot) {}
@@ -176,6 +188,21 @@ class CameraModel(
     var focusTaps: Int by state(0)
         private set
 
+    /**
+     * Whether the camera looks for QR codes in the preview, as Samsung's does: on unless the
+     * owner turned it off, kept.
+     */
+    var scanning: Boolean by state(settings.boolean(SCAN) ?: true)
+        private set
+
+    /** The QR code in the preview now, for the chip over it; `null` once none was seen for a moment. */
+    var code: ScannedCode? by state(null)
+        private set
+
+    // The code the owner put away: it does not come back while it stays in the picture.
+    private var dismissed: String? = null
+    private var codeJob: Job? = null
+
     /** A short word the screen shows over the preview ("Could not take the photo"), or `null`. */
     var message: String? by state(null)
         private set
@@ -204,6 +231,9 @@ class CameraModel(
     fun pause() {
         visible = false
         cancelTimer()
+        codeJob?.cancel()
+        codeJob = null
+        code = null
         capturing = false
         hardware.close()
         if (status is CameraState.Ready) status = CameraState.Opening
@@ -227,6 +257,7 @@ class CameraModel(
 
     override fun opened(info: CameraInfo) {
         status = CameraState.Ready(info)
+        hardware.scanCodes(scanning && pending == null)
         zoom = 1f.coerceIn(info.minZoom, info.maxZoom)
         hardware.zoom(zoom)
     }
@@ -241,9 +272,82 @@ class CameraModel(
         capturing = false
         if (request) {
             pending = shot
+            code = null
+            hardware.scanCodes(false)
         } else {
             last = shot
         }
+    }
+
+    override fun codeSeen(text: String) {
+        if (!scanning || status !is CameraState.Ready || pending != null) return
+        if (text == dismissed) {
+            // Still in the picture: it stays away until it was out of sight for a moment.
+            keepAway()
+            return
+        }
+        dismissed = null
+        val seen = ScannedCode.read(text)
+        if (seen != code) code = seen
+        codeJob?.cancel()
+        codeJob = launch {
+            delay(CODE_MILLIS)
+            code = null
+            codeJob = null
+        }
+    }
+
+    private fun keepAway() {
+        codeJob?.cancel()
+        codeJob = launch {
+            delay(CODE_MILLIS)
+            dismissed = null
+            codeJob = null
+        }
+    }
+
+    /**
+     * The chip's button: opens the code where it belongs, or hands back the text [copy] should
+     * put on the clipboard (the view has the window's clipboard). The chip goes away.
+     */
+    fun useCode(): String? {
+        val current = code ?: return null
+        dismissCode()
+        return when (current.action) {
+            CodeAction.Open -> {
+                hardware.openCode(current)
+                null
+            }
+            CodeAction.Copy -> {
+                say("Text copied")
+                current.text
+            }
+            CodeAction.CopyPassword -> {
+                say("Password copied")
+                (current as? ScannedCode.Wifi)?.password
+            }
+        }
+    }
+
+    /** Puts the code's chip away; the same code does not show again while it stays in the picture. */
+    fun dismissCode() {
+        val current = code ?: return
+        dismissed = current.text
+        code = null
+        keepAway()
+    }
+
+    /** Turns looking for QR codes off or on. */
+    fun toggleScanning() {
+        scanning = !scanning
+        settings[SCAN] = scanning
+        if (!scanning) {
+            codeJob?.cancel()
+            codeJob = null
+            code = null
+        }
+        if (status is CameraState.Ready) hardware.scanCodes(scanning)
+        say(if (scanning) "Scanning QR codes" else "QR codes are not scanned")
     }
 
     override fun captureFailed() {
@@ -371,6 +475,7 @@ class CameraModel(
     /** Takes the asked-for photo again. */
     fun retake() {
         pending = null
+        if (status is CameraState.Ready) hardware.scanCodes(scanning)
     }
 
     private fun say(text: String) {
@@ -395,6 +500,10 @@ class CameraModel(
         private const val TIMER = "timer"
         private const val GRID = "grid"
         private const val SOUND = "sound"
+        private const val SCAN = "scan"
+
+        /** How long a code's chip stays after the code left the picture. */
+        const val CODE_MILLIS = 2500L
     }
 }
 
@@ -452,6 +561,19 @@ class SampleCamera(
     fun finishCapture() {
         taken++
         listener?.captured(Shot("sample:photo/$taken", pictures(taken)))
+    }
+
+    override fun scanCodes(on: Boolean) {
+        calls.add(if (on) "scan" else "no scan")
+    }
+
+    /** As if the preview showed a QR code with [text]. */
+    fun showCode(text: String) {
+        listener?.codeSeen(text)
+    }
+
+    override fun openCode(code: ScannedCode) {
+        calls.add("open code ${code.text}")
     }
 
     override fun review(shot: Shot) {

@@ -1370,6 +1370,19 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shows upright, the request with retake and keep, the zoom steps. Found: the S24 ignores
   `JPEG_ORIENTATION`, so the camera writes the turn into the photo's EXIF itself. Not yet:
   videos and `VIDEO_CAPTURE`, the flash on a real scene, how it feels in daily use.
+- QR codes and the volume keys (the maintainer's wish, 2026-12-18). While the preview runs,
+  small frames (at most 1280 wide, three a second, on a thread of their own) go through
+  ZXing's QR reader (`zxing-core`, plain Java, no Google services: the camera's first
+  library, as no Android API reads QR codes without Play services). A code in the picture
+  shows a chip over the preview with what it holds (`ScannedCode`: a link, a phone number,
+  an e-mail address, a place, a Wi-Fi network, text) and one button: open it in the app that
+  fits, copy the text, or copy a network's password (joining one needs the system's own
+  question, so "Open" there is the Wi-Fi settings). The chip goes once the code was out of the
+  picture for a moment; one put away stays away while the code stays in sight. A button in
+  the top bar turns scanning off, kept. Where a camera takes no third stream the session is
+  made again without it. The volume keys (and a camera key) take a photo, as on every phone.
+  Tests in `CameraTest`, screenshots `camera-qr` and `camera-qr-wifi`. Checked on the S24:
+  the preview opens with the scanner's stream beside it; a real code is still to be tried.
 - The shutter's sound is the owner's choice (the maintainer's wish, 2026-12-18): a speaker in
   the top bar turns it off, kept like the other settings. `MediaActionSound` always plays as
   enforced audible, through silent mode too, so the camera asks the ringer itself: a silenced
