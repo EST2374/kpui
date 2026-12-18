@@ -275,6 +275,9 @@ class LauncherView(
         }
         onMouseMove { event -> if (event.isDragging) movePress(event.position) }
         onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityY) }
+        // The system can take a finger away mid-gesture (a widget under it keeps the touch, the
+        // activity pauses): without this a pull stayed half done and the home screen half faded.
+        onPressCancel { endPress(cancelled = true) }
         onLongPress { event -> longPress(event) }
         onDoubleTap {
             if (freeTaps >= 2) model.doubleTapped()
@@ -1867,12 +1870,15 @@ class LauncherView(
         }
     }
 
-    /** Ends the press; [velocityY] is how fast a finger lifted, upwards negative, or 0. */
-    private fun endPress(velocityY: Float = 0f) {
+    /**
+     * Ends the press; [velocityY] is how fast a finger lifted, upwards negative, or 0. A
+     * [cancelled] press was taken away: it is no tap, and a drag puts its app back.
+     */
+    private fun endPress(velocityY: Float = 0f, cancelled: Boolean = false) {
         val p = press ?: return
         press = null
         // Before the tap's click, which may end the edit mode.
-        val freeTap = p.onFreePlace && p.gesture == Gesture.None && !p.longPressed && !model.editing
+        val freeTap = !cancelled && p.onFreePlace && p.gesture == Gesture.None && !p.longPressed && !model.editing
         freeTaps = if (freeTap) freeTaps + 1 else 0
         stopEdgeTurn()
         reorderJob?.cancel()
@@ -1882,9 +1888,9 @@ class LauncherView(
         val dx = p.last.x - p.start.x
         val turn = pageWidth * PAGE_TURN
         when (p.gesture) {
-            Gesture.Drag, Gesture.WidgetDrag -> model.drop()
+            Gesture.Drag, Gesture.WidgetDrag -> if (cancelled) model.cancelDrag() else model.drop()
             Gesture.PageSwipe -> {
-                when {
+                if (!cancelled) when {
                     dx < -turn -> model.showPage(model.page + 1)
                     dx > turn -> model.showPage(model.page - 1)
                 }
@@ -1892,7 +1898,7 @@ class LauncherView(
                 swipe = 0f
             }
             Gesture.DrawerSwipe -> {
-                when {
+                if (!cancelled) when {
                     dx < -turn && model.drawerPage < drawerPages - 1 -> model.showDrawerPage(model.drawerPage + 1)
                     dx > turn -> model.showDrawerPage(model.drawerPage - 1)
                 }
@@ -1903,6 +1909,8 @@ class LauncherView(
                 // A flick decides by its direction, whichever way the pull started; a slow lift
                 // by how far the drawer came.
                 val open = when {
+                    // Taken away, the drawer goes back to where it was.
+                    cancelled -> model.drawerOpen
                     velocityY <= -PULL_FLING -> true
                     velocityY >= PULL_FLING -> false
                     p.gesture == Gesture.PullUp -> pull > PULL_TURN
