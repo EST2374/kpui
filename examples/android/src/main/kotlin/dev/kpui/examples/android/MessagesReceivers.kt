@@ -91,14 +91,18 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 }
 
 /**
- * Receives the announcements of MMS (`WAP_PUSH_DELIVER`, default SMS app only) and stores them;
- * fetching the message itself comes with S4.
+ * Receives the WAP pushes of MMS: the announcements of messages waiting for this phone
+ * (`M-Notification.ind`, default SMS app only), which are stored and fetched, and the reports
+ * on the messages this phone sent (`M-Delivery.ind`), which mark them delivered.
  */
 class MmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
         val pdu = intent.getByteArrayExtra("data") ?: return
-        Messaging.async(this, "an incoming MMS") { Messaging.of(context).arrival.mms(pdu) }
+        Messaging.async(this, "an incoming MMS") {
+            val messaging = Messaging.of(context)
+            if (!messaging.arrival.mms(pdu)) messaging.store.deliveryReport(pdu)
+        }
     }
 }
 
