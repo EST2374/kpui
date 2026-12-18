@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
@@ -27,6 +28,9 @@ private const val RUN_MILLIS = 2 * 60_000L
  * messages it explains why it needs them.
  */
 class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Messages")
+
     // The conversation's menu in its header.
     private var menuOpen by state(false)
 
@@ -49,7 +53,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private fun Div.conversationsScreen() {
         div {
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-            text("Messages") { size(22.px); weight(FontWeight.SemiBold) }
+            text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+            child(feedback)
         }
         accessGate(
             model.access,

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
@@ -52,6 +53,9 @@ fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
  * switches.
  */
 class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Phone")
+
     // The contact list, moved by the letter bar beside it.
     private val contactScroll = ListHandle()
 
@@ -73,6 +77,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             div {
                 row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
                 text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
+                child(feedback)
                 if (model.tab == PhoneTab.Contacts && model.access.allowed) {
                     roundIcon("contact-new", AppIcons.Plus) { model.edit(null) }
                 }

@@ -826,6 +826,21 @@ private fun appShots(shot: Shot) {
         }
     }
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
+    // The feedback button of every app (Feedback.kt), here the notes': its form, a bug filled in.
+    run {
+        val model = dev.kpui.examples.apps.notes.NotesModel()
+        dev.kpui.examples.apps.Feedback.platform = "Android 17 (API 37, SM-S928B)"
+        shot("feedback-form", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.click("feedback-bug")
+            window.window.click("feedback-text")
+            window.window.textInput("The list jumps when I delete a note.")
+            window.advance(300)
+        }
+    }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {

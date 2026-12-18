@@ -71,6 +71,7 @@
     </queries>
 
     <application
+        android:name=".ExamplesApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_gallery"

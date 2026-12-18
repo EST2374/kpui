@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- Every example app has a feedback button: a form for a wish or a bug that opens as a filled-in
+  issue of the project, to look over and send.
+
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.

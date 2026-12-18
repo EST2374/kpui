@@ -52,6 +52,11 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
+    // The apps' feedback buttons open their issue in the browser.
+    dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
+    dev.kpui.examples.apps.Feedback.open = { address ->
+        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
+    }
     when (args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')) {
         "chat" -> {
             application { window(title = "Chat", width = 1200, height = 780) { ChatView() } }

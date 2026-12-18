@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.notes.markdown.*
@@ -47,6 +48,9 @@ private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
  * note open for writing, and the trash. On a wide window the list shows two columns of cards.
  */
 class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Notes")
+
     // The open note's editor is a view of its own: typing renders it and not the list.
     private var editor: NoteEditorView? = null
 
@@ -88,6 +92,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
             text("Notes") { size(26.px); weight(FontWeight.Normal) }
             div { flex1() }
+            child(feedback)
             iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
             // The menu hangs from its button, so it opens below it.
             iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {

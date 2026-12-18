@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
@@ -41,6 +42,9 @@ object ClockIcons {
  * rings covers everything ([RingingView]).
  */
 class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Clock")
+
     // The editor's dial: the minutes rather than the hours.
     private var pickingMinutes by state(false)
 
@@ -97,6 +101,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     private fun ParentElement.header(title: String, action: Pair<String, () -> Unit>? = null) = div {
         row(); itemsCenter(); h(64.px); pl(20.px); pr(12.px); flexNone()
         text(title) { flex1(); size(26.px); weight(FontWeight.Normal) }
+        child(feedback)
         if (action != null) roundButton(action.first, AppIcons.Plus, "Add") { action.second() }
     }
 

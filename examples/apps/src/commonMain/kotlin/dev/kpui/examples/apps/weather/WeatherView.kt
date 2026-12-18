@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
@@ -128,6 +129,9 @@ class WeatherView(
     /** Whether the day's scene behind the weather moves; screenshots keep it still. */
     val animate: Boolean = true,
 ) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Weather")
+
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
 
@@ -175,6 +179,7 @@ class WeatherView(
                     row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
                     button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
                     div { flex1() }
+                    child(feedback)
                     button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
                 }
                 div {
