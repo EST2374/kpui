@@ -2,7 +2,8 @@
 # native desktop. Its headers and library are fetched by the root project (see build.gradle.kts).
 headers = webgpu/webgpu.h webgpu/wgpu.h
 headerFilter = webgpu/**
-linkerOpts = -lwgpu_native
+# On Windows the build links the import library of the MSVC release by its path instead.
+linkerOpts.linux = -lwgpu_native
 
 ---
 

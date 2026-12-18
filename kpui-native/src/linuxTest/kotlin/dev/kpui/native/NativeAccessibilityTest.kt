@@ -156,7 +156,7 @@ class NativeAccessibilityTest {
     @Test
     fun aScreenReaderPressesStepsAndTypes() {
         if (!accessKitHere()) return
-        val accessibility = host.accessibility!!
+        val accessibility = (host.accessibility as NativeAccessibility)
         accessibility.simulate(KPUI_AK_ACTION, KPUI_AK_ACTION_CLICK, idOf("Save 0"))
         accessibility.simulate(KPUI_AK_ACTION, KPUI_AK_ACTION_CLICK, idOf("Agree"))
         accessibility.simulate(KPUI_AK_ACTION, KPUI_AK_ACTION_INCREMENT, idOf("Volume"))
@@ -199,7 +199,7 @@ class NativeAccessibilityTest {
         loop.step(0)
         val name = host.window.semantics().nodes.single { it.role == Role.TextField }.id
         val run = accessKitRunId(name, 0)
-        host.accessibility!!.simulateSelection(name, run, 4, run, 12)
+        (host.accessibility as NativeAccessibility).simulateSelection(name, run, 4, run, 12)
         loop.step(0)
         loop.step(0)
         val text = host.window.semantics().node(name)!!.text!!
@@ -269,7 +269,7 @@ class NativeAccessibilityTest {
         // Each run lies on its own line.
         val y = host.window.semantics().node(code)!!.bounds.y
         assertContains(tree, "y0: ${y + 20f}")
-        host.accessibility!!.simulateSelection(code, second, 0, second, 2)
+        (host.accessibility as NativeAccessibility).simulateSelection(code, second, 0, second, 2)
         loop.step(0)
         loop.step(0)
         assertEquals(3 to 5, form.selection)

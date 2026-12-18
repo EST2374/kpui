@@ -1,11 +1,21 @@
 # Working on kpui-native
 
-Kotlin/Native on Linux: text (FreeType, HarfBuzz, fontconfig, ICU), the SDL3 host and the
-WebGPU renderer (roadmap M6). The root `AGENTS.md` applies; these are the facts of this module.
+Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, fontconfig, ICU), the SDL3 host
+and the WebGPU renderer (roadmap M6). The root `AGENTS.md` applies; these are the facts of this
+module.
 
 Test with `./gradlew :kpui-native:linuxX64Test` and look at the pictures in
-`build/native-gallery/`; `/native-check` runs the whole round. The code is in `linuxMain` and
-`linuxTest`, shared by `linuxX64` and `linuxArm64`: no file may depend on the CPU.
+`build/native-gallery/`; `/native-check` runs the whole round. The code is in `nativeMain` and
+`nativeTest`, shared by every target: no file may depend on the CPU or the OS. What differs per
+OS is declared in `nativeMain/Platform.kt` and given in `linuxMain` (AccessKit's Unix adapter,
+Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice of weights).
+
+- Each OS builds its own targets, since the bindings come from the build machine's headers:
+  Linux `linuxX64` and `linuxArm64`, Windows `mingwX64` (only with `-Pkpui.allNativeTargets`,
+  which the libraries' Windows targets need) against MSYS2's `mingw64` packages; see
+  `docs/WINDOWS-MACOS.md` ("Kotlin/Native on Windows"). C's `long` is 32 bits there: FreeType's
+  `FT_Long` and `FT_Pos` are `Int` on Windows and `Long` on Linux, so pass them with
+  `convert()`. A `.def` names Linux-only linker options as `linkerOpts.linux`.
 
 - `kpui-native` links the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (headers via
   `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
