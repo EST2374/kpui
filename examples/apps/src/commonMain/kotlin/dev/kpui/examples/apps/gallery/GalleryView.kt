@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
+import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.navHost
@@ -27,6 +28,9 @@ private const val MIN_CELL = 110f
  * under a header for each day. Until it may read them it explains why it needs them.
  */
 class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Photos")
+
     override fun render(): Element = surface(themes) {
         val shown = model.viewing
         val editor = model.editor
@@ -61,6 +65,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 row(); itemsCenter(); h(56.px); px(20.px); flexNone()
                 text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+                child(feedback)
                 if (model.access.allowed) {
                     div {
                         id("open-search")

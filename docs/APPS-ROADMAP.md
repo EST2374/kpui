@@ -1345,7 +1345,9 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   any other. Each can be transparent instead, as Samsung's can, with light or dark type: a
   settings page with a preview on a light and a dark wallpaper, which the home screen opens
   from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). The small one is
-  2×2, and stands left, in the middle or right on kpui's launcher as on others.
+  2×2, and stands left, in the middle or right on kpui's launcher as on others. A 2×1 one
+  ("Weather, one row", the maintainer's wish of 2026-12-18) shows the sky, the temperature,
+  the place and the day's range in one row.
 
 ### W6 · Camera
 
@@ -1453,6 +1455,32 @@ among what replaces Samsung's apps; this builds it.
   The maintainer turns the keyboard on in Android's settings and switches to it; Samsung's
   keyboard stays installed and on, so that a broken build never leaves the phone without one.
   Touch-to-commit and the keyboard's memory are measured beside Samsung's.
+
+### W11 · Log viewer and database client
+
+Added on 2026-12-18 at the maintainer's wish (a note on the phone): the two tools the README
+names when it says what kpui is for, "text- and data-heavy desktop tools (editors, log viewers,
+database clients)". The editor is track E; these are the other two, small, to show the claim.
+
+- [x] A log viewer (`examples/apps/logs/`): the lines of a log taken apart (Logback and Log4j,
+  ISO times, Python and journald's short form, `logcat -v threadtime`; a stack trace continues
+  its line), a list that builds only the rows in view, a filter by words and by level with the
+  counts per level, the newest line kept in view as the log grows, the whole line below the
+  list. Desktop: `runLogs`, or `--app=logs --file=...` to follow a file as `tail -f` does.
+  Android: `LogsActivity`, this app's own logcat as it is written.
+- [x] A database client (`examples/apps/db/`): the tables with their row counts (a row of chips
+  on a phone), a statement with Run and Ctrl+Enter, earlier statements, the result as a grid
+  whose rows are built in view and whose columns take the width of their values, NULL apart
+  from text, the cell looked at below, errors in the database's words. Desktop: SQLite through
+  JDBC (`sqlite-jdbc`, only in `examples/desktop`), `runDatabase` with a made-up file or
+  `--app=database --file=...`; Android: its own SQLite, `DatabaseActivity` on a database of
+  the app's.
+- [ ] Next: open a log or a database file from the phone's files (W4), copy a cell or a line,
+  sort by a column, edit a cell in place, and a log of a million lines measured against the
+  frame budget (M0's scenarios).
+
+Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `database`,
+`database-query-dark`, `database-phone`.
 
 ## Not planned
 

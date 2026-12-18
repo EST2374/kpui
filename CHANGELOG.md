@@ -8,10 +8,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
-
+- `kpui-core`: a terminal (roadmap K14). `Terminal` keeps a grid of cells with a scrollback and
+  understands what `xterm` does (cursor moves, erasing, scroll regions, 16, 256 and 24-bit
+  colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`
+  shows it, fits it to its box, and sends keys, typed text, pastes and the mouse to the
+  program through `Terminal.onSend`. Running the program is the host's part.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
+- The launcher example moves apps aside for a widget: one dragged onto apps lands there, and
+  the apps move on in reading order into the page's free cells (shown while the finger rests);
+  one added from the picker takes the top of the page shown, before it goes to another page.
+  The weather example has a 2×1 widget, the temperature and the place in one row.
 - The launcher example asks before "Remove page" takes a page, and says how many apps and
   widgets go with it.
 - The launcher example places widgets narrower than the page (a 2×2 left, in the middle or
@@ -20,9 +28,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `-Pkpui.allNativeTargets` against MSYS2's libraries, it has a `mingwX64` target whose SDL
   windows draw with WebGPU through their `HWND`; the native gallery runs there. Releases, built
   on Linux, do not publish it yet. No change to the public API.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` draws desktop windows with WebGPU on Windows too, into the
+  AWT canvas's `HWND` (roadmap M5b). It needs
+  `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` there, besides the `--add-opens`
+  of `java.awt` that Linux needs as well. No API changed. The jar carries the wgpu-native
+  library of the machine that built it, so on Windows it draws when built there.
+  `KPUI_WGPU_BACKEND=dx12` (or `vulkan`, `metal`, `gl`; the property `kpui.wgpu.backend`)
+  makes wgpu draw with that graphics API instead of the one it prefers.
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.
+- Every example app has a feedback button: a form for a wish or a bug that opens as a filled-in
+  issue of the project, to look over and send.
 - `PaintScope.soft(bounds, color, blur)`: a soft, fully rounded shape whose edge is blurred, for
   glows, haze and clouds in a `canvas`, which quads with falling alpha showed as rings. Drawn
   as the shadow of a box of no area, so every renderer has it already.

@@ -337,24 +337,52 @@ class EditingTest {
 
     @Test
     fun typingInAHundredThousandLinesStaysCheap() {
-        val editor = EditorView()
-        editor.show("Large.kt", SampleCode.lines(100_000))
-        val window = open(editor)
-        val code = window.boundsOf("code")
-        window.click(code.x + 100f, code.y + 10f)
-        repeat(50) { window.key(Keys.PageDown) }
-        repeat(20) { window.type("x") }
-        // The fastest of five rounds: a cost that grows with the file shows in every round, a
-        // collection or another test's process on a runner with two cores in one or two.
-        var perKey = Double.MAX_VALUE
-        var typed = 0
+        // Measured against the same typing in a file of a thousand lines, in the same process and
+        // window size: a fixed budget in milliseconds failed on slow Windows runners although
+        // nothing grew with the file there. A cost that grows with the file makes a key in the
+        // large one about a hundred times dearer; frame, JIT and machine speed cost both alike.
+        val large = Typing(100_000)
+        val small = Typing(1_000)
+        // The fastest of five rounds each, the two files taking turns, so that a collection or
+        // another test's process on a runner with two cores lands in one or two rounds of each.
+        var largePerKey = Double.MAX_VALUE
+        var smallPerKey = Double.MAX_VALUE
         repeat(5) {
+            largePerKey = minOf(largePerKey, large.round())
+            smallPerKey = minOf(smallPerKey, small.round())
+        }
+        assertTrue(large.window.shows("100010 lines"))
+        // The small one is the last window opened, which reset() disposes.
+        large.window.dispose()
+        val budget = smallPerKey * 4 + 2.0
+        assertTrue(
+            largePerKey < budget,
+            "a key and its frame took $largePerKey ms in 100,000 lines and $smallPerKey ms in 1,000 " +
+                "(budget ${"%.2f".format(budget)} ms)",
+        )
+    }
+
+    /** An editor on a generated file of [lines] lines, scrolled into it and warmed up by typing. */
+    private inner class Typing(lines: Int) {
+        val window: HeadlessWindow
+        private var typed = 0
+
+        init {
+            val editor = EditorView()
+            editor.show("Large.kt", SampleCode.lines(lines))
+            window = open(editor)
+            val code = window.boundsOf("code")
+            window.click(code.x + 100f, code.y + 10f)
+            repeat(50) { window.key(Keys.PageDown) }
+            repeat(20) { window.type("x") }
+        }
+
+        /** Types twenty keys, one in ten a new line, and returns the cost of one in milliseconds. */
+        fun round(): Double {
             val started = System.nanoTime()
             repeat(20) { window.type(if (typed++ % 10 == 9) "\n" else "a") }
-            perKey = minOf(perKey, (System.nanoTime() - started) / 1_000_000.0 / 20)
+            return (System.nanoTime() - started) / 1_000_000.0 / 20
         }
-        assertTrue(perKey < 16.0, "a key and its frame took $perKey ms")
-        assertTrue(window.shows("100010 lines"))
     }
 
     @Test

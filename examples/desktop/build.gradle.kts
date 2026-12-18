@@ -22,23 +22,27 @@ java {
 dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
+    // The database client (`--app=database`) opens SQLite files.
+    implementation(libs.sqlite.jdbc)
     runtimeOnly(skikoRuntime)
     runtimeOnly(project(":kpui-wgpu"))
 }
 
 application {
     mainClass.set("dev.kpui.examples.desktop.MainKt")
-    // What the WebGPU renderer needs: calls into wgpu-native, and the X11 window behind the
-    // AWT canvas, which AWT does not publish. Harmless when drawing with Skia.
+    // What the WebGPU renderer needs: calls into wgpu-native, and the native window behind the
+    // AWT canvas (X11 on Linux, an HWND on Windows), which AWT does not publish. Harmless when
+    // drawing with Skia. Only this OS's package is exported: the JVM warns about a missing one.
+    val awtPeers = if (System.getProperty("os.name").lowercase().startsWith("windows")) "sun.awt.windows" else "sun.awt.X11"
     applicationDefaultJvmArgs = listOf(
         "--enable-native-access=ALL-UNNAMED",
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
-        "--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED",
+        "--add-exports=java.desktop/$awtPeers=ALL-UNNAMED",
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather` or `runLauncher`.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runLauncher" to "launcher")) {
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runLauncher`, `runLogs` or `runDatabase`.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runLauncher" to "launcher", "runLogs" to "logs", "runDatabase" to "database")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."

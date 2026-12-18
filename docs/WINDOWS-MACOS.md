@@ -2,10 +2,11 @@
 
 kpui is developed on Linux. On Windows and macOS two parts of it can be used today: the JVM
 desktop (AWT and Skiko, `dev.kpui.desktop`) and the Kotlin/Native libraries (`kpui-core`,
-`kpui-components`, `kpui-gpu` for `mingwX64`, `macosArm64`, `macosX64`). Native windows, text
-and the GPU renderer there are roadmap M5b and M6 part 6; on Windows, where they have begun,
-`kpui-native` and the native gallery run too ([below](#kotlinnative-on-windows)). This page
-says what checks those parts, and what to look at when one of those machines is at hand.
+`kpui-components`, `kpui-gpu` for `mingwX64`, `macosArm64`, `macosX64`). On Windows the JVM
+desktop also draws with WebGPU (`KPUI_RENDERER=gpu`, roadmap M5b), and `kpui-native` and the
+native gallery run there ([below](#kotlinnative-on-windows), M6 part 6). The GPU renderer,
+native windows and text on macOS wait until a Mac is part of the work. This page says what
+checks those parts, and what to look at when one of those machines is at hand.
 
 ## What checks what
 
@@ -84,16 +85,54 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
      continuous and has momentum;
    - menus and popovers open where they should, also near a screen's edge.
 3. **Input methods.** Typing in a text field with the emoji panel (Win+. or Ctrl+Cmd+Space) and
-   with a Japanese or Chinese input method: the composition is shown where the caret is.
-4. **Screen readers.** NVDA on Windows after `jabswitch -enable` (the Java Access Bridge),
-   VoiceOver on macOS (Cmd+F5): buttons, fields and lists are announced with their names; see
-   [ACCESSIBILITY.md](ACCESSIBILITY.md).
+   with a Japanese or Chinese input method: the composition is shown where the caret is. On
+   Windows the input methods come with their languages, added and taken away again in
+   PowerShell (the display language stays as it is); Win+Space switches between them:
+
+   ```powershell
+   $l = Get-WinUserLanguageList; $l.Add("zh-CN"); $l.Add("ja-JP"); Set-WinUserLanguageList $l -Force
+   ```
+
+   ```powershell
+   Set-WinUserLanguageList ((Get-WinUserLanguageList) | Where-Object { $_.LanguageTag -notin "zh-Hans-CN", "ja" }) -Force
+   ```
+
+   This check needs a person at a keyboard. Keys sent by a program (`SendInput`, a test robot)
+   reach the window past the input method: on 2026-12-18 Microsoft Pinyin, switched on in the
+   window and opened, let `nihao` through as Latin letters in kpui's gallery and in a plain
+   Swing `JTextField` of the same JDK alike.
+4. **Screen readers.** NVDA on Windows after `jabswitch -enable` (the Java Access Bridge, which
+   writes `%USERPROFILE%\.accessibility.properties`; `jabswitch -disable` undoes it), VoiceOver
+   on macOS (Cmd+F5): buttons, fields and lists are announced with their names; see
+   [ACCESSIBILITY.md](ACCESSIBILITY.md). NVDA's speech viewer (NVDA+N, Tools) shows what it
+   says as text. Close a program that does not respond first: on 2026-12-18 NVDA, started
+   behind such a window, opened no speech viewer. NVDA runs with raised rights, so only NVDA+Q,
+   or its icon in the tray, ends it.
 5. **The example apps:** `gradlew.bat :examples:desktop:runChat`, `runMusic`, `runLauncher`, and
    the editor with `gradlew.bat :examples:editor:desktop:run --args=README.md` (paths with
    backslashes and drive letters, a file with CRLF line endings).
-6. **Not expected to work yet:** `KPUI_RENDERER=gpu` (M5b; it says so and falls back to Skia),
-   the native editor (M6 part 6), and on macOS `examples:native` (`kpui-native` has no macOS
-   target yet). On Windows `examples:native` works: see [below](#kotlinnative-on-windows).
+6. **The GPU renderer** (M5b), Windows only so far. In PowerShell:
+
+   ```
+   .\gradlew.bat :kpui-wgpu:test
+   .\gradlew.bat :kpui-wgpu:test --tests dev.kpui.wgpu.WindowSurfaceTest "-Pkpui.windowTest"
+   .\gradlew.bat :kpui-wgpu:test --tests dev.kpui.wgpu.WindowSurfaceTest "-Pkpui.windowTest=2"
+   $env:KPUI_RENDERER = "gpu"; .\gradlew.bat :examples:desktop:run; Remove-Item Env:KPUI_RENDERER
+   ```
+
+   `ContextTest` names the adapter in its report: it must be the GPU, not a software one. The window
+   test opens the gallery drawn with WebGPU and with Skia for a few seconds each, at the top
+   left of the main screen: leave the screen alone meanwhile. It compares them, also after a
+   resize, and writes the pictures to `kpui-wgpu/build/window/`. The gallery must start
+   without "kpui: ... drawing with Skia" on the console, redraw while a border is dragged, and
+   stay sharp when moved to a screen with another scale. wgpu takes Vulkan where the driver
+   has it; `$env:KPUI_WGPU_BACKEND = "dx12"` before the same commands checks D3D12, which
+   machines without Vulkan draw with (with `--rerun` for the tests, which Gradle otherwise
+   takes as done). On macOS `KPUI_RENDERER=gpu` still says it cannot draw there and falls
+   back to Skia.
+7. **Not expected to work yet:** the native editor (M6 part 6), and on macOS `examples:native`
+   (`kpui-native` has no macOS target yet). On Windows `examples:native` works: see
+   [below](#kotlinnative-on-windows).
 
 Whatever goes wrong becomes an issue with the OS, its version, the screen's scale and a
 screenshot; a failure of the workflow links its run.

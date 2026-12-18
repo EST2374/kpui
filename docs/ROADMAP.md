@@ -20,7 +20,7 @@ issue, linked next to the item.
 | Promise | Status | Evidence |
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
-| Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on macOS and Windows are deferred (M5b). | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
+| Specialised GPU pipeline | **Done on Linux** (M5). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of four kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
 | Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Windows and macOS are part 6; the JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/linuxMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
@@ -82,13 +82,21 @@ SMS, then the phone app, each with the Android roles it needs and acceptance on 
 Besides I1, I4 and M7's Android part, it adds K8 (loading images) to K13 (a window over the lock
 screen), and K15 (a view in an input method's window) for its own keyboard (W10).
 
-For later (noted 2026-12-08): a universal feedback button that every kpui app (the launcher,
+For later (noted 2026-12-08), first part in (2026-12-18, the maintainer's wish from the S24):
+a universal feedback button that every kpui app (the launcher,
 the messenger, the everyday apps, the gallery) can include in one line. Users write wishes,
 criticism or bug reports into it, and the text reaches the maintainer together with the app,
 its version and the platform, so the work can follow what people actually ask for. Still open:
 where the feedback goes (an issue on GitHub, a mail, a service of our own), whether a
 screenshot of the current window may be attached, and that nothing is sent without the user
 seeing it first.
+The first part is `FeedbackButton` in `examples/apps` (`Feedback.kt`), in the bar of each of
+the thirteen example apps (the launcher's in its settings): a form (wish, bug or feedback, the
+text, whether the app, kpui's version and the platform go along) that opens a new issue of the
+project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
+GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
+sends nothing itself. Left: a way without a GitHub account (a small service of our own, see the
+privacy track), and a screenshot of the window. `FeedbackTest`, screenshot `feedback-form`.
 
 Also for later (noted 2026-12-08): languages. Today every text of the apps is English and
 written into the code. kpui needs a way to keep an app's texts per language (English, German,
@@ -118,12 +126,17 @@ app needs it.
 
 ## Dependency graph
 
+![Dependency graph: M0 to M2 and M4 to M6 lead to M9; M6 leads to M11, M7, M8 and, with M4 and M5, to M10; the input, actions, view cost and developer tracks; the editor stages E0 to E4 and the phone lane EM1 to EM4](images/diagrams/roadmap-dependencies.svg)
+
+<details>
+<summary>The same graph as text</summary>
+
 ```
 M0 benchmark ─► M1 view caching ─► M2 allocation diet ─────────────┐
                                                                     ▼
 M4 text pipeline ─► M5 GPU renderer ─► M6 Kotlin/Native desktop ─► M9 K/N performance
                          │                  │
-                         └─► M5b GPU on macOS and Windows (deferred)
+                         └─► M5b GPU on macOS and Windows (Windows done, macOS deferred)
                                             │
                                             ├─► M11 Linux on ARM64 (part 3, phones, + I4)
                                             │
@@ -148,6 +161,11 @@ M1, M4 ─► E0 core and viewer ─► E1 editing core ─┬─► E2 IDE shel
                                                         ▲ I2, I4, I5,          ▲ I3         └─► EM4 remote (+ E3)
                                                           M7 (Android)
 ```
+
+</details>
+
+The picture is drawn by `docs/diagrams/diagrams.py` (`python3 docs/diagrams/diagrams.py`);
+change it there and in the text above together.
 
 ## Milestones
 
@@ -793,7 +811,7 @@ within 0.0046 on average. macOS and Windows are M5b's.
 
 ### M5b · GPU renderer on macOS and Windows
 
-- [ ] Done · Depends on: M5 · Deferred ([#13](https://github.com/EST2374/kpui/issues/13))
+- [ ] Done · Depends on: M5 · Windows done, macOS deferred ([#13](https://github.com/EST2374/kpui/issues/13))
 
 **Goal.** `KPUI_RENDERER=gpu` draws windows on macOS and Windows as it does on Linux.
 
@@ -818,6 +836,59 @@ M6 part 6; until then the Windows and macOS targets are built only with
 the same window drawn with Skia within what Linux measures (on average within 0.005 of 255 per
 channel); `./gradlew :kpui-wgpu:test` passes on both with a hardware adapter; resizing and
 moving between screens of different scales keep working.
+
+**Progress.**
+- [x] Windows (2026-12-18): `KPUI_RENDERER=gpu` draws the JVM desktop's windows with WebGPU.
+- [ ] macOS: `CAMetalLayer` under the canvas's view, and the menu bar in `NSMenu`.
+
+**As built (Windows).** See "Windows" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- **The canvas's `HWND`** comes from AWT's internals, `WComponentPeer.getHWnd()` on the
+  component's peer, which takes `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED`
+  besides the `--add-opens` of `java.awt` that Linux needs too. The `HINSTANCE` is the
+  program's (`GetModuleHandleW(NULL)`, `java.exe`): Vulkan's `vkCreateWin32SurfaceKHR` takes
+  one, D3D12 does not. Both go into `WGPUSurfaceSourceWindowsHWND`. The surface draws into the
+  canvas's child window, which AWT's toolkit thread owns, from the UI thread; nothing more was
+  needed, also not while Windows' modal loop runs as a border is dragged.
+- **The JVM warns about an export of a package its OS lacks** (`sun.awt.X11` on Windows), so
+  the examples' builds pass only the one of the OS they run on.
+- **`BindingsTest` reads the pinned `webgpu.h`** and compares every struct of `Ffi.kt`, field by
+  field and in order, and every enum value with it. The surface sources of the other OSes are
+  never drawn with where the tests run, so this is what checks them.
+- **`WindowSurfaceTest`** shows the gallery in a window drawn with WebGPU and in one drawn with
+  Skia, reads both off the screen, resizes them and reads them again. It also compares the
+  WebGPU window with the same frame drawn offscreen. It needs a display and an uncovered screen,
+  so it runs only with `-Pkpui.windowTest` (`=2` draws at a scale of 2).
+- Measured on Windows 11 with an NVIDIA RTX 3070 Ti (wgpu-native picks Vulkan), two screens at
+  100 %, the gallery in light mode, on average per channel of 255:
+
+  | Window | WebGPU window against Skia's | against the same frame offscreen |
+  | --- | --- | --- |
+  | 900 × 480 at a scale of 2 | 0.0017 | 0.0000 |
+  | 560 × 440 at a scale of 2, after a resize | 0.0025 | 0.0000 |
+  | 900 × 480 at a scale of 1 | 0.0038 | 0.0000 |
+  | 560 × 440 at a scale of 1, after a resize | 0.0059 | 0.0000 |
+  | 1100 × 760 at a scale of 1 | 0.0084 | 0.0000 |
+
+  The window shows the renderer's frame to the bit, so the surface adds nothing. At a scale of
+  2, as `PipelinesTest` compares, the gallery is within the 0.005 of the acceptance. At 1 it is
+  not always: the edges of small circles (radio buttons, slider thumbs, the accent swatches)
+  and lines thinner than a pixel (struck-out to-dos) take a larger share of the picture there,
+  and the two renderers cover them slightly differently; the test allows 0.01 at that scale.
+  Skia's window on Windows is drawn by Skiko's Direct3D backend, not by the raster backend of
+  the offscreen pictures. The scale at which Linux measured its 0.0046 is not recorded.
+- Checked by hand in `:examples:desktop:run` with `KPUI_RENDERER=gpu`: no fallback, dragging a
+  border redraws while the button is held (the gallery reflows to one column), maximising and
+  restoring, typing into a field, scrolling.
+- **D3D12 by name.** wgpu prefers Vulkan where a driver has it, so D3D12, what a Windows
+  machine without one draws with, went unseen. `KPUI_WGPU_BACKEND` (or `kpui.wgpu.backend`)
+  names the backend, `vulkan`, `dx12`, `metal` or `gl`, through wgpu-native's
+  `WGPUInstanceExtras`; wgpu-native itself reads no such variable. With `dx12` every test of
+  `kpui-wgpu` passes on D3D12, and the window test measures what Vulkan does, to the last
+  digit: the swap chain DXGI makes on the canvas's child window shows the frame as it is.
+- Not checked: moving between screens of different scales (both screens here are at 100 %),
+  and an application that uses the published `kpui-wgpu` jar: it carries only the library of
+  the machine that built it, and releases are built on Linux.
 
 ### M6 · Kotlin/Native desktop
 
@@ -1605,6 +1676,53 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
+- [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
+
+**K14 · Terminal grid** (for the launcher's terminal page H13c, and the editor's terminal).
+- An element that draws a grid of monospace cells (character, foreground, background, bold,
+  italic, underline, inverse) from a kept buffer, with a scrollback, a cursor, selection, and
+  keys and text input turned into bytes for a program. The VT/ANSI parser (cursor moves,
+  erase, SGR colours up to 24 bit, the alternate screen, bracketed paste) is common code with
+  unit tests, apart from the element. A full screen of 80×40 cells paints without allocating,
+  like `Text`.
+- **Done.** `Terminal` (an `Entity`) is the model: `write(bytes)` takes what a program prints
+  (UTF-8, a character or a sequence cut off at the end of one call is finished by the next),
+  `onSend` gets what goes back (keys, typed text, pastes, answers to `CSI 6 n` and `CSI c`),
+  `onResize` the new size. The parser is Paul Williams' state machine for DEC's terminals:
+  C0 controls, ESC and CSI sequences with private markers, intermediates and colon
+  sub-parameters, OSC 0 and 2 (the title, `Terminal.title`), DCS, SOS, PM and APC skipped to
+  their end. It does cursor moves and addressing (with origin mode), erasing in line and
+  display (with the background colour, as xterm does), inserting and deleting characters and
+  lines, scroll regions, scrolling, tab stops, saving the cursor, autowrap with xterm's
+  pending wrap, insert mode, SGR with 16, 256 and 24-bit colours and every attribute, the
+  alternate screen (47, 1047, 1049), DEC's line drawing set, the cursor's shape (DECSCUSR),
+  cursor keys in application mode, bracketed paste, focus reports and the mouse (1000, 1002,
+  1003, in the old form and SGR's 1006). Wide characters take two cells and combining marks
+  join the cell before, by a small `wcwidth` of its own. Lines are objects that scrolling
+  moves, and a line's id changes with its content, so a grid knows what it drew already. The
+  scrollback is a ring of lines that are used again. A lower screen moves its top lines into
+  the scrollback and a taller one takes them back; lines are cut, not reflowed.
+  `terminalGrid(terminal) { }` is the element: it makes the terminal as large as its box,
+  draws backgrounds as one box per stretch of a colour, shapes a line's text once per stretch
+  of a style and puts every glyph into the cell of its character (a font's fallback glyph is
+  seldom one cell wide), and draws the cursor (block, underline or bar; hollow without the
+  focus, with the character under a block in the background's colour), the selection,
+  underlines and strike-throughs. A line it drew before is drawn from what it kept, also after
+  it moved to another row, so a frame of a full screen that only moved the cursor allocates
+  nothing (`TerminalSkiaTest` measures it with Skia's fonts) and one with a new line shapes that
+  line. Keys go through `Terminal.press` (xterm's sequences, with modifiers as `CSI 1 ; m`),
+  text through `type`; Alt with a letter is sent once although a desktop host types the
+  letter too. Control+Shift+C copies, Control+Shift+V and Shift+Insert paste, Shift+Page
+  Up/Down and the wheel scroll the scrollback (on the alternate screen the wheel sends arrows,
+  as xterm's `alternateScroll`); a drag selects, a double click a word, a triple click a line,
+  and a program that asked for the mouse gets it unless Shift is held. Output while scrolled
+  back leaves what is shown in place. `TerminalPalette.Dark` and `Light` in kpui's colours.
+  52 cases in `TerminalTest`, 14 in `TerminalGridTest`, 4 in `TerminalSkiaTest` (glyphs in
+  their cells, pictures in `kpui-core/build/terminal/`, allocations). Not done: reflowing
+  lines on resize, drawing box-drawing characters as boxes of their own (a font's glyphs leave
+  hairline gaps between rows in some fonts), a blinking cursor, hyperlinks (OSC 8), sixel
+  pictures, an input method's composition shown at the cursor, and a pseudo-terminal: the
+  host runs the program (on Android Termux's session, H13c).
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells

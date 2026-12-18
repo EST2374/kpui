@@ -15,6 +15,9 @@ enum class WeatherWidgetKind(val label: String, val description: String) {
 
     /** The time and the date beside the weather now. */
     Clock("Weather and clock", "The time, the date and the weather now"),
+
+    /** One row, two cells wide (2×1): the sky, the temperature and the place, side by side. */
+    Strip("Weather, one row", "The temperature and the place, in one row"),
 }
 
 /**
@@ -78,6 +81,7 @@ class WeatherWidget(
             WeatherWidgetKind.Forecast -> forecastWidget(place, f)
             WeatherWidgetKind.Small -> smallWidget(place, f)
             WeatherWidgetKind.Clock -> clockWidget(place, f)
+            WeatherWidgetKind.Strip -> stripWidget(place, f)
         }
     }
 
@@ -140,6 +144,20 @@ class WeatherWidget(
                 if (today != null) text("↑ ${degrees(today.high)}  ↓ ${degrees(today.low)}") { size(12.px); color(soft) }
                 placeLine(place, 12f)
             }
+        }
+    }
+
+    private fun Div.stripWidget(place: Place, forecast: Forecast) {
+        // Two cells by one: on a phone's home screen about 125 by 60 dp once the launcher's
+        // padding is off, so the temperature with the sky above the place, nothing beside.
+        div {
+            col(); sizeFull(); justifyCenter(); px(14.px); gap(0.px)
+            div {
+                row(); itemsCenter(); gap(6.px)
+                weatherIcon(forecast.now.kind, forecast.now.day, 20.px, ink, 1.6f)
+                text(degrees(forecast.now.temperature)) { size(24.px); weight(FontWeight.Light); lineHeight(1.1f) }
+            }
+            placeLine(place, 11f)
         }
     }
 

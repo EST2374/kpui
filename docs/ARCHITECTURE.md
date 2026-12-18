@@ -7,6 +7,11 @@ frame uses them.
 
 ## The three layers
 
+![Entity or View, render() into an element tree, layout() and paint() into a Scene, a SceneRenderer onto the platform](images/diagrams/frame-layers.svg)
+
+<details>
+<summary>The same as text</summary>
+
 ```
  Entity / View          long-lived: your state, observers, coroutines          Entity.kt
         │ render()
@@ -14,8 +19,13 @@ frame uses them.
         │ layout() + paint()
  Scene                  per frame: draw operations in flat arrays               Scene.kt
         │ SceneRenderer
- Platform               Skia (desktop), android.graphics (Android)              desktopMain, androidMain
+ Platform               Skia (desktop), android.graphics (Android), WebGPU      desktopMain, androidMain, kpui-gpu
 ```
+
+</details>
+
+The picture is drawn by `docs/diagrams/diagrams.py` (`python3 docs/diagrams/diagrams.py`);
+change it there and in the text above together.
 
 `Window` (Window.kt) drives all of it and is platform-independent. A `WindowHost` connects it to
 a platform: it supplies the `TextSystem`, schedules frames, and exposes cursor, clipboard and
@@ -1064,12 +1074,22 @@ Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a grap
 of it needs one, so it is common code, tested on any machine. `kpui-wgpu` draws what it makes
 with WebGPU.
 
+![Scene into SceneBatcher into GpuFrame, drawn by WgpuRenderer or, in the tests, CpuRenderer; the batcher fills a GlyphAtlas and an ImageStore](images/diagrams/gpu-renderer.svg)
+
+<details>
+<summary>The same as text</summary>
+
 ```
 Scene ─► SceneBatcher ─► GpuFrame: commands + instance buffers ─► WgpuRenderer (kpui-wgpu)
               │                                                └─► CpuRenderer (tests)
               ├─► GlyphAtlas ◄─ GlyphRasterizer, PathRasterizer (Skia's on the desktop)
               └─► ImageStore ◄─ the pixels of an Image (skiaImageStore on the desktop)
 ```
+
+</details>
+
+The picture is drawn by `docs/diagrams/diagrams.py` (`python3 docs/diagrams/diagrams.py`);
+change it there and in the text above together.
 
 - **Instances.** Four kinds of boxes, each a fixed number of floats in device pixels, in groups of four
   as a GPU buffer of `vec4`s wants them: quads (rounded box, a border width per side, a colour
@@ -1156,12 +1176,20 @@ frames and takes the input. Skia's (`SkiaDesktopSurface`, Skiko's layer) is the 
 Another module brings its own with a `DesktopSurfaceFactory`, found by `ServiceLoader` and
 picked by name with `KPUI_RENDERER` (or the property `kpui.renderer`); one that cannot draw
 here returns `null`, and the window draws with Skia after saying why. `kpui-wgpu`'s, `gpu`,
-puts a WebGPU surface on the X11 window of an AWT `Canvas`, through an X11 connection of its
-own, presents in step with the display and draws on the UI thread. AWT does not publish the
-native window behind a component, so it is read from AWT's internals, which takes
+puts a WebGPU surface on the native window of an AWT `Canvas`, presents in step with the
+display and draws on the UI thread. On Linux that is the canvas's X11 window, drawn into
+through an X11 connection of the surface's own; on Windows it is the canvas's `HWND`, a child
+window that AWT's toolkit thread owns, with the program's module handle as its `HINSTANCE`
+(roadmap M5b). AWT does not publish the native window behind a component, so it is read from
+AWT's internals (`XBaseWindow.getWindow`, `WComponentPeer.getHWnd`), which takes
 `--add-opens=java.desktop/java.awt=ALL-UNNAMED` and
-`--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED`. The atlas of a window and its device
-outlive frames; one device serves all windows.
+`--add-exports=java.desktop/sun.awt.X11=ALL-UNNAMED` on Linux,
+`--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` on Windows. The JVM warns about an
+export of a package its OS lacks, so the examples' builds pass only the one of the OS they run
+on. The atlas of a window and its device outlive frames; one device serves all
+windows. wgpu picks the graphics API; `KPUI_WGPU_BACKEND` (`vulkan`, `dx12`, `metal`, `gl`)
+restricts it to one, through wgpu-native's `WGPUInstanceExtras`, which is how D3D12 is drawn
+with on a Windows machine that also has Vulkan.
 
 **Scale on the desktop.** A surface draws at `desktopScale(component)`, which is AWT's scale
 for the component's screen unless one of two things says otherwise: `KPUI_SCALE` (or

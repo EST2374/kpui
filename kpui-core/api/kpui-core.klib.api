@@ -89,6 +89,18 @@ final enum class dev.kpui/Cursor : kotlin/Enum<dev.kpui/Cursor> { // dev.kpui/Cu
     final fun values(): kotlin/Array<dev.kpui/Cursor> // dev.kpui/Cursor.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/CursorShape : kotlin/Enum<dev.kpui/CursorShape> { // dev.kpui/CursorShape|null[0]
+    enum entry Bar // dev.kpui/CursorShape.Bar|null[0]
+    enum entry Block // dev.kpui/CursorShape.Block|null[0]
+    enum entry Underline // dev.kpui/CursorShape.Underline|null[0]
+
+    final val entries // dev.kpui/CursorShape.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/CursorShape> // dev.kpui/CursorShape.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/CursorShape // dev.kpui/CursorShape.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/CursorShape> // dev.kpui/CursorShape.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/Display : kotlin/Enum<dev.kpui/Display> { // dev.kpui/Display|null[0]
     enum entry Block // dev.kpui/Display.Block|null[0]
     enum entry Flex // dev.kpui/Display.Flex|null[0]
@@ -150,6 +162,19 @@ final enum class dev.kpui/MouseButton : kotlin/Enum<dev.kpui/MouseButton> { // d
 
     final fun valueOf(kotlin/String): dev.kpui/MouseButton // dev.kpui/MouseButton.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<dev.kpui/MouseButton> // dev.kpui/MouseButton.values|values#static(){}[0]
+}
+
+final enum class dev.kpui/MouseTracking : kotlin/Enum<dev.kpui/MouseTracking> { // dev.kpui/MouseTracking|null[0]
+    enum entry Clicks // dev.kpui/MouseTracking.Clicks|null[0]
+    enum entry Drags // dev.kpui/MouseTracking.Drags|null[0]
+    enum entry Moves // dev.kpui/MouseTracking.Moves|null[0]
+    enum entry None // dev.kpui/MouseTracking.None|null[0]
+
+    final val entries // dev.kpui/MouseTracking.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/MouseTracking> // dev.kpui/MouseTracking.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/MouseTracking // dev.kpui/MouseTracking.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/MouseTracking> // dev.kpui/MouseTracking.values|values#static(){}[0]
 }
 
 final enum class dev.kpui/NotificationImportance : kotlin/Enum<dev.kpui/NotificationImportance> { // dev.kpui/NotificationImportance|null[0]
@@ -2512,6 +2537,122 @@ final class dev.kpui/StyleScope : dev.kpui/Styled { // dev.kpui/StyleScope|null[
         final fun <get-style>(): dev.kpui/Style // dev.kpui/StyleScope.style.<get-style>|<get-style>(){}[0]
 }
 
+final class dev.kpui/Terminal : dev.kpui/Entity { // dev.kpui/Terminal|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kpui/Terminal.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val isAlternateScreen // dev.kpui/Terminal.isAlternateScreen|{}isAlternateScreen[0]
+        final fun <get-isAlternateScreen>(): kotlin/Boolean // dev.kpui/Terminal.isAlternateScreen.<get-isAlternateScreen>|<get-isAlternateScreen>(){}[0]
+    final val screenText // dev.kpui/Terminal.screenText|{}screenText[0]
+        final fun <get-screenText>(): kotlin/String // dev.kpui/Terminal.screenText.<get-screenText>|<get-screenText>(){}[0]
+    final val scrollbackLimit // dev.kpui/Terminal.scrollbackLimit|{}scrollbackLimit[0]
+        final fun <get-scrollbackLimit>(): kotlin/Int // dev.kpui/Terminal.scrollbackLimit.<get-scrollbackLimit>|<get-scrollbackLimit>(){}[0]
+
+    final var applicationCursorKeys // dev.kpui/Terminal.applicationCursorKeys|{}applicationCursorKeys[0]
+        final fun <get-applicationCursorKeys>(): kotlin/Boolean // dev.kpui/Terminal.applicationCursorKeys.<get-applicationCursorKeys>|<get-applicationCursorKeys>(){}[0]
+    final var bracketedPaste // dev.kpui/Terminal.bracketedPaste|{}bracketedPaste[0]
+        final fun <get-bracketedPaste>(): kotlin/Boolean // dev.kpui/Terminal.bracketedPaste.<get-bracketedPaste>|<get-bracketedPaste>(){}[0]
+    final var columns // dev.kpui/Terminal.columns|{}columns[0]
+        final fun <get-columns>(): kotlin/Int // dev.kpui/Terminal.columns.<get-columns>|<get-columns>(){}[0]
+    final var cursorColumn // dev.kpui/Terminal.cursorColumn|{}cursorColumn[0]
+        final fun <get-cursorColumn>(): kotlin/Int // dev.kpui/Terminal.cursorColumn.<get-cursorColumn>|<get-cursorColumn>(){}[0]
+    final var cursorRow // dev.kpui/Terminal.cursorRow|{}cursorRow[0]
+        final fun <get-cursorRow>(): kotlin/Int // dev.kpui/Terminal.cursorRow.<get-cursorRow>|<get-cursorRow>(){}[0]
+    final var cursorShape // dev.kpui/Terminal.cursorShape|{}cursorShape[0]
+        final fun <get-cursorShape>(): dev.kpui/CursorShape // dev.kpui/Terminal.cursorShape.<get-cursorShape>|<get-cursorShape>(){}[0]
+    final var cursorVisible // dev.kpui/Terminal.cursorVisible|{}cursorVisible[0]
+        final fun <get-cursorVisible>(): kotlin/Boolean // dev.kpui/Terminal.cursorVisible.<get-cursorVisible>|<get-cursorVisible>(){}[0]
+    final var mouseTracking // dev.kpui/Terminal.mouseTracking|{}mouseTracking[0]
+        final fun <get-mouseTracking>(): dev.kpui/MouseTracking // dev.kpui/Terminal.mouseTracking.<get-mouseTracking>|<get-mouseTracking>(){}[0]
+    final var onBell // dev.kpui/Terminal.onBell|{}onBell[0]
+        final fun <get-onBell>(): kotlin/Function0<kotlin/Unit> // dev.kpui/Terminal.onBell.<get-onBell>|<get-onBell>(){}[0]
+        final fun <set-onBell>(kotlin/Function0<kotlin/Unit>) // dev.kpui/Terminal.onBell.<set-onBell>|<set-onBell>(kotlin.Function0<kotlin.Unit>){}[0]
+    final var onResize // dev.kpui/Terminal.onResize|{}onResize[0]
+        final fun <get-onResize>(): kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit> // dev.kpui/Terminal.onResize.<get-onResize>|<get-onResize>(){}[0]
+        final fun <set-onResize>(kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>) // dev.kpui/Terminal.onResize.<set-onResize>|<set-onResize>(kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Unit>){}[0]
+    final var onSend // dev.kpui/Terminal.onSend|{}onSend[0]
+        final fun <get-onSend>(): kotlin/Function1<kotlin/ByteArray, kotlin/Unit> // dev.kpui/Terminal.onSend.<get-onSend>|<get-onSend>(){}[0]
+        final fun <set-onSend>(kotlin/Function1<kotlin/ByteArray, kotlin/Unit>) // dev.kpui/Terminal.onSend.<set-onSend>|<set-onSend>(kotlin.Function1<kotlin.ByteArray,kotlin.Unit>){}[0]
+    final var rows // dev.kpui/Terminal.rows|{}rows[0]
+        final fun <get-rows>(): kotlin/Int // dev.kpui/Terminal.rows.<get-rows>|<get-rows>(){}[0]
+    final var scrollbackSize // dev.kpui/Terminal.scrollbackSize|{}scrollbackSize[0]
+        final fun <get-scrollbackSize>(): kotlin/Int // dev.kpui/Terminal.scrollbackSize.<get-scrollbackSize>|<get-scrollbackSize>(){}[0]
+    final var title // dev.kpui/Terminal.title|{}title[0]
+        final fun <get-title>(): kotlin/String // dev.kpui/Terminal.title.<get-title>|<get-title>(){}[0]
+
+    final fun cellStyle(kotlin/Int, kotlin/Int): dev.kpui/TerminalCellStyle // dev.kpui/Terminal.cellStyle|cellStyle(kotlin.Int;kotlin.Int){}[0]
+    final fun charAt(kotlin/Int, kotlin/Int): kotlin/String // dev.kpui/Terminal.charAt|charAt(kotlin.Int;kotlin.Int){}[0]
+    final fun focusChanged(kotlin/Boolean) // dev.kpui/Terminal.focusChanged|focusChanged(kotlin.Boolean){}[0]
+    final fun lineText(kotlin/Int): kotlin/String // dev.kpui/Terminal.lineText|lineText(kotlin.Int){}[0]
+    final fun paste(kotlin/String) // dev.kpui/Terminal.paste|paste(kotlin.String){}[0]
+    final fun press(kotlin/String, dev.kpui/Modifiers = ...): kotlin/Boolean // dev.kpui/Terminal.press|press(kotlin.String;dev.kpui.Modifiers){}[0]
+    final fun resize(kotlin/Int, kotlin/Int) // dev.kpui/Terminal.resize|resize(kotlin.Int;kotlin.Int){}[0]
+    final fun type(kotlin/String) // dev.kpui/Terminal.type|type(kotlin.String){}[0]
+    final fun write(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...) // dev.kpui/Terminal.write|write(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    final fun write(kotlin/String) // dev.kpui/Terminal.write|write(kotlin.String){}[0]
+}
+
+final class dev.kpui/TerminalCellStyle { // dev.kpui/TerminalCellStyle|null[0]
+    final val backgroundIndex // dev.kpui/TerminalCellStyle.backgroundIndex|{}backgroundIndex[0]
+        final fun <get-backgroundIndex>(): kotlin/Int // dev.kpui/TerminalCellStyle.backgroundIndex.<get-backgroundIndex>|<get-backgroundIndex>(){}[0]
+    final val backgroundRgb // dev.kpui/TerminalCellStyle.backgroundRgb|{}backgroundRgb[0]
+        final fun <get-backgroundRgb>(): dev.kpui/Color? // dev.kpui/TerminalCellStyle.backgroundRgb.<get-backgroundRgb>|<get-backgroundRgb>(){}[0]
+    final val bold // dev.kpui/TerminalCellStyle.bold|{}bold[0]
+        final fun <get-bold>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.bold.<get-bold>|<get-bold>(){}[0]
+    final val dim // dev.kpui/TerminalCellStyle.dim|{}dim[0]
+        final fun <get-dim>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.dim.<get-dim>|<get-dim>(){}[0]
+    final val foregroundIndex // dev.kpui/TerminalCellStyle.foregroundIndex|{}foregroundIndex[0]
+        final fun <get-foregroundIndex>(): kotlin/Int // dev.kpui/TerminalCellStyle.foregroundIndex.<get-foregroundIndex>|<get-foregroundIndex>(){}[0]
+    final val foregroundRgb // dev.kpui/TerminalCellStyle.foregroundRgb|{}foregroundRgb[0]
+        final fun <get-foregroundRgb>(): dev.kpui/Color? // dev.kpui/TerminalCellStyle.foregroundRgb.<get-foregroundRgb>|<get-foregroundRgb>(){}[0]
+    final val hidden // dev.kpui/TerminalCellStyle.hidden|{}hidden[0]
+        final fun <get-hidden>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.hidden.<get-hidden>|<get-hidden>(){}[0]
+    final val inverse // dev.kpui/TerminalCellStyle.inverse|{}inverse[0]
+        final fun <get-inverse>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.inverse.<get-inverse>|<get-inverse>(){}[0]
+    final val isDefaultColors // dev.kpui/TerminalCellStyle.isDefaultColors|{}isDefaultColors[0]
+        final fun <get-isDefaultColors>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.isDefaultColors.<get-isDefaultColors>|<get-isDefaultColors>(){}[0]
+    final val italic // dev.kpui/TerminalCellStyle.italic|{}italic[0]
+        final fun <get-italic>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.italic.<get-italic>|<get-italic>(){}[0]
+    final val strikethrough // dev.kpui/TerminalCellStyle.strikethrough|{}strikethrough[0]
+        final fun <get-strikethrough>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.strikethrough.<get-strikethrough>|<get-strikethrough>(){}[0]
+    final val underline // dev.kpui/TerminalCellStyle.underline|{}underline[0]
+        final fun <get-underline>(): kotlin/Boolean // dev.kpui/TerminalCellStyle.underline.<get-underline>|<get-underline>(){}[0]
+}
+
+final class dev.kpui/TerminalGrid : dev.kpui/Div { // dev.kpui/TerminalGrid|null[0]
+    constructor <init>(dev.kpui/Terminal) // dev.kpui/TerminalGrid.<init>|<init>(dev.kpui.Terminal){}[0]
+
+    final val selection // dev.kpui/TerminalGrid.selection|{}selection[0]
+        final fun <get-selection>(): kotlin/String? // dev.kpui/TerminalGrid.selection.<get-selection>|<get-selection>(){}[0]
+    final val terminal // dev.kpui/TerminalGrid.terminal|{}terminal[0]
+        final fun <get-terminal>(): dev.kpui/Terminal // dev.kpui/TerminalGrid.terminal.<get-terminal>|<get-terminal>(){}[0]
+
+    final fun palette(dev.kpui/TerminalPalette): dev.kpui/TerminalGrid // dev.kpui/TerminalGrid.palette|palette(dev.kpui.TerminalPalette){}[0]
+}
+
+final class dev.kpui/TerminalPalette { // dev.kpui/TerminalPalette|null[0]
+    constructor <init>(dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, kotlin.collections/List<dev.kpui/Color>) // dev.kpui/TerminalPalette.<init>|<init>(dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;kotlin.collections.List<dev.kpui.Color>){}[0]
+
+    final val ansi // dev.kpui/TerminalPalette.ansi|{}ansi[0]
+        final fun <get-ansi>(): kotlin.collections/List<dev.kpui/Color> // dev.kpui/TerminalPalette.ansi.<get-ansi>|<get-ansi>(){}[0]
+    final val background // dev.kpui/TerminalPalette.background|{}background[0]
+        final fun <get-background>(): dev.kpui/Color // dev.kpui/TerminalPalette.background.<get-background>|<get-background>(){}[0]
+    final val cursor // dev.kpui/TerminalPalette.cursor|{}cursor[0]
+        final fun <get-cursor>(): dev.kpui/Color // dev.kpui/TerminalPalette.cursor.<get-cursor>|<get-cursor>(){}[0]
+    final val foreground // dev.kpui/TerminalPalette.foreground|{}foreground[0]
+        final fun <get-foreground>(): dev.kpui/Color // dev.kpui/TerminalPalette.foreground.<get-foreground>|<get-foreground>(){}[0]
+    final val selection // dev.kpui/TerminalPalette.selection|{}selection[0]
+        final fun <get-selection>(): dev.kpui/Color // dev.kpui/TerminalPalette.selection.<get-selection>|<get-selection>(){}[0]
+
+    final fun color(kotlin/Int): dev.kpui/Color // dev.kpui/TerminalPalette.color|color(kotlin.Int){}[0]
+
+    final object Companion { // dev.kpui/TerminalPalette.Companion|null[0]
+        final val Dark // dev.kpui/TerminalPalette.Companion.Dark|{}Dark[0]
+            final fun <get-Dark>(): dev.kpui/TerminalPalette // dev.kpui/TerminalPalette.Companion.Dark.<get-Dark>|<get-Dark>(){}[0]
+        final val Light // dev.kpui/TerminalPalette.Companion.Light|{}Light[0]
+            final fun <get-Light>(): dev.kpui/TerminalPalette // dev.kpui/TerminalPalette.Companion.Light.<get-Light>|<get-Light>(){}[0]
+    }
+}
+
 final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text|null[0]
     constructor <init>(kotlin/String) // dev.kpui/Text.<init>|<init>(kotlin.String){}[0]
 
@@ -3279,6 +3420,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/platformView(kotlin/Any, kotlin/Func
 final fun (dev.kpui/ParentElement).dev.kpui/popover(kotlin/Boolean, kotlin/Function0<kotlin/Unit>, dev.kpui/Placement = ..., dev.kpui/Point? = ..., kotlin/Boolean = ..., dev.kpui/Color? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/popover|popover@dev.kpui.ParentElement(kotlin.Boolean;kotlin.Function0<kotlin.Unit>;dev.kpui.Placement;dev.kpui.Point?;kotlin.Boolean;dev.kpui.Color?;kotlin.Boolean;kotlin.Boolean;kotlin.Float;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/readOnlyText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/readOnlyText|readOnlyText@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer@dev.kpui.ParentElement(){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid@dev.kpui.ParentElement(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textArea(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textArea|textArea@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
@@ -3457,6 +3599,7 @@ final fun dev.kpui/rgb(kotlin/Int): dev.kpui/Color // dev.kpui/rgb|rgb(kotlin.In
 final fun dev.kpui/rgba(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Float = ...): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float){}[0]
 final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Long){}[0]
 final fun dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer(){}[0]
+final fun dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/textArea(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textArea|textArea(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]

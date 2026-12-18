@@ -49,9 +49,29 @@ tasks.processResources {
 tasks.test {
     dependsOn(":fetchWgpuNative")
     val library = wgpuNativeDirectory.resolve("lib/$wgpuLibraryName")
-    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dkpui.wgpu.library=${library.absolutePath}") })
+    // BindingsTest compares Ffi.kt with the header of the same release.
+    val header = wgpuNativeDirectory.resolve("include/webgpu/webgpu.h")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dkpui.wgpu.library=${library.absolutePath}", "-Dkpui.wgpu.header=${header.absolutePath}")
+    })
     // Calls into native code are allowed for this module; the JVM warns about them otherwise.
-    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // The rest reach the native window behind an AWT component, for WindowSurfaceTest; only
+    // this OS's package of them is exported, since the JVM warns about a missing one.
+    val awtPeers = if (System.getProperty("os.name").lowercase().startsWith("windows")) "sun.awt.windows" else "sun.awt.X11"
+    jvmArgs(
+        "--enable-native-access=ALL-UNNAMED",
+        "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
+        "--add-exports=java.desktop/$awtPeers=ALL-UNNAMED",
+    )
+    // WindowSurfaceTest opens windows and reads the screen, so it runs only when asked for;
+    // -Pkpui.windowTest=2 draws its windows at that scale (kpui.scale), whatever the screen's.
+    val windowTest = providers.gradleProperty("kpui.windowTest").orNull
+    inputs.property("kpui.windowTest", windowTest ?: "")
+    if (windowTest != null) {
+        systemProperty("kpui.windowTest", "true")
+        if (windowTest.isNotBlank()) systemProperty("kpui.scale", windowTest)
+        outputs.upToDateWhen { false }
+    }
 }
 
 mavenPublishing {

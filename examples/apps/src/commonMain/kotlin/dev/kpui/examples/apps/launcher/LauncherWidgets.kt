@@ -35,6 +35,9 @@ enum class SampleWidget(val label: String, val rows: Int, val cols: Int = Launch
 
     /** Half the page's width: it stands left, in the middle or right, with apps beside it. */
     SmallWeather("Weather, small", 2, 2),
+
+    /** One row, two columns: a quarter of the page's rows of apps keep their place beside it. */
+    StripWeather("Weather, one row", 1, 2),
 }
 
 /**

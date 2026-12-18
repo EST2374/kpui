@@ -248,6 +248,22 @@ private fun launcherShots(shot: Shot) {
         val slot = window.window.boundsOf("cell-0-17")
         window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
     }
+    // The clock carried onto rows that hold apps: they move aside into the rows it left.
+    val eightApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page - - - - - - - - sample.mail sample.calendar sample.maps sample.notes" +
+        " sample.camera sample.music sample.clock sample.terminal\n"
+    launcher("launcher-widget-shove", layout = eightApps) { window, model ->
+        model.startEditing()
+        window.renderPng()
+        val clock = window.window.boundsOf("clock")
+        val x = clock.x + clock.width / 2
+        val y = clock.y + clock.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        val slot = window.window.boundsOf("cell-0-17")
+        window.window.mouseMove(slot.x + slot.width / 2, slot.y + slot.height / 2)
+    }
     // Widgets added from the picker below the apps (the sample ones kpui draws; Android shows
     // apps' widgets in the same cells), and the picker itself over the edit mode.
     val clockOnly = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
@@ -826,6 +842,65 @@ private fun appShots(shot: Shot) {
         }
     }
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
+    // The feedback button of every app (Feedback.kt), here the notes': its form, a bug filled in.
+    run {
+        val model = dev.kpui.examples.apps.notes.NotesModel()
+        dev.kpui.examples.apps.Feedback.platform = "Android 17 (API 37, SM-S928B)"
+        shot("feedback-form", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.click("feedback-bug")
+            window.window.clickText("What happened, and what did you expect?")
+            window.window.textInput("The list jumps when I delete a note.")
+            window.advance(300)
+        }
+    }
+
+    // The tools of the README: a log viewer and a database client.
+    fun logs(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.logs.LogModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        val model = dev.kpui.examples.apps.logs.LogModel("service.log")
+        model.append(dev.kpui.examples.apps.logs.SampleLogs.text(5000))
+        shot(name, width, height, mode, { dev.kpui.examples.apps.logs.LogsView(model, dev.kpui.examples.apps.logs.logsThemes(it)) }) { window ->
+            window.advance(0)
+            window.advance(0)
+            act(model, window)
+            window.advance(0)
+            window.advance(0)
+        }
+    }
+    logs("logs", 1200, 780, ThemeMode.Light)
+    logs("logs-warnings-dark", 1200, 780, ThemeMode.Dark) { model, window ->
+        window.click("level-warn")
+        window.advance(0)
+        window.advance(0)
+        model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
+    }
+    logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    fun database(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.db.DbModel, HeadlessWindow) -> Unit) {
+        // A real SQLite file, made with the sample tables, through JDBC.
+        val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(null), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.db.DbView(model, dev.kpui.examples.apps.db.dbThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            act(model, window)
+            window.advance(0)
+            window.advance(0)
+        }
+    }
+    database("database", 1200, 780, ThemeMode.Light) { model, window ->
+        window.click("table-contacts")
+        window.advance(0)
+        model.cell = 2 to 3
+    }
+    database("database-query-dark", 1200, 780, ThemeMode.Dark) { model, _ ->
+        model.sql = "SELECT folder, COUNT(*) AS notes, SUM(pinned) AS pinned,\n       MAX(changed) AS last_changed\nFROM notes GROUP BY folder ORDER BY notes DESC"
+        model.run()
+    }
+    database("database-phone", 390, 800, ThemeMode.Light) { model, window ->
+        window.click("table-notes")
+    }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
@@ -905,7 +980,7 @@ private fun appShots(shot: Shot) {
         val at = noon + (hour * 3_600_000L).toLong()
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
-        shot("weather-widgets-$label", 390, 570, ThemeMode.Light, {
+        shot("weather-widgets-$label", 390, 670, ThemeMode.Light, {
             object : View() {
                 override fun render() = div {
                     val place = model.place
@@ -915,6 +990,7 @@ private fun appShots(shot: Shot) {
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 165),
                         Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Strip, 125, 60),
                     )) {
                         div {
                             w(w.px); h(h.px); flexNone()

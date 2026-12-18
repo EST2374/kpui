@@ -71,6 +71,7 @@
     </queries>
 
     <application
+        android:name=".ExamplesApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_gallery"
@@ -394,6 +395,17 @@
                 android:resource="@xml/weather_widget_small" />
         </receiver>
         <receiver
+            android:name=".WeatherStripWidget"
+            android:label="@string/weather_widget_strip"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_strip" />
+        </receiver>
+        <receiver
             android:name=".WeatherClockWidget"
             android:label="@string/weather_widget_clock"
             android:exported="true">
@@ -434,6 +446,33 @@
             android:label="Pager and zoom"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
             android:exported="true" />
+
+        <!-- The tools of the README: this app's own log, and an SQLite database of its own. -->
+        <activity
+            android:name=".LogsActivity"
+            android:icon="@mipmap/ic_logs"
+            android:label="@string/logs_name"
+            android:taskAffinity="dev.kpui.examples.logs"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".DatabaseActivity"
+            android:icon="@mipmap/ic_database"
+            android:label="@string/database_name"
+            android:taskAffinity="dev.kpui.examples.database"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".CalculatorActivity"
