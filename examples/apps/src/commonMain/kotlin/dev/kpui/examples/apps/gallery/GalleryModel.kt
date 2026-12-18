@@ -6,6 +6,8 @@ import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
+import dev.kpui.SavedState
+import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import kotlin.coroutines.CoroutineContext
@@ -350,7 +352,8 @@ class GalleryModel(
     var editor: PhotoEditor? by state(null)
         private set
 
-    // A copy just saved: shown as soon as a read brings it.
+    // A copy just saved, or the photo shown before Android dropped the activity: shown as soon
+    // as a read brings it.
     private var showWhenRead: Long? = null
 
     private var snapshot: MediaSnapshot? = null
@@ -595,6 +598,56 @@ class GalleryModel(
     fun openTrash() {
         nav.push(GalleryScreen.Trash)
         readTrash()
+    }
+
+    /**
+     * Keeps the screens, the tab and the photo shown full screen across Android dropping the
+     * activity (`KpuiView.keepState`). The photo comes back once the library is read again; a
+     * photo of another app, or one in the trash, does not.
+     */
+    fun stateSaver(): StateSaver {
+        val screens = nav.saver(
+            encode = { screen ->
+                when (screen) {
+                    GalleryScreen.Library -> "library"
+                    is GalleryScreen.OpenAlbum -> "album:${screen.key}"
+                    GalleryScreen.Trash -> "trash"
+                    GalleryScreen.Search -> "search"
+                }
+            },
+            decode = { text ->
+                when {
+                    text == "library" -> GalleryScreen.Library
+                    text.startsWith("album:") -> GalleryScreen.OpenAlbum(text.substringAfter(':'))
+                    text == "trash" -> GalleryScreen.Trash
+                    text == "search" -> GalleryScreen.Search
+                    else -> null
+                }
+            },
+            restore = { restored ->
+                nav.reset(restored)
+                if (nav.top == GalleryScreen.Trash) readTrash()
+            },
+        )
+        return object : StateSaver {
+            override fun save(into: SavedState) {
+                into.putString(SAVED_TAB, tab.name)
+                val shown = viewing
+                if (shown != null && !shown.outside && shown.id >= 0 && !trashOpen && !external) into.putLong(SAVED_VIEWING, shown.id)
+                val stack = SavedState()
+                screens.save(stack)
+                into.putState(SAVED_SCREENS, stack)
+            }
+
+            override fun restore(from: SavedState) {
+                from.getString(SAVED_TAB)?.let { name -> GalleryTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+                from.getState(SAVED_SCREENS)?.let(screens::restore)
+                from.getLong(SAVED_VIEWING)?.let { id ->
+                    val found = media.firstOrNull { it.id == id }
+                    if (found != null) open(found) else showWhenRead = id
+                }
+            }
+        }
     }
 
     // A photo another app handed over lies over its folder's album, as if opened from there:
@@ -903,3 +956,8 @@ class GalleryModel(
         }
     }
 }
+
+// Keys of GalleryModel.stateSaver.
+private const val SAVED_TAB = "tab"
+private const val SAVED_VIEWING = "viewing"
+private const val SAVED_SCREENS = "screens"

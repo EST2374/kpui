@@ -344,8 +344,10 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Deep links land on the right screen with a stack below it: a notification opens the
   conversation with the conversation list beneath it, a photo from another app opens the viewer
   over its album (G6).
-- The stack survives what the app's models survive; across an activity's recreation it is the
-  known gap in AGENTS.md and is saved once that gap is closed.
+- The stack survives what the app's models survive, and an activity's recreation and the
+  process ending in the background too (issue #28, 2026-12-19): each app's `stateSaver()`
+  keeps its screens as text (the messages' open conversation, the gallery's album, tab and
+  photo, the files' folders, the open note) and opens them again as a deep link would.
 - Transitions: a pushed screen slides in, a popped one slides out, with `animate`.
 - It starts as shared code in `examples/apps`, used by every app here. What proves itself
   becomes the navigation library of step 5 in [ROADMAP.md](ROADMAP.md) ("What comes next"),

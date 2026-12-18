@@ -5,6 +5,7 @@ import dev.kpui.ImageRequest
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
+import dev.kpui.StateSaver
 import dev.kpui.examples.apps.SampleDates
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -205,6 +206,39 @@ class FilesModel(
         for (s in screens) if (s is FilesScreen.Folder) read(s.path)
         nav.reset(screens)
     }
+
+    /**
+     * Keeps the screens across Android dropping the activity (`KpuiView.keepState`): each
+     * folder on the stack is read again, as after a tap on the path bar.
+     */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                FilesScreen.Home -> "home"
+                is FilesScreen.Folder -> "folder:${screen.path}"
+                is FilesScreen.Category -> "category:${screen.kind.name}"
+                FilesScreen.Recent -> "recent"
+                FilesScreen.Trash -> "trash"
+            }
+        },
+        decode = { text ->
+            when {
+                text == "home" -> FilesScreen.Home
+                text.startsWith("folder:") -> FilesScreen.Folder(text.substringAfter(':'))
+                text.startsWith("category:") -> FileKind.entries.firstOrNull { it.name == text.substringAfter(':') }?.let { FilesScreen.Category(it) }
+                text == "recent" -> FilesScreen.Recent
+                text == "trash" -> FilesScreen.Trash
+                else -> null
+            }
+        },
+        restore = { screens ->
+            clearSelection()
+            query = ""
+            for (s in screens) if (s is FilesScreen.Folder) read(s.path)
+            if (FilesScreen.Trash in screens) launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
+            nav.reset(screens)
+        },
+    )
 
     /** Opens the category [kind]. */
     fun openCategory(kind: FileKind) {

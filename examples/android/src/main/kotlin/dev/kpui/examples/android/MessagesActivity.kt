@@ -35,6 +35,8 @@ class MessagesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { MessagesView(model) }
+        // The screens come back after Android dropped the activity in the background.
+        view.keepState("screens", model.stateSaver())
         // Only a new start follows the intent: one made again (a theme change) keeps its screen.
         if (savedInstanceState == null) follow(intent)
     }
