@@ -1608,6 +1608,7 @@ final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]
     final fun path(dev.kpui/Path, dev.kpui/Color? = ..., dev.kpui/Color? = ..., kotlin/Float = ...) // dev.kpui/PaintScope.path|path(dev.kpui.Path;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
     final fun quad(dev.kpui/Rect, dev.kpui/Fill?, kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ...) // dev.kpui/PaintScope.quad|quad(dev.kpui.Rect;dev.kpui.Fill?;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
     final fun scene3d(dev.kpui/Camera, dev.kpui/Lighting = ..., kotlin/Function1<dev.kpui/Scene3DScope, kotlin/Unit>) // dev.kpui/PaintScope.scene3d|scene3d(dev.kpui.Camera;dev.kpui.Lighting;kotlin.Function1<dev.kpui.Scene3DScope,kotlin.Unit>){}[0]
+    final fun soft(dev.kpui/Rect, dev.kpui/Color, kotlin/Float) // dev.kpui/PaintScope.soft|soft(dev.kpui.Rect;dev.kpui.Color;kotlin.Float){}[0]
     final fun text(kotlin/String, kotlin/Float, kotlin/Float, dev.kpui/TextStyle = ...) // dev.kpui/PaintScope.text|text(kotlin.String;kotlin.Float;kotlin.Float;dev.kpui.TextStyle){}[0]
 }
 
@@ -3053,6 +3054,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onMouseMove(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseMove|onMouseMove(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onMouseUp(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseUp|onMouseUp(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onPinch(kotlin/Function1<dev.kpui/PinchEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onPinch|onPinch(kotlin.Function1<dev.kpui.PinchEvent,kotlin.Unit>){}[0]
+    final fun onPressCancel(kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onPressCancel|onPressCancel(kotlin.Function0<kotlin.Unit>){}[0]
     final fun onScrollWheel(kotlin/Function1<dev.kpui/ScrollEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onScrollWheel|onScrollWheel(kotlin.Function1<dev.kpui.ScrollEvent,kotlin.Unit>){}[0]
     final fun onTextInput(kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onTextInput|onTextInput(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
     final fun rangeValue(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<kotlin/Float>): dev.kpui/Div // dev.kpui/Div.rangeValue|rangeValue(kotlin.Float;kotlin.ranges.ClosedFloatingPointRange<kotlin.Float>){}[0]

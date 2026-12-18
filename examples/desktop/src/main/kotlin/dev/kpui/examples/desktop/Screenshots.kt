@@ -651,9 +651,17 @@ private fun appShots(shot: Shot) {
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
-    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false) {
+    fun calculator(name: String, width: Int, height: Int, mode: ThemeMode, keys: List<String>, history: Boolean = false, scientific: Boolean = false, second: Boolean = false, group: String = "Trig", programmer: Boolean = false) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
-        for (key in keys) model.press(key)
+        model.scientific = scientific
+        model.inverse = second
+        model.scienceGroup = group
+        if (programmer) {
+            model.programmer.open = true
+            model.programmer.base = dev.kpui.examples.apps.calculator.NumberBase.Hex
+            for (key in keys) model.programmer.press(key)
+        }
+        if (!programmer) for (key in keys) model.press(key)
         // The light one shows the caret, placed after "1,250" and before "×".
         if (name == "calculator") model.placeCaret(4)
         model.historyOpen = history
@@ -663,6 +671,9 @@ private fun appShots(shot: Shot) {
     calculator("calculator-history-dark", 390, 800, ThemeMode.Dark,
         listOf("0", ".", "1", "+", "0", ".", "2", "=", "C", "2", "^", "1", "0", "=", "C", "1", "÷", "3", "="), history = true)
     calculator("calculator-landscape", 800, 390, ThemeMode.Light, listOf("√", "2", ")", "×", "π"))
+    calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
+    calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
+    calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
@@ -730,7 +741,7 @@ private fun appShots(shot: Shot) {
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap()) {
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList()) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
@@ -754,6 +765,12 @@ private fun appShots(shot: Shot) {
                 window.advance(0)
                 window.renderFrame()
             }
+            // Taps on the open note, a frame apart: the insert button and its menus.
+            for (key in taps) {
+                window.click(key)
+                window.advance(0)
+                window.renderFrame()
+            }
             if (present != null) {
                 model.present()
                 repeat(present) { model.turn(1) }
@@ -763,6 +780,8 @@ private fun appShots(shot: Shot) {
     }
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
+    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("insert"))
+    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("insert", "insert-components"))
     notes("notes-wide", 900, 700, ThemeMode.Light)
     notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
@@ -826,7 +845,7 @@ private fun appShots(shot: Shot) {
     fun weather(name: String, mode: ThemeMode, at: Long, places: Boolean = false, search: String = "") {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
-        shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it)) }) { window ->
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
             model.select(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
@@ -846,6 +865,76 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    // The day's scene behind the weather, through a day: its hours side by side in one picture
+    // each, for a look at all of them.
+    for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
+        weather("weather-scene-$label", ThemeMode.Light, noon + (hour * 3_600_000L).toLong())
+    }
+
+    // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
+    // forecast (4×2), the small one (2×1) and the clock (4×2).
+    // And transparent, with dark and with light type, at noon.
+    val clearDark = dev.kpui.examples.apps.weather.WeatherWidgetLook(sky = false, dark = true)
+    val clearLight = dev.kpui.examples.apps.weather.WeatherWidgetLook(sky = false)
+    for ((label, hour, look) in listOf(
+        Triple("noon", 0.0, dev.kpui.examples.apps.weather.WeatherWidgetLook()),
+        Triple("dusk", 4.6, dev.kpui.examples.apps.weather.WeatherWidgetLook()),
+        Triple("night", 10.5, dev.kpui.examples.apps.weather.WeatherWidgetLook()),
+        Triple("clear-dark", 0.0, clearDark),
+        Triple("clear-light", 0.0, clearLight),
+    )) {
+        val at = noon + (hour * 3_600_000L).toLong()
+        val service = dev.kpui.examples.apps.weather.SampleWeather { at }
+        val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
+        shot("weather-widgets-$label", 390, 470, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    val place = model.place
+                    val forecast = place?.let { model.forecasts[it.id] }
+                    col(); sizeFull(); bg(if (!look.sky && !look.dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
+                    for ((kind, w, h) in listOf(
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, 350, 170),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Small, 165, 76),
+                        Triple(dev.kpui.examples.apps.weather.WeatherWidgetKind.Clock, 350, 150),
+                    )) {
+                        div {
+                            w(w.px); h(h.px); flexNone()
+                            child(dev.kpui.examples.apps.weather.WeatherWidget(place, forecast, kind, at, look = look))
+                        }
+                    }
+                }
+            }
+        }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            window.advance(0)
+        }
+    }
+
+    // A widget's settings: transparent with dark type chosen.
+    run {
+        val service = dev.kpui.examples.apps.weather.SampleWeather { noon }
+        val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { noon })
+        shot("weather-widget-settings", 390, 800, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    sizeFull()
+                    val place = model.place
+                    child(place?.id ?: "none", {
+                        dev.kpui.examples.apps.weather.WeatherWidgetSettings(
+                            dev.kpui.examples.apps.weather.WeatherWidgetKind.Forecast, place,
+                            place?.let { model.forecasts[it.id] }, noon,
+                            dev.kpui.examples.apps.weather.WeatherWidgetLook(),
+                        ) {}
+                    })
+                }
+            }
+        }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            window.advance(0)
+            window.clickText("Transparent")
+            window.clickText("Dark, for a bright wallpaper")
+        }
+    }
 
     // The gallery (APPS-ROADMAP.md, G1): made-up media as coloured pictures, a phone and a
     // wide window.

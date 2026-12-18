@@ -305,6 +305,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onMouseMove (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onMouseUp (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onPinch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onPressCancel (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onScrollWheel (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTextInput (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
@@ -1401,6 +1402,7 @@ public final class dev/kpui/PaintScope {
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/PaintScope;Ldev/kpui/Rect;Ldev/kpui/Fill;FFIILjava/lang/Object;)V
 	public final fun scene3d (Ldev/kpui/Camera;Ldev/kpui/Lighting;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun scene3d$default (Ldev/kpui/PaintScope;Ldev/kpui/Camera;Ldev/kpui/Lighting;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun soft-SOZt-YQ (Ldev/kpui/Rect;IF)V
 	public final fun text (Ljava/lang/String;FFLdev/kpui/TextStyle;)V
 	public static synthetic fun text$default (Ldev/kpui/PaintScope;Ljava/lang/String;FFLdev/kpui/TextStyle;ILjava/lang/Object;)V
 }
@@ -3031,6 +3033,10 @@ public final class dev/kpui/android/IntentSenderRequest : dev/kpui/PlatformReque
 	public final fun getFillIn ()Landroid/content/Intent;
 	public final fun getSender ()Landroid/content/IntentSender;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/android/KpuiBitmapKt {
+	public static final fun renderBitmap (FFFLkotlin/jvm/functions/Function0;)Landroid/graphics/Bitmap;
 }
 
 public final class dev/kpui/android/KpuiInitProvider : android/content/ContentProvider {

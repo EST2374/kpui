@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -18,6 +19,29 @@ private val moonColor = rgb(0x9AA8C4)
 
 /** Rain and snow, and the chance of them. */
 private val rainColor = rgb(0x3E8ED0)
+
+/** How much room the day's scene keeps below the weather's type, for its house, train or park. */
+private const val SCENE_STAGE = 210
+
+/**
+ * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
+ * whatever the window's light or dark theme.
+ */
+internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(weatherAccent, onAccent = Color.White).let {
+    it.copy(
+        palette = it.palette.copy(
+            window = sky.base,
+            surface = Color.White.withAlpha(0.09f),
+            surfaceHover = Color.White.withAlpha(0.14f),
+            surfacePressed = Color.White.withAlpha(0.18f),
+            text = Color.White,
+            textMuted = Color.White.withAlpha(0.72f),
+            border = Color.White.withAlpha(0.14f),
+            borderStrong = Color.White.withAlpha(0.3f),
+            track = Color.White.withAlpha(0.18f),
+        ),
+    )
+}
 
 /** The weather's light and dark theme, starting in [mode]. */
 fun weatherThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
@@ -98,7 +122,26 @@ fun degrees(value: Double): String {
  * days and the details; and the places with their search. A swipe over the temperature goes to
  * the next place.
  */
-class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes()) : View() {
+class WeatherView(
+    val model: WeatherModel,
+    val themes: Themes = weatherThemes(),
+    /** Whether the day's scene behind the weather moves; screenshots keep it still. */
+    val animate: Boolean = true,
+) : View() {
+    // The minute the day's scene shows, moved on by a ticker while the view is shown.
+    private var minute by state(0L)
+
+    init {
+        if (animate) {
+            launch {
+                while (true) {
+                    minute = model.clockNow() / 60_000
+                    delay(60_000 - model.clockNow() % 60_000)
+                }
+            }
+        }
+    }
+
     private var downX = 0f
     private var downY = 0f
 
@@ -120,32 +163,46 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
             return
         }
         val forecast = model.forecasts[place.id]
+        if (forecast != null) {
+            // The page takes the colours of the place's sky, as Samsung's weather does: white
+            // type, cards of frosted glass over the sky's deep tone.
+            minute
+            val at = model.clockNow()
+            val sky = forecast.skyAt(at)
+            themed(sceneTheme(sky)) {
+                col(); flex1(); minH(0.px); bg(sky.base)
+                div {
+                    row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
+                    button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
+                    div { flex1() }
+                    button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+                }
+                div {
+                    id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+                    now(place, forecast, at)
+                    hours(forecast)
+                    days(forecast)
+                    details(forecast)
+                    text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
+                }
+            }
+            return
+        }
         div {
             row(); itemsCenter(); h(56.px); px(8.px); flexNone()
             button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
             div { flex1() }
             button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
         }
-        if (forecast == null) {
-            div {
-                col(); flex1(); center(); gap(8.px); px(32.px)
-                text(place.name) { size(24.px); weight(FontWeight.Light) }
-                val what = when {
-                    place.id in model.loading -> "Fetching the weather..."
-                    model.offline -> "No connection. The weather comes once the phone is online."
-                    else -> "No weather yet."
-                }
-                text(what) { color(palette.textMuted); textCenter() }
-            }
-            return
-        }
         div {
-            id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
-            now(place, forecast)
-            hours(forecast)
-            days(forecast)
-            details(forecast)
-            text(model.service.credit) { size(12.px); color(palette.textMuted); textCenter(); mt(8.px); px(16.px) }
+            col(); flex1(); center(); gap(8.px); px(32.px)
+            text(place.name) { size(24.px); weight(FontWeight.Light) }
+            val what = when {
+                place.id in model.loading -> "Fetching the weather..."
+                model.offline -> "No connection. The weather comes once the phone is online."
+                else -> "No weather yet."
+            }
+            text(what) { color(palette.textMuted); textCenter() }
         }
     }
 
@@ -163,12 +220,16 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
         }
     }
 
-    private fun Div.now(place: Place, forecast: Forecast) {
-        val palette = theme.palette
+    private fun Div.now(place: Place, forecast: Forecast, at: Long) {
         val today = forecast.today
         val shown = model.shown
+        val soft = Color.White.withAlpha(0.82f)
         div {
-            id("now"); col(); itemsCenter(); px(24.px); pt(8.px); pb(24.px); flexNone()
+            id("now"); col(); px(24.px); pt(4.px); pb(SCENE_STAGE.px); flexNone(); relative(); overflowHidden()
+            // The day of a person under the place's sky, behind the weather (the maintainer's
+            // idea, in the manner of Samsung's weather).
+            child("scene-${place.id}", { DayScene(model, place.id, still = !animate) }) { it.at = at }
+            textColor(Color.White)
             onMouseDown {
                 downX = it.position.x
                 downY = it.position.y
@@ -182,34 +243,29 @@ class WeatherView(val model: WeatherModel, val themes: Themes = weatherThemes())
             }
             div {
                 row(); itemsCenter(); gap(6.px)
-                if (place.here) icon(WeatherIcons.Pin) { size(18.px); stroke(1.8f); color(palette.textMuted) }
-                text(place.name) { size(22.px); weight(FontWeight.Medium) }
+                if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
+                text(place.name) { size(26.px); weight(FontWeight.Medium) }
             }
+            text(degrees(forecast.now.temperature)) { size(96.px); weight(FontWeight.Light); mt(4.px) }
+            text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Medium) }
+            if (today != null) {
+                text("↑ ${degrees(today.high)} / ↓ ${degrees(today.low)}") { size(16.px); color(soft); mt(14.px) }
+            }
+            text("Feels like ${degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px) }
             val age = model.age(forecast)
             val status = when {
                 place.id in model.loading -> "Updating..."
                 model.offline -> "Offline · $age".replace("Updated ", "updated ")
                 else -> age
             }
-            text(status) { size(13.px); color(palette.textMuted); mt(2.px) }
-            div {
-                row(); itemsCenter(); gap(12.px); mt(16.px)
-                weatherIcon(forecast.now.kind, forecast.now.day, 64.px, palette.textMuted, 1.3f)
-                text(degrees(forecast.now.temperature)) { size(84.px); weight(FontWeight.Light) }
-            }
-            text(forecast.now.kind.label) { size(18.px); mt(4.px) }
-            if (today != null) {
-                text("H ${degrees(today.high)}  ·  L ${degrees(today.low)}  ·  Feels like ${degrees(forecast.now.feelsLike)}") {
-                    size(14.px); color(palette.textMuted); mt(4.px)
-                }
-            }
+            text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px) }
             if (shown.size > 1) {
                 div {
-                    row(); gap(6.px); mt(16.px)
+                    row(); gap(6.px); mt(12.px); selfCenter()
                     for (other in shown) {
                         div {
                             size(6.px); roundedFull()
-                            bg(if (other.id == place.id) palette.text else palette.textMuted.withAlpha(0.35f))
+                            bg(if (other.id == place.id) Color.White else Color.White.withAlpha(0.4f))
                         }
                     }
                 }

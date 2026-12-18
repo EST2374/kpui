@@ -868,16 +868,47 @@ to press, and the `VirtualClock` let a test wait out the long press.
     each line as a text of its own. Workaround: look for the first line, and check the whole
     sentence on the model. *Would help:* `shows` matching across the lines of one `Text`, or
     its KDoc saying that it does not.
-105. **A `Canvas` has no element id of its own (K16).** `scene3d` keeps its arrays from frame
+
+105. **A press the system took away never told the element.** The launcher follows a pull of
+    the drawer with `onMouseDown`, `onMouseMove` and `onMouseUp`. When Android cancelled the
+    touch (a widget under the finger kept it), no `onMouseUp` came, the pull stayed half done
+    and the home screen half faded, a pale veil until the drawer was opened. *Done:*
+    `onPressCancel { }` says that a press ended without a release.
+
+106. **A canvas had nothing soft.** The weather's scene (glows round the sun and the lamps,
+    clouds, mist) was built of quads with falling alpha first, and they showed as rings. The
+    scene already blurs box shadows, the canvas just did not reach them. *Done:*
+    `PaintScope.soft(bounds, color, blur)` draws a blurred, fully rounded shape. *Would still
+    help:* radial gradients, and blur for a path, for soft shapes that are not round.
+
+107. **No way to draw a view without a screen.** The weather's home-screen widgets need a
+    picture (`RemoteViews` take bitmaps, not views), and kpui could only draw into a
+    `KpuiView` on screen. The way out was reading `KpuiView` for what a window needs: a
+    `WindowHost` with text, `Window.draw`, `AndroidSceneRenderer`. *Done:* `renderBitmap` in
+    kpui-core's androidMain. *Would still help:* the same on the desktop (an image for a tray
+    or a notification), and a way to wait for images that load, which one frame does not.
+    The first picture on the phone filled a third of the widget: `Window.draw(w, h, scale)`
+    takes the scale for text and pixel snapping, but the scene stays in logical pixels and
+    the canvas must be scaled as well, which only `KpuiView.onDraw` showed. *Would help:* the
+    KDoc of `Window.draw` and of `SceneRenderer` saying which side scales.
+
+108. **`p(...)` on a `surface` undoes its room for the system's bars.** The widget settings
+    page wrote `surface(themes) { p(20.px) }`, and on the phone its title lay under the
+    status bar and its button under the navigation bar: `surface` keeps the bars free with
+    its own padding, and the page's replaced it. Screenshots have no bars, so only the phone
+    showed it. Workaround: the page's padding on a `div` inside. *Would help:* `surface`
+    adding the safe area to a padding set in its block, or at least its KDoc saying so.
+
+109. **A `Canvas` has no element id of its own (K16).** `scene3d` keeps its arrays from frame
     to frame, and `Canvas` is an `Element`, not a `Div`, so it has no `ElementState`. The
     arrays now live in the parent's state, keyed by the canvas's place among its siblings.
     That works, but it breaks if the siblings change order. *Would help:* a canvas with an id
     and state of its own, like `Div`.
-106. **Light per vertex needs small faces (K16).** A floor made of two big triangles takes
+110. **Light per vertex needs small faces (K16).** A floor made of two big triangles takes
     its fog and its lamp light only at its four corners, so it looked flat and wrong. The
     workaround was `Mesh.plane(..., segments = 10)`, which `Lighting`'s KDoc now explains.
     *Would help:* lighting per pixel, or fog per pixel, on the GPU path.
-107. **Things on a wall need a layer (K16).** Door and window boxes sat right on the wall and
+111. **Things on a wall need a layer (K16).** Door and window boxes sat right on the wall and
     were sorted by their middle points, so the wall's large triangles came out in front of
     them. The workaround was to make them flat planes in `layer = 1`. *Would help:* a GPU
     depth buffer (a later part of K16), or a sort by the nearest point and not the middle.

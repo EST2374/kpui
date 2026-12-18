@@ -66,7 +66,7 @@ More apps (added 2026-12-10, after the phone app)
 - [x] W2 Calculator · Depends on: U4
 - [ ] W3 Notes · Depends on: U2, U4, I1
 - [ ] W4 Files · Depends on: U1, U4, K5
-- [ ] W5 Weather · Depends on: U2, U4
+- [ ] W5 Weather · Depends on: U2, U4 (its scene in 3D: K16)
 - [ ] W6 Camera · Depends on: U1, U4, K12, G6 (photos in; videos to come)
 - [ ] W7 PDF reader (maybe) · Depends on: W4, K9, K11
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
@@ -226,6 +226,40 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   came in. Its memory stays small, since the system kills a keyboard that grows. Tests drive
   a window of keyboard size with a fake `InputConnection`; the PR measures touch-to-commit on
   the phone.
+- **K16 · 3D in a canvas** (for W5's scene, added 2026-12-18). The maintainer wants the
+  weather's scene in 3D, as Samsung's is. Samsung's are pre-rendered; kpui's would be live, so
+  that the house, the person and the train move and the light follows the hour. GPUI and
+  Compose have no 3D to borrow from; the design keeps to what kpui's renderers already do.
+  - *Models.* A `Mesh` in common code: positions, normals and a colour per vertex, indices, in
+    kept float and int arrays. Builders for what a scene is made of: `box`, `cylinder`, `cone`,
+    `sphere` (low-poly, by segments), `extrude(path, depth)` and `lathe(profile)`, and `merge`
+    with a transform. A `Transform3D` (a 4×4 matrix: translate, rotate, scale, multiply) places
+    a mesh and moves its parts per frame (an arm, a wheel).
+  - *Drawing.* `PaintScope.scene3d(camera, light) { mesh(m, transform) }` inside a `canvas`, so
+    that a 2D sky and 3D ground mix. A perspective `Camera` (position, target, field of view);
+    `Lighting` with one directional light (the sun or the moon), ambient light, a few point
+    lights (lamps) and distance fog towards a colour (the sky's, which gives Samsung's soft
+    air for nothing).
+  - *First path, every renderer.* Common code transforms the vertices, lights them (Lambert
+    per vertex plus ambient and fog), drops faces turned away, clips at the near plane, sorts
+    the triangles back to front and writes them into the `Scene` as one new op,
+    `triangles(xy, colours, count)`, from kept arrays (hot paths do not allocate). Skia and
+    Android draw it with `Canvas.drawVertices`, the GPU batcher with the triangle pipeline
+    that paths already use, the CPU reference by rasterising it. Sorting whole triangles is
+    enough for scenes of a few thousand that do not cut through each other; a model that
+    does is split by its maker, and the KDoc says so.
+  - *Shadows.* First a soft blob under each object (`PaintScope.soft`), then the silhouette
+    projected on the ground along the light, blurred.
+  - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
+    into the frame) for large or intersecting meshes; the other renderers keep the sort.
+  - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
+    Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
+    Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
+    and a lathe against the CPU reference in `kpui-gpu`; a 3D page in the gallery.
+  - *Then W5.* The scene rebuilt from low-poly models (the house, its furniture, a person
+    with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
+    the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
+    stay as they are.
 
 ## Shared groundwork
 
@@ -1131,6 +1165,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a menu each, and a swap that keeps the pair of numbers on the screen; temperatures go
   through their offsets, so −5 °C are 23 °F. Nineteen cases in `CalculatorTest`, four
   screenshots. Not yet checked on a phone.
+- More scientific keys (the maintainer's idea): a button among the tools shows them upright
+  too (kept), as Samsung's calculator does, but one group at a time so that the screen stays
+  calm (the maintainer found all of them at once too crowded): chips for *Trig* (degrees,
+  "2nd", "hyp", sin, cos, tan), *Powers*, *Log* and *More*, and one row of the chosen group's
+  keys above the digits. On its side the whole grid shows, six to a row. "2nd" turns the angle
+  keys into their inverses (`sin⁻¹` …, in the chosen unit) and `x²` into `x³`, "hyp" makes
+  them hyperbolic, both the inverse hyperbolic; new are `log₂`, `nCr` and `nPr` (exact, whole
+  numbers up to 10000), `mod` (the remainder, with the sign of what is divided, binding as
+  `×`) and "Rand".
+- A programmer's mode (`ProgrammerModel`), from its own button among the tools, in the
+  expression's place as the converter is: whole numbers of 64 bits typed in hexadecimal,
+  decimal, octal or binary (a tap on a base's row), shown in all four at once, with
+  `+ − × ÷ mod`, `<< >>`, `AND OR XOR` (C's binding) and NOT on the number typed last; digits
+  beyond the base are dimmed. Three cases in `CalculatorTest`, three screenshots.
 
 ### W3 · Notes
 
@@ -1209,6 +1257,12 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   line's start, or inside the marker, breaks the line plainly. The text area hands Enter to
   the app for it (`TextInput.onEnter`, apps 51). Three cases in `NotesTest`, six in
   `TextAreaTest`. Not yet checked with a soft keyboard on a phone.
+- **An insert button with two menus instead of "Insert"** (the maintainer's ideas): a round
+  button over the page's bottom right, where the thumb is, unfolds into *Markdown* (headings,
+  lists, a quote, code, a link, a divider: text as Markdown writes it) and *Components* (a
+  checklist item, a table, a toggle list, note, tip and warning callouts: blocks the note
+  draws), each opening its menu; the bar keeps "Checklist" and the time of the last edit. A
+  case in `NotesTest`, two screenshots.
 - **Export.** The list's ⋮ menu writes every note into a folder the user picks, as its own
   file under its own name — the Storage Access Framework's document tree on Android, a Swing
   chooser on the desktop; the trash is not part of it. Exporting again writes over the files
@@ -1244,6 +1298,9 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
   of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
   compressing and extracting, details of a file, and a grid view.
+  An own order over the folders (a library by origin and kind, collections, an inbox for new
+  files, a clutter finder), since apps store their files wherever they like: a concept in
+  [FILES-CONCEPT.md](FILES-CONCEPT.md), not started.
 - Previews (from the maintainer's ideas, as in Samsung's My Files): pictures and videos show
   themselves in their rows (a video with a play mark) and as wide cards among the recent
   files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
@@ -1268,8 +1325,27 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   place. Every forecast is kept as Open-Meteo sent it, so the app opens at once offline, says
   how old the forecast is, and fetches it again after half an hour. `runWeather` on the
   desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
-  Left: the launcher widget (H8), °F and other units, warnings, rain radar, and a forecast
-  for the next hour by the minute.
+  Left: °F and other units, warnings, rain radar, and a forecast for the next hour by the
+  minute.
+  The home page now sits on an animated scene in the manner of Samsung's weather (the
+  maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
+  clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
+  place's clock: asleep, waking up, breakfast, the train to work, the desk, the train home, a
+  run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
+  below takes the sky's deep tone, with cards of frosted glass; six screenshots
+  `weather-scene-*` through the day.
+  Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
+  the next four days (4×2, as Samsung's on the phone's second page), a small one with the
+  temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
+  lies on the place's sky at its hour; kpui draws it into a bitmap (`renderBitmap`), the
+  clock's time and date are the system's `TextClock`s over it, and a tap opens the app. They
+  are drawn again when the app goes to the background and every half hour, when they also
+  fetch a forecast older than that (`WeatherWidget` in common code, `WeatherWidgets.kt` in
+  examples/android; screenshots `weather-widgets-*`). They work in kpui's launcher (H8) and in
+  any other. Each can be transparent instead, as Samsung's can, with light or dark type: a
+  settings page with a preview on a light and a dark wallpaper, which the home screen opens
+  from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). kpui's launcher
+  lays every widget over the whole width, so the small one is 4×1 there and 2×1 in others.
 
 ### W6 · Camera
 

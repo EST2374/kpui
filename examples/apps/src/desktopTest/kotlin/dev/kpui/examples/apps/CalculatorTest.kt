@@ -47,6 +47,31 @@ class CalculatorTest {
     }
 
     @Test
+    fun inversesLogarithmsChoicesAndRemainders() {
+        assertEquals("30", calc("sin⁻¹(0.5)", degrees = true))
+        assertEquals("60", calc("cos⁻¹(0.5)", degrees = true))
+        assertEquals("45", calc("tan⁻¹(1)", degrees = true))
+        assertEquals("1.57079632679", calc("sin⁻¹(1)"))
+        assertNull(calc("sin⁻¹(2)"), "outside -1 to 1 it has no value")
+        assertEquals("1", calc("sinh⁻¹(sinh(1))"))
+        assertNull(calc("cosh⁻¹(0.5)"))
+        assertNull(calc("tanh⁻¹(1)"))
+        assertEquals("10", calc("log₂(1024)"))
+        assertEquals("2", calc("log(100)"), "log₂ does not shadow log")
+        assertNull(calc("log₂(0)"))
+        assertEquals("10", calc("5C2"))
+        assertEquals("20", calc("5P2"))
+        assertEquals("0", calc("2C5"))
+        assertEquals("100891344545564193334812497256", Arithmetic.evaluate("100C50")!!.toBigInteger().toString(), "exact")
+        assertNull(calc("5.5C2"), "whole numbers only")
+        assertEquals("2", calc("17mod5"))
+        assertEquals("-2", calc("-17mod5"), "the sign of what is divided, as Windows' calculator")
+        assertEquals("1.5", calc("7.5mod3"))
+        assertNull(calc("5mod0"))
+        assertEquals("7", calc("1+17mod5×3"), "mod binds as × does: 1 + (17 mod 5) × 3")
+    }
+
+    @Test
     fun precedenceBracketsAndSigns() {
         assertEquals("7", calc("1+2×3"))
         assertEquals("9", calc("(1+2)×3"))
@@ -191,6 +216,116 @@ class CalculatorTest {
         assertEquals("−3", model.expression)
         model.type("±")
         assertEquals("3", model.expression)
+    }
+
+    @Test
+    fun theScientificKeysComeUprightOnRequestWithSecondAndHyp() {
+        val (window, model) = open()
+        assertFalse(window.shows("sin"), "upright, the basic keys only")
+        window.click("scientific")
+        window.renderFrame()
+        assertTrue(model.scientific)
+        // One group at a time, the angles first.
+        assertTrue(window.shows("sin") && window.shows("Trig"))
+        assertFalse(window.shows("nCr") || window.shows("log₂"))
+        window.click("group-Log")
+        window.renderFrame()
+        assertTrue(window.shows("log₂"))
+        assertFalse(window.shows("sin"))
+        window.click("group-Trig")
+        window.renderFrame()
+        // "2nd" turns sin into its inverse, "hyp" on top into the inverse hyperbolic.
+        window.click("key-second")
+        window.renderFrame()
+        assertTrue(window.shows("sin⁻¹"))
+        window.click("group-Powers")
+        window.renderFrame()
+        assertTrue(window.shows("x³"), "2nd holds in the other groups too")
+        window.click("group-Trig")
+        window.renderFrame()
+        window.click("key-sin")
+        window.click("key-1")
+        window.click("key-equals")
+        window.renderFrame()
+        assertEquals("1.57079632679", Arithmetic.format(Arithmetic.evaluate(model.expression)!!))
+        window.click("key-hyp")
+        window.renderFrame()
+        assertTrue(window.shows("sinh⁻¹"))
+        // nCr, mod and "C" clear do not mix up.
+        window.click("group-More")
+        window.renderFrame()
+        window.click("key-clear")
+        for (key in listOf("key-5", "key-ncr", "key-2", "key-equals")) window.click(key)
+        assertEquals("10", model.expression)
+        window.click("key-clear")
+        for (key in listOf("key-1", "key-7", "key-mod", "key-5", "key-equals")) window.click(key)
+        assertEquals("2", model.expression)
+        // A sign after mod replaces it whole; backspace takes it whole.
+        window.click("key-clear")
+        for (key in listOf("key-9", "key-mod")) window.click(key)
+        window.click("key-plus")
+        assertEquals("9+", model.expression)
+        window.click("key-mod")
+        model.press("⌫")
+        assertEquals("9", model.expression)
+        // Rand writes a number between 0 and 1.
+        model.random = kotlin.random.Random(7)
+        window.click("key-clear")
+        window.click("key-rand")
+        val r = model.expression
+        assertTrue(r.startsWith("0.") && r.length > 2, r)
+        // The choices are kept.
+        assertEquals("More", model.scienceGroup)
+        window.click("scientific")
+        window.renderFrame()
+        assertFalse(window.shows("nCr"))
+    }
+
+    @Test
+    fun theProgrammersModeTypesInFourBasesWithBitwiseOperators() {
+        val (window, model) = open()
+        window.click("programmer")
+        window.renderFrame()
+        val p = model.programmer
+        assertTrue(p.open && window.shows("HEX") && window.shows("BIN"))
+        // In decimal the letters do nothing.
+        for (key in listOf("key-hex-a", "key-1", "key-2")) window.click(key)
+        assertEquals("12", p.written())
+        // 12 AND 10 = 8; × before AND, as in C: 12 AND 5 × 2 = 12 AND 10.
+        for (key in listOf("key-and", "key-5", "key-times", "key-2", "key-equals")) window.click(key)
+        assertEquals(8L, p.value)
+        // In hexadecimal: FF << 4 = FF0, shown in every base.
+        window.click("key-clear")
+        window.click("base-Hex")
+        window.renderFrame()
+        for (key in listOf("key-hex-f", "key-hex-f", "key-shl", "key-4")) window.click(key)
+        assertEquals("FF << 4", p.written())
+        assertEquals(0xFF0L, p.value)
+        window.renderFrame()
+        assertTrue(window.shows("4,080".replace(",", "")) || window.shows("4 080"))
+        assertTrue(window.shows("1111 1111 0000"))
+        // NOT flips the 64 bits of the number typed last; binary digits only 0 and 1.
+        window.click("key-clear")
+        window.click("base-Bin")
+        window.renderFrame()
+        for (key in listOf("key-1", "key-7", "key-0", "key-1")) window.click(key)
+        assertEquals("101", p.written())
+        window.click("key-not")
+        assertEquals(-6L, p.value)
+        // XOR, OR, mod, a division by zero.
+        window.click("key-clear")
+        window.click("base-Dec")
+        for (k in listOf("6", "XOR", "3", "OR", "8", "=")) p.press(k)
+        assertEquals(13L, p.value, "(6 XOR 3) OR 8")
+        p.press("C")
+        for (k in listOf("1", "7", "mod", "5", "=")) p.press(k)
+        assertEquals(2L, p.value)
+        p.press("÷"); p.press("0"); p.press("=")
+        assertEquals("Can't divide by zero", p.error)
+        // Back to the expression: the converter and the mode take each other's place.
+        window.click("convert")
+        window.renderFrame()
+        assertFalse(p.open)
     }
 
     private fun open(width: Int = 390, height: Int = 800): Pair<HeadlessWindow, CalculatorModel> {
