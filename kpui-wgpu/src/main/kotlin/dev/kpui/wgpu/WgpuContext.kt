@@ -140,6 +140,37 @@ class WgpuContext private constructor(
         }
 
         /**
+         * The graphics APIs wgpu may choose from: the one `KPUI_WGPU_BACKEND` (or the system
+         * property `kpui.wgpu.backend`) names, `vulkan`, `dx12`, `metal` or `gl`; all without
+         * either. wgpu prefers Vulkan where it has a choice, so on Windows this is how D3D12 is
+         * reached on a machine that has a Vulkan driver.
+         */
+        internal fun requestedBackends(): Long {
+            val name = System.getenv("KPUI_WGPU_BACKEND") ?: System.getProperty("kpui.wgpu.backend") ?: return 0L
+            return when (name.trim().lowercase()) {
+                "vulkan" -> Enums.InstanceBackend_Vulkan
+                "dx12", "d3d12" -> Enums.InstanceBackend_DX12
+                "metal" -> Enums.InstanceBackend_Metal
+                "gl", "opengl", "gles" -> Enums.InstanceBackend_GL
+                else -> {
+                    System.err.println("kpui: unknown KPUI_WGPU_BACKEND '$name' (vulkan, dx12, metal, gl); letting wgpu choose")
+                    0L
+                }
+            }
+        }
+
+        /** The instance's descriptor, or `NULL` for wgpu's defaults when no backend is asked for. */
+        private fun instanceDescriptor(arena: Arena): MemorySegment {
+            val backends = requestedBackends()
+            if (backends == 0L) return MemorySegment.NULL
+            val extras = Structs.InstanceExtras.allocate(arena)
+            Structs.InstanceExtras.write(extras).int("chain.sType", Enums.SType_InstanceExtras).long("backends", backends)
+            val descriptor = Structs.InstanceDescriptor.allocate(arena)
+            Structs.InstanceDescriptor.write(descriptor).ptr("nextInChain", extras)
+            return descriptor
+        }
+
+        /**
          * Opens a device, or returns `null` if the library is missing or no adapter is there (a
          * machine without a GPU and without a software one).
          */
@@ -169,7 +200,7 @@ class WgpuContext private constructor(
                 FunctionDescriptor.ofVoid(PTR, ENUM, view, PTR, PTR),
             )
             Arena.ofConfined().use { arena ->
-                val instance = lib.createInstance.invoke(MemorySegment.NULL) as MemorySegment
+                val instance = lib.createInstance.invoke(instanceDescriptor(arena)) as MemorySegment
                 if (instance == MemorySegment.NULL) return null
 
                 val options = Structs.RequestAdapterOptions.allocate(arena)

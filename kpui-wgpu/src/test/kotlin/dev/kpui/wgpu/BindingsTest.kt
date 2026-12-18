@@ -7,25 +7,29 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * The bindings of `Ffi.kt` against the `webgpu.h` of the pinned release: every struct has the
- * header's fields in the header's order, and every enum value is the header's. A wrong offset
- * often draws something plausible instead of failing, and the surface sources of the OSes
- * other than the one the tests run on are not drawn with at all, so this is what checks them.
+ * The bindings of `Ffi.kt` against the headers of the pinned release, `webgpu.h` and wgpu-native's
+ * own `wgpu.h`: every struct has the header's fields in the header's order, and every enum value
+ * is the header's. A wrong offset often draws something plausible instead of failing, and the
+ * surface sources of the OSes other than the one the tests run on are not drawn with at all, so
+ * this is what checks them.
  */
 class BindingsTest {
     private val header: String = run {
         val path = System.getProperty("kpui.wgpu.header") ?: fail("kpui.wgpu.header is not set")
-        File(path).readText()
+        val webgpu = File(path)
+        (webgpu.readText() + "\n" + File(webgpu.parentFile, "wgpu.h").readText())
             // Comments go first: doc comments in the header contain semicolons and braces.
             .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ")
             .replace(Regex("//[^\n]*"), " ")
     }
 
-    /** The field names of `WGPU<name>` in the header, or `null` if it has no such struct. */
+    /** The field names of `WGPU<name>` in the headers, or `null` if they have no such struct. */
     private fun fieldsOf(name: String): List<String>? {
-        val body = Regex("typedef struct WGPU$name \\{(.*?)\\} WGPU$name\\b", RegexOption.DOT_MATCHES_ALL)
+        val body = Regex("typedef struct WGPU$name\\s*\\{(.*?)\\}\\s*WGPU$name\\b", RegexOption.DOT_MATCHES_ALL)
             .find(header)?.groupValues?.get(1) ?: return null
-        return body.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { declaration ->
+        // A union counts as one field, as Ffi.kt stands in for it with its largest member.
+        val flat = body.replace(Regex("union\\s*\\{[^}]*\\}"), "union")
+        return flat.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { declaration ->
             Regex("([A-Za-z_][A-Za-z0-9_]*)\\s*$").find(declaration)?.groupValues?.get(1)
                 ?: fail("cannot read the declaration '$declaration' of WGPU$name")
         }
@@ -44,7 +48,7 @@ class BindingsTest {
             val struct = field.get(Structs) as CStruct
             val name = structNames[field.name] ?: field.name
             val expected = fieldsOf(name)
-            if (expected == null) wrong += "webgpu.h has no struct WGPU$name"
+            if (expected == null) wrong += "the headers have no struct WGPU$name"
             else if (expected != struct.names) wrong += "WGPU$name has the fields $expected, Ffi.kt ${struct.names}"
         }
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
@@ -81,14 +85,16 @@ class BindingsTest {
             field.isAccessible = true
             val ours = (field.get(null) as Number).toLong()
             val name = enumNames[field.name] ?: field.name
-            val match = Regex("WGPU${Regex.escape(name)}\\s*=\\s*(0x[0-9A-Fa-f]+|\\d+)").find(header)
+            val match = Regex("WGPU${Regex.escape(name)}\\s*=\\s*(0x[0-9A-Fa-f]+|\\d+)(\\s*<<\\s*(\\d+))?").find(header)
             if (match == null) {
-                wrong += "webgpu.h has no WGPU$name"
+                wrong += "the headers have no WGPU$name"
                 continue
             }
             val text = match.groupValues[1]
-            val theirs = if (text.startsWith("0x")) text.substring(2).toLong(16) else text.toLong()
-            if (theirs != ours) wrong += "WGPU$name is $theirs in webgpu.h, $ours in Ffi.kt"
+            val value = if (text.startsWith("0x")) text.substring(2).toLong(16) else text.toLong()
+            // Flags of wgpu.h are written as shifts: 1 << 3.
+            val theirs = match.groupValues[3].toIntOrNull()?.let { value shl it } ?: value
+            if (theirs != ours) wrong += "WGPU$name is $theirs in the headers, $ours in Ffi.kt"
         }
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }

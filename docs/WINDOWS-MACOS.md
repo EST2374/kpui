@@ -106,8 +106,11 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
    left of the main screen: leave the screen alone meanwhile. It compares them, also after a
    resize, and writes the pictures to `kpui-wgpu/build/window/`. The gallery must start
    without "kpui: ... drawing with Skia" on the console, redraw while a border is dragged, and
-   stay sharp when moved to a screen with another scale. On macOS `KPUI_RENDERER=gpu` still
-   says it cannot draw there and falls back to Skia.
+   stay sharp when moved to a screen with another scale. wgpu takes Vulkan where the driver
+   has it; `$env:KPUI_WGPU_BACKEND = "dx12"` before the same commands checks D3D12, which
+   machines without Vulkan draw with (with `--rerun` for the tests, which Gradle otherwise
+   takes as done). On macOS `KPUI_RENDERER=gpu` still says it cannot draw there and falls
+   back to Skia.
 7. **Not expected to work yet:** the native editor (M6 part 6), and on macOS `examples:native`
    (`kpui-native` has no macOS target yet). On Windows `examples:native` works: see
    [below](#kotlinnative-on-windows).

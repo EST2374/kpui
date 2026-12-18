@@ -1167,7 +1167,9 @@ AWT's internals (`XBaseWindow.getWindow`, `WComponentPeer.getHWnd`), which takes
 `--add-exports=java.desktop/sun.awt.windows=ALL-UNNAMED` on Windows. The JVM warns about an
 export of a package its OS lacks, so the examples' builds pass only the one of the OS they run
 on. The atlas of a window and its device outlive frames; one device serves all
-windows.
+windows. wgpu picks the graphics API; `KPUI_WGPU_BACKEND` (`vulkan`, `dx12`, `metal`, `gl`)
+restricts it to one, through wgpu-native's `WGPUInstanceExtras`, which is how D3D12 is drawn
+with on a Windows machine that also has Vulkan.
 
 **Scale on the desktop.** A surface draws at `desktopScale(component)`, which is AWT's scale
 for the component's screen unless one of two things says otherwise: `KPUI_SCALE` (or

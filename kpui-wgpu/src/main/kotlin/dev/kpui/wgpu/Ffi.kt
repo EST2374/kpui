@@ -104,6 +104,20 @@ internal object Structs {
     val ChainedStruct = CStruct("next" to PTR, "sType" to ENUM)
     val Future = CStruct("id" to U64)
 
+    val InstanceDescriptor = CStruct(
+        "nextInChain" to PTR, "requiredFeatureCount" to SIZE, "requiredFeatures" to PTR, "requiredLimits" to PTR,
+    )
+
+    // From wgpu.h, wgpu-native's own header. The handle's `data` is a union of display handles,
+    // stood in for by its largest member: a pointer and an int.
+    val NativeDisplayHandle = CStruct("type" to ENUM, "data" to CStruct("display" to PTR, "screen" to U32))
+    val InstanceExtras = CStruct(
+        "chain" to ChainedStruct, "backends" to FLAGS, "flags" to FLAGS, "dx12ShaderCompiler" to ENUM,
+        "gles3MinorVersion" to ENUM, "glFenceBehaviour" to ENUM, "dxcPath" to StringView, "dxcMaxShaderModel" to ENUM,
+        "dx12PresentationSystem" to ENUM, "budgetForDeviceCreation" to PTR, "budgetForDeviceLoss" to PTR,
+        "displayHandle" to NativeDisplayHandle,
+    )
+
     val RequestAdapterOptions = CStruct(
         "nextInChain" to PTR, "featureLevel" to ENUM, "powerPreference" to ENUM,
         "forceFallbackAdapter" to BOOL, "backendType" to ENUM, "compatibleSurface" to PTR,
@@ -228,6 +242,12 @@ internal object Structs {
 @Suppress("ConstPropertyName")
 internal object Enums {
     const val SType_ShaderSourceWGSL = 2
+    const val SType_InstanceExtras = 0x00030004
+
+    const val InstanceBackend_Vulkan = 1L shl 0
+    const val InstanceBackend_GL = 1L shl 1
+    const val InstanceBackend_Metal = 1L shl 2
+    const val InstanceBackend_DX12 = 1L shl 3
     const val CallbackMode_AllowSpontaneous = 3
     const val RequestStatus_Success = 1
     const val MapAsyncStatus_Success = 1

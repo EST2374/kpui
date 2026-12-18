@@ -862,10 +862,15 @@ moving between screens of different scales keep working.
 - Checked by hand in `:examples:desktop:run` with `KPUI_RENDERER=gpu`: no fallback, dragging a
   border redraws while the button is held (the gallery reflows to one column), maximising and
   restoring, typing into a field, scrolling.
-- Not checked: D3D12 (wgpu-native takes no `WGPU_BACKEND` and picks Vulkan here; choosing the
-  backend needs `WGPUInstanceExtras`), moving between screens of different scales (both screens
-  here are at 100 %), and an application that uses the published `kpui-wgpu` jar: it carries
-  only the library of the machine that built it, and releases are built on Linux.
+- **D3D12 by name.** wgpu prefers Vulkan where a driver has it, so D3D12, what a Windows
+  machine without one draws with, went unseen. `KPUI_WGPU_BACKEND` (or `kpui.wgpu.backend`)
+  names the backend, `vulkan`, `dx12`, `metal` or `gl`, through wgpu-native's
+  `WGPUInstanceExtras`; wgpu-native itself reads no such variable. With `dx12` every test of
+  `kpui-wgpu` passes on D3D12, and the window test measures what Vulkan does, to the last
+  digit: the swap chain DXGI makes on the canvas's child window shows the frame as it is.
+- Not checked: moving between screens of different scales (both screens here are at 100 %),
+  and an application that uses the published `kpui-wgpu` jar: it carries only the library of
+  the machine that built it, and releases are built on Linux.
 
 ### M6 · Kotlin/Native desktop
 
