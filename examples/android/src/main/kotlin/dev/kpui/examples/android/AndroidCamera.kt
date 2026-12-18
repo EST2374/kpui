@@ -50,6 +50,8 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,6 +81,8 @@ internal class AndroidCamera(
     private val onDeliver: (File) -> Unit,
     /** Opens what a QR code holds in the app that fits it. */
     private val onOpenCode: (ScannedCode) -> Unit = {},
+    /** Opens kpui Photos, where there is no photo to show. */
+    private val onGallery: () -> Unit = {},
 ) : CameraHardware, TextureView.SurfaceTextureListener {
     override val previewKey: Any = "camera-preview"
 
@@ -845,6 +849,42 @@ internal class AndroidCamera(
 
     override fun review(shot: Shot) = onReview(Uri.parse(shot.uri))
 
+    override fun openGallery() = onGallery()
+
+    /**
+     * The newest photo or video of the library, as kpui Photos sorts it (when it was taken, or
+     * added for a screenshot). The app shares the gallery's package, so it sees what the
+     * gallery was allowed to; without that, only what the camera took itself.
+     */
+    override suspend fun newest(): Shot? = withContext(Dispatchers.IO) {
+        val columns = arrayOf(
+            MediaStore.MediaColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED,
+        )
+        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
+        var best: Pair<Long, Boolean>? = null
+        var bestTaken = Long.MIN_VALUE
+        try {
+            // The newest additions hold the newest photo: a few of them are enough.
+            context.contentResolver.query(MediaStore.Files.getContentUri("external"), columns, selection, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
+                var rows = 0
+                while (c.moveToNext() && rows++ < NEWEST_ROWS) {
+                    val taken = c.getLong(2).takeIf { it > 0 } ?: (c.getLong(3) * 1000)
+                    if (taken > bestTaken) {
+                        bestTaken = taken
+                        best = c.getLong(0) to (c.getInt(1) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO)
+                    }
+                }
+            }
+        } catch (e: SecurityException) {
+            return@withContext null
+        }
+        val (id, video) = best ?: return@withContext null
+        val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = android.content.ContentUris.withAppendedId(base, id)
+        Shot(uri.toString(), ContentImage(context, uri, thumbnail = true), video = video)
+    }
+
     override fun deliver(shot: Shot) = onDeliver(File(context.cacheDir, "camera-request.jpg"))
 
     private fun fail(reason: String) {
@@ -889,6 +929,9 @@ internal class AndroidCamera(
         fun isFourThree(size: Size) = size.width * 3 == size.height * 4
 
         fun isSixteenNine(size: Size) = size.width * 9 == size.height * 16
+
+        /** How many of the newest additions are looked at for the newest photo. */
+        const val NEWEST_ROWS = 50
 
         /** About what phones record 1080p at. */
         const val VIDEO_BITRATE = 17_000_000

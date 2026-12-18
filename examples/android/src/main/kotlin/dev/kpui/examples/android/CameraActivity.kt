@@ -31,7 +31,7 @@ class CameraActivity : Activity() {
     private val requested get() = intent?.action == MediaStore.ACTION_IMAGE_CAPTURE
 
     private val model by lazy {
-        camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver, onOpenCode = ::openCode)
+        camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver, onOpenCode = ::openCode, onGallery = ::gallery)
         CameraModel(camera, Kpui.settings("camera"), AndroidAsker(this) { view }, request = requested)
     }
 
@@ -93,6 +93,11 @@ class CameraActivity : Activity() {
         } catch (e: SecurityException) {
             Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** kpui Photos, when the library has nothing to show yet. */
+    private fun gallery() {
+        startActivity(Intent(this, GalleryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** The last photo in kpui's viewer, among the others of the library (G6). */

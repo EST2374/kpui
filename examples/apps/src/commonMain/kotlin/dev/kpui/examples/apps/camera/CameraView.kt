@@ -376,10 +376,10 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             val last = model.last
             div {
                 id("last-photo"); size(56.px); roundedFull(); overflowHidden(); flexNone(); bg(Chip); cursorPointer(); relative()
-                role(Role.Button); label("Open the last photo")
+                role(Role.Button); label(if (last != null) "Open the last photo" else "Open the gallery")
                 border(2.px, White.withAlpha(0.8f))
+                onClick { model.openLast() }
                 if (last != null) {
-                    onClick { model.openLast() }
                     val picture = last.picture
                     if (picture != null) img(picture) { sizeFull(); fit(ObjectFit.Cover) }
                     if (last.video) {

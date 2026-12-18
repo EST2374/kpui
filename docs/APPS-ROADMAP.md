@@ -1404,7 +1404,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   within the camera's `CONTROL_AE_COMPENSATION_RANGE`); once the ring has gone, a badge shows
   the exposure and gives the camera's own back. With the grid on, a level shows how far the
   phone is turned from upright or landscape (`OrientationEventListener`), yellow within a
-  degree. Tests in `CameraTest`, screenshots `camera-video` and `camera-exposure`. Not yet:
+  degree. The round picture beside the shutter is the gallery's newest photo or video from the
+  start (the camera shares kpui Photos' package, so it sees what the gallery may read) and
+  opens it in kpui Photos' viewer; with none, it opens kpui Photos (the maintainer's wish).
+  Tests in `CameraTest`, screenshots `camera-video` and `camera-exposure`. Not yet:
   `VIDEO_CAPTURE` for other apps, a photo while filming, pausing a video, 4K and 60 frames,
   stabilisation; the level's direction and the video's turn are guesses until checked on the
   S24.

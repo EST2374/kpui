@@ -132,6 +132,12 @@ interface CameraHardware {
     /** Shows [shot] in the gallery. */
     fun review(shot: Shot) {}
 
+    /** Opens the gallery, for when there is no photo to show. */
+    fun openGallery() {}
+
+    /** The newest photo or video of the gallery, for the picture beside the shutter. */
+    suspend fun newest(): Shot? = null
+
     /** Hands [shot] to the app that asked for a photo, which ends the camera's part. */
     fun deliver(shot: Shot) {}
 }
@@ -240,9 +246,15 @@ class CameraModel(
     var shots: Int by state(0)
         private set
 
-    /** The last photo taken, for the round picture beside the shutter. */
+    /**
+     * The round picture beside the shutter: the gallery's newest photo or video when the app
+     * comes to the front, then each one taken.
+     */
     var last: Shot? by state(null)
         private set
+
+    // Counts what was taken, so that the gallery's answer does not cover a newer photo.
+    private var taken = 0
 
     /** The photo taken for the app that asked ([request]), to keep or to take again. */
     var pending: Shot? by state(null)
@@ -282,6 +294,13 @@ class CameraModel(
     /** The app is in front: asks for the camera where it must, and opens it. */
     fun resume() {
         visible = true
+        if (!request) {
+            val before = taken
+            launch {
+                val newest = hardware.newest()
+                if (newest != null && taken == before) last = newest
+            }
+        }
         val asker = asker
         if (asker == null) {
             open()
@@ -344,6 +363,7 @@ class CameraModel(
 
     override fun captured(shot: Shot) {
         capturing = false
+        taken++
         if (request) {
             pending = shot
             code = null
@@ -641,9 +661,10 @@ class CameraModel(
         if (degrees != tilt) tilt = degrees
     }
 
-    /** Opens the last photo in the gallery. */
+    /** Opens the last photo in the gallery, or the gallery when it has none. */
     fun openLast() {
-        last?.let { hardware.review(it) }
+        val shot = last
+        if (shot != null) hardware.review(shot) else hardware.openGallery()
     }
 
     /** Keeps the photo for the app that asked. */
@@ -790,6 +811,15 @@ class SampleCamera(
 
     override fun review(shot: Shot) {
         calls.add("review ${shot.uri}")
+    }
+
+    /** What [newest] answers: the gallery's newest photo, or none. */
+    var galleryNewest: Shot? = null
+
+    override suspend fun newest(): Shot? = galleryNewest
+
+    override fun openGallery() {
+        calls.add("gallery")
     }
 
     override fun deliver(shot: Shot) {

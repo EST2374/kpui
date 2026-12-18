@@ -501,4 +501,32 @@ class CameraTest {
         window.renderFrame()
         assertNull(model.tilt)
     }
+
+    @Test
+    fun thePictureBesideTheShutterIsTheGallerysNewest() {
+        val camera = SampleCamera().apply { galleryNewest = dev.kpui.examples.apps.camera.Shot("sample:gallery/7", null) }
+        val (window, model) = open(camera)
+        window.renderFrame()
+        assertEquals("sample:gallery/7", model.last?.uri)
+        window.click("last-photo")
+        assertEquals("review sample:gallery/7", camera.calls.last())
+        // A photo taken replaces it, and stays when the app comes back.
+        window.click("shutter")
+        assertEquals("sample:photo/1", model.last?.uri)
+        camera.galleryNewest = model.last
+        model.pause()
+        model.resume()
+        window.renderFrame()
+        assertEquals("sample:photo/1", model.last?.uri)
+    }
+
+    @Test
+    fun anEmptyGalleryOpensTheGallery() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        window.renderFrame()
+        assertNull(model.last)
+        window.click("last-photo")
+        assertEquals("gallery", camera.calls.last())
+    }
 }
