@@ -24,6 +24,8 @@ object CameraIcons {
     const val Timer = "M12 7.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM12 10.5V14l2 1.5M10 3h4"
     const val Grid = "M4 4h16v16H4zM9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16"
     const val Switch = "M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"
+    const val Sound = "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"
+    const val SoundOff = "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5l5 5M20.5 9.5l-5 5"
     const val Camera = "M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4zM12 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
 }
 
@@ -109,6 +111,8 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             }
             barButton("timer", CameraIcons.Timer, model.timer.label, badge = if (model.timer.seconds > 0) "${model.timer.seconds}" else null, lit = model.timer != SelfTimer.Off) { model.nextTimer() }
             barButton("grid", CameraIcons.Grid, if (model.grid) "Hide grid" else "Show grid", lit = model.grid) { model.toggleGrid() }
+            val on = model.soundOn
+            barButton("sound", if (on) CameraIcons.Sound else CameraIcons.SoundOff, if (on) "Turn shutter sound off" else "Turn shutter sound on") { model.toggleSound() }
         }
     }
 
