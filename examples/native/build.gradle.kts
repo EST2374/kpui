@@ -15,10 +15,12 @@ val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 // 64-bit ARM (roadmap M11), cross-compiled against the arm64 sysroot the root project fetches.
 val linuxArm64Sysroot = rootProject.extra["linuxArm64Sysroot"] as File
 val wgpuNativeLinuxArm64Directory = rootProject.extra["wgpuNativeLinuxArm64Directory"] as File
-// Windows: as in kpui-native, only built on Windows and with the libraries' Windows targets.
-val windowsTarget = System.getProperty("os.name").lowercase().contains("windows") &&
-    providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)
+// Windows: as in kpui-native, only built on Windows, with the libraries' Windows targets and
+// with MSYS2 (whose pkg-config kpui-native's bindings need) where -Pkpui.msys2 says.
 val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
+val windowsTarget = System.getProperty("os.name").lowercase().contains("windows") &&
+    providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false) &&
+    mingwPrefix.resolve("bin/pkg-config.exe").isFile
 
 kotlin {
     linuxX64 {

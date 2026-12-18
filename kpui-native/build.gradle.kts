@@ -25,14 +25,21 @@ val nativeLibraries = listOf("freetype2", "harfbuzz", "fontconfig", "icu-uc", "l
 // fails the build on a process that cannot start, caught or not.
 val linuxHost = System.getProperty("os.name").lowercase().contains("linux")
 val windowsHost = System.getProperty("os.name").lowercase().contains("windows")
-// mingwX64 needs the libraries' Windows targets, which are there only with -Pkpui.allNativeTargets.
-val windowsTarget = windowsHost && providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false)
-
 // On Windows the libraries are MSYS2's MinGW-w64 packages of its mingw64 environment, which, like
 // Kotlin/Native's own MinGW toolchain, link against msvcrt (ucrt64's would mix two C runtimes):
 //   pacman -S mingw-w64-x86_64-{freetype,harfbuzz,fontconfig,icu,libpng,sdl3,pkgconf}
 // MSYS2 is looked for in C:/msys64 unless -Pkpui.msys2=<its directory> says otherwise.
 val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
+// mingwX64 needs the libraries' Windows targets, which are there only with -Pkpui.allNativeTargets,
+// and MSYS2's pkg-config. Without it the target is left out, so that a Windows machine without
+// MSYS2 (CI's runners) still builds the other modules' Windows targets: the configuration cache
+// fails the whole build on a process that cannot start, caught or not.
+val windowsTarget = windowsHost &&
+    providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false) &&
+    mingwPrefix.resolve("bin/pkg-config.exe").isFile
+if (windowsHost && !windowsTarget && providers.gradleProperty("kpui.allNativeTargets").isPresent) {
+    logger.lifecycle("kpui-native: no ${mingwPrefix.resolve("bin/pkg-config.exe")}, so no mingwX64 target (see -Pkpui.msys2)")
+}
 
 /**
  * The include options for the Windows bindings, from MSYS2's pkg-config. Its own include
