@@ -1034,16 +1034,20 @@ promise that for a coordinate on a pixel only.
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
 so that every renderer can: common code (`Scene3D.kt`, `Mesh.kt`) does the 3D work, and the
-scene gets 2D triangles. Per frame it moves each mesh's vertices into the camera's view,
-lights them there (Lambert per vertex: a sun, ambient light, point lights fading with
-distance, then fog by distance), drops triangles that face away or lie beyond the far plane,
-cuts those that cross the near plane into one or two, sorts all of them back to front by the
-depth of their middles, projects them and writes one `Scene.triangles` operation, clipped to
-the canvas. The sort is one `LongArray.sort` of keys that hold a layer, the depth and the
-triangle's number, and every array is kept in the canvas's parent's `ElementState`, so a
-steady scene allocates nothing; 5000 triangles cost about half a millisecond (the `scene3d`
-benchmark). The triangles operation keeps those arrays rather than copies, which is safe
-because only a new paint of the same canvas changes them.
+scene gets 2D triangles. Per frame it moves each mesh's vertices into the camera's view, drops
+triangles that face away or lie beyond the far plane, and lights only the vertices the rest
+use, there (Lambert per vertex: a sun, ambient light, point lights fading with distance, then
+fog by distance). About half of a closed mesh's vertices sit only on faces turned away. It
+then cuts the triangles that cross the near plane into one or two, sorts all of them back to
+front by the depth of their middles, projects them and writes one `Scene.triangles`
+operation, clipped to the canvas. The sort is by radix, three passes over a key of the
+layer and the depth cut to 16 bits; it keeps the order of triangles at the same depth. Every
+array is kept in the canvas's parent's `ElementState`, so a steady scene allocates nothing.
+5000 triangles cost about 0.2 ms on the desktop and 0.9 ms on a phone (the `scene3d`
+benchmark). On Android's runtime, `coerceIn` and the private functions of a companion object
+are calls, so the per-vertex loops clamp by hand and use functions at the top of the file.
+The triangles operation keeps those arrays rather than copies, which is safe because only a
+new paint of the same canvas changes them.
 
 Sorting whole triangles instead of a depth buffer is what makes it fit every renderer, and
 it is right for scenes of a few thousand triangles whose parts do not cut through each other.
