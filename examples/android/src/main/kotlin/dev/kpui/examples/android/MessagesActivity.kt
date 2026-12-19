@@ -29,6 +29,7 @@ class MessagesActivity : Activity() {
             audio = AndroidMessageAudio(this),
             recorder = AndroidMessageRecorder(this),
             backups = AndroidMessageBackups(this, asker),
+            blocker = AndroidBlockedNumbers(this),
         )
     }
 

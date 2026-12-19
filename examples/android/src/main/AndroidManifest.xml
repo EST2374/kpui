@@ -40,6 +40,9 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+    <!-- Which SIMs the phone has, to send with the one a conversation uses (S6); the SMS role
+         grants it as well. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Recording a voice message to send as MMS (S4). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- The gallery: photos and videos (G1); Android 14 lets the user allow only some of them. -->

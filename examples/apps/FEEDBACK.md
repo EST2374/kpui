@@ -949,3 +949,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `ContentResolver`; the desktop has none. *Would help:* `window.saveFile(name, type)` that
     answers something to write to, and a `PickedFile` that can be read in pieces, both in
     common code so that the desktop gets them too.
+117. **A field without its own look takes four overrides (S3).** The messages' composer puts
+    its text area inside a filled, round field that also holds buttons, as chat apps do. The
+    text area's frame, background, hover border and focus ring each had to be turned off by
+    hand (`bg(Color.Transparent)`, `border(0.px, ...)`, a transparent border in `hover` and a
+    transparent shadow in `focus`, since nothing removes the ring). *Would help:* a plain
+    variant of `textField`/`textArea` (or a `bare()` call) for fields that sit inside a frame
+    of the app's own, with the focus shown on that frame instead (a `focusWithin { }` rule).

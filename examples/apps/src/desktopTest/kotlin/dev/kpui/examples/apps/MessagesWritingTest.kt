@@ -2,7 +2,9 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.messages.Attachment
 import dev.kpui.examples.apps.messages.Delivery
+import dev.kpui.examples.apps.messages.MessageRecorder
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.SampleMessages
@@ -26,12 +28,12 @@ class MessagesWritingTest {
         host?.dispose()
     }
 
-    private fun open(store: SampleMessages = SampleMessages()): Pair<HeadlessWindow, MessagesModel> {
+    private fun open(store: SampleMessages = SampleMessages(), recorder: MessageRecorder? = null): Pair<HeadlessWindow, MessagesModel> {
         lateinit var window: HeadlessWindow
         val model = MessagesModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, store, dates)
+        }, store, dates, recorder = recorder)
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { MessagesView(model) }
         window.answerRequests = { r -> if (r is RoleRequest) roleHeld else r.fallback }
         host = window
@@ -240,5 +242,47 @@ class MessagesWritingTest {
 
     private companion object {
         const val SHEET_MILLIS = 400L
+    }
+
+    @Test
+    fun theRoundButtonRecordsWhileEmptyAndSendsOnceThereIsText() {
+        var started = 0
+        val recorder = object : MessageRecorder {
+            override suspend fun start(maxMillis: Long, maxBytes: Long): Boolean { started++; return true }
+            override suspend fun stop(): Attachment? = null
+            override fun cancel() {}
+            override fun discard(attachment: Attachment) {}
+        }
+        val store = SampleMessages()
+        val (window, model) = open(store, recorder)
+        window.answerRequests = { r ->
+            when (r) {
+                is RoleRequest -> roleHeld
+                is PermissionRequest -> PermissionAnswer(r.permissions.associateWith { PermissionState.Granted })
+                else -> r.fallback
+            }
+        }
+        window.openConversation(2)
+        // As in the chat apps: with nothing to send, the one round button beside the field records.
+        assertTrue(window.find { it.key == "send" }.isEmpty(), "nothing to send, no send button")
+        assertEquals(1, window.find { it.key == "record" }.size, "the round button is the microphone")
+        assertTrue(window.find { it.key == "attach" }.isNotEmpty() && window.find { it.key == "attach-file" }.isNotEmpty(),
+            "the field holds the buttons for pictures and files")
+
+        window.click("composer")
+        window.window.textInput("See you")
+        window.advance(0)
+        assertTrue(window.find { it.key == "record" }.isEmpty(), "with text, the microphone is gone")
+        window.click("send")
+        window.advance(0)
+        assertEquals(1, store.sent.size, "the round button sent the text")
+        assertEquals("", model.draft)
+
+        window.click("record")
+        window.advance(0)
+        assertEquals(1, started, "empty again, the round button records")
+        assertTrue(model.recording)
+        model.cancelRecording()
+        window.advance(0)
     }
 }

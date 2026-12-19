@@ -179,10 +179,18 @@ data class Message(
     val delivery: Delivery = Delivery.Sent,
     val from: Person? = null,
     val read: Boolean = true,
+    /** The [Sim] it came in on or went with (S6), by id; `null` where the phone does not say. */
+    val sim: Int? = null,
 ) {
     /** The text of the message, its text parts joined. */
     val text: String get() = parts.filterIsInstance<MessagePart.Text>().joinToString("\n") { it.text }
 }
+
+/**
+ * A message that a search found (S6): in conversation [conversation], with its [text] and when
+ * it came ([at]).
+ */
+data class MessageHit(val conversation: Long, val messageId: String, val text: String, val at: Long, val outgoing: Boolean)
 
 /**
  * Where the messages app keeps the phone's messages (APPS-ROADMAP.md, S1 and S2). On Android it
@@ -267,12 +275,56 @@ interface MessageStore {
     /** The picture [key] of an MMS, made to be shown at most [maxSide] pixels wide and high. */
     suspend fun picture(key: String, maxSide: Int): Image? = null
 
+    /**
+     * The messages of every conversation whose text holds [query], whatever its case, the
+     * latest first and at most [limit] of them (S6). Drafts are not messages.
+     */
+    suspend fun search(query: String, limit: Int): List<MessageHit> = emptyList()
+
+    /**
+     * The phone's SIMs that can send (S6), in the order of their slots. Fewer than two leave
+     * nothing to choose, and the app shows nothing of them.
+     */
+    suspend fun sims(): List<Sim> = emptyList()
+
+    /**
+     * The id of the [Sim] that conversation [thread] sends with, and which [send] and
+     * [sendMms] use: the one chosen for it with [chooseSim], else the one its latest received
+     * message came in on, else the phone's default. `null` with fewer than two SIMs.
+     */
+    suspend fun simOf(thread: Long): Int? = null
+
+    /** Makes SIM [sim] the one that conversation [thread] sends with from now on. */
+    suspend fun chooseSim(thread: Long, sim: Int) {}
+
+    /**
+     * The conversations the user reported as spam (S6): the app's own mark, kept apart from
+     * the messages, since the provider has no column for it. Their messages do not notify.
+     */
+    suspend fun spam(): Set<Long> = emptySet()
+
+    /** Marks conversation [thread] as spam, or takes the mark away. */
+    suspend fun markSpam(thread: Long, spam: Boolean) {}
+
     /** Calls [onChange] when a message came, was sent, read or deleted. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
 }
 
 /** Made-up conversations for the desktop, the tests and the screenshots. */
-class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore, MessageArchive {
+class SampleMessages(
+    private val now: Long = SampleDates.DEC_6_2026_NOON,
+    /** The SIMs of the made-up phone (S6); none by default, as most phones have one. */
+    private val simCards: List<Sim> = emptyList(),
+) : MessageStore, MessageArchive {
+    /** The SIM each conversation was given with [chooseSim]. */
+    val chosenSims = HashMap<Long, Int>()
+
+    /** The SIM each conversation's latest message came in on, where the test says so. */
+    val receivedOn = HashMap<Long, Int>()
+
+    /** The SIM each sent message went with, by its id; absent where there was no choice. */
+    val sentWith = HashMap<String, Int>()
+
     private var listeners = emptyList<() -> Unit>()
     private val threads = LinkedHashMap<Long, MutableList<Message>>()
     private val people = HashMap<Long, List<Person>>()
@@ -372,11 +424,30 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     /** The messages [send] sent, by id, for a test to report on with [report]. */
     val sent = ArrayList<String>()
 
+    override suspend fun sims(): List<Sim> = simCards
+
+    override suspend fun simOf(thread: Long): Int? = simFor(thread, simCards, chosenSims, receivedOn[thread])
+
+    override suspend fun chooseSim(thread: Long, sim: Int) {
+        chosenSims[thread] = sim
+    }
+
+    /** The conversations marked as spam. */
+    val spamThreads = LinkedHashSet<Long>()
+
+    override suspend fun spam(): Set<Long> = spamThreads.toSet()
+
+    override suspend fun markSpam(thread: Long, spam: Boolean) {
+        if (spam) spamThreads += thread else spamThreads -= thread
+        changed()
+    }
+
     override suspend fun send(thread: Long, to: String, text: String) {
         val id = "s${nextId++}"
         sent += id
+        val sim = simOf(thread)?.also { sentWith[id] = it }
         drafts.remove(thread)
-        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending))
+        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending, sim = sim))
     }
 
     /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */
@@ -390,6 +461,7 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
         val id = "s${nextId++}"
         sent += id
         sentMms += id to to
+        simOf(thread)?.let { sentWith[id] = it }
         drafts.remove(thread)
         val parts = attachments.map { partOf(it) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
         receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))
@@ -474,6 +546,14 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     override suspend fun messages(id: Long): List<Message> = threads[id].orEmpty().sortedBy { it.at }
 
     override suspend fun picture(key: String, maxSide: Int): Image? = pictures[key]
+
+    override suspend fun search(query: String, limit: Int): List<MessageHit> {
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return emptyList()
+        return threads.flatMap { (id, messages) ->
+            messages.filter { it.text.contains(wanted, ignoreCase = true) }.map { MessageHit(id, it.id, it.text, it.at, it.outgoing) }
+        }.sortedByDescending { it.at }.take(limit)
+    }
 
     override fun observe(onChange: () -> Unit): Subscription {
         listeners = listeners + onChange

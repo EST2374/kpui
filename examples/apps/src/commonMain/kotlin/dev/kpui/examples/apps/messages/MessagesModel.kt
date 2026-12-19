@@ -17,6 +17,7 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -31,6 +32,12 @@ object MessagePermissions {
     /** The microphone, for recording a voice message (S4). */
     const val RecordAudio = "android.permission.RECORD_AUDIO"
 }
+
+/** How long the typing in the messages' search field rests before the messages are searched (S6). */
+const val SEARCH_DELAY_MILLIS = 250L
+
+/** The most messages a search of the messages shows. */
+const val SEARCH_LIMIT = 200
 
 /** What the sheet of a long-pressed message shows. */
 enum class ChosenView { Actions, Details, ConfirmDelete }
@@ -48,6 +55,12 @@ sealed interface MessagesScreen {
 
     /** Saving the messages into a file, restoring them, and switching to another app (S7). */
     data object Backup : MessagesScreen
+
+    /** The numbers that are blocked, each with the button that unblocks it (S6). */
+    data object Blocked : MessagesScreen
+
+    /** The conversations reported as spam, out of the list (S6). */
+    data object Spam : MessagesScreen
 }
 
 /**
@@ -73,6 +86,8 @@ class MessagesModel(
     private val recorder: MessageRecorder? = null,
     /** Where backups are saved and found (S7), or `null` where the platform has no files to offer. */
     private val backups: BackupPlatform? = null,
+    /** The phone's list of blocked numbers (S6), or `null` where there is none. */
+    private val blocker: BlockedNumbers? = null,
     /** Where backups are written and read; the tests pass `Dispatchers.Unconfined`, which works at once. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
@@ -517,12 +532,17 @@ class MessagesModel(
     init {
         observe(access) { if (it.allowed) start() }
         observe(nav) {
+            // The message a search led to is marked while its conversation is open.
+            if (marked != null && nav.top !is MessagesScreen.Thread) marked = null
             // A voice message stops when its conversation is left, and one being recorded goes.
             if ((nav.top as? MessagesScreen.Thread)?.id != messagesOf) voice.stop()
             if (recordingFor != Long.MIN_VALUE && (nav.top as? MessagesScreen.Thread)?.id != recordingFor) cancelRecording()
             seen()
         }
-        observe(role) { seen() }
+        observe(role) {
+            seen()
+            loadBlocked()
+        }
         val opener: (Long) -> Unit = { openConversation(it) }
         notifier?.onOpen = opener
         // A model released after the next one took over (an activity made again) leaves it be.
@@ -543,6 +563,7 @@ class MessagesModel(
         access.check()
         role.check()
         seen()
+        (nav.top as? MessagesScreen.Thread)?.id?.let(::loadSim)
     }
 
     /** The app went to the background: new messages notify again. */
@@ -575,6 +596,207 @@ class MessagesModel(
     /** Shows what changes when kpui becomes the default SMS app. */
     fun showBecomeDefault() {
         if (nav.top != MessagesScreen.BecomeDefault) nav.push(MessagesScreen.BecomeDefault)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Search over all messages (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** What the list's search field holds; while it holds something, the list shows [hits]. */
+    var query: String by state("")
+        private set
+
+    /** The messages that hold [query], the latest first, once the search came back. */
+    var hits: List<MessageHit> by state(emptyList())
+        private set
+
+    /** Whether [hits] are those of [query]: to tell "nothing found" from "still looking". */
+    var searched: Boolean by state(false)
+        private set
+
+    private var searchJob: Job? = null
+
+    /**
+     * The search field changed: a moment after the typing stops, every conversation is searched
+     * for [text]. An empty field shows the conversations again.
+     */
+    fun search(text: String) {
+        query = text
+        searchJob?.cancel()
+        val wanted = text.trim()
+        if (wanted.isEmpty()) {
+            hits = emptyList()
+            searched = false
+            return
+        }
+        searched = false
+        searchJob = launch {
+            delay(SEARCH_DELAY_MILLIS)
+            val found = store.search(wanted, SEARCH_LIMIT)
+            if (query.trim() == wanted) {
+                hits = found
+                searched = true
+            }
+        }
+    }
+
+    /** The message a search led to: its conversation scrolls to it and marks it. */
+    var marked: String? by state(null)
+        private set
+
+    /** Opens the conversation of [hit] at its message. */
+    fun openHit(hit: MessageHit) {
+        val conversation = conversationOf(hit.conversation)
+        if (conversation != null) openConversation(conversation) else openConversation(hit.conversation)
+        marked = hit.messageId
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Two SIMs (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** The phone's SIMs that can send; the composer offers a choice only with two or more. */
+    var sims: List<Sim> by state(emptyList())
+        private set
+
+    // The SIM the open conversation sends with, by id, and the conversation it is for.
+    private var simId: Int? by state(null)
+    private var simOfThread = Long.MIN_VALUE
+
+    /** The SIM the open conversation sends with, or `null` where there is nothing to choose. */
+    val sim: Sim? get() = if (sims.size < 2) null else sims.firstOrNull { it.id == simId }
+
+    /**
+     * "SIM 2" for a message that came in on or went with the second SIM, on a phone with two;
+     * `null` where there is nothing to tell apart.
+     */
+    fun simLabelOf(message: Message): String? {
+        if (sims.size < 2) return null
+        val id = message.sim ?: return null
+        return sims.firstOrNull { it.id == id }?.label
+    }
+
+    /** Makes [sim] the SIM that the open conversation sends with, now and next time. */
+    fun chooseSim(sim: Sim) {
+        val thread = (nav.top as? MessagesScreen.Thread)?.id ?: return
+        if (sims.none { it.id == sim.id }) return
+        simId = sim.id
+        simOfThread = thread
+        launch { store.chooseSim(thread, sim.id) }
+    }
+
+    // Asks the store which SIM conversation [id] sends with; a SIM put in or taken out shows
+    // when the app comes back.
+    private fun loadSim(id: Long) {
+        if (simOfThread != id) simId = null
+        simOfThread = id
+        launch {
+            val found = store.sims()
+            sims = found
+            val chosen = if (found.size < 2) null else store.simOf(id)
+            if (simOfThread == id) simId = chosen
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Spam (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** The conversations the user reported as spam. */
+    var spam: Set<Long> by state(emptySet())
+        private set
+
+    /** The conversations of the list: all but those reported as spam. */
+    val listed: List<Conversation> get() = if (spam.isEmpty()) conversations else conversations.filter { it.id !in spam }
+
+    /** The conversations reported as spam, the latest first. */
+    val spamConversations: List<Conversation> get() = conversations.filter { it.id in spam }
+
+    /** Whether [conversation] was reported as spam. */
+    fun isSpam(conversation: Conversation): Boolean = conversation.id in spam
+
+    /**
+     * Reports [conversation] as spam: it leaves the list for the spam folder, its messages stop
+     * notifying, and where kpui may, its sender is blocked too, so that nothing more comes.
+     * A group's people are not blocked: one of them may be a friend.
+     */
+    fun reportSpam(conversation: Conversation) {
+        spam = spam + conversation.id
+        launch { store.markSpam(conversation.id, true) }
+        notifier?.clear(conversation.id)
+        if (canBlock && !conversation.group && !isBlocked(conversation)) block(conversation)
+        if ((nav.top as? MessagesScreen.Thread)?.id == conversation.id) nav.pop()
+    }
+
+    /** Takes [conversation] out of the spam folder, back into the list. Its sender stays blocked until unblocked. */
+    fun notSpam(conversation: Conversation) {
+        spam = spam - conversation.id
+        launch { store.markSpam(conversation.id, false) }
+    }
+
+    /** Shows the conversations reported as spam. */
+    fun showSpam() {
+        if (nav.top != MessagesScreen.Spam) nav.push(MessagesScreen.Spam)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Blocked numbers (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** The numbers on the phone's list of blocked numbers, as far as kpui may read it. */
+    var blocked: List<String> by state(emptyList())
+        private set
+
+    /** Whether numbers can be blocked here: the platform has a list, and only the default app may change it. */
+    val canBlock: Boolean get() = blocker != null && role.held == true
+
+    /** Whether [conversation] is with one sender who is blocked. */
+    fun isBlocked(conversation: Conversation): Boolean {
+        if (conversation.group) return false
+        val number = conversation.people.firstOrNull()?.number ?: return false
+        return blocked.any { sameSender(it, number) }
+    }
+
+    /**
+     * Blocks the sender of [conversation]: the system then keeps their messages and calls
+     * away, from every app. A group has no one sender to block.
+     */
+    fun block(conversation: Conversation) {
+        val list = blocker ?: return
+        if (!canBlock || conversation.group) return
+        val number = conversation.people.firstOrNull()?.number ?: return
+        if (blocked.none { sameSender(it, number) }) blocked = blocked + number
+        launch {
+            list.block(number)
+            loadBlocked()
+        }
+    }
+
+    /** Takes [number] off the list of blocked numbers. */
+    fun unblock(number: String) {
+        val list = blocker ?: return
+        if (!canBlock) return
+        blocked = blocked.filter { !sameSender(it, number) }
+        launch {
+            list.unblock(number)
+            loadBlocked()
+        }
+    }
+
+    /** Shows the numbers that are blocked. */
+    fun showBlocked() {
+        if (!canBlock) return
+        if (nav.top != MessagesScreen.Blocked) nav.push(MessagesScreen.Blocked)
+    }
+
+    // Reads the list again; only the default app may, so it is empty for any other.
+    private fun loadBlocked() {
+        val list = blocker ?: return
+        if (role.held != true) {
+            blocked = emptyList()
+            return
+        }
+        launch { blocked = list.numbers() }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -793,6 +1015,7 @@ class MessagesModel(
             messages = emptyList()
         }
         loadMessages(id)
+        loadSim(id)
     }
 
     /**
@@ -839,6 +1062,7 @@ class MessagesModel(
     private fun load() {
         launch {
             val found = store.conversations()
+            spam = store.spam()
             conversations = found
             loaded = true
             // The open one gets its new title and photo, if they changed.
