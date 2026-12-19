@@ -73,6 +73,11 @@ class MessageNotifier(
             notifications.cancel(idOf(thread))
             return
         }
+        // Spam arrives without a sound: it waits in the spam folder (S6).
+        if (thread in store.spam()) {
+            notifications.cancel(idOf(thread))
+            return
+        }
         val conversation = store.conversation(thread)
         val unread = if (conversation == null || conversation.unread == 0) emptyList()
         else store.messages(thread).filter { !it.outgoing && !it.read }

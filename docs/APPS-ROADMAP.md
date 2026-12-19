@@ -46,7 +46,7 @@ Messages
 - [x] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
 - [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
 - [x] S5 Notifications with reply · Depends on: S2, K6
-- [ ] S6 Two SIMs, blocking, spam, search · Depends on: S3
+- [x] S6 Two SIMs, blocking, spam, search · Depends on: S3
 - [ ] S7 Backup and moving back · Depends on: S2
 - [ ] S8 RCS chats through the notifications of the system's app · Depends on: S1, S3, U1, K6
 
@@ -791,6 +791,12 @@ Then:
   arrived on the second phone, the long one as one message. The field
   showed its line at the top while it was taller than the line; it now gets its height from
   its padding (FEEDBACK.md 69).
+- The composer in the manner of the chat apps people know (the maintainer's wish of
+  2026-12-18, WhatsApp as the model): the text sits in a filled, round field that also holds
+  the buttons for a file and for pictures, and one round button beside it sends, or records a
+  voice message while there is nothing to send; with only attachments in the composer the
+  microphone moves into the field. Screenshots `messages-writing`, `messages-mms`,
+  `messages-recording`.
 
 ### S4 · MMS: pictures and group chats
 
@@ -909,6 +915,46 @@ Then:
   may change; blocked messages are not notified.
 - Search over all messages, with the hits as a list that jumps to the message (V2's
   `ListHandle`).
+- First part in, the search: a field over the conversations searches every conversation a
+  moment after the typing stops (`MessageStore.search`; on Android SMS bodies and the text
+  parts of MMS with SQLite's `LIKE`, which ignores case for ASCII letters only). The hits
+  replace the list while the field holds something, the latest first, each with its
+  conversation and the words around the match; a tap opens the conversation, moves its list to
+  the message with the `ListHandle` and marks it until the conversation is left. Five cases in
+  `MessagesSearchTest`, screenshot `messages-search`.
+- Second part in, blocking: the conversation's ⋮ menu has **Block number** (not in a group,
+  which has no one sender), and a blocked conversation shows a banner with **Unblock** above
+  the composer and "Blocked" in its row. "Blocked numbers" in the list's ⋮ menu opens the
+  list (`MessagesScreen.Blocked`), each number with the name of its conversation and its own
+  **Unblock**. The list is the phone's own (`BlockedNumbers`; on Android
+  `BlockedNumberContract` in `AndroidBlockedNumbers`), so the system itself drops SMS, MMS and
+  calls from those numbers before any app sees them, and the phone app shares it; only the
+  default SMS or phone app may read or change it, so all of this shows only while kpui is the
+  default. Numbers match in any of their forms, senders such as "DHL" by their letters
+  (`sameSender`). Five cases in `MessagesBlockingTest`, screenshots `messages-blocked` and
+  `messages-blocked-list-dark`.
+- Third part in, two SIMs: with two or more active SIMs (`MessageStore.sims`; on Android
+  `SubscriptionManager` in `AndroidSims`, which needs `READ_PHONE_STATE`, granted with the SMS
+  role) the composer shows the SIM a conversation sends with over the send button ("SIM 2"),
+  and a tap lists the SIMs with their names to choose another. A conversation sends with the
+  SIM chosen for it (kept in the app's settings), else the one its latest received SMS or MMS
+  came in on (`sub_id`), else the phone's default for SMS (`simFor`). SMS and MMS go through
+  the `SmsManager` of that subscription, and the row keeps it, so a retry takes the same SIM.
+  The line under a bubble names the SIM a message came in on or went with ("10:00 · SIM 1",
+  from `sub_id`). With one SIM nothing of this shows. Four cases in `MessagesSimsTest`,
+  screenshot `messages-sims`. Not checked on a phone with two SIMs yet.
+- Last part in, spam: **Report spam** in the conversation's ⋮ menu moves it out of the list
+  into the spam folder ("Spam" in the list's ⋮ menu, with the count), blocks its sender where
+  kpui may (not a group's people, one of whom may be a friend) and takes its notification
+  away; its messages then arrive without one (`MessageNotifier` asks `MessageStore.spam`). A
+  conversation opened from the folder says so in a banner with **Not spam**, which puts it
+  back (its sender stays blocked until unblocked). The mark is the app's own (the provider
+  has no column for it; on Android a set in the app's settings). Nothing guesses spam by
+  itself: Android offers no public spam filter for SMS, and a guess that hides a real message
+  is worse than a spam message seen. Four cases in `MessagesSpamTest`, screenshot
+  `messages-spam`.
+  Left: a check on a phone with two SIMs, and search hits older than the 500 latest messages of a conversation, which the
+  conversation does not load yet.
 
 ### S7 · Backup and moving back
 
