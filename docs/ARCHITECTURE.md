@@ -778,6 +778,20 @@ on something clickable. So a player's `space` binding leaves typing and buttons 
 from the bindings before it, in its context and the ones around it. The defaults (Tab, Enter
 and Space on something clickable) come last, as before.
 
+A binding's context is a word or a condition on such words, as in GPUI's keymaps:
+`Editor && !ReadOnly`, `Editor || Terminal`, `mode == insert` (an element says
+`keyContext("mode", "insert")`), `Workspace > Editor` (an editor with a workspace anywhere
+around it), with parentheses; `>` binds loosest, then `||`, then `&&`. A condition is asked of
+one element of the focus path at a time, and the binding gets its turn at the innermost
+element where it holds, so `Editor && ReadOnly` wants one element that says both. Two things
+differ from asking each element by itself, and follow what Zed changed GPUI to after keymaps
+tripped over it: `!X` (and `a != b`, which is `!(a == b)`) says that X holds nowhere on the
+focus path, or `!Terminal` would hold at the window around a focused terminal; and `>` means
+anywhere around, not the next element out. A condition that only says "not" holds at the
+innermost element with any key context, and at the outermost element when there is none, where
+bindings without a context are. Conditions are read when the binding is made
+(`KeyContextCondition`), so a keymap with a slip fails where it is written.
+
 A binding that only starts with the key typed holds it: the window keeps the keys of a sequence
 in progress and asks the host for a frame in a second (`KEY_SEQUENCE_TIMEOUT_MILLIS`, GPUI's
 value). The next key either completes a binding, continues one, or ends the sequence; when time

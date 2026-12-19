@@ -543,7 +543,8 @@ open class Div : Element(), Styled, ParentElement {
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
         accessKeys?.let { into.add("accessKeys=${it.size}") }
         if (showsPopoverOnHover) into.add("popoverOnHover")
-        keyContexts?.let { into.add("keyContext=" + it.joinToString(" ")) }
+        // A context with a value is kept twice, as "mode" and "mode=insert"; shown once.
+        keyContexts?.let { all -> into.add("keyContext=" + all.filter { name -> all.none { it.startsWith("$name=") } }.joinToString(" ")) }
         actionHandlers?.let { handlers -> into.add("onAction=" + handlers.joinToString(",") { it.type.simpleName.toString() }) }
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
@@ -903,12 +904,26 @@ open class Div : Element(), Styled, ParentElement {
     /**
      * Gives the element a key context: bindings of a [Keymap] made for [name] apply while this
      * element or something inside it has focus, as `"ctrl-g"` to `GoToLine` in `"Editor"`. An
-     * element can have several; repeated calls add up.
+     * element can have several; repeated calls add up. A keymap can also ask for several at
+     * once or for one that is missing (`"Editor && !ReadOnly"`), so say what is so now:
+     * `if (readOnly) keyContext("ReadOnly")`.
      */
     fun keyContext(name: String): Div {
-        require(name.isNotEmpty() && name.none { it.isWhitespace() }) { "A key context is one word, not '$name'" }
+        require(isKeyContextWord(name)) { "A key context is one word without any of ! & | ( ) > =, not '$name'" }
         val contexts = keyContexts ?: ArrayList<String>(1).also { keyContexts = it }
-        contexts.add(name)
+        if (name !in contexts) contexts.add(name)
+        return this
+    }
+
+    /**
+     * Gives the element the key context [name] with a [value], for what has more than two
+     * states: `keyContext("mode", "insert")` is what a keymap's `"mode == insert"` and
+     * `"mode != normal"` ask for, and a plain `"mode"` holds too.
+     */
+    fun keyContext(name: String, value: String): Div {
+        require(isKeyContextWord(value)) { "A key context's value is one word without any of ! & | ( ) > =, not '$value'" }
+        keyContext(name)
+        keyContexts!!.add("$name=$value")
         return this
     }
 
