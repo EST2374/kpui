@@ -90,6 +90,20 @@ class FilesModel(
     var showHidden: Boolean by state(false)
         private set
 
+    /** Whether the lists show files as a grid of pictures instead of rows, kept between runs. */
+    var grid: Boolean by state(false)
+        private set
+
+    /** The file or folder whose details are open, or `null`. */
+    var details: FileItem? by state(null)
+        private set
+
+    /** What the folder in [details] holds; `null` while it is counted, and for a file. */
+    var detailsSize: FolderSize? by state(null)
+        private set
+
+    private var measureJob: Job? = null
+
     /** What the search field holds: on the start screen it searches all files, in a list it narrows it. */
     var query: String by state("")
 
@@ -128,6 +142,7 @@ class FilesModel(
         settings["sort"]?.let { name -> FileSort.entries.firstOrNull { it.name == name } }?.let { sort = it }
         descending = settings["descending"] == "true"
         showHidden = settings["hidden"] == "true"
+        grid = settings["grid"] == "true"
     }
 
     /** Looks at the access and reads the storage, once the host is up. */
@@ -313,6 +328,35 @@ class FilesModel(
         settings["hidden"] = showHidden
     }
 
+    /** Switches the lists between rows and a grid of pictures. */
+    fun toggleGrid() {
+        grid = !grid
+        settings["grid"] = grid
+    }
+
+    /**
+     * Opens the details of [item]: what it is, how big, where and since when; a folder's size
+     * is counted through all its folders meanwhile.
+     */
+    fun showDetails(item: FileItem) {
+        measureJob?.cancel()
+        details = item
+        detailsSize = null
+        if (item.folder) {
+            measureJob = launch {
+                val size = runCatching { source.measure(item.path) }.getOrNull()
+                if (details == item) detailsSize = size
+            }
+        }
+    }
+
+    /** Closes the details, and stops counting. */
+    fun closeDetails() {
+        measureJob?.cancel()
+        details = null
+        detailsSize = null
+    }
+
     // -----------------------------------------------------------------------------------------
     // Selection and what is done with it
     // -----------------------------------------------------------------------------------------
@@ -393,6 +437,40 @@ class FilesModel(
         dismissMessage()
         if (gone.isEmpty()) return
         work { for (t in gone) source.restore(t) }
+    }
+
+    /**
+     * Packs the selection into a zip file in the folder it is in: named after the one item, or
+     * after the folder for several.
+     */
+    fun compressSelection() {
+        val items = selectedItems()
+        if (items.isEmpty()) return
+        val into = items.first().parent
+        if (items.any { it.parent != into }) {
+            show("Pick files of one folder to pack them")
+            return
+        }
+        val stem = items.singleOrNull()?.let { if (it.folder) it.name else it.name.substringBeforeLast('.').ifEmpty { it.name } }
+            ?: into.substringAfterLast('/').ifEmpty { "Archive" }
+        clearSelection()
+        work {
+            val zip = source.compress(items.map { it.path }, into, "$stem.zip")
+            show("${count(items.size)} packed into ${zip.substringAfterLast('/')}")
+        }
+    }
+
+    /** Whether [item] is a zip file the app unpacks itself. */
+    fun canExtract(item: FileItem): Boolean = !item.folder && item.name.endsWith(".zip", ignoreCase = true)
+
+    /** Unpacks the zip file [item] into a folder beside it. */
+    fun extract(item: FileItem) {
+        if (!canExtract(item)) return
+        clearSelection()
+        work {
+            val folder = source.extract(item.path)
+            show("Unpacked into ${folder.substringAfterLast('/')}")
+        }
     }
 
     /** Offers the selection to other apps; folders cannot go. */
