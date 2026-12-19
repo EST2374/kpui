@@ -348,6 +348,61 @@ class GalleryTest {
         assertNull(model.album)
     }
 
+    @Test
+    fun anAlbumWhoseLastPhotoGoesAwayCloses() {
+        val source = editable()
+        source.add(MediaItem(10_000, taken = dates.now(), bucket = "Scans", mime = "image/jpeg", name = "scan1.jpg"))
+        source.add(MediaItem(10_001, taken = dates.now() - 1000, bucket = "Scans", mime = "image/jpeg", name = "scan2.jpg"))
+        val (window, model) = open(source)
+        model.show(GalleryTab.Albums)
+        model.openAlbum(model.albums.first { it.name == "Scans" })
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Scans"))
+
+        // From the viewer: the first leaves its neighbour, the last leaves no photo of the album.
+        model.open(model.album!!.items.first())
+        window.advance(0)
+        window.click("viewer-trash")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertEquals(10_001L, model.viewing?.id)
+        window.click("viewer-trash")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertNull(model.viewing, "no photo of another album takes its place")
+        assertEquals(GalleryScreen.Library, model.nav.top, "back at the albums, not on an empty screen")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Favourites"))
+        assertFalse(window.shows("Scans"))
+
+        // From the grid: everything in the album selected and moved to the trash.
+        source.add(MediaItem(10_002, taken = dates.now(), bucket = "Scans", mime = "image/jpeg", name = "scan3.jpg"))
+        window.advance(0)
+        model.openAlbum(model.albums.first { it.name == "Scans" })
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.toggleAll()
+        assertEquals(setOf(10_002L), model.selected)
+        model.trashSelected()
+        window.advance(0)
+        assertEquals(GalleryScreen.Library, model.nav.top)
+        assertFalse(model.selecting)
+
+        // A place opened from the search goes back to the search.
+        window.click("open-search")
+        window.advance(600)
+        val place = model.places.last()
+        model.openAlbum(place)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(GalleryScreen.OpenAlbum(place.key), model.nav.top)
+        model.toggleAll()
+        model.trashSelected()
+        window.advance(600)
+        assertEquals(GalleryScreen.Search, model.nav.top)
+        assertTrue(model.places.none { it.key == place.key })
+    }
+
     // G5: share, favourites, trash.
 
     @Test
