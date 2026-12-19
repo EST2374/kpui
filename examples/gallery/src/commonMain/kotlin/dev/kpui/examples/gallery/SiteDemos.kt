@@ -194,14 +194,18 @@ private class MenusDemo : View() {
                 border(0.px, theme.palette.border)
                 style.borderWidths = style.borderWidths.copy(bottom = 1f)
             }) {
-                menu("File") {
-                    item("New", shortcut = "Ctrl+N") { picked = "New" }
-                    item("Open…", shortcut = "Ctrl+O") { picked = "Open" }
+                menu("File", mnemonic = 'f') {
+                    item("New", shortcut = "Ctrl+N", mnemonic = 'n') { picked = "New" }
+                    item("Open…", shortcut = "Ctrl+O", mnemonic = 'o') { picked = "Open" }
+                    submenu("Open recent", mnemonic = 'r') {
+                        item("notes.md") { picked = "notes.md" }
+                        item("todo.md") { picked = "todo.md" }
+                    }
                     separator()
-                    item("Quit") { picked = "Quit" }
+                    item("Quit", mnemonic = 'q') { picked = "Quit" }
                 }
-                menu("Edit") {
-                    item("Undo", shortcut = "Ctrl+Z") { picked = "Undo" }
+                menu("Edit", mnemonic = 'e') {
+                    item("Undo", shortcut = "Ctrl+Z", mnemonic = 'u') { picked = "Undo" }
                     item("Redo", enabled = false) {}
                 }
             }
@@ -223,6 +227,10 @@ private class MenusDemo : View() {
                 menu(menuOpen, onClose = { menuOpen = false }) {
                     item("Rename", shortcut = "F2") { picked = "Rename" }
                     item("Duplicate") { picked = "Duplicate" }
+                    submenu("Move to") {
+                        item("Inbox") { picked = "Moved to Inbox" }
+                        item("Projects") { picked = "Moved to Projects" }
+                    }
                     separator()
                     item("Delete", danger = true) { picked = "Delete" }
                 }

@@ -2108,9 +2108,23 @@ a key, which settles the registry question without a registry. Decisions beyond 
 menus send their actions from `Window.focusBehindPopovers`, where focus was before they opened,
 since the popover holds focus; a menu bar's titles keep focus where it is (`Div.keepFocus()`);
 `Action.label` and `Keystroke.label()` give the words a menu shows; `Placement.Top` places the
-palette. Not done: opening a menu bar from the keyboard (F10 or Alt), mnemonics, submenus
-with actions, and highlighting the matched letters in the palette, which needs styled spans
-in a text.
+palette.
+
+The rest followed on 2026-12-19. `MenuScope.submenu("Move to") { }` hangs a menu from an entry,
+to any depth, with entries of every kind; it needs no state from its caller, since it is a
+popover that shows by itself (`popoverOnHover`, which learned to linger, to be opened and
+closed by a handler with `Popover.show` and `hide`, and to take focus when asked). Entries and
+a bar's menus take a `mnemonic`: a letter that chooses the entry while its menu is open, and
+with Alt opens a bar's menu from anywhere in the window; F10 opens the first. Both come
+through `Div.onAccessKey`, a key for an element that is on screen but not in the focus path.
+The palette highlights the letters that matched. Marks in a text (`Text.underline(start,
+end)`, `Text.highlight(start, end, color)`) are what the underlined letter and the highlight
+are painted with; they leave the glyphs alone, so letters in another colour or weight still
+need styled spans. `MenusTest` (kpui-components) and `MenuPlumbingTest` (kpui-core),
+`gallery-submenu.png`. Not done: a tap on Alt alone does not focus the bar (a window gets no
+key for a modifier by itself), mnemonics are always underlined instead of only while Alt is
+held, a submenu has no "safe triangle" beyond the time it lingers, checked and radio entries,
+and a screen reader is not told that an entry opens a submenu.
 
 ### View cost track (V)
 

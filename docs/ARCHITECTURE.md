@@ -467,6 +467,13 @@ the layouts it measured and painted with for as long as it lives and asks the ca
 nothing in the frames in between. When its view renders again, the old elements hand their
 layouts back to the cache first, however long ago they got them.
 
+A `Text` is one style from its first character to its last. What it can mark without becoming
+several is what leaves the glyphs alone: `underline(start, end)` and `highlight(start, end,
+color)` are boxes painted over and behind the text, found with `selectionBoxes` once per layout
+and kept, so a marked text paints as cheaply as any (the underline at the font's own offset and
+thickness for a shaped layout). A mnemonic and the letters a search matched are such marks.
+Letters in another colour or weight need runs of their own and are not there yet.
+
 `Text` measures at the width layout offers and paints with a layout of exactly the width layout
 decided on. Pixel snapping must not feed back into that width: losing a fraction of a pixel
 there wraps the last character.
@@ -580,6 +587,17 @@ closed it. While a modal popover is open, or focus is in one, Tab and `Window.fo
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
+It is the one popover whose caller keeps no state for it: the window decides while the anchor
+is painted. A submenu is such a popover, so a menu's entry needs none either, and three things
+were added for it. `lingerMillis` keeps it for a while after the pointer left, so that the way
+from the entry to something further down in the submenu may cross what lies between.
+`Popover.show(window, focus)` and `hide(window)` let a handler open and close it (Right on the
+entry, Left inside, a tap): what a key says holds for as long as the pointer rests on what it
+was on (`Window.pointerOn`, the innermost element under it), and the pointer has its say again
+once it moves on. `show` with `focus` moves focus in as `takesFocus` does, also when the
+pointer had opened it already. And a popover placed beside its anchor (`RightStart`,
+`LeftStart`) inside another that was placed so goes to the side that one went to, so a
+submenu that turned left for lack of room does not have its own submenu fold back over it.
 
 Popovers come in and go out with motion (roadmap I3b, the rules are in [LOOK.md](LOOK.md)).
 A `PopoverMotion` says how one moves: it fades, fades while it travels a few pixels out of its
@@ -781,6 +799,17 @@ bound in the keymaps plus a list the app passes for those without a key, filtere
 `isActionAvailable` and a fuzzy match on `Action.label` (the name in words, `GoToLine` as
 "Go to line"). `Keystroke.label()` writes keys for people (`Ctrl+Shift+P`, or `⇧⌘P` with
 `mac = true`); native menu bars are left to M5b.
+
+A menu bar is not in the focus path of the editor beside it, so neither `onKey` nor a key
+context reaches it. `Div.onAccessKey("alt-f") { }` does: when the walk along the focus path
+ended with nobody taking the key, the window looks through the hitboxes of the last frame for
+an element that asked for it, enabled and, while a modal popover is open, inside that popover.
+A key that types into the focused field never gets that far. A menu bar asks for F10 and for
+Alt with each menu's mnemonic; inside an open menu the mnemonics are plain letters, which the
+menu's box takes in its `onKeyDown` before any binding without a context has its turn (those
+are asked at the outermost element). A mnemonic is given beside the label (`item("Rename",
+mnemonic = 'n')`), not written into it with an ampersand: labels are shown as they are, and
+the letter is a `Text.underline(start, end)` on one character.
 
 Touch gestures are told apart in common code (roadmap I4, `Touch.kt`). A host reports each
 finger with `Window.touchDown/touchMove/touchUp/touchCancel(pointerId, x, y, timeMillis)`, and

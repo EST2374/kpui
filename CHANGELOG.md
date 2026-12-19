@@ -12,6 +12,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   says which (`renderer`, a `BrowserRenderer`) and takes `open(renderer = ...)` or `?webgl` and
   `?cpu` in the page's address to start further down. A lost WebGL context is built again
   when the browser gives it back. `drawsWithGpu` is true for WebGL too.
+- Menus as desktop programs have them (the rest of roadmap A2). `kpui-components`:
+  `MenuScope.submenu(label) { }` hangs a menu from an entry and keeps its own state; `item`,
+  `action`, `submenu` and `MenuBarScope.menu` take a `mnemonic`, the underlined letter that
+  chooses an entry in an open menu and, with Alt, opens a bar's menu from anywhere in the
+  window; F10 opens a bar's first menu. `commandPalette` highlights the letters that matched.
+  Style rule `menu.submenu`. `kpui-core`: `Div.onAccessKey(keys) { }` gives an element a key
+  from anywhere in its window; `Text.underline(start, end, color)` and `Text.highlight(start,
+  end, color)` mark part of a text; `popoverOnHover` has `lingerMillis`, and `Popover.show`,
+  `hide` and `isShowing` open, close and ask about a popover that shows by itself. A popover
+  beside an entry of a popover that is beside its anchor now goes to the same side.
 - Popups move in and out instead of appearing and vanishing (roadmap I3b). `kpui-core`:
   `PopoverMotion` (`fade`, `shift`, `slide`, `None`) and `Popover.motion(...)` say how a
   popover comes in and goes out; one that is told nothing fades out of its anchor's side, a
