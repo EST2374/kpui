@@ -253,6 +253,22 @@ class ButtonsSample : View() {
     }
 }
 
+class IconButtonSample : View() {
+    private var starred by state(false)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        iconButton("M15 5l-7 7 7 7", "Back") { onClick { } }
+        iconButton(STAR, "Star", selected = starred, filled = true) {
+            onClick { starred = !starred }
+        }
+    }
+
+    private companion object {
+        const val STAR = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
+    }
+}
+
 // --- Checkbox, radio and switch (site/components/selection.html) -----------------------------------
 
 class SelectionSample : View() {

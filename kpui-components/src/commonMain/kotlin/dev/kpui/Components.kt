@@ -218,6 +218,77 @@ fun ParentElement.button(
     block: Div.() -> Unit = {},
 ): Div = add(dev.kpui.button(label, variant, enabled, block))
 
+/**
+ * A round button that shows only an icon: back, more, search, a toggle in a toolbar. [icon] is
+ * SVG path data on a 24-unit grid, drawn as an outline unless [filled]; [label] is what a screen
+ * reader says for it, since there is no text to read. A [selected] button (a toggle that is on)
+ * draws its icon in the accent colour. Add the click handler in the block:
+ *
+ * ```
+ * iconButton(Icons.Back, "Back") { onClick { nav.pop() } }
+ * ```
+ *
+ * It is as tall as a button ([Metrics.controlHeight]) and square; the icon fills it inside its
+ * padding, so a larger target is `size(48.px); p(12.px)` (a 24 pixel icon), in the block or in
+ * the style rule `iconbutton`; a selected one also takes `iconbutton.selected`.
+ */
+fun iconButton(
+    icon: String,
+    label: String,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    filled: Boolean = false,
+    block: Div.() -> Unit = {},
+): Div = buildIconButton(icon, label, selected, enabled, filled, block)
+
+/** Adds an [iconButton] to this element. */
+fun ParentElement.iconButton(
+    icon: String,
+    label: String,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    filled: Boolean = false,
+    block: Div.() -> Unit = {},
+): Div = add(buildIconButton(icon, label, selected, enabled, filled, block))
+
+private fun buildIconButton(
+    icon: String,
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    filled: Boolean,
+    block: Div.() -> Unit,
+): Div {
+    val current = theme
+    val palette = current.palette
+    val side = current.metrics.controlHeight
+    val button = Div()
+    button.apply {
+        // The icon stretches over the box inside its padding, so that a rule or the block sizes
+        // both with `size` and `p` alone.
+        row(); flexNone(); size(side); p((side.value * 0.2f).px)
+        roundedFull()
+        cursorPointer()
+        focusable()
+        enabled(enabled)
+        role(Role.Button)
+        label(label)
+        textColor(if (selected) palette.accent else palette.text)
+        hover { bg(palette.surfaceHover) }
+        active { bg(palette.surfacePressed) }
+        focusVisible { focusRing(palette) }
+        whenDisabled { opacity(0.5f) }
+        icon(icon) {
+            flex1()
+            if (!filled) stroke(1.8f)
+        }
+        current.styles.apply(this, "iconbutton")
+        if (selected) current.styles.apply(this, "iconbutton.selected")
+        block()
+    }
+    return button
+}
+
 // ---------------------------------------------------------------------------------------------
 // Checkbox and radio button
 // ---------------------------------------------------------------------------------------------
