@@ -112,10 +112,13 @@ class ProgrammerModel : Entity() {
     private fun backspace() {
         evaluated = false
         val last = tokens.lastOrNull() ?: return
-        tokens = if (last is Long && (last.toULong() >= base.radix.toULong())) {
-            tokens.dropLast(1) + (last.toULong() / base.radix.toULong()).toLong()
-        } else {
-            tokens.dropLast(1)
+        tokens = when {
+            last !is Long -> tokens.dropLast(1)
+            // A negative number has a sign in decimal, and its digits are those after it: −15
+            // loses the 5. In the other bases it is written as its 64 bits, which lose one.
+            base == NumberBase.Dec && last < 0 -> if (last <= -10) tokens.dropLast(1) + last / 10 else tokens.dropLast(1)
+            last.toULong() >= base.radix.toULong() -> tokens.dropLast(1) + (last.toULong() / base.radix.toULong()).toLong()
+            else -> tokens.dropLast(1)
         }
     }
 
@@ -155,12 +158,24 @@ class ProgrammerModel : Entity() {
         "×" -> a * b
         "÷" -> { if (b == 0L) throw ArithmeticException("÷0"); a / b }
         "mod" -> { if (b == 0L) throw ArithmeticException("÷0"); a % b }
-        "<<" -> a shl b.toInt()
-        ">>" -> a shr b.toInt()
+        "<<" -> shift(a, b)
+        ">>" -> shift(a, if (b == Long.MIN_VALUE) Long.MAX_VALUE else -b)
         "AND" -> a and b
         "OR" -> a or b
         "XOR" -> a xor b
         else -> throw ArithmeticException(op)
+    }
+
+    /**
+     * [a] moved [by] bits to the left, to the right for a negative [by]. `shl` and `shr` take
+     * only the low six bits of a count, so that `1 << 64` would be 1: all 64 bits moved out
+     * leave none, or the sign in each when a negative number moves right.
+     */
+    private fun shift(a: Long, by: Long): Long = when {
+        by >= 64 -> 0L
+        by >= 0 -> a shl by.toInt()
+        by > -64 -> a shr (-by).toInt()
+        else -> if (a < 0) -1L else 0L
     }
 
     private companion object {

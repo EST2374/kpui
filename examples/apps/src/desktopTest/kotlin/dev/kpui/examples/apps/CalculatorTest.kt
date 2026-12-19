@@ -8,7 +8,9 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.ConverterCategory
 import dev.kpui.examples.apps.calculator.ConverterModel
+import dev.kpui.examples.apps.calculator.NumberBase
 import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.calculator.ProgrammerModel
 import dev.kpui.examples.apps.calculator.grouped
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -340,6 +342,36 @@ class CalculatorTest {
         window.click("convert")
         window.renderFrame()
         assertFalse(p.open)
+    }
+
+    @Test
+    fun theProgrammersModeDeletesFromANegativeNumberAndShiftsPastTheLastBit() {
+        val p = ProgrammerModel()
+        fun type(vararg keys: String) { for (key in keys) p.press(key) }
+        // −15 loses its last digit, not the last of its 64 bits written in decimal.
+        type("1", "5", "±", "⌫")
+        assertEquals("−1", p.written())
+        type("⌫")
+        assertEquals("", p.written(), "a lone sign is no number")
+        // In hexadecimal a negative number is its 64 bits, and they lose one digit.
+        p.base = NumberBase.Hex
+        type("1", "±", "⌫")
+        assertEquals("FFFFFFFFFFFFFFF", p.written())
+        // All 64 bits moved out leave none; a shift's count is not taken modulo 64.
+        p.base = NumberBase.Dec
+        type("C", "1", "<<", "6", "4", "=")
+        assertEquals(0L, p.value, "1 << 64")
+        type("C", "1", "<<", "6", "3", "=")
+        assertEquals(Long.MIN_VALUE, p.value)
+        type("C", "8", "±", ">>", "6", "4", "=")
+        assertEquals(-1L, p.value, "a negative number keeps its sign in every bit")
+        type("C", "8", ">>", "1", "0", "0", "=")
+        assertEquals(0L, p.value)
+        // A negative count moves the other way.
+        type("C", "8", ">>", "1", "±", "=")
+        assertEquals(16L, p.value)
+        type("C", "8", "<<", "1", "±", "=")
+        assertEquals(4L, p.value)
     }
 
     private fun open(width: Int = 390, height: Int = 800): Pair<HeadlessWindow, CalculatorModel> {
