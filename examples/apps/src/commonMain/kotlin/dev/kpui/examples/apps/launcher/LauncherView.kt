@@ -655,9 +655,8 @@ class LauncherView(
      */
     private fun bandItems(page: Int): List<Pair<String?, WidgetSpot>> {
         val dragged = model.widgetDrag
-        val items = model.widgets.entries
-            .filter { (id, spot) -> spot.page == page && id != dragged?.id }
-            .map { (id, spot) -> id as String? to spot }
+        // The widgets the dragged one pushes aside stand where they would go.
+        val items = model.shownWidgets(page).entries.map { (id, spot) -> id as String? to spot }
         val landing = dragged?.over?.takeIf { it.page == page }
         return if (landing == null) items else items + (null to landing)
     }
