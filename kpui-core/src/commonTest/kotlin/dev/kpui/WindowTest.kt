@@ -1576,6 +1576,28 @@ class WindowTest {
     }
 
     @Test
+    fun altGrWithALetterTypesItAndIsNoShortcut() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("abc")
+        host.clipboardText = "pasted"
+        // Windows reports AltGr as Control and Alt. On a Polish keyboard AltGr with A, C, X and
+        // V types letters: the key comes first, then the character it made.
+        val altGr = Modifiers(control = true, alt = true)
+        assertFalse(window.keyDown("a", altGr), "not select all")
+        window.textInput("ą")
+        assertEquals("abcą", view.text, "the letter did not replace a selection of everything")
+        window.keyDown("a", Modifiers(control = true))
+        assertFalse(window.keyDown("x", altGr), "not cut")
+        assertFalse(window.keyDown("c", altGr), "not copy")
+        assertFalse(window.keyDown("v", altGr), "not paste")
+        assertEquals("abcą", view.text)
+        assertEquals("pasted", host.clipboardText)
+    }
+
+    @Test
     fun aPasswordShowsDotsAndKeepsItsTextInside() {
         val (window, view, host) = window {
             div { textInput(text, { text = it }) { w(150.px); password(); placeholder("Token") } }
