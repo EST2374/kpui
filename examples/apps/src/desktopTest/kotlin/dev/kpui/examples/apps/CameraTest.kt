@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraState
 import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.Facing
 import dev.kpui.examples.apps.camera.Flash
 import dev.kpui.examples.apps.camera.SampleCamera
@@ -41,8 +42,9 @@ class CameraTest {
         camera: SampleCamera = SampleCamera(),
         settings: SettingsStore = SettingsStore.inMemory(),
         request: Boolean = false,
+        startIn: CaptureMode = CaptureMode.Photo,
     ): Pair<HeadlessWindow, CameraModel> {
-        val model = CameraModel(camera, settings, request = request)
+        val model = CameraModel(camera, settings, request = request, startIn = startIn)
         val window = HeadlessWindow(390, 800, clock = VirtualClock()) { CameraView(model) }
         host = window
         model.resume()
@@ -321,5 +323,244 @@ class CameraTest {
         assertEquals(48.2, (ScannedCode.read("geo:48.2,16.37") as ScannedCode.Place).latitude)
         assertIs<ScannedCode.Text>(ScannedCode.read("geo:nowhere"))
         assertIs<ScannedCode.Text>(ScannedCode.read("just words"))
+    }
+
+    @Test
+    fun theVideoModeRecordsAndKeepsTheVideo() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        window.click("mode-video")
+        assertEquals(CaptureMode.Video, model.mode)
+        assertEquals("open Back video", camera.calls.last { it.startsWith("open") })
+        window.renderFrame()
+        assertEquals(16f / 9f, (model.status as CameraState.Ready).info.aspect)
+
+        window.click("shutter")
+        assertEquals("record", camera.calls.last())
+        assertTrue(model.recording)
+        window.advance(65_000)
+        window.renderFrame()
+        assertTrue(window.shows("01:05"), "the time it runs")
+        assertFalse(window.shows("PHOTO"), "no changing modes while filming")
+        // Turning to the other camera waits until the video is done.
+        model.switchSide()
+        assertEquals(Facing.Back, model.facing)
+
+        window.click("shutter")
+        assertEquals("stop", camera.calls.last())
+        assertFalse(model.recording)
+        assertEquals("sample:video/1", model.last?.uri)
+        assertTrue(model.last?.video == true)
+
+        window.click("mode-photo")
+        assertEquals("open Back", camera.calls.last { it.startsWith("open") })
+        window.click("shutter")
+        assertEquals("capture Auto", camera.calls.last())
+    }
+
+    @Test
+    fun theVolumeKeysAndTheTimerWorkForVideosToo() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        model.nextTimer()
+        model.shutter()
+        window.advance(2000)
+        assertFalse(model.recording)
+        window.advance(1000)
+        assertTrue(model.recording)
+        // The shutter again ends it at once, as a volume key does.
+        model.shutter()
+        assertEquals("stop", camera.calls.last())
+    }
+
+    @Test
+    fun goingAwayWhileFilmingKeepsTheVideo() {
+        val camera = SampleCamera()
+        val (_, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        model.shutter()
+        model.pause()
+        assertEquals(listOf("stop", "close"), camera.calls.takeLast(2))
+        assertEquals("sample:video/1", model.last?.uri)
+        assertFalse(model.recording)
+        assertFalse(model.capturing)
+    }
+
+    @Test
+    fun theFlashIsALightWhileFilming() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        model.switchMode(CaptureMode.Video)
+        window.renderFrame()
+        window.click("flash")
+        assertTrue(model.light)
+        assertEquals("torch on", camera.calls.last())
+        // The light comes back when the camera opens again.
+        model.pause()
+        model.resume()
+        assertEquals("torch on", camera.calls.last())
+        model.switchMode(CaptureMode.Photo)
+        assertFalse(model.light)
+    }
+
+    @Test
+    fun anotherAppsRequestHasNoVideo() {
+        val (window, model) = open(request = true)
+        window.renderFrame()
+        assertFalse(window.shows("VIDEO"))
+        model.switchMode(CaptureMode.Video)
+        assertEquals(CaptureMode.Photo, model.mode)
+    }
+
+    @Test
+    fun swipesChangeTheModeAndTheSide() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        val preview = window.boundsOf("preview")
+        val y = preview.y + preview.height / 2
+        swipe(window, preview.x + preview.width * 0.8f, y, preview.x + preview.width * 0.2f, y)
+        assertEquals(CaptureMode.Video, model.mode, "content follows the finger: video is on the right")
+        assertNull(model.focusPoint, "a swipe is not a tap")
+        swipe(window, preview.x + preview.width * 0.2f, y, preview.x + preview.width * 0.8f, y)
+        assertEquals(CaptureMode.Photo, model.mode)
+        val x = preview.x + preview.width / 2
+        swipe(window, x, preview.y + preview.height * 0.7f, x, preview.y + preview.height * 0.3f)
+        assertEquals(Facing.Front, model.facing)
+    }
+
+    private fun swipe(window: HeadlessWindow, fromX: Float, fromY: Float, toX: Float, toY: Float) {
+        var time = 1_000_000L + window.window.nowNanos() / 1_000_000
+        window.window.touchDown(0, fromX, fromY, time)
+        for (step in 1..10) {
+            time += 16
+            window.window.touchMove(0, fromX + (toX - fromX) * step / 10, fromY + (toY - fromY) * step / 10, time)
+        }
+        // A pause before lifting: a swipe by its length, not by its speed.
+        time += 300
+        window.window.touchMove(0, toX, toY, time)
+        window.window.touchUp(0, toX, toY, time)
+        window.renderFrame()
+    }
+
+    @Test
+    fun theExposureSliderFollowsTheFocusRing() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        model.focusAt(0.5f, 0.5f)
+        window.renderFrame()
+        assertTrue(model.canExpose)
+        val slider = window.boundsOf("exposure")
+        val preview = window.boundsOf("preview")
+        assertTrue(slider.x > preview.x + preview.width / 2, "on the ring's right")
+
+        // Dragged up a fifth of its height: about one EV brighter, on the camera's steps.
+        val x = slider.x + slider.width / 2
+        val from = slider.y + slider.height / 2
+        var time = 5_000_000L
+        window.window.touchDown(0, x, from, time)
+        for (step in 1..5) {
+            time += 16
+            window.window.touchMove(0, x, from - step * 6f, time)
+        }
+        window.window.touchUp(0, x, from - 30f, time + 16)
+        window.renderFrame()
+        assertTrue(model.exposure > 0.6f && model.exposure < 1.4f, "brighter: ${model.exposure}")
+        assertEquals(0f, (model.exposure * 3) - Math.round(model.exposure * 3), 0.001f)
+        assertTrue(camera.calls.last().startsWith("exposure"))
+        assertEquals(Facing.Back, model.facing, "the drag up was not a swipe")
+        assertNotNull(model.focusPoint, "the ring stays while the slider moves")
+
+        // Once the ring is gone, a badge says the exposure is changed, and gives it back.
+        window.advance(CameraModel.FOCUS_RING_MILLIS + 10)
+        assertNull(model.focusPoint)
+        window.click("exposure-reset")
+        assertEquals(0f, model.exposure)
+        assertEquals("exposure 0.0", camera.calls.last())
+
+        // Within its range, and a new tap starts from the camera's own.
+        model.focusAt(0.2f, 0.2f)
+        model.exposeTo(9f)
+        assertEquals(2f, model.exposure, 0.001f)
+        model.focusAt(0.3f, 0.3f)
+        assertEquals(0f, model.exposure)
+    }
+
+    @Test
+    fun theLevelFollowsThePhone() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        window.click("grid")
+        camera.turn(3)
+        assertEquals(3, model.tilt)
+        window.renderFrame()
+        // Held landscape, and lying flat: the level has no side that is up.
+        camera.turn(268)
+        window.renderFrame()
+        assertEquals(268, model.tilt)
+        camera.turn(null)
+        window.renderFrame()
+        assertNull(model.tilt)
+    }
+
+    @Test
+    fun thePictureBesideTheShutterIsTheGallerysNewest() {
+        val camera = SampleCamera().apply { galleryNewest = dev.kpui.examples.apps.camera.Shot("sample:gallery/7", null) }
+        val (window, model) = open(camera)
+        window.renderFrame()
+        assertEquals("sample:gallery/7", model.last?.uri)
+        window.click("last-photo")
+        assertEquals("review sample:gallery/7", camera.calls.last())
+        // A photo taken replaces it, and stays when the app comes back.
+        window.click("shutter")
+        assertEquals("sample:photo/1", model.last?.uri)
+        camera.galleryNewest = model.last
+        model.pause()
+        model.resume()
+        window.renderFrame()
+        assertEquals("sample:photo/1", model.last?.uri)
+    }
+
+    @Test
+    fun anEmptyGalleryOpensTheGallery() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera)
+        window.renderFrame()
+        assertNull(model.last)
+        window.click("last-photo")
+        assertEquals("gallery", camera.calls.last())
+    }
+
+    @Test
+    fun anotherAppsVideoIsShownToKeepOrRetake() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera, request = true, startIn = CaptureMode.Video)
+        assertEquals("open Back video", camera.calls.first())
+        window.click("shutter")
+        assertTrue(model.recording)
+        window.advance(12_000)
+        window.click("shutter")
+        window.renderFrame()
+        assertTrue(window.shows("Use video"))
+        assertTrue(window.shows("Video, 0:12"))
+        assertNull(model.last, "not the gallery's: the other app keeps it")
+        window.clickText("Retake")
+        assertNull(model.pending)
+        assertEquals(CaptureMode.Video, model.mode)
+        window.click("shutter")
+        window.click("shutter")
+        window.clickText("Use video")
+        assertEquals("deliver sample:video/2", camera.calls.last())
+    }
+
+    @Test
+    fun openedForAVideoItStartsInVideo() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera, startIn = CaptureMode.Video)
+        assertEquals(CaptureMode.Video, model.mode)
+        window.renderFrame()
+        assertTrue(window.shows("PHOTO"), "a plain start in video can still change to photos")
+        window.click("mode-photo")
+        assertEquals(CaptureMode.Photo, model.mode)
     }
 }
