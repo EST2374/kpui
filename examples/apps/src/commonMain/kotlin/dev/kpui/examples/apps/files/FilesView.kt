@@ -376,6 +376,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
                 item("Copy") { model.takeSelection(move = false) }
                 item("Move") { model.takeSelection(move = true) }
+                item("Compress") { model.compressSelection() }
+                val one = if (n == 1) model.selected.single().let { path -> model.itemsOf(screen)?.firstOrNull { it.path == path } } else null
+                if (one != null && model.canExtract(one)) item("Extract") { model.extract(one) }
                 if (n == 1) {
                     item("Details") {
                         val path = model.selected.single()

@@ -371,4 +371,60 @@ class FilesTest {
         val (_, again) = open(settings = settings)
         assertTrue(again.grid, "the grid stays")
     }
+
+    @Test
+    fun filesArePackedIntoAZipAndUnpackedAgain() {
+        val (window, model) = open()
+        File(root, "Documents/notes").mkdirs()
+        File(root, "Documents/notes/a.txt").writeText("first")
+        File(root, "Documents/notes/deeper").mkdirs()
+        File(root, "Documents/notes/deeper/b.txt").writeText("second")
+        model.goTo("Documents")
+        window.go()
+
+        model.toggle("Documents/notes")
+        window.renderFrame()
+        window.click("selection-more")
+        window.advance(0)
+        window.clickText("Compress")
+        window.advance(0)
+        assertTrue(File(root, "Documents/notes.zip").isFile)
+        assertEquals("1 item packed into notes.zip", model.message)
+        java.util.zip.ZipFile(File(root, "Documents/notes.zip")).use { zip ->
+            assertEquals(
+                setOf("notes/", "notes/a.txt", "notes/deeper/", "notes/deeper/b.txt"),
+                zip.entries().toList().map { it.name }.toSet(),
+            )
+        }
+
+        // Unpacked beside itself, in a folder of its own name; a taken name gets a number.
+        val zip = model.itemsOf(FilesScreen.Folder("Documents"))!!.first { it.name == "notes.zip" }
+        model.toggle(zip.path)
+        window.renderFrame()
+        window.click("selection-more")
+        window.advance(0)
+        window.clickText("Extract")
+        window.advance(0)
+        assertEquals("second", File(root, "Documents/notes (2)/notes/deeper/b.txt").readText())
+        assertEquals("Unpacked into notes (2)", model.message)
+
+        // A zip whose entries climb out of their folder is refused, and leaves nothing behind.
+        java.util.zip.ZipOutputStream(File(root, "Documents/evil.zip").outputStream()).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("../../escaped.txt"))
+            out.write("no".toByteArray())
+            out.closeEntry()
+        }
+        model.extract(FileItem("Documents/evil.zip", folder = false, size = 0, modified = now))
+        window.advance(0)
+        assertFalse(File(root, "escaped.txt").exists())
+        assertFalse(File(root.parentFile, "escaped.txt").exists())
+        assertFalse(File(root, "Documents/evil").exists())
+        assertTrue(model.message!!.contains("outside its folder"))
+
+        // A file that only says zip is no zip.
+        model.extract(FileItem("Download/holiday-photos.zip", folder = false, size = 0, modified = now))
+        window.advance(0)
+        assertTrue(model.message!!.contains("no zip file"))
+        assertFalse(File(root, "Download/holiday-photos").exists())
+    }
 }

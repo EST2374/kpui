@@ -439,6 +439,40 @@ class FilesModel(
         work { for (t in gone) source.restore(t) }
     }
 
+    /**
+     * Packs the selection into a zip file in the folder it is in: named after the one item, or
+     * after the folder for several.
+     */
+    fun compressSelection() {
+        val items = selectedItems()
+        if (items.isEmpty()) return
+        val into = items.first().parent
+        if (items.any { it.parent != into }) {
+            show("Pick files of one folder to pack them")
+            return
+        }
+        val stem = items.singleOrNull()?.let { if (it.folder) it.name else it.name.substringBeforeLast('.').ifEmpty { it.name } }
+            ?: into.substringAfterLast('/').ifEmpty { "Archive" }
+        clearSelection()
+        work {
+            val zip = source.compress(items.map { it.path }, into, "$stem.zip")
+            show("${count(items.size)} packed into ${zip.substringAfterLast('/')}")
+        }
+    }
+
+    /** Whether [item] is a zip file the app unpacks itself. */
+    fun canExtract(item: FileItem): Boolean = !item.folder && item.name.endsWith(".zip", ignoreCase = true)
+
+    /** Unpacks the zip file [item] into a folder beside it. */
+    fun extract(item: FileItem) {
+        if (!canExtract(item)) return
+        clearSelection()
+        work {
+            val folder = source.extract(item.path)
+            show("Unpacked into ${folder.substringAfterLast('/')}")
+        }
+    }
+
     /** Offers the selection to other apps; folders cannot go. */
     fun shareSelection() {
         val files = selectedItems().filter { !it.folder }

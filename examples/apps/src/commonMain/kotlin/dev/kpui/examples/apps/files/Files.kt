@@ -8,6 +8,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
 /** What a file is, by its name: what the list draws for it and which category it is in. */
@@ -137,6 +141,18 @@ interface FileSource {
      * number (`photo (2).jpg`). Returns the new path.
      */
     suspend fun transfer(path: String, into: String, move: Boolean): String
+
+    /**
+     * Packs [paths], folders with all they hold, into the zip file [name] in the folder [into];
+     * a name taken there gets a number. Returns the zip's path.
+     */
+    suspend fun compress(paths: List<String>, into: String, name: String): String = throw IOException("Cannot make zip files here")
+
+    /**
+     * Unpacks the zip file [path] into a new folder beside it, named as the zip without
+     * `.zip`, and returns the folder's path. An entry that would land outside it is refused.
+     */
+    suspend fun extract(path: String): String = throw IOException("Cannot open zip files here")
 
     /** Moves [path] to the trash, as it was at [now]. */
     suspend fun trash(path: String, now: Long): TrashedFile
@@ -318,6 +334,79 @@ class DiskFiles(
         File(trashDir, file.id).deleteRecursively()
         File(trashDir, "${file.id}.info").delete()
         Unit
+    }
+
+    override suspend fun compress(paths: List<String>, into: String, name: String): String = withContext(io) {
+        val zip = free(file(into), checkName(name))
+        try {
+            ZipOutputStream(zip.outputStream().buffered()).use { out ->
+                for (path in paths) {
+                    val top = file(path)
+                    // Each entry is named from the folder the selection is in, so it unpacks as it was.
+                    val base = top.parentFile
+                    val stack = ArrayDeque<File>()
+                    stack.add(top)
+                    while (stack.isNotEmpty()) {
+                        coroutineContext.ensureActive()
+                        val f = stack.removeLast()
+                        // The zip being written is not packed into itself.
+                        if (f == zip) continue
+                        val entry = f.relativeTo(base).invariantSeparatorsPath
+                        if (f.isDirectory) {
+                            out.putNextEntry(ZipEntry("$entry/").apply { time = f.lastModified() })
+                            out.closeEntry()
+                            for (child in f.listFiles().orEmpty().sortedByDescending { it.name }) stack.add(child)
+                        } else {
+                            out.putNextEntry(ZipEntry(entry).apply { time = f.lastModified() })
+                            f.inputStream().use { it.copyTo(out) }
+                            out.closeEntry()
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Half a zip is no zip: it goes, and the reason stays.
+            zip.delete()
+            if (e is IOException || e is CancellationException) throw e
+            throw IOException("Could not make \"${zip.name}\"", e)
+        }
+        pathOf(zip)
+    }
+
+    override suspend fun extract(path: String): String = withContext(io) {
+        val archive = file(path)
+        val folder = free(archive.parentFile, archive.name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
+        if (!folder.mkdir()) throw IOException("Could not make \"${folder.name}\"")
+        val base = folder.canonicalFile
+        try {
+            var entries = 0
+            ZipInputStream(archive.inputStream().buffered()).use { zip ->
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val entry = zip.nextEntry ?: break
+                    entries++
+                    val to = File(folder, entry.name).canonicalFile
+                    // "Zip slip": a name with ../ in it must not write outside the folder.
+                    if (to != base && !to.path.startsWith(base.path + File.separator)) {
+                        throw IOException("\"${archive.name}\" holds a file outside its folder")
+                    }
+                    if (entry.isDirectory) {
+                        to.mkdirs()
+                    } else {
+                        to.parentFile.mkdirs()
+                        to.outputStream().use { zip.copyTo(it) }
+                        if (entry.time > 0) to.setLastModified(entry.time)
+                    }
+                }
+            }
+            // A file that is no zip reads as one without entries.
+            if (entries == 0) throw IOException("\"${archive.name}\" is no zip file this app can open")
+        } catch (e: Exception) {
+            folder.deleteRecursively()
+            if (e is IOException || e is CancellationException) throw e
+            throw IOException("\"${archive.name}\" is no zip file this app can open", e)
+        }
+        pathOf(folder)
     }
 
     // A name in [dir] like [name] that is not taken: "photo.jpg", "photo (2).jpg", ...

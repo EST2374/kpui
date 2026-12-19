@@ -1321,8 +1321,14 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   test folder: the access page and Android's settings, the categories of the real storage,
   a long press, delete, restore, opening a text file in another app. Samsung's My Files was
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
-  of a walk, SD cards and USB drives, the Storage Access Framework for single folders, and
-  compressing and extracting.
+  of a walk, SD cards and USB drives, and the Storage Access Framework for single folders.
+  **Zip files** (2026-12-19): "Compress" in the selection's ⋮ menu packs the selected files
+  and folders of one folder into a zip beside them (named after the one item, or after the
+  folder), "Extract" on a zip unpacks it into a new folder of its name beside it, both off the
+  UI thread with `java.util.zip`. An entry whose name climbs out of that folder ("zip slip")
+  refuses the whole zip, a file that is no zip says so, and either leaves nothing half
+  written behind. Other archives (RAR, 7z, tar) still open in another app. A case in
+  `FilesTest`, on real files.
   **Details and a grid** (2026-12-19): "Details" in the selection's ⋮ menu (one item) shows
   the name, the kind with its type ("Document (PDF)"), the size to the byte, where it is and
   when it changed; a folder counts its files and their size all the way down
