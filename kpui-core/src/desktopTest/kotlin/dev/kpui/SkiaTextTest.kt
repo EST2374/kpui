@@ -495,6 +495,30 @@ class SkiaTextTest {
     }
 
     @Test
+    fun theCaretPassesAnAccentedLetterAndAnEmojiInOneStep() {
+        // A decomposed "é", a family of three and a flag, with spaces between.
+        val text = "e\u0301 👨\u200D👩\u200D👧 🇦🇹."
+        val layout = shaped(text, TextStyle())
+        if (!covered(layout)) return
+        val seen = arrayListOf(Caret(0))
+        while (true) {
+            val next = layout.moveCaret(seen.last(), rightward = true)
+            if (next == seen.last()) break
+            seen.add(next)
+        }
+        assertEquals(listOf(0, 2, 3, 11, 12, 16, 17), seen.map { it.offset })
+        val xs = seen.map { layout.caretX(it) }
+        for (i in 1 until xs.size) assertTrue(xs[i] > xs[i - 1], "step $i goes on to the right: $xs")
+        // A click anywhere puts the caret at an end of a character, never inside one.
+        var x = 0f
+        while (x < layout.width) {
+            val offset = layout.caretAt(x, 1f).offset
+            assertTrue(Graphemes.isBoundary(text, offset), "a click at $x gives $offset")
+            x += 1f
+        }
+    }
+
+    @Test
     fun charactersTheFontLacksComeFromAnotherOne() {
         val primary = SkiaFonts.font(null, FontWeight.Normal, false)
         for (text in listOf("a 日本語 b", "a 😀 b", "a אבג b", "a مرحبا b")) {

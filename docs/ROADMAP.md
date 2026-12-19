@@ -589,10 +589,24 @@ glyphs are, inside a ligature too.
   whose code did not change.
 
 Still open, besides the unchecked parts: a paragraph always starts left to right (no
-`TextStyle.direction`); the caret can stop between a letter and its combining accent, since
-clusters are characters and not graphemes; line breaks and shaping assume no particular
+`TextStyle.direction`); line breaks and shaping assume no particular
 language; and the first frame could allocate less if common simple text took a shorter way
 through Skiko than the general one.
+
+**Carets by characters as a reader counts them (2026-12-19).** The caret could stop between a
+letter and its combining accent, and inside an emoji wherever the font had no single glyph for
+it. `Graphemes` (common code) now says where one character ends: Unicode's extended grapheme
+clusters (UAX #29, data of Unicode 17.0 in one table made by
+`kpui-core/scripts/grapheme_tables.py`, so no platform's own Unicode version matters). Caret
+steps, clicks, selections, Delete, word steps and double clicks, a line broken inside a word
+and the ellipsis go by it; Backspace takes a whole emoji but only the last mark of a letter.
+Unicode's own test list (GraphemeBreakTest.txt of 16.0, 1,093 lines) was run against it once,
+from a copy outside the repository: all agree but one, a joiner between two scissors, which
+17.0 no longer counts as pictographs. Not done: the editor of track E steps by its own model
+(code points and CRLF, `Document.kt`), the terminal by cells; a screen reader's characters are
+still code points (M8); an input method's "delete n characters" counts code points, as Android
+defines it. Checked on the JVM with the test shaper and with Skia's fonts; not on Android, on
+Kotlin/Native or in a browser, where only the shaper differs.
 
 ### M5 · GPU scene renderer
 
@@ -1142,7 +1156,7 @@ reader (`setTextSelectionFromAccessibility`). On Linux the field becomes AccessK
 so AT-SPI's Text interface reads characters, words and their boxes, follows the caret and the
 selection, and Orca hears typed text as the runs change; checked with
 `check-atspi.sh --text/--select/--type`, not yet with Orca itself. Decisions: a character is a
-code point, as the caret steps, not a grapheme cluster; runs hold at most 255 characters, as
+code point, not a grapheme cluster (the caret has stepped by those since 2026-12-19); runs hold at most 255 characters, as
 AccessKit stores word starts in bytes; runs are laid out left to right, since a field is one
 line measured from the left. Android got the selection, `ACTION_SET_SELECTION` and
 `rangeValue` as `RangeInfo`. Left: TalkBack's movement by character and word in a field, loose
