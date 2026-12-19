@@ -127,6 +127,18 @@ private class Loader : Entity() {
     fun start() = launch { value = 1; yield(); value = 2 }
 }
 
+/** A row of a list with a height of its own, which counts how often it renders. */
+private class ListRow : View() {
+    var label by state("")
+    var height by state(10)
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        return div { h(height.px); text(label) }
+    }
+}
+
 /** A row a parent shows with `child(key, ...)`: [label] comes from the parent, [clicks] is its own. */
 private class KeyedRow : View() {
     var label by state("")
@@ -4113,6 +4125,34 @@ class WindowTest {
         // And back to it.
         window.scroll(10f, 10f, 0f, -10_000f)
         assertTrue("Header" in window.redraw().texts())
+        window.dispose()
+    }
+
+    @Test
+    fun aRowThatChangesByItselfFindsTheListWithNewBoxesForTheRowsOutOfSight() {
+        // The rows are views of several heights. Scrolling brings two more of them in below
+        // the bottom edge; the list learns their heights when it paints, and with them a new
+        // guess for the rows it does not show. Then one row changes by itself: only the way to
+        // it is laid out, on which the list makes new boxes above and below its rows. They
+        // have to be laid out too, although no mark leads to them.
+        val rows = HashMap<Int, ListRow>()
+        val (window, view) = window {
+            div {
+                sizeFull(); col()
+                text("Shown $count times")
+                list(count = 100, estimatedHeight = 10.px, block = { flex1() }) { index ->
+                    child(index, ::ListRow) { it.label = "Row $index"; it.height = 10 + index % 7 * 3; rows[index] = it }
+                }
+            }
+        }
+        // Rendered again, the list knows the heights of its rows and measures none.
+        view.count++
+        window.redraw()
+        window.scroll(50f, 100f, 0f, 40f)
+        assertTrue("Row 15" !in window.redraw().texts().take(12), "came in below the edge")
+        rows.getValue(5).label = "Changed"
+        val texts = window.redraw().texts()
+        assertTrue("Changed" in texts && "Row 6" in texts, "painted with the row that changed: $texts")
         window.dispose()
     }
 
