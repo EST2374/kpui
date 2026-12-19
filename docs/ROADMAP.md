@@ -62,6 +62,8 @@ in parallel on branches of their own.
    keeping a screen's element state while it is below the top (FEEDBACK.md of the apps, 32),
    the stack across an Android activity's recreation (issue #28), and whatever the editor's
    phone shell and the messenger ask of it.
+   The component set includes motion (added 2026-12-19): popups move in and out instead of
+   appearing and vanishing, I3b below and [LOOK.md](LOOK.md) ("Motion").
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
@@ -1611,7 +1613,39 @@ them.
   design: back closes the topmost popover too (a sheet on Android), `onContextMenu` takes a
   right press or Shift+F10, and handlers reach their window through `event.window`
   (`focusNext`/`focusPrevious` move between a menu's entries). Menus here take lambdas; A2 makes
-  their entries actions with bindings from the keymap. Not done: opening and closing animations.
+  their entries actions with bindings from the keymap. Not done: opening and closing animations
+  (only a sheet slides in); they are I3b.
+
+**I3b · Popovers that move in and out (added 2026-12-19).**
+- The maintainer's rule, in [LOOK.md](LOOK.md) ("Motion: nothing just pops up"): no dialog,
+  menu, tooltip, sheet or other popup simply appears or vanishes; each comes in and goes out
+  with motion, and the motion feels natural (short, eased, calm, interruptible, never in the
+  way of input). The table of durations and movements there is the starting point.
+- Coming in: the window knows when a popover opens (it compares the open popovers with the
+  frame before, for focus), so it can drive an entry value from 0 to 1 per popover, keyed by
+  the popover's id, as `sheetEntering` does for sheets today. The overlay pass applies it as
+  opacity and an offset away from the anchor's side (from the placement it chose, so a menu that
+  flipped above its button moves up); a modal popover's scrim fades with it.
+- Going out: a closed popover builds nothing, so the window keeps what it painted last (the
+  popover's box from the frame before, whose elements live on until they are dropped) and keeps
+  painting it for the exit, in the same place, without hitboxes, without catching presses on
+  the scrim, without a focus trap and without calling `onClose` again. Focus goes back at
+  once, as it does now. Opening it again during the exit turns the same value back towards 1.
+  The exit ends early, without motion, when the anchor's view goes away with it (a screen
+  popped from under its menu).
+- Components pick their motion (`dialog`, `menu`, `contextMenu`, `tooltip`, `sheet`, `drawer`,
+  the command palette), so a component can say how it moves. The durations come from the theme
+  (a `Motion` part of `Theme`, next to `Metrics`), so an app or a test can make them slower,
+  quicker or zero.
+- Reduced motion: the hosts read the system's setting (Android's animator duration scale,
+  `prefers-reduced-motion` in the browser, the desktop's animation setting where there is one)
+  and the window offers it, so that popups only fade or appear at once.
+- `Easing` gains an ease-in curve for leaving.
+- Tests: `WindowTest` with a `VirtualClock` (a popover is half visible half way in, still
+  painted but not hit half way out, focus back at once, reopened during the exit turns back,
+  zero durations show and hide at once); a test that a frame in the middle of the motion
+  allocates nothing; screenshots of a menu and a dialog half way in; a look on the phone at
+  dialogs, menus and the sheet of an example app.
 
 **I4 · Touch gestures in common code.**
 - Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns
