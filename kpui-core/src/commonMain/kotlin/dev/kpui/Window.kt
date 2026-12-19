@@ -1776,6 +1776,9 @@ class Window(private val host: WindowHost, private val root: View) {
         for (i in 0 until unique) {
             val slot = slots[i]
             if (slot >= cache.childCount || !map.isRecorded(slot)) return false
+            // A clip of this view's own around the view was recorded as what the clips around
+            // this view left of it. Once the picture has moved under those, that is not known.
+            if (map.depth(slot) > 0 && map.movedSince(slot)) return false
             val child = children[slot] ?: return false
             if (child.element == null) return false
             for (kind in 0 until PictureMap.KINDS) {
@@ -1927,6 +1930,9 @@ class Window(private val host: WindowHost, private val root: View) {
         if (visible) {
             if (opsDx != 0f || opsDy != 0f) {
                 cache.translateOps(opsDx, opsDy, scale)
+                // The views in the picture moved with it: one of them that changes later is
+                // painted into it from where it is then (repaintAround).
+                cache.pictureMap?.moved(opsDx, opsDy)
                 cache.opsX = x
                 cache.opsY = y
             }

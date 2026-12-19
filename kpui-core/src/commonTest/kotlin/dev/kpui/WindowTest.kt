@@ -4229,6 +4229,36 @@ class WindowTest {
     }
 
     @Test
+    fun aViewInsideAViewThatWasScrolledIsPaintedWhereItIsNow() {
+        // A group of rows, each a view, in a scroll container. Scrolling moves the group's
+        // picture as a whole. A row that changes afterwards (the one that comes under the
+        // pointer lights up) is painted alone into that picture, at the place it has now and
+        // not at the one it had when the picture was taken.
+        val rows = List(4) { index ->
+            CountingView { div { id("row"); h(12.px); bg(rgb(0x100 + index)); hover { bg(rgb(0xFFFFFF)) }; text("Row $index") } }
+        }
+        val group = CountingView { div { col(); div { h(10.px); text("Group") }; for (row in rows) child(row) } }
+        val (window, _) = window {
+            div {
+                size(100.px, 50.px); overflowYScroll()
+                child(group)
+                div { h(200.px) }
+            }
+        }
+        fun tops() = window.scene.quads().filter { it.bounds.height == 12f }.map { it.bounds.y to it.fill }
+        window.mouseMove(10f, 30f)
+        window.redraw()
+        assertEquals(listOf(10f to rgb(0x100), 22f to rgb(0xFFFFFF), 34f to rgb(0x102), 46f to rgb(0x103)), tops())
+        // Seven pixels up: the third row is under the pointer now.
+        window.scroll(10f, 30f, 0f, 7f)
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf(3f to rgb(0x100), 15f to rgb(0x101), 27f to rgb(0xFFFFFF), 39f to rgb(0x103)), tops())
+        assertEquals(listOf(1, 1, 1, 1, 1), (rows + group).map { it.renders }, "nothing rendered for that")
+        window.dispose()
+    }
+
+    @Test
     fun aKeyedChildViewMadeOutsideAFrameIsNewEveryTime() {
         // A test that calls render() itself has no window to keep the views in.
         val list = KeyedList()

@@ -601,6 +601,12 @@ internal class PictureMap {
     private var clips = arrayOfNulls<Rect>(0)
     private var origins = FloatArray(0)
 
+    // How far the picture has been moved as a whole since it was taken ([moved]), and how far
+    // it had been when each slot was recorded.
+    private var movedX = 0f
+    private var movedY = 0f
+    private var movedAt = FloatArray(0)
+
     private var shiftSlots = IntArray(0)
     private var shifts = IntArray(0)
     private var shiftCount = 0
@@ -611,7 +617,21 @@ internal class PictureMap {
         shiftCount = 0
         lastSlot = -1
         inOrder = true
+        movedX = 0f
+        movedY = 0f
     }
+
+    /**
+     * The picture was moved by ([dx], [dy]) as it is, without painting (`Window.replayView`, for
+     * a view that scrolled): the views in it are that far from where they were recorded.
+     */
+    fun moved(dx: Float, dy: Float) {
+        movedX += dx
+        movedY += dy
+    }
+
+    /** Whether the picture was moved since the view at [slot] was recorded. */
+    fun movedSince(slot: Int): Boolean = movedAt[slot * 2] != movedX || movedAt[slot * 2 + 1] != movedY
 
     fun isRecorded(slot: Int): Boolean = slot < recorded.size && recorded[slot] == picture
 
@@ -623,8 +643,10 @@ internal class PictureMap {
 
     fun depth(slot: Int): Int = depths[slot]
     fun clip(slot: Int): Rect? = clips[slot]
-    fun originX(slot: Int): Float = origins[slot * 2]
-    fun originY(slot: Int): Float = origins[slot * 2 + 1]
+
+    /** Where the view at [slot] is painted from now: where it was, moved as the picture was since. */
+    fun originX(slot: Int): Float = origins[slot * 2] + (movedX - movedAt[slot * 2])
+    fun originY(slot: Int): Float = origins[slot * 2 + 1] + (movedY - movedAt[slot * 2 + 1])
 
     /**
      * Records the view at [slot]: where it was painted from, with what around it, and the
@@ -645,6 +667,8 @@ internal class PictureMap {
         clips[slot] = clip
         origins[slot * 2] = originX
         origins[slot * 2 + 1] = originY
+        movedAt[slot * 2] = movedX
+        movedAt[slot * 2 + 1] = movedY
         val r = ranges
         val at = slot * PAIRS
         if (shiftCount == 0) {
@@ -717,6 +741,7 @@ internal class PictureMap {
         depths = depths.copyOf(capacity)
         clips = clips.copyOf(capacity)
         origins = origins.copyOf(capacity * 2)
+        movedAt = movedAt.copyOf(capacity * 2)
     }
 
     companion object {
