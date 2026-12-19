@@ -158,7 +158,9 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 - **Motion.** Nothing that pops up just appears or vanishes: dialogs, menus, tooltips, sheets
   and every other overlay come in and go out with short, eased motion that feels natural and
   never holds up input. The rules and durations are in `docs/LOOK.md` ("Motion: nothing just
-  pops up"); the popovers' part is roadmap item I3b.
+  pops up"). A popover says how with `.motion(PopoverMotion...)`; a component takes its from
+  `theme.motion` (roadmap I3b). A test that looks at pixels lets the motion finish
+  (`renderPng()`) or uses a theme with `Motion.None`.
 - **Guides.** The code samples of `site/docs` are compiled and run in `GuideSamplesTest`
   (kpui-components). An API change that breaks one fails there; fix the sample and the page
   together.

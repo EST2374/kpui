@@ -1598,6 +1598,7 @@ grid. Eighteen cases in `LayoutTest`, and the layout guide's address form in
 - [x] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
+- [x] I3b Popovers that move in and out · Depends on: I3
 - [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
 - [x] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
 
@@ -1663,8 +1664,8 @@ them.
   design: back closes the topmost popover too (a sheet on Android), `onContextMenu` takes a
   right press or Shift+F10, and handlers reach their window through `event.window`
   (`focusNext`/`focusPrevious` move between a menu's entries). Menus here take lambdas; A2 makes
-  their entries actions with bindings from the keymap. Not done: opening and closing animations
-  (only a sheet slides in); they are I3b.
+  their entries actions with bindings from the keymap. Opening and closing animations came
+  with I3b.
 
 **I3b · Popovers that move in and out (added 2026-12-19).**
 - The maintainer's rule, in [LOOK.md](LOOK.md) ("Motion: nothing just pops up"): no dialog,
@@ -1696,6 +1697,24 @@ them.
   zero durations show and hide at once); a test that a frame in the middle of the motion
   allocates nothing; screenshots of a menu and a dialog half way in; a look on the phone at
   dialogs, menus and the sheet of an example app.
+- Done (2026-12-19). `PopoverMotion` (`fade`, `shift`, `slide`, `None`) is how one popover
+  moves, set with `Popover.motion(...)`; the window keeps a `PopoverTransition` per popover:
+  one number from 0 to 1 that moves evenly with time and is eased for what shows, which is
+  what lets either way turn into the other where it stands. It differs from the design above
+  in three places. What fades and travels a few pixels is painted in place and only its
+  picture is moved, so its hitboxes are where a press is meant for them from the first frame
+  (a sheet, which travels its own size, moves with its hitboxes as before). The way out paints
+  a copy of the draw operations of the popover's last frame instead of its elements, which
+  may be gone: nothing in it can take input, and `Window.find` leaves it out, so a test sees
+  a closed popup as closed. And a popover is a frame's time on its way in the frame it opens
+  in, not blank. `Theme.motion` (`Motion`) holds the components' motions, `scaled` and
+  `Motion.None` change all of them; `SystemAppearance.motion` is the system's wish, set on
+  Android, in the browser and on the JVM desktop (GNOME, macOS). `PopoverMotionTest` has the
+  frames, `PopoverMotionAllocationTest` the bytes, `gallery-menu-entering.png`,
+  `gallery-dialog-entering.png` and `gallery-dialog-leaving.png` the pictures. Left: the
+  setting on the native desktop host and on Windows, a look on a phone (the work was done
+  where there is none), a sheet that keeps the finger's exact speed, and a `scale` style
+  ([LOOK.md](LOOK.md)).
 
 **I4 · Touch gestures in common code.**
 - Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns

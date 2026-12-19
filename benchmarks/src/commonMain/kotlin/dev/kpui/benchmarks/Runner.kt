@@ -4,6 +4,8 @@ package dev.kpui.benchmarks
 
 import dev.kpui.FrameStats
 import dev.kpui.Keys
+import dev.kpui.MotionPreference
+import dev.kpui.SystemAppearance
 import dev.kpui.InternalKpuiApi
 import dev.kpui.View
 import dev.kpui.Window
@@ -478,6 +480,18 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     // eight of them open: going to the next tab per frame, which puts another editor in front,
     // and typing into go-to-file, which matches every path of the project per keystroke.
     private fun ideSwitch(): ScenarioResult {
+        // Every frame here is drawn at one time, at which a popup on its way in would never
+        // arrive. Go-to-file is measured as it rests, so it shows at once.
+        val motion = SystemAppearance.motion
+        SystemAppearance.motion = MotionPreference.None
+        try {
+            return ideSwitchAtRest()
+        } finally {
+            SystemAppearance.motion = motion
+        }
+    }
+
+    private fun ideSwitchAtRest(): ScenarioResult {
         val (target, ide, clock) = openIde()
         val window = target.window
         var tabs = 0
