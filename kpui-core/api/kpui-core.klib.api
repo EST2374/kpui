@@ -3387,6 +3387,15 @@ final object dev.kpui/Auto : dev.kpui/Length { // dev.kpui/Auto|null[0]
     final fun toString(): kotlin/String // dev.kpui/Auto.toString|toString(){}[0]
 }
 
+final object dev.kpui/Graphemes { // dev.kpui/Graphemes|null[0]
+    final fun backspace(kotlin/CharSequence, kotlin/Int): kotlin/Int // dev.kpui/Graphemes.backspace|backspace(kotlin.CharSequence;kotlin.Int){}[0]
+    final fun count(kotlin/CharSequence, kotlin/Int = ..., kotlin/Int = ...): kotlin/Int // dev.kpui/Graphemes.count|count(kotlin.CharSequence;kotlin.Int;kotlin.Int){}[0]
+    final fun floor(kotlin/CharSequence, kotlin/Int): kotlin/Int // dev.kpui/Graphemes.floor|floor(kotlin.CharSequence;kotlin.Int){}[0]
+    final fun isBoundary(kotlin/CharSequence, kotlin/Int): kotlin/Boolean // dev.kpui/Graphemes.isBoundary|isBoundary(kotlin.CharSequence;kotlin.Int){}[0]
+    final fun next(kotlin/CharSequence, kotlin/Int): kotlin/Int // dev.kpui/Graphemes.next|next(kotlin.CharSequence;kotlin.Int){}[0]
+    final fun previous(kotlin/CharSequence, kotlin/Int): kotlin/Int // dev.kpui/Graphemes.previous|previous(kotlin.CharSequence;kotlin.Int){}[0]
+}
+
 final object dev.kpui/Keys { // dev.kpui/Keys|null[0]
     final const val Backspace // dev.kpui/Keys.Backspace|{}Backspace[0]
         final fun <get-Backspace>(): kotlin/String // dev.kpui/Keys.Backspace.<get-Backspace>|<get-Backspace>(){}[0]
