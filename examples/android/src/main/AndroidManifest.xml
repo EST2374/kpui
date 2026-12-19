@@ -6,6 +6,10 @@
     <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
@@ -500,6 +504,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.APP_CALCULATOR" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- W9: the phone's settings as far as an app may read them, and the kpui apps' own. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:icon="@mipmap/ic_settings"
+            android:label="@string/settings_name"
+            android:taskAffinity="dev.kpui.examples.settings"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 

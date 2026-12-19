@@ -1526,6 +1526,26 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shown with its state where Android lets an app read it and opening the system's page
   (`Settings.ACTION_*`, `Settings.Panel`) to change it. Also the place for the kpui apps' own
   settings (U2) and roles (U1), in one list.
+- **Built, not yet checked on a phone.** `settings/` in `examples/apps`: `PhoneSettings` is
+  what the platform fills (`state()`, read again each time the app comes to the front, and
+  `open(setting)`), `PhoneState` what an app may read, every value optional, so a phone that
+  lacks or refuses one shows the row without a state and never a guess. Twenty-one settings
+  under four headings (connections, sound and display, phone, apps), a search over their
+  names and what else people call them ("wlan", "gps"), and a note with a way to all
+  settings when the phone has no such page. The roles (home screen, messages, phone) show
+  who holds them through `RoleModel`: a tap asks in the system's dialog, or shows the default
+  apps once kpui holds the role. The apps' own switches (the calculator's degrees and
+  scientific keys, the camera's grid, sound and QR codes, the files' hidden files, the notes'
+  reading) are written into the stores the apps read; the test starts each app's model on the
+  store to see that the keys still agree. On Android `SettingsActivity` ("kpui Settings")
+  with `AndroidPhoneSettings`: public API only, `ACCESS_WIFI_STATE` and
+  `ACCESS_NETWORK_STATE` as the two new permissions (neither asks), a `Settings.Panel` over
+  the app where Android 10 has one (Wi-Fi, internet, NFC, volume) and the page otherwise.
+  `runSettings` on the desktop with a made-up phone; ten cases in `PhoneSettingsTest`, four
+  screenshots. Left: the check on the S24 (which pages One UI answers, above all Do not
+  disturb and Dark mode, whose actions have no public name), brightness and volume as
+  numbers one can trust (Android gives the brightness in a unit of its own), and an open app
+  taking over a switch changed here without a restart (FEEDBACK.md, apps 122).
 
 ### W10 · Keyboard
 

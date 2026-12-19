@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
- * `--app=weather` (Open-Meteo, or made-up weather with `--sample`) or
+ * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone) or
  * `--app=launcher` one of the example apps; `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones;
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -167,6 +167,21 @@ fun main(args: Array<String>) {
             }
             val model = WeatherModel(service, Kpui.settings("weather"))
             window(title = "Weather", width = 420, height = 820) { WeatherView(model) }
+            model.resume()
+        }
+        "settings" -> application {
+            // A made-up phone: the desktop has no such settings, and no roles to hold. The
+            // apps' switches are the real ones, in the files the desktop's apps read.
+            lateinit var asker: PlatformAsker
+            val model = dev.kpui.examples.apps.settings.SettingsModel(
+                dev.kpui.examples.apps.settings.SamplePhoneSettings(),
+                object : PlatformAsker {
+                    override suspend fun <A> ask(request: PlatformRequest<A>): A = asker.ask(request)
+                    override suspend fun openSettings() {}
+                },
+                { name -> Kpui.settings(name) },
+            )
+            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also { asker = it.window.asker() }
             model.resume()
         }
         "launcher" -> application {
