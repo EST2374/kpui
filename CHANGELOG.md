@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `snackbar(message, action, onAction)`, a short message at the bottom of its
+  box with at most one action ("Moved to trash · Undo"), in the palette's colours turned round;
+  it shows while it is in the tree, so the model decides how long it stays. `floating = false`
+  lays it out in place. Style rules `snackbar` and `snackbar.action`. The notes and files
+  examples use it instead of their own bars (roadmap step 5, the component set).
 - `kpui-components`: navigation between an app's screens (the navigation library of the
   roadmap's step 5). `Nav<S>` is a stack of screens as plain values (`push`, `pop`, `popTo`,
   `replace`, `reset` for deep links); `navHost(nav) { screen -> }` shows the top one, slides

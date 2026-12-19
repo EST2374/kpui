@@ -194,7 +194,7 @@ class NotesTest {
         assertFalse("door-code.md" in store.on(Shelf.Notes))
         assertTrue("door-code.md" in store.on(Shelf.Trash))
         assertEquals("shopping.md", settings["pinned"])
-        window.click("undo")
+        window.clickText("Undo")
         window.renderFrame()
         assertTrue("door-code.md" in store.on(Shelf.Notes))
         assertTrue(model.isPinned("door-code.md"))

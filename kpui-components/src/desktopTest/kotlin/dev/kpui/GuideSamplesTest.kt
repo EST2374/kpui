@@ -330,6 +330,18 @@ class DialogSample : View() {
     }
 }
 
+class SnackbarSample : View() {
+    private var trashed by state<String?>(null)
+
+    override fun render() = surface {
+        col(); relative(); p(4)
+        button("Move to trash") { onClick { trashed = "Shopping list" } }
+        trashed?.let { name ->
+            snackbar("$name moved to trash", action = "Undo", onAction = { trashed = null })
+        }
+    }
+}
+
 // --- Menus and tooltips (site/components/menus.html) -----------------------------------------------
 
 class MenuSample : View() {
@@ -407,6 +419,19 @@ class GuideSamplesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Hello"))
         assertEquals(listOf<MailScreen>(MailScreen.Inbox), model.nav.stack)
+        window.dispose()
+    }
+
+    @Test
+    fun theSnackbarComesAndItsUndoTakesItAway() {
+        val window = HeadlessWindow(360, 480, clock = VirtualClock()) { SnackbarSample() }
+        window.advance(0)
+        window.clickText("Move to trash")
+        window.advance(200)
+        assertTrue(window.shows("Shopping list moved to trash"))
+        window.clickText("Undo")
+        window.advance(0)
+        assertTrue(!window.shows("Shopping list moved to trash"))
         window.dispose()
     }
 
