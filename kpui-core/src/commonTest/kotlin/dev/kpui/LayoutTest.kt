@@ -213,6 +213,30 @@ class LayoutTest {
     }
 
     @Test
+    fun aSizeBelowZeroCountsAsZero() {
+        // What `w((room - 40).px)` gives in a window narrower than 40.
+        val gone = box { width = (-20).px; height = (-10).px }
+        val next = box { width = 10.px; height = 10.px }
+        val limited = box { width = 30.px; maxWidth = (-5).px; height = 10.px; maxHeight = (-5).px }
+        val last = box { width = 10.px; height = 10.px }
+        val pinned = box { position = Position.Absolute; left = 50.px; top = 0.px; width = (-8).px; height = (-8).px }
+        val row = box(gone, next, limited, last, pinned) { display = Display.Flex; alignItems = Align.Start }
+        Layout.compute(row, 100f, 100f)
+        assertBox(gone, 0f, 0f, 0f, 0f)
+        assertBox(next, 0f, 0f, 10f, 10f)
+        assertBox(limited, 10f, 0f, 0f, 0f)
+        assertBox(last, 10f, 0f, 10f, 10f)
+        assertBox(pinned, 50f, 0f, 0f, 0f)
+
+        val above = box { height = (-20).px; basis = (-20).px }
+        val below = box { height = 10.px }
+        val column = box(above, below) { display = Display.Flex; direction = FlexDirection.Column }
+        Layout.compute(column, 100f, 100f)
+        assertBox(above, 0f, 0f, 100f, 0f)
+        assertBox(below, 0f, 0f, 100f, 10f)
+    }
+
+    @Test
     fun hiddenChildrenTakeNoSpace() {
         val hidden = box { display = Display.None; width = 50.px }
         val visible = box { width = 20.px }

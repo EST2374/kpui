@@ -469,12 +469,14 @@ internal class LayoutEngine {
             }
         }
 
+        // A size or a limit below zero (`w((room - 40).px)` in a narrow window) counts as zero:
+        // a box of negative size would pull what comes after it over what comes before.
         val minW = s.minWidth.resolve(parentW)
-        val maxW = s.maxWidth.resolve(parentW)
+        val maxW = max(0f, s.maxWidth.resolve(parentW))
         val minH = s.minHeight.resolve(parentH)
-        val maxH = s.maxHeight.resolve(parentH)
-        val w = if (!knownW.isNaN()) knownW else clamp(s.width.resolve(parentW), minW, maxW)
-        val h = if (!knownH.isNaN()) knownH else clamp(s.height.resolve(parentH), minH, maxH)
+        val maxH = max(0f, s.maxHeight.resolve(parentH))
+        val w = if (!knownW.isNaN()) knownW else max(0f, clamp(s.width.resolve(parentW), minW, maxW))
+        val h = if (!knownH.isNaN()) knownH else max(0f, clamp(s.height.resolve(parentH), minH, maxH))
 
         val measure = node.measure
         val result = if (measure != null) {
@@ -637,10 +639,10 @@ internal class LayoutEngine {
             if (isRow) setMargins(item, mg.left, mg.right, mg.top, mg.bottom)
             else setMargins(item, mg.top, mg.bottom, mg.left, mg.right)
             item.minMain = (if (isRow) cs.minWidth else cs.minHeight).resolve(mainKnown)
-            item.maxMain = (if (isRow) cs.maxWidth else cs.maxHeight).resolve(mainKnown)
+            item.maxMain = max(0f, (if (isRow) cs.maxWidth else cs.maxHeight).resolve(mainKnown))
             item.minCross = (if (isRow) cs.minHeight else cs.minWidth).resolve(crossKnown)
-            item.maxCross = (if (isRow) cs.maxHeight else cs.maxWidth).resolve(crossKnown)
-            item.specCross = clamp((if (isRow) cs.height else cs.width).resolve(crossKnown), item.minCross, item.maxCross)
+            item.maxCross = max(0f, (if (isRow) cs.maxHeight else cs.maxWidth).resolve(crossKnown))
+            item.specCross = max(0f, clamp((if (isRow) cs.height else cs.width).resolve(crossKnown), item.minCross, item.maxCross))
             // A block honours alignment as a column would: `center()` on a box without `row()`
             // centers its content, where CSS would quietly ignore it. Unset, it stretches.
             item.align = cs.alignSelf ?: s.alignItems
@@ -663,8 +665,8 @@ internal class LayoutEngine {
             val specMain = (if (isRow) cs.width else cs.height).resolve(mainKnown)
             item.contentBased = false
             item.base = when {
-                !basis.isNaN() -> basis
-                !specMain.isNaN() -> specMain
+                !basis.isNaN() -> max(0f, basis)
+                !specMain.isNaN() -> max(0f, specMain)
                 else -> {
                     item.contentBased = true
                     val size = measureItem(
