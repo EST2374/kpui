@@ -59,15 +59,16 @@ final class <#A: kotlin/Any> dev.kpui/Nav : dev.kpui/Entity { // dev.kpui/Nav|nu
 
 final class dev.kpui/MenuBarScope : dev.kpui/ParentElement { // dev.kpui/MenuBarScope|null[0]
     final fun <#A1: dev.kpui/Element> add(#A1): #A1 // dev.kpui/MenuBarScope.add|add(0:0){0§<dev.kpui.Element>}[0]
-    final fun menu(kotlin/String, kotlin/Function1<dev.kpui/MenuScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/MenuBarScope.menu|menu(kotlin.String;kotlin.Function1<dev.kpui.MenuScope,kotlin.Unit>){}[0]
+    final fun menu(kotlin/String, kotlin/Char? = ..., kotlin/Function1<dev.kpui/MenuScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/MenuBarScope.menu|menu(kotlin.String;kotlin.Char?;kotlin.Function1<dev.kpui.MenuScope,kotlin.Unit>){}[0]
 }
 
 final class dev.kpui/MenuScope : dev.kpui/ParentElement { // dev.kpui/MenuScope|null[0]
     final fun <#A1: dev.kpui/Element> add(#A1): #A1 // dev.kpui/MenuScope.add|add(0:0){0§<dev.kpui.Element>}[0]
-    final fun action(dev.kpui/Action, kotlin/String = ..., kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/MenuScope.action|action(dev.kpui.Action;kotlin.String;kotlin.Boolean){}[0]
-    final fun item(kotlin/String, kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/MenuScope.item|item(kotlin.String;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Function0<kotlin.Unit>){}[0]
+    final fun action(dev.kpui/Action, kotlin/String = ..., kotlin/Boolean = ..., kotlin/Char? = ...): dev.kpui/Div // dev.kpui/MenuScope.action|action(dev.kpui.Action;kotlin.String;kotlin.Boolean;kotlin.Char?){}[0]
+    final fun item(kotlin/String, kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Char? = ..., kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/MenuScope.item|item(kotlin.String;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Char?;kotlin.Function0<kotlin.Unit>){}[0]
     final fun section(kotlin/String): dev.kpui/Text // dev.kpui/MenuScope.section|section(kotlin.String){}[0]
     final fun separator(): dev.kpui/Div // dev.kpui/MenuScope.separator|separator(){}[0]
+    final fun submenu(kotlin/String, kotlin/Boolean = ..., kotlin/Char? = ..., kotlin/Function1<dev.kpui/MenuScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/MenuScope.submenu|submenu(kotlin.String;kotlin.Boolean;kotlin.Char?;kotlin.Function1<dev.kpui.MenuScope,kotlin.Unit>){}[0]
 }
 
 final class dev.kpui/Metrics { // dev.kpui/Metrics|null[0]

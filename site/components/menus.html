@@ -61,7 +61,7 @@
     <main class="docs-main">
 <p class="eyebrow">Component · <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>, <code>tooltip</code></p>
 <h1>Menus and tooltips</h1>
-<p class="lead">A menu lists actions below its anchor, a context menu at the pointer (right-click or long-press), and a menu bar holds menus as desktop applications do. Items can show shortcuts, be disabled or marked dangerous. A tooltip names what a control does after the pointer rests on it.</p>
+<p class="lead">A menu lists actions below its anchor, a context menu at the pointer (right-click or long-press), and a menu bar holds menus as desktop applications do. Items can show shortcuts, be disabled or marked dangerous, open a submenu, and have a letter that chooses them. A tooltip names what a control does after the pointer rests on it.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/menus-dark.png" media="(prefers-color-scheme: dark)">
@@ -76,6 +76,8 @@
   <li>A menu for more than three actions or for rare ones; frequent actions deserve buttons.</li>
   <li>A context menu only for actions that are also reachable elsewhere: nobody sees it until they look.</li>
   <li>Menu items can be actions (<code>action(Save)</code>): they then show the key bound to them and grey out where nothing handles them.</li>
+  <li>A submenu (<code>submenu("Move to") { }</code>) for a list that would make the menu long, such as recent files or folders; one level is easy to use, three are not.</li>
+  <li>Mnemonics in the menus of a desktop program, where people expect Alt+F and a letter to do what the mouse does. Give each entry of a menu its own letter.</li>
   <li>Tooltips for icon buttons; never for something the user must read to go on.</li>
 </ul>
 
@@ -89,8 +91,12 @@
         button(&quot;Edit&quot;) {
             onClick { open = !open }
             menu(open, onClose = { open = false }) {
-                item(&quot;Copy&quot;, shortcut = &quot;Ctrl+C&quot;) { last = &quot;Copy&quot; }
-                item(&quot;Paste&quot;, shortcut = &quot;Ctrl+V&quot;) { last = &quot;Paste&quot; }
+                item(&quot;Copy&quot;, shortcut = &quot;Ctrl+C&quot;, mnemonic = 'c') { last = &quot;Copy&quot; }
+                item(&quot;Paste&quot;, shortcut = &quot;Ctrl+V&quot;, mnemonic = 'p') { last = &quot;Paste&quot; }
+                submenu(&quot;Paste as&quot;, mnemonic = 'a') {
+                    item(&quot;Plain text&quot;) { last = &quot;Plain text&quot; }
+                    item(&quot;A quote&quot;) { last = &quot;A quote&quot; }
+                }
                 separator()
                 item(&quot;Delete&quot;, danger = true) { last = &quot;Delete&quot; }
             }
@@ -102,6 +108,8 @@
 
 <h2 id="states">States and input</h2>
 <p>Arrow keys move between items and Enter picks; in a menu bar, left and right move between menus. A tooltip appears after half a second and also on keyboard focus.</p>
+<p>A submenu opens when the pointer rests on its entry, on a click or tap, and with Right, Enter or Space, which move into it; Left or Escape go back to the entry, and choosing something in it closes the whole menu. It stays for a moment after the pointer left, so that the way to an entry further down may cross the entries between. It opens to the right where there is room and to the left where there is not, and a submenu inside it goes on the same way. It keeps no state in your view: the window knows whether it shows.</p>
+<p>A mnemonic is a letter of the label, underlined: while the menu is open, pressing the letter chooses the entry, or opens its submenu. In a menu bar, Alt with a title's letter opens that menu from anywhere in the window, and F10 opens the first one or closes the open one. Neither takes a key from a text field that types it, and neither reaches a bar behind an open dialog.</p>
 
 <h2 id="parameters">Main parameters</h2>
 <table>
@@ -109,7 +117,8 @@
   <tbody>
     <tr><td><code>open / at</code></td><td>A menu shows while open; a context menu at a point, null when closed.</td></tr>
     <tr><td><code>placement</code></td><td>Where against the anchor, <code>BelowStart</code> unless given.</td></tr>
-    <tr><td><code>items</code></td><td><code>item(…)</code>, <code>action(…)</code>, <code>separator()</code>.</td></tr>
+    <tr><td><code>items</code></td><td><code>item(…)</code>, <code>action(…)</code>, <code>submenu(…) { }</code>, <code>separator()</code>, <code>section(…)</code>.</td></tr>
+    <tr><td><code>mnemonic</code></td><td>On an item, an action, a submenu and a menu bar's menu: the letter that chooses it, compared without its case.</td></tr>
   </tbody>
 </table>
 <p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
@@ -122,6 +131,7 @@
     <tr><td><code>menu</code></td><td>the menu's box</td></tr>
     <tr><td><code>menu.item, menu.item.danger</code></td><td>its items</td></tr>
     <tr><td><code>menu.separator</code></td><td>the line between groups</td></tr>
+    <tr><td><code>menu.submenu</code></td><td>the arrow of an entry that opens a submenu</td></tr>
     <tr><td><code>menubar, menubar.item, menubar.item.open</code></td><td>the bar and its titles</td></tr>
     <tr><td><code>tooltip</code></td><td>the tooltip</td></tr>
   </tbody>

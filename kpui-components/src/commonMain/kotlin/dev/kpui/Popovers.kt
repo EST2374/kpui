@@ -27,29 +27,36 @@ internal fun Div.raised(radius: Float) {
 /**
  * What a [menu]'s block adds items to. It is a [ParentElement] too, so anything else can go
  * between the items.
+ *
+ * An entry can have a mnemonic, a letter of its label that chooses it while the menu is open:
+ * `item("Rename", mnemonic = 'n')` underlines the "n", and pressing N runs the entry as a click
+ * does. Letters are compared without their case; one that is not in the label still works and
+ * shows nowhere. Give each entry of a menu its own.
  */
 @KpuiDsl
 class MenuScope internal constructor(
     private val box: Div,
     private val close: () -> Unit,
 ) : ParentElement by box {
-    /**
-     * An entry that runs [onSelect] and closes the menu when it is clicked, or chosen with
-     * Enter or Space. [shortcut] is shown on the right, as text; [danger] colours it like
-     * [ButtonVariant.Danger].
-     */
-    fun item(
-        label: String,
-        shortcut: String? = null,
-        enabled: Boolean = true,
-        danger: Boolean = false,
-        onSelect: () -> Unit,
-    ): Div {
+    // What the letters of this menu do, by the lower-case letter.
+    private var mnemonics: HashMap<Char, (Window) -> Unit>? = null
+
+    /** Runs the entry whose mnemonic [event] is; `false` when it is none, so the key goes on. */
+    internal fun choose(event: KeyEvent): Boolean {
+        val key = event.key
+        val modifiers = event.modifiers
+        if (key.length != 1 || modifiers.primary || modifiers.alt) return false
+        val run = mnemonics?.get(key[0].lowercaseChar()) ?: return false
+        run(event.window)
+        return true
+    }
+
+    /** The row every kind of entry is: its label with the mnemonic marked, and [trailing] at the right. */
+    private fun entry(label: String, enabled: Boolean, danger: Boolean, mnemonic: Char?, trailing: Div.() -> Unit): Div {
         val current = theme
         val palette = current.palette
         val metrics = current.metrics
         val entry = Div()
-        val close = close
         entry.apply {
             row(); itemsCenter(); gap(24.px)
             h(metrics.controlHeight); px(10.px)
@@ -65,14 +72,55 @@ class MenuScope internal constructor(
             active { bg(palette.surfacePressed) }
             whenDisabled { opacity(0.45f) }
             // Grows to push the shortcut right, from its own width: the menu is as wide as its longest label.
-            text(label) { grow() }
-            if (shortcut != null) text(shortcut) { textColor(palette.textMuted); textSize((metrics.fontSize.value - 1f).px) }
+            text(label) {
+                grow()
+                val at = if (mnemonic == null) -1 else label.indexOf(mnemonic, ignoreCase = true)
+                if (at >= 0) underline(at, at + 1)
+            }
+            trailing()
             current.styles.apply(this, "menu.item")
             if (danger) current.styles.apply(this, "menu.item.danger")
-            onClick {
-                onSelect()
-                close()
+        }
+        return entry
+    }
+
+    private fun onLetter(mnemonic: Char?, enabled: Boolean, run: (Window) -> Unit) {
+        if (mnemonic == null || !enabled) return
+        val letters = mnemonics ?: HashMap<Char, (Window) -> Unit>().also { mnemonics = it }
+        // The first entry keeps a letter that two were given.
+        if (mnemonic.lowercaseChar() !in letters) letters[mnemonic.lowercaseChar()] = run
+    }
+
+    /**
+     * An entry that runs [onSelect] and closes the menu when it is clicked, or chosen with
+     * Enter or Space. [shortcut] is shown on the right, as text; [danger] colours it like
+     * [ButtonVariant.Danger]; [mnemonic] is the letter that chooses it, see [MenuScope].
+     */
+    fun item(
+        label: String,
+        shortcut: String? = null,
+        enabled: Boolean = true,
+        danger: Boolean = false,
+        mnemonic: Char? = null,
+        onSelect: () -> Unit,
+    ): Div {
+        val current = theme
+        val close = close
+        val entry = entry(label, enabled, danger, mnemonic) {
+            if (shortcut != null) {
+                text(shortcut) {
+                    textColor(current.palette.textMuted)
+                    textSize((current.metrics.fontSize.value - 1f).px)
+                }
             }
+        }
+        entry.onClick {
+            onSelect()
+            close()
+        }
+        onLetter(mnemonic, enabled) {
+            onSelect()
+            close()
         }
         return add(entry)
     }
@@ -82,17 +130,83 @@ class MenuScope internal constructor(
      * menu opened ([Window.focusBehindPopovers]) and the elements around it, as its key would.
      * It is greyed out when no element there handles the action, and shows the first key the
      * keymap binds to it there ([Window.keyBindingsFor]). Both are decided when the menu is
-     * built, that is when it opens. [label] is the action's by default ([Action.label]).
+     * built, that is when it opens. [label] is the action's by default ([Action.label]);
+     * [mnemonic] is the letter that chooses it, see [MenuScope].
      */
-    fun action(action: Action, label: String = action.label, danger: Boolean = false): Div {
+    fun action(action: Action, label: String = action.label, danger: Boolean = false, mnemonic: Char? = null): Div {
         val window = Kpui.currentWindow()
         val from = window?.focusBehindPopovers
         val available = window?.isActionAvailable(action, from) ?: false
         val keys = window?.keyBindingsFor(action, from)?.firstOrNull()?.label()
-        return item(label, keys, available, danger) {
+        return item(label, keys, available, danger, mnemonic) {
             // Asked again now: focus is inside the menu, and the window is the one it opened in.
             window?.dispatch(action, window.focusBehindPopovers)
         }
+    }
+
+    /**
+     * An entry that opens a menu of its own beside it, as "Open recent" or "Move to" do:
+     *
+     * ```
+     * menu(open, onClose = { open = false }) {
+     *     item("Rename") { rename() }
+     *     submenu("Move to") {
+     *         for (folder in folders) item(folder.name) { move(folder) }
+     *     }
+     * }
+     * ```
+     *
+     * It opens when the pointer rests on the entry, when the entry is clicked, and with Right,
+     * Enter or Space, which move into it; Left or Escape go back to the entry. Choosing an
+     * entry in it closes the whole menu. It needs no state from its caller: the window keeps
+     * whether it shows ([popoverOnHover]). Submenus can hold submenus. [mnemonic] is the letter
+     * that opens it, see [MenuScope].
+     *
+     * Style rules: those of [menu], and `menu.submenu` for the entry's arrow.
+     */
+    fun submenu(label: String, enabled: Boolean = true, mnemonic: Char? = null, items: MenuScope.() -> Unit): Div {
+        val current = theme
+        val palette = current.palette
+        val close = close
+        val entry = entry(label, enabled, false, mnemonic) {
+            div {
+                flexNone(); textColor(palette.textMuted)
+                icon(Icons.ChevronRight) { size(14.px); stroke(2f) }
+                current.styles.apply(this, "menu.submenu")
+            }
+        }
+        // A disabled entry opens nothing, by the pointer as little as by a key.
+        if (!enabled) return add(entry)
+        // Set once the popover is made; its box's handlers run later.
+        var shown: Popover? = null
+        // Right from an entry inside goes on to a menu bar; Right on this entry opens.
+        var fromInside = false
+        val sub = entry.popoverOnHover(SUBMENU_DELAY_MILLIS, Placement.RightStart, gap = 2f, lingerMillis = SUBMENU_LINGER_MILLIS) {
+            val scope = MenuScope(this, close)
+            menuBox(current)
+            onKeyDown { event ->
+                when {
+                    event.key == Keys.Down -> event.window.focusNext()
+                    event.key == Keys.Up -> event.window.focusPrevious()
+                    event.key == Keys.Left || event.key == Keys.Escape -> shown?.hide(event.window)
+                    scope.choose(event) -> Unit
+                    else -> {
+                        fromInside = true
+                        event.propagate()
+                    }
+                }
+            }
+            scope.items()
+        }.motion(current.motion.menu)
+        shown = sub
+        entry.onClick { event -> sub.show(event.window, focus = true) }
+        entry.onKeyDown { event ->
+            val inside = fromInside
+            fromInside = false
+            if (event.key == Keys.Right && !inside) sub.show(event.window, focus = true) else event.propagate()
+        }
+        onLetter(mnemonic, enabled) { window -> sub.show(window, focus = true) }
+        return add(entry)
     }
 
     /** A line between groups of items. */
@@ -121,6 +235,23 @@ class MenuScope internal constructor(
     }
 }
 
+/** How long the pointer rests on a submenu's entry before it opens: passing over it opens nothing. */
+private const val SUBMENU_DELAY_MILLIS = 150L
+
+/**
+ * How long a submenu stays after the pointer left it and its entry: the way from the entry to
+ * an entry further down in the submenu crosses the entries between.
+ */
+private const val SUBMENU_LINGER_MILLIS = 250L
+
+/** The look of a menu's box, the same for a submenu. */
+private fun Div.menuBox(current: Theme) {
+    col(); p(4.px); minW(180.px)
+    raised(current.metrics.radius.value + 2f)
+    role(Role.Menu)
+    current.styles.apply(this, "menu")
+}
+
 /**
  * A menu that opens from the element it is added to, below it by default:
  *
@@ -135,8 +266,10 @@ class MenuScope internal constructor(
  * ```
  *
  * When it opens, focus goes to its first item (shown only if it opened by keyboard); Up and
- * Down move between the items, Enter or Space chooses, Escape or a press outside closes it,
- * and focus returns to where it was. [at] opens it at a point instead, see [contextMenu].
+ * Down move between the items, Enter or Space chooses, the letter of an entry's mnemonic
+ * chooses that entry ([MenuScope]), Escape or a press outside closes it, and focus returns to
+ * where it was. [MenuScope.submenu] hangs a menu from an entry. [at] opens it at a point
+ * instead, see [contextMenu].
  *
  * Style rules: `menu` for the box, `menu.item`, `menu.item.danger` and `menu.separator`.
  */
@@ -148,20 +281,18 @@ fun menu(
     style: Div.() -> Unit = {},
     items: MenuScope.() -> Unit,
 ): Popover = popover(open, onClose, placement, at) {
-    val current = theme
-    col(); p(4.px); minW(180.px)
-    raised(current.metrics.radius.value + 2f)
-    role(Role.Menu)
+    val scope = MenuScope(this, onClose)
+    menuBox(theme)
     onKeyDown { event ->
-        when (event.key) {
-            Keys.Down -> event.window.focusNext()
-            Keys.Up -> event.window.focusPrevious()
+        when {
+            event.key == Keys.Down -> event.window.focusNext()
+            event.key == Keys.Up -> event.window.focusPrevious()
+            scope.choose(event) -> Unit
             else -> event.propagate()
         }
     }
-    current.styles.apply(this, "menu")
     style()
-    MenuScope(this, onClose).items()
+    scope.items()
 }.motion(theme.motion.menu)
 
 /** Adds a [menu] to this element, its anchor. */
@@ -423,14 +554,18 @@ class MenuBarScope internal constructor(
     private val open: String?,
     private val onOpen: (String?) -> Unit,
 ) : ParentElement by bar {
-    private val titles = ArrayList<String>()
+    internal val titles = ArrayList<String>()
 
     /**
      * A menu in the bar under [title], which must be unique in the bar. Its [items] are built
      * only while it is open, so actions there are greyed out and show their keys for the focus
      * of that moment ([MenuScope.action]).
+     *
+     * [mnemonic] is the letter of the title that opens the menu with Alt from anywhere in the
+     * window, as Alt+F opens "File"; it is underlined in the title. Letters are compared
+     * without their case.
      */
-    fun menu(title: String, items: MenuScope.() -> Unit): Div {
+    fun menu(title: String, mnemonic: Char? = null, items: MenuScope.() -> Unit): Div {
         val current = theme
         val palette = current.palette
         val metrics = current.metrics
@@ -451,7 +586,13 @@ class MenuBarScope internal constructor(
             role(Role.MenuItem)
             if (isOpen) bg(palette.surfacePressed)
             hover { bg(if (isOpen) palette.surfacePressed else palette.surfaceHover) }
-            text(title)
+            text(title) {
+                val at = if (mnemonic == null) -1 else title.indexOf(mnemonic, ignoreCase = true)
+                if (at >= 0) underline(at, at + 1)
+            }
+            if (mnemonic != null && mnemonic.isLetterOrDigit()) {
+                onAccessKey("alt-${mnemonic.lowercaseChar()}") { onOpen(if (isOpen) null else title) }
+            }
             current.styles.apply(this, "menubar.item")
             if (isOpen) current.styles.apply(this, "menubar.item.open")
             onClick { onOpen(if (isOpen) null else title) }
@@ -498,6 +639,11 @@ class MenuBarScope internal constructor(
  * focus, so the actions in the menus go to what was focused before. Native menu bars (macOS)
  * are not used.
  *
+ * From the keyboard, wherever focus is in the window ([Div.onAccessKey]): F10 opens the first
+ * menu, or closes the one that is open, and Alt with a menu's mnemonic opens that menu
+ * (`menu("File", mnemonic = 'f')`). Inside, the arrows move, a letter chooses the entry with
+ * that mnemonic, and Escape closes.
+ *
  * Style rules: `menubar` for the bar, `menubar.item` and `menubar.item.open` for the titles,
  * and those of [menu] for the menus.
  */
@@ -515,7 +661,9 @@ fun menuBar(
         current.styles.apply(this, "menubar")
         style()
     }
-    MenuBarScope(bar, open, onOpen).menus()
+    val scope = MenuBarScope(bar, open, onOpen)
+    scope.menus()
+    bar.onAccessKey("f10") { onOpen(if (open != null) null else scope.titles.firstOrNull()) }
     return bar
 }
 
