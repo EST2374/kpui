@@ -96,6 +96,7 @@ class GalleryView : View() {
     private val counter = CounterView()
 
     private var name by state("")
+    private var linkClicks by state(0)
     private var jottings by state("")
     private var newTodo by state("")
     private var volume by state(0.4f)
@@ -489,7 +490,12 @@ class GalleryView : View() {
             span("coloured") { textColor(theme.palette.accent) }
             append(" and ")
             span("marked") { bg(theme.palette.surfaceHover) }
-            append(", wrapped as one paragraph.")
+            append(", wrapped as one paragraph, with ")
+            span(if (linkClicks == 0) "a link" else "a link (clicked $linkClicks)") {
+                id("text-link"); textColor(theme.palette.accent); underline()
+                onClick { linkClicks++ }
+            }
+            append(" in it.")
         }
         div {
             w(150.px); p(8.px); rounded(theme.metrics.radius)

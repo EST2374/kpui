@@ -144,14 +144,14 @@ class Names(private val names: List<String>) : View() {
     }
 }
 
-class Notice(private val saved: Int, private val files: Int) : View() {
+class Notice(private val saved: Int, private val files: Int, private val openGuide: () -> Unit) : View() {
     override fun render() = div {
         col(); gap(2); p(4)
         text {
             append("Read ")
-            span("the guide") { bold() }
+            span("the guide") { id("guide"); textColor(theme.palette.accent); underline(); onClick { openGuide() } }
             append(" or ask in ")
-            span("#help") { textColor(theme.palette.accent); bg(theme.palette.surfaceHover) }
+            span("#help") { bold(); bg(theme.palette.surfaceHover) }
             append(".")
         }
         // Or by position, in a text that is already there.
@@ -562,13 +562,19 @@ class GuideSamplesTest {
 
     @Test
     fun theNoticeIsTwoTextsWithStretchesInTheirOwnLook() {
-        val window = HeadlessWindow(400, 200) { Notice(saved = 12, files = 40) }
+        var opened = 0
+        val window = HeadlessWindow(400, 200) { Notice(saved = 12, files = 40) { opened++ } }
         window.renderFrame()
+        // The link takes the click; the words beside it do not.
+        window.click("guide")
+        assertEquals(1, opened)
+        window.click(window.boundsOf("guide").x - 12f, window.boundsOf("guide").center.y)
+        assertEquals(1, opened)
         // One text each, whatever its stretches look like.
         val guide = window.find { it.text == "Read the guide or ask in #help." }.single().bounds
         val saved = window.find { it.text == "Saved 12 of 40 files" }.single().bounds
         assertTrue(saved.y > guide.y)
-        // The bold words and the marked one take more room than the same text in one look.
+        // The bold word takes more room than the same text in one look.
         val plain = HeadlessWindow(400, 200) {
             object : View() {
                 override fun render() = div { col(); gap(2); p(4); text("Read the guide or ask in #help.") }

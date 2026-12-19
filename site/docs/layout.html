@@ -167,14 +167,14 @@ inside an element, as in CSS.</p>
 text's look (colour, weight, slant, family, underline, a background) for a part of it. The text
 stays one paragraph, shaped once and wrapped where a line is full, so a bold word in the middle
 of a sentence needs no row of texts:</p>
-<pre class="code"><code class="language-kotlin">class Notice(private val saved: Int, private val files: Int) : View() {
+<pre class="code"><code class="language-kotlin">class Notice(private val saved: Int, private val files: Int, private val openGuide: () -&gt; Unit) : View() {
     override fun render() = div {
         col(); gap(2); p(4)
         text {
             append("Read ")
-            span("the guide") { bold() }
+            span("the guide") { id("guide"); textColor(theme.palette.accent); underline(); onClick { openGuide() } }
             append(" or ask in ")
-            span("#help") { textColor(theme.palette.accent); bg(theme.palette.surfaceHover) }
+            span("#help") { bold(); bg(theme.palette.surfaceHover) }
             append(".")
         }
         // Or by position, in a text that is already there.
@@ -183,7 +183,10 @@ of a sentence needs no row of texts:</p>
     }
 }</code></pre>
 <p>Size, line height and alignment are the whole text's. Where spans overlap, a later one wins
-in what it sets.</p>
+in what it sets. A span with <code>onClick { }</code> is a link: it takes clicks and taps on its
+characters, on every line it is on, the pointer shows a hand over it, Tab stops at it and Enter
+clicks it. How it looks is still up to the span; <code>id(…)</code> names it, so that a test
+clicks it with <code>window.click("guide")</code>.</p>
 
 <h2 id="states">Hover, active, focus</h2>
 <p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and

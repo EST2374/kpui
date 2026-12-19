@@ -447,6 +447,16 @@ know about any of it. `AndroidTextShaper` shapes a direction's stretch font by f
 the `StaticLayout` text system before Android 12 takes the default of `TextSystem.layout` and
 draws such a text in one look.
 
+A stretch can take clicks (`TextSpan.onClick`), which a `Text` cannot do itself: hitboxes
+belong to `Div`s, and everything about input (the pointer's shape, focus, Tab, Enter, the
+semantics tree) reads the element of a hitbox. So the text keeps one `Div` per such stretch
+that is in no layout and paints nothing. The text lays it out beside itself, which gives it an
+id among the text's siblings, and registers it as a hitbox for every box the stretch has in
+the painted layout: one per line, without the spaces a wrapped line ends with. Several hitboxes
+with one id are one element to the window (the last one is where it is), and one thing to
+`Window.find`. The text draws the focus ring itself, and the semantics builder adds the
+stretches after the text's node.
+
 Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
 4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset
 and the side it belongs to (`upstream`: with the text before it). Clicks, typing, Home and the

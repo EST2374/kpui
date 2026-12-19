@@ -599,8 +599,12 @@ weight, slant, family, underline, strikethrough or background; to a text system 
 of `StyleRun`s (`TextSystem.layout(text, style, runs, ...)`, with a default that ignores them).
 The paragraph is shaped once with the font of every stretch, so it wraps, reorders and cuts off
 as one text; `SkiaTextTest` holds widths, lines and pixels against Skia paragraphs with the
-same styles. Not done: a stretch that takes clicks (a link), since hitboxes belong to `Div`s; a
-size or line height per stretch; the text system before Android 12 draws one look; an
+same styles. A stretch with `onClick { }` is a link: it takes clicks on its characters on every
+line it is on, shows a hand, is a stop for Tab and clicked by Enter, with a focus ring the text
+draws, and a screen reader finds it as a button after its text (a `Div` that is only a hitbox
+stands for it, ARCHITECTURE.md, "Text"). Not done: a look of its own while the pointer is over
+a link or presses it; a `Role.Link` (every platform's roles would need it); a size or line
+height per stretch; the text system before Android 12 draws one look (its links take clicks); an
 accessibility tree hears the text without its looks. Checked on the JVM with Skia and in the
 browser's tests; `AndroidTextShaper` now shapes font by font and was only compiled, and
 Kotlin/Native was not compiled here.

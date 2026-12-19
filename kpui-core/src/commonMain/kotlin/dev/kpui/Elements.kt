@@ -29,6 +29,18 @@ class Text(content: String) : Element(), Styled {
     // with the style the text inherits: the runs a text system gets.
     private var spans: ArrayList<TextSpan>? = null
     private var runs: List<StyleRun> = emptyList()
+
+    // The spans that take clicks, each with an element that stands for it towards the window:
+    // never part of the layout and never painted, but registered as a hitbox wherever the
+    // span's characters are, so that clicks, the pointer's shape, Tab and a screen reader find
+    // it as they find a button. And the spans' boxes in the layout painted last, four numbers
+    // each, with where each span's boxes end.
+    private var linkSpans: ArrayList<TextSpan>? = null
+    internal var links: Array<Div>? = null
+        private set
+    private var linkBoxes: FloatArray? = null
+    private var linkEnds: IntArray? = null
+    private var linkLayout: TextLayout? = null
     private var maxLines = Int.MAX_VALUE
     private var ellipsis = false
     private var oneLine = false
@@ -58,12 +70,16 @@ class Text(content: String) : Element(), Styled {
      * one text that wraps where a line is full, not where a span ends.
      *
      * Where spans overlap, a later one wins in what it sets.
+     *
+     * With [TextSpan.onClick] the stretch takes clicks, as a link in a sentence does.
      */
     fun span(start: Int, end: Int, block: TextSpan.() -> Unit): Text {
         require(start in 0..end && end <= content.length) { "A span from $start to $end in a text of ${content.length} characters" }
         if (end > start) {
             val list = spans ?: ArrayList<TextSpan>().also { spans = it }
-            list.add(TextSpan(start, end).apply(block))
+            val span = TextSpan(start, end).apply(block)
+            list.add(span)
+            if (span.clickHandler != null) (linkSpans ?: ArrayList<TextSpan>().also { linkSpans = it }).add(span)
         }
         return this
     }
@@ -202,6 +218,7 @@ class Text(content: String) : Element(), Styled {
     override fun buildLayout(cx: Window): LayoutNode {
         val from = cx.textStyle
         val kept = keptNode
+        if (linkSpans != null) layoutLinks(cx)
         // Everything else the node depends on is fixed when the element is built.
         if (kept != null && (from === inherited || from == inherited)) {
             inherited = from
@@ -233,6 +250,96 @@ class Text(content: String) : Element(), Styled {
             // At the width painting lays it out at, so the layout comes from the cache.
             baseline = BaselineFunction { width, _ ->
                 cx.text.layout(content, textStyle, runs, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
+            }
+        }
+    }
+
+    /**
+     * Makes the elements of the spans that take clicks, once, and gives each its id and its
+     * look for this frame, as a `div` among the text's siblings would get them: the window reads
+     * both from the element of a hitbox.
+     */
+    private fun layoutLinks(cx: Window) {
+        val spans = linkSpans!!
+        var links = links
+        if (links == null || links.size != spans.size) {
+            val text = content
+            val index = indexInParent
+            links = Array(spans.size) { n ->
+                val span = spans[n]
+                val link = Div()
+                link.id(span.key ?: LinkKey(index, n))
+                link.onClick(span.clickHandler!!)
+                link.focusable()
+                link.cursorPointer()
+                link.label(text.substring(span.start, span.end).trim())
+                link
+            }
+            this.links = links
+            linkLayout = null
+        }
+        for (link in links) link.layout(cx)
+    }
+
+    /**
+     * Registers the hitboxes of the spans that take clicks, one for each line a span is on,
+     * and draws the focus ring of the one the keyboard is on. ([x], [y]) is where [layout]
+     * starts, in layout coordinates.
+     */
+    private fun paintLinks(links: Array<Div>, layout: TextLayout, x: Float, y: Float, cx: Window) {
+        val spans = linkSpans!!
+        if (linkBoxes == null || linkEnds?.size != links.size || linkLayout !== layout) {
+            val made = IntArray(links.size)
+            var all = FloatArray(links.size * 4)
+            var count = 0
+            for (n in links.indices) {
+                val start = spans[n].start
+                val end = spans[n].end
+                // Line by line, so that the spaces a wrapped line ends with, which hang over
+                // its edge, are not part of the stretch that ends the line.
+                for (line in layout.lineAt(Caret(start))..layout.lineAt(Caret(end, upstream = true))) {
+                    val from = max(start, layout.lineStart(line))
+                    val to = min(end, layout.lineEnd(line))
+                    if (to <= from) continue
+                    val own = layout.selectionBoxes(from, to)
+                    if (count + own.size > all.size) all = all.copyOf(max(count + own.size, all.size * 2))
+                    own.copyInto(all, count)
+                    // A layout that knows only carets answers with a box as tall as itself.
+                    val lineTop = layout.lineTop(line)
+                    val lineBottom = lineTop + layout.lineHeight(line)
+                    for (box in count until count + own.size step 4) {
+                        val top = max(all[box + 1], lineTop)
+                        all[box + 3] = min(all[box + 1] + all[box + 3], lineBottom) - top
+                        all[box + 1] = top
+                    }
+                    count += own.size
+                }
+                made[n] = count
+            }
+            linkBoxes = all
+            linkEnds = made
+            linkLayout = layout
+        }
+        val boxes = linkBoxes!!
+        val ends = linkEnds!!
+        var at = 0
+        for (n in links.indices) {
+            val link = links[n]
+            val id = link.idOrNull
+            if (id == null) {
+                at = ends[n]
+                continue
+            }
+            val focused = cx.isFocusVisible(id)
+            while (at < ends[n]) {
+                val bounds = cx.transformedBounds(x + boxes[at], y + boxes[at + 1], boxes[at + 2], boxes[at + 3])
+                cx.pushHitbox(id, bounds, link)
+                cx.popHitbox()
+                if (focused) {
+                    val color = spans[n].style.textColor ?: resolved.color
+                    cx.scene.quad(bounds.inset(-FOCUS_RING), Corners.all(FOCUS_RING + 1f), null, Edges.all(FOCUS_RING), color)
+                }
+                at += 4
             }
         }
     }
@@ -290,7 +397,9 @@ class Text(content: String) : Element(), Styled {
     override fun describe(into: MutableList<String>) {
         into.add("content=\"$content\"")
         into.add("style=$style")
-        spans?.forEach { into.add("span=${it.start}..${it.end} ${it.style}") }
+        spans?.forEach {
+            into.add("span=${it.start}..${it.end} ${it.style}" + (if (it.clickHandler != null) " onClick" else "") + (it.key?.let { key -> " #$key" } ?: ""))
+        }
         if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
         if (ellipsis) into.add("ellipsis")
         if (oneLine) into.add("singleLine")
@@ -350,8 +459,18 @@ class Text(content: String) : Element(), Styled {
             }
         }
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
+        val links = links
+        if (links != null) paintLinks(links, layout, x + left, y + top, cx)
+    }
+
+    private companion object {
+        /** How wide the ring around a span the keyboard is on is drawn. */
+        const val FOCUS_RING = 1.5f
     }
 }
+
+/** The key of the element that stands for a span that takes clicks, among its text's siblings. */
+private data class LinkKey(val text: Int, val span: Int)
 
 /**
  * A stretch of a [Text] with a look of its own, from [start] up to [end]: what [Text.span]
@@ -362,6 +481,25 @@ class Text(content: String) : Element(), Styled {
 @KpuiDsl
 class TextSpan internal constructor(val start: Int, val end: Int) : Styled {
     override val style = Style()
+
+    internal var clickHandler: ((ClickEvent) -> Unit)? = null
+    internal var key: Any? = null
+
+    /**
+     * Makes the stretch take clicks, as a link in a sentence: [handler] runs on a click or tap
+     * anywhere on its characters, on every line it is on, and on Enter or Space when the
+     * keyboard is on it, which Tab moves there. The pointer shows a hand over it, and a screen
+     * reader finds it as a button named by its characters. How it looks stays what the span
+     * says: give it a colour or an underline.
+     */
+    fun onClick(handler: (ClickEvent) -> Unit): TextSpan = apply { clickHandler = handler }
+
+    /**
+     * Names the stretch as `id(key)` names an element, for one that takes clicks ([onClick]):
+     * a test finds it with `window.click(key)`, and the focus stays on it when the texts
+     * around it change places. Unique among the elements beside the text.
+     */
+    fun id(key: Any): TextSpan = apply { this.key = key }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -2887,6 +2887,9 @@ final class dev.kpui/TextSpan : dev.kpui/Styled { // dev.kpui/TextSpan|null[0]
         final fun <get-start>(): kotlin/Int // dev.kpui/TextSpan.start.<get-start>|<get-start>(){}[0]
     final val style // dev.kpui/TextSpan.style|{}style[0]
         final fun <get-style>(): dev.kpui/Style // dev.kpui/TextSpan.style.<get-style>|<get-style>(){}[0]
+
+    final fun id(kotlin/Any): dev.kpui/TextSpan // dev.kpui/TextSpan.id|id(kotlin.Any){}[0]
+    final fun onClick(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/TextSpan // dev.kpui/TextSpan.onClick|onClick(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
 }
 
 final class dev.kpui/TextStyle { // dev.kpui/TextStyle|null[0]

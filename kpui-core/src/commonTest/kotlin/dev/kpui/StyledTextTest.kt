@@ -349,4 +349,229 @@ class StyledTextTest {
         // The new element asked for the same styled text: only "b" was shaped.
         assertEquals(shapedOnce + 1, shaper.shaped)
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Stretches that take clicks
+    // ---------------------------------------------------------------------------------------------
+
+    private class Linked(private val width: Float, private val content: Linked.(Div) -> Unit) : View() {
+        var clicks by state(0)
+        val cursors = ArrayList<Cursor>()
+        override fun render(): Element = div {
+            val box = div { w(width.px); textSize(10.px) }
+            content(box)
+        }
+    }
+
+    private fun linked(width: Float = 200f, text: TextSystem = system, content: Linked.(Div) -> Unit): Pair<Window, Linked> {
+        val view = Linked(width, content)
+        val cursors = view.cursors
+        val window = Window(
+            object : WindowHost {
+                override val textSystem = text
+                override var clipboardText: String? = null
+                override fun requestFrame() {}
+                override fun requestFrameAfter(delayMillis: Long) {}
+                override fun setCursor(cursor: Cursor) { cursors.add(cursor) }
+                override fun setTextInputActive(active: Boolean) {}
+            },
+            view,
+        )
+        window.draw(400f, 400f)
+        return window to view
+    }
+
+    @Test
+    fun aSpanTakesClicksOnItsCharactersOnly() {
+        val (window, view) = linked { box ->
+            // "the guide" is 5 characters in and 9 wide, on the first line of two.
+            box.text("read the guide or ask.") { span(5, 14) { id("guide"); onClick { clicks++ } } }
+            box.text("below")
+        }
+        window.click(10f, 5f)
+        assertEquals(0, view.clicks, "before it")
+        window.click(72f, 5f)
+        assertEquals(0, view.clicks, "after it")
+        window.click(47f, 15f)
+        assertEquals(0, view.clicks, "under it")
+        window.click(26f, 5f)
+        window.click(69f, 9f)
+        assertEquals(2, view.clicks)
+        window.draw(400f, 400f)
+        assertEquals(Rect(25f, 0f, 45f, 10f), window.boundsOf("guide"))
+        window.click("guide")
+        assertEquals(3, view.clicks)
+    }
+
+    @Test
+    fun aSpanThatWrapsTakesClicksOnEveryLineAndIsOneThingToFind() {
+        val (window, view) = linked(width = 60f) { box ->
+            // "see the long" / "link here": the link starts on the first line and ends on the second.
+            box.text("see the long link here") { span(8, 17) { id("link"); onClick { clicks++ } } }
+        }
+        window.click(57f, 5f)
+        assertEquals(1, view.clicks, "\"long\" at the end of the first line")
+        window.click(3f, 15f)
+        assertEquals(2, view.clicks, "\"link\" at the start of the second")
+        window.click(3f, 5f)
+        window.click(40f, 15f)
+        assertEquals(2, view.clicks, "\"see\" and \"here\" are not part of it")
+        window.draw(400f, 400f)
+        // Found once, where it starts.
+        assertEquals(Rect(40f, 0f, 20f, 10f), window.boundsOf("link"))
+        assertEquals(1, window.find { it.key == "link" }.size)
+    }
+
+    @Test
+    fun thePointerShowsAHandOverASpanThatTakesClicks() {
+        val (window, view) = linked { box ->
+            box.text("read the guide or ask.") { span(5, 14) { onClick { clicks++ } } }
+        }
+        window.mouseMove(10f, 5f)
+        window.mouseMove(40f, 5f)
+        assertEquals(Cursor.Pointer, view.cursors.last())
+        window.mouseMove(100f, 5f)
+        assertEquals(Cursor.Default, view.cursors.last())
+    }
+
+    @Test
+    fun tabMovesToASpanThatTakesClicksAndEnterClicksIt() {
+        var asked = 0
+        val (window, view) = linked { box ->
+            box.text {
+                append("read ")
+                span("the guide") { textColor(red); onClick { clicks++ } }
+                append(" or ")
+                span("ask") { onClick { asked++ } }
+                append(".")
+            }
+        }
+        assertEquals(0, window.scene.ops.filterIsInstance<DrawOp.Quad>().size)
+        window.keyDown(Keys.Tab)
+        window.draw(400f, 400f)
+        // A ring around the span the keyboard is on, in its colour.
+        val ring = window.scene.ops.filterIsInstance<DrawOp.Quad>().single()
+        assertEquals(Rect(23.5f, -1.5f, 48f, 13f), ring.bounds)
+        assertEquals(red, ring.borderColor)
+        assertEquals(null, ring.fill)
+        window.keyDown(Keys.Enter)
+        assertEquals(1, view.clicks)
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Space)
+        assertEquals(1, asked)
+        assertEquals(1, view.clicks)
+        // A click with the mouse moves the focus there without showing a ring.
+        window.click(30f, 5f)
+        window.draw(400f, 400f)
+        assertEquals(2, view.clicks)
+        assertEquals(0, window.scene.ops.filterIsInstance<DrawOp.Quad>().size)
+    }
+
+    @Test
+    fun aScreenReaderFindsASpanThatTakesClicksAsAButtonAfterItsText() {
+        val (window, view) = linked { box ->
+            box.text("read the guide or ask.") { span(5, 14) { onClick { clicks++ } } }
+        }
+        val tree = window.semantics()
+        val text = tree.find("read the guide or ask.")!!
+        assertEquals(Role.Text, text.role)
+        val link = tree.find("the guide")!!
+        assertEquals(Role.Button, link.role)
+        assertTrue(link.focusable)
+        assertEquals(Rect(25f, 0f, 45f, 10f), link.bounds)
+        assertTrue(AccessibilityAction.Default in link.actions)
+        assertTrue(window.performAccessibilityAction(link.id, AccessibilityAction.Default))
+        assertEquals(1, view.clicks)
+    }
+
+    @Test
+    fun aSpanThatTakesClicksStaysWhereItIsWhenItsViewIsNotRenderedAgain() {
+        var renders = 0
+        val (window, view) = linked { box ->
+            renders++
+            box.hover { bg(yellow) }
+            box.text("read the guide or ask.") { span(5, 14) { onClick { clicks++ } } }
+        }
+        // Hover lays the view out and paints it again with the elements it has.
+        window.mouseMove(100f, 5f)
+        window.draw(400f, 400f)
+        window.click(40f, 5f)
+        assertEquals(1, view.clicks)
+        assertEquals(1, renders)
+        window.draw(400f, 400f)
+        assertEquals(2, renders)
+        window.click(40f, 5f)
+        assertEquals(2, view.clicks)
+    }
+
+    @Test
+    fun aSpanWithoutAHandlerLeavesClicksToWhatIsAroundIt() {
+        var around = 0
+        val (window, view) = linked { box ->
+            box.onClick { around++ }
+            box.text("read the guide or ask.") {
+                span(0, 4) { bold() }
+                span(5, 14) { onClick { clicks++ } }
+            }
+        }
+        window.click(5f, 5f)
+        assertEquals(1, around)
+        window.click(40f, 5f)
+        assertEquals(1, around, "a span's click is its own, as a button's inside a row")
+        assertEquals(1, view.clicks)
+    }
+
+    /**
+     * A text system as the one before Android 12: its layouts know their lines and carets, and
+     * nothing of stretches or of boxes. Characters are 5 wide, lines 10 tall and [perLine] long.
+     */
+    private class CaretsOnly(private val perLine: Int) : TextSystem {
+        override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
+            val per = if (maxWidth.isFinite()) perLine else Int.MAX_VALUE
+            val lines = if (text.length <= per) 1 else (text.length + per - 1) / per
+            return object : TextLayout {
+                override val text = text
+                override val width = minOf(text.length, per) * 5f
+                override val height = lines * 10f
+                override val minIntrinsicWidth = 5f
+                override val maxIntrinsicWidth = text.length * 5f
+                override val lineCount = lines
+                override val firstBaseline = 8f
+                override fun lineAt(caret: Caret): Int {
+                    val line = caret.offset / per
+                    return if (caret.upstream && line > 0 && caret.offset % per == 0) line - 1 else line.coerceAtMost(lines - 1)
+                }
+                override fun lineStart(line: Int) = line * per
+                // Before the space a full line ends with, which hangs over.
+                override fun lineEnd(line: Int): Int {
+                    val end = minOf(text.length, (line + 1) * per)
+                    return if (end < text.length && text[end - 1] == ' ') end - 1 else end
+                }
+                override fun lineTop(line: Int) = line * 10f
+                override fun lineHeight(line: Int) = 10f
+                // As the platform's: an offset where a line starts is on that line.
+                override fun caretX(offset: Int) = (offset % per) * 5f
+                override fun offsetAt(x: Float, y: Float) = 0
+            }
+        }
+    }
+
+    @Test
+    fun aLayoutThatKnowsOnlyCaretsStillHasAStretchOnItsLines() {
+        val (window, view) = linked(width = 50f, text = CaretsOnly(perLine = 10)) { box ->
+            // "012345678 " / "abcdefghi " / "klmn": the stretch is "78 abc", the end of the
+            // first line and the start of the second.
+            box.text("012345678 abcdefghi klmn") { span(7, 13) { id("part"); onClick { clicks++ } } }
+        }
+        window.click(37f, 5f)
+        window.click(12f, 15f)
+        assertEquals(2, view.clicks)
+        window.click(12f, 5f)
+        window.click(47f, 5f)
+        window.click(42f, 15f)
+        window.click(12f, 25f)
+        assertEquals(2, view.clicks, "what is above, beside and below it is not part of it, nor the space that hangs over")
+        window.draw(400f, 400f)
+        assertEquals(Rect(35f, 0f, 10f, 10f), window.boundsOf("part"))
+    }
 }

@@ -428,6 +428,42 @@ class SkiaTextTest {
     }
 
     @Test
+    fun aStretchThatTakesClicksAsAPicture() {
+        val blue = rgb(0x2F6FEB)
+        var opened = 0
+        val window = HeadlessWindow(300, 110, 2f) {
+            object : View() {
+                override fun render(): Element = div {
+                    size(300.px, 110.px); bg(Color.White); p(12.px); flex(); col(); gap(10.px); textSize(14.px); textColor(rgb(0x20242C))
+                    text {
+                        append("Updates come with the app. See ")
+                        span("what is new in this version") { id("news"); textColor(blue); underline(); onClick { opened++ } }
+                        append(" or ")
+                        span("turn them off") { id("off"); textColor(blue); underline(); onClick { } }
+                        append(".")
+                    }
+                }
+            }
+        }
+        try {
+            window.renderFrame()
+            // The first link is on two lines; found once, and a click on either part opens it.
+            val first = window.boundsOf("news")
+            window.click("news")
+            window.click(14f, first.bottom + 8f)
+            assertEquals(2, opened)
+            window.click(14f, first.y + 2f)
+            assertEquals(2, opened, "the start of its first line is not the link")
+            window.window.keyDown(Keys.Tab)
+            window.renderFrame()
+            val out = java.io.File("build/text").apply { mkdirs() }
+            window.screenshot(java.io.File(out, "link.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun spacesWhereAParagraphEndsTakeRoomAndLeaveThePixelsOfASkiaParagraph() {
         val spaced = listOf("    ", "    indented code", "trailing spaces   ", "two  \nlines   ", "wraps here   and there   ")
         // Alignment goes by what is visible, and so does the line through the text. (Not the one
