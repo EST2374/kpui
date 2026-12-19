@@ -2,6 +2,8 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.messages.Message
+import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.SampleMessages
@@ -107,5 +109,22 @@ class MessagesSimsTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.openConversation(model, 2)
         assertEquals(work, model.sim)
+    }
+
+    @Test
+    fun aMessageSaysWhichSimItCameInOn() {
+        val store = SampleMessages(simCards = listOf(work, home))
+        store.receive(2, Message("w1", listOf(MessagePart.Text("Are you at the office?")), dates.now(), outgoing = false, sim = work.id))
+        val (window, model) = open(store)
+        window.openConversation(model, 2)
+        assertTrue(window.shows("· SIM 1"))
+
+        // With one SIM there is nothing to tell apart.
+        val single = SampleMessages(simCards = listOf(work))
+        single.receive(2, Message("w1", listOf(MessagePart.Text("Are you at the office?")), dates.now(), outgoing = false, sim = work.id))
+        host?.dispose()
+        val (other, otherModel) = open(single)
+        other.openConversation(otherModel, 2)
+        assertFalse(other.shows("SIM 1"))
     }
 }

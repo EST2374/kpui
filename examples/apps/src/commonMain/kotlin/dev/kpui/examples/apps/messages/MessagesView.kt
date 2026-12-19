@@ -923,7 +923,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
         }
         if (lastOfRun || message.delivery == Delivery.Failed || message.delivery == Delivery.Sending) {
-            val time = model.dates.time(message.at)
+            // On a phone with two SIMs, which one it came in on or went with (S6).
+            val time = model.dates.time(message.at) + (model.simLabelOf(message)?.let { " · $it" } ?: "")
             val delivered = message.outgoing && message.delivery == Delivery.Delivered
             val status = when {
                 message.delivery == Delivery.Failed && model.role.held == true -> "Not sent · Tap to retry"

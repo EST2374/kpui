@@ -179,6 +179,8 @@ data class Message(
     val delivery: Delivery = Delivery.Sent,
     val from: Person? = null,
     val read: Boolean = true,
+    /** The [Sim] it came in on or went with (S6), by id; `null` where the phone does not say. */
+    val sim: Int? = null,
 ) {
     /** The text of the message, its text parts joined. */
     val text: String get() = parts.filterIsInstance<MessagePart.Text>().joinToString("\n") { it.text }
@@ -443,9 +445,9 @@ class SampleMessages(
     override suspend fun send(thread: Long, to: String, text: String) {
         val id = "s${nextId++}"
         sent += id
-        simOf(thread)?.let { sentWith[id] = it }
+        val sim = simOf(thread)?.also { sentWith[id] = it }
         drafts.remove(thread)
-        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending))
+        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending, sim = sim))
     }
 
     /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */

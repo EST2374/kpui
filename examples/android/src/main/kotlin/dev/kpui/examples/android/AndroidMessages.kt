@@ -122,7 +122,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun messages(id: Long): List<Message> = withContext(Dispatchers.IO) {
         val out = ArrayList<Message>()
-        val sms = arrayOf("_id", "body", "date", "type", "status", "read")
+        val sms = arrayOf("_id", "body", "date", "type", "status", "read", Telephony.Sms.SUBSCRIPTION_ID)
         resolver.query(Telephony.Sms.CONTENT_URI, sms, "thread_id = ?", arrayOf(id.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(3)
@@ -137,7 +137,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 }
                 out += Message(
                     "sms-${c.getLong(0)}", listOf(MessagePart.Text(c.getString(1).orEmpty())), c.getLong(2), outgoing,
-                    delivery = delivery, read = outgoing || c.getInt(5) != 0,
+                    delivery = delivery, read = outgoing || c.getInt(5) != 0, sim = simIn(c, 6),
                 )
             }
         }
@@ -148,9 +148,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     private suspend fun mms(thread: Long): List<Message> {
         val subjects = HashMap<Long, String>()
-        class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?)
+        class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?, val sim: Int?)
         val found = ArrayList<Found>()
-        val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub")
+        val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub", Telephony.Mms.SUBSCRIPTION_ID)
         // Messages only: delivery and read reports have rows of their own, which show nothing.
         val types = "$M_SEND_REQ, $M_NOTIFICATION_IND, $M_RETRIEVE_CONF"
         resolver.query(Telephony.Mms.CONTENT_URI, projection, "thread_id = ? AND m_type IN ($types)", arrayOf(thread.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
@@ -162,7 +162,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     null
                 }
                 // An MMS's date is in seconds, an SMS's in milliseconds.
-                found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2), c.getInt(3) != 0, notice)
+                found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2), c.getInt(3) != 0, notice, simIn(c, 8))
                 if (notice != null) c.getString(7)?.takeIf { it.isNotBlank() }?.let { subjects[c.getLong(0)] = it }
             }
         }
@@ -197,7 +197,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             val content = mms.notice?.let { listOfNotNull(subjects[mms.id]?.let { MessagePart.Text(it) }, it) } ?: parts[mms.id].orEmpty()
             Message(
                 "mms-${mms.id}", content, mms.at, outgoing, mms = true, delivery = delivery,
-                from = if (outgoing) null else sender(mms.id), read = outgoing || mms.read,
+                from = if (outgoing) null else sender(mms.id), read = outgoing || mms.read, sim = mms.sim,
             )
         }
     }
@@ -503,6 +503,10 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         }
         changed()
     }
+
+    // The subscription in column [index], or null for none (-1, or a provider that left it empty).
+    private fun simIn(c: android.database.Cursor, index: Int): Int? =
+        if (c.isNull(index)) null else c.getInt(index).takeIf { it >= 0 }
 
     // The SIM the latest message that came into [thread] arrived on, SMS or MMS: where the
     // other side writes to, which is where they expect the answer from.

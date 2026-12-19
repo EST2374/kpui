@@ -666,6 +666,16 @@ class MessagesModel(
     /** The SIM the open conversation sends with, or `null` where there is nothing to choose. */
     val sim: Sim? get() = if (sims.size < 2) null else sims.firstOrNull { it.id == simId }
 
+    /**
+     * "SIM 2" for a message that came in on or went with the second SIM, on a phone with two;
+     * `null` where there is nothing to tell apart.
+     */
+    fun simLabelOf(message: Message): String? {
+        if (sims.size < 2) return null
+        val id = message.sim ?: return null
+        return sims.firstOrNull { it.id == id }?.label
+    }
+
     /** Makes [sim] the SIM that the open conversation sends with, now and next time. */
     fun chooseSim(sim: Sim) {
         val thread = (nav.top as? MessagesScreen.Thread)?.id ?: return
