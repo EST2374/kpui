@@ -584,6 +584,17 @@ internal class PictureMap {
 
     private var recorded = IntArray(0)
 
+    // The highest slot recorded in this picture, and whether each came after the ones before.
+    private var lastSlot = -1
+
+    /**
+     * Whether the views were recorded in the order of their slots, which is the order the
+     * shifts and `Window.repaintAround` take them to lie in the picture in. Not so where a view
+     * was taken in before one that paints earlier: a row a list measured on a marked way.
+     */
+    var inOrder = true
+        private set
+
     // [KINDS] start and end pairs per slot, without the shifts.
     private var ranges = IntArray(0)
     private var depths = IntArray(0)
@@ -598,6 +609,8 @@ internal class PictureMap {
     fun newPicture() {
         picture++
         shiftCount = 0
+        lastSlot = -1
+        inOrder = true
     }
 
     fun isRecorded(slot: Int): Boolean = slot < recorded.size && recorded[slot] == picture
@@ -624,6 +637,9 @@ internal class PictureMap {
         objectStart: Int, objectEnd: Int, boxStart: Int, boxEnd: Int,
     ) {
         if (slot >= recorded.size) reserve(slot + 1)
+        if (recorded[slot] != picture) {
+            if (slot > lastSlot) lastSlot = slot else inOrder = false
+        }
         recorded[slot] = picture
         depths[slot] = depth
         clips[slot] = clip

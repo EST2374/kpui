@@ -4157,6 +4157,78 @@ class WindowTest {
     }
 
     @Test
+    fun aRowOfAListThatIsAViewRendersOnceAndChangesByItself() {
+        // A list measures the rows that come into view and then places them: two layouts of
+        // the same element in one frame, which is not the view shown at two places.
+        val rows = HashMap<Int, ListRow>()
+        val beside = CountingDiv().apply { h(10.px) }
+        val (window, _) = window {
+            div {
+                sizeFull(); col()
+                child(beside)
+                list(count = 100, estimatedHeight = 10.px, block = { flex1() }) { index ->
+                    child(index, ::ListRow) { it.label = "Row $index"; it.height = 10 + index % 7 * 3; rows[index] = it }
+                }
+            }
+        }
+        assertTrue("Row 5" in window.redraw().texts())
+        assertEquals(setOf(1), rows.values.map { it.renders }.toSet(), "each row rendered once")
+        window.scroll(50f, 100f, 0f, 150f)
+        assertTrue("Row 18" in window.redraw().texts())
+        assertEquals(setOf(1), rows.values.map { it.renders }.toSet(), "and so did those that scrolled in")
+
+        // So the view around the list is not laid out in full when one row changes.
+        beside.layouts = 0
+        rows.getValue(12).label = "Changed"
+        assertTrue("Changed" in window.redraw().texts())
+        assertEquals(2, rows.getValue(12).renders)
+        assertEquals(1, rows.getValue(13).renders)
+        assertEquals(0, beside.layouts, "only the way to the row is visited")
+        window.dispose()
+    }
+
+    @Test
+    fun rowsAListMeasuredFromTheBottomUpAreRepaintedInTheirPlaces() {
+        // Scrolling back, a list measures the rows that come in at the top from the lowest one
+        // up and then places them from the top down. Two of them that change by themselves are
+        // painted into the picture of the view around the list, which is taken apart in the
+        // order the rows were placed in.
+        val rows = HashMap<Int, ListRow>()
+        val (window, _) = window {
+            div {
+                sizeFull(); col()
+                list(count = 100, estimatedHeight = 10.px, block = { flex1() }) { index ->
+                    child(index, ::ListRow) { it.label = "Row $index"; it.height = 10 + index % 7 * 3; rows[index] = it }
+                }
+            }
+        }
+        window.scroll(50f, 100f, 0f, 2000f)
+        window.redraw()
+        window.redraw()
+        window.scroll(50f, 100f, 0f, -150f)
+        window.redraw()
+        // The first change after scrolling has the view around the list painted in full, from
+        // the pictures of the rows; that is the picture the next changes are painted into.
+        // What is in sight, with where it is: rows above and below the edges may be left out.
+        fun shown() = window.scene.ops.filterIsInstance<DrawOp.Text>()
+            .filter { it.y + it.layout.height > 0f && it.y < 200f }.map { it.layout.text to it.y }
+        val first = shown()[0].first.removePrefix("Row ").toInt()
+        rows.getValue(first + 4).label = "Row ${first + 4}!"
+        window.redraw()
+        val before = shown()
+        assertTrue(first < 90 && before.any { it.first == "Row ${first + 4}!" }, "rows came in at the top: $before")
+        rows.getValue(first + 1).label = "First"
+        rows.getValue(first + 2).label = "Second"
+        window.redraw()
+        val expected = before.map { (text, y) ->
+            (if (text == "Row ${first + 1}") "First" else if (text == "Row ${first + 2}") "Second" else text) to y
+        }
+        assertEquals(expected, shown())
+        assertEquals(1, rows.getValue(first + 3).renders)
+        window.dispose()
+    }
+
+    @Test
     fun aKeyedChildViewMadeOutsideAFrameIsNewEveryTime() {
         // A test that calls render() itself has no window to keep the views in.
         val list = KeyedList()

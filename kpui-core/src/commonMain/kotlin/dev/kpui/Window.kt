@@ -1408,6 +1408,24 @@ class Window(private val host: WindowHost, private val root: View) {
         return cache
     }
 
+    /**
+     * Whether [cache] was rendered or taken in earlier in this frame and is still what its view
+     * shows: then an element that is laid out once more has its layout already.
+     */
+    internal fun laidOutInThisFrame(cache: ViewCache): Boolean =
+        cache.lastFrame == frame && cache.registered && cache.window === this && cache.isCurrent()
+
+    /**
+     * Lists [cache], which is laid out a second time in this frame ([laidOutInThisFrame]), among
+     * the views of the one around it once more: after those placed before it, which is the
+     * order they paint in and the picture is taken apart by. A list measures its rows in
+     * another order than it places them in.
+     */
+    internal fun takeInAgain(cache: ViewCache) {
+        val outer = currentView ?: return
+        if (partialWalk) takeIn(cache) else outer.addChild(cache)
+    }
+
     /** `null` for [keptView], saying why to the inspector if it is on. */
     private fun renders(why: String): ViewCache? {
         inspector?.renderReason = why
@@ -1740,6 +1758,7 @@ class Window(private val host: WindowHost, private val root: View) {
         // copied part; the few views that have open ones paint in full instead.
         if (!cache.popovers.isNullOrEmpty()) return false
         val map = cache.pictureMap ?: return false
+        if (!map.inOrder) return false
         val children = cache.children ?: return false
         if (cache.paintedPass != cache.node?.layoutPass) return false
         if (x != cache.opsX || y != cache.opsY || x != cache.hitboxX || y != cache.hitboxY) return false

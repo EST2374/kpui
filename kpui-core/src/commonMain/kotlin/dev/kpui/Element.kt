@@ -203,6 +203,20 @@ class ViewElement(val view: View) : Element() {
 
     override fun buildLayout(cx: Window): LayoutNode {
         if (dirtyBelow) dirtyBelow = false
+        // A second time in one frame: a list measures a row before it places it, a popover is
+        // laid out again where it has less room. The view rendered or was taken in the first
+        // time, and what came of that stands. Without this the second time would look like a
+        // second place the view is shown at: it would render again, and the view around it
+        // would be laid out in full in every frame from then on.
+        val own = cache
+        if (own != null && own.element === this && cx.laidOutInThisFrame(own)) {
+            val node = own.node
+            if (node != null) {
+                cx.takeInAgain(own)
+                noteSlot(own)
+                return node
+            }
+        }
         val kept = cx.keptView(view)
         val content = kept?.content
         val laidOut = kept?.node
