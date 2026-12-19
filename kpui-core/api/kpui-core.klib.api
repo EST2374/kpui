@@ -2633,6 +2633,8 @@ final class dev.kpui/Terminal : dev.kpui/Entity { // dev.kpui/Terminal|null[0]
         final fun <get-bracketedPaste>(): kotlin/Boolean // dev.kpui/Terminal.bracketedPaste.<get-bracketedPaste>|<get-bracketedPaste>(){}[0]
     final var columns // dev.kpui/Terminal.columns|{}columns[0]
         final fun <get-columns>(): kotlin/Int // dev.kpui/Terminal.columns.<get-columns>|<get-columns>(){}[0]
+    final var cursorBlinks // dev.kpui/Terminal.cursorBlinks|{}cursorBlinks[0]
+        final fun <get-cursorBlinks>(): kotlin/Boolean // dev.kpui/Terminal.cursorBlinks.<get-cursorBlinks>|<get-cursorBlinks>(){}[0]
     final var cursorColumn // dev.kpui/Terminal.cursorColumn|{}cursorColumn[0]
         final fun <get-cursorColumn>(): kotlin/Int // dev.kpui/Terminal.cursorColumn.<get-cursorColumn>|<get-cursorColumn>(){}[0]
     final var cursorRow // dev.kpui/Terminal.cursorRow|{}cursorRow[0]
@@ -2706,6 +2708,7 @@ final class dev.kpui/TerminalGrid : dev.kpui/Div { // dev.kpui/TerminalGrid|null
     final val terminal // dev.kpui/TerminalGrid.terminal|{}terminal[0]
         final fun <get-terminal>(): dev.kpui/Terminal // dev.kpui/TerminalGrid.terminal.<get-terminal>|<get-terminal>(){}[0]
 
+    final fun cursorBlink(kotlin/Boolean): dev.kpui/TerminalGrid // dev.kpui/TerminalGrid.cursorBlink|cursorBlink(kotlin.Boolean){}[0]
     final fun palette(dev.kpui/TerminalPalette): dev.kpui/TerminalGrid // dev.kpui/TerminalGrid.palette|palette(dev.kpui.TerminalPalette){}[0]
 }
 

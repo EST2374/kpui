@@ -115,6 +115,55 @@ class TerminalGridTest {
     }
 
     @Test
+    fun theCursorBlinksWhileItRestsAndTheGridHasFocus() {
+        val s = setup()
+        s.terminal.write("ab")
+        val cursor = TerminalPalette.Dark.cursor
+        val millis = 1_000_000L
+        fun lit(atMillis: Long) =
+            s.window.draw(200f, 200f, 1f, atMillis * millis).ops.filterIsInstance<DrawOp.Quad>().any { it.fill == cursor }
+        // Without the focus the hollow box stays.
+        assertTrue(lit(0) && lit(600) && lit(1200))
+        s.window.mouseDown(1f, 1f)
+        s.window.mouseUp(1f, 1f)
+        // Lit for half a second and a little, dark as long, lit again.
+        assertTrue(lit(2000))
+        assertTrue(lit(2500))
+        assertFalse(lit(2600))
+        assertFalse(lit(3000))
+        assertTrue(lit(3100))
+        // Output that moves the cursor, or changes its line, lights it at once and starts over.
+        assertFalse(lit(3700))
+        s.terminal.write("c")
+        assertTrue(lit(3750))
+        assertTrue(lit(4200))
+        assertFalse(lit(4300))
+        // A program that asks for a steady cursor gets one.
+        s.terminal.write("$esc[2 q")
+        assertTrue(lit(4400) && lit(4900) && lit(5500))
+    }
+
+    @Test
+    fun aGridCanKeepItsCursorSteady() {
+        val host = FakeHost()
+        val terminal = Terminal(80, 24)
+        val window = Window(host, object : View() {
+            override fun render(): Element = div {
+                size(200.px, 200.px)
+                terminalGrid(terminal) { w(85.px); h(170.px); cursorBlink(false) }
+            }
+        })
+        window.draw(200f, 200f, 1f, 0L)
+        window.mouseDown(1f, 1f)
+        window.mouseUp(1f, 1f)
+        val cursor = TerminalPalette.Dark.cursor
+        for (at in listOf(0L, 600L, 1200L, 1800L)) {
+            val scene = window.draw(200f, 200f, 1f, at * 1_000_000L)
+            assertTrue(scene.ops.filterIsInstance<DrawOp.Quad>().any { it.fill == cursor }, "at $at ms")
+        }
+    }
+
+    @Test
     fun theFocusedCursorIsABlock() {
         val s = setup()
         s.terminal.write("ab")

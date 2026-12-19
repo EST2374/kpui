@@ -94,11 +94,20 @@ class TerminalGrid(val terminal: Terminal) : Div() {
     private var palette = TerminalPalette.Dark
     private var textStyle = TextStyle()
 
+    private var cursorBlink = true
+
     /** The colours to draw with; [TerminalPalette.Dark] by default. */
     fun palette(value: TerminalPalette): TerminalGrid = apply {
         palette = value
         bg(value.background)
     }
+
+    /**
+     * Whether the cursor may blink: it does while the grid has focus and the cursor rests,
+     * unless the program asked for a steady one ([Terminal.cursorBlinks]). `false` keeps it
+     * steady whatever the program says, which also spares the two frames a second.
+     */
+    fun cursorBlink(enabled: Boolean): TerminalGrid = apply { cursorBlink = enabled }
 
     init {
         bg(palette.background)
@@ -244,7 +253,8 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                     }
                 }
             }
-            val cursorHere = grid.scroll == 0 && r == terminal.cursorRow && terminal.cursorVisible
+            val cursorHere = grid.scroll == 0 && r == terminal.cursorRow && terminal.cursorVisible &&
+                cursorLit(grid, line, cx)
             if (cursorHere) paintCursor(grid, line, left, y, cellWidth, height, cx)
             for (i in 0 until row.runs.size) {
                 scene.glyphs(row.runs[i], left, y, row.runX[i] * scale, grid.baseline, Color(row.runColor[i]))
@@ -263,6 +273,28 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 scene.text(grid.cursorGlyph!!, cx.snap(left + terminal.cursorColumn * cellWidth), y)
             }
         }
+    }
+
+    /**
+     * Whether a cursor on [line] shows in this frame. One that blinks is dark every other half
+     * second, but only while it rests: when it moved or its line changed since the last frame
+     * it starts lit again, so it is seen while typing and while a program prints.
+     */
+    private fun cursorLit(grid: GridState, line: TerminalLine, cx: Window): Boolean {
+        if (!cursorBlink || !terminal.cursorBlinks || !cx.isFocused(elementId)) {
+            grid.blinkLineId = -1
+            return true
+        }
+        val now = cx.frameTimeNanos
+        if (grid.blinkLineId != line.id || grid.blinkColumn != terminal.cursorColumn || grid.blinkRow != terminal.cursorRow) {
+            grid.blinkLineId = line.id
+            grid.blinkColumn = terminal.cursorColumn
+            grid.blinkRow = terminal.cursorRow
+            grid.blinkStart = now
+        }
+        val elapsed = max(0L, (now - grid.blinkStart) / 1_000_000L)
+        cx.requestFrameAfter(CURSOR_BLINK_MILLIS - elapsed % CURSOR_BLINK_MILLIS)
+        return (elapsed / CURSOR_BLINK_MILLIS) % 2L == 0L
     }
 
     private fun paintCursor(grid: GridState, line: TerminalLine, left: Float, y: Float, cellWidth: Float, height: Float, cx: Window) {
@@ -531,6 +563,9 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         const val DECO_UNDERLINE = 0
         const val DECO_STRIKE = 1
         const val SPACE = 0x20
+
+        /** Half a blink of the cursor, the same as a text field's caret. */
+        const val CURSOR_BLINK_MILLIS = 530L
     }
 
     // -----------------------------------------------------------------------------------------
@@ -584,6 +619,12 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         var cursorGlyph: TextLayout? = null
         var cursorLineId = -1
         var cursorColumn = -1
+
+        // Where the cursor was when it last started to blink, and when that was.
+        var blinkLineId = -1
+        var blinkColumn = -1
+        var blinkRow = -1
+        var blinkStart = 0L
 
         fun forgetRows() {
             for (row in rows) row?.lineId = -1

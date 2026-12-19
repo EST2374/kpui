@@ -349,6 +349,32 @@ class TerminalTest {
     }
 
     @Test
+    fun theProgramSaysWhetherTheCursorBlinks() {
+        val (t, _) = terminal()
+        assertTrue(t.cursorBlinks, "as a terminal's cursor does until told otherwise")
+        // DECSCUSR: the even shapes are the steady ones, 0 is the default again.
+        t.write("$esc[2 q")
+        assertFalse(t.cursorBlinks)
+        assertEquals(CursorShape.Block, t.cursorShape)
+        t.write("$esc[3 q")
+        assertTrue(t.cursorBlinks)
+        assertEquals(CursorShape.Underline, t.cursorShape)
+        t.write("$esc[6 q")
+        assertFalse(t.cursorBlinks)
+        assertEquals(CursorShape.Bar, t.cursorShape)
+        t.write("$esc[0 q")
+        assertTrue(t.cursorBlinks)
+        // The mode of its own, and a reset.
+        t.write("$esc[?12l")
+        assertFalse(t.cursorBlinks)
+        t.write("$esc[?12h")
+        assertTrue(t.cursorBlinks)
+        t.write("$esc[4 q${esc}c")
+        assertTrue(t.cursorBlinks)
+        assertEquals(CursorShape.Block, t.cursorShape)
+    }
+
+    @Test
     fun theTerminalAnswersQueries() {
         val (t, sent) = terminal()
         t.write("$esc[2;3H$esc[6n")

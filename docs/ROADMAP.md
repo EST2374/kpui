@@ -1843,10 +1843,15 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   as xterm's `alternateScroll`); a drag selects, a double click a word, a triple click a line,
   and a program that asked for the mouse gets it unless Shift is held. Output while scrolled
   back leaves what is shown in place. `TerminalPalette.Dark` and `Light` in kpui's colours.
-  52 cases in `TerminalTest`, 14 in `TerminalGridTest`, 4 in `TerminalSkiaTest` (glyphs in
+  The cursor blinks (2026-12-19) while the grid has the focus: lit for half a second, dark
+  for as long, and lit again from the start whenever it moves or its line changes, so it shows
+  while a program prints and while one types. A program that asks for a steady one gets it
+  (DECSCUSR's even shapes, private mode 12; `Terminal.cursorBlinks`), and `cursorBlink(false)`
+  on the grid keeps it steady for everyone.
+  53 cases in `TerminalTest`, 16 in `TerminalGridTest`, 4 in `TerminalSkiaTest` (glyphs in
   their cells, pictures in `kpui-core/build/terminal/`, allocations). Not done: reflowing
   lines on resize, drawing box-drawing characters as boxes of their own (a font's glyphs leave
-  hairline gaps between rows in some fonts), a blinking cursor, hyperlinks (OSC 8), sixel
+  hairline gaps between rows in some fonts), hyperlinks (OSC 8), sixel
   pictures, an input method's composition shown at the cursor, and a pseudo-terminal: the
   host runs the program (on Android Termux's session, H13c).
 
