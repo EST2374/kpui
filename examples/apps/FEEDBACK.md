@@ -949,7 +949,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `ContentResolver`; the desktop has none. *Would help:* `window.saveFile(name, type)` that
     answers something to write to, and a `PickedFile` that can be read in pieces, both in
     common code so that the desktop gets them too.
-117. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
+117. **A field without its own look takes four overrides (S3).** The messages' composer puts
+    its text area inside a filled, round field that also holds buttons, as chat apps do. The
+    text area's frame, background, hover border and focus ring each had to be turned off by
+    hand (`bg(Color.Transparent)`, `border(0.px, ...)`, a transparent border in `hover` and a
+    transparent shadow in `focus`, since nothing removes the ring). *Would help:* a plain
+    variant of `textField`/`textArea` (or a `bare()` call) for fields that sit inside a frame
+    of the app's own, with the focus shown on that frame instead (a `focusWithin { }` rule).
+118. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
     preview focuses on a tap and changes the mode on a swipe; `onMouseUp` comes before
     `onClick`, and a drag that ends on the element is still its click, so the view keeps where
     the finger went down and a flag that the next click skips. An element inside it (the
@@ -957,9 +964,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     then sees a release and a click without a press. *Would help:* an `onSwipe` (or
     `onDrag` with start, move and end) that claims the press so that no click follows, as
     `onLongPress` does.
-118. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
+119. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
-119. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
+120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.

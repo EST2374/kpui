@@ -36,6 +36,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // The list's menu in its header (S7).
     private var listMenuOpen by state(false)
 
+    // The composer's list of SIMs (S6).
+    private var simMenuOpen by state(false)
+
+    // The open conversation's list, which a search moves to the message it found (S6), and
+    // the message it moved to last, so that it moves there once.
+    private val messagesHandle = ListHandle()
+    private var jumpedTo: String? = null
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         navHost(model.nav) { screen ->
@@ -44,6 +52,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
                 MessagesScreen.Backup -> backupScreen()
+                MessagesScreen.Blocked -> blockedScreen()
+                MessagesScreen.Spam -> spamScreen()
             }
         }
         chosenSheet()
@@ -58,7 +68,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
             text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
             child(feedback)
-            if (model.canBackUp && model.access.allowed) {
+            if (model.access.allowed) {
                 val more = div {
                     id("list-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
                     label("More")
@@ -67,7 +77,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.MoreVertical) { size(22.px) }
                 }
                 more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    item("Back up and restore") { model.showBackup() }
+                    if (model.canBackUp) item("Back up and restore") { model.showBackup() }
+                    if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
+                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { model.showSpam() }
                 }
             }
         }
@@ -105,7 +117,17 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     private fun Div.conversationList() {
-        val conversations = model.conversations
+        div {
+            row(); px(16.px); pb(8.px); flexNone()
+            textField(model.query, placeholder = "Search messages", style = {
+                includeComposition(); id("message-search"); flex1(); h(40.px); rounded(20.px); px(16.px)
+            }) { model.search(it) }
+        }
+        if (model.query.isNotBlank()) {
+            hitList()
+            return
+        }
+        val conversations = model.listed
         if (model.loaded && conversations.isEmpty()) {
             div {
                 col(); flex1(); center()
@@ -117,6 +139,39 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             block = { id("conversations"); flex1() }) { index ->
             conversationRow(conversations[index])
         }
+    }
+
+    /** What a search found (S6): a row per message, with its conversation and the words around the match. */
+    private fun Div.hitList() {
+        val hits = model.hits
+        if (hits.isEmpty()) {
+            div {
+                id("no-hits"); col(); flex1(); center()
+                text(if (model.searched) "No message holds “${model.query.trim()}”." else "Searching…") { color(theme.palette.textMuted) }
+            }
+            return
+        }
+        list(count = hits.size, key = { hits[it].messageId }, estimatedHeight = 76.px, block = { id("hits"); flex1() }) { index ->
+            hitRow(hits[index])
+        }
+    }
+
+    private fun Div.hitRow(hit: MessageHit) {
+        val palette = theme.palette
+        val conversation = model.conversationOf(hit.conversation)
+        id("hit-${hit.messageId}")
+        row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
+        active { bg(palette.surfacePressed) }
+        onClick { model.openHit(hit) }
+        if (conversation != null) portrait(conversation, 48.px)
+        div {
+            col(); flex1(); minW(0.px); gap(3.px)
+            text(conversation?.title ?: "Conversation") { size(16.px); ellipsis() }
+            text((if (hit.outgoing) "You: " else "") + excerpt(hit.text, model.query.trim())) {
+                size(14.px); ellipsis(); color(palette.textMuted)
+            }
+        }
+        text(model.timeOf(hit.at)) { size(12.px); flexNone(); color(palette.textMuted) }
     }
 
     private fun Div.conversationRow(conversation: Conversation) {
@@ -148,6 +203,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         div {
             col(); itemsEnd(); gap(6.px); flexNone()
+            if (model.isBlocked(conversation)) text("Blocked") { size(11.px); weight(FontWeight.SemiBold); color(palette.danger) }
             text(model.timeOf(conversation.at)) {
                 size(12.px)
                 if (unread) color(palette.accent) else color(palette.textMuted)
@@ -197,18 +253,23 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     text(conversation.people.first().formatted) { size(12.px); color(palette.textMuted); ellipsis() }
                 }
             }
-            if (model.hasNotificationSettings) {
-                val more = div {
-                    id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                    label("More")
-                    active { bg(palette.surfacePressed) }
-                    onClick { menuOpen = !menuOpen }
-                    icon(AppIcons.MoreVertical) { size(22.px) }
+            val blockable = model.canBlock && !conversation.group
+            val more = div {
+                id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                label("More")
+                active { bg(palette.surfacePressed) }
+                onClick { menuOpen = !menuOpen }
+                icon(AppIcons.MoreVertical) { size(22.px) }
+            }
+            // The menu hangs from its button, so it opens below it.
+            more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
+                if (blockable) {
+                    if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
+                    else item("Block number") { model.block(conversation) }
                 }
-                // The menu hangs from its button, so it opens below it.
-                more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                    item("Notifications") { model.openNotificationSettings(conversation) }
-                }
+                if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
+                else item("Report spam") { model.reportSpam(conversation) }
             }
         }
         val messages = model.messages
@@ -223,8 +284,19 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             rows += message
         }
+        // A search led here: the list moves to the message it found, once it is loaded.
+        val target = model.marked
+        if (target == null) {
+            jumpedTo = null
+        } else if (target != jumpedTo) {
+            val at = rows.indexOfFirst { it is Message && it.id == target }
+            if (at >= 0) {
+                jumpedTo = target
+                messagesHandle.scrollToItem(maxOf(0, at - 1))
+            }
+        }
         list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
-            estimatedHeight = 56.px, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
+            estimatedHeight = 56.px, handle = messagesHandle, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
             when (val row = rows[index]) {
                 is Message -> {
                     val next = rows.getOrNull(index + 1) as? Message
@@ -246,6 +318,23 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 text("Later messages here were chat messages (RCS). Only the phone's own messages app can show them.") {
                     flex1(); size(13.px); color(palette.textMuted)
                 }
+            }
+        }
+        if (model.isSpam(conversation)) {
+            div {
+                id("spam-banner")
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                bg(palette.danger.withAlpha(0.10f))
+                text("You reported this conversation as spam. It stays out of the list, and its messages arrive silently.") { flex1(); size(13.px) }
+                button("Not spam", ButtonVariant.Ghost) { id("not-spam"); onClick { model.notSpam(conversation) } }
+            }
+        } else if (model.isBlocked(conversation)) {
+            div {
+                id("blocked-banner")
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                bg(palette.danger.withAlpha(0.10f))
+                text("You blocked this number. Its messages and calls no longer reach you.") { flex1(); size(13.px) }
+                button("Unblock", ButtonVariant.Ghost) { id("unblock"); onClick { model.unblock(conversation.people.first().number) } }
             }
         }
         if (model.canWrite(conversation)) composer(conversation) else replyBar()
@@ -300,12 +389,16 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.Close) { size(20.px); stroke(2f); color(palette.textMuted) }
                 }
                 div {
-                    row(); itemsCenter(); gap(6.px); flex1()
-                    text("Recording a voice message") { size(13.px); color(palette.textMuted); flexNone() }
-                    div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
-                    text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold) }
-                    // What still fits in the message, so that the stop at the end is no surprise.
-                    text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted) }
+                    // The words above the times, so that a narrow phone or a wide font breaks neither.
+                    col(); gap(2.px); flex1(); minW(0.px)
+                    text("Recording a voice message") { size(13.px); color(palette.textMuted) }
+                    div {
+                        row(); itemsCenter(); gap(6.px)
+                        div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
+                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold); flexNone() }
+                        // What still fits in the message, so that the stop at the end is no surprise.
+                        text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted); flexNone() }
+                    }
                 }
                 div {
                     id("stop-recording")
@@ -319,65 +412,103 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             return
         }
+        // As in the chat apps people know: the text in a filled, round field that also holds the
+        // buttons for files and pictures, and one round button beside it that sends, or records a
+        // voice message while there is nothing to send.
         div {
             id("composer-bar")
-            row(); itemsEnd(); gap(8.px); px(12.px); py(8.px); flexNone()
-            if (attachments.isEmpty()) { borderT(1.px); borderColor(palette.border) }
+            // No line above it: the filled field sets the bar apart from the conversation.
+            row(); itemsEnd(); gap(6.px); px(8.px); py(8.px); flexNone()
             div {
-                id("attach")
-                size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-                keepFocus()
-                active { bg(palette.surfacePressed) }
-                onClick { model.attach() }
-                icon(AppIcons.Photo) { size(22.px); stroke(2f); color(palette.textMuted) }
-            }
-            div {
-                id("attach-file")
-                role(Role.Button); label("Attach a file")
-                size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-                keepFocus()
-                active { bg(palette.surfacePressed) }
-                onClick { model.attachFile() }
-                icon(AppIcons.Attach) { size(22.px); stroke(2f); color(palette.textMuted) }
-            }
-            if (model.canRecord) {
-                div {
-                    id("record")
-                    role(Role.Button); label("Record voice message")
-                    size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-                    keepFocus()
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.startRecording() }
-                    icon(AppIcons.Mic) { size(22.px); stroke(2f); color(palette.textMuted) }
+                id("composer-field")
+                row(); itemsEnd(); flex1(); minW(0.px); minH(48.px); pl(6.px); pr(2.px); rounded(24.px)
+                // White on the light window, like the bubbles of the other side; a lighter grey on
+                // the dark one, where the bubbles' grey would hardly stand out.
+                bg(if (theme.isDark) palette.surfacePressed else palette.surface)
+                textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
+                    id("composer"); flex1(); minW(0.px); maxH(140.px); px(10.px)
+                    // One line sits in the middle of the round field.
+                    py(14.px)
+                    // The round field around it is the look: the text area itself shows nothing.
+                    bg(Color.Transparent); border(0.px, Color.Transparent)
+                    hover { borderColor(Color.Transparent) }
+                    focus { borderColor(Color.Transparent); shadow(Color.Transparent, blur = 0.px, spread = 0.px) }
+                }) { model.editDraft(it) }
+                fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
+                fieldButton("attach", "Attach pictures", AppIcons.Photo) { model.attach() }
+                // With only attachments to send, the round button sends: the microphone moves in here.
+                if (model.canRecord && !empty && draft.isBlank()) {
+                    fieldButton("record", "Record voice message", AppIcons.Mic) { model.startRecording() }
                 }
             }
-            textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
-                id("composer"); flex1(); maxH(140.px); rounded(22.px); px(16.px)
-                // As tall as the send button for one line, with the line in the middle.
-                py(12.px)
-            }) { model.editDraft(it) }
             div {
                 col(); itemsCenter(); gap(2.px); flexNone()
+                val sim = model.sim
+                if (sim != null) simChooser(sim)
                 if (mms) {
                     text("MMS") { size(11.px); color(palette.textMuted) }
                 } else if (draft.isNotBlank() && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
                     text("${length.remaining} / ${length.parts}") { size(11.px); color(palette.textMuted) }
                 }
+                val records = empty && model.canRecord
                 div {
-                    id("send")
-                    size(44.px); roundedFull(); row(); center(); flexNone()
+                    id(if (records) "record" else "send")
+                    role(Role.Button); label(if (records) "Record voice message" else "Send")
+                    size(48.px); roundedFull(); row(); center(); flexNone()
                     // The field keeps the focus, and with it the keyboard and the word being typed.
                     keepFocus()
-                    if (empty) {
+                    if (empty && !records) {
                         bg(palette.surfacePressed)
                     } else {
                         bg(palette.accent); cursorPointer()
                         active { bg(palette.accent.darken(0.1f)) }
                     }
-                    onClick { model.send() }
-                    icon(AppIcons.Send) { size(20.px); color(if (empty) palette.textMuted else palette.onAccent) }
+                    if (records) {
+                        onClick { model.startRecording() }
+                        icon(AppIcons.Mic) { size(22.px); stroke(2f); color(palette.onAccent) }
+                    } else {
+                        onClick { model.send() }
+                        icon(AppIcons.Send) { size(20.px); color(if (empty) palette.textMuted else palette.onAccent) }
+                    }
                 }
             }
+        }
+    }
+
+    /**
+     * The SIM the conversation sends with (S6), on a phone with two: a small label over the
+     * send button, as the phone's own app has it, that opens the list of SIMs.
+     */
+    private fun ParentElement.simChooser(sim: Sim) {
+        val palette = theme.palette
+        val chip = div {
+            id("sim")
+            role(Role.Button); label("Sends with ${sim.label}, ${sim.name}. Choose another SIM")
+            row(); itemsCenter(); gap(2.px); h(24.px); px(8.px); roundedFull(); cursorPointer(); flexNone()
+            keepFocus()
+            bg(palette.surfacePressed)
+            active { bg(palette.border) }
+            onClick { simMenuOpen = true }
+            text(sim.label) { size(11.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
+        }
+        chip.menu(simMenuOpen, onClose = { simMenuOpen = false }, placement = Placement.AboveEnd) {
+            for (each in model.sims) {
+                item("${each.label} · ${each.name}" + if (each.id == sim.id) "  ✓" else "") { model.chooseSim(each) }
+            }
+        }
+    }
+
+    /** A button inside the composer's round field: an icon in a circle that lights up when pressed. */
+    private fun ParentElement.fieldButton(key: String, name: String, glyph: String, action: () -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key)
+            role(Role.Button); label(name)
+            size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
+            keepFocus()
+            active { bg(palette.border) }
+            onClick { action() }
+            icon(glyph) { size(22.px); stroke(2f); color(palette.textMuted) }
         }
     }
 
@@ -663,6 +794,69 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 
+    /** The conversations reported as spam (S6); one opens as from the list. */
+    private fun Div.spamScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Spam") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        val spam = model.spamConversations
+        if (spam.isEmpty()) {
+            div {
+                id("no-spam"); col(); flex1(); center(); px(32.px)
+                text("No spam. A conversation you report as spam waits here, out of the list.") { color(palette.textMuted) }
+            }
+            return
+        }
+        list(count = spam.size, key = { spam[it].id }, estimatedHeight = 76.px, block = { id("spam"); flex1() }) { index ->
+            conversationRow(spam[index])
+        }
+    }
+
+    /** The phone's blocked numbers (S6), each with the name of its conversation where there is one. */
+    private fun Div.blockedScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Blocked numbers") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        div {
+            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
+            text("Messages and calls from these numbers do not reach you. The list is the phone's own: its phone app uses it too.") {
+                size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+            }
+            val numbers = model.blocked
+            if (numbers.isEmpty()) {
+                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+            }
+            for ((i, number) in numbers.withIndex()) {
+                val person = model.conversations.firstOrNull { c -> !c.group && sameSender(c.people.first().number, number) }?.people?.first()
+                div {
+                    row(); itemsCenter(); gap(12.px); h(64.px); pl(24.px); pr(12.px)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text(person?.shown ?: number) { size(16.px); ellipsis() }
+                        if (person?.name != null) text(person.formatted) { size(13.px); color(palette.textMuted); ellipsis() }
+                    }
+                    button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
+                }
+            }
+        }
+    }
+
     private fun Div.backupSection(title: String, body: String, content: Div.() -> Unit) {
         div {
             col(); gap(8.px)
@@ -689,6 +883,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         col(); px(12.px); pt(if (firstOfRun) 8.px else 2.px)
         if (message.outgoing) itemsEnd() else itemsStart()
+        // The message a search led to stands out until the conversation is left.
+        if (message.id == model.marked) {
+            bg(palette.accent.withAlpha(0.14f)); pb(4.px)
+        }
         val from = message.from
         if (conversation.group && !message.outgoing && from != null && firstOfRun) {
             text(from.shown) { size(12.px); color(palette.textMuted); pl(12.px); pb(2.px) }
@@ -725,7 +923,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
         }
         if (lastOfRun || message.delivery == Delivery.Failed || message.delivery == Delivery.Sending) {
-            val time = model.dates.time(message.at)
+            // On a phone with two SIMs, which one it came in on or went with (S6).
+            val time = model.dates.time(message.at) + (model.simLabelOf(message)?.let { " · $it" } ?: "")
             val delivered = message.outgoing && message.delivery == Delivery.Delivered
             val status = when {
                 message.delivery == Delivery.Failed && model.role.held == true -> "Not sent · Tap to retry"
@@ -890,3 +1089,24 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 }
+
+/**
+ * The part of [text] around the first [query], on one line: the start of the text when the
+ * match ends within what a hit's line shows, otherwise from a few words before the match,
+ * after an ellipsis.
+ */
+internal fun excerpt(text: String, query: String): String {
+    val line = text.replace('\n', ' ')
+    val at = if (query.isEmpty()) -1 else line.indexOf(query, ignoreCase = true)
+    // Cutting a text whose match is in view anyway only hides its start.
+    if (at < EXCERPT_LEAD || at + query.length <= EXCERPT_SHOWN) return line
+    // Start at a word: the space after the lead's start, where there is one close by.
+    val from = line.lastIndexOf(' ', at - EXCERPT_LEAD / 2).takeIf { it >= at - EXCERPT_LEAD } ?: (at - EXCERPT_LEAD / 2)
+    return "…" + line.substring(from).trimStart()
+}
+
+/** How many characters before a match a search's excerpt keeps at most. */
+private const val EXCERPT_LEAD = 24
+
+/** About how many characters of a hit's text its line shows on a phone. */
+private const val EXCERPT_SHOWN = 36

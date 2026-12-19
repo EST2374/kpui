@@ -582,8 +582,22 @@ private fun appShots(shot: Shot) {
         isDefault: Boolean = writing || chosen || picked,
         menu: Boolean = false,
         backup: Boolean = false,
+        search: String? = null,
+        blocked: Boolean = false,
+        blockedList: Boolean = false,
+        sims: Boolean = false,
+        spam: Boolean = false,
     ) {
-        val store = SampleMessages().apply { pictures["lake"] = lake() }
+        // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
+        val simCards = if (sims) listOf(
+            dev.kpui.examples.apps.messages.Sim(1, 0, "Work"),
+            dev.kpui.examples.apps.messages.Sim(2, 1, "Private", default = true),
+        ) else emptyList()
+        val store = SampleMessages(simCards = simCards).apply {
+            pictures["lake"] = lake()
+            // The parcel service's message and the stranger's code reported as spam (S6).
+            if (spam) spamThreads += listOf(4L, 5L)
+        }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
             override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
@@ -628,6 +642,8 @@ private fun appShots(shot: Shot) {
                 override suspend fun open(): dev.kpui.examples.apps.messages.BackupSource? = null
                 override fun openDefaultApps() {}
             },
+            // Jonas and a number without a conversation on the phone's list (S6).
+            blocker = if (blocked || blockedList) dev.kpui.examples.apps.messages.MemoryBlockedNumbers(listOf("0170 9876543", "+44 20 7946 0000")) else null,
             io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
@@ -677,10 +693,39 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (search != null) {
+                // A search over every conversation (S6).
+                model.search(search)
+                window.advance(dev.kpui.examples.apps.messages.SEARCH_DELAY_MILLIS)
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (sims) {
+                // The list of SIMs over the send button (S6).
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.click("sim")
+                window.advance(400)
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (spam) {
+                // The spam folder (S6).
+                model.showSpam()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (blockedList) {
+                // The phone's blocked numbers (S6).
+                model.showBlocked()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
             if (backup) {
                 // The backup page (S7), after a backup was saved.
                 model.showBackup()
-                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
                 model.backUp()
                 window.advance(0)
                 window.renderFrame()
@@ -705,7 +750,12 @@ private fun appShots(shot: Shot) {
     messages("messages-mms", ThemeMode.Light, 3, picked = true)
     messages("messages-recording", ThemeMode.Light, 1, recording = true, isDefault = true)
     messages("messages-backup", ThemeMode.Light, null, isDefault = true, backup = true)
+    messages("messages-search", ThemeMode.Light, null, search = "the")
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
+    messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
+    messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
+    messages("messages-sims", ThemeMode.Light, 2, isDefault = true, sims = true)
+    messages("messages-spam", ThemeMode.Light, null, isDefault = true, spam = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

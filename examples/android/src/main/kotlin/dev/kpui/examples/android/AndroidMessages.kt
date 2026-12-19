@@ -20,12 +20,15 @@ import dev.kpui.examples.apps.messages.Fetch
 import dev.kpui.examples.apps.messages.IncomingSms
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessageArchive
+import dev.kpui.examples.apps.messages.MessageHit
 import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessageStore
 import dev.kpui.examples.apps.messages.MmsDeliveryReport
 import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.Person
+import dev.kpui.examples.apps.messages.Sim
+import dev.kpui.examples.apps.messages.simFor
 import dev.kpui.examples.apps.messages.snippetOf
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -119,7 +122,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun messages(id: Long): List<Message> = withContext(Dispatchers.IO) {
         val out = ArrayList<Message>()
-        val sms = arrayOf("_id", "body", "date", "type", "status", "read")
+        val sms = arrayOf("_id", "body", "date", "type", "status", "read", Telephony.Sms.SUBSCRIPTION_ID)
         resolver.query(Telephony.Sms.CONTENT_URI, sms, "thread_id = ?", arrayOf(id.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(3)
@@ -134,7 +137,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 }
                 out += Message(
                     "sms-${c.getLong(0)}", listOf(MessagePart.Text(c.getString(1).orEmpty())), c.getLong(2), outgoing,
-                    delivery = delivery, read = outgoing || c.getInt(5) != 0,
+                    delivery = delivery, read = outgoing || c.getInt(5) != 0, sim = simIn(c, 6),
                 )
             }
         }
@@ -145,9 +148,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     private suspend fun mms(thread: Long): List<Message> {
         val subjects = HashMap<Long, String>()
-        class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?)
+        class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?, val sim: Int?)
         val found = ArrayList<Found>()
-        val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub")
+        val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub", Telephony.Mms.SUBSCRIPTION_ID)
         // Messages only: delivery and read reports have rows of their own, which show nothing.
         val types = "$M_SEND_REQ, $M_NOTIFICATION_IND, $M_RETRIEVE_CONF"
         resolver.query(Telephony.Mms.CONTENT_URI, projection, "thread_id = ? AND m_type IN ($types)", arrayOf(thread.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
@@ -159,7 +162,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     null
                 }
                 // An MMS's date is in seconds, an SMS's in milliseconds.
-                found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2), c.getInt(3) != 0, notice)
+                found += Found(c.getLong(0), c.getLong(1) * 1000, c.getInt(2), c.getInt(3) != 0, notice, simIn(c, 8))
                 if (notice != null) c.getString(7)?.takeIf { it.isNotBlank() }?.let { subjects[c.getLong(0)] = it }
             }
         }
@@ -194,7 +197,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             val content = mms.notice?.let { listOfNotNull(subjects[mms.id]?.let { MessagePart.Text(it) }, it) } ?: parts[mms.id].orEmpty()
             Message(
                 "mms-${mms.id}", content, mms.at, outgoing, mms = true, delivery = delivery,
-                from = if (outgoing) null else sender(mms.id), read = outgoing || mms.read,
+                from = if (outgoing) null else sender(mms.id), read = outgoing || mms.read, sim = mms.sim,
             )
         }
     }
@@ -370,7 +373,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> =
         withContext(Dispatchers.IO) {
-            val leftOut = MmsTransport.send(app, thread, to, text, attachments)
+            val leftOut = MmsTransport.send(app, thread, to, text, attachments, simOf(thread) ?: -1)
             // Nothing went: the draft stays where the composer gets it back.
             if (leftOut.isEmpty()) deleteDraft(thread)
             leftOut
@@ -457,9 +460,68 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun send(thread: Long, to: String, text: String) {
         withContext(Dispatchers.IO) {
-            SmsSending.send(app, to, text)
+            SmsSending.send(app, to, text, simOf(thread) ?: -1)
             deleteDraft(thread)
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Two SIMs (S6)
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun sims(): List<Sim> = withContext(Dispatchers.IO) { AndroidSims.list(app) }
+
+    override suspend fun simOf(thread: Long): Int? = withContext(Dispatchers.IO) {
+        val sims = AndroidSims.list(app)
+        if (sims.size < 2) return@withContext null
+        val chosen = settings.getInt(SIM_PREFIX + thread, -1).takeIf { it >= 0 }
+        simFor(thread, sims, if (chosen != null) mapOf(thread to chosen) else emptyMap(), receivedOn(thread))
+    }
+
+    override suspend fun chooseSim(thread: Long, sim: Int) {
+        withContext(Dispatchers.IO) { settings.edit().putInt(SIM_PREFIX + thread, sim).apply() }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Spam (S6): the app's own mark, as the provider has no column for it
+    // -----------------------------------------------------------------------------------------
+
+    private val spamLock = Any()
+
+    override suspend fun spam(): Set<Long> = withContext(Dispatchers.IO) {
+        settings.getStringSet(SPAM, null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    override suspend fun markSpam(thread: Long, spam: Boolean) {
+        withContext(Dispatchers.IO) {
+            synchronized(spamLock) {
+                val now = settings.getStringSet(SPAM, null).orEmpty()
+                val next = if (spam) now + thread.toString() else now - thread.toString()
+                // A copy of its own: the settings keep the set they are given and write it later.
+                settings.edit().putStringSet(SPAM, HashSet(next)).apply()
+            }
+        }
+        changed()
+    }
+
+    // The subscription in column [index], or null for none (-1, or a provider that left it empty).
+    private fun simIn(c: android.database.Cursor, index: Int): Int? =
+        if (c.isNull(index)) null else c.getInt(index).takeIf { it >= 0 }
+
+    // The SIM the latest message that came into [thread] arrived on, SMS or MMS: where the
+    // other side writes to, which is where they expect the answer from.
+    private fun receivedOn(thread: Long): Int? {
+        fun latest(uri: Uri, box: String, dateScale: Long): Pair<Long, Int>? = try {
+            resolver.query(
+                uri, arrayOf("date", "sub_id"), "thread_id = ? AND $box AND sub_id >= 0", arrayOf(thread.toString()), "date DESC",
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) * dateScale to c.getInt(1) else null }
+        } catch (e: IllegalArgumentException) {
+            // A provider without the column: one SIM only.
+            null
+        }
+        val sms = latest(Telephony.Sms.CONTENT_URI, "type = ${Telephony.Sms.MESSAGE_TYPE_INBOX}", 1)
+        val mms = latest(Telephony.Mms.CONTENT_URI, "msg_box = ${Telephony.Mms.MESSAGE_BOX_INBOX}", 1000)
+        return listOfNotNull(sms, mms).maxByOrNull { it.first }?.second
     }
 
     override suspend fun retry(id: String) {
@@ -520,6 +582,43 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             resolver.unregisterContentObserver(observer)
             listeners -= onChange
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Search (S6)
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun search(query: String, limit: Int): List<MessageHit> = withContext(Dispatchers.IO) {
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return@withContext emptyList()
+        // SQLite's LIKE ignores the case of ASCII letters only; "%" and "_" in the query are
+        // meant as themselves.
+        val like = "%" + wanted.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        val out = ArrayList<MessageHit>()
+        resolver.query(
+            Telephony.Sms.CONTENT_URI, arrayOf("_id", "thread_id", "body", "date", "type"),
+            "body LIKE ? ESCAPE '\\' AND type != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}", arrayOf(like), "date DESC LIMIT $limit",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                out += MessageHit(c.getLong(1), "sms-${c.getLong(0)}", c.getString(2).orEmpty(), c.getLong(3), c.getInt(4) != Telephony.Sms.MESSAGE_TYPE_INBOX)
+            }
+        }
+        // An MMS's text is in its parts: the parts that match, then their messages.
+        val texts = HashMap<Long, String>()
+        resolver.query(MMS_PARTS, arrayOf("mid", "text"), "ct = 'text/plain' AND text LIKE ? ESCAPE '\\'", arrayOf(like), null)?.use { c ->
+            while (c.moveToNext() && texts.size < limit) texts.merge(c.getLong(0), c.getString(1).orEmpty()) { a, b -> "$a\n$b" }
+        }
+        if (texts.isNotEmpty()) {
+            val ids = texts.keys.joinToString(",")
+            resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id", "thread_id", "date", "msg_box"), "_id IN ($ids)", null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    out += MessageHit(c.getLong(1), "mms-$id", texts[id].orEmpty(), c.getLong(2) * 1000, c.getInt(3) != Telephony.Mms.MESSAGE_BOX_INBOX)
+                }
+            }
+        }
+        out.sortByDescending { it.at }
+        if (out.size > limit) out.subList(0, limit).toList() else out
     }
 
     // -----------------------------------------------------------------------------------------
@@ -663,6 +762,12 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         /** The settings key of the sent MMS reported delivered, and how many are kept. */
         const val DELIVERED = "delivered"
+
+        // The SIM chosen for a conversation (S6), as "sim-<thread>".
+        const val SIM_PREFIX = "sim-"
+
+        // The conversations reported as spam (S6), as a set of thread ids.
+        const val SPAM = "spam"
         const val DELIVERED_KEPT = 400
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */
