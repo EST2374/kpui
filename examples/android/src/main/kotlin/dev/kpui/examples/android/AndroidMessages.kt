@@ -27,6 +27,8 @@ import dev.kpui.examples.apps.messages.MmsDeliveryReport
 import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.Person
+import dev.kpui.examples.apps.messages.Sim
+import dev.kpui.examples.apps.messages.simFor
 import dev.kpui.examples.apps.messages.snippetOf
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -371,7 +373,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> =
         withContext(Dispatchers.IO) {
-            val leftOut = MmsTransport.send(app, thread, to, text, attachments)
+            val leftOut = MmsTransport.send(app, thread, to, text, attachments, simOf(thread) ?: -1)
             // Nothing went: the draft stays where the composer gets it back.
             if (leftOut.isEmpty()) deleteDraft(thread)
             leftOut
@@ -458,9 +460,42 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun send(thread: Long, to: String, text: String) {
         withContext(Dispatchers.IO) {
-            SmsSending.send(app, to, text)
+            SmsSending.send(app, to, text, simOf(thread) ?: -1)
             deleteDraft(thread)
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Two SIMs (S6)
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun sims(): List<Sim> = withContext(Dispatchers.IO) { AndroidSims.list(app) }
+
+    override suspend fun simOf(thread: Long): Int? = withContext(Dispatchers.IO) {
+        val sims = AndroidSims.list(app)
+        if (sims.size < 2) return@withContext null
+        val chosen = settings.getInt(SIM_PREFIX + thread, -1).takeIf { it >= 0 }
+        simFor(thread, sims, if (chosen != null) mapOf(thread to chosen) else emptyMap(), receivedOn(thread))
+    }
+
+    override suspend fun chooseSim(thread: Long, sim: Int) {
+        withContext(Dispatchers.IO) { settings.edit().putInt(SIM_PREFIX + thread, sim).apply() }
+    }
+
+    // The SIM the latest message that came into [thread] arrived on, SMS or MMS: where the
+    // other side writes to, which is where they expect the answer from.
+    private fun receivedOn(thread: Long): Int? {
+        fun latest(uri: Uri, box: String, dateScale: Long): Pair<Long, Int>? = try {
+            resolver.query(
+                uri, arrayOf("date", "sub_id"), "thread_id = ? AND $box AND sub_id >= 0", arrayOf(thread.toString()), "date DESC",
+            )?.use { c -> if (c.moveToFirst()) c.getLong(0) * dateScale to c.getInt(1) else null }
+        } catch (e: IllegalArgumentException) {
+            // A provider without the column: one SIM only.
+            null
+        }
+        val sms = latest(Telephony.Sms.CONTENT_URI, "type = ${Telephony.Sms.MESSAGE_TYPE_INBOX}", 1)
+        val mms = latest(Telephony.Mms.CONTENT_URI, "msg_box = ${Telephony.Mms.MESSAGE_BOX_INBOX}", 1000)
+        return listOfNotNull(sms, mms).maxByOrNull { it.first }?.second
     }
 
     override suspend fun retry(id: String) {
@@ -701,6 +736,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         /** The settings key of the sent MMS reported delivered, and how many are kept. */
         const val DELIVERED = "delivered"
+
+        // The SIM chosen for a conversation (S6), as "sim-<thread>".
+        const val SIM_PREFIX = "sim-"
         const val DELIVERED_KEPT = 400
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */

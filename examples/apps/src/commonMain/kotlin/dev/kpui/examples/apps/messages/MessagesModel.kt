@@ -560,6 +560,7 @@ class MessagesModel(
         access.check()
         role.check()
         seen()
+        (nav.top as? MessagesScreen.Thread)?.id?.let(::loadSim)
     }
 
     /** The app went to the background: new messages notify again. */
@@ -645,6 +646,43 @@ class MessagesModel(
         val conversation = conversationOf(hit.conversation)
         if (conversation != null) openConversation(conversation) else openConversation(hit.conversation)
         marked = hit.messageId
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Two SIMs (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** The phone's SIMs that can send; the composer offers a choice only with two or more. */
+    var sims: List<Sim> by state(emptyList())
+        private set
+
+    // The SIM the open conversation sends with, by id, and the conversation it is for.
+    private var simId: Int? by state(null)
+    private var simOfThread = Long.MIN_VALUE
+
+    /** The SIM the open conversation sends with, or `null` where there is nothing to choose. */
+    val sim: Sim? get() = if (sims.size < 2) null else sims.firstOrNull { it.id == simId }
+
+    /** Makes [sim] the SIM that the open conversation sends with, now and next time. */
+    fun chooseSim(sim: Sim) {
+        val thread = (nav.top as? MessagesScreen.Thread)?.id ?: return
+        if (sims.none { it.id == sim.id }) return
+        simId = sim.id
+        simOfThread = thread
+        launch { store.chooseSim(thread, sim.id) }
+    }
+
+    // Asks the store which SIM conversation [id] sends with; a SIM put in or taken out shows
+    // when the app comes back.
+    private fun loadSim(id: Long) {
+        if (simOfThread != id) simId = null
+        simOfThread = id
+        launch {
+            val found = store.sims()
+            sims = found
+            val chosen = if (found.size < 2) null else store.simOf(id)
+            if (simOfThread == id) simId = chosen
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -923,6 +961,7 @@ class MessagesModel(
             messages = emptyList()
         }
         loadMessages(id)
+        loadSim(id)
     }
 
     /**

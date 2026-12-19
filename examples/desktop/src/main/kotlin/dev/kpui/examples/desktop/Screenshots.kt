@@ -585,8 +585,14 @@ private fun appShots(shot: Shot) {
         search: String? = null,
         blocked: Boolean = false,
         blockedList: Boolean = false,
+        sims: Boolean = false,
     ) {
-        val store = SampleMessages().apply { pictures["lake"] = lake() }
+        // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
+        val simCards = if (sims) listOf(
+            dev.kpui.examples.apps.messages.Sim(1, 0, "Work"),
+            dev.kpui.examples.apps.messages.Sim(2, 1, "Private", default = true),
+        ) else emptyList()
+        val store = SampleMessages(simCards = simCards).apply { pictures["lake"] = lake() }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
             override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
@@ -689,6 +695,14 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (sims) {
+                // The list of SIMs over the send button (S6).
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.click("sim")
+                window.advance(400)
+                window.renderFrame()
+                window.advance(0)
+            }
             if (blockedList) {
                 // The phone's blocked numbers (S6).
                 model.showBlocked()
@@ -728,6 +742,7 @@ private fun appShots(shot: Shot) {
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
+    messages("messages-sims", ThemeMode.Light, 2, isDefault = true, sims = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

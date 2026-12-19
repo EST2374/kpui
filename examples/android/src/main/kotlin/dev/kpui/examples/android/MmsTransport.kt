@@ -101,7 +101,8 @@ object MmsTransport {
     private fun uriOf(context: Context, name: String): Uri =
         Uri.Builder().scheme("content").authority(context.packageName + ".mms").appendPath(name).build()
 
-    private fun manager(context: Context, subscription: Int = -1): SmsManager {
+    /** The SMS manager of SIM [subscription] (S6), or the phone's default one for -1; SMS use it too. */
+    fun manager(context: Context, subscription: Int = -1): SmsManager {
         val default = if (Build.VERSION.SDK_INT >= 31) {
             context.getSystemService(SmsManager::class.java)
         } else {
@@ -134,7 +135,14 @@ object MmsTransport {
      * Returns the attachments that do not fit in what the network takes, or could not be read:
      * then nothing was sent, so that the user can take them out rather than have them vanish.
      */
-    fun send(context: Context, thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment> {
+    fun send(
+        context: Context,
+        thread: Long,
+        to: List<String>,
+        text: String,
+        attachments: List<Attachment>,
+        subscription: Int = -1,
+    ): List<Attachment> {
         val app = context.applicationContext
         val limits = limits(app)
         val room = limits.maxBytes - OVERHEAD - text.length * 4
@@ -167,8 +175,8 @@ object MmsTransport {
         }
         if (parts.isEmpty() && text.isBlank()) return emptyList()
         val message = MmsPdu.slides(text, parts)
-        val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX) ?: return emptyList()
-        transmit(app, row, to, message)
+        val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX, subscription) ?: return emptyList()
+        transmit(app, row, to, message, subscription)
         return emptyList()
     }
 
@@ -231,10 +239,19 @@ object MmsTransport {
             put(Telephony.Mms.DATE, System.currentTimeMillis() / 1000)
         }
         app.contentResolver.update(row, values, null, null)
-        transmit(app, row, to, parts)
+        transmit(app, row, to, parts, subscriptionOf(app, row))
     }
 
-    private fun transmit(app: Context, row: Uri, to: List<String>, parts: List<MmsPart>) {
+    /** The SIM the message in [row] went with (S6), or -1 for the phone's default. */
+    fun subscriptionOf(app: Context, row: Uri): Int = try {
+        app.contentResolver.query(row, arrayOf(Telephony.Mms.SUBSCRIPTION_ID), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else -1
+        } ?: -1
+    } catch (e: IllegalArgumentException) {
+        -1
+    }
+
+    private fun transmit(app: Context, row: Uri, to: List<String>, parts: List<MmsPart>, subscription: Int) {
         val transaction = "T" + UUID.randomUUID().toString().replace("-", "").take(16)
         // A delivery report is asked for, as an SMS's is: the network's M-Delivery.ind says the
         // other phone has the message, and the bubble shows it as delivered (S4).
@@ -245,7 +262,7 @@ object MmsTransport {
             val report = Intent(app, MmsSentReceiver::class.java).setData(row).putExtra(MmsSentReceiver.FILE, name)
             // Mutable: the phone process adds the network's answer (EXTRA_MMS_DATA).
             val sent = PendingIntent.getBroadcast(app, row.hashCode(), report, flags(mutable = true))
-            manager(app).sendMultimediaMessage(app, uriOf(app, name), null, null, sent)
+            manager(app, subscription).sendMultimediaMessage(app, uriOf(app, name), null, null, sent)
         } catch (e: Exception) {
             Log.e(TAG, "Could not send $row", e)
             File(folder(app), name).delete()
@@ -354,9 +371,11 @@ object MmsTransport {
     // The table
     // -----------------------------------------------------------------------------------------
 
-    private fun store(app: Context, thread: Long, to: List<String>, parts: List<MmsPart>, box: Int): Uri? {
+    private fun store(app: Context, thread: Long, to: List<String>, parts: List<MmsPart>, box: Int, subscription: Int): Uri? {
         val values = ContentValues().apply {
             put(Telephony.Mms.THREAD_ID, thread)
+            // The SIM it goes with (S6), so that a retry takes the same one.
+            if (subscription >= 0) put(Telephony.Mms.SUBSCRIPTION_ID, subscription)
             put(Telephony.Mms.DATE, System.currentTimeMillis() / 1000)
             put(Telephony.Mms.MESSAGE_BOX, box)
             put(Telephony.Mms.MESSAGE_TYPE, M_SEND_REQ)

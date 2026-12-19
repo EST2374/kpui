@@ -132,8 +132,11 @@ fun addressOf(uri: Uri): String? =
  * the network reports that the other phone has it ([SmsDeliveredReceiver]).
  */
 object SmsSending {
-    /** Puts [text] for [address] into the outbox and sends it; returns its row. */
-    fun send(context: Context, address: String, text: String): Uri? {
+    /**
+     * Puts [text] for [address] into the outbox and sends it with SIM [subscription] (S6; -1
+     * for the phone's default); returns its row.
+     */
+    fun send(context: Context, address: String, text: String, subscription: Int = -1): Uri? {
         val app = context.applicationContext
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, address)
@@ -142,17 +145,25 @@ object SmsSending {
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
             put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
+            // The SIM it goes with, so that a retry takes the same one.
+            if (subscription >= 0) put(Telephony.Sms.SUBSCRIPTION_ID, subscription)
         }
         val row = app.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) ?: return null
-        transmit(app, row, address, text)
+        transmit(app, row, address, text, subscription)
         return row
     }
 
     /** Sends the failed message in [row] again, as it was. */
     fun retry(context: Context, row: Uri) {
         val app = context.applicationContext
-        val (address, text) = app.contentResolver.query(row, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() to c.getString(1).orEmpty() else null } ?: return
+        var subscription = -1
+        val (address, text) = app.contentResolver.query(
+            row, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.SUBSCRIPTION_ID), null, null, null,
+        )?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            if (!c.isNull(2)) subscription = c.getInt(2)
+            c.getString(0).orEmpty() to c.getString(1).orEmpty()
+        } ?: return
         if (address.isEmpty()) return
         val values = ContentValues().apply {
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
@@ -160,11 +171,11 @@ object SmsSending {
             put(Telephony.Sms.DATE, System.currentTimeMillis())
         }
         app.contentResolver.update(row, values, null, null)
-        transmit(app, row, address, text)
+        transmit(app, row, address, text, subscription)
     }
 
-    private fun transmit(app: Context, row: Uri, address: String, text: String) {
-        val manager = app.getSystemService(SmsManager::class.java)
+    private fun transmit(app: Context, row: Uri, address: String, text: String, subscription: Int) {
+        val manager = MmsTransport.manager(app, subscription)
         val parts = manager.divideMessage(text)
         val sent = ArrayList<PendingIntent>(parts.size)
         val delivered = ArrayList<PendingIntent>(parts.size)

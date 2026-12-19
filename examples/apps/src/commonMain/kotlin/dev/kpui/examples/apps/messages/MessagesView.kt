@@ -36,6 +36,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // The list's menu in its header (S7).
     private var listMenuOpen by state(false)
 
+    // The composer's list of SIMs (S6).
+    private var simMenuOpen by state(false)
+
     // The open conversation's list, which a search moves to the message it found (S6), and
     // the message it moved to last, so that it moves there once.
     private val messagesHandle = ListHandle()
@@ -430,6 +433,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             div {
                 col(); itemsCenter(); gap(2.px); flexNone()
+                val sim = model.sim
+                if (sim != null) simChooser(sim)
                 if (mms) {
                     text("MMS") { size(11.px); color(palette.textMuted) }
                 } else if (draft.isNotBlank() && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
@@ -456,6 +461,29 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                         icon(AppIcons.Send) { size(20.px); color(if (empty) palette.textMuted else palette.onAccent) }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * The SIM the conversation sends with (S6), on a phone with two: a small label over the
+     * send button, as the phone's own app has it, that opens the list of SIMs.
+     */
+    private fun ParentElement.simChooser(sim: Sim) {
+        val palette = theme.palette
+        val chip = div {
+            id("sim")
+            role(Role.Button); label("Sends with ${sim.label}, ${sim.name}. Choose another SIM")
+            row(); itemsCenter(); gap(2.px); h(24.px); px(8.px); roundedFull(); cursorPointer(); flexNone()
+            keepFocus()
+            bg(palette.surfacePressed)
+            active { bg(palette.border) }
+            onClick { simMenuOpen = true }
+            text(sim.label) { size(11.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
+        }
+        chip.menu(simMenuOpen, onClose = { simMenuOpen = false }, placement = Placement.AboveEnd) {
+            for (each in model.sims) {
+                item("${each.label} · ${each.name}" + if (each.id == sim.id) "  ✓" else "") { model.chooseSim(each) }
             }
         }
     }

@@ -279,12 +279,41 @@ interface MessageStore {
      */
     suspend fun search(query: String, limit: Int): List<MessageHit> = emptyList()
 
+    /**
+     * The phone's SIMs that can send (S6), in the order of their slots. Fewer than two leave
+     * nothing to choose, and the app shows nothing of them.
+     */
+    suspend fun sims(): List<Sim> = emptyList()
+
+    /**
+     * The id of the [Sim] that conversation [thread] sends with, and which [send] and
+     * [sendMms] use: the one chosen for it with [chooseSim], else the one its latest received
+     * message came in on, else the phone's default. `null` with fewer than two SIMs.
+     */
+    suspend fun simOf(thread: Long): Int? = null
+
+    /** Makes SIM [sim] the one that conversation [thread] sends with from now on. */
+    suspend fun chooseSim(thread: Long, sim: Int) {}
+
     /** Calls [onChange] when a message came, was sent, read or deleted. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
 }
 
 /** Made-up conversations for the desktop, the tests and the screenshots. */
-class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : MessageStore, MessageArchive {
+class SampleMessages(
+    private val now: Long = SampleDates.DEC_6_2026_NOON,
+    /** The SIMs of the made-up phone (S6); none by default, as most phones have one. */
+    private val simCards: List<Sim> = emptyList(),
+) : MessageStore, MessageArchive {
+    /** The SIM each conversation was given with [chooseSim]. */
+    val chosenSims = HashMap<Long, Int>()
+
+    /** The SIM each conversation's latest message came in on, where the test says so. */
+    val receivedOn = HashMap<Long, Int>()
+
+    /** The SIM each sent message went with, by its id; absent where there was no choice. */
+    val sentWith = HashMap<String, Int>()
+
     private var listeners = emptyList<() -> Unit>()
     private val threads = LinkedHashMap<Long, MutableList<Message>>()
     private val people = HashMap<Long, List<Person>>()
@@ -384,9 +413,18 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
     /** The messages [send] sent, by id, for a test to report on with [report]. */
     val sent = ArrayList<String>()
 
+    override suspend fun sims(): List<Sim> = simCards
+
+    override suspend fun simOf(thread: Long): Int? = simFor(thread, simCards, chosenSims, receivedOn[thread])
+
+    override suspend fun chooseSim(thread: Long, sim: Int) {
+        chosenSims[thread] = sim
+    }
+
     override suspend fun send(thread: Long, to: String, text: String) {
         val id = "s${nextId++}"
         sent += id
+        simOf(thread)?.let { sentWith[id] = it }
         drafts.remove(thread)
         receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending))
     }
@@ -402,6 +440,7 @@ class SampleMessages(private val now: Long = SampleDates.DEC_6_2026_NOON) : Mess
         val id = "s${nextId++}"
         sent += id
         sentMms += id to to
+        simOf(thread)?.let { sentWith[id] = it }
         drafts.remove(thread)
         val parts = attachments.map { partOf(it) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
         receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))

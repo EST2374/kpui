@@ -931,8 +931,17 @@ Then:
   default. Numbers match in any of their forms, senders such as "DHL" by their letters
   (`sameSender`). Five cases in `MessagesBlockingTest`, screenshots `messages-blocked` and
   `messages-blocked-list-dark`.
-  Left: two SIMs, spam, and search hits older than the 500 latest messages of a
-  conversation, which the conversation does not load yet.
+- Third part in, two SIMs: with two or more active SIMs (`MessageStore.sims`; on Android
+  `SubscriptionManager` in `AndroidSims`, which needs `READ_PHONE_STATE`, granted with the SMS
+  role) the composer shows the SIM a conversation sends with over the send button ("SIM 2"),
+  and a tap lists the SIMs with their names to choose another. A conversation sends with the
+  SIM chosen for it (kept in the app's settings), else the one its latest received SMS or MMS
+  came in on (`sub_id`), else the phone's default for SMS (`simFor`). SMS and MMS go through
+  the `SmsManager` of that subscription, and the row keeps it, so a retry takes the same SIM.
+  With one SIM nothing of this shows. Three cases in `MessagesSimsTest`, screenshot
+  `messages-sims`. Not checked on a phone with two SIMs yet.
+  Left: spam, a bubble that names the SIM a message came in on, and search hits older than
+  the 500 latest messages of a conversation, which the conversation does not load yet.
 
 ### S7 · Backup and moving back
 
