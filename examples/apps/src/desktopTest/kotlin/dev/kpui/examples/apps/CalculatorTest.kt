@@ -62,6 +62,8 @@ class CalculatorTest {
         assertEquals("10", calc("5C2"))
         assertEquals("20", calc("5P2"))
         assertEquals("0", calc("2C5"))
+        assertEquals("0", calc("5C4294967298"), "a k of 2³² + 2 is not 2")
+        assertEquals("0", calc("5P4294967298"))
         assertEquals("100891344545564193334812497256", Arithmetic.evaluate("100C50")!!.toBigInteger().toString(), "exact")
         assertNull(calc("5.5C2"), "whole numbers only")
         assertEquals("2", calc("17mod5"))
@@ -69,6 +71,18 @@ class CalculatorTest {
         assertEquals("1.5", calc("7.5mod3"))
         assertNull(calc("5mod0"))
         assertEquals("7", calc("1+17mod5×3"), "mod binds as × does: 1 + (17 mod 5) × 3")
+    }
+
+    @Test
+    fun textNestedThousandsDeepHasNoValueAndDoesNotOverflowTheStack() {
+        // What someone pastes into the launcher's search, which asks the calculator about it.
+        assertNull(Arithmetic.evaluate("(".repeat(100_000) + "1"))
+        assertNull(Arithmetic.evaluate("-".repeat(100_000) + "1"))
+        assertNull(Arithmetic.evaluate("√".repeat(100_000) + "1"))
+        assertNull(Arithmetic.evaluate("2" + "^2".repeat(100_000)))
+        // What a person types is nowhere near the limit.
+        assertEquals("7", calc("(".repeat(50) + "3+4" + ")".repeat(50)))
+        assertEquals("-1", calc("-".repeat(51) + "1"))
     }
 
     @Test
