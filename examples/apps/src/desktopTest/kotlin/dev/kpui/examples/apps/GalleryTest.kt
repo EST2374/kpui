@@ -1082,6 +1082,40 @@ class GalleryTest {
     }
 
     @Test
+    fun aSquareOfALongScreenshotIsDraggedAtThePicturesEdge() {
+        val source = editable()
+        // A scrolled screenshot, far taller than wide: a square of it is a thin band.
+        val long = MediaItem(id = 9000, taken = dates.now(), width = 1080, height = 20_000, bucket = "Screenshots", mime = "image/png", name = "long.png")
+        source.add(long)
+        val (window, model) = open(source)
+        model.open(model.media.first { it.id == long.id })
+        model.edit()
+        window.advance(0)
+        window.advance(0)
+        val editor = assertNotNull(model.editor)
+        editor.aspect(Aspect.Square)
+        val band = editor.edit.crop
+        assertTrue(band.height < 0.08f, "thinner than the smallest box a drag leaves")
+        // Up to the top edge, then a pull on each of its corners: the band keeps to the picture.
+        editor.moveCrop(band, 0f, -1f, last = true)
+        assertEquals(0f, editor.edit.crop.top)
+        for (corner in Corner.entries) {
+            val from = editor.edit.crop
+            editor.dragCorner(corner, from, 0.3f, 0.01f, last = true)
+            editor.dragCorner(corner, editor.edit.crop, -0.3f, -0.01f, last = true)
+            val c = editor.edit.crop
+            assertTrue(c.left >= 0f && c.top >= 0f && c.right <= 1f && c.bottom <= 1f && c.width > 0f && c.height > 0f, "$corner: $c")
+            assertEquals(c.width * editor.turnedWidth, c.height * editor.turnedHeight, 0.01f, "$corner keeps the square")
+        }
+        // And at the bottom edge.
+        editor.moveCrop(editor.edit.crop, 0f, 1f, last = true)
+        assertEquals(1f, editor.edit.crop.bottom)
+        for (corner in Corner.entries) editor.dragCorner(corner, editor.edit.crop, -0.2f, 0.05f, last = true)
+        window.advance(0)
+        assertTrue(editor.previewHeight > 0)
+    }
+
+    @Test
     fun aSliderDragIsOneStepAndTheAdjustPanelShowsTheCrop() {
         val (window, model, _) = openEditor()
         val editor = assertNotNull(model.editor)
