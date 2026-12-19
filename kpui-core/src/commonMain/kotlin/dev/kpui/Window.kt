@@ -3832,8 +3832,11 @@ class Window(private val host: WindowHost, private val root: View) {
         val input = imeTarget()
         if (input == null) {
             if (textTarget() == null) return false
-            repeat(before.coerceAtLeast(0)) { keyDown(Keys.Backspace) }
-            repeat(after.coerceAtLeast(0)) { keyDown(Keys.Delete) }
+            // How much text there is, is not known here: an input method that clears a field
+            // with "everything before and after" (Int.MAX_VALUE) gets as many keys as a long
+            // text has characters, not two thousand million.
+            repeat(before.coerceIn(0, MAX_DELETE_KEYS)) { keyDown(Keys.Backspace) }
+            repeat(after.coerceIn(0, MAX_DELETE_KEYS)) { keyDown(Keys.Delete) }
             return true
         }
         echo = null
@@ -3843,12 +3846,16 @@ class Window(private val host: WindowHost, private val root: View) {
         val text = state.text
         var from = start
         var to = end
+        // No more than there is: input methods clear a field with Int.MAX_VALUE each way, which
+        // added to an offset would wrap around to "nothing after".
+        val before = before.coerceIn(0, max(0, start))
+        val after = after.coerceIn(0, max(0, text.length - end))
         if (codePoints) {
-            repeat(before.coerceAtLeast(0)) { if (from > 0) from -= if (from >= 2 && text[from - 1].isLowSurrogate() && text[from - 2].isHighSurrogate()) 2 else 1 }
-            repeat(after.coerceAtLeast(0)) { if (to < text.length) to += if (to + 1 < text.length && text[to].isHighSurrogate() && text[to + 1].isLowSurrogate()) 2 else 1 }
+            repeat(before) { if (from > 0) from -= if (from >= 2 && text[from - 1].isLowSurrogate() && text[from - 2].isHighSurrogate()) 2 else 1 }
+            repeat(after) { if (to < text.length) to += if (to + 1 < text.length && text[to].isHighSurrogate() && text[to + 1].isLowSurrogate()) 2 else 1 }
         } else {
-            from = (start - before.coerceAtLeast(0)).coerceAtLeast(0)
-            to = (end + after.coerceAtLeast(0)).coerceAtMost(text.length)
+            from = start - before
+            to = end + after
         }
         input.imeDelete(start - from, to - end)
         return true
@@ -3897,6 +3904,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Space kept around an element that is scrolled into view, in logical pixels. */
         const val REVEAL_MARGIN = 8f
+
+        /**
+         * The most Backspace or Delete keys [deleteSurroundingText] sends an element whose text
+         * it cannot read, however many characters the input method asked for.
+         */
+        const val MAX_DELETE_KEYS = 4096
 
         /** How far a screen reader's "scroll forward" moves a container, in parts of what it shows. */
         const val PAGE_FRACTION = 0.8f

@@ -1949,6 +1949,19 @@ class WindowTest {
         window.deleteSurroundingText(1, 0, codePoints = true)
         assertEquals("ab", view.text)
         assertEquals(ImeText("ab", 1, 1), window.imeText)
+        // "Everything before and after", as input methods clear a field: the largest numbers
+        // there are must not wrap around to nothing.
+        window.textInput("cdef")
+        window.setImeSelection(3, 3)
+        window.deleteSurroundingText(0, Int.MAX_VALUE)
+        assertEquals("acd", view.text)
+        window.setImeSelection(1, 1)
+        window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE)
+        assertEquals("", view.text)
+        window.textInput("a😀b")
+        window.setImeSelection(1, 1)
+        window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE, codePoints = true)
+        assertEquals("", view.text)
     }
 
     @Test
@@ -1980,6 +1993,10 @@ class WindowTest {
         assertFalse(window.setCompositionRange(0, 1))
         assertTrue(window.deleteSurroundingText(2, 1))
         assertEquals(listOf("key ${Keys.Backspace}", "key ${Keys.Backspace}", "key ${Keys.Delete}"), view.log)
+        // An input method that clears the field asks for more than any text holds: the keys end.
+        view.log.clear()
+        assertTrue(window.deleteSurroundingText(Int.MAX_VALUE, 0))
+        assertEquals(4096, view.log.size)
     }
 
     // A long text of its own, of which input methods see the part from 100 on: an editor's
