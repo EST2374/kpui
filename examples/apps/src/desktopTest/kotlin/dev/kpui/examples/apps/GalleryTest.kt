@@ -1116,6 +1116,18 @@ class GalleryTest {
     }
 
     @Test
+    fun aFilesSizeIsWrittenInTheUnitThatFitsIt() {
+        val (_, model) = open()
+        assertEquals("Unknown", model.sizeOf(0))
+        assertEquals("830 KB", model.sizeOf(830_400))
+        assertEquals("999 KB", model.sizeOf(999_499))
+        assertEquals("1.0 MB", model.sizeOf(999_500), "not 1000 KB")
+        assertEquals("2.4 MB", model.sizeOf(2_449_000))
+        assertEquals("999.9 MB", model.sizeOf(999_999_999))
+        assertEquals("5.3 GB", model.sizeOf(5_321_000_000), "a long video, not 5321.0 MB")
+    }
+
+    @Test
     fun aSliderDragIsOneStepAndTheAdjustPanelShowsTheCrop() {
         val (window, model, _) = openEditor()
         val editor = assertNotNull(model.editor)

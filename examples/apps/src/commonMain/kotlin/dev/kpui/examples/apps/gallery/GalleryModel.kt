@@ -705,10 +705,12 @@ class GalleryModel(
         }
     }
 
-    /** A size in bytes as the details show it: "2.4 MB", "830 KB". */
+    /** A size in bytes as the details show it: "1.2 GB" (a long video), "2.4 MB", "830 KB". */
     fun sizeOf(bytes: Long): String = when {
         bytes <= 0 -> "Unknown"
-        bytes >= 1_000_000 -> "${(bytes / 100_000) / 10.0} MB"
+        bytes >= 1_000_000_000 -> "${(bytes / 100_000_000) / 10.0} GB"
+        // From where the kilobytes would round to "1000 KB".
+        bytes >= 999_500 -> "${(bytes / 100_000).coerceAtLeast(10) / 10.0} MB"
         else -> "${(bytes + 500) / 1000} KB"
     }
 
