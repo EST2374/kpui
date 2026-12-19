@@ -111,11 +111,8 @@ fun ParentElement.weatherIcon(kind: WeatherKind, day: Boolean, side: Px, cloud: 
     }
 }
 
-/** A temperature as the app writes it: whole degrees, "−3°" with a real minus. */
-fun degrees(value: Double): String {
-    val whole = value.roundToInt()
-    return if (whole < 0) "−${-whole}°" else "$whole°"
-}
+/** A temperature given in °C as the app writes it in [units]: whole degrees, "−3°" with a real minus. */
+fun degrees(value: Double, units: WeatherUnits = WeatherUnits()): String = units.degrees(value)
 
 /**
  * The weather app's screen (APPS-ROADMAP.md, W5): a place's weather now, the next hours, ten
@@ -130,6 +127,9 @@ class WeatherView(
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
+
+    // The units the user picked; render reads them, so a change draws the page again.
+    private val units: WeatherUnits get() = model.units
 
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
@@ -250,12 +250,12 @@ class WeatherView(
                 if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
                 text(place.name) { size(26.px); weight(FontWeight.Medium) }
             }
-            text(degrees(forecast.now.temperature)) { size(96.px); weight(FontWeight.Light); mt(4.px) }
+            text(units.degrees(forecast.now.temperature)) { size(96.px); weight(FontWeight.Light); mt(4.px) }
             text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Medium) }
             if (today != null) {
-                text("↑ ${degrees(today.high)} / ↓ ${degrees(today.low)}") { size(16.px); color(soft); mt(14.px) }
+                text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(14.px) }
             }
-            text("Feels like ${degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px) }
+            text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px) }
             val age = model.age(forecast)
             val status = when {
                 place.id in model.loading -> "Updating..."
@@ -302,7 +302,7 @@ class WeatherView(
                             val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0')
                             text(label) { size(13.px); color(if (index == 0) palette.text else palette.textMuted) }
                             weatherIcon(hour.kind, hour.day, 26.px, palette.textMuted)
-                            text(degrees(hour.temperature)) { size(16.px) }
+                            text(units.degrees(hour.temperature)) { size(16.px) }
                             val rain = hour.rain
                             if (rainy) text(if (rain != null && rain >= 20) "$rain%" else " ") { size(11.px); color(rainColor) }
                         }
@@ -328,7 +328,7 @@ class WeatherView(
                     val rain = day.rain
                     text(if (rain != null && rain >= 20) "$rain%" else "") { w(34.px); flexNone(); size(12.px); color(rainColor) }
                     weatherIcon(day.kind, true, 24.px, palette.textMuted)
-                    text(degrees(day.low)) { w(38.px); flexNone(); textEnd(); color(palette.textMuted) }
+                    text(units.degrees(day.low)) { w(38.px); flexNone(); textEnd(); color(palette.textMuted) }
                     // The day's span on the scale of all ten days, as a bar in a track.
                     div {
                         row(); flex1(); h(6.px); roundedFull(); bg(palette.textMuted.withAlpha(0.15f)); overflowHidden()
@@ -339,7 +339,7 @@ class WeatherView(
                         }
                         div { grow(((highest - day.high) / span).toFloat()); basis(0.px) }
                     }
-                    text(degrees(day.high)) { w(38.px); flexNone() }
+                    text(units.degrees(day.high)) { w(38.px); flexNone() }
                 }
             }
         }
@@ -350,8 +350,8 @@ class WeatherView(
         val now = forecast.now
         val cells = buildList {
             add("Humidity" to "${now.humidity}%")
-            add("Wind" to "${now.wind.roundToInt()} km/h")
-            add("Precipitation" to "${(now.precipitation * 10).roundToInt() / 10.0} mm")
+            add("Wind" to units.wind(now.wind))
+            add("Precipitation" to units.precipitation(now.precipitation))
             if (today != null) {
                 add("UV index" to (today.uv?.roundToInt()?.toString() ?: "–"))
                 add("Sunrise" to forecast.clock(today.sunrise))
@@ -427,6 +427,39 @@ class WeatherView(
         if (model.shown.isEmpty()) {
             text("Find a town by its name to add it.") { color(palette.textMuted); px(24.px); py(12.px) }
         }
+        unitsSection()
+    }
+
+    /** The units the weather is written in: one row of choices each for temperature, wind and rain. */
+    private fun Div.unitsSection() {
+        val palette = theme.palette
+        val now = units
+        div {
+            id("units"); col(); gap(14.px); mx(12.px); mt(16.px); p(16.px); drop(palette.surface, 18f)
+            text("Units") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            unitRow("Temperature", TemperatureUnit.entries, now.temperature, { it.label }) { model.useUnits(now.copy(temperature = it)) }
+            unitRow("Wind", WindUnit.entries, now.wind, { it.label }) { model.useUnits(now.copy(wind = it)) }
+            unitRow("Rain and snow", PrecipitationUnit.entries, now.precipitation, { it.label }) { model.useUnits(now.copy(precipitation = it)) }
+        }
+    }
+
+    private fun <U : Enum<U>> Div.unitRow(title: String, options: List<U>, chosen: U, label: (U) -> String, pick: (U) -> Unit) {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(8.px)
+            text(title) { flex1(); size(15.px) }
+            for (option in options) {
+                val on = option == chosen
+                div {
+                    id("unit-${option.name}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                    role(Role.Button); label("$title in ${label(option)}")
+                    bg(if (on) palette.accent else palette.surfacePressed)
+                    active { opacity(0.85f) }
+                    onClick { pick(option) }
+                    text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+                }
+            }
+        }
     }
 
     private fun Div.placeRow(place: Place) {
@@ -451,7 +484,7 @@ class WeatherView(
             }
             if (forecast != null) {
                 weatherIcon(forecast.now.kind, forecast.now.day, 28.px, palette.textMuted)
-                text(degrees(forecast.now.temperature)) { size(26.px); weight(FontWeight.Light); w(56.px); textEnd(); flexNone() }
+                text(units.degrees(forecast.now.temperature)) { size(26.px); weight(FontWeight.Light); w(56.px); textEnd(); flexNone() }
             }
             if (!place.here) {
                 button("remove-${place.id}", AppIcons.Close, "Remove ${place.name}") { model.remove(place) }

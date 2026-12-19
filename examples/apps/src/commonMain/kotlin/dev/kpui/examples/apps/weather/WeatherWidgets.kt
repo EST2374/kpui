@@ -55,6 +55,8 @@ class WeatherWidget(
     private val at: Long,
     private val drawClock: Boolean = true,
     private val look: WeatherWidgetLook = WeatherWidgetLook(),
+    /** The units the user reads the weather in (W5). */
+    private val units: WeatherUnits = WeatherUnits(),
 ) : View() {
     private val ink = look.ink
     private val soft = look.soft
@@ -102,12 +104,12 @@ class WeatherWidget(
                 div {
                     row(); itemsCenter(); gap(6.px)
                     weatherIcon(forecast.now.kind, forecast.now.day, 34.px, ink, 1.6f)
-                    text(degrees(forecast.now.temperature)) { size(38.px); weight(FontWeight.Light) }
+                    text(units.degrees(forecast.now.temperature)) { size(38.px); weight(FontWeight.Light) }
                 }
                 div {
                     col(); gap(2.px)
                     text(forecast.now.kind.label) { size(13.px); weight(FontWeight.Medium); ellipsis() }
-                    if (today != null) text("↑ ${degrees(today.high)}  ↓ ${degrees(today.low)}") { size(12.px); color(soft) }
+                    if (today != null) text("↑ ${units.degrees(today.high)}  ↓ ${units.degrees(today.low)}") { size(12.px); color(soft) }
                     placeLine(place, 12f)
                 }
             }
@@ -121,7 +123,7 @@ class WeatherWidget(
                         text(forecast.weekday(day)) { size(12.px); w(30.px); flexNone() }
                         div { flex1() }
                         weatherIcon(day.kind, true, 18.px, ink, 1.6f)
-                        text("${degrees(day.high)} ${degrees(day.low)}") { size(12.px); w(58.px); flexNone(); textEnd() }
+                        text("${units.degrees(day.high)} ${units.degrees(day.low)}") { size(12.px); w(58.px); flexNone(); textEnd() }
                     }
                 }
             }
@@ -136,12 +138,12 @@ class WeatherWidget(
             div {
                 row(); itemsCenter(); gap(6.px)
                 weatherIcon(forecast.now.kind, forecast.now.day, 30.px, ink, 1.6f)
-                text(degrees(forecast.now.temperature)) { size(38.px); weight(FontWeight.Light) }
+                text(units.degrees(forecast.now.temperature)) { size(38.px); weight(FontWeight.Light) }
             }
             div {
                 col(); gap(1.px); minW(0.px)
                 text(forecast.now.kind.label) { size(13.px); weight(FontWeight.Medium); ellipsis() }
-                if (today != null) text("↑ ${degrees(today.high)}  ↓ ${degrees(today.low)}") { size(12.px); color(soft) }
+                if (today != null) text("↑ ${units.degrees(today.high)}  ↓ ${units.degrees(today.low)}") { size(12.px); color(soft) }
                 placeLine(place, 12f)
             }
         }
@@ -155,7 +157,7 @@ class WeatherWidget(
             div {
                 row(); itemsCenter(); gap(6.px)
                 weatherIcon(forecast.now.kind, forecast.now.day, 20.px, ink, 1.6f)
-                text(degrees(forecast.now.temperature)) { size(24.px); weight(FontWeight.Light); lineHeight(1.1f) }
+                text(units.degrees(forecast.now.temperature)) { size(24.px); weight(FontWeight.Light); lineHeight(1.1f) }
             }
             placeLine(place, 11f)
         }
@@ -177,10 +179,10 @@ class WeatherWidget(
                 div {
                     row(); itemsCenter(); gap(6.px)
                     weatherIcon(forecast.now.kind, forecast.now.day, 30.px, ink, 1.6f)
-                    text(degrees(forecast.now.temperature)) { size(32.px); weight(FontWeight.Light) }
+                    text(units.degrees(forecast.now.temperature)) { size(32.px); weight(FontWeight.Light) }
                 }
                 text(forecast.now.kind.label) { size(12.px); weight(FontWeight.Medium); ellipsis() }
-                if (today != null) text("↑ ${degrees(today.high)}  ↓ ${degrees(today.low)}") { size(12.px); color(soft) }
+                if (today != null) text("↑ ${units.degrees(today.high)}  ↓ ${units.degrees(today.low)}") { size(12.px); color(soft) }
                 placeLine(place, 12f)
             }
         }
@@ -266,6 +268,8 @@ class WeatherWidgetSettings(
     private val forecast: Forecast?,
     private val at: Long,
     initial: WeatherWidgetLook,
+    /** The units the preview writes the weather in. */
+    private val units: WeatherUnits = WeatherUnits(),
     private val themes: Themes = weatherThemes(),
     private val done: (WeatherWidgetLook) -> Unit,
 ) : View() {
@@ -295,7 +299,7 @@ class WeatherWidgetSettings(
                     absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px); row(); center(); p(16.px)
                     div {
                         if (kind == WeatherWidgetKind.Small) { w(170.px); h(170.px) } else { wFull(); h(170.px) }
-                        child(kind.name + look.line(), { WeatherWidget(place, forecast, kind, at, look = look) })
+                        child(kind.name + look.line(), { WeatherWidget(place, forecast, kind, at, look = look, units = units) })
                     }
                 }
             }

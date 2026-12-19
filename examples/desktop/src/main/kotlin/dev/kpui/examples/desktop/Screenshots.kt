@@ -959,13 +959,21 @@ private fun appShots(shot: Shot) {
 
     // The weather (W5): made-up weather for two places at noon and in the evening, and the
     // list of places with a search.
-    fun weather(name: String, mode: ThemeMode, at: Long, places: Boolean = false, search: String = "") {
+    fun weather(
+        name: String,
+        mode: ThemeMode,
+        at: Long,
+        places: Boolean = false,
+        search: String = "",
+        units: dev.kpui.examples.apps.weather.WeatherUnits? = null,
+    ) {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
         shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
             model.select(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            if (units != null) model.useUnits(units)
             window.advance(0)
             if (places) {
                 model.openPlaces()
@@ -982,6 +990,14 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    // Fahrenheit, miles an hour and inches (W5): the page, and the choices under the places.
+    val us = dev.kpui.examples.apps.weather.WeatherUnits(
+        dev.kpui.examples.apps.weather.TemperatureUnit.Fahrenheit,
+        dev.kpui.examples.apps.weather.WindUnit.MilesPerHour,
+        dev.kpui.examples.apps.weather.PrecipitationUnit.Inches,
+    )
+    weather("weather-fahrenheit", ThemeMode.Light, noon, units = us)
+    weather("weather-units", ThemeMode.Light, noon, places = true, units = us)
     // The day's scene behind the weather, through a day: its hours side by side in one picture
     // each, for a look at all of them.
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {

@@ -354,3 +354,76 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
         }
     }
 }
+
+/** How temperatures are written: degrees Celsius or Fahrenheit. */
+enum class TemperatureUnit(val label: String) {
+    Celsius("°C"),
+    Fahrenheit("°F"),
+}
+
+/** How wind speeds are written. */
+enum class WindUnit(val label: String) {
+    KilometresPerHour("km/h"),
+    MetresPerSecond("m/s"),
+    MilesPerHour("mph"),
+    Knots("kn"),
+}
+
+/** How rain and snow are measured. */
+enum class PrecipitationUnit(val label: String) {
+    Millimetres("mm"),
+    Inches("in"),
+}
+
+/**
+ * The units the user reads the weather in (W5). The forecasts stay in the service's metric
+ * units, as they were kept; only what is written changes, so a change shows at once, also
+ * offline, and on the widgets the next time they are drawn.
+ */
+data class WeatherUnits(
+    val temperature: TemperatureUnit = TemperatureUnit.Celsius,
+    val wind: WindUnit = WindUnit.KilometresPerHour,
+    val precipitation: PrecipitationUnit = PrecipitationUnit.Millimetres,
+) {
+    /** A temperature given in °C, in whole degrees of [temperature]: "−3°" with a real minus. */
+    fun degrees(celsius: Double): String {
+        val value = if (temperature == TemperatureUnit.Fahrenheit) celsius * 9.0 / 5.0 + 32.0 else celsius
+        val whole = value.roundToInt()
+        return if (whole < 0) "−${-whole}°" else "$whole°"
+    }
+
+    /** A wind speed given in km/h, in whole units of [wind]. */
+    fun wind(kmh: Double): String {
+        val value = when (wind) {
+            WindUnit.KilometresPerHour -> kmh
+            WindUnit.MetresPerSecond -> kmh / 3.6
+            WindUnit.MilesPerHour -> kmh / 1.609344
+            WindUnit.Knots -> kmh / 1.852
+        }
+        return "${value.roundToInt()} ${wind.label}"
+    }
+
+    /** An amount of rain or snow given in mm: tenths of a millimetre, or hundredths of an inch. */
+    fun precipitation(mm: Double): String = when (precipitation) {
+        PrecipitationUnit.Millimetres -> "${(mm * 10).roundToInt() / 10.0} mm"
+        PrecipitationUnit.Inches -> {
+            val hundredths = (mm / 25.4 * 100).roundToInt()
+            "${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')} in"
+        }
+    }
+
+    /** The units as one line of the settings. */
+    fun line(): String = "${temperature.name},${wind.name},${precipitation.name}"
+
+    companion object {
+        /** The units a [line] holds; what it lacks, or does not know, stays metric. */
+        fun read(line: String?): WeatherUnits {
+            val parts = line?.split(",").orEmpty()
+            return WeatherUnits(
+                TemperatureUnit.entries.firstOrNull { it.name == parts.getOrNull(0) } ?: TemperatureUnit.Celsius,
+                WindUnit.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: WindUnit.KilometresPerHour,
+                PrecipitationUnit.entries.firstOrNull { it.name == parts.getOrNull(2) } ?: PrecipitationUnit.Millimetres,
+            )
+        }
+    }
+}
