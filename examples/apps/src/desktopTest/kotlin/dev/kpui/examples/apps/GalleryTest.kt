@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.gallery.GridRow
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
 import dev.kpui.examples.apps.gallery.MAX_ZOOM
 import dev.kpui.examples.apps.gallery.PhotoZoom
+import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
@@ -1144,5 +1145,21 @@ class GalleryTest {
         assertTrue(model.back())
         assertNull(model.editor)
         assertNotNull(model.viewing)
+    }
+
+    @Test
+    fun aCopysTimeZoneIsWrittenInAsciiDigitsWhateverThePhonesLanguage() {
+        val before = java.util.Locale.getDefault()
+        try {
+            // Egypt's Arabic writes numbers as ٠١٢, also through `"%02d".format(...)`.
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+            assertEquals("+02:00", exifOffset(120))
+            assertEquals("-03:30", exifOffset(-210))
+            assertEquals("+00:00", exifOffset(0))
+            assertEquals("+14:00", exifOffset(840))
+            assertEquals("+05:45", exifOffset(345))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
     }
 }
