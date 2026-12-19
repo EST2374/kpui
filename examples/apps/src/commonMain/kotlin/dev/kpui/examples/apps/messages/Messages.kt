@@ -295,6 +295,15 @@ interface MessageStore {
     /** Makes SIM [sim] the one that conversation [thread] sends with from now on. */
     suspend fun chooseSim(thread: Long, sim: Int) {}
 
+    /**
+     * The conversations the user reported as spam (S6): the app's own mark, kept apart from
+     * the messages, since the provider has no column for it. Their messages do not notify.
+     */
+    suspend fun spam(): Set<Long> = emptySet()
+
+    /** Marks conversation [thread] as spam, or takes the mark away. */
+    suspend fun markSpam(thread: Long, spam: Boolean) {}
+
     /** Calls [onChange] when a message came, was sent, read or deleted. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
 }
@@ -419,6 +428,16 @@ class SampleMessages(
 
     override suspend fun chooseSim(thread: Long, sim: Int) {
         chosenSims[thread] = sim
+    }
+
+    /** The conversations marked as spam. */
+    val spamThreads = LinkedHashSet<Long>()
+
+    override suspend fun spam(): Set<Long> = spamThreads.toSet()
+
+    override suspend fun markSpam(thread: Long, spam: Boolean) {
+        if (spam) spamThreads += thread else spamThreads -= thread
+        changed()
     }
 
     override suspend fun send(thread: Long, to: String, text: String) {

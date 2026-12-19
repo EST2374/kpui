@@ -482,6 +482,28 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         withContext(Dispatchers.IO) { settings.edit().putInt(SIM_PREFIX + thread, sim).apply() }
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Spam (S6): the app's own mark, as the provider has no column for it
+    // -----------------------------------------------------------------------------------------
+
+    private val spamLock = Any()
+
+    override suspend fun spam(): Set<Long> = withContext(Dispatchers.IO) {
+        settings.getStringSet(SPAM, null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    override suspend fun markSpam(thread: Long, spam: Boolean) {
+        withContext(Dispatchers.IO) {
+            synchronized(spamLock) {
+                val now = settings.getStringSet(SPAM, null).orEmpty()
+                val next = if (spam) now + thread.toString() else now - thread.toString()
+                // A copy of its own: the settings keep the set they are given and write it later.
+                settings.edit().putStringSet(SPAM, HashSet(next)).apply()
+            }
+        }
+        changed()
+    }
+
     // The SIM the latest message that came into [thread] arrived on, SMS or MMS: where the
     // other side writes to, which is where they expect the answer from.
     private fun receivedOn(thread: Long): Int? {
@@ -739,6 +761,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         // The SIM chosen for a conversation (S6), as "sim-<thread>".
         const val SIM_PREFIX = "sim-"
+
+        // The conversations reported as spam (S6), as a set of thread ids.
+        const val SPAM = "spam"
         const val DELIVERED_KEPT = 400
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */

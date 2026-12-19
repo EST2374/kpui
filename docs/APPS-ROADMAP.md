@@ -46,7 +46,7 @@ Messages
 - [x] S3 Writing: the composer, sending, delivery · Depends on: S2, I1, M7 part 2
 - [ ] S4 MMS: pictures and group chats · Depends on: S3, G1, K5
 - [x] S5 Notifications with reply · Depends on: S2, K6
-- [ ] S6 Two SIMs, blocking, spam, search · Depends on: S3
+- [x] S6 Two SIMs, blocking, spam, search · Depends on: S3
 - [ ] S7 Backup and moving back · Depends on: S2
 - [ ] S8 RCS chats through the notifications of the system's app · Depends on: S1, S3, U1, K6
 
@@ -940,8 +940,19 @@ Then:
   the `SmsManager` of that subscription, and the row keeps it, so a retry takes the same SIM.
   With one SIM nothing of this shows. Three cases in `MessagesSimsTest`, screenshot
   `messages-sims`. Not checked on a phone with two SIMs yet.
-  Left: spam, a bubble that names the SIM a message came in on, and search hits older than
-  the 500 latest messages of a conversation, which the conversation does not load yet.
+- Last part in, spam: **Report spam** in the conversation's ⋮ menu moves it out of the list
+  into the spam folder ("Spam" in the list's ⋮ menu, with the count), blocks its sender where
+  kpui may (not a group's people, one of whom may be a friend) and takes its notification
+  away; its messages then arrive without one (`MessageNotifier` asks `MessageStore.spam`). A
+  conversation opened from the folder says so in a banner with **Not spam**, which puts it
+  back (its sender stays blocked until unblocked). The mark is the app's own (the provider
+  has no column for it; on Android a set in the app's settings). Nothing guesses spam by
+  itself: Android offers no public spam filter for SMS, and a guess that hides a real message
+  is worse than a spam message seen. Four cases in `MessagesSpamTest`, screenshot
+  `messages-spam`.
+  Left: a bubble that names the SIM a message came in on, a check on a phone with two SIMs,
+  and search hits older than the 500 latest messages of a conversation, which the
+  conversation does not load yet.
 
 ### S7 · Backup and moving back
 

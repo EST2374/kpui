@@ -58,6 +58,9 @@ sealed interface MessagesScreen {
 
     /** The numbers that are blocked, each with the button that unblocks it (S6). */
     data object Blocked : MessagesScreen
+
+    /** The conversations reported as spam, out of the list (S6). */
+    data object Spam : MessagesScreen
 }
 
 /**
@@ -686,6 +689,47 @@ class MessagesModel(
     }
 
     // -----------------------------------------------------------------------------------------
+    // Spam (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** The conversations the user reported as spam. */
+    var spam: Set<Long> by state(emptySet())
+        private set
+
+    /** The conversations of the list: all but those reported as spam. */
+    val listed: List<Conversation> get() = if (spam.isEmpty()) conversations else conversations.filter { it.id !in spam }
+
+    /** The conversations reported as spam, the latest first. */
+    val spamConversations: List<Conversation> get() = conversations.filter { it.id in spam }
+
+    /** Whether [conversation] was reported as spam. */
+    fun isSpam(conversation: Conversation): Boolean = conversation.id in spam
+
+    /**
+     * Reports [conversation] as spam: it leaves the list for the spam folder, its messages stop
+     * notifying, and where kpui may, its sender is blocked too, so that nothing more comes.
+     * A group's people are not blocked: one of them may be a friend.
+     */
+    fun reportSpam(conversation: Conversation) {
+        spam = spam + conversation.id
+        launch { store.markSpam(conversation.id, true) }
+        notifier?.clear(conversation.id)
+        if (canBlock && !conversation.group && !isBlocked(conversation)) block(conversation)
+        if ((nav.top as? MessagesScreen.Thread)?.id == conversation.id) nav.pop()
+    }
+
+    /** Takes [conversation] out of the spam folder, back into the list. Its sender stays blocked until unblocked. */
+    fun notSpam(conversation: Conversation) {
+        spam = spam - conversation.id
+        launch { store.markSpam(conversation.id, false) }
+    }
+
+    /** Shows the conversations reported as spam. */
+    fun showSpam() {
+        if (nav.top != MessagesScreen.Spam) nav.push(MessagesScreen.Spam)
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Blocked numbers (S6)
     // -----------------------------------------------------------------------------------------
 
@@ -1008,6 +1052,7 @@ class MessagesModel(
     private fun load() {
         launch {
             val found = store.conversations()
+            spam = store.spam()
             conversations = found
             loaded = true
             // The open one gets its new title and photo, if they changed.

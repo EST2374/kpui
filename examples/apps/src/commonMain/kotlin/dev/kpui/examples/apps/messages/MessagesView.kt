@@ -53,6 +53,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
                 MessagesScreen.Backup -> backupScreen()
                 MessagesScreen.Blocked -> blockedScreen()
+                MessagesScreen.Spam -> spamScreen()
             }
         }
         chosenSheet()
@@ -67,7 +68,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
             text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
             child(feedback)
-            if ((model.canBackUp || model.canBlock) && model.access.allowed) {
+            if (model.access.allowed) {
                 val more = div {
                     id("list-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
                     label("More")
@@ -78,6 +79,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
                     if (model.canBackUp) item("Back up and restore") { model.showBackup() }
                     if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
+                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { model.showSpam() }
                 }
             }
         }
@@ -125,7 +127,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             hitList()
             return
         }
-        val conversations = model.conversations
+        val conversations = model.listed
         if (model.loaded && conversations.isEmpty()) {
             div {
                 col(); flex1(); center()
@@ -252,22 +254,22 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
             val blockable = model.canBlock && !conversation.group
-            if (model.hasNotificationSettings || blockable) {
-                val more = div {
-                    id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                    label("More")
-                    active { bg(palette.surfacePressed) }
-                    onClick { menuOpen = !menuOpen }
-                    icon(AppIcons.MoreVertical) { size(22.px) }
+            val more = div {
+                id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                label("More")
+                active { bg(palette.surfacePressed) }
+                onClick { menuOpen = !menuOpen }
+                icon(AppIcons.MoreVertical) { size(22.px) }
+            }
+            // The menu hangs from its button, so it opens below it.
+            more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
+                if (blockable) {
+                    if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
+                    else item("Block number") { model.block(conversation) }
                 }
-                // The menu hangs from its button, so it opens below it.
-                more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                    if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
-                    if (blockable) {
-                        if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
-                        else item("Block number") { model.block(conversation) }
-                    }
-                }
+                if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
+                else item("Report spam") { model.reportSpam(conversation) }
             }
         }
         val messages = model.messages
@@ -318,7 +320,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
-        if (model.isBlocked(conversation)) {
+        if (model.isSpam(conversation)) {
+            div {
+                id("spam-banner")
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                bg(palette.danger.withAlpha(0.10f))
+                text("You reported this conversation as spam. It stays out of the list, and its messages arrive silently.") { flex1(); size(13.px) }
+                button("Not spam", ButtonVariant.Ghost) { id("not-spam"); onClick { model.notSpam(conversation) } }
+            }
+        } else if (model.isBlocked(conversation)) {
             div {
                 id("blocked-banner")
                 row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
@@ -781,6 +791,32 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             ) {
                 button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
             }
+        }
+    }
+
+    /** The conversations reported as spam (S6); one opens as from the list. */
+    private fun Div.spamScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Spam") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        val spam = model.spamConversations
+        if (spam.isEmpty()) {
+            div {
+                id("no-spam"); col(); flex1(); center(); px(32.px)
+                text("No spam. A conversation you report as spam waits here, out of the list.") { color(palette.textMuted) }
+            }
+            return
+        }
+        list(count = spam.size, key = { spam[it].id }, estimatedHeight = 76.px, block = { id("spam"); flex1() }) { index ->
+            conversationRow(spam[index])
         }
     }
 

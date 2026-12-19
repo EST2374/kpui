@@ -586,13 +586,18 @@ private fun appShots(shot: Shot) {
         blocked: Boolean = false,
         blockedList: Boolean = false,
         sims: Boolean = false,
+        spam: Boolean = false,
     ) {
         // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
         val simCards = if (sims) listOf(
             dev.kpui.examples.apps.messages.Sim(1, 0, "Work"),
             dev.kpui.examples.apps.messages.Sim(2, 1, "Private", default = true),
         ) else emptyList()
-        val store = SampleMessages(simCards = simCards).apply { pictures["lake"] = lake() }
+        val store = SampleMessages(simCards = simCards).apply {
+            pictures["lake"] = lake()
+            // The parcel service's message and the stranger's code reported as spam (S6).
+            if (spam) spamThreads += listOf(4L, 5L)
+        }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
             override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
@@ -703,6 +708,13 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (spam) {
+                // The spam folder (S6).
+                model.showSpam()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
             if (blockedList) {
                 // The phone's blocked numbers (S6).
                 model.showBlocked()
@@ -743,6 +755,7 @@ private fun appShots(shot: Shot) {
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
     messages("messages-sims", ThemeMode.Light, 2, isDefault = true, sims = true)
+    messages("messages-spam", ThemeMode.Light, null, isDefault = true, spam = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
