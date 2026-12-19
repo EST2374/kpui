@@ -442,6 +442,7 @@ public abstract interface class dev/kpui/Easing {
 }
 
 public final class dev/kpui/Easing$Companion {
+	public final fun getEaseIn ()Ldev/kpui/Easing;
 	public final fun getEaseInOut ()Ldev/kpui/Easing;
 	public final fun getEaseOut ()Ldev/kpui/Easing;
 	public final fun getLinear ()Ldev/kpui/Easing;
@@ -1194,6 +1195,15 @@ public final class dev/kpui/Modifiers$Companion {
 	public final fun getNone ()Ldev/kpui/Modifiers;
 }
 
+public final class dev/kpui/MotionPreference : java/lang/Enum {
+	public static final field Full Ldev/kpui/MotionPreference;
+	public static final field None Ldev/kpui/MotionPreference;
+	public static final field Reduced Ldev/kpui/MotionPreference;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/MotionPreference;
+	public static fun values ()[Ldev/kpui/MotionPreference;
+}
+
 public final class dev/kpui/MouseButton : java/lang/Enum {
 	public static final field Left Ldev/kpui/MouseButton;
 	public static final field Middle Ldev/kpui/MouseButton;
@@ -1654,6 +1664,7 @@ public final class dev/kpui/Popover : dev/kpui/Element {
 	public final fun getBox ()Ldev/kpui/Div;
 	public final fun getPlacement ()Ldev/kpui/Placement;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Popover;
+	public final fun motion (Ldev/kpui/PopoverMotion;)Ldev/kpui/Popover;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 }
 
@@ -1664,6 +1675,24 @@ public final class dev/kpui/PopoverKt {
 	public static synthetic fun popover-x7ApCrs$default (ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun popoverOnHover (Ldev/kpui/Div;JLdev/kpui/Placement;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun popoverOnHover$default (Ldev/kpui/Div;JLdev/kpui/Placement;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+}
+
+public final class dev/kpui/PopoverMotion {
+	public static final field Companion Ldev/kpui/PopoverMotion$Companion;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDistance ()F
+	public final fun getInMillis ()I
+	public final fun getOutMillis ()I
+	public fun hashCode ()I
+	public final fun scaled (F)Ldev/kpui/PopoverMotion;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/PopoverMotion$Companion {
+	public final fun fade (II)Ldev/kpui/PopoverMotion;
+	public final fun getNone ()Ldev/kpui/PopoverMotion;
+	public final fun shift (IIF)Ldev/kpui/PopoverMotion;
+	public final fun slide (II)Ldev/kpui/PopoverMotion;
 }
 
 public final class dev/kpui/Position : java/lang/Enum {
@@ -2481,6 +2510,7 @@ public final class dev/kpui/SystemAppearance {
 	public final fun getContentIsDark ()Ljava/lang/Boolean;
 	public final fun getFontScale ()Ldev/kpui/FontScale;
 	public final fun getKeyboardHeight ()F
+	public final fun getMotion ()Ldev/kpui/MotionPreference;
 	public final fun getSafeArea ()Ldev/kpui/Edges;
 	public final fun getWindowColor-pBnECoE ()Ldev/kpui/Color;
 	public final fun isDark ()Z
@@ -2488,6 +2518,7 @@ public final class dev/kpui/SystemAppearance {
 	public final fun setDark (Z)V
 	public final fun setFontScale (Ldev/kpui/FontScale;)V
 	public final fun setKeyboardHeight (F)V
+	public final fun setMotion (Ldev/kpui/MotionPreference;)V
 	public final fun setSafeArea (Ldev/kpui/Edges;)V
 	public final fun setWindowColor-QcI4YJc (Ldev/kpui/Color;)V
 }

@@ -683,6 +683,13 @@ class Scene {
     // Parts of a scene, kept by cached views
     // -----------------------------------------------------------------------------------------
 
+    /** Whether an operation of [kind] is in the scene. */
+    internal fun has(kind: Int): Boolean {
+        val wanted = kind.toByte()
+        for (i in 0 until size) if (kinds[i] == wanted) return true
+        return false
+    }
+
     /**
      * Makes this scene a copy of what [source] holds from the given positions on, i.e. of what
      * was appended to it since its counters had those values.
@@ -766,10 +773,13 @@ class Scene {
      * pixel it moves to, with the exact value painting it there would give, instead of the
      * rounded sum.
      */
-    internal fun translate(dx: Float, dy: Float, scale: Float) {
+    internal fun translate(dx: Float, dy: Float, scale: Float) = translate(dx, dy, scale, 0, 0)
+
+    /** Like [translate] for the operations from [opFrom] on, whose floats start at [floatFrom]. */
+    internal fun translate(dx: Float, dy: Float, scale: Float, opFrom: Int, floatFrom: Int) {
         val f = floats
-        var at = 0
-        for (i in 0 until size) {
+        var at = floatFrom
+        for (i in opFrom until size) {
             val kind = kinds[i].toInt()
             when (kind) {
                 QUAD, SHADOW, PICTURE, PUSH_CLIP, PLATFORM_VIEW -> {

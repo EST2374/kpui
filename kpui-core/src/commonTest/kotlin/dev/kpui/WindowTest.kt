@@ -1228,7 +1228,9 @@ class WindowTest {
         frame()
         view.count = 1
         frame()
-        assertTrue(window.boundsOf("box").x <= -79f, "it starts left of the window: ${window.boundsOf("box")}")
+        // A frame's time on its way in the frame it opens in, hitboxes and all.
+        val first = window.boundsOf("box").x
+        assertTrue(first > -80f && first < -60f, "it starts at the window's left edge: $first")
         now += 300_000_000L
         frame()
         // Along the left edge, as tall as the window.
@@ -1297,8 +1299,9 @@ class WindowTest {
         frame()
         view.count = 1
         frame()
+        // A frame's time on its way in the frame it opens in, hitboxes and all.
         val first = window.boundsOf("box").y
-        assertTrue(first >= 199f, "it starts below the window: $first")
+        assertTrue(first > 180f && first < 200f, "it starts at the window's bottom edge: $first")
         now += 100_000_000L
         frame()
         val halfWay = window.boundsOf("box").y
@@ -1306,12 +1309,12 @@ class WindowTest {
         now += 200_000_000L
         frame()
         assertEquals(120f, window.boundsOf("box").y)
-        // Closed and opened again, it slides up again.
+        // Closed and, once it is gone, opened again, it slides up again.
         view.count = 0
-        frame(); now += 16_000_000L; frame(); now += 16_000_000L; frame()
+        frame(); now += 16_000_000L; frame(); now += 300_000_000L; frame()
         view.count = 1
         frame()
-        assertTrue(window.boundsOf("box").y >= 199f)
+        assertTrue(window.boundsOf("box").y > 180f)
     }
 
     @Test

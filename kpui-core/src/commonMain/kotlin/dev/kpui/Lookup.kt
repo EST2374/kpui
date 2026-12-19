@@ -42,7 +42,8 @@ class Found internal constructor(
 /**
  * What this window painted in its last frame that [predicate] accepts: first the elements that
  * take input (handlers, focus, scrolling, hover styles), in the order they were painted, so the
- * topmost last; then the lines of text. Popovers come after the tree, as they are painted.
+ * topmost last; then the lines of text. Popovers come after the tree, as they are painted; one
+ * that closed and is on its way out ([PopoverMotion]) is not among them.
  *
  * A test finds what it would click on by what it shows, instead of by coordinates:
  *
@@ -62,7 +63,7 @@ fun Window.find(predicate: (Found) -> Boolean = { true }): List<Found> {
         val item = Found(boxes.ids[i]!!, null, boxes.bounds(i), boxes.visibleBounds(i), given)
         if (predicate(item)) found.add(item)
     }
-    for (item in texts(scene, Rect(0f, 0f, width, height))) if (predicate(item)) found.add(item)
+    for (item in texts(scene, Rect(0f, 0f, width, height), leavingOpsStart, leavingOpsEnd)) if (predicate(item)) found.add(item)
     return found
 }
 
@@ -133,7 +134,7 @@ private inline fun only(candidates: List<Found>, what: String, available: () -> 
  * baseline (a line in two fonts or two directions is several runs), with the part of each that
  * the clips in effect leave visible.
  */
-private fun texts(scene: Scene, window: Rect): List<Found> {
+private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<Found> {
     val found = ArrayList<Found>()
     val clips = ArrayList<Rect>()
     clips.add(window)
@@ -151,8 +152,11 @@ private fun texts(scene: Scene, window: Rect): List<Found> {
         text = null
     }
 
-    for (op in scene.ops) {
-        when (op) {
+    val ops = scene.ops
+    for (index in ops.indices) {
+        // A popover on its way out is a picture of what was there: nothing a test could click.
+        if (index in skipFrom until skipTo) continue
+        when (val op = ops[index]) {
             is DrawOp.Glyphs -> {
                 val run = op.run
                 val current = text

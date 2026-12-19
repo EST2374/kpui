@@ -5,6 +5,7 @@ import dev.kpui.Cursor
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Image
 import dev.kpui.Modifiers
+import dev.kpui.MotionPreference
 import dev.kpui.MouseButton
 import dev.kpui.SystemAppearance
 import dev.kpui.View
@@ -115,6 +116,7 @@ class BrowserWindow private constructor(
     init {
         window = Window(this, root)
         SystemAppearance.isDark = jsPrefersDark()
+        SystemAppearance.motion = motionPreference(jsPrefersReducedMotion())
         jsAttach(
             canvas, textarea,
             onPointer = ::pointer,
@@ -125,6 +127,7 @@ class BrowserWindow private constructor(
             onPaste = ::paste,
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
+            onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -595,6 +598,12 @@ private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })
 
 private fun jsPrefersDark(): Boolean = js("window.matchMedia('(prefers-color-scheme: dark)').matches")
 
+private fun jsPrefersReducedMotion(): Boolean = js("window.matchMedia('(prefers-reduced-motion: reduce)').matches")
+
+/** `prefers-reduced-motion` asks for less motion, not for none: popups still fade. */
+private fun motionPreference(reduced: Boolean): MotionPreference =
+    if (reduced) MotionPreference.Reduced else MotionPreference.Full
+
 private fun jsWriteClipboard(text: String) {
     js("if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {})")
 }
@@ -663,6 +672,7 @@ private fun jsAttach(
     onPaste: (String) -> Unit,
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
+    onReducedMotion: (Boolean) -> Unit,
 ) {
     js(
         """{
@@ -734,6 +744,8 @@ private fun jsAttach(
         listeners.push(() => observer.disconnect());
         const dark = window.matchMedia('(prefers-color-scheme: dark)');
         listen(dark, 'change', e => onTheme(e.matches));
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+        listen(reduced, 'change', e => onReducedMotion(e.matches));
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

@@ -646,6 +646,8 @@ class TextInput internal constructor(
         }
         val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L)
         popover.id("kpui.handle$which")
+        // A handle belongs to the caret, which does not fade in either, and follows it.
+        popover.motion(PopoverMotion.None)
         popover.anchorAt = { _ -> handleAnchor(which) }
         val box = popover.box
         // Stable names, for tests and style rules.
@@ -662,6 +664,8 @@ class TextInput internal constructor(
     private fun magnifierPopover(): Popover {
         val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L)
         popover.id("kpui.magnifier")
+        // It is there while a finger drags, and moves with it.
+        popover.motion(PopoverMotion.None)
         popover.anchorAt = { _ -> if (edit.dragging == NO_HANDLE) null else caretRect(edit.cursor, edit.upstream) }
         val box = popover.box
         box.id("magnifier")

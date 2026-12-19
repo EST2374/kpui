@@ -581,6 +581,27 @@ it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
 
+Popovers come in and go out with motion (roadmap I3b, the rules are in [LOOK.md](LOOK.md)).
+A `PopoverMotion` says how one moves: it fades, fades while it travels a few pixels out of its
+anchor's side (the side `placePopover` chose), or slides its own size from the window's edge.
+The window keeps a `PopoverTransition` per popover id from the frame it opens in: one number
+from 0 to 1 that moves evenly with time (up over the motion's `inMillis`, down over its
+`outMillis`), eased into what shows. One number for both ways is what makes them turn into
+each other where they stand, and since leaving is coming in backwards, it speeds up as it
+goes. On the way in the overlay pass wraps the box in a layer of that opacity and, after it
+painted in place, moves its draw operations (`Scene.translate` on that range): the hitboxes
+are where a press is meant for them from the first frame, and the views inside took their
+pictures in place. A sheet moves as a whole instead, hitboxes too. The way out cannot paint
+elements, since a closed popover builds none: every frame an open popover with a way out is
+painted, the window copies its draw operations into the transition (`Scene.assign`, into
+arrays it keeps), and once the popover is missing from a frame that copy is appended after
+the open popovers, moved and faded, with a quad for a modal one's scrim. It adds no hitboxes,
+so nothing in it takes input, focus has returned as for any closed popover, and `Window.find`
+skips its operations (`leavingOpsStart`, `leavingOpsEnd`). A popover whose view left the
+window in the same frame, or with a native view inside, goes at once. `SystemAppearance.motion`
+(the system's wish for less motion, set by the hosts) reduces every motion to a short fade or
+to none.
+
 The components in `Popovers.kt` are thin: `menu` (entries, separators, sections, Up and Down
 between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a right press or
 Shift+F10 sends), `tooltip`, `dialog` (centred, modal) and `sheet` (along the bottom edge, full
