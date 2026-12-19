@@ -110,6 +110,22 @@ single instance can be changed without a new component.</p>
     return Themes(light = brand)
 }</code></pre>
 
+<h2 id="motion">Motion</h2>
+<p>Nothing that pops up just appears or vanishes: menus, tooltips, dialogs, sheets and drawers
+come in and go out with short motion, and <code>theme.motion</code> says how. A menu fades
+while it travels a few pixels out of its button (150 ms in, 100 ms out), a dialog rises into
+place with its scrim (200 and 150 ms), a tooltip only fades, a sheet slides from its edge. A
+popup can be used from its first frame, and one that is going out takes no input any more.
+A theme makes all of it slower or quicker, or turns it off with <code>Motion.None</code>:</p>
+<pre class="code"><code class="language-kotlin">fun calmThemes(): Themes {
+    val light = Theme.light()
+    return Themes(light = light.copy(motion = light.motion.scaled(1.5f)))
+}</code></pre>
+<p>When the system asks for less motion (Android's "Remove animations", the browser's
+<code>prefers-reduced-motion</code>, GNOME's and macOS's switches) popups only fade, briefly,
+or show at once. A popover of your own says how it moves with
+<code>popover(…) { … }.motion(PopoverMotion.shift(150, 100, 6f))</code>.</p>
+
 <h2 id="where">Where a theme applies</h2>
 <p><code>ThemeManager</code> holds the light and dark theme every window starts with, and the
 mode (<code>System</code>, <code>Light</code>, <code>Dark</code>) that picks one; the system's

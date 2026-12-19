@@ -116,7 +116,7 @@ fun commandPalette(
     add(list)
     current.styles.apply(this, "palette")
     style()
-}
+}.motion(theme.motion.dialog)
 
 /** Adds a [commandPalette] to this element; where only decides which elements keys go on to. */
 fun ParentElement.commandPalette(

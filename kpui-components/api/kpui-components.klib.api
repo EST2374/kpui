@@ -101,6 +101,34 @@ final class dev.kpui/Metrics { // dev.kpui/Metrics|null[0]
     final fun toString(): kotlin/String // dev.kpui/Metrics.toString|toString(){}[0]
 }
 
+final class dev.kpui/Motion { // dev.kpui/Motion|null[0]
+    constructor <init>(dev.kpui/PopoverMotion = ..., dev.kpui/PopoverMotion = ..., dev.kpui/PopoverMotion = ..., dev.kpui/PopoverMotion = ...) // dev.kpui/Motion.<init>|<init>(dev.kpui.PopoverMotion;dev.kpui.PopoverMotion;dev.kpui.PopoverMotion;dev.kpui.PopoverMotion){}[0]
+
+    final val dialog // dev.kpui/Motion.dialog|{}dialog[0]
+        final fun <get-dialog>(): dev.kpui/PopoverMotion // dev.kpui/Motion.dialog.<get-dialog>|<get-dialog>(){}[0]
+    final val menu // dev.kpui/Motion.menu|{}menu[0]
+        final fun <get-menu>(): dev.kpui/PopoverMotion // dev.kpui/Motion.menu.<get-menu>|<get-menu>(){}[0]
+    final val sheet // dev.kpui/Motion.sheet|{}sheet[0]
+        final fun <get-sheet>(): dev.kpui/PopoverMotion // dev.kpui/Motion.sheet.<get-sheet>|<get-sheet>(){}[0]
+    final val tooltip // dev.kpui/Motion.tooltip|{}tooltip[0]
+        final fun <get-tooltip>(): dev.kpui/PopoverMotion // dev.kpui/Motion.tooltip.<get-tooltip>|<get-tooltip>(){}[0]
+
+    final fun component1(): dev.kpui/PopoverMotion // dev.kpui/Motion.component1|component1(){}[0]
+    final fun component2(): dev.kpui/PopoverMotion // dev.kpui/Motion.component2|component2(){}[0]
+    final fun component3(): dev.kpui/PopoverMotion // dev.kpui/Motion.component3|component3(){}[0]
+    final fun component4(): dev.kpui/PopoverMotion // dev.kpui/Motion.component4|component4(){}[0]
+    final fun copy(dev.kpui/PopoverMotion = ..., dev.kpui/PopoverMotion = ..., dev.kpui/PopoverMotion = ..., dev.kpui/PopoverMotion = ...): dev.kpui/Motion // dev.kpui/Motion.copy|copy(dev.kpui.PopoverMotion;dev.kpui.PopoverMotion;dev.kpui.PopoverMotion;dev.kpui.PopoverMotion){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/Motion.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/Motion.hashCode|hashCode(){}[0]
+    final fun scaled(kotlin/Float): dev.kpui/Motion // dev.kpui/Motion.scaled|scaled(kotlin.Float){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Motion.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/Motion.Companion|null[0]
+        final val None // dev.kpui/Motion.Companion.None|{}None[0]
+            final fun <get-None>(): dev.kpui/Motion // dev.kpui/Motion.Companion.None.<get-None>|<get-None>(){}[0]
+    }
+}
+
 final class dev.kpui/Palette { // dev.kpui/Palette|null[0]
     constructor <init>(dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color, dev.kpui/Color) // dev.kpui/Palette.<init>|<init>(dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color;dev.kpui.Color){}[0]
 
@@ -185,12 +213,14 @@ final class dev.kpui/StyleSheetBuilder { // dev.kpui/StyleSheetBuilder|null[0]
 }
 
 final class dev.kpui/Theme { // dev.kpui/Theme|null[0]
-    constructor <init>(kotlin/String, kotlin/Boolean, dev.kpui/Palette, dev.kpui/Metrics = ..., dev.kpui/StyleSheet = ...) // dev.kpui/Theme.<init>|<init>(kotlin.String;kotlin.Boolean;dev.kpui.Palette;dev.kpui.Metrics;dev.kpui.StyleSheet){}[0]
+    constructor <init>(kotlin/String, kotlin/Boolean, dev.kpui/Palette, dev.kpui/Metrics = ..., dev.kpui/StyleSheet = ..., dev.kpui/Motion = ...) // dev.kpui/Theme.<init>|<init>(kotlin.String;kotlin.Boolean;dev.kpui.Palette;dev.kpui.Metrics;dev.kpui.StyleSheet;dev.kpui.Motion){}[0]
 
     final val isDark // dev.kpui/Theme.isDark|{}isDark[0]
         final fun <get-isDark>(): kotlin/Boolean // dev.kpui/Theme.isDark.<get-isDark>|<get-isDark>(){}[0]
     final val metrics // dev.kpui/Theme.metrics|{}metrics[0]
         final fun <get-metrics>(): dev.kpui/Metrics // dev.kpui/Theme.metrics.<get-metrics>|<get-metrics>(){}[0]
+    final val motion // dev.kpui/Theme.motion|{}motion[0]
+        final fun <get-motion>(): dev.kpui/Motion // dev.kpui/Theme.motion.<get-motion>|<get-motion>(){}[0]
     final val name // dev.kpui/Theme.name|{}name[0]
         final fun <get-name>(): kotlin/String // dev.kpui/Theme.name.<get-name>|<get-name>(){}[0]
     final val palette // dev.kpui/Theme.palette|{}palette[0]
@@ -203,7 +233,8 @@ final class dev.kpui/Theme { // dev.kpui/Theme|null[0]
     final fun component3(): dev.kpui/Palette // dev.kpui/Theme.component3|component3(){}[0]
     final fun component4(): dev.kpui/Metrics // dev.kpui/Theme.component4|component4(){}[0]
     final fun component5(): dev.kpui/StyleSheet // dev.kpui/Theme.component5|component5(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/Boolean = ..., dev.kpui/Palette = ..., dev.kpui/Metrics = ..., dev.kpui/StyleSheet = ...): dev.kpui/Theme // dev.kpui/Theme.copy|copy(kotlin.String;kotlin.Boolean;dev.kpui.Palette;dev.kpui.Metrics;dev.kpui.StyleSheet){}[0]
+    final fun component6(): dev.kpui/Motion // dev.kpui/Theme.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Boolean = ..., dev.kpui/Palette = ..., dev.kpui/Metrics = ..., dev.kpui/StyleSheet = ..., dev.kpui/Motion = ...): dev.kpui/Theme // dev.kpui/Theme.copy|copy(kotlin.String;kotlin.Boolean;dev.kpui.Palette;dev.kpui.Metrics;dev.kpui.StyleSheet;dev.kpui.Motion){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/Theme.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kpui/Theme.hashCode|hashCode(){}[0]
     final fun styled(kotlin/Function1<dev.kpui/StyleSheetBuilder, kotlin/Unit>): dev.kpui/Theme // dev.kpui/Theme.styled|styled(kotlin.Function1<dev.kpui.StyleSheetBuilder,kotlin.Unit>){}[0]
