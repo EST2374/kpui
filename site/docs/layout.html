@@ -89,12 +89,17 @@ GPUI does. Both make the same elements and can be mixed.</p>
         .child(text(&quot;Inbox&quot;).semibold())
         .child(spacer())
         .child(button(if (open) &quot;Close&quot; else &quot;Open&quot;).onClick { toggle() })</code></pre>
+<p>Where a block writes <code>if</code>, a chain writes
+<code>.applyIf(open) { bg(theme.palette.surfaceHover) }</code>, and
+<code>.applyNotNull(badge) { text(it) }</code> for a value that may be missing. Both
+return the element, so the chain goes on.</p>
 
 <h2 id="units">Sizes and the spacing scale</h2>
 <p>Lengths are logical pixels (<code>16.px</code>) or percentages (<code>50.percent</code>). A
 whole number is that many steps of the theme's spacing unit, 4 px by default:
 <code>gap(2)</code> is 8 px, <code>p(4)</code> 16 px. A theme with another unit scales every
-spacing written that way.</p>
+spacing written that way. A number with a fraction is a part of a step: <code>gap(1.5f)</code>
+is 6 px.</p>
 
 <h2 id="flexbox">Blocks and flexbox</h2>
 <p>A <code>div</code> is a block: it stacks its children at full width, like a column without

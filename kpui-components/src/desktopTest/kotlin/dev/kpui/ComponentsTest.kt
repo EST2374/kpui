@@ -497,6 +497,29 @@ class ComponentsTest {
     }
 
     @Test
+    fun aNumberWithAFractionIsAPartOfAStep() {
+        ThemeManager.mode = ThemeMode.Light
+        val steps = div().gap(1.5f).gapX(0.5f).gapY(2.5f).size(1.5f).size(2.5f, 3.5f).w(10.5f).h(0.5f)
+            .minW(0.25f).minH(1.5f).maxW(30.5f).maxH(20.5f)
+            .p(1.5f).p(0.5f, 2.5f).px(1.5f).py(0.5f).pt(2.5f).pr(3.5f).pb(4.5f).pl(5.5f)
+            .m(0.5f).mx(1.5f).my(2.5f).mt(-0.5f).mr(3.5f).mb(4.5f).ml(5.5f)
+            .rounded(1.5f).roundedT(0.5f).roundedB(2.5f)
+        val pixels = div {
+            gap(6.px); gapX(2.px); gapY(10.px); size(6.px); size(10.px, 14.px); w(42.px); h(2.px)
+            minW(1.px); minH(6.px); maxW(122.px); maxH(82.px)
+            p(6.px); p(2.px, 10.px); px(6.px); py(2.px); pt(10.px); pr(14.px); pb(18.px); pl(22.px)
+            m(2.px); mx(6.px); my(10.px); mt((-2).px); mr(14.px); mb(18.px); ml(22.px)
+            rounded(6.px); roundedT(2.px); roundedB(10.px)
+        }
+        assertEquals(pixels.style, steps.style)
+        // Of the theme's unit, like whole steps.
+        ThemeManager.light = Theme.light().copy(metrics = Metrics(spacingUnit = 5.px))
+        assertEquals(7.5f, div().gap(1.5f).style.gapX)
+        ThemeManager.light = ThemeManager.light.styled { rule("snug") { p(0.5f) } }
+        assertEquals(2.5f, div().styleClass("snug").style.padding.left)
+    }
+
+    @Test
     fun aComponentInAChainInsideABlockIsAddedOnce() {
         // In a block every builder adds its element to the block's element; `child` then moves
         // the button from there into the card.

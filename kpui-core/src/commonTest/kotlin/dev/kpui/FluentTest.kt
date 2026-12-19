@@ -93,6 +93,33 @@ class FluentTest {
     }
 
     @Test
+    fun aConditionInAChainIsAnIfInABlock() {
+        fun row(selected: Boolean, badge: String?): Div = div().row().px(4.px)
+            .applyIf(selected) { bg(red).textColor(blue) }
+            .applyNotNull(badge) { text(it) }
+            .gap(2.px)
+        fun block(selected: Boolean, badge: String?): Div = div {
+            row(); px(4.px)
+            if (selected) { bg(red); textColor(blue) }
+            if (badge != null) text(badge)
+            gap(2.px)
+        }
+        for (selected in listOf(false, true)) for (badge in listOf(null, "3")) {
+            assertEquals(describe(block(selected, badge)), describe(row(selected, badge)), "selected $selected, badge $badge")
+        }
+        assertEquals(red, row(true, null).style.background)
+        assertEquals(null, row(false, null).style.background)
+        assertEquals(1, row(false, "3").children.size)
+        // The chain goes on with the type it had, and the same works where styles are refined.
+        val label: Text = text("a").applyIf(true) { bold() }.applyNotNull(12.px) { size(it) }.color(red)
+        assertEquals(FontWeight.Bold, label.style.fontWeight)
+        assertEquals(12f, label.style.fontSize)
+        val scope = StyleScope(Style())
+        div().hover { applyIf(true) { bg(blue) }.applyIf(false) { bg(red) } }.hoverStyle!!.invoke(scope)
+        assertEquals(blue, scope.style.background)
+    }
+
+    @Test
     fun aChainKeepsTheTypeItStartedWith() {
         val label: Text = text("a").bold().w(40.px).color(red).size(12.px).ellipsis()
         assertEquals(FontWeight.Bold, label.style.fontWeight)

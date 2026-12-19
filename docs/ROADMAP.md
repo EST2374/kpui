@@ -449,8 +449,11 @@ Decisions that the design left open or that turned out differently:
 - `Text.size`/`color`/`weight`, `Icon.stroke`, `Img.fit` and the functions of `TextInput`
   return their element too, and `surface()` takes its block optionally.
 
-Still open: there is no `when(condition) { }` for chains as GPUI has it (`apply { if ... }`
-does it), and the scale has no half steps (`gap(6.px)` instead of Tailwind's `1.5`).
+Both things left open at first followed on 2026-12-19. A chain takes a condition with
+`applyIf(condition) { }` and a value that may be missing with `applyNotNull(value) { }`
+(GPUI's `when` and `when_some`; `when` is a keyword in Kotlin). The scale takes parts of a
+step as a `Float`, the type every other fraction in the DSL has (`opacity(0.5f)`):
+`gap(1.5f)` is Tailwind's `1.5`. A text's `size(1.5f)` is a compile error like its `size(14)`.
 
 ### M4 · Platform-neutral text pipeline
 

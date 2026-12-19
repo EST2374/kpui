@@ -87,6 +87,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The camera example records videos (with sound, a light, the self-timer and the volume
   keys), has an exposure slider beside the focus ring and a level with the grid; a swipe
   across the preview changes between photo and video, one up or down turns the camera.
+- Chains take conditions: `applyIf(condition) { }` runs its block on the element when the
+  condition holds and `applyNotNull(value) { }` when the value is there, and both return the
+  element, so the chain goes on (`kpui-core`; GPUI's `when` and `when_some`). The spacing
+  scale takes parts of a step: `gap(1.5f)`, `p(0.5f)`, `rounded(1.5f)` and the others
+  (`kpui-components`).
 - `kpui-core`: a terminal (roadmap K14). `Terminal` keeps a grid of cells with a scrollback and
   understands what `xterm` does (cursor moves, erasing, scroll regions, 16, 256 and 24-bit
   colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`

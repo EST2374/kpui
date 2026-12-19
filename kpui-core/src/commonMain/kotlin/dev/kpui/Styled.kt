@@ -20,6 +20,39 @@ interface Styled {
 class StyleScope(override val style: Style) : Styled
 
 // ---------------------------------------------------------------------------------------------
+// Conditions in a chain
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Runs [block] on this when [condition] holds, and returns this either way: what `if` is in a
+ * block, for a chain, which it would otherwise end.
+ *
+ * ```
+ * div().row().px(4).applyIf(selected) { bg(accent).textColor(onAccent) }.child(text(name))
+ * ```
+ *
+ * GPUI calls it `when`, which Kotlin keeps for itself.
+ */
+inline fun <S : Styled> S.applyIf(condition: Boolean, block: S.() -> Unit): S {
+    if (condition) block()
+    return this
+}
+
+/**
+ * Runs [block] on this with [value] unless that is `null`, and returns this either way: an
+ * icon only where there is one, a badge only for a count (GPUI's `when_some`). The block is
+ * the element's, so builders in it add to the element.
+ *
+ * ```
+ * div().row().gap(8.px).applyNotNull(badge) { text(it) }.child(text(label))
+ * ```
+ */
+inline fun <S : Styled, T : Any> S.applyNotNull(value: T?, block: S.(T) -> Unit): S {
+    if (value != null) block(value)
+    return this
+}
+
+// ---------------------------------------------------------------------------------------------
 // Display and flexbox
 // ---------------------------------------------------------------------------------------------
 
