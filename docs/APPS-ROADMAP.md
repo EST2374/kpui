@@ -1576,6 +1576,37 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   and keeps to its usage policy), pan and pinch (K9, I4), the current place, search
   (Nominatim), and opening `geo:` links from other apps. Offline areas and routing come later,
   if at all.
+- **Built, not yet checked on a phone or against the real servers.** `maps/` in
+  `examples/apps`. The map is raster tiles from `tile.openstreetmap.org`, placed by a camera
+  (a point and a real-numbered zoom) that a drag moves, two fingers, the wheel, a double tap
+  and two buttons zoom, and a flick lets glide on; the tiles come from the level nearest to
+  the zoom, and after zooming in the level left stays underneath until the closer tiles
+  have come. A search field with a panel of results, a card for the place shown, a pin on a
+  long press, the phone's place with how sure the phone is of it, a scale, and `geo:` links
+  in (points, labels, words to search for) and out ("Open in another app").
+  What the servers' operators ask is kept in code and in tests. For the tiles
+  ([tile usage policy](https://operations.osmfoundation.org/policies/tiles/)): the app's own
+  `User-Agent` and no `Referer` (`UrlHttp`), a disk cache that goes by the server's
+  `Cache-Control` and `Expires`, asks again with `If-None-Match` and keeps a tile seven days
+  when the server says nothing (`WebTiles`, `TileStore`), only the tiles in view, two
+  requests at a time, a minute's silence after a refusal, no offline download, and
+  "© OpenStreetMap contributors" in view at all times, the card and the panel moving out of
+  its way. For the search
+  ([Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/)): it
+  runs only when the user sends it off, never per key, at most once a second, the same
+  words are answered from memory, and the last places chosen are kept. Both servers are
+  settings of the app, so either can be changed or switched off without a new build. The
+  policy counts the one request a second for the app as a whole: fine for an example, while
+  an app with many users needs a geocoder of its own, which the setting is for.
+  On Android `MapsActivity` ("kpui Maps") with `LocationManager` (no Google services) and
+  `ACCESS_FINE_LOCATION` as the one new permission, asked for on the first tap of the
+  button; the rough place does as well. On the desktop `runMaps`, with `--sample` an island
+  drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
+  answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
+  screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
+  cannot reach), tiles at the screen's density (a phone shows 256 pixels on 256 dp, readable
+  but soft; vector tiles would be the real answer), a dark map, turning the map, and what
+  the item itself leaves for later.
 
 ### W9 · Settings (maybe)
 

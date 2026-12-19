@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The maps (W8) show the phone's place to the metre when the user allows that; the rough
+         place does as well. Asked for only when the user taps the button for it. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -452,6 +455,28 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The maps app (W8): an icon of its own, and the app that takes geo: links. -->
+        <activity
+            android:name=".MapsActivity"
+            android:icon="@mipmap/ic_maps"
+            android:label="@string/maps_name"
+            android:taskAffinity="dev.kpui.examples.maps"
+            android:launchMode="singleTask"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
             </intent-filter>
         </activity>
 

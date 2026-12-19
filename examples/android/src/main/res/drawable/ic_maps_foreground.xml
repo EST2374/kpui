@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A pin standing on a folded map. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M34,66 l12,-5 l16,5 l12,-5 v14 l-12,5 l-16,-5 l-12,5 z M46,61 v14 M62,66 v14" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"
+        android:pathData="M54,60 c0,0 -11,-10 -11,-19 a11,11 0 0 1 22,0 c0,9 -11,19 -11,19 z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,41 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+</vector>

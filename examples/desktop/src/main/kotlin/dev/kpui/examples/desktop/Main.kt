@@ -42,7 +42,7 @@ import kotlin.system.exitProcess
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
- * `--app=pdf` (a made-up document) or
+ * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps; `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones;
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -194,6 +194,29 @@ fun main(args: Array<String>) {
             )
             window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }
             model.start()
+        }
+        "maps" -> application {
+            // OpenStreetMap's tiles and search for real, kept under the user's cache folder as
+            // the tile server's policy asks; or, with `--sample`, an island drawn here that
+            // asks nobody. The desktop cannot tell where it is, so there is no button for that.
+            val sample = "--sample" in args
+            val http = if (sample) dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile) else dev.kpui.examples.apps.maps.UrlHttp()
+            val store = if (sample) null else dev.kpui.examples.apps.maps.TileStore(File(System.getProperty("user.home"), ".cache/kpui-maps/tiles"))
+            val settings = if (sample) SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0"), "maps-sample") else Kpui.settings("maps")
+            val platform = object : dev.kpui.examples.apps.maps.MapsPlatform {
+                override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit) = AutoCloseable { }
+
+                override fun open(link: String): Boolean = runCatching {
+                    // A browser takes web pages; nothing here takes a geo: link.
+                    if (!link.startsWith("https://")) return false
+                    java.awt.Desktop.getDesktop().browse(java.net.URI(link))
+                    true
+                }.getOrDefault(false)
+            }
+            val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)
+            if (store != null) Thread({ store.trim() }, "kpui-maps-trim").apply { isDaemon = true }.start()
+            window(title = "Maps", width = 1000, height = 760) { dev.kpui.examples.apps.maps.MapsView(model) }
+            model.resume()
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.

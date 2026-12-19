@@ -1,0 +1,964 @@
+package dev.kpui.examples.apps
+
+import com.sun.net.httpserver.HttpServer
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.maps.GeoBox
+import dev.kpui.examples.apps.maps.GeoLink
+import dev.kpui.examples.apps.maps.GeoPoint
+import dev.kpui.examples.apps.maps.HttpAnswer
+import dev.kpui.examples.apps.maps.MapCamera
+import dev.kpui.examples.apps.maps.MapDefaults
+import dev.kpui.examples.apps.maps.MapFix
+import dev.kpui.examples.apps.maps.MapPlace
+import dev.kpui.examples.apps.maps.MapsModel
+import dev.kpui.examples.apps.maps.MapsPlatform
+import dev.kpui.examples.apps.maps.MapsScreen
+import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.Mercator
+import dev.kpui.examples.apps.maps.Nominatim
+import dev.kpui.examples.apps.maps.PlaceKind
+import dev.kpui.examples.apps.maps.SampleMapServer
+import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.ScaleBar
+import dev.kpui.examples.apps.maps.TileId
+import dev.kpui.examples.apps.maps.TileStore
+import dev.kpui.examples.apps.maps.UrlHttp
+import dev.kpui.examples.apps.maps.WebTiles
+import dev.kpui.examples.apps.maps.mapsThemes
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.Base64
+import kotlin.math.abs
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * W8 of APPS-ROADMAP.md: the map moves under the finger and the wheel, shows only the tiles in
+ * view, keeps them as the tile server's policy asks, searches only when a search is sent off
+ * and not more than once a second, shows the phone's place, and takes `geo:` links. The
+ * servers are [SampleMapServer], which answers as a tile server and Nominatim would; nothing
+ * here asks a real one.
+ */
+class MapsTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private val folders = ArrayList<File>()
+
+    // The smallest picture there is: every tile of the tests is this one pixel.
+    private val pixel = Base64.getDecoder().decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    )
+
+    @BeforeTest
+    fun start() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+        // The loader is the process's: what another test loaded would not be asked for here.
+        Kpui.images.clear()
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        folders.forEach { it.deleteRecursively() }
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private fun folder(): File = Files.createTempDirectory("kpui-maps-test").toFile().also { folders.add(it) }
+
+    private val town = "0.5\t0.5\t15.0"
+
+    private class Phone : MapsPlatform {
+        var onFix: ((MapFix) -> Unit)? = null
+        var closed = 0
+        val opened = ArrayList<String>()
+
+        override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
+            this.onFix = onFix
+            return AutoCloseable {
+                this.onFix = null
+                closed++
+            }
+        }
+
+        override fun open(link: String): Boolean {
+            opened.add(link)
+            return true
+        }
+    }
+
+    /** A user who allows the rough location when asked, unless [state] is a refusal for good. */
+    private class User(var state: PermissionState) : PlatformAsker {
+        val asked = ArrayList<PermissionRequest>()
+        var settingsOpened = 0
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <A> ask(request: PlatformRequest<A>): A {
+            request as PermissionRequest
+            asked.add(request)
+            if (request.ask && state == PermissionState.Denied) state = PermissionState.Granted
+            return PermissionAnswer(
+                request.permissions.associateWith { if (it == MapsModel.COARSE_LOCATION) state else PermissionState.Denied },
+            ) as A
+        }
+
+        override suspend fun openSettings() {
+            settingsOpened++
+            state = PermissionState.Granted
+        }
+    }
+
+    private class Opened(val window: HeadlessWindow, val model: MapsModel, val server: SampleMapServer, val settings: SettingsStore)
+
+    private var now = 1_000_000L
+
+    private fun open(
+        server: SampleMapServer = SampleMapServer { pixel },
+        settings: SettingsStore = SettingsStore.inMemory(mapOf("camera" to town)),
+        store: TileStore? = null,
+        phone: Phone? = null,
+        user: User? = null,
+    ): Opened {
+        val model = MapsModel(server, store, settings, phone, user, clock = { now }, language = "en")
+        val view = MapsView(model, mapsThemes(ThemeMode.Light))
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        host = window
+        window.loaded()
+        return Opened(window, model, server, settings)
+    }
+
+    private fun HeadlessWindow.settle() {
+        advance(0)
+        renderFrame()
+    }
+
+    /** Renders until no picture is on its way: tiles are read off the UI thread. */
+    private fun HeadlessWindow.loaded() {
+        repeat(600) {
+            settle()
+            if (Kpui.images.pendingCount == 0) {
+                settle()
+                return
+            }
+            Thread.sleep(5)
+        }
+        error("tiles are still loading")
+    }
+
+    private fun HeadlessWindow.slide() {
+        advance(Nav.SLIDE_MILLIS.toLong())
+        renderFrame()
+    }
+
+    private fun near(expected: Double, actual: Double, by: Double = 1e-6) =
+        assertTrue(abs(expected - actual) <= by, "expected $expected, was $actual")
+
+    // -----------------------------------------------------------------------------------------
+    // The projection and the camera
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun theProjectionGoesBothWays() {
+        near(0.5, Mercator.x(0.0))
+        near(0.5, Mercator.y(0.0))
+        near(0.0, Mercator.y(Mercator.MAX_LATITUDE), 1e-6)
+        near(1.0, Mercator.y(-90.0), 1e-6)
+        for (point in listOf(GeoPoint(47.0708, 15.4395), GeoPoint(-33.86, 151.21), GeoPoint(64.1, -21.9))) {
+            near(point.latitude, Mercator.latitude(Mercator.y(point.latitude)))
+            near(point.longitude, Mercator.longitude(Mercator.x(point.longitude)))
+        }
+        // A tile of level 0 is the world: 40,075 km in 256 pixels at the equator.
+        near(156_543.03, Mercator.metresPerPixel(0.0, 0f), 0.01)
+        assertEquals("47.07080° N, 15.43950° E", GeoPoint(47.0708, 15.4395).label())
+        assertEquals("33.86000° S, 70.50000° W", GeoPoint(-33.86, -70.5).label())
+    }
+
+    @Test
+    fun zoomingKeepsThePointUnderTheFinger() {
+        val camera = MapCamera(GeoPoint(47.0, 15.0), 12f)
+        val under = camera.pointAt(120f, -80f)
+        val closer = camera.zoomed(14.5f, 120f, -80f)
+        val still = closer.pointAt(120f, -80f)
+        near(under.latitude, still.latitude)
+        near(under.longitude, still.longitude)
+        assertEquals(14.5f, closer.zoom)
+        // The middle moved towards the finger.
+        assertTrue(closer.center.longitude > camera.center.longitude)
+        assertEquals(MapCamera.MAX_ZOOM, camera.zoomed(99f).zoom)
+        assertEquals(MapCamera.MIN_ZOOM, camera.zoomed(-5f).zoom)
+        // Dragged to the right, the map shows what lies to the west.
+        assertTrue(camera.moved(100f, 0f).center.longitude < 15.0)
+        near(100.0, camera.offsetX(camera.moved(-100f, 0f).center).toDouble(), 0.01)
+    }
+
+    @Test
+    fun theTilesCoverTheBoxAndMeet() {
+        val camera = MapCamera(SampleTown.point(130.0, -70.0), 15.3f)
+        val tiles = camera.tiles(390f, 700f, MapDefaults.MAX_LEVEL)
+        assertTrue(tiles.all { it.tile.level == 15 }, "the level nearest to the zoom")
+        assertTrue(tiles.minOf { it.left } <= -195f && tiles.maxOf { it.left + it.width } >= 195f)
+        assertTrue(tiles.minOf { it.top } <= -350f && tiles.maxOf { it.top + it.height } >= 350f)
+        // No more than what the box shows: nothing is fetched ahead.
+        val size = (Mercator.worldSize(15.3f) / (1 shl 15)).toFloat()
+        assertTrue(tiles.all { it.left < 195f && it.left + it.width > -195f - size && it.top < 350f && it.top + it.height > -350f - size })
+        assertTrue(tiles.size <= 12, "${tiles.size} tiles for a phone's screen")
+        // Neighbours share an edge to the pixel.
+        val rows = tiles.groupBy { it.top }
+        for (row in rows.values) {
+            val sorted = row.sortedBy { it.left }
+            for (i in 1 until sorted.size) assertEquals(sorted[i - 1].left + sorted[i - 1].width, sorted[i].left)
+        }
+        assertEquals(tiles.size, tiles.map { it.key }.toSet().size)
+
+        // Past the deepest level the tiles of that level are stretched.
+        assertTrue(MapCamera(GeoPoint(0.0, 0.0), 20f).tiles(390f, 700f, 19).all { it.tile.level == 19 && it.width > 400f })
+        // At the date line the columns go round the world.
+        val world = MapCamera(GeoPoint(0.0, 179.9), 3f).tiles(600f, 300f, 19)
+        assertTrue(world.all { it.tile.x in 0..7 && it.tile.y in 0..7 })
+        assertTrue(world.any { it.tile.x == 0 } && world.any { it.tile.x == 7 })
+        assertEquals(TileId(2, 1, 3), TileId(3, 3, 6).parent)
+        assertNull(TileId(0, 0, 0).parent)
+    }
+
+    @Test
+    fun aBoxIsFittedAndAScaleIsRound() {
+        val island = SampleTown.places.last().box!!
+        val camera = MapCamera.fitting(island, 390f, 700f)
+        // 6.8 km across in at most 312 of 390 pixels.
+        assertTrue(Mercator.metresPerPixel(0.0, camera.zoom) * 390 * 0.8 >= 6_800 * 0.99, "zoom ${camera.zoom}")
+        assertTrue(camera.zoom > 12f)
+        assertEquals(18f, MapCamera.fitting(GeoBox(0.0, 0.00001, 0.0, 0.00001), 390f, 700f).zoom, "a house is not shown closer than its street")
+
+        val bar = ScaleBar.fitting(0.0, 15f)
+        assertEquals("200 m", bar.label)
+        assertTrue(bar.pixels in 30f..96f)
+        assertEquals("2000 km", ScaleBar.fitting(0.0, 2f).label)
+        assertEquals("10 m", ScaleBar.fitting(0.0, 19f, 60f).label)
+    }
+
+    @Test
+    fun geoLinksAreRead() {
+        assertEquals(GeoLink(GeoPoint(47.0708, 15.4395)), GeoLink.parse("geo:47.0708,15.4395"))
+        assertEquals(GeoLink(GeoPoint(47.0708, 15.4395), zoom = 17f), GeoLink.parse("geo:47.0708,15.4395?z=17"))
+        assertEquals(GeoLink(GeoPoint(47.0708, 15.4395)), GeoLink.parse("geo:47.0708,15.4395,350;crs=wgs84;u=20"))
+        assertEquals(GeoLink(GeoPoint(47.0708, 15.4395), label = "Town hall"), GeoLink.parse("geo:0,0?q=47.0708,15.4395(Town+hall)"))
+        assertEquals(GeoLink(GeoPoint(47.0708, 15.4395), label = "Café Müller"), GeoLink.parse("geo:0,0?q=47.0708,15.4395(Caf%C3%A9%20M%C3%BCller)"))
+        assertEquals(GeoLink(null, query = "Hauptplatz 1, Graz"), GeoLink.parse("geo:0,0?q=Hauptplatz%201%2C%20Graz"))
+        assertEquals(GeoLink(GeoPoint(47.0, 15.0), query = "pharmacy"), GeoLink.parse("GEO:47.0,15.0?q=pharmacy"))
+        assertNull(GeoLink.parse("geo:"))
+        assertNull(GeoLink.parse("geo:north,east"))
+        assertNull(GeoLink.parse("geo:91,0"))
+        assertNull(GeoLink.parse("https://example.org/47.0,15.0"))
+
+        val link = GeoLink.of(MapPlace("Café Müller", "Graz", GeoPoint(47.0708, 15.4395)))
+        assertEquals("geo:47.070800,15.439500?q=47.070800,15.439500(Caf%C3%A9%20M%C3%BCller)", link)
+        assertEquals(GeoLink(GeoPoint(47.0708, 15.4395), label = "Café Müller"), GeoLink.parse(link))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Tiles: what the tile server's policy asks
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aTileIsFreshAsLongAsTheServerSays() {
+        fun answer(vararg headers: Pair<String, String>) = HttpAnswer(200, pixel, mapOf(*headers))
+        assertEquals(5_000L + 3_600_000L, WebTiles.freshUntil(answer("cache-control" to "public, max-age=3600"), 5_000L))
+        assertEquals(784_111_777_000L, WebTiles.freshUntil(answer("expires" to "Sun, 06 Nov 1994 08:49:37 GMT"), 5_000L))
+        assertEquals(5_000L + 60_000L, WebTiles.freshUntil(answer("cache-control" to "max-age=60", "expires" to "Sun, 06 Nov 1994 08:49:37 GMT"), 5_000L))
+        assertEquals(5_000L + WebTiles.KEEP_MILLIS, WebTiles.freshUntil(answer(), 5_000L), "seven days when the server says nothing")
+        assertEquals(5_000L + WebTiles.KEEP_MILLIS, WebTiles.freshUntil(answer("expires" to "soon"), 5_000L))
+        assertEquals(5_000L, WebTiles.freshUntil(answer("cache-control" to "no-cache"), 5_000L))
+    }
+
+    @Test
+    fun aTileIsFetchedOnceAndAskedAgainOnlyWhenItIsStale() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val directory = folder()
+        val tiles = WebTiles(MapDefaults.TILES, server, TileStore(directory), clock = { now })
+        val tile = TileId(15, 16384, 16384)
+        assertEquals("https://tile.openstreetmap.org/15/16384/16384.png", tiles.url(tile))
+
+        assertContentEquals(pixel, tiles.bytes(tile))
+        assertEquals(listOf("https://tile.openstreetmap.org/15/16384/16384.png"), server.asked)
+        // What the first request carries: nothing that tells the server not to cache, no referrer.
+        val first = server.sent.single().keys.map { it.lowercase() }
+        assertFalse("cache-control" in first || "pragma" in first || "referer" in first, "$first")
+        assertFalse("if-none-match" in first)
+
+        // Fresh for the hour the server said: no request, also not after a restart.
+        now += 3_599_000
+        assertContentEquals(pixel, tiles.bytes(tile))
+        assertContentEquals(pixel, WebTiles(MapDefaults.TILES, server, TileStore(directory), clock = { now }).bytes(tile))
+        assertEquals(1, server.asked.size)
+
+        // Stale: asked with what the server said last, answered without a picture.
+        now += 2_000
+        assertContentEquals(pixel, tiles.bytes(tile))
+        assertEquals(2, server.asked.size)
+        assertEquals("\"1-15-16384-16384\"", server.sent[1]["If-None-Match"])
+        // And that answer made it fresh again.
+        assertContentEquals(pixel, tiles.bytes(tile))
+        assertEquals(2, server.asked.size)
+
+        // The map changed: the stale tile is replaced.
+        val changed = pixel + byteArrayOf(0)
+        val other = SampleMapServer { changed }.also { it.version = 2 }
+        val again = WebTiles(MapDefaults.TILES, other, TileStore(directory), clock = { now })
+        assertContentEquals(pixel, again.bytes(tile), "still fresh")
+        now += 3_601_000
+        assertContentEquals(changed, again.bytes(tile))
+        assertEquals("\"1-15-16384-16384\"", other.sent.single()["If-None-Match"])
+        assertNull(again.trouble)
+
+        // Another server's tiles are others.
+        val elsewhere = WebTiles("https://tiles.example/{z}/{x}/{y}.png", server, TileStore(directory), clock = { now })
+        assertContentEquals(pixel, elsewhere.bytes(tile))
+        assertEquals("https://tiles.example/15/16384/16384.png", server.asked.last())
+    }
+
+    @Test
+    fun withoutAConnectionTheKeptTileShows() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val tiles = WebTiles(MapDefaults.TILES, server, TileStore(folder()), clock = { now })
+        val tile = TileId(15, 16384, 16384)
+        tiles.bytes(tile)
+        server.offline = true
+        now += 30L * 24 * 3_600_000
+        assertContentEquals(pixel, tiles.bytes(tile), "a month old, and still better than nothing")
+        assertEquals("No connection to the map server", tiles.trouble)
+        assertNull(tiles.bytes(TileId(15, 16385, 16384)), "a tile never seen cannot show")
+        server.offline = false
+        assertContentEquals(pixel, tiles.bytes(TileId(15, 16385, 16384)))
+        assertNull(tiles.trouble)
+
+        // A tile the server does not have is no trouble, and no picture.
+        val holes = WebTiles(MapDefaults.TILES, SampleMapServer { null }, null, clock = { now })
+        assertNull(holes.bytes(tile))
+        assertNull(holes.trouble)
+    }
+
+    @Test
+    fun aRefusalStopsTheRequestsForAMinute() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val tiles = WebTiles(MapDefaults.TILES, server, null, clock = { now })
+        server.refusal = 429
+        assertNull(tiles.bytes(TileId(15, 1, 1)))
+        assertEquals("The map server answered 429", tiles.trouble)
+        server.refusal = 0
+        assertNull(tiles.bytes(TileId(15, 2, 1)))
+        assertNull(tiles.bytes(TileId(15, 3, 1)))
+        assertEquals(1, server.asked.size, "nothing is asked while the server wants to be left alone")
+        now += WebTiles.PAUSE_MILLIS
+        assertContentEquals(pixel, tiles.bytes(TileId(15, 2, 1)))
+        assertEquals(2, server.asked.size)
+        assertNull(tiles.trouble)
+    }
+
+    @Test
+    fun theStoreKeepsWithinItsSize() {
+        val directory = folder()
+        val store = TileStore(directory, maxBytes = 4_000)
+        val tile = ByteArray(1_000)
+        for (i in 0 until 6) {
+            store.write("a/15/$i/0", dev.kpui.examples.apps.maps.StoredTile(tile, 5L, "\"e$i\"", null))
+            File(directory, "a/15/$i/0").setLastModified(1_000_000L + i * 1_000L)
+        }
+        assertEquals("\"e3\"", store.read("a/15/3/0")?.etag)
+        assertEquals(5L, store.read("a/15/3/0")?.expires)
+        store.trim()
+        assertNull(store.read("a/15/0/0"), "the oldest went first")
+        assertNotNull(store.read("a/15/5/0"))
+        assertTrue(directory.walkTopDown().filter { it.isFile }.sumOf { it.length() } <= 3_000 + 6 * 16)
+        assertNull(store.read("a/15/99/0"))
+    }
+
+    @Test
+    fun theClientNamesTheAppAndSendsNothingAgainstCaching() = runBlocking {
+        val seen = ArrayList<Map<String, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            synchronized(seen) { seen.add(exchange.requestHeaders.entries.associate { it.key.lowercase() to it.value.joinToString(",") }) }
+            if (exchange.requestHeaders.getFirst("If-None-Match") == "\"v1\"") {
+                exchange.responseHeaders.add("ETag", "\"v1\"")
+                exchange.sendResponseHeaders(304, -1)
+            } else {
+                exchange.responseHeaders.add("ETag", "\"v1\"")
+                exchange.responseHeaders.add("Cache-Control", "max-age=120")
+                exchange.sendResponseHeaders(200, pixel.size.toLong())
+                exchange.responseBody.use { it.write(pixel) }
+            }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val http = UrlHttp()
+            val url = "http://127.0.0.1:${server.address.port}/15/1/2.png"
+            val answer = http.get(url, mapOf("Accept" to "image/png"))
+            assertEquals(200, answer.status)
+            assertContentEquals(pixel, answer.body)
+            assertEquals("\"v1\"", answer.headers["etag"])
+            assertEquals("max-age=120", answer.headers["cache-control"])
+            val unchanged = http.get(url, mapOf("If-None-Match" to "\"v1\""))
+            assertEquals(304, unchanged.status)
+            assertEquals(0, unchanged.body.size)
+
+            val sent = seen.first()
+            assertEquals(MapDefaults.USER_AGENT, sent["user-agent"])
+            assertTrue(MapDefaults.USER_AGENT.startsWith("kpui-maps-example/"), "an app's own name, not a library's")
+            assertEquals("image/png", sent["accept"])
+            assertFalse("referer" in sent, "a referrer is for websites")
+            assertFalse("cache-control" in sent || "pragma" in sent, "$sent")
+            assertEquals("\"v1\"", seen[1]["if-none-match"])
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Search: what Nominatim's policy asks
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun theSearchWaitsASecondBetweenRequestsAndKeepsItsAnswers() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val waited = ArrayList<Long>()
+        val search = Nominatim(MapDefaults.SEARCH + "/", server, language = "de", clock = { now }, wait = { waited.add(it); now += it })
+
+        val parks = search.search("  entity   PARK ")
+        assertEquals(listOf("Entity Park"), parks.map { it.name })
+        assertEquals("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&accept-language=de&q=entity+PARK", server.asked.single())
+        assertEquals("application/json", server.sent.single()["Accept"])
+        assertEquals(emptyList<Long>(), waited, "the first search goes at once")
+
+        // The same words again: from memory.
+        assertEquals(parks, search.search("Entity park"))
+        assertEquals(1, search.requests)
+
+        // Other words 300 ms later wait for the rest of the second.
+        now += 300
+        assertEquals("Harbour", search.search("harbour").single().name)
+        assertEquals(listOf(700L), waited)
+        // And after a second they do not wait at all.
+        now += 1_000
+        search.search("lighthouse")
+        assertEquals(listOf(700L), waited)
+        assertEquals(3, search.requests)
+        assertEquals(emptyList(), search.search("   "))
+        assertEquals(3, search.requests)
+    }
+
+    @Test
+    fun nominatimsAnswersAreRead() {
+        val places = Nominatim.read(
+            """[{"place_id":1,"licence":"Data © OpenStreetMap contributors, ODbL 1.0.","lat":"47.0708101","lon":"15.4382786",
+               "category":"place","type":"square","name":"Hauptplatz","display_name":"Hauptplatz, Innere Stadt, Graz, Steiermark, 8010, Österreich",
+               "boundingbox":["47.0702","47.0714","15.4374","15.4391"]},
+               {"lat":"48.2","lon":"16.37","name":"","display_name":"Wien, Österreich"},
+               {"lat":"north","lon":"16.37","name":"Broken"},
+               {"lat":1.5,"lon":2.5,"name":"Numbers","display_name":"Somewhere else"}]""",
+        )
+        assertEquals(3, places.size)
+        assertEquals("Hauptplatz", places[0].name)
+        assertEquals("Innere Stadt, Graz, Steiermark, 8010, Österreich", places[0].detail)
+        assertEquals(GeoPoint(47.0708101, 15.4382786), places[0].point)
+        assertEquals(GeoBox(47.0702, 47.0714, 15.4374, 15.4391), places[0].box)
+        assertEquals("Wien" to "Österreich", places[1].name to places[1].detail)
+        assertNull(places[1].box)
+        assertEquals("Somewhere else", places[2].detail)
+        assertEquals(emptyList(), Nominatim.read("[]"))
+        assertTrue(runCatching { Nominatim.read("<html>Too many requests</html>") }.isFailure)
+        assertTrue(runCatching { Nominatim.read("{\"error\":\"x\"}") }.isFailure)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The app
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun theMapShowsTheTilesInViewAndWhoseMapItIs() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        assertTrue(window.shows("© OpenStreetMap contributors"))
+        assertTrue(window.shows("200 m"))
+        val asked = server.tilesAsked
+        val inView = model.camera.tiles(390f, 800f, 19)
+        assertEquals(inView.map { "https://tile.openstreetmap.org/${it.tile.level}/${it.tile.x}/${it.tile.y}.png" }.toSet(), asked.toSet())
+        assertEquals(asked.size, asked.toSet().size, "each tile once")
+        assertTrue(asked.size <= 12)
+        assertEquals(emptyList<String>(), server.searchesAsked)
+
+        // Rendering again asks for nothing.
+        window.loaded()
+        assertEquals(asked.size, server.tilesAsked.size)
+
+        // The credit opens the licence where the platform can open pages; here it has none to ask.
+        window.click("credit")
+        window.settle()
+    }
+
+    @Test
+    fun aDragMovesTheMapAndAFlingCarriesItOn() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2f
+        val y = box.y + box.height / 2f
+        val before = model.camera
+        window.window.mouseDown(x, y)
+        window.window.mouseMove(x + 60f, y + 20f)
+        window.window.mouseMove(x + 120f, y + 40f)
+        window.window.mouseUp(x + 120f, y + 40f)
+        window.settle()
+        near(-120.0, model.camera.offsetX(before.center).toDouble() * -1.0, 0.5)
+        near(120.0, model.camera.offsetX(before.center).toDouble(), 0.5)
+        near(40.0, model.camera.offsetY(before.center).toDouble(), 0.5)
+        assertEquals(before.zoom, model.camera.zoom)
+        // A mouse lets go without speed: the map rests, and where it rests is remembered.
+        assertEquals("${model.camera.x}\t${model.camera.y}\t15.0", opened.settings["camera"])
+        window.loaded()
+
+        // A finger's flick glides on and slows down.
+        val rested = model.camera
+        model.fling(1_500f, 0f)
+        window.advance(MapsModel.FRAME_MILLIS)
+        val one = model.camera.offsetX(rested.center)
+        near(24.0, one.toDouble(), 0.1)
+        window.advance(MapsModel.FRAME_MILLIS)
+        val two = model.camera.offsetX(rested.center) - one
+        assertTrue(two < one && two > 0f, "the second step is shorter: $one, $two")
+        repeat(200) { window.advance(MapsModel.FRAME_MILLIS) }
+        val far = model.camera.offsetX(rested.center)
+        assertTrue(far in 250f..350f, "glided $far pixels")
+        window.advance(1_000)
+        assertEquals(far, model.camera.offsetX(rested.center), "and then it rests")
+        assertEquals("${model.camera.x}\t${model.camera.y}\t15.0", opened.settings["camera"])
+
+        // A press stops a glide where it is.
+        model.fling(1_500f, 0f)
+        window.advance(MapsModel.FRAME_MILLIS)
+        model.press()
+        val stopped = model.camera
+        window.advance(1_000)
+        assertEquals(stopped, model.camera)
+        window.loaded()
+    }
+
+    @Test
+    fun theWheelZoomsAboutThePointerAndTheButtonsGlide() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val box = window.boundsOf("map")
+        val under = model.camera.pointAt(100f, -150f)
+        window.window.scroll(box.x + box.width / 2f + 100f, box.y + box.height / 2f - 150f, 0f, -200f)
+        window.settle()
+        assertEquals(16f, model.camera.zoom)
+        val still = model.camera.pointAt(100f, -150f)
+        near(under.latitude, still.latitude, 1e-7)
+        near(under.longitude, still.longitude, 1e-7)
+        // The wheel's steps are remembered once it stops turning.
+        assertEquals(town, opened.settings["camera"])
+        window.advance(400)
+        assertTrue(opened.settings["camera"]!!.endsWith("\t16.0"))
+        // The level left stays under the closer tiles until they have come, and costs no request:
+        // its tiles were on screen a moment ago.
+        assertEquals(15, model.backdrop)
+        window.loaded()
+        val asked = opened.server.tilesAsked
+        assertEquals(asked.size, asked.toSet().size)
+        assertEquals(model.camera.tiles(390f, 800f, 19).size, asked.count { "/16/" in it })
+        // A drag takes it away, and so does zooming out again.
+        model.panBy(4f, 0f)
+        assertNull(model.backdrop)
+        model.pinchBy(0f, 0f, 1.2f, 0f, 0f)
+        assertEquals(16, model.backdrop)
+        model.pinchBy(10f, 0f, -1.2f, 0f, 0f)
+        assertNull(model.backdrop)
+        window.loaded()
+
+        window.click("zoom-in")
+        window.advance(MapsModel.FRAME_MILLIS)
+        assertTrue(model.camera.zoom > 16f && model.camera.zoom < 17f, "on its way: ${model.camera.zoom}")
+        window.advance(MapsModel.ZOOM_MILLIS)
+        assertEquals(17f, model.camera.zoom)
+        window.loaded()
+        window.click("zoom-out")
+        window.advance(MapsModel.ZOOM_MILLIS + MapsModel.FRAME_MILLIS)
+        window.click("zoom-out")
+        window.advance(MapsModel.ZOOM_MILLIS + MapsModel.FRAME_MILLIS)
+        assertEquals(15f, model.camera.zoom)
+        window.loaded()
+
+        // A double click goes a level closer, where the pointer is.
+        window.window.mouseDown(box.x + 50f, box.y + 300f, clickCount = 2)
+        window.window.mouseUp(box.x + 50f, box.y + 300f, clickCount = 2)
+        window.advance(MapsModel.ZOOM_MILLIS + MapsModel.FRAME_MILLIS)
+        assertEquals(16f, model.camera.zoom)
+        window.loaded()
+    }
+
+    @Test
+    fun aSearchRunsOnlyWhenItIsSentOff() {
+        val opened = open()
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        for (typed in listOf("p", "pa", "par", "park")) {
+            model.type(typed)
+            window.settle()
+        }
+        assertEquals(emptyList<String>(), server.searchesAsked, "typing asks nobody")
+        assertNull(model.results)
+
+        window.click("search-go")
+        window.settle()
+        assertEquals(1, server.searchesAsked.size)
+        assertTrue(window.shows("Entity Park"))
+        assertTrue(window.shows("Search by Nominatim, © OpenStreetMap contributors"))
+
+        window.click("result-0")
+        window.settle()
+        // The panel fades away with what it showed, and takes no presses on its way.
+        assertTrue(window.shows("Search by Nominatim, © OpenStreetMap contributors"))
+        assertEquals(emptyList(), window.find { it.key == "result-0" })
+        window.loaded()
+        assertFalse(model.searchOpen)
+        assertEquals("Entity Park", model.place?.name)
+        assertTrue(window.shows("Entity Park"))
+        assertTrue(window.shows("0.00719° S, 0.00674° W"))
+        // The map went there, as close as the park is large.
+        near(0.0, model.camera.offsetX(SampleTown.point(-750.0, -800.0)).toDouble(), 0.5)
+        assertTrue(model.camera.zoom in 15f..17f, "zoom ${model.camera.zoom}")
+        assertEquals(1, opened.settings.lines("recents").size)
+
+        // The same words again cost no request; other words that find nothing say so.
+        window.click("search-go")
+        window.settle()
+        assertEquals(1, server.searchesAsked.size)
+        model.type("zebra")
+        model.submit()
+        window.settle()
+        // The second request waits for its second.
+        assertTrue(window.shows("Searching..."))
+        assertEquals(1, server.searchesAsked.size)
+        window.advance(Nominatim.GAP_MILLIS)
+        window.settle()
+        assertEquals(2, server.searchesAsked.size)
+        assertTrue(window.shows("Nothing found for \"zebra\"."))
+
+        // With nothing typed, the panel offers the last places.
+        window.click("search-clear")
+        window.settle()
+        assertTrue(window.shows("Last places"))
+        window.click("recent-0")
+        window.loaded()
+        assertEquals("Entity Park", model.place?.name)
+        assertEquals(2, server.searchesAsked.size, "a last place is not searched again")
+        model.openSearch()
+        window.settle()
+        window.click("recents-clear")
+        window.settle()
+        assertEquals(emptyList(), model.recents)
+        assertFalse(model.searchOpen && model.recents.isNotEmpty())
+        // The panel has nothing left to offer and fades away; nothing on it can be pressed.
+        assertEquals(emptyList(), window.find { it.key == "recent-0" || it.key == "recents-clear" })
+        assertEquals(emptyList(), opened.settings.lines("recents"))
+    }
+
+    @Test
+    fun coordinatesAreAPlaceWithoutASearchAndAFailedSearchSaysSo() {
+        val opened = open()
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        model.type("0.004, -0.003")
+        model.submit()
+        window.loaded()
+        assertEquals(emptyList<String>(), server.searchesAsked)
+        assertEquals(GeoPoint(0.004, -0.003), model.place?.point)
+        assertTrue(window.shows("Coordinates"))
+        assertTrue(window.shows("0.00400° N, 0.00300° W"))
+        assertEquals(emptyList(), model.recents)
+
+        server.offline = true
+        model.type("harbour")
+        model.submit()
+        window.settle()
+        assertTrue(window.shows("The search did not answer."))
+        // Sent off again with a connection, it answers.
+        server.offline = false
+        model.submit()
+        window.advance(Nominatim.GAP_MILLIS)
+        window.settle()
+        assertTrue(window.shows("Harbour"))
+        window.loaded()
+    }
+
+    @Test
+    fun aPlaceHasACardThatClosesAndAPinDropsWhereThePressWas() {
+        val phone = Phone()
+        val opened = open(phone = phone)
+        val (window, model) = opened.window to opened.model
+        assertEquals(emptyList(), window.find { it.key == "place-close" })
+        model.show(SampleTown.places.first())
+        window.loaded()
+        assertTrue(window.shows("Town Hall"))
+        assertTrue(window.shows("Null Island"))
+        window.click("place-elsewhere")
+        assertEquals(listOf("geo:0.000359,0.000000?q=0.000359,0.000000(Town%20Hall)"), phone.opened)
+
+        window.click("place-close")
+        window.settle()
+        assertNull(model.place)
+        // On its way out the card takes no presses.
+        assertEquals(emptyList(), window.find { it.key == "place-close" || it.key == "place-elsewhere" })
+        window.advance(200)
+        window.renderFrame()
+        // Faded, it is not in the way either: a drag that starts where it was moves the map.
+        val rested = model.camera
+        window.window.mouseDown(195f, 760f)
+        window.window.mouseMove(195f, 700f)
+        window.window.mouseUp(195f, 700f)
+        window.loaded()
+        near(60.0, model.camera.offsetY(rested.center).toDouble() * -1.0, 0.5)
+
+        val before = model.camera
+        model.dropPin(60f, -90f)
+        window.settle()
+        assertEquals(PlaceKind.Pin, model.place?.kind)
+        assertTrue(window.shows("Dropped pin"))
+        assertEquals(before, model.camera, "a pin does not move the map")
+        near(60.0, model.camera.offsetX(model.place!!.point).toDouble(), 0.01)
+        near(-90.0, model.camera.offsetY(model.place!!.point).toDouble(), 0.01)
+        assertTrue(window.shows(model.place!!.point.label()))
+        // Back takes the card away before it leaves the app.
+        assertTrue(model.back())
+        assertNull(model.place)
+        assertFalse(model.back())
+        window.settle()
+    }
+
+    @Test
+    fun geoLinksFromOtherAppsShowTheirPlaceOrSearch() {
+        val opened = open()
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        assertTrue(model.open("geo:0.004,0.003?z=17"))
+        window.loaded()
+        assertEquals("Shared place", model.place?.name)
+        assertEquals(17f, model.camera.zoom)
+        near(0.004, model.camera.center.latitude, 1e-9)
+        assertTrue(window.shows("Shared place"))
+
+        assertTrue(model.open("geo:0,0?q=-0.002,0.001(Depot)"))
+        window.loaded()
+        assertEquals("Depot", model.place?.name)
+        assertEquals(MapCamera.PLACE_ZOOM, model.camera.zoom)
+        assertEquals(emptyList<String>(), server.searchesAsked)
+
+        // Words are searched for, once, as if typed and sent off.
+        model.openSettings()
+        window.slide()
+        assertTrue(model.open("geo:0,0?q=harbour"))
+        window.slide()
+        window.settle()
+        assertEquals(MapsScreen.Map, model.nav.top)
+        assertEquals("harbour", model.query)
+        assertEquals(1, server.searchesAsked.size)
+        assertTrue(window.shows("Harbour"))
+
+        assertFalse(model.open("https://example.org"))
+        assertFalse(model.open("geo:nowhere"))
+        window.loaded()
+    }
+
+    @Test
+    fun thePhonesPlaceIsShownOnceItMayBeRead() {
+        val phone = Phone()
+        val user = User(PermissionState.Denied)
+        val opened = open(phone = phone, user = user)
+        val (window, model) = opened.window to opened.model
+        model.resume()
+        window.settle()
+        assertEquals(emptyList(), user.asked, "nothing is asked before the user wants the place")
+        assertNull(phone.onFix)
+
+        window.click("locate")
+        window.settle()
+        assertEquals(listOf(true), user.asked.map { it.ask })
+        assertEquals(MapsModel.PERMISSIONS, user.asked.single().permissions)
+        assertEquals(PermissionState.Granted, model.location, "the rough place is enough")
+        assertTrue(model.locating && model.following)
+        assertNull(model.fix)
+
+        // The first word from the phone brings the map there.
+        model.zoomBy(-3f)
+        val here = SampleTown.point(400.0, 300.0)
+        phone.onFix!!(MapFix(here, 40f))
+        window.loaded()
+        assertEquals(here, model.fix?.point)
+        near(here.latitude, model.camera.center.latitude, 1e-9)
+        assertEquals(MapsModel.FIX_ZOOM, model.camera.zoom)
+
+        // The map follows while it is left alone; a drag ends that, the button takes it up again.
+        val moved = SampleTown.point(450.0, 300.0)
+        phone.onFix!!(MapFix(moved, 12f))
+        near(moved.longitude, model.camera.center.longitude, 1e-9)
+        model.panBy(80f, 0f)
+        assertFalse(model.following)
+        phone.onFix!!(MapFix(here, 12f))
+        assertTrue(abs(model.camera.offsetX(here)) > 10f, "the map stays where the user put it")
+        window.click("locate")
+        window.loaded()
+        assertTrue(model.following)
+        near(here.longitude, model.camera.center.longitude, 1e-9)
+        assertEquals(1, user.asked.size, "it is not asked twice")
+
+        // Off the screen the phone is left alone, and back on it the place shows without asking.
+        model.pause()
+        assertEquals(1, phone.closed)
+        assertNull(phone.onFix)
+        assertFalse(model.locating)
+        model.resume()
+        window.settle()
+        assertEquals(listOf(true, false), user.asked.map { it.ask })
+        assertNotNull(phone.onFix)
+        assertEquals("true", opened.settings["locating"])
+    }
+
+    @Test
+    fun aRefusalForGoodLeadsToTheSettings() {
+        val phone = Phone()
+        val user = User(PermissionState.DeniedForGood)
+        val opened = open(phone = phone, user = user)
+        val (window, model) = opened.window to opened.model
+        window.click("locate")
+        window.settle()
+        assertEquals(PermissionState.DeniedForGood, model.location)
+        assertNull(phone.onFix)
+        assertEquals(0, user.settingsOpened)
+        window.click("locate")
+        window.settle()
+        assertEquals(1, user.settingsOpened)
+        assertEquals(PermissionState.Granted, model.location)
+        assertNotNull(phone.onFix)
+
+        // Without a platform that knows where it is, there is no such button.
+        host?.dispose()
+        val desktop = open()
+        assertFalse(desktop.model.canLocate)
+        assertEquals(emptyList(), desktop.window.find { it.key == "locate" })
+    }
+
+    @Test
+    fun theServersAreSettings() {
+        val opened = open()
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        window.click("settings")
+        window.slide()
+        assertTrue(window.shows("Map settings"))
+        assertTrue(window.shows("About the map"))
+        assertEquals(MapDefaults.TILES, model.tileServer)
+        assertEquals(MapDefaults.SEARCH, model.searchServer)
+        assertFalse(model.usableTiles("https://tiles.example/{z}/{x}.png"))
+        assertFalse(model.usableTiles("tiles.example/{z}/{x}/{y}.png"))
+        assertTrue(model.usableTiles(" https://tiles.example/{z}/{x}/{y}.png "))
+
+        // Both switched off: no tile and no search is asked for.
+        model.setServers("", " ")
+        assertTrue(model.back())
+        window.slide()
+        window.loaded()
+        val asked = server.asked.size
+        assertNull(model.tiles)
+        assertTrue(window.shows("No tile server set"))
+        model.panBy(300f, 300f)
+        model.type("harbour")
+        model.submit()
+        window.loaded()
+        assertTrue(window.shows("The search is switched off in the settings."))
+        assertEquals(asked, server.asked.size)
+        assertEquals("", opened.settings["tiles"])
+
+        // Other servers: asked from now on, and named beside the credit.
+        model.clearSearch()
+        model.closeSearch()
+        model.setServers("https://tiles.example/osm/{z}/{x}/{y}.png", "https://geocoder.example")
+        window.loaded()
+        assertTrue(server.asked.drop(asked).all { it.startsWith("https://tiles.example/osm/15/") })
+        assertTrue(server.asked.size > asked)
+        assertTrue(window.shows("© OpenStreetMap contributors, tiles by tiles.example"))
+        model.type("harbour")
+        model.submit()
+        window.settle()
+        assertTrue(server.asked.last().startsWith("https://geocoder.example/search?"))
+
+        // And they are the ones a new start uses.
+        host?.dispose()
+        val again = open(server = SampleMapServer { pixel }, settings = opened.settings)
+        assertEquals("https://tiles.example/osm/{z}/{x}/{y}.png", again.model.tileServer)
+        again.model.resetServers()
+        assertEquals(MapDefaults.TILES, again.model.tileServer)
+        assertEquals(MapDefaults.SEARCH, again.settings["search"])
+        again.window.loaded()
+    }
+
+    @Test
+    fun theFirstStartShowsTheWorldAndTheNextOneWhereTheMapWasLeft() {
+        val settings = SettingsStore.inMemory()
+        val first = open(settings = settings)
+        assertEquals(2f, first.model.camera.zoom)
+        assertTrue(first.server.tilesAsked.all { "/2/" in it })
+        first.model.show(SampleTown.places.first())
+        first.window.loaded()
+        val left = first.model.camera
+        host?.dispose()
+        val second = open(settings = settings)
+        assertEquals(left, second.model.camera)
+        assertNull(second.model.place, "the card is not kept")
+    }
+
+    @Test
+    fun tilesThatFailedGetAnotherTry() {
+        val server = SampleMapServer { pixel }
+        server.offline = true
+        val opened = open(server = server)
+        val (window, model) = opened.window to opened.model
+        val inView = model.camera.tiles(390f, 800f, 19).size
+        assertEquals(inView, server.tilesAsked.size)
+        assertTrue(window.shows("No connection to the map server"))
+        // Rendering alone does not hammer a server that is not there.
+        window.loaded()
+        assertEquals(inView, server.tilesAsked.size)
+
+        server.offline = false
+        model.resume()
+        window.loaded()
+        assertEquals(inView * 2, server.tilesAsked.size)
+        assertFalse(window.shows("No connection to the map server"))
+
+        // While the map is moved, failed tiles are tried again at most every five seconds.
+        server.offline = true
+        model.panBy(0f, 600f)
+        window.loaded()
+        val failed = server.tilesAsked.size
+        model.settle()
+        window.loaded()
+        assertEquals(failed, server.tilesAsked.size, "the last try was a moment ago")
+        now += MapsModel.RETRY_MILLIS
+        model.settle()
+        window.loaded()
+        val retried = server.tilesAsked.size
+        assertTrue(retried > failed)
+        model.settle()
+        window.loaded()
+        assertEquals(retried, server.tilesAsked.size)
+        now += MapsModel.RETRY_MILLIS
+        model.settle()
+        window.loaded()
+        assertTrue(server.tilesAsked.size > retried)
+    }
+}
