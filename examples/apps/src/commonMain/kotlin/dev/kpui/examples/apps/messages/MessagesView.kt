@@ -493,7 +493,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         chip.menu(simMenuOpen, onClose = { simMenuOpen = false }, placement = Placement.AboveEnd) {
             for (each in model.sims) {
-                item("${each.label} · ${each.name}" + if (each.id == sim.id) "  ✓" else "") { model.chooseSim(each) }
+                // The one in use is named on the right: a check mark is not in every font.
+                item("${each.label} · ${each.name}", shortcut = if (each.id == sim.id) "In use" else null) { model.chooseSim(each) }
             }
         }
     }
