@@ -49,6 +49,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
                 MessagesScreen.Backup -> backupScreen()
+                MessagesScreen.Blocked -> blockedScreen()
             }
         }
         chosenSheet()
@@ -63,7 +64,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             row(); itemsCenter(); h(56.px); px(20.px); flexNone()
             text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
             child(feedback)
-            if (model.canBackUp && model.access.allowed) {
+            if ((model.canBackUp || model.canBlock) && model.access.allowed) {
                 val more = div {
                     id("list-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
                     label("More")
@@ -72,7 +73,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.MoreVertical) { size(22.px) }
                 }
                 more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    item("Back up and restore") { model.showBackup() }
+                    if (model.canBackUp) item("Back up and restore") { model.showBackup() }
+                    if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
                 }
             }
         }
@@ -196,6 +198,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         div {
             col(); itemsEnd(); gap(6.px); flexNone()
+            if (model.isBlocked(conversation)) text("Blocked") { size(11.px); weight(FontWeight.SemiBold); color(palette.danger) }
             text(model.timeOf(conversation.at)) {
                 size(12.px)
                 if (unread) color(palette.accent) else color(palette.textMuted)
@@ -245,7 +248,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     text(conversation.people.first().formatted) { size(12.px); color(palette.textMuted); ellipsis() }
                 }
             }
-            if (model.hasNotificationSettings) {
+            val blockable = model.canBlock && !conversation.group
+            if (model.hasNotificationSettings || blockable) {
                 val more = div {
                     id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
                     label("More")
@@ -255,7 +259,11 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
                 // The menu hangs from its button, so it opens below it.
                 more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                    item("Notifications") { model.openNotificationSettings(conversation) }
+                    if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
+                    if (blockable) {
+                        if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
+                        else item("Block number") { model.block(conversation) }
+                    }
                 }
             }
         }
@@ -305,6 +313,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 text("Later messages here were chat messages (RCS). Only the phone's own messages app can show them.") {
                     flex1(); size(13.px); color(palette.textMuted)
                 }
+            }
+        }
+        if (model.isBlocked(conversation)) {
+            div {
+                id("blocked-banner")
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                bg(palette.danger.withAlpha(0.10f))
+                text("You blocked this number. Its messages and calls no longer reach you.") { flex1(); size(13.px) }
+                button("Unblock", ButtonVariant.Ghost) { id("unblock"); onClick { model.unblock(conversation.people.first().number) } }
             }
         }
         if (model.canWrite(conversation)) composer(conversation) else replyBar()
@@ -731,6 +748,43 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     "choose another app for SMS; kpui stops receiving messages then.",
             ) {
                 button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+            }
+        }
+    }
+
+    /** The phone's blocked numbers (S6), each with the name of its conversation where there is one. */
+    private fun Div.blockedScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Blocked numbers") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        div {
+            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
+            text("Messages and calls from these numbers do not reach you. The list is the phone's own: its phone app uses it too.") {
+                size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+            }
+            val numbers = model.blocked
+            if (numbers.isEmpty()) {
+                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+            }
+            for ((i, number) in numbers.withIndex()) {
+                val person = model.conversations.firstOrNull { c -> !c.group && sameSender(c.people.first().number, number) }?.people?.first()
+                div {
+                    row(); itemsCenter(); gap(12.px); h(64.px); pl(24.px); pr(12.px)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text(person?.shown ?: number) { size(16.px); ellipsis() }
+                        if (person?.name != null) text(person.formatted) { size(13.px); color(palette.textMuted); ellipsis() }
+                    }
+                    button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
+                }
             }
         }
     }

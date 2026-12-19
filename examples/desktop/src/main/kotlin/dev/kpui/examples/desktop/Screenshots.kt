@@ -583,6 +583,8 @@ private fun appShots(shot: Shot) {
         menu: Boolean = false,
         backup: Boolean = false,
         search: String? = null,
+        blocked: Boolean = false,
+        blockedList: Boolean = false,
     ) {
         val store = SampleMessages().apply { pictures["lake"] = lake() }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
@@ -629,6 +631,8 @@ private fun appShots(shot: Shot) {
                 override suspend fun open(): dev.kpui.examples.apps.messages.BackupSource? = null
                 override fun openDefaultApps() {}
             },
+            // Jonas and a number without a conversation on the phone's list (S6).
+            blocker = if (blocked || blockedList) dev.kpui.examples.apps.messages.MemoryBlockedNumbers(listOf("0170 9876543", "+44 20 7946 0000")) else null,
             io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
@@ -685,6 +689,13 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (blockedList) {
+                // The phone's blocked numbers (S6).
+                model.showBlocked()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
             if (backup) {
                 // The backup page (S7), after a backup was saved.
                 model.showBackup()
@@ -715,6 +726,8 @@ private fun appShots(shot: Shot) {
     messages("messages-backup", ThemeMode.Light, null, isDefault = true, backup = true)
     messages("messages-search", ThemeMode.Light, null, search = "the")
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
+    messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
+    messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.

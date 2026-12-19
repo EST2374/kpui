@@ -919,10 +919,20 @@ Then:
   replace the list while the field holds something, the latest first, each with its
   conversation and the words around the match; a tap opens the conversation, moves its list to
   the message with the `ListHandle` and marks it until the conversation is left. Five cases in
-  `MessagesSearchTest`, screenshot `messages-search`. Left: two SIMs, blocking (the system
-  already drops SMS from numbers blocked in its own list before they reach the default app),
-  spam, and hits older than the 500 latest messages of a conversation, which the conversation
-  does not load yet.
+  `MessagesSearchTest`, screenshot `messages-search`.
+- Second part in, blocking: the conversation's ⋮ menu has **Block number** (not in a group,
+  which has no one sender), and a blocked conversation shows a banner with **Unblock** above
+  the composer and "Blocked" in its row. "Blocked numbers" in the list's ⋮ menu opens the
+  list (`MessagesScreen.Blocked`), each number with the name of its conversation and its own
+  **Unblock**. The list is the phone's own (`BlockedNumbers`; on Android
+  `BlockedNumberContract` in `AndroidBlockedNumbers`), so the system itself drops SMS, MMS and
+  calls from those numbers before any app sees them, and the phone app shares it; only the
+  default SMS or phone app may read or change it, so all of this shows only while kpui is the
+  default. Numbers match in any of their forms, senders such as "DHL" by their letters
+  (`sameSender`). Five cases in `MessagesBlockingTest`, screenshots `messages-blocked` and
+  `messages-blocked-list-dark`.
+  Left: two SIMs, spam, and search hits older than the 500 latest messages of a
+  conversation, which the conversation does not load yet.
 
 ### S7 · Backup and moving back
 

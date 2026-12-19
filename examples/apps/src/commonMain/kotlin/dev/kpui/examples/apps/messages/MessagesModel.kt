@@ -55,6 +55,9 @@ sealed interface MessagesScreen {
 
     /** Saving the messages into a file, restoring them, and switching to another app (S7). */
     data object Backup : MessagesScreen
+
+    /** The numbers that are blocked, each with the button that unblocks it (S6). */
+    data object Blocked : MessagesScreen
 }
 
 /**
@@ -80,6 +83,8 @@ class MessagesModel(
     private val recorder: MessageRecorder? = null,
     /** Where backups are saved and found (S7), or `null` where the platform has no files to offer. */
     private val backups: BackupPlatform? = null,
+    /** The phone's list of blocked numbers (S6), or `null` where there is none. */
+    private val blocker: BlockedNumbers? = null,
     /** Where backups are written and read; the tests pass `Dispatchers.Unconfined`, which works at once. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
@@ -531,7 +536,10 @@ class MessagesModel(
             if (recordingFor != Long.MIN_VALUE && (nav.top as? MessagesScreen.Thread)?.id != recordingFor) cancelRecording()
             seen()
         }
-        observe(role) { seen() }
+        observe(role) {
+            seen()
+            loadBlocked()
+        }
         val opener: (Long) -> Unit = { openConversation(it) }
         notifier?.onOpen = opener
         // A model released after the next one took over (an activity made again) leaves it be.
@@ -637,6 +645,66 @@ class MessagesModel(
         val conversation = conversationOf(hit.conversation)
         if (conversation != null) openConversation(conversation) else openConversation(hit.conversation)
         marked = hit.messageId
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Blocked numbers (S6)
+    // -----------------------------------------------------------------------------------------
+
+    /** The numbers on the phone's list of blocked numbers, as far as kpui may read it. */
+    var blocked: List<String> by state(emptyList())
+        private set
+
+    /** Whether numbers can be blocked here: the platform has a list, and only the default app may change it. */
+    val canBlock: Boolean get() = blocker != null && role.held == true
+
+    /** Whether [conversation] is with one sender who is blocked. */
+    fun isBlocked(conversation: Conversation): Boolean {
+        if (conversation.group) return false
+        val number = conversation.people.firstOrNull()?.number ?: return false
+        return blocked.any { sameSender(it, number) }
+    }
+
+    /**
+     * Blocks the sender of [conversation]: the system then keeps their messages and calls
+     * away, from every app. A group has no one sender to block.
+     */
+    fun block(conversation: Conversation) {
+        val list = blocker ?: return
+        if (!canBlock || conversation.group) return
+        val number = conversation.people.firstOrNull()?.number ?: return
+        if (blocked.none { sameSender(it, number) }) blocked = blocked + number
+        launch {
+            list.block(number)
+            loadBlocked()
+        }
+    }
+
+    /** Takes [number] off the list of blocked numbers. */
+    fun unblock(number: String) {
+        val list = blocker ?: return
+        if (!canBlock) return
+        blocked = blocked.filter { !sameSender(it, number) }
+        launch {
+            list.unblock(number)
+            loadBlocked()
+        }
+    }
+
+    /** Shows the numbers that are blocked. */
+    fun showBlocked() {
+        if (!canBlock) return
+        if (nav.top != MessagesScreen.Blocked) nav.push(MessagesScreen.Blocked)
+    }
+
+    // Reads the list again; only the default app may, so it is empty for any other.
+    private fun loadBlocked() {
+        val list = blocker ?: return
+        if (role.held != true) {
+            blocked = emptyList()
+            return
+        }
+        launch { blocked = list.numbers() }
     }
 
     // -----------------------------------------------------------------------------------------
