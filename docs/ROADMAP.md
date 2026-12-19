@@ -1848,12 +1848,27 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   while a program prints and while one types. A program that asks for a steady one gets it
   (DECSCUSR's even shapes, private mode 12; `Terminal.cursorBlinks`), and `cursorBlink(false)`
   on the grid keeps it steady for everyone.
-  53 cases in `TerminalTest`, 16 in `TerminalGridTest`, 4 in `TerminalSkiaTest` (glyphs in
-  their cells, pictures in `kpui-core/build/terminal/`, allocations). Not done: reflowing
-  lines on resize, drawing box-drawing characters as boxes of their own (a font's glyphs leave
-  hairline gaps between rows in some fonts), hyperlinks (OSC 8), sixel
-  pictures, an input method's composition shown at the cursor, and a pseudo-terminal: the
-  host runs the program (on Android Termux's session, H13c).
+  The grid draws line-drawing and block characters itself (2026-12-19, `TerminalBoxes.kt`):
+  Unicode's Box Drawing block without its three diagonals, and the Block Elements. A font's
+  glyphs for them fill a cell only at the line height the font was made for, so frames showed
+  hairline gaps between rows, grey lines where an outline lay between pixels, and corners
+  that missed their lines. Now a light line is as wide as the underline in whole pixels, a
+  heavy one twice that, a double one two light lines with one's width between them, all in
+  the middle of the cell and with every edge on a device pixel; a line that goes through a
+  cell is one box, and where lines of different kinds meet, each ends at the other's edge
+  (a table of the four arms of every character, checked against the characters' Unicode
+  names on the JVM). Dashes keep their rhythm across cells, a rounded corner is a quarter of
+  a rounded border cut to its cell, halves, eighths and quadrants are boxes, and a shade is
+  the cell filled with the colour let through by a quarter, a half or three quarters. In the
+  line's text these characters are gaps, they take the cell's colours like any other, and one
+  under a block cursor is drawn again in the background's colour. A steady frame still
+  allocates nothing.
+  53 cases in `TerminalTest`, 20 in `TerminalGridTest`, 11 in `TerminalBoxesTest`, 3 in
+  `TerminalBoxNamesTest`, 5 in `TerminalSkiaTest` (glyphs in their cells, pictures in
+  `kpui-core/build/terminal/`, allocations). Not done: reflowing lines on resize, hyperlinks
+  (OSC 8), sixel pictures, an input method's composition shown at the cursor, the sextants and
+  other shapes of Symbols for Legacy Computing, Powerline's separators, and a pseudo-terminal:
+  the host runs the program (on Android Termux's session, H13c).
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells

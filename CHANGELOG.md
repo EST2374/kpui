@@ -106,6 +106,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   caret does. A program that asks for a steady cursor gets one (DECSCUSR, private mode 12;
   `Terminal.cursorBlinks` says which), and `terminalGrid(terminal) { cursorBlink(false) }`
   keeps it steady whatever the program says.
+- `kpui-core`: a terminal grid draws line-drawing and block characters itself (U+2500 to
+  U+259F, but for the three diagonals) instead of taking them from the font: frames, tables
+  and bars have no gaps between rows or cells and sharp lines at every scale.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.

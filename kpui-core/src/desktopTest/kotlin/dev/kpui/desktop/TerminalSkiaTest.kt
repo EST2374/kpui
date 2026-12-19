@@ -89,6 +89,39 @@ class TerminalSkiaTest {
         }
     }
 
+    // Frames, a table and bars as programs draw them with line-drawing and block characters.
+    private fun boxes(t: Terminal) {
+        t.write("┌──────────┬───────┐ ┏━━━━━━━━━━┳━━━━━━━┓ ╔══════════╦═══════╗ ╭──────────────╮\r\n")
+        t.write("│ name     │ size  │ ┃ name     ┃ size  ┃ ║ name     ║ size  ║ │ $esc[1mrounded$esc[0m      │\r\n")
+        t.write("├──────────┼───────┤ ┣━━━━━━━━━━╋━━━━━━━┫ ╠══════════╬═══════╣ │ ┄┄┄┄ ╌╌╌╌ ┈┈ │\r\n")
+        t.write("│ kpui     │ 12 MB │ ┃ kpui     ┃ 12 MB ┃ ║ kpui     ║ 12 MB ║ │ ┆ ┊ ╎ ┇ ┋ ╏  │\r\n")
+        t.write("└──────────┴───────┘ ┗━━━━━━━━━━┻━━━━━━━┛ ╚══════════╩═══════╝ ╰──────────────╯\r\n")
+        t.write("╒═════╤═════╕ ╓─────╥─────╖ ┍━━━━━┯━━━━━┑ ┎─────┰─────┒  $esc[32m┌─┐$esc[0m$esc[44m┌─┐$esc[0m$esc[7m┌─┐$esc[0m ╴╵╶╷ ╸╹╺╻\r\n")
+        t.write("╞═════╪═════╡ ╟─────╫─────╢ ┝━━━━━┿━━━━━┥ ┠─────╂─────┨  $esc[32m└─┘$esc[0m$esc[44m└─┘$esc[0m$esc[7m└─┘$esc[0m ╼╽╾╿ ╱╲╳\r\n")
+        t.write("╘═════╧═════╛ ╙─────╨─────╜ ┕━━━━━┷━━━━━┙ ┖─────┸─────┚\r\n")
+        t.write("\r\n")
+        t.write("$esc[32m████████████▌$esc[90m░░░░░░░░░░░░$esc[0m 52 %   ▁▂▃▄▅▆▇█  ▏▎▍▌▋▊▉█  ░▒▓█  ▖▗▘▙▚▛▜▝▞▟  ▀▄▌▐ ▔▕\r\n")
+        t.write("$esc[38;5;208m▄▄▄▄$esc[38;5;39m▀▀▀▀$esc[48;5;208m▀▀▀▀$esc[0m$esc[38;5;196m▄$esc[38;5;202m▅$esc[38;5;208m▆$esc[38;5;214m▇$esc[38;5;220m█$esc[38;5;214m▇$esc[38;5;208m▆$esc[38;5;202m▅$esc[38;5;196m▄$esc[0m\r\n")
+        t.write("$ ")
+    }
+
+    @Test
+    fun boxesAsPictures() {
+        for ((name, scale) in listOf("terminal-boxes.png" to 1f, "terminal-boxes@1.5x.png" to 1.5f, "terminal-boxes@2x.png" to 2f)) {
+            val terminal = Terminal(80, 24)
+            val window = window(terminal, 580, 190, scale = scale)
+            try {
+                boxes(terminal)
+                window.renderFrame()
+                window.window.mouseDown(10f, 10f)
+                window.window.mouseUp(10f, 10f)
+                window.screenshot(File(out, name))
+            } finally {
+                window.dispose()
+            }
+        }
+    }
+
     @Test
     fun glyphsStandInTheirCells() {
         val terminal = Terminal(80, 24)
@@ -148,6 +181,10 @@ class TerminalSkiaTest {
                 terminal.write("$esc[${r + 1};1H")
                 for (c in 0 until columns) terminal.write("$esc[3${(r + c) % 8}m${'a' + (c + r) % 26}")
             }
+            // And a frame around it, which the grid draws itself.
+            terminal.write("$esc[1;1H╭" + "─".repeat(columns - 2) + "╮")
+            for (r in 1 until rows - 1) terminal.write("$esc[${r + 1};1H│$esc[${r + 1};${columns}H║")
+            terminal.write("$esc[$rows;1H╰" + "═".repeat(columns - 2) + "╝")
             terminal.write("$esc[0m")
             window.renderFrame()
             window.renderFrame()
