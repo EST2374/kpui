@@ -341,7 +341,9 @@ internal class ViewCache(
         // Mostly the same views in the same order: then none is gone, and the caches themselves
         // need not be fetched to tell.
         var same = count == childCount
-        if (same) {
+        // None before and none now: then [children] can be `null`, where the only array this
+        // cache ever made is the one in [previousChildren].
+        if (same && count > 0) {
             val current = children!!
             for (i in 0 until count) {
                 if (previous[i] !== current[i]) {

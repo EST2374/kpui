@@ -4089,6 +4089,34 @@ class WindowTest {
     }
 
     @Test
+    fun aListScrollsOnAfterItsOnlyRowThatIsAViewIsOutOfSight() {
+        // A header that is a view above rows that are not: scrolled away, the list's view
+        // embeds no view any more, and is laid out again with every step.
+        val header = KeyedRow().also { it.label = "Header" }
+        val (window, _) = window {
+            div {
+                sizeFull()
+                uniformList(count = 200, itemHeight = 10.px, block = { sizeFull() }) { index ->
+                    if (index == 0) child(header) else text("Row $index")
+                }
+            }
+        }
+        assertTrue("Header" in window.scene.texts())
+        // Out of sight in one step, as a flick or a jump to the end takes it.
+        window.scroll(10f, 10f, 0f, 600f)
+        window.redraw()
+        repeat(3) {
+            window.scroll(10f, 10f, 0f, 100f)
+            window.redraw()
+        }
+        assertTrue("Row 90" in window.redraw().texts())
+        // And back to it.
+        window.scroll(10f, 10f, 0f, -10_000f)
+        assertTrue("Header" in window.redraw().texts())
+        window.dispose()
+    }
+
+    @Test
     fun aKeyedChildViewMadeOutsideAFrameIsNewEveryTime() {
         // A test that calls render() itself has no window to keep the views in.
         val list = KeyedList()
