@@ -300,6 +300,17 @@ class SelectionSample : View() {
     }
 }
 
+class ChipsSample : View() {
+    private var unit by state("Metres")
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        for (choice in listOf("Metres", "Feet", "Miles")) {
+            chip(choice, selected = choice == unit) { onClick { unit = choice } }
+        }
+    }
+}
+
 // --- Slider and progress (site/components/sliders.html) --------------------------------------------
 
 class SlidersSample : View() {
