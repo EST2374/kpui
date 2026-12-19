@@ -456,6 +456,10 @@ fun slider(
     val current = theme
     val palette = current.palette
     val span = range.endInclusive - range.start
+    // A value that is no number (0f / 0f, a share of nothing) shows as the start of the range:
+    // NaN passes through coerceIn, and rounding it for a screen reader throws.
+    @Suppress("NAME_SHADOWING")
+    val value = if (value.isNaN()) range.start else value
     val fraction = if (span > 0f) ((value - range.start) / span).coerceIn(0f, 1f) else 0f
 
     fun snap(raw: Float): Float {
@@ -764,6 +768,9 @@ fun ParentElement.textArea(
 fun progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
     val current = theme
     val palette = current.palette
+    // Progress that is no number, as `done / total` is while the total is still 0, is none yet:
+    // NaN passes through coerceIn, and rounding it for a screen reader throws.
+    val shownProgress = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
     val bar = Div()
     bar.apply {
         h(6.px); flexNone()
@@ -771,13 +778,13 @@ fun progressBar(progress: Float, style: Div.() -> Unit = {}): Div {
         overflowHidden()
         bg(palette.track)
         role(Role.ProgressBar)
-        valueText("${(progress.coerceIn(0f, 1f) * 100f).roundToInt()} %")
-        rangeValue(progress.coerceIn(0f, 1f), 0f..1f)
+        valueText("${(shownProgress * 100f).roundToInt()} %")
+        rangeValue(shownProgress, 0f..1f)
         current.styles.apply(this, "progress")
         div {
             hFull()
             bg(palette.accent)
-            animate(progress.coerceIn(0f, 1f), 200) { shown -> w(Fraction(shown)) }
+            animate(shownProgress, 200) { shown -> w(Fraction(shown)) }
             current.styles.apply(this, "progress.fill")
         }
         style()
