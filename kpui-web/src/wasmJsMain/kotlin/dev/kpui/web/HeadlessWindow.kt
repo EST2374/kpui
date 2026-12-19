@@ -33,7 +33,8 @@ import dev.kpui.shows
  *
  * [width] and [height] are logical pixels; [scale] multiplies the resolution of the output.
  * With a [gpu], frames are drawn with the browser's WebGPU ([WebGpuRenderer]) instead, into a
- * texture whose pixels [readGpu] reads back; [pixels] then stays empty.
+ * texture whose pixels [readGpu] reads back; with a [gl], with WebGL 2 ([WebGlRenderer]), read
+ * back by [readGl]. [pixels] then stays empty.
  */
 class HeadlessWindow(
     /** The fonts to draw text in; register them before the window is made. */
@@ -49,6 +50,8 @@ class HeadlessWindow(
     val clock: VirtualClock? = null,
     /** Draws the frames with WebGPU instead of the CPU, into a texture that [readGpu] reads. */
     gpu: WebGpuContext? = null,
+    /** Draws the frames with WebGL 2 instead, into a texture that [readGl] reads; not with a [gpu]. */
+    gl: WebGlContext? = null,
     root: () -> View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
@@ -87,6 +90,8 @@ class HeadlessWindow(
 
     private val gpuRenderer = gpu?.let { WebGpuRenderer(it, atlas, images) }
     private val gpuTarget = gpu?.let { OffscreenTarget(it, pixelWidth, pixelHeight) }
+    private val glRenderer = gl?.let { WebGlRenderer(it, atlas, images) }
+    private val glTarget = gl?.let { WebGlTarget(it, pixelWidth, pixelHeight) }
     private val clear = floatArrayOf(
         background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
         background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
@@ -119,6 +124,8 @@ class HeadlessWindow(
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuTarget != null) {
             gpuRenderer!!.render(frame, gpuTarget, clear)
+        } else if (glTarget != null) {
+            glRenderer!!.render(frame, glTarget, clear)
         } else {
             pixels.fill(background.argb)
             renderer.render(frame, pixels)
@@ -182,9 +189,14 @@ class HeadlessWindow(
     /** The last frame as WebGPU drew it, as [pixels] holds the CPU's; needs a `gpu`. */
     suspend fun readGpu(): IntArray = checkNotNull(gpuTarget) { "No gpu given" }.read()
 
+    /** The last frame as WebGL drew it, as [pixels] holds the CPU's; needs a `gl`. */
+    fun readGl(): IntArray = checkNotNull(glTarget) { "No gl given" }.read()
+
     fun dispose() {
         window.dispose()
         gpuRenderer?.close()
         gpuTarget?.close()
+        glRenderer?.close()
+        glTarget?.close()
     }
 }

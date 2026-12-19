@@ -15,8 +15,8 @@ new contributors.
 | Core tests (layout, input, entities) | `./gradlew :kpui-core:desktopTest` |
 | The same common tests on Kotlin/Native | `./gradlew :kpui-core:linuxX64Test :kpui-gpu:linuxX64Test` |
 | The same common tests in a headless Chrome (Kotlin/Wasm) | `./gradlew :kpui-core:wasmJsBrowserTest :kpui-gpu:wasmJsBrowserTest` |
-| Text in the browser, the browser host, and the gallery on the CPU and with WebGPU against the screenshots (pictures in `kpui-web/build/web-gallery/`) | `./gradlew :kpui-web:wasmJsBrowserTest` |
-| Serve the web gallery (WebGPU; `?cpu` draws on the CPU) | `./gradlew :examples:web:wasmJsBrowserDevelopmentRun` |
+| Text in the browser, the browser host, and the gallery on the CPU, with WebGPU and with WebGL 2 against the screenshots (pictures in `kpui-web/build/web-gallery/`) | `./gradlew :kpui-web:wasmJsBrowserTest` |
+| Serve the web gallery (WebGPU, WebGL 2 without it; `?webgl` and `?cpu` draw with WebGL and on the CPU) | `./gradlew :examples:web:wasmJsBrowserDevelopmentRun` |
 | Native text, the SDL host and the gallery against the screenshots (pictures in `kpui-native/build/native-gallery/`) | `./gradlew :kpui-native:linuxX64Test` |
 | The same on 64-bit ARM, cross-compiled and run under `qemu-aarch64` (M11) | `./gradlew :kpui-core:linuxArm64Test :kpui-gpu:linuxArm64Test :kpui-native:linuxArm64Test` |
 | Build the native gallery for 64-bit ARM Linux | `./gradlew :examples:native:linkReleaseExecutableLinuxArm64` |
@@ -72,7 +72,7 @@ kpui-components/   Theme/Palette/StyleSheet and the component set (button, slide
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
 kpui-web/          the browser (M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin as FreeType does,
-                   the canvas host (BrowserWindow) and the WebGPU renderer
+                   the canvas host (BrowserWindow) and the WebGPU and WebGL 2 renderers
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)
 benchmarks/        frame-cost scenarios and their runner, JVM and native (see benchmarks/README.md)
   compose/         the same scenarios in Compose Desktop, for comparison; the only module with Compose
@@ -262,8 +262,8 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 IME composition on
 Android (M7, part 2); saving view state across an
 Android activity's recreation; touch gestures beyond tap and scroll;
-the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari and a WebGL fallback for
-browsers without WebGPU (M10 left both out); screen readers on the desktop (M8). The larger items have
+the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari, which nobody has checked
+(M10 left it out); screen readers on the desktop (M8). The larger items have
 milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android

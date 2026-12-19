@@ -46,7 +46,7 @@ in parallel on branches of their own.
    and macOS unchecked); P2 Maven publishing and API
    stability (done, the first release is still to be made); M10 the web target (done:
    common code, text, the host with WebGPU and the live gallery on the project's site, checked
-   in Chrome and Firefox); M11 Linux
+   in Chrome and Firefox; since 2026-12-19 a browser without WebGPU draws with WebGL 2); M11 Linux
    on ARM64, which takes the native build to Linux phones and small boards (added 2026-12-04).
 4. Then the editor track (E0 onwards), which needs most of the above, and the remaining layout
    and input items.
@@ -64,6 +64,9 @@ in parallel on branches of their own.
    phone shell and the messenger ask of it.
    The component set includes motion (added 2026-12-19): popups move in and out instead of
    appearing and vanishing, I3b below and [LOOK.md](LOOK.md) ("Motion").
+   The first further renderer back end is WebGL 2 in the browser (2026-12-19, under M10):
+   the GPU renderer's shaders exist in GLSL ES 3.00 since, which OpenGL ES 3 on Android and on
+   the native desktop reads too.
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
@@ -1368,6 +1371,47 @@ host now goes on without the capture then.
 
 Not checked: Edge, which is Chrome's engine, and Safari, which needs a Mac (left out with
 M5b). CI runs the tests in Chrome only; Firefox and the frame costs are measured by hand.
+
+**WebGL 2 where there is no WebGPU (2026-12-19).** A browser without WebGPU (Safari before 26,
+Firefox on Linux outside Nightly, Chrome on Linux without its flag, older phones) no longer
+draws on the CPU: `BrowserWindow` takes the first of WebGPU, WebGL 2 and the CPU that
+the browser has, and says which (`renderer`, a `BrowserRenderer`). `?webgl` and `?cpu` in a
+page's address, or `open(renderer = ...)`, start further down that order. Decisions and
+findings:
+- **The same renderer a third time.** `WebGlRenderer` takes the same `GpuFrame`s, uploads the
+  same atlas rectangles and makes one instanced draw call per draw command, as `WebGpuRenderer`
+  does. Its shaders are the WGSL ones written again in GLSL ES 3.00, function for function
+  (`GlslShaders.kt` in `kpui-web`, until a second OpenGL back end wants them in `kpui-gpu`).
+- **What WebGL 2 lacks.** No storage buffers: the instances go into textures of four floats a
+  texel, 1024 texels wide, which the shaders read with `texelFetch`, as GPUI's WebGL shaders do
+  ([GPUI-REFERENCE.md](GPUI-REFERENCE.md)); float textures need no extension to be read this
+  way, only to be filtered or drawn into. No first instance: it comes as a uniform. Rows count
+  from the bottom: clip space is the same, so the picture is the right way up, and the shaders
+  turn `gl_FragCoord` into the position WGSL gives them. Triangles are drawn with three
+  vertices an instance.
+- **A lost context.** A browser takes a WebGL context away when a page holds too many (sixteen
+  in Chrome on the desktop), the driver restarts or a phone needs the memory. The window goes on
+  taking input meanwhile, and the first frame after the context is back builds the programs
+  and uploads the atlas and the images again (`BrowserWindowTest` loses and restores one).
+- **Checked against the CPU reference, pixel by pixel.** `RenderersTest` draws `WgpuRendererTest`'s
+  scenes (every kind of instance, plain, under a rounded clip, in a layer and in a layer's
+  layer) with WebGL 2 and with WebGPU and holds both against `CpuRenderer`: at most 1 of 255
+  apart in every pixel, at scales 1, 1.5 and 2, but for six to eleven pixels on the edges of
+  triangles, the same ones with both (SwiftShader decides a pixel centre on an edge apart
+  from the reference). The gallery drawn with WebGL 2 meets the JVM's screenshots as WebGPU's
+  does (`GalleryTest.theGalleryWithWebGl`: light 79 / 0.74 % / 0.233, dark 73 / 0.75 % / 0.278,
+  phone 79 / 0.82 % / 0.262, and scrolled to the 3D and text sections 229 / 0.81 % / 0.263
+  with 25 edge pixels of 64 allowed).
+- **Cost.** 33 KB more WebAssembly and 3 KB more JavaScript for the gallery's page (6 KB with
+  gzip). `./gradlew :kpui-web:bench` now measures WebGL 2 too. So far only without a GPU (four
+  cores in a container, Chrome 158 headless, both APIs on SwiftShader): a gallery frame at
+  1100 × 760 and scale 2 takes 207 ms with WebGL 2 waiting for each frame and 156 ms at a
+  hundred frames per wait, against 314 ms with the CPU reference and 423 ms with WebGPU; of it
+  batching, uploads and the draw calls are 0.7 ms with either API. So even a browser that
+  draws WebGL in software is ahead of the reference. On a real GPU it is still to be measured
+  ([PERFORMANCE.md](PERFORMANCE.md#the-web-gallery)).
+
+Not checked: WebGL 2 in Firefox and in Safari (CI runs Chrome), and on a phone.
 
 ### M11 · Linux on ARM64 (phones and small boards)
 

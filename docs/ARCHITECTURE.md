@@ -1227,8 +1227,17 @@ into scoped linear memory and handed to `writeBuffer`/`writeTexture` as a view o
 `wasmMemory`'s buffer, one call per upload. `BrowserWindow` hosts a `Window` on a `<canvas>`:
 `requestAnimationFrame` paces frames, the canvas's CSS size is the logical size and
 `devicePixelRatio` the scale, and text arrives through a hidden `<textarea>` at the caret,
-which carries input methods' compositions and a phone's keyboard. Without WebGPU it draws with
-the CPU reference into a 2D canvas.
+which carries input methods' compositions and a phone's keyboard.
+
+Without WebGPU it draws with WebGL 2 (`WebGlRenderer`): the same frames, atlas uploads and
+draw calls, with the shaders written again in GLSL ES 3.00 (`GlslShaders.kt`, function for
+function; a change to `Shaders.WGSL` is a change there too, and `RenderersTest` holds both
+against `CpuRenderer`). WebGL 2 has no storage buffers, so each kind of instance is a texture
+of four floats a texel that the shaders read with `texelFetch`, and no first instance, which
+comes as a uniform. Its rows count from the bottom: clip space is the same, and the shaders
+turn `gl_FragCoord` around. A lost context costs every texture and program; the window keeps
+running and builds them again in the first frame after the context is back. Without WebGL 2
+either, it draws with the CPU reference into a 2D canvas.
 
 ## What a frame allocates
 

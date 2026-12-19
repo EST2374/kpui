@@ -1,0 +1,427 @@
+package dev.kpui.web
+
+/**
+ * The shaders of the GPU renderer once more, in the GLSL of WebGL 2 (GLSL ES 3.00), for
+ * browsers without WebGPU: [dev.kpui.gpu.Shaders] function for function, so that the two draw
+ * the same pixels. A change to one is a change to the other; `GalleryTest` holds both against
+ * the same screenshots.
+ *
+ * What WebGL 2 lacks decides the differences:
+ *
+ * - **No storage buffers.** The instances are in a texture of four floats a texel,
+ *   [INSTANCE_ROW] texels wide, and `at(index)` reads the `vec4` that WGSL's
+ *   `instances[index]` is, as GPUI's WebGL shaders do.
+ * - **No first instance.** `gl_InstanceID` counts from zero in every draw call, so the first
+ *   instance of the call comes as the uniform `u_first`.
+ * - **The window's origin is at the bottom left.** Clip space is the same, so pictures are the
+ *   right way up, but `gl_FragCoord` counts rows from the bottom: `pixel()` turns it into the
+ *   position the WGSL shaders get. A layer's texture is read back row for row as it was
+ *   written, so it needs no turning.
+ * - **One shader per stage and program**, where WGSL has one module with entry points.
+ */
+internal object GlslShaders {
+    private const val INSTANCE_SHIFT = 10
+
+    /** Texels in a row of an instance texture: a power of two, so `at` finds a texel by shifting. */
+    const val INSTANCE_ROW = 1 shl INSTANCE_SHIFT
+
+    // `#version` must be the first line of a shader. `half`, `input`, `sample` and `filter` are
+    // reserved words here, `distance` and `step` functions: the names differ from the WGSL's there.
+    private const val COMMON = """#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+uniform vec2 u_viewport;
+uniform sampler2D u_instances;
+uniform sampler2D u_page;
+
+vec4 at(int index) {
+    return texelFetch(u_instances, ivec2(index & ${INSTANCE_ROW - 1}, index >> $INSTANCE_SHIFT), 0);
+}
+"""
+
+    private const val VERTEX = COMMON + """
+uniform int u_first;
+flat out int v_instance;
+
+const vec2 CORNERS[6] = vec2[6](
+    vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
+    vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
+);
+
+vec4 clip_space(vec2 p) {
+    return vec4(p.x / u_viewport.x * 2.0 - 1.0, 1.0 - p.y / u_viewport.y * 2.0, 0.0, 1.0);
+}
+
+// The corner of this vertex of the two triangles of a box from lo to hi.
+void place(vec2 lo, vec2 hi, int instance) {
+    gl_Position = clip_space(mix(lo, hi, CORNERS[gl_VertexID]));
+    v_instance = instance;
+}
+"""
+
+    private const val FRAGMENT = COMMON + """
+flat in int v_instance;
+out vec4 frag_color;
+
+// The middle of this pixel, counted from the top left as the window counts.
+vec2 pixel() {
+    return vec2(gl_FragCoord.x, u_viewport.y - gl_FragCoord.y);
+}
+
+// Signed distance to a box from lo to hi with corner radii r (top left, top right, bottom
+// right, bottom left), each clamped to half the shorter side. Negative inside.
+float rounded_box(vec2 p, vec2 lo, vec2 hi, vec4 r) {
+    vec2 half_size = (hi - lo) * 0.5;
+    vec2 q = p - (lo + hi) * 0.5;
+    float corner = r.z;
+    if (q.x < 0.0) {
+        if (q.y < 0.0) { corner = r.x; } else { corner = r.w; }
+    } else if (q.y < 0.0) {
+        corner = r.y;
+    }
+    float radius = min(corner, min(half_size.x, half_size.y));
+    vec2 d = abs(q) - half_size + vec2(radius);
+    return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - radius;
+}
+
+float coverage(float d) {
+    return clamp(0.5 - d, 0.0, 1.0);
+}
+
+// How much of the pixel at p a rounded box covers; see Shaders.WGSL and CpuRenderer.boxCoverage.
+float box_coverage(vec2 p, vec2 lo, vec2 hi, vec4 r) {
+    float x = clamp(min(p.x + 0.5, hi.x) - max(p.x - 0.5, lo.x), 0.0, 1.0);
+    float y = clamp(min(p.y + 0.5, hi.y) - max(p.y - 0.5, lo.y), 0.0, 1.0);
+    float area = x * y;
+    if (area <= 0.0) {
+        return 0.0;
+    }
+    return min(area, coverage(rounded_box(p, lo, hi, r)));
+}
+
+// How much of the pixel at p a clip (left, top, right, bottom and radii) leaves.
+float clip_coverage(vec2 p, vec4 rect, vec4 radii) {
+    if (any(greaterThan(radii, vec4(0.0)))) {
+        return coverage(rounded_box(p, rect.xy, rect.zw, radii));
+    }
+    float x = clamp(min(p.x + 0.5, rect.z) - max(p.x - 0.5, rect.x), 0.0, 1.0);
+    float y = clamp(min(p.y + 0.5, rect.w) - max(p.y - 0.5, rect.y), 0.0, 1.0);
+    return x * y;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Quads: 13 vec4s. Bounds, radii, border widths (top, right, bottom, left), border colour,
+    // clip, clip radii, gradient line, stop positions, four stop colours, stop count.
+    // -----------------------------------------------------------------------------------------
+
+    const val QUAD_VERTEX = VERTEX + """
+void main() {
+    int i = gl_InstanceID + u_first;
+    vec4 b = at(i * 13);
+    place(b.xy - vec2(1.0), b.xy + b.zw + vec2(1.0), i);
+}
+"""
+
+    const val QUAD_FRAGMENT = FRAGMENT + """
+vec4 fill_at(int base, vec2 p) {
+    int count = int(at(base + 12).x);
+    if (count <= 1) {
+        return at(base + 8);
+    }
+    vec4 line = at(base + 6);
+    vec2 d = line.zw - line.xy;
+    float length2 = dot(d, d);
+    float t = 0.0;
+    if (length2 > 0.0) {
+        t = dot(p - line.xy, d) / length2;
+    }
+    vec4 positions = at(base + 7);
+    if (t <= positions.x) {
+        return at(base + 8);
+    }
+    for (int k = 1; k < count; k++) {
+        float p1 = positions[k];
+        if (t <= p1) {
+            float p0 = positions[k - 1];
+            float f = 1.0;
+            if (p1 > p0) {
+                f = (t - p0) / (p1 - p0);
+            }
+            return mix(at(base + 7 + k), at(base + 8 + k), f);
+        }
+    }
+    return at(base + 7 + count);
+}
+
+void main() {
+    int base = v_instance * 13;
+    vec2 p = pixel();
+    float clip = clip_coverage(p, at(base + 4), at(base + 5));
+    if (clip <= 0.0) {
+        frag_color = vec4(0.0);
+        return;
+    }
+    vec4 b = at(base);
+    vec2 lo = b.xy;
+    vec2 hi = b.xy + b.zw;
+    vec4 radii = at(base + 1);
+    float outer = box_coverage(p, lo, hi, radii);
+    if (outer <= 0.0) {
+        frag_color = vec4(0.0);
+        return;
+    }
+    vec4 fill = fill_at(base, p);
+    vec4 color = vec4(fill.rgb * fill.a, fill.a) * outer;
+    vec4 widths = at(base + 2);
+    vec4 border = at(base + 3);
+    if (border.a > 0.0 && any(greaterThan(widths, vec4(0.0)))) {
+        // The inner edge of the border; its corners are rounded less by the widths that meet there.
+        vec2 inner_lo = lo + vec2(widths.w, widths.x);
+        vec2 inner_hi = hi - vec2(widths.y, widths.z);
+        float inner = 0.0;
+        if (inner_hi.x > inner_lo.x && inner_hi.y > inner_lo.y) {
+            vec4 meet = vec4(
+                max(widths.x, widths.w), max(widths.x, widths.y), max(widths.z, widths.y), max(widths.z, widths.w)
+            );
+            inner = box_coverage(p, inner_lo, inner_hi, max(vec4(0.0), radii - meet));
+        }
+        // The border is drawn over the fill, as two draws would be.
+        float cover = outer * (1.0 - inner) * border.a;
+        color = vec4(border.rgb * cover, cover) + color * (1.0 - cover);
+    }
+    frag_color = color * clip;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Shadows: 8 vec4s. Bounds, radii, colour, sigma, clip, clip radii, the box casting it, its radii.
+    // -----------------------------------------------------------------------------------------
+
+    const val SHADOW_VERTEX = VERTEX + """
+void main() {
+    int i = gl_InstanceID + u_first;
+    vec4 b = at(i * 8);
+    float reach = 3.0 * at(i * 8 + 3).x + 1.0;
+    place(b.xy - vec2(reach), b.xy + b.zw + vec2(reach), i);
+}
+"""
+
+    const val SHADOW_FRAGMENT = FRAGMENT + """
+// The error function, to within 0.0005: Abramowitz and Stegun 7.1.27.
+float erf(float x) {
+    float a = abs(x);
+    float t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    t = t * t;
+    float value = 1.0 - 1.0 / (t * t);
+    return x < 0.0 ? -value : value;
+}
+
+float gaussian(float x, float sigma) {
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (sqrt(2.0 * 3.14159265) * sigma);
+}
+
+float blurred_row(float x, float y, float sigma, float corner, vec2 half_size) {
+    float delta = min(half_size.y - corner - abs(y), 0.0);
+    float curved = half_size.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    float scale = sqrt(0.5) / sigma;
+    return 0.5 * (erf((x + curved) * scale) - erf((x - curved) * scale));
+}
+
+// A box of half size half_size with corners of corner, blurred with a Gaussian of sigma, at p
+// from its centre: exact along x, four samples along y. Evan Wallace's method, as in GPUI.
+float blurred_box(vec2 p, vec2 half_size, float sigma, float corner) {
+    float radius = min(corner, min(half_size.x, half_size.y));
+    float low = p.y - half_size.y;
+    float high = p.y + half_size.y;
+    float start = clamp(-3.0 * sigma, low, high);
+    float end = clamp(3.0 * sigma, low, high);
+    float stride = (end - start) / 4.0;
+    float y = start + stride * 0.5;
+    float value = 0.0;
+    for (int i = 0; i < 4; i++) {
+        value += blurred_row(p.x, p.y - y, sigma, radius, half_size) * gaussian(y, sigma) * stride;
+        y += stride;
+    }
+    return clamp(value, 0.0, 1.0);
+}
+
+void main() {
+    int base = v_instance * 8;
+    vec2 p = pixel();
+    float clip = clip_coverage(p, at(base + 4), at(base + 5));
+    if (clip <= 0.0) {
+        frag_color = vec4(0.0);
+        return;
+    }
+    vec4 hole_box = at(base + 6);
+    float hole = box_coverage(p, hole_box.xy, hole_box.xy + hole_box.zw, at(base + 7));
+    if (hole >= 1.0) {
+        frag_color = vec4(0.0);
+        return;
+    }
+    vec4 b = at(base);
+    vec2 lo = b.xy;
+    vec2 hi = b.xy + b.zw;
+    vec4 r = at(base + 1);
+    float sigma = at(base + 3).x;
+    float shade = 0.0;
+    if (sigma < 0.05) {
+        shade = box_coverage(p, lo, hi, r);
+    } else {
+        vec2 center = (lo + hi) * 0.5;
+        // Each quarter of the box blurs with the radius of its own corner.
+        float corner = r.z;
+        if (p.x < center.x) {
+            if (p.y < center.y) { corner = r.x; } else { corner = r.w; }
+        } else if (p.y < center.y) {
+            corner = r.y;
+        }
+        shade = blurred_box(p - center, (hi - lo) * 0.5, sigma, corner);
+    }
+    vec4 color = at(base + 2);
+    float cover = shade * (1.0 - hole) * clip * color.a;
+    frag_color = vec4(color.rgb * cover, cover);
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Glyphs: 5 vec4s. Bounds on whole pixels, tile in the atlas page, colour, clip, clip radii.
+    // -----------------------------------------------------------------------------------------
+
+    const val GLYPH_VERTEX = VERTEX + """
+void main() {
+    int i = gl_InstanceID + u_first;
+    vec4 b = at(i * 5);
+    place(b.xy, b.xy + b.zw, i);
+}
+"""
+
+    // The texel of the tile under p: the tile shows texel for pixel.
+    private const val TILE_TEXEL = """
+vec4 tile_texel(int base, vec2 p) {
+    vec4 b = at(base);
+    vec2 tile = at(base + 1).xy;
+    return texelFetch(u_page, ivec2(tile + floor(p - b.xy)), 0);
+}
+"""
+
+    const val GLYPH_FRAGMENT = FRAGMENT + TILE_TEXEL + """
+void main() {
+    int base = v_instance * 5;
+    vec2 p = pixel();
+    float clip = clip_coverage(p, at(base + 3), at(base + 4));
+    vec4 color = at(base + 2);
+    float cover = tile_texel(base, p).r * color.a * clip;
+    frag_color = vec4(color.rgb * cover, cover);
+}
+"""
+
+    const val COLOR_GLYPH_FRAGMENT = FRAGMENT + TILE_TEXEL + """
+void main() {
+    int base = v_instance * 5;
+    vec2 p = pixel();
+    float clip = clip_coverage(p, at(base + 3), at(base + 4));
+    // Colour glyphs bring their own colour, premultiplied; the text's alpha still applies.
+    frag_color = tile_texel(base, p) * (at(base + 2).a * clip);
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity.
+    // -----------------------------------------------------------------------------------------
+
+    const val IMAGE_VERTEX = VERTEX + """
+void main() {
+    int i = gl_InstanceID + u_first;
+    vec4 b = at(i * 6);
+    place(b.xy - vec2(1.0), b.xy + b.zw + vec2(1.0), i);
+}
+"""
+
+    const val IMAGE_FRAGMENT = FRAGMENT + """
+vec4 image_texel(int x, int y, ivec2 size) {
+    return texelFetch(u_page, clamp(ivec2(x, y), ivec2(0), size - ivec2(1)), 0);
+}
+
+void main() {
+    int base = v_instance * 6;
+    vec2 p = pixel();
+    vec4 b = at(base);
+    vec4 source = at(base + 1);
+    float clip = clip_coverage(p, at(base + 3), at(base + 4));
+    float cover = box_coverage(p, b.xy, b.xy + b.zw, at(base + 2)) * clip * at(base + 5).x;
+    if (cover <= 0.0) {
+        discard;
+    }
+    // Bilinear by hand, from inside the source rectangle only (Skia's strict drawing): the
+    // same samples on every GPU, and the same as CpuRenderer's.
+    vec2 lo = source.xy + vec2(0.5);
+    vec2 hi = max(lo, source.xy + source.zw - vec2(0.5));
+    vec2 uv = clamp(source.xy + (p - b.xy) / b.zw * source.zw, lo, hi) - vec2(0.5);
+    vec2 f = floor(uv);
+    vec2 w = uv - f;
+    ivec2 i = ivec2(f);
+    ivec2 size = textureSize(u_page, 0);
+    vec4 top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
+    vec4 low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
+    frag_color = mix(top, low, w.y) * cover;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Triangles: 7 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii. Not
+    // anti-aliased: the rasteriser covers the pixels whose centres are inside. Drawn with three
+    // vertices an instance, not six with three that cover nothing.
+    // -----------------------------------------------------------------------------------------
+
+    const val TRIANGLE_VERTEX = VERTEX + """
+out vec4 v_color;
+
+void main() {
+    int i = gl_InstanceID + u_first;
+    int base = i * 7;
+    int k = gl_VertexID;
+    vec2 p = at(base + 1).xy;
+    if (k == 0) {
+        p = at(base).xy;
+    } else if (k == 1) {
+        p = at(base).zw;
+    }
+    vec4 c = at(base + 2 + k);
+    gl_Position = clip_space(p);
+    v_instance = i;
+    // Premultiplied before it is blended across the triangle, as CpuRenderer does it.
+    v_color = vec4(c.rgb * c.a, c.a);
+}
+"""
+
+    const val TRIANGLE_FRAGMENT = FRAGMENT + """
+in vec4 v_color;
+
+void main() {
+    int base = v_instance * 7;
+    float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
+    frag_color = v_color * clip;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer.
+    // -----------------------------------------------------------------------------------------
+
+    const val LAYER_VERTEX = VERTEX + """
+void main() {
+    place(vec2(0.0), u_viewport, gl_InstanceID + u_first);
+}
+"""
+
+    const val LAYER_FRAGMENT = FRAGMENT + """
+void main() {
+    // Row for row as the layer was drawn: both count from the bottom.
+    frag_color = texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * at(v_instance).x;
+}
+"""
+}

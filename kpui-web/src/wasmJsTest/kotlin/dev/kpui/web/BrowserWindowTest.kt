@@ -27,7 +27,8 @@ class BrowserWindowTest {
         makeCanvas("kpui-test", 1100, 760)
         val host = BrowserWindow.open("kpui-test", machineFonts()) { GalleryView() }
         try {
-            assertTrue(host.drawsWithGpu, "Chrome draws with WebGPU (--enable-unsafe-webgpu)")
+            assertEquals(BrowserRenderer.WebGpu, host.renderer, "Chrome draws with WebGPU (--enable-unsafe-webgpu)")
+            assertTrue(host.drawsWithGpu)
             nextFrame()
             val canvas = element("kpui-test")
             assertEquals((1100 * pixelRatio()).toInt(), canvasWidth(canvas), "the canvas has the device's pixels")
@@ -100,6 +101,108 @@ class BrowserWindowTest {
         }
     }
 
+    /**
+     * A page whose browser has no WebGPU: the canvas shows, drawn with WebGL 2, what the CPU
+     * reference draws of the same window, the right way up; and when the browser takes the
+     * context away and gives it back, the window goes on and draws the same again.
+     */
+    @Test
+    fun withoutWebGpuAPageDrawsWithWebGl() = runTest(timeout = 5.minutes) {
+        ThemeManager.mode = ThemeMode.Light
+        makeCanvas("kpui-webgl", 1100, 760)
+        val host = BrowserWindow.open("kpui-webgl", machineFonts(), renderer = BrowserRenderer.WebGl) { GalleryView() }
+        try {
+            assertEquals(BrowserRenderer.WebGl, host.renderer)
+            assertTrue(host.drawsWithGpu)
+            nextFrame()
+            val canvas = element("kpui-webgl")
+            val gl = webGlOf(canvas)
+            val width = canvasWidth(canvas)
+            val height = canvasHeight(canvas)
+
+            val reference = HeadlessWindow(machineFonts(), 1100, 760, scale = pixelRatio().toFloat()) { GalleryView() }
+            val expected = try {
+                reference.render().copyOf()
+            } finally {
+                reference.dispose()
+            }
+            assertEquals(expected.size, width * height)
+            // A canvas keeps its pixels only until the browser has shown them: read at once.
+            host.drawFrame()
+            val drawn = canvasPixels(gl, width, height)
+            assertEquals(0, glError(gl), "WebGL error")
+            keepPicture("page-webgl", width, height, drawn)
+            assertTrue(far(expected, drawn) <= drawn.size / 100, "WebGL in the page against the CPU: ${far(expected, drawn)} pixels differ")
+
+            // The browser takes the context away: the window still takes input, and draws nothing.
+            val lose = loseContextExtension(gl)
+            loseContext(lose)
+            sleep(50).await<JsAny?>()
+            assertTrue(isContextLost(gl))
+            val plus = host.window.find { it.text == "+" }.first().bounds
+            pointer(canvas, "pointerdown", plus.x + plus.width / 2, plus.y + plus.height / 2, "mouse")
+            pointer(canvas, "pointerup", plus.x + plus.width / 2, plus.y + plus.height / 2, "mouse")
+            pointer(canvas, "pointerleave", 0f, 0f, "mouse")
+            nextFrame()
+            assertTrue(host.window.find { it.text == "1" }.isNotEmpty(), "the click counted while the context was lost")
+
+            // It is back, with none of its textures and programs: the next frame has them again.
+            restoreContext(lose)
+            sleep(50).await<JsAny?>()
+            assertFalse(isContextLost(gl))
+            nextFrame()
+            host.drawFrame()
+            val restored = canvasPixels(gl, width, height)
+            assertEquals(0, glError(gl), "WebGL error")
+            keepPicture("page-webgl-restored", width, height, restored)
+            // The same picture but for the counter, which reads 1 now.
+            assertTrue(far(drawn, restored) <= drawn.size / 100, "after the context came back: ${far(drawn, restored)} pixels differ")
+            assertTrue(far(drawn, restored) > 0, "the counter changed")
+        } finally {
+            host.close()
+            removeElement("kpui-webgl")
+            ThemeManager.mode = ThemeMode.System
+        }
+    }
+
+    /** A page that asks for the CPU gets it, as `?cpu` in its address does. */
+    @Test
+    fun aPageCanAskForTheCpu() = runTest(timeout = 5.minutes) {
+        makeCanvas("kpui-cpu", 320, 240)
+        val host = BrowserWindow.open("kpui-cpu", machineFonts(), renderer = BrowserRenderer.Cpu) { GalleryView() }
+        try {
+            assertEquals(BrowserRenderer.Cpu, host.renderer)
+            assertFalse(host.drawsWithGpu)
+            nextFrame()
+        } finally {
+            host.close()
+            removeElement("kpui-cpu")
+        }
+    }
+
+    /** How many pixels of [a] and [b] differ by more than 8 in a colour channel. */
+    private fun far(a: IntArray, b: IntArray): Int {
+        var count = 0
+        for (i in a.indices) {
+            var d = 0
+            for (shift in 0 until 24 step 8) {
+                d = maxOf(d, kotlin.math.abs(((a[i] ushr shift) and 0xFF) - ((b[i] ushr shift) and 0xFF)))
+            }
+            if (d > 8) count++
+        }
+        return count
+    }
+
+    /** What [gl]'s canvas holds, as ARGB, row after row from the top. */
+    private fun canvasPixels(gl: JsAny, width: Int, height: Int): IntArray {
+        val rgba = readInts(jsGlRead(gl, null, width, height), width * height)
+        for (i in rgba.indices) {
+            val p = rgba[i]
+            rgba[i] = (p and 0xFF00FF00.toInt()) or ((p and 0xFF) shl 16) or ((p ushr 16) and 0xFF)
+        }
+        return rgba
+    }
+
     @Test
     fun keysHaveTheDesktopsNames() {
         assertEquals("enter", keyName("Enter", "Enter"))
@@ -136,6 +239,22 @@ private fun removeElement(id: String) { js("document.getElementById(id + '-box')
 private fun element(id: String): JsAny = js("document.getElementById(id)")
 
 private fun canvasWidth(canvas: JsAny): Int = js("canvas.width")
+
+private fun canvasHeight(canvas: JsAny): Int = js("canvas.height")
+
+/** The WebGL context the canvas already has. */
+private fun webGlOf(canvas: JsAny): JsAny = js("canvas.getContext('webgl2')")
+
+private fun glError(gl: JsAny): Int = js("gl.getError()")
+
+private fun isContextLost(gl: JsAny): Boolean = js("gl.isContextLost()")
+
+/** The extension that takes a context away and gives it back, as a browser does on its own. */
+private fun loseContextExtension(gl: JsAny): JsAny = js("gl.getExtension('WEBGL_lose_context')")
+
+private fun loseContext(extension: JsAny) { js("extension.loseContext()") }
+
+private fun restoreContext(extension: JsAny) { js("extension.restoreContext()") }
 
 private fun activeElement(): JsAny = js("document.activeElement")
 

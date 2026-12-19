@@ -234,8 +234,8 @@ tab in the background draws about once a second, so measure in a visible or head
 
 What a gallery frame costs, measured as the native program's `--bench` measures it: the
 gallery at 1100 × 760 and scale 2, drawn offscreen frame after frame, once with the CPU
-reference (what a browser without WebGPU shows) and once with WebGPU, both waiting for the GPU
-after each frame and submitting a hundred frames per wait. `./gradlew :kpui-web:bench` runs it
+reference (what a browser with neither WebGPU nor WebGL 2 shows) and once with WebGPU, both
+waiting for the GPU after each frame and submitting a hundred frames per wait. `./gradlew :kpui-web:bench` runs it
 in a browser window, Chrome or with `-Pkpui.webBrowser=firefox` the Firefox that `FIREFOX_BIN`
 names, and keeps the numbers in `kpui-web/build/results/gallery-bench.json`;
 `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` is the native side.
@@ -268,6 +268,22 @@ Kotlin/Native's release build. A page drawn on the CPU redraws the whole window 
 second, so hovering and typing lag there; it is a fallback that shows the gallery, not one to
 work in. An earlier sitting with other builds running (load around 11) gave Chrome 4.1–7.4 ms
 waiting for each frame and 540–1090 ms on the CPU.
+
+Since 2026-12-19 a browser without WebGPU draws with WebGL 2 before it falls back to the CPU,
+and the bench measures it as a third run (`webgl` in the JSON; a frame is waited for by reading
+one pixel back). It has not run on a GPU yet. Without one (four cores in a container, Chrome 158
+headless, where WebGL 2 and WebGPU both run on SwiftShader, `-Pkpui.webBench=headless`), on
+2026-12-19, medians in milliseconds per frame:
+
+| Gallery frame, 1100 × 760 at 2×, no GPU | WebGL 2 | WebGPU | CPU reference |
+| --- | ---: | ---: | ---: |
+| Waiting for each frame | 207 | 423 | 314 |
+| of it `Window.draw` (layout and paint) | 0.2 | 0.2 | – |
+| of it batching, uploads and the draw calls | 0.7 | 0.7 | – |
+| A hundred frames per wait | 156 | 444 | – |
+
+So the page's own work is the same with both APIs, and where the browser draws WebGL in
+software, WebGL 2 still costs half to two thirds of the reference, which runs on one thread.
 
 ## Garbage collection
 
