@@ -8,12 +8,17 @@ import dev.kpui.PermissionState
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
-import dev.kpui.examples.apps.Nav
+import dev.kpui.Nav
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.SampleDates
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** The platform names of what the messages app asks for. */
 object MessagePermissions {
@@ -40,7 +45,16 @@ sealed interface MessagesScreen {
 
     /** What changes when kpui becomes the default SMS app, with the button that asks (S2). */
     data object BecomeDefault : MessagesScreen
+
+    /** Saving the messages into a file, restoring them, and switching to another app (S7). */
+    data object Backup : MessagesScreen
 }
+
+/**
+ * A backup or a restore under way (S7): [done] of about [total] messages so far; [total] is
+ * `0` while it is not known (a restore reads the file before it knows).
+ */
+data class BackupProgress(val restoring: Boolean, val done: Int, val total: Int)
 
 /**
  * The messages app of APPS-ROADMAP.md (track S). S1 reads: the conversations, and the messages
@@ -57,6 +71,10 @@ class MessagesModel(
     audio: MessageAudio = NoAudio,
     /** Where voice messages are recorded, or `null` where there is no microphone. */
     private val recorder: MessageRecorder? = null,
+    /** Where backups are saved and found (S7), or `null` where the platform has no files to offer. */
+    private val backups: BackupPlatform? = null,
+    /** Where backups are written and read; the tests pass `Dispatchers.Unconfined`, which works at once. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
     /** The messages, and the contacts for the names. */
     val access = AccessModel(Need(listOf(MessagePermissions.ReadSms, MessagePermissions.ReadContacts)), asker)
@@ -559,6 +577,166 @@ class MessagesModel(
         if (nav.top != MessagesScreen.BecomeDefault) nav.push(MessagesScreen.BecomeDefault)
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Backup, restore and moving back (S7)
+    // -----------------------------------------------------------------------------------------
+
+    // The store's messages as a whole, where it can hand them over.
+    private val archive: MessageArchive? get() = store as? MessageArchive
+
+    /** Whether the app can save and restore its messages here: the platform gives files, the store its messages. */
+    val canBackUp: Boolean get() = backups != null && archive != null
+
+    /** The backup or restore under way, or `null` when none is. */
+    var backupProgress: BackupProgress? by state(null)
+        private set
+
+    /** What the last backup or restore came to, for the line under the buttons; `null` before one. */
+    var backupResult: String? by state(null)
+        private set
+
+    // How many messages the work under way has handled, counted on the thread that writes or
+    // reads the file and shown from here every so often.
+    @Volatile
+    private var backupCounted = 0
+
+    /** Shows the page of backups and of switching to another app. */
+    fun showBackup() {
+        if (!canBackUp) return
+        if (nav.top != MessagesScreen.Backup) nav.push(MessagesScreen.Backup)
+    }
+
+    /** Whether the system's page of default apps can be opened from here. */
+    val canOpenDefaultApps: Boolean get() = backups != null
+
+    /** Opens the system's page of default apps, where the user picks another messages app. */
+    fun openDefaultApps() {
+        backups?.openDefaultApps()
+    }
+
+    /**
+     * Saves every message into a file the user picks: as XML that a restore reads back, or,
+     * with [asText], as text to read. Pictures and other files of an MMS are in the XML; the
+     * text names them. Nothing starts while another backup or restore runs.
+     */
+    fun backUp(asText: Boolean = false) {
+        val platform = backups ?: return
+        val archive = archive ?: return
+        if (backupProgress != null) return
+        backupResult = null
+        backupProgress = BackupProgress(restoring = false, done = 0, total = 0)
+        launch {
+            val madeAt = dates.now()
+            val name = "messages-${isoDay(dates.day(madeAt))}" + if (asText) ".txt" else ".xml"
+            val sink = try {
+                platform.create(name, if (asText) "text/plain" else "text/xml")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupResult = "The file could not be made: ${reason(e)}."
+                null
+            }
+            if (sink == null) {
+                backupProgress = null
+                return@launch
+            }
+            backupCounted = 0
+            val shown = showProgress(restoring = false)
+            try {
+                val total = archive.backupCount()
+                backupProgress = BackupProgress(restoring = false, done = 0, total = total)
+                withContext(io) {
+                    val text = BackupText(dates)
+                    sink.write(if (asText) text.header(madeAt) else SmsBackupXml.header(total, madeAt))
+                    archive.backUp { conversation, message ->
+                        sink.write(if (asText) text.lines(conversation, message) else SmsBackupXml.element(message, dates))
+                        backupCounted++
+                    }
+                    if (!asText) sink.write(SmsBackupXml.FOOTER)
+                    sink.close()
+                }
+                val n = backupCounted
+                backupResult = "Saved ${count(n)} in “$name”."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                runCatching { withContext(io) { sink.close() } }
+                backupResult = "The backup stopped after ${count(backupCounted)}: ${reason(e)}."
+            } finally {
+                shown.cancel()
+                backupProgress = null
+            }
+        }
+    }
+
+    /**
+     * Puts the messages of a backup the user picks back on the phone, leaving out those that are
+     * there already, so that restoring the same file twice changes nothing. Only the default
+     * SMS app may write messages, so it does nothing before kpui is the default.
+     */
+    fun restore() {
+        val platform = backups ?: return
+        val archive = archive ?: return
+        if (backupProgress != null || role.held != true) return
+        backupResult = null
+        backupProgress = BackupProgress(restoring = true, done = 0, total = 0)
+        launch {
+            val source = try {
+                platform.open()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupResult = "The file could not be opened: ${reason(e)}."
+                null
+            }
+            if (source == null) {
+                backupProgress = null
+                return@launch
+            }
+            backupCounted = 0
+            val shown = showProgress(restoring = true)
+            try {
+                val stored = withContext(io) {
+                    try {
+                        archive.restore { keep -> SmsBackupXml.read(source) { message -> keep(message); backupCounted++ } }
+                    } finally {
+                        source.close()
+                    }
+                }
+                val read = backupCounted
+                backupResult = when {
+                    read == 0 -> "The backup holds no messages."
+                    stored == 0 -> "All ${count(read)} of the backup were on the phone already."
+                    stored == read -> "Restored ${count(stored)}."
+                    else -> "Restored ${count(stored)}; the other ${read - stored} were on the phone already."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BackupFormatException) {
+                backupResult = e.message
+            } catch (e: Exception) {
+                backupResult = "The restore stopped after ${count(backupCounted)}: ${reason(e)}."
+            } finally {
+                shown.cancel()
+                backupProgress = null
+            }
+        }
+    }
+
+    // Copies the count of the work under way into the state that the page shows, a few times
+    // a second, rather than drawing the page again for each message.
+    private fun showProgress(restoring: Boolean) = launch {
+        while (true) {
+            delay(BACKUP_PROGRESS_MILLIS)
+            val now = backupProgress ?: break
+            if (now.restoring == restoring && now.done != backupCounted) backupProgress = now.copy(done = backupCounted)
+        }
+    }
+
+    private fun count(n: Int): String = if (n == 1) "1 message" else "$n messages"
+
+    private fun reason(e: Exception): String = e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "error"
+
     /** Opens conversation [conversation] and loads its messages. */
     fun openConversation(conversation: Conversation) {
         opened = conversation
@@ -693,5 +871,8 @@ class MessagesModel(
 
         /** The longest voice message, where the message has room for more. */
         const val MAX_RECORD_MILLIS = 3 * 60_000L
+
+        /** How often the count of a backup or restore under way is shown anew. */
+        const val BACKUP_PROGRESS_MILLIS = 250L
     }
 }

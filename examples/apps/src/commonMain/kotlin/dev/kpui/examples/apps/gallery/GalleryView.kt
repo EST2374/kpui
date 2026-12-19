@@ -4,7 +4,6 @@ import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
-import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
 import kotlin.math.abs
 import kotlinx.coroutines.Job

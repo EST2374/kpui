@@ -14,18 +14,21 @@ import dev.kpui.examples.apps.messages.MessagesView
 /**
  * The messages app of APPS-ROADMAP.md: reads the phone's SMS and MMS (S1) and, as the default
  * SMS app, stores what arrives (S2, [SmsDeliverReceiver]). It answers `sms:` and `smsto:` links
- * of other apps with the conversation, and the taps on its notifications.
+ * of other apps with the conversation, and the taps on its notifications. Backups go to and
+ * come from the system's document pickers (S7, [AndroidMessageBackups]).
  */
 @OptIn(ExperimentalKpuiApi::class)
 class MessagesActivity : Activity() {
     private lateinit var view: KpuiView
     private val messaging by lazy { Messaging.of(this) }
+    private val asker by lazy { AndroidAsker(this) { view } }
     private val model by lazy {
         MessagesModel(
-            AndroidAsker(this) { view }, messaging.store, AndroidDates(this), messaging.notifier,
+            asker, messaging.store, AndroidDates(this), messaging.notifier,
             photos = AndroidMessagePictures(this) { view },
             audio = AndroidMessageAudio(this),
             recorder = AndroidMessageRecorder(this),
+            backups = AndroidMessageBackups(this, asker),
         )
     }
 

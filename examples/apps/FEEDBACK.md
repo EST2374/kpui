@@ -607,6 +607,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: none needed, the layer is a positioned box already, which `navHost`'s KDoc
     does not say. *Would help:* the screen drawn in a box inside the layer, or the KDoc
     saying which styles the layer owns.
+    *Done (navigation library):* the screen draws into a column inside the box that slides,
+    and `navHost`'s KDoc says so.
 54. **What made W3 easy:** `autoFocus()` focusing only on first appearance is exactly what a
     new checklist item needs; `keepFocus()` on the tick box keeps the soft keyboard up while
     ticking; `onBack` and U4's stack gave the editor and the trash their back for free; and
@@ -937,7 +939,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
     *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
     bottom and was there, as `VirtualList` already does.
-116. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
+116. **No way to ask where a file goes, and no file to read a piece at a time (S7).** The
+    messages' backup writes every SMS and MMS, pictures included, into one file the user
+    places. K5 picks files and shares them, but cannot ask for a place to save one
+    (Android's `ACTION_CREATE_DOCUMENT`, the desktop's save dialog), and `PickedFile.read()`
+    hands over the whole file, which a backup of years of pictures does not fit into.
+    Workaround: the app's own `BackupPlatform` with a sink and a source of characters, filled
+    on Android through `ActivityResultRequest` with the document intents and the streams of
+    `ContentResolver`; the desktop has none. *Would help:* `window.saveFile(name, type)` that
+    answers something to write to, and a `PickedFile` that can be read in pieces, both in
+    common code so that the desktop gets them too.
+117. **A swipe on an element that also takes taps needed bookkeeping (W6).** The camera's
     preview focuses on a tap and changes the mode on a swipe; `onMouseUp` comes before
     `onClick`, and a drag that ends on the element is still its click, so the view keeps where
     the finger went down and a flag that the next click skips. An element inside it (the
@@ -945,9 +957,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     then sees a release and a click without a press. *Would help:* an `onSwipe` (or
     `onDrag` with start, move and end) that claims the press so that no click follows, as
     `onLongPress` does.
-117. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
+118. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
-118. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
+119. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.

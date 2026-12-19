@@ -128,6 +128,31 @@ public final class dev/kpui/Metrics {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/Nav : dev/kpui/Entity {
+	public static final field Companion Ldev/kpui/Nav$Companion;
+	public static final field SLIDE_MILLIS I
+	public fun <init> (Ljava/lang/Object;)V
+	public final fun getCanPop ()Z
+	public final fun getGesture ()Ljava/lang/Float;
+	public final fun getStack ()Ljava/util/List;
+	public final fun getTop ()Ljava/lang/Object;
+	public final fun pop ()Z
+	public final fun popTo (Lkotlin/jvm/functions/Function1;)Z
+	public final fun push (Ljava/lang/Object;)V
+	public final fun replace (Ljava/lang/Object;)V
+	public final fun reset (Ljava/util/List;)V
+}
+
+public final class dev/kpui/Nav$Companion {
+}
+
+public final class dev/kpui/NavigationKt {
+	public static final fun navHost (Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static final fun navHost (Ldev/kpui/ParentElement;Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun navHost$default (Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navHost$default (Ldev/kpui/ParentElement;Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/Palette {
 	public synthetic fun <init> (IIIIIIIIIIIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-YtzwoA8 ()I

@@ -1542,6 +1542,32 @@ class LauncherTest {
     }
 
     @Test
+    fun aClockHeldOverAppsKeepsThemAside() {
+        // The user's report: the apps only went away for a moment. The cells under the finger
+        // are built anew inside the landing's outline, and their leave must not undo the enter.
+        val before = appsOf(model.pages[0])
+        model.startEditing()
+        host.renderPng()
+        val clock = centerOf("clock")
+        fingerDown(clock.x, clock.y)
+        fingerMove(clock.x, clock.y + 20f)
+        host.renderPng()
+        var at = moveTo("cell-0-13")
+        val trail = ArrayList<WidgetSpot?>()
+        repeat(8) { step ->
+            at = Point(at.x + (if (step % 2 == 0) 3f else -3f), at.y + 2f)
+            fingerMove(at.x, at.y)
+            host.advance(16)
+            host.renderPng()
+            trail.add(model.widgetDrag?.over)
+        }
+        assertEquals<List<WidgetSpot?>>(List(8) { WidgetSpot(0, 3) }, trail, "the landing stays while the finger rests")
+        assertEquals(before, model.pageCells(0).take(12).mapNotNull { (it as? HomeCell.App)?.app?.id })
+        liftFinger(at)
+        assertEquals(WidgetSpot(0, 3), model.clockSpot)
+    }
+
+    @Test
     fun aWidgetWhereAPageIsFullOfAppsLandsNowhere() {
         // Twelve apps fill the twelve cells beside the clock: there is no room to move any.
         val full = home(*Array(12) { "app$it" })
@@ -1845,6 +1871,34 @@ class LauncherTest {
         assertTrue(window.shows("Golden Hour"))
         val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store, widgetHost = RecordingWidgets())
         assertEquals(model.widgets, again.widgets, "saved, with their heights")
+    }
+
+    @Test
+    fun aWidgetDraggedOntoAnotherPushesItAside() {
+        openWith(MemoryStore(), RecordingWidgets())
+        pickWidget("SmallWeather")
+        val id = model.widgets.keys.single { it != LauncherModel.CLOCK }
+        val page = model.widgets.getValue(id).page
+        // Under the clock, with the apps moved aside.
+        assertEquals(WidgetSpot(0, 2, 2, 0, 2), model.widgets[id])
+        // The clock goes down onto the weather: the weather takes the rows the clock left.
+        model.startWidgetDrag(Point(0f, 0f), LauncherModel.CLOCK)
+        model.dragOver(DropSlot.Page(page, 2 * LauncherModel.COLUMNS))
+        val over = model.widgetDrag!!.over!!
+        assertEquals(WidgetSpot(page, 2), over, "it lands on the weather")
+        assertEquals(WidgetSpot(0, 0, 2, 0, 2), model.shownWidgets(page)[id])
+        val shown = model.shownWidgets(page).getValue(id)
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && shown.covers(it) }, "the weather stands aside while the clock is over it: $shown")
+        host.renderPng()
+        model.drop()
+        val weather = model.widgets.getValue(id)
+        assertEquals(shown, weather, "it stays where it was shown")
+        assertEquals(over, model.widgets.getValue(LauncherModel.CLOCK))
+        assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && weather.covers(it) })
+        // Every app is still on a page, none under a widget.
+        for ((i, cell) in model.pages[page].withIndex()) {
+            if (cell != null) assertTrue(model.widgets.values.none { it.page == page && it.covers(i) }, "app at $i under a widget")
+        }
     }
 
     @Test

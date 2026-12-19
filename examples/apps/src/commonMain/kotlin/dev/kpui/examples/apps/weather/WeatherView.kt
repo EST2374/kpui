@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.navHost
 import dev.kpui.examples.apps.phone.drop
 import kotlinx.coroutines.delay
 import kotlin.math.abs

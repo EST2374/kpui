@@ -4,7 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
-import dev.kpui.examples.apps.Nav
+import dev.kpui.Nav
 import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
