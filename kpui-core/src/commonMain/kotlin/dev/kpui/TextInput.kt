@@ -644,7 +644,7 @@ class TextInput internal constructor(
             END_HANDLE -> Placement.BelowStart
             else -> Placement.BelowCenter
         }
-        val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L)
+        val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L, lingerMillis = 0L)
         popover.id("kpui.handle$which")
         // A handle belongs to the caret, which does not fade in either, and follows it.
         popover.motion(PopoverMotion.None)
@@ -662,7 +662,7 @@ class TextInput internal constructor(
     }
 
     private fun magnifierPopover(): Popover {
-        val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L)
+        val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L, lingerMillis = 0L)
         popover.id("kpui.magnifier")
         // It is there while a finger drags, and moves with it.
         popover.motion(PopoverMotion.None)
@@ -677,7 +677,7 @@ class TextInput internal constructor(
     }
 
     private fun toolbarPopover(actions: List<TextAction>): Popover {
-        val popover = Popover(true, { edit.toolbar = false; restartBlink() }, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = true, gap = 8f, hoverDelayMillis = -1L)
+        val popover = Popover(true, { edit.toolbar = false; restartBlink() }, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = true, gap = 8f, hoverDelayMillis = -1L, lingerMillis = 0L)
         popover.id("kpui.toolbar")
         popover.anchorAt = { _ -> if (hasSelection) selectionRect() else caretRect(edit.cursor, edit.upstream) }
         val box = popover.box

@@ -61,6 +61,95 @@ class Text(val content: String) : Element(), Styled {
      */
     fun singleLine(): Text = apply { oneLine = true; maxLines = 1; ellipsis = false }
 
+    // Stretches of the text that are marked, see [underline] and [highlight]: start, end and
+    // colour (0 for the text's own) three by three, the underlined ones first; and their boxes
+    // in the layout painted last, four numbers each, with where each mark's boxes end.
+    private var marks: IntArray? = null
+    private var markCount = 0
+    private var underlines = 0
+    private var markBoxes: FloatArray? = null
+    private var markEnds: IntArray? = null
+    private var markFills: Array<Fill?>? = null
+    private var markedLayout: TextLayout? = null
+
+    /**
+     * Draws a line under the characters from [start] up to [end] (offsets into [content]), in
+     * [color] or the text's own: the letter that chooses a menu's entry, a link inside a
+     * sentence. The glyphs stay what they are, so the text takes the same room with it. Offsets
+     * outside the text are cut to it.
+     */
+    fun underline(start: Int, end: Int, color: Color? = null): Text = apply { mark(start, end, color?.argb ?: 0, under = true) }
+
+    /**
+     * Paints [color] behind the characters from [start] up to [end] (offsets into [content]):
+     * the letters a search matched. Like a selection, it covers the lines' height, and one
+     * stretch per direction where the text changes it.
+     */
+    fun highlight(start: Int, end: Int, color: Color): Text = apply { mark(start, end, color.argb, under = false) }
+
+    private fun mark(start: Int, end: Int, argb: Int, under: Boolean) {
+        val from = start.coerceIn(0, content.length)
+        val to = end.coerceIn(0, content.length)
+        if (to <= from) return
+        var list = marks ?: IntArray(3).also { marks = it }
+        if (markCount * 3 == list.size) list = list.copyOf(list.size * 2).also { marks = it }
+        var at = markCount * 3
+        if (under) {
+            // Underlines first: paint tells the two kinds apart by where they are.
+            at = underlines * 3
+            list.copyInto(list, at + 3, at, markCount * 3)
+            underlines++
+        }
+        list[at] = from
+        list[at + 1] = to
+        list[at + 2] = argb
+        markCount++
+        markedLayout = null
+    }
+
+    /**
+     * The boxes of the marks in [layout], worked out once for a layout so that paint only reads
+     * them: for a highlight the stretch of its line, for an underline the line to draw.
+     */
+    private fun markBoxesIn(layout: TextLayout): FloatArray {
+        val kept = markBoxes
+        if (kept != null && markedLayout === layout) return kept
+        val list = marks!!
+        val ends = markEnds?.takeIf { it.size == markCount } ?: IntArray(markCount).also { markEnds = it }
+        val fills = markFills?.takeIf { it.size == markCount } ?: arrayOfNulls<Fill>(markCount).also { markFills = it }
+        var boxes = FloatArray(markCount * 4)
+        var count = 0
+        for (m in 0 until markCount) {
+            val own = layout.selectionBoxes(list[m * 3], list[m * 3 + 1])
+            if (count + own.size > boxes.size) boxes = boxes.copyOf(maxOf(count + own.size, boxes.size * 2))
+            own.copyInto(boxes, count)
+            if (m < underlines) {
+                var at = count
+                while (at < count + own.size) {
+                    val shaped = (layout as? ShapedTextLayout)?.underlineAt(boxes[at + 1])
+                    if (shaped != null) {
+                        boxes[at + 1] = shaped.x
+                        boxes[at + 3] = shaped.y
+                    } else {
+                        // A layout that does not say where its font draws the line: near the
+                        // bottom of the line's box, where most do.
+                        val thickness = max(1f, floor(resolved.fontSize / 14f + 0.5f))
+                        boxes[at + 1] = boxes[at + 1] + boxes[at + 3] * 0.86f
+                        boxes[at + 3] = thickness
+                    }
+                    at += 4
+                }
+            }
+            count += own.size
+            ends[m] = count
+            val argb = list[m * 3 + 2]
+            fills[m] = if (argb == 0) resolved.color else Color(argb)
+        }
+        markBoxes = boxes
+        markedLayout = layout
+        return boxes
+    }
+
     override fun buildLayout(cx: Window): LayoutNode {
         val from = cx.textStyle
         val kept = keptNode
@@ -110,6 +199,12 @@ class Text(val content: String) : Element(), Styled {
         if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
         if (ellipsis) into.add("ellipsis")
         if (oneLine) into.add("singleLine")
+        marks?.let { list ->
+            for (m in 0 until markCount) {
+                val kind = if (m < underlines) "underline" else "highlight"
+                into.add("$kind=${list[m * 3]}..${list[m * 3 + 1]}/${list[m * 3 + 2].toUInt().toString(16)}")
+            }
+        }
     }
 
     override fun paint(origin: Point, cx: Window) {
@@ -134,7 +229,31 @@ class Text(val content: String) : Element(), Styled {
         val scale = cx.paintScale()
         val x = origin.x + node.x + style.translateX
         val y = origin.y + node.y + style.translateY
-        cx.scene.text(layout, cx.transformedPointX(x) + scale * left, cx.transformedPointY(y) + scale * top)
+        val textX = cx.transformedPointX(x) + scale * left
+        val textY = cx.transformedPointY(y) + scale * top
+        if (markCount == 0) {
+            cx.scene.text(layout, textX, textY)
+        } else {
+            val boxes = markBoxesIn(layout)
+            val ends = markEnds!!
+            val fills = markFills!!
+            // Highlights behind the glyphs, underlines over them.
+            var at = if (underlines > 0) ends[underlines - 1] else 0
+            for (m in underlines until markCount) {
+                while (at < ends[m]) {
+                    cx.scene.fill(textX + boxes[at], textY + boxes[at + 1], boxes[at + 2], boxes[at + 3], fills[m]!!)
+                    at += 4
+                }
+            }
+            cx.scene.text(layout, textX, textY)
+            at = 0
+            for (m in 0 until underlines) {
+                while (at < ends[m]) {
+                    cx.scene.fill(textX + boxes[at], textY + boxes[at + 1], boxes[at + 2], boxes[at + 3], fills[m]!!)
+                    at += 4
+                }
+            }
+        }
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
     }
 }

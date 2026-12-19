@@ -294,6 +294,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun label (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun level (I)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
+	public final fun onAccessKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilitySelect (Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public final fun onAccessibilitySetText (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -1663,9 +1664,13 @@ public final class dev/kpui/Popover : dev/kpui/Element {
 	public final fun anchorIn (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public final fun getBox ()Ldev/kpui/Div;
 	public final fun getPlacement ()Ldev/kpui/Placement;
+	public final fun hide (Ldev/kpui/Window;)V
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Popover;
+	public final fun isShowing ()Z
 	public final fun motion (Ldev/kpui/PopoverMotion;)Ldev/kpui/Popover;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
+	public final fun show (Ldev/kpui/Window;Z)V
+	public static synthetic fun show$default (Ldev/kpui/Popover;Ldev/kpui/Window;ZILjava/lang/Object;)V
 }
 
 public final class dev/kpui/PopoverKt {
@@ -1673,8 +1678,8 @@ public final class dev/kpui/PopoverKt {
 	public static synthetic fun popover-ACtTgN8$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun popover-x7ApCrs (ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun popover-x7ApCrs$default (ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
-	public static final fun popoverOnHover (Ldev/kpui/Div;JLdev/kpui/Placement;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
-	public static synthetic fun popoverOnHover$default (Ldev/kpui/Div;JLdev/kpui/Placement;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static final fun popoverOnHover (Ldev/kpui/Div;JLdev/kpui/Placement;FJLkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static synthetic fun popoverOnHover$default (Ldev/kpui/Div;JLdev/kpui/Placement;FJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 }
 
 public final class dev/kpui/PopoverMotion {
@@ -2616,12 +2621,15 @@ public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public final fun ellipsis ()Ldev/kpui/Text;
 	public final fun getContent ()Ljava/lang/String;
 	public fun getStyle ()Ldev/kpui/Style;
+	public final fun highlight-hCK7bRE (III)Ldev/kpui/Text;
 	public final fun maxLines (I)Ldev/kpui/Text;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Text;
 	public final fun singleLine ()Ldev/kpui/Text;
 	public final fun size (I)Ldev/kpui/Text;
 	public final fun size-ibEC-14 (F)Ldev/kpui/Text;
+	public final fun underline-xNC38RQ (IILdev/kpui/Color;)Ldev/kpui/Text;
+	public static synthetic fun underline-xNC38RQ$default (Ldev/kpui/Text;IILdev/kpui/Color;ILjava/lang/Object;)Ldev/kpui/Text;
 	public final fun weight-oi4FwgE (I)Ldev/kpui/Text;
 }
 

@@ -329,6 +329,20 @@ class ShapedTextLayout internal constructor(
         return if (count == boxes.size) boxes else boxes.copyOf(count)
     }
 
+    /**
+     * Where an underline goes on the line whose box starts at [lineTop], as [paint] draws the
+     * text's own: its top from the layout's top in `x` and its thickness in `y`; `null` when
+     * no line starts there.
+     */
+    internal fun underlineAt(lineTop: Float): Point? {
+        for (line in lines) {
+            if (line.top != lineTop) continue
+            val thickness = metrics.lineThickness
+            return Point(line.exactBaseline - thickness / 2f + metrics.underlineOffset, thickness)
+        }
+        return null
+    }
+
     /** Writes the glyphs, and the lines under or through them, with the top-left corner at ([x], [y]). */
     internal fun paint(scene: Scene, x: Float, y: Float) {
         // All shadows first, so that the shadow of a line does not fall over the one above it.
