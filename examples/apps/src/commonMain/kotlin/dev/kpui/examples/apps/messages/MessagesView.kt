@@ -376,12 +376,16 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.Close) { size(20.px); stroke(2f); color(palette.textMuted) }
                 }
                 div {
-                    row(); itemsCenter(); gap(6.px); flex1()
-                    text("Recording a voice message") { size(13.px); color(palette.textMuted); flexNone() }
-                    div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
-                    text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold) }
-                    // What still fits in the message, so that the stop at the end is no surprise.
-                    text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted) }
+                    // The words above the times, so that a narrow phone or a wide font breaks neither.
+                    col(); gap(2.px); flex1(); minW(0.px)
+                    text("Recording a voice message") { size(13.px); color(palette.textMuted) }
+                    div {
+                        row(); itemsCenter(); gap(6.px)
+                        div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
+                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold); flexNone() }
+                        // What still fits in the message, so that the stop at the end is no surprise.
+                        text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted); flexNone() }
+                    }
                 }
                 div {
                     id("stop-recording")
