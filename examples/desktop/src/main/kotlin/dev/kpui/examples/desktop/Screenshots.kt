@@ -680,7 +680,7 @@ private fun appShots(shot: Shot) {
             if (backup) {
                 // The backup page (S7), after a backup was saved.
                 model.showBackup()
-                window.advance(dev.kpui.examples.apps.NAV_SLIDE_MILLIS.toLong())
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
                 model.backUp()
                 window.advance(0)
                 window.renderFrame()
