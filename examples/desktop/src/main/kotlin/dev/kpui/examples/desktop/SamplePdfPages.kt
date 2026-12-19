@@ -1,0 +1,58 @@
+package dev.kpui.examples.desktop
+
+import dev.kpui.Image
+import dev.kpui.ImageRequest
+import dev.kpui.examples.apps.pdf.SamplePdf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Font
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Surface
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * The desktop's stand-in for a PDF renderer (APPS-ROADMAP.md, W7): a page of [SamplePdf] drawn
+ * with Skia from the document's lines, each letter in its cell, so that what a search marks
+ * lies on the words. The desktop has no PDF library and gets none for an example.
+ */
+internal fun samplePdfPicture(document: SamplePdf, page: Int, detail: Int): ImageRequest = object : ImageRequest() {
+    override val key: Any = Triple(document.id, page, detail)
+
+    override suspend fun load(width: Int, height: Int): Image? = withContext(Dispatchers.Default) { draw(document, page, width, height, detail) }
+}
+
+private val typeface by lazy {
+    FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)
+}
+
+private fun draw(document: SamplePdf, page: Int, width: Int, height: Int, detail: Int): Image {
+    val size = document.pages[page]
+    // Covers what was asked for, times the zoom's detail, within what one picture should hold.
+    var scale = max(width / size.width, height / size.height) * detail
+    val pixels = size.width * scale * size.height * scale
+    if (pixels > MAX_PIXELS) scale *= sqrt(MAX_PIXELS / pixels)
+    val w = max(1, ceil(size.width * scale).toInt())
+    val h = max(1, ceil(size.height * scale).toInt())
+    val surface = Surface.makeRasterN32Premul(w, h)
+    val canvas = surface.canvas
+    canvas.clear(0xFFFFFFFF.toInt())
+    canvas.scale(w / size.width, h / size.height)
+    val ink = Paint().apply { color = 0xFF1B1B1B.toInt() }
+    for (line in document.lines(page)) {
+        val font = Font(typeface, line.size)
+        line.text.forEachIndexed { index, letter ->
+            if (letter == ' ') return@forEachIndexed
+            val text = letter.toString()
+            // In the middle of its cell, whatever the font's own widths are.
+            val x = line.x + index * line.advance + (line.advance - font.measureTextWidth(text)) / 2f
+            canvas.drawString(text, x, line.y + line.size, font, ink)
+        }
+    }
+    return Image(w, h, surface.makeImageSnapshot())
+}
+
+private const val MAX_PIXELS = 10_000_000f

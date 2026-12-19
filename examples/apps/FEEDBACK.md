@@ -1007,3 +1007,28 @@ to press, and the `VirtualClock` let a test wait out the long press.
     desktop program forgets its chats. *Would help:* an append-only file among the app's
     own data in common code (`Kpui.data("chats.log")` with `lines()`, `append` and an
     atomic `replace`), kept where `Kpui.settings` keeps its files.
+
+125. **A list does not say where it is scrolled to (W7).** The PDF reader was to read like a
+    paper: pages below each other, the page number following the scrolling. `ListHandle` has
+    `firstVisibleIndex`, but only when asked; nothing calls the app when it changes, and
+    reading it in `render` shows the number of the last render. The reader became a `pager`,
+    whose `onPageChange` says it. *Would help:* `onScroll { first, offset -> }` on `list` (or
+    a handle whose values are state a view can read), so that a number, a scroll bar of the
+    app's own or a "new messages" pill can follow a list.
+126. **A zoomed picture is asked for at its unzoomed size (W7).** `zoomPan` scales what was
+    painted, so the `img` of a page inside it is still asked for at the box's size and is
+    soft at a zoom of 3. The reader listens to `onZoomChange`, keeps a detail per page and
+    lays a second `img` over the first whose request carries that detail in its key and
+    multiplies the size it is asked for; the same key asked for larger would not do, since
+    nothing asks for it larger. Writing those loaders also took a look into
+    `ImageLoading.kt`: a picture that comes back a pixel short of what was asked (a size
+    rounded down) counts as the file's own size and is never asked for again, silently, so
+    both loaders round up. *Would help:* an `img` inside a `zoomPan` asking for its picture
+    again at the zoom it settles at (in tiles, for a page at six times), and a way for a
+    loader to say "this is all there is" that is not a guess from the size.
+127. **A box with a page's proportions is computed by hand (W7).** The paper under a page and
+    the search's marks need the rectangle an `img` with `fit(ObjectFit.Contain)` draws into;
+    there is neither an aspect-ratio style nor a way to ask the image for it, so `fitted()`
+    works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
+    `Styled`, which would make the page a box of its own that the picture, the paper and the
+    marks simply fill.

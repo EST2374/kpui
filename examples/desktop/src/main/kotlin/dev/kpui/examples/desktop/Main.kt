@@ -41,7 +41,8 @@ import kotlin.system.exitProcess
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
- * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone) or
+ * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
+ * `--app=pdf` (a made-up document) or
  * `--app=launcher` one of the example apps; `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones;
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -183,6 +184,16 @@ fun main(args: Array<String>) {
             )
             window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also { asker = it.window.asker() }
             model.resume()
+        }
+        "pdf" -> application {
+            // A made-up document, drawn by the desktop itself: there is no PDF renderer here.
+            val sample = dev.kpui.examples.apps.pdf.SamplePdf(pictures = ::samplePdfPicture)
+            val model = dev.kpui.examples.apps.pdf.PdfModel(
+                dev.kpui.examples.apps.pdf.PdfSource { dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample) },
+                Kpui.settings("pdf"),
+            )
+            window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }
+            model.start()
         }
         "launcher" -> application {
             // Made-up apps: the desktop has none a phone launcher could show.
