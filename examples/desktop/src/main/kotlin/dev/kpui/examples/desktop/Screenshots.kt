@@ -540,7 +540,7 @@ private fun appShots(shot: Shot) {
     keypad("phone-keypad", ThemeMode.Light, "26")
     keypad("phone-keypad-dark", ThemeMode.Dark, "0151")
     // The recent calls (T2), one row open in the dark one.
-    fun recents(name: String, mode: ThemeMode, openFirst: Boolean) {
+    fun recents(name: String, mode: ThemeMode, openFirst: Boolean, missedOnly: Boolean = false, query: String = "") {
         val model = PhoneModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
@@ -548,11 +548,16 @@ private fun appShots(shot: Shot) {
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
+            model.calls.missedOnly = missedOnly
+            model.calls.query = query
             if (openFirst) model.calls.toggle(model.calls.groups.first().key)
         }
     }
     recents("phone-recents", ThemeMode.Light, openFirst = false)
     recents("phone-recents-dark", ThemeMode.Dark, openFirst = true)
+    // What T2 left for later: only the missed calls, and the log searched by a number.
+    recents("phone-recents-missed", ThemeMode.Light, openFirst = true, missedOnly = true)
+    recents("phone-recents-search-dark", ThemeMode.Dark, openFirst = false, query = "0160 555")
 
     // The messages app (APPS-ROADMAP.md, S1-S4): the conversations, a thread with an MMS picture,
     // a group conversation, writing as the default app, and a voice message being recorded.
