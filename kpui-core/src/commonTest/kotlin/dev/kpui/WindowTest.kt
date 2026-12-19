@@ -644,6 +644,30 @@ class WindowTest {
     }
 
     @Test
+    fun tabGoesOnFromAFocusedElementThatIsNoTabStop() {
+        val (window, view, _) = window {
+            div {
+                col()
+                div { size(20.px); focusable(); onClick { log.add("first") } }
+                readOnlyText("read me") { w(100.px) }
+                div { size(20.px); focusable(); onClick { log.add("second") } }
+            }
+        }
+        // A click focuses the text that only shows, to select in it; Tab passes it by, and goes
+        // on to what comes after it, not back to the window's first element.
+        window.click(10f, 25f)
+        window.redraw()
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("second"), view.log)
+        window.click(10f, 25f)
+        window.redraw()
+        window.keyDown(Keys.Tab, Modifiers(shift = true))
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("second", "first"), view.log)
+    }
+
+    @Test
     fun shortcutsOnTheRootWorkWithoutFocus() {
         val (window, view, _) = window {
             div {

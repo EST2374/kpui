@@ -2080,16 +2080,30 @@ class Window(private val host: WindowHost, private val root: View) {
         val trap = focusTrap()
         val first = trap?.boxFirst ?: 0
         val end = trap?.boxEnd ?: hitboxes.size
+        // How many candidates were painted before the focused element, when it is none itself.
+        var before = -1
         for (i in first until end) {
             val element = hitboxes.elements[i] ?: continue
+            val id = hitboxes.ids[i] ?: continue
+            if (id == focused) before = candidates.size
             // Text that only shows takes focus by a click, to select, but Tab passes it by.
-            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) hitboxes.ids[i]?.let { candidates.add(it) }
+            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) candidates.add(id)
         }
         // The popover's box holds focus only when nothing in it can.
-        if (trap != null && candidates.size > 1) candidates.remove(trap.boxId)
+        if (trap != null && candidates.size > 1) {
+            val box = candidates.indexOf(trap.boxId)
+            if (box >= 0) {
+                candidates.removeAt(box)
+                if (box < before) before--
+            }
+        }
         if (candidates.isEmpty()) return
         val index = candidates.indexOfFirst { it == focused }
         val next = when {
+            // Focus is on something Tab does not stop at (text that only shows, which a click
+            // focused, or an element disabled since): Tab goes on from where it is, not from
+            // the window's first element.
+            index < 0 && before >= 0 -> if (forward) before % candidates.size else (before - 1 + candidates.size) % candidates.size
             index < 0 -> if (forward) 0 else candidates.lastIndex
             forward -> (index + 1) % candidates.size
             else -> (index - 1 + candidates.size) % candidates.size
