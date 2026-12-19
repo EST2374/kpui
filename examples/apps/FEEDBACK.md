@@ -990,3 +990,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     help:* `saved` properties that follow their store (`SettingsStore.observe(key)`), and a
     declared setting (`Setting("grid", false)`) that two screens can share instead of a key
     and a default each.
+123. **A special access is neither a permission nor a role (S8).** Reading notifications is
+    a switch in a page of the system's settings, as are the launcher's badges, the files'
+    access to all files and exact alarms. K10 asks for permissions and roles; for these each
+    app brings an interface of its own (`ChatAccess` here, `hasNotificationAccess` in the
+    launcher) with "is it on" and "open the page", looks again when it comes back to the
+    front, and the Android half repeats the `Settings.ACTION_...` intents and their fallbacks.
+    *Would help:* a `SpecialAccessRequest(kind, ask)` beside `PermissionRequest`, answered
+    with on or off, that opens the right page for `ask = true` and returns when the user
+    comes back.
+124. **Nowhere to keep a log that grows (S8).** The captured chats are a few lines more with
+    every message and must never be lost, as no other copy exists. `Kpui.settings` writes
+    its whole file for every change (fine for a dozen values, not for years of messages),
+    and common code has no files. Workaround: `ChatFile` (read all lines, append, replace),
+    a `File` in the app's private storage on Android and memory on the desktop, so the
+    desktop program forgets its chats. *Would help:* an append-only file among the app's
+    own data in common code (`Kpui.data("chats.log")` with `lines()`, `append` and an
+    atomic `replace`), kept where `Kpui.settings` keeps its files.

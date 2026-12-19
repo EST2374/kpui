@@ -981,8 +981,8 @@ Then:
   `MessageArchive` on Android, `SampleMessages` on the desktop and in the tests. Eleven
   cases in `MessagesBackupTest`, screenshots `messages-backup` and `messages-backup-dark`.
   Left: checking it on the S24 (a backup of the maintainer's messages, restored onto a phone
-  that lost some, the file opened in SMS Backup & Restore), the desktop's file dialogs
-  (FEEDBACK.md, apps 116), and S8's captured chats, which join the backup once they exist.
+  that lost some, the file opened in SMS Backup & Restore) and the desktop's file dialogs
+  (FEEDBACK.md, apps 116). S8's captured chats are in the backup since S8's first part.
 
 ### S8 · RCS chats through the notifications of the system's app
 
@@ -1043,6 +1043,44 @@ the RCS messages it saw in notifications.
   kpui closed, reply from kpui and see it arrive as RCS, a group, a picture, a message read
   first in Google Messages, and a restart of the phone (the listener comes back without the
   app being opened).
+- First part in, built without a phone at hand: everything above except hiding the system
+  app's notifications. `ChatNotice` is what a notification says; `ChatCapture`
+  (`messages/ChatCapture.kt`) keeps the chats in a file of the app's own that only grows
+  (`chats.log` in the private storage on Android: a line per conversation, message, read mark
+  and deletion), a message once by conversation, sender, time and text. `ChatMessages` wraps
+  the phone's `MessageStore`: a chat joins the thread of its sender's number, or of the one
+  contact with its title as name; a group or an unknown sender is a conversation of its own
+  with an id below zero and a "Chat" label in the list. The system app notifies of SMS too:
+  a captured message that an SMS of the thread repeats (same words and direction within
+  three minutes) is dropped when it arrives, and the SMS it repeated is remembered, so that
+  a chat with the same words stays. A bubble from a notification has "· Chat" beside its
+  time, and its details say where it was seen. An answer goes through the notification's
+  reply action while there is one ("Chat message" in the composer) and as SMS otherwise,
+  which the composer says first; a group or a sender without a number can then not be
+  answered, and the bar says why. Beside the system app kpui sends SMS with `SEND_SMS`
+  (asked for at the first one) and no attachments. Opening a conversation presses the
+  notification's "Mark as read"; a notification that the system app takes away itself marks
+  the captured messages read. `ChatArrival` posts kpui's own notification for a captured
+  message through `MessageNotifier`, whose reply goes back through the system app's.
+  "Chat messages (RCS)" in the list's ⋮ menu opens a page (`MessagesScreen.Chats`) that
+  says which of the two ways the app runs in, what kpui sees with the access, how to lift
+  Android's restricted setting, and what the capture cannot do; `MessagesModel.mode` is
+  `Reading`, `Default` or `Beside`. S7's backup carries the captured chats as `sms`
+  elements with `kpui_chat` attributes, and a restore puts them back into the capture, not
+  among the SMS. On Android, `ChatNotificationListener` reads `MessagingStyle`
+  (`EXTRA_MESSAGES`, the `Person`'s `tel:` uri or the contact's first number, the shortcut
+  id as the key; a plain notification of the category "message" as one message), looks only
+  at `com.google.android.apps.messaging` and `com.samsung.android.messaging`, reads what is
+  in the shade when it connects, and presses the actions through `RemoteInput`.
+  Seventeen cases in `MessagesChatsTest`, screenshots `messages-chats`,
+  `messages-chat-answer-dark`, `messages-chat-group` and `messages-chat-access`.
+  Left, all on the S24 with Google Messages as the default and a second phone with RCS: the
+  structure of a real chat notification against what the listener expects (`adb shell
+  dumpsys notification --noredact`: where the number is, which action marks as read, what
+  a picture looks like), a chat received with kpui closed, an answer that arrives as RCS, a
+  group, a message read first in Google Messages, a restart of the phone; then the setting
+  that hides the system app's notifications, and answering a group from kpui's own
+  notification.
 
 ## Phone
 

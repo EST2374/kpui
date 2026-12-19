@@ -587,6 +587,9 @@ private fun appShots(shot: Shot) {
         blockedList: Boolean = false,
         sims: Boolean = false,
         spam: Boolean = false,
+        // S8: "page" for the page about chat messages, anything else for the app beside the
+        // phone's own messages app, with chats seen in its notifications.
+        chats: String? = null,
     ) {
         // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
         val simCards = if (sims) listOf(
@@ -626,13 +629,39 @@ private fun appShots(shot: Shot) {
                 dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true, read = true,
             ))
         }
+        // Chats from the notifications of the phone's own app (S8): two messages of Anna's,
+        // whose notification still takes an answer, and a group that only the notifications know.
+        val noon = dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON
+        val beside = chats != null && chats != "page"
+        val shownStore: dev.kpui.examples.apps.messages.MessageStore = if (!beside) store else {
+            val pressed = object : dev.kpui.examples.apps.messages.ChatActions {
+                override fun reply(key: String, text: String) = true
+                override fun markRead(key: String) = true
+            }
+            dev.kpui.examples.apps.messages.ChatMessages(store, dev.kpui.examples.apps.messages.ChatCapture(), pressed) { noon }.also { merged ->
+                fun said(text: String, ago: Long, sender: String, number: String? = null) =
+                    dev.kpui.examples.apps.messages.NoticeMessage(text, noon - ago * 60_000L, sender, number)
+                kotlinx.coroutines.runBlocking {
+                    merged.take(dev.kpui.examples.apps.messages.ChatNotice(
+                        "anna", "Anna Berg",
+                        listOf(said("Back now. The lake was freezing!", 12, "Anna Berg", "+4915123456789"), said("Dinner at ours on Friday?", 11, "Anna Berg", "+4915123456789")),
+                        canReply = true, canMarkRead = true,
+                    ))
+                    merged.take(dev.kpui.examples.apps.messages.ChatNotice(
+                        "hiking", "Hiking on Sunday",
+                        listOf(said("Who drives?", 34, "Mia Roth"), said("I can take three", 31, "Tom"), said("Then 8:30 at the station", 30, "Mia Roth")),
+                        group = true, canReply = true, canMarkRead = true,
+                    ))
+                }
+            }
+        }
         val model = MessagesModel(object : PlatformAsker {
             // Writing (S3) needs kpui as the default SMS app.
             @Suppress("UNCHECKED_CAST")
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
                 if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
-        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder,
+        }, shownStore, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder,
             // Backups into memory (S7): enough for the page and the line about the last one.
             backups = object : dev.kpui.examples.apps.messages.BackupPlatform {
                 override suspend fun create(name: String, type: String) = object : dev.kpui.examples.apps.messages.BackupSink {
@@ -644,11 +673,33 @@ private fun appShots(shot: Shot) {
             },
             // Jonas and a number without a conversation on the phone's list (S6).
             blocker = if (blocked || blockedList) dev.kpui.examples.apps.messages.MemoryBlockedNumbers(listOf("0170 9876543", "+44 20 7946 0000")) else null,
+            chats = if (chats == null) null else object : dev.kpui.examples.apps.messages.ChatAccess {
+                override fun allowed() = beside
+                override fun openSettings() {}
+            },
             io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
+            if (chats == "page") {
+                // What chat messages take and what they cannot do (S8).
+                model.showChats()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (chats == "answer") {
+                // An answer that went through the notification, and the next one being written.
+                window.click("conversation-1")
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                model.editDraft("Friday works!")
+                model.send()
+                model.editDraft("Shall I bring dessert?")
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
             if (conversation != null) {
                 window.click("conversation-$conversation")
                 window.advance(0)
@@ -756,6 +807,10 @@ private fun appShots(shot: Shot) {
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
     messages("messages-sims", ThemeMode.Light, 2, isDefault = true, sims = true)
     messages("messages-spam", ThemeMode.Light, null, isDefault = true, spam = true)
+    messages("messages-chats", ThemeMode.Light, null, chats = "list")
+    messages("messages-chat-answer-dark", ThemeMode.Dark, null, chats = "answer")
+    messages("messages-chat-group", ThemeMode.Light, -2, chats = "group")
+    messages("messages-chat-access", ThemeMode.Light, null, chats = "page")
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
