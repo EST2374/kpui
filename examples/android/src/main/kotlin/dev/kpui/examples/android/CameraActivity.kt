@@ -15,24 +15,31 @@ import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.ScannedCode
 import java.io.File
 
 /**
  * The camera of APPS-ROADMAP.md (W6). It answers the launcher, the camera key's
- * `STILL_IMAGE_CAMERA` and other apps' `IMAGE_CAPTURE`: for those it shows the photo taken
- * to keep or to take again, and hands it over into their `EXTRA_OUTPUT` (or as a small
- * picture, for an app that gave none).
+ * `STILL_IMAGE_CAMERA`, `VIDEO_CAMERA` (which opens in video), and other apps'
+ * `IMAGE_CAPTURE` and `VIDEO_CAPTURE`: for those it shows the photo or video taken to keep or
+ * to take again, and hands it over into their `EXTRA_OUTPUT` (or as a small picture, or a
+ * video of the media store, for an app that gave none).
  */
 class CameraActivity : Activity() {
     private lateinit var view: KpuiView
     private lateinit var camera: AndroidCamera
 
-    private val requested get() = intent?.action == MediaStore.ACTION_IMAGE_CAPTURE
+    private val requested get() = intent?.action == MediaStore.ACTION_IMAGE_CAPTURE || intent?.action == MediaStore.ACTION_VIDEO_CAPTURE
+
+    private val video get() = intent?.action == MediaStore.ACTION_VIDEO_CAPTURE || intent?.action == MediaStore.INTENT_ACTION_VIDEO_CAMERA
 
     private val model by lazy {
         camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver, onOpenCode = ::openCode, onGallery = ::gallery)
-        CameraModel(camera, Kpui.settings("camera"), AndroidAsker(this) { view }, request = requested)
+        CameraModel(
+            camera, Kpui.settings("camera"), AndroidAsker(this) { view },
+            request = requested, startIn = if (video) CaptureMode.Video else CaptureMode.Photo,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,13 +115,22 @@ class CameraActivity : Activity() {
         startActivity(open)
     }
 
-    /** The photo for the app that asked, then back to it. */
+    /** The photo or video for the app that asked, then back to it. */
     private fun deliver(file: File) {
         val output = intent.getParcelableExtraCompat(MediaStore.EXTRA_OUTPUT)
         val result = Intent()
         val ok = if (output != null) {
             runCatching { contentResolver.openOutputStream(output)!!.use { file.inputStream().use { input -> input.copyTo(it) } } }.isSuccess
                 .also { result.data = output; result.clipData = ClipData.newRawUri("", output) }
+        } else if (file.extension == "mp4") {
+            // No place given for a video: kept in the media store, and its address in the
+            // answer with the right to read it, as Android's own camera answers.
+            val kept = runCatching { keepVideo(file) }.getOrNull()
+            if (kept != null) {
+                result.data = kept
+                result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            kept != null
         } else {
             // No place given: a small picture in the answer, as Android's own camera does.
             val options = BitmapFactory.Options().apply { inSampleSize = 8 }
@@ -125,6 +141,31 @@ class CameraActivity : Activity() {
         file.delete()
         setResult(if (ok) RESULT_OK else RESULT_CANCELED, result)
         finish()
+    }
+
+    /** [file] as a video of `DCIM/Camera`; its address in the media store. */
+    private fun keepVideo(file: File): Uri? {
+        val name = "VID_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+        val values = android.content.ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_DCIM + "/Camera")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        try {
+            contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            return null
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            contentResolver.update(uri, android.content.ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+        }
+        return uri
     }
 
     @Suppress("DEPRECATION")

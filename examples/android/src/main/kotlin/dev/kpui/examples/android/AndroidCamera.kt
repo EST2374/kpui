@@ -66,7 +66,8 @@ import java.util.Locale
  * The activity is upright only, as camera apps are: the camera then turns the preview upright
  * itself, and only the photos are turned by how the phone is held ([OrientationEventListener]).
  * Photos go to `DCIM/Camera` through the media store; for another app's request,
- * into a file of the cache until the user keeps it ([requested]).
+ * into a file of the cache until the user keeps it ([requested]); a video asked for
+ * (`VIDEO_CAPTURE`) the same way.
  *
  * Videos are recorded with `MediaRecorder` from a persistent input surface, which the camera's
  * session has as its second stream from the start (in 16:9, at most 1920 × 1080), so that a
@@ -375,10 +376,20 @@ internal class AndroidCamera(
         val hint = if (facing == Facing.Front) (sensor - deviceDegrees + 360) % 360 else (sensor + deviceDegrees) % 360
         // The microphone only where it is allowed: the model asked, but it may have been taken back.
         val withSound = audio && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val uri = runCatching { newVideo() }.getOrNull()
-        val file = uri?.let { runCatching { context.contentResolver.openFileDescriptor(it, "w") }.getOrNull() }
+        // Another app's video waits in the cache until the user keeps it; the camera's own goes
+        // to the media store at once, pending until it is done.
+        val uri = if (requested) Uri.fromFile(requestVideo()) else runCatching { newVideo() }.getOrNull()
+        val file = uri?.let {
+            runCatching {
+                if (requested) {
+                    ParcelFileDescriptor.open(requestVideo(), ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_WRITE_ONLY)
+                } else {
+                    context.contentResolver.openFileDescriptor(it, "w")
+                }
+            }.getOrNull()
+        }
         if (uri == null || file == null) {
-            uri?.let { context.contentResolver.delete(it, null, null) }
+            uri?.let { discard(it) }
             listener?.captureFailed()
             return
         }
@@ -409,7 +420,7 @@ internal class AndroidCamera(
             recorder = null
             record = null
             runCatching { file.close() }
-            context.contentResolver.delete(uri, null, null)
+            discard(uri)
             videoUri = null
             videoFile = null
             repeat()
@@ -447,14 +458,31 @@ internal class AndroidCamera(
             return
         }
         if (!kept) {
-            context.contentResolver.delete(uri, null, null)
+            discard(uri)
             listener?.captureFailed()
+            return
+        }
+        if (requested) {
+            // A file of the cache has no thumbnail; the review shows the video's length.
+            listener?.captured(Shot(uri.toString(), null, video = true))
             return
         }
         if (Build.VERSION.SDK_INT >= 29) {
             context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
         }
         listener?.captured(Shot(uri.toString(), ContentImage(context, uri, thumbnail = true), video = true))
+    }
+
+    /** Where a video for another app waits until the user keeps it. */
+    private fun requestVideo() = File(context.cacheDir, "camera-request.mp4")
+
+    /** A video that is not kept: its file in the cache, or its pending row in the media store. */
+    private fun discard(uri: Uri) {
+        if (uri.scheme == "file") {
+            uri.path?.let { File(it).delete() }
+        } else {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+        }
     }
 
     /** A new, still pending video in `DCIM/Camera`. */
@@ -885,7 +913,7 @@ internal class AndroidCamera(
         Shot(uri.toString(), ContentImage(context, uri, thumbnail = true), video = video)
     }
 
-    override fun deliver(shot: Shot) = onDeliver(File(context.cacheDir, "camera-request.jpg"))
+    override fun deliver(shot: Shot) = onDeliver(if (shot.video) requestVideo() else File(context.cacheDir, "camera-request.jpg"))
 
     private fun fail(reason: String) {
         close()

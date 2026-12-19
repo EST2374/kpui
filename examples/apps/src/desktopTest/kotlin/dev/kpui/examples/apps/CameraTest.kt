@@ -42,8 +42,9 @@ class CameraTest {
         camera: SampleCamera = SampleCamera(),
         settings: SettingsStore = SettingsStore.inMemory(),
         request: Boolean = false,
+        startIn: CaptureMode = CaptureMode.Photo,
     ): Pair<HeadlessWindow, CameraModel> {
-        val model = CameraModel(camera, settings, request = request)
+        val model = CameraModel(camera, settings, request = request, startIn = startIn)
         val window = HeadlessWindow(390, 800, clock = VirtualClock()) { CameraView(model) }
         host = window
         model.resume()
@@ -528,5 +529,38 @@ class CameraTest {
         assertNull(model.last)
         window.click("last-photo")
         assertEquals("gallery", camera.calls.last())
+    }
+
+    @Test
+    fun anotherAppsVideoIsShownToKeepOrRetake() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera, request = true, startIn = CaptureMode.Video)
+        assertEquals("open Back video", camera.calls.first())
+        window.click("shutter")
+        assertTrue(model.recording)
+        window.advance(12_000)
+        window.click("shutter")
+        window.renderFrame()
+        assertTrue(window.shows("Use video"))
+        assertTrue(window.shows("Video, 0:12"))
+        assertNull(model.last, "not the gallery's: the other app keeps it")
+        window.clickText("Retake")
+        assertNull(model.pending)
+        assertEquals(CaptureMode.Video, model.mode)
+        window.click("shutter")
+        window.click("shutter")
+        window.clickText("Use video")
+        assertEquals("deliver sample:video/2", camera.calls.last())
+    }
+
+    @Test
+    fun openedForAVideoItStartsInVideo() {
+        val camera = SampleCamera()
+        val (window, model) = open(camera, startIn = CaptureMode.Video)
+        assertEquals(CaptureMode.Video, model.mode)
+        window.renderFrame()
+        assertTrue(window.shows("PHOTO"), "a plain start in video can still change to photos")
+        window.click("mode-photo")
+        assertEquals(CaptureMode.Photo, model.mode)
     }
 }

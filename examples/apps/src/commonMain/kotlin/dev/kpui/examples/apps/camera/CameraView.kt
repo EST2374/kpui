@@ -436,11 +436,20 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             relative(); flex1(); minH(0.px)
             val picture = shot.picture
             if (picture != null) img(picture) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
+            if (shot.video) {
+                // A video for another app is in the cache, which has no thumbnail: its length.
+                div {
+                    absolute(); inset(0.px); col(); center(); gap(12.px)
+                    icon(CameraIcons.Play) { size(72.px); color(White) }
+                    val seconds = model.recordedSeconds
+                    text("Video, ${seconds / 60}:${pad(seconds % 60)}") { size(16.px); color(Dim) }
+                }
+            }
         }
         div {
             row(); itemsCenter(); justifyBetween(); h(CONTROLS.px); flexNone(); px(24.px)
             pill("retake", "Retake", filled = false) { model.retake() }
-            pill("use-photo", "Use photo", filled = true) { model.usePending() }
+            pill("use-photo", if (shot.video) "Use video" else "Use photo", filled = true) { model.usePending() }
         }
     }
 

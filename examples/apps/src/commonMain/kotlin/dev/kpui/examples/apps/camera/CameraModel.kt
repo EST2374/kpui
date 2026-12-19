@@ -162,7 +162,8 @@ sealed class CameraState {
  * front and back cameras, the flash (a light while filming), a self-timer, zoom by pinch or by
  * the steps of the lenses, a tap to focus with a slider for the exposure beside it, a grid
  * with a level, and the last photo or video, which opens in the gallery. When another app asks
- * for a photo ([request]), the photo taken is shown to be kept or taken again.
+ * for a photo or a video ([request], [startIn]), what was taken is shown to be kept or taken
+ * again.
  *
  * The flash, the timer, the grid and the side are kept in [settings]; the camera is opened in
  * [resume] and closed in [pause], as Android wants it given back while the app is away.
@@ -171,8 +172,13 @@ class CameraModel(
     val hardware: CameraHardware,
     private val settings: SettingsStore = SettingsStore.inMemory(),
     private val asker: PlatformAsker? = null,
-    /** Whether another app asked for one photo (`ACTION_IMAGE_CAPTURE`). */
+    /**
+     * Whether another app asked for one photo (`ACTION_IMAGE_CAPTURE`), or one video
+     * (`ACTION_VIDEO_CAPTURE`, with [startIn] video); the mode cannot change then.
+     */
     val request: Boolean = false,
+    /** The mode the camera opens in: video for `VIDEO_CAMERA` and `VIDEO_CAPTURE`. */
+    startIn: CaptureMode = CaptureMode.Photo,
 ) : Entity(), CameraListener {
     var status: CameraState by state(CameraState.Opening)
         private set
@@ -199,8 +205,8 @@ class CameraModel(
     /** Whether the next photo will sound: the setting, or the law. */
     val soundOn: Boolean get() = sound || hardware.soundRequired
 
-    /** Photo or video; the app always starts with photos, as phones' cameras do. */
-    var mode: CaptureMode by state(CaptureMode.Photo)
+    /** Photo or video; the app starts with photos, as phones' cameras do, unless asked for a video. */
+    var mode: CaptureMode by state(startIn)
         private set
 
     /** Whether a video is being recorded. */
@@ -256,7 +262,7 @@ class CameraModel(
     // Counts what was taken, so that the gallery's answer does not cover a newer photo.
     private var taken = 0
 
-    /** The photo taken for the app that asked ([request]), to keep or to take again. */
+    /** The photo or video taken for the app that asked ([request]), to keep or to take again. */
     var pending: Shot? by state(null)
         private set
 
@@ -308,7 +314,12 @@ class CameraModel(
         }
         launch {
             when (asker.ask(PermissionRequest(listOf(CAMERA), ask = status !is CameraState.NoAccess))[CAMERA]) {
-                PermissionState.Granted -> if (visible) open()
+                PermissionState.Granted -> {
+                    if (visible) open()
+                    // Opened for a video: the microphone is asked for after the camera, one
+                    // question at a time.
+                    if (mode == CaptureMode.Video && microphone == null) askMicrophone()
+                }
                 PermissionState.DeniedForGood -> status = CameraState.NoAccess(forGood = true)
                 PermissionState.Denied -> if (status !is CameraState.NoAccess) status = CameraState.NoAccess(forGood = false)
             }

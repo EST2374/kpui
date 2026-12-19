@@ -1407,8 +1407,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   degree. The round picture beside the shutter is the gallery's newest photo or video from the
   start (the camera shares kpui Photos' package, so it sees what the gallery may read) and
   opens it in kpui Photos' viewer; with none, it opens kpui Photos (the maintainer's wish).
-  Tests in `CameraTest`, screenshots `camera-video` and `camera-exposure`. Not yet:
-  `VIDEO_CAPTURE` for other apps, a photo while filming, pausing a video, 4K and 60 frames,
+  `VIDEO_CAMERA` opens in video; `VIDEO_CAPTURE` records one video into the cache, shows its
+  length to keep or retake, and hands it into the caller's `EXTRA_OUTPUT`, or into
+  `DCIM/Camera` with its address in the answer. Tests in `CameraTest`, screenshots
+  `camera-video` and `camera-exposure`. Not yet: `EXTRA_DURATION_LIMIT` and
+  `EXTRA_VIDEO_QUALITY`, a photo while filming, pausing a video, 4K and 60 frames,
   stabilisation; the level's direction and the video's turn are guesses until checked on the
   S24.
 
