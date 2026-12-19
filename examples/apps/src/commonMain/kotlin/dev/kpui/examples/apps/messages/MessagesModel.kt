@@ -1014,6 +1014,8 @@ class MessagesModel(
                 is MessagesScreen.Thread -> "thread:${screen.id}"
                 MessagesScreen.BecomeDefault -> "default"
                 MessagesScreen.Backup -> "backup"
+                MessagesScreen.Blocked -> "blocked"
+                MessagesScreen.Spam -> "spam"
             }
         },
         decode = { text ->
@@ -1022,6 +1024,8 @@ class MessagesModel(
                 text.startsWith("thread:") -> text.substringAfter(':').toLongOrNull()?.let { MessagesScreen.Thread(it) }
                 text == "default" -> MessagesScreen.BecomeDefault
                 text == "backup" -> MessagesScreen.Backup
+                text == "blocked" -> MessagesScreen.Blocked
+                text == "spam" -> MessagesScreen.Spam
                 else -> null
             }
         },
