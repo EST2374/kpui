@@ -155,6 +155,10 @@ keyed by `ElementId` (the chain of `id(...)` keys or sibling indices).
 - **Components** take the theme from `theme`, apply `theme.styles.apply(this, "selector")` after
   the base look and run the caller's block last, so the three layers (palette, style rules,
   instance) override in that order.
+- **Motion.** Nothing that pops up just appears or vanishes: dialogs, menus, tooltips, sheets
+  and every other overlay come in and go out with short, eased motion that feels natural and
+  never holds up input. The rules and durations are in `docs/LOOK.md` ("Motion: nothing just
+  pops up"); the popovers' part is roadmap item I3b.
 - **Guides.** The code samples of `site/docs` are compiled and run in `GuideSamplesTest`
   (kpui-components). An API change that breaks one fails there; fix the sample and the page
   together.

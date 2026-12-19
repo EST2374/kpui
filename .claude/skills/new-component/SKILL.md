@@ -30,7 +30,10 @@ Each comes twice: one without a receiver that makes the element, for chains
    `whenDisabled { opacity(0.5f) }`, `focusable()`, `enabled(enabled)`. Keyboard: Enter/Space
    activate anything focusable with `onClick`; add `onKeyDown` for arrows where it makes sense
    and call `event.propagate()` for keys you do not handle.
-6. **Motion**: use `animate(target) { value -> ... }` for position/colour changes.
+6. **Motion**: use `animate(target) { value -> ... }` for position/colour changes. Anything that
+   appears or disappears (a popup, a panel, a banner) comes in and goes out with motion, never
+   from one frame to the next; follow `docs/LOOK.md` ("Motion: nothing just pops up") for how
+   long and how it moves.
 7. **Document** the selector names in the KDoc of `StyleSheet` and add a typed helper to
    `StyleSheetBuilder` if the component is a main one.
 8. **Show it** in `examples/gallery/.../GalleryView.kt`.

@@ -3,7 +3,8 @@
 The default apps (phone, messages, chat, music, gallery, contacts, launcher) should be
 recognisable as kpui at a glance, the way a ripple says Material or frosted glass says iOS.
 This page records the look that was chosen and the directions that were tried and dropped, so
-the work can be picked up later. Nothing here is implemented in `kpui-components` yet.
+the work can be picked up later. Little of it is implemented in `kpui-components` yet (see "Where
+motion stands" and "Where it stands" below).
 
 ## The signature: the drop ("Tropfen")
 
@@ -73,6 +74,72 @@ fading into the dark window is the look wanted.
 - Only once per screen, for the one large thing at its head; never for items in lists.
 - Needs a radial (or soft-edged) gradient the renderers can draw (Skia, Android, the GPU path);
   check whether `Scene` has one before adding it.
+
+## Motion: nothing just pops up
+
+Added 2026-12-19 by the maintainer. Everything that appears above the content comes in and goes
+out with real motion: dialogs, menus and context menus, tooltips, sheets and drawers, the command
+palette, the editor's completion popup, the text toolbar, snackbars, and an app's own overlays
+such as a launcher folder. None of them may switch between "there" and "not there" from one
+frame to the next. At the same time the motion has to feel natural: people should notice that
+the app feels smooth, not that something is being animated.
+
+What "natural" means here:
+
+- **Short.** Nobody waits for a popup. Coming in takes 100–250 ms depending on how large the
+  thing is and how far it travels; going out is quicker, about two thirds of that, because
+  whoever closes something is already looking elsewhere. Values to start from:
+
+  | What | In | Out | How it moves |
+  | --- | --- | --- | --- |
+  | Tooltip | 100 ms | 75 ms | fades only |
+  | Menu, context menu, completion popup, text toolbar | 150 ms | 100 ms | fades, and travels 4–8 px out of the side it hangs from |
+  | Dialog, command palette | 200 ms | 150 ms | fades and rises about 8–12 px into place; the scrim fades with it |
+  | Sheet, drawer | 250 ms | 200 ms | slides from its edge; the scrim fades with the distance |
+  | Snackbar | 200 ms | 150 ms | slides up from the bottom edge and fades |
+
+- **From where it belongs.** The motion says where the thing comes from: a menu out of its
+  button (one opened below moves down, one flipped above moves up), a context menu out of the
+  point that was pressed, a sheet out of its edge, a dialog in the middle of the window. Nothing
+  flies in from a side that has nothing to do with it.
+- **Soft landing, quick exit.** Coming in eases out: fast at first, slowing into place
+  (`Easing.EaseOut`). Going out speeds up as it leaves (an ease-in curve, which `Easing` does
+  not have yet). Linear motion only where a finger drives it.
+- **Calm.** No bounce, no overshoot, no elastic snap, nothing that spins, flips or zooms from
+  nothing. Apart from sheets and drawers, which travel their own size, a popup moves a few
+  pixels at most; most of what the eye takes in is the fade.
+- **Interruptible.** Closing something that is still opening turns it back from where it is,
+  and opening it again while it closes does the same. It never jumps to the end or starts over
+  (`animate` already glides on from the current value).
+- **Follows the finger.** A sheet that is dragged stays under the finger, and when the finger
+  lifts it carries on at the finger's speed, closing or settling back, instead of starting a
+  fixed timer.
+- **Never in the way.** Motion never delays input. A popup takes presses and keys from its first
+  frame; focus moves into it at once and back at once when it closes; a popup on its way out
+  takes no input at all, so a press goes to what is below it, and a second press on a menu's
+  button while the menu closes opens it again. Tests do not wait for motion unless they test it
+  (`VirtualClock`).
+- **Less motion when the system asks for it.** When the user turned animations down (Android's
+  "Remove animations", that is an animator duration scale of 0; `prefers-reduced-motion` in the
+  browser; GNOME's animations switch), popups only fade, in about 100 ms, or appear at once
+  when the scale is 0. kpui's window does not know this setting yet.
+- **Cheap.** Only opacity and offset change from frame to frame; the content is laid out when it
+  opens, not again in every frame of the motion, and the motion allocates nothing per frame (the
+  rule for hot paths in `AGENTS.md`).
+
+A scale (a dialog growing from 96 %, a menu unfolding from its button) would read even more
+naturally, but no renderer can scale an element yet; fade and offset are the start, a `scale`
+style can come later.
+
+### Where motion stands
+
+- Screens pushed and popped with `Nav` slide (260 ms, `Nav.SLIDE_MILLIS`); popups should feel
+  like part of the same family.
+- Sheets and drawers slide in when they open (250 ms) and follow the finger, but vanish at once
+  when they close.
+- Dialogs, menus, tooltips and every other popover appear and disappear at once.
+- The missing part is the way out: a popover whose `open` turns false builds nothing and is gone
+  in that frame. Roadmap item I3b in [ROADMAP.md](ROADMAP.md) is the work that closes the gap.
 
 ## Tried and dropped
 
