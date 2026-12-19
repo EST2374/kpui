@@ -438,6 +438,18 @@ class WindowTest {
     }
 
     @Test
+    fun aWaitWithoutAnEndDoesNotEndOnTheVirtualClock() {
+        val clock = VirtualClock()
+        val scope = CoroutineScope(clock)
+        clock.advance(10)
+        // Long.MAX_VALUE from a clock that has moved is past what a Long holds: not "due long ago".
+        var finished: Boolean? = false
+        scope.launch { finished = withTimeoutOrNull(Long.MAX_VALUE) { delay(100); true } }
+        clock.advance(1_000)
+        assertEquals(true, finished, "the timeout did not fire")
+    }
+
+    @Test
     fun aModelThatWaitsIsTestedThroughTheWindowWithTheVirtualClock() {
         val clock = VirtualClock()
         Kpui.uiDispatcher = clock
