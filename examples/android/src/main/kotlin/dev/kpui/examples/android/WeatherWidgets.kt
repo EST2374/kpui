@@ -133,7 +133,7 @@ object WeatherWidgets {
             val (width, height) = size(manager.getAppWidgetOptions(id), kind)
             val look = WeatherWidgetLook.read(looks[id.toString()])
             val picture = renderBitmap(width, height, density) {
-                WeatherWidget(place, forecast, kind, now, drawClock = kind != WeatherWidgetKind.Clock, look = look)
+                WeatherWidget(place, forecast, kind, now, drawClock = kind != WeatherWidgetKind.Clock, look = look, units = model.units)
             }
             val layout = if (kind == WeatherWidgetKind.Clock) R.layout.weather_widget_clock else R.layout.weather_widget
             val views = RemoteViews(context.packageName, layout)

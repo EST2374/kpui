@@ -1350,8 +1350,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   place. Every forecast is kept as Open-Meteo sent it, so the app opens at once offline, says
   how old the forecast is, and fetches it again after half an hour. `runWeather` on the
   desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
-  Left: °F and other units, warnings, rain radar, and a forecast for the next hour by the
-  minute.
+  **Units** (2026-12-19): under the places, the temperature in °C or °F, the wind in km/h,
+  m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
+  widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
+  also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
+  Left: warnings, rain radar, and a forecast for the next hour by the minute.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the

@@ -14,6 +14,10 @@ import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
 import dev.kpui.examples.apps.weather.WeatherScreen
 import dev.kpui.examples.apps.weather.WeatherView
+import dev.kpui.examples.apps.weather.PrecipitationUnit
+import dev.kpui.examples.apps.weather.TemperatureUnit
+import dev.kpui.examples.apps.weather.WeatherUnits
+import dev.kpui.examples.apps.weather.WindUnit
 import dev.kpui.examples.apps.weather.degrees
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -285,5 +289,52 @@ class WeatherTest {
         host!!.dispose()
         val (_, again) = open(location = PermissionState.Granted)
         assertEquals("Graz", again.here?.name)
+    }
+
+    @Test
+    fun theUnitsAreThoseThePeoplePickedAndStay() {
+        val metric = WeatherUnits()
+        assertEquals("−3°", metric.degrees(-3.4))
+        assertEquals("27 km/h", metric.wind(27.0))
+        assertEquals("1.2 mm", metric.precipitation(1.24))
+        val us = WeatherUnits(TemperatureUnit.Fahrenheit, WindUnit.MilesPerHour, PrecipitationUnit.Inches)
+        assertEquals("32°", us.degrees(0.0))
+        assertEquals("−4°", us.degrees(-20.0))
+        assertEquals("17 mph", us.wind(27.0))
+        assertEquals("0.05 in", us.precipitation(1.24))
+        assertEquals("1.00 in", us.precipitation(25.4))
+        assertEquals("8 m/s", metric.copy(wind = WindUnit.MetresPerSecond).wind(27.0))
+        assertEquals("15 kn", metric.copy(wind = WindUnit.Knots).wind(27.0))
+        assertEquals(us, WeatherUnits.read(us.line()))
+        assertEquals(metric, WeatherUnits.read(null))
+        assertEquals(metric, WeatherUnits.read("Kelvin,Beaufort"))
+
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings)
+        model.add(vienna)
+        window.advance(0)
+        val celsius = degrees(model.forecasts.getValue(vienna.id).now.temperature)
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.click("unit-Fahrenheit")
+        window.click("unit-Knots")
+        window.advance(0)
+        assertEquals(TemperatureUnit.Fahrenheit, model.units.temperature)
+        assertEquals(WindUnit.Knots, model.units.wind)
+        model.back()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        val forecast = model.forecasts.getValue(vienna.id)
+        assertTrue(window.shows(model.units.degrees(forecast.now.temperature)))
+        // The details are further down the page: painted, if not on the screen.
+        val painted = window.find { it.text != null }.mapNotNull { it.text }
+        assertTrue(model.units.wind(forecast.now.wind) in painted, "$painted")
+        assertTrue(painted.none { "km/h" in it })
+
+        // The next start keeps them.
+        host!!.dispose()
+        val (_, again) = open(settings)
+        assertEquals(TemperatureUnit.Fahrenheit, again.units.temperature)
+        assertEquals(celsius, degrees(forecast.now.temperature), "what is kept stays in °C")
     }
 }

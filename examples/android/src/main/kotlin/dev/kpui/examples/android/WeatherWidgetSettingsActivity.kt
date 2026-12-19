@@ -32,7 +32,7 @@ class WeatherWidgetSettingsActivity : Activity() {
         val place = model.place
         val initial = WeatherWidgetLook.read(WeatherWidgets.looks[id.toString()])
         setKpuiContent {
-            WeatherWidgetSettings(kind, place, place?.let { model.forecasts[it.id] }, System.currentTimeMillis(), initial) { look ->
+            WeatherWidgetSettings(kind, place, place?.let { model.forecasts[it.id] }, System.currentTimeMillis(), initial, units = model.units) { look ->
                 WeatherWidgets.looks[id.toString()] = look.line()
                 WeatherWidgets.update(this, id)
                 finish()
