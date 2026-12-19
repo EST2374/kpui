@@ -156,6 +156,17 @@ public final class dev/kpui/Nav : dev/kpui/Entity {
 public final class dev/kpui/Nav$Companion {
 }
 
+public final class dev/kpui/NavigationBarKt {
+	public static final fun navigationBar (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun navigationBar (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun navigationBar$default (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navigationBar$default (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun navigationItem (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static final fun navigationItem (Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun navigationItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navigationItem$default (Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/NavigationKt {
 	public static final fun navHost (Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public static final fun navHost (Ldev/kpui/ParentElement;Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;

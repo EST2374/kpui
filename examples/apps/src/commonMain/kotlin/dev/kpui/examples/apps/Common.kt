@@ -130,3 +130,19 @@ fun Theme.withAppSnackbars(): Theme = copy(
         }
     },
 )
+
+/**
+ * The apps' look for the components' [navigationBar], as style rules on top of the theme: no
+ * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
+ * instead of a tinted icon. The items take no focus, as the apps' own bars did not: a tap on
+ * one leaves the focus where it was.
+ */
+fun Theme.withAppNavigation(): Theme = copy(
+    styles = styles.extend {
+        rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
+        rule("navigationitem") { textColor(theme.palette.textMuted); focusable(false) }
+        rule("navigationitem.selected") {
+            rounded(16.px, 4.px, 16.px, 16.px); bg(theme.palette.surface); textColor(theme.palette.text)
+        }
+    },
+)

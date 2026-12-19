@@ -161,8 +161,7 @@ class MusicView(
         }
     }
 
-    private fun ParentElement.tabBar(colors: MusicColors) = div {
-        row(); h(60.px); flexNone(); bg(colors.bar)
+    private fun ParentElement.tabBar(colors: MusicColors) = navigationBar(style = { bg(colors.bar); borderT(0.px); p(0.px) }) {
         tab(AppIcons.Home, "Home", model.page == Page.Home) { model.open(Page.Home) }
         tab(AppIcons.Search, "Search", model.page == Page.Search) { model.open(Page.Search) }
         tab(AppIcons.Library, "Your Library", model.page == Page.Library || model.page is Page.OfPlaylist) {
@@ -170,13 +169,12 @@ class MusicView(
         }
     }
 
-    private fun ParentElement.tab(path: String, label: String, active: Boolean, action: () -> Unit) = div {
-        flex1(); col(); center(); gap(4.px); cursorPointer()
-        onClick { action() }
-        val color = if (active) theme.palette.text else theme.palette.textMuted
-        icon(path) { size(22.px); stroke(2.2f); color(color) }
-        text(label) { size(11.px); color(color) }
-    }
+    // White for the page that shows rather than the accent colour, and no focus, as before.
+    private fun ParentElement.tab(path: String, label: String, active: Boolean, action: () -> Unit) =
+        navigationItem(label, path, selected = active, style = {
+            rounded(0.px); fontWeight(FontWeight.Normal); focusable(false)
+            textColor(if (active) theme.palette.text else theme.palette.textMuted)
+        }, onSelect = action)
 
     // -----------------------------------------------------------------------------------------
     // Pages

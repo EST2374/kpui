@@ -142,8 +142,9 @@ data class Theme(
  * `slider`, `slider.track`, `slider.fill`, `slider.thumb`, `textfield`, `progress`,
  * `progress.fill`, `card`, `divider`, `menu`, `menu.item`, `menu.item.danger`, `menu.separator`,
  * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `snackbar`, `snackbar.action`, `iconbutton`,
- * `iconbutton.selected`, `chip`, `chip.selected`, `navhost`, `navhost.screen`. Any other name
- * is a class you apply with [styleClass].
+ * `iconbutton.selected`, `chip`, `chip.selected`, `navigationbar`, `navigationitem`,
+ * `navigationitem.selected`, `navhost`, `navhost.screen`. Any other name is a class you apply
+ * with [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */

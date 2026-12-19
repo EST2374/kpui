@@ -311,6 +311,22 @@ class ChipsSample : View() {
     }
 }
 
+class NavigationBarSample : View() {
+    private var page by state("Alarms")
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text("The $page page") }
+        navigationBar {
+            navigationItem("Alarms", BELL, selected = page == "Alarms") { page = "Alarms" }
+            navigationItem("Timer", HOURGLASS, selected = page == "Timer") { page = "Timer" }
+        }
+    }
+}
+
+private const val BELL = "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20h4"
+private const val HOURGLASS = "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 17M16 3.5c0 5-8 5-8 17"
+
 // --- Slider and progress (site/components/sliders.html) --------------------------------------------
 
 class SlidersSample : View() {
@@ -529,6 +545,17 @@ class GuideSamplesTest {
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
         window.advance(3000)
         assertTrue(window.shows("3 s"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNavigationBarSwitchesThePage() {
+        val window = HeadlessWindow(360, 480) { NavigationBarSample() }
+        window.renderFrame()
+        assertTrue(window.shows("The Alarms page"))
+        window.clickText("Timer")
+        window.renderFrame()
+        assertTrue(window.shows("The Timer page"))
         window.dispose()
     }
 
