@@ -90,6 +90,20 @@ class FilesModel(
     var showHidden: Boolean by state(false)
         private set
 
+    /** Whether the lists show files as a grid of pictures instead of rows, kept between runs. */
+    var grid: Boolean by state(false)
+        private set
+
+    /** The file or folder whose details are open, or `null`. */
+    var details: FileItem? by state(null)
+        private set
+
+    /** What the folder in [details] holds; `null` while it is counted, and for a file. */
+    var detailsSize: FolderSize? by state(null)
+        private set
+
+    private var measureJob: Job? = null
+
     /** What the search field holds: on the start screen it searches all files, in a list it narrows it. */
     var query: String by state("")
 
@@ -128,6 +142,7 @@ class FilesModel(
         settings["sort"]?.let { name -> FileSort.entries.firstOrNull { it.name == name } }?.let { sort = it }
         descending = settings["descending"] == "true"
         showHidden = settings["hidden"] == "true"
+        grid = settings["grid"] == "true"
     }
 
     /** Looks at the access and reads the storage, once the host is up. */
@@ -311,6 +326,35 @@ class FilesModel(
     fun toggleHidden() {
         showHidden = !showHidden
         settings["hidden"] = showHidden
+    }
+
+    /** Switches the lists between rows and a grid of pictures. */
+    fun toggleGrid() {
+        grid = !grid
+        settings["grid"] = grid
+    }
+
+    /**
+     * Opens the details of [item]: what it is, how big, where and since when; a folder's size
+     * is counted through all its folders meanwhile.
+     */
+    fun showDetails(item: FileItem) {
+        measureJob?.cancel()
+        details = item
+        detailsSize = null
+        if (item.folder) {
+            measureJob = launch {
+                val size = runCatching { source.measure(item.path) }.getOrNull()
+                if (details == item) detailsSize = size
+            }
+        }
+    }
+
+    /** Closes the details, and stops counting. */
+    fun closeDetails() {
+        measureJob?.cancel()
+        details = null
+        detailsSize = null
     }
 
     // -----------------------------------------------------------------------------------------

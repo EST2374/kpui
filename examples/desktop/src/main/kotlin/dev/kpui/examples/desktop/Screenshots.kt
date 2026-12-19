@@ -956,6 +956,12 @@ private fun appShots(shot: Shot) {
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
+    // The camera's folder as a grid, and the details of a folder (W4).
+    files("files-grid", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera"); if (!it.grid) it.toggleGrid() }
+    files("files-details-dark", 390, 800, ThemeMode.Dark) {
+        it.goTo("DCIM")
+        it.showDetails(dev.kpui.examples.apps.files.FileItem("DCIM/Camera", folder = true, size = 0, modified = dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON))
+    }
 
     // The weather (W5): made-up weather for two places at noon and in the evening, and the
     // list of places with a search.

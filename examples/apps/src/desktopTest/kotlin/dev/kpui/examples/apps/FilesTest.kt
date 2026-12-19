@@ -310,4 +310,65 @@ class FilesTest {
         assertEquals(FileKind.Image, FileKind.of("IMG.JPG"))
         assertEquals(FileKind.Other, FileKind.of("Makefile"))
     }
+
+    @Test
+    fun aFileAndAFolderShowTheirDetails() {
+        val (window, model) = open()
+        window.click("storage")
+        window.go()
+        window.click("row-Download")
+        window.go()
+        val pdf = model.itemsOf(model.nav.top)!!.first { it.name == "train-tickets.pdf" }
+        model.toggle(pdf.path)
+        window.renderFrame()
+        window.click("selection-more")
+        window.advance(0)
+        window.clickText("Details")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(pdf, model.details)
+        assertTrue(window.shows("Document (PDF)"))
+        assertTrue(window.shows("Internal storage/Download"))
+        assertTrue(window.shows(formatSize(pdf.size) + " ("))
+        window.click("close-details")
+        window.advance(0)
+        assertNull(model.details)
+
+        // A folder counts what is in it, all the way down.
+        val dcim = File(root, "DCIM")
+        val files = dcim.walkTopDown().filter { it.isFile }.toList()
+        model.showDetails(FileItem("DCIM", folder = true, size = 0, modified = now))
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(files.size, model.detailsSize?.files)
+        assertEquals(files.sumOf { it.length() }, model.detailsSize?.bytes)
+        assertTrue(window.shows("${files.size} files, ${formatSize(files.sumOf { it.length() })}"))
+    }
+
+    @Test
+    fun aGridShowsThePicturesAndStays() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings = settings)
+        window.click("storage")
+        window.go()
+        window.click("row-Download")
+        window.go()
+        window.click("more")
+        window.advance(0)
+        window.clickText("Show as grid")
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(model.grid)
+        assertTrue(window.find { it.key == "tile-Download/train-tickets.pdf" }.isNotEmpty())
+        assertTrue(window.find { it.key == "row-Download/train-tickets.pdf" }.isEmpty())
+        // A tap opens, a long press selects, as in the rows.
+        model.toggle("Download/train-tickets.pdf")
+        window.renderFrame()
+        assertTrue(window.shows("1 selected"))
+        model.clearSelection()
+
+        host!!.dispose()
+        val (_, again) = open(settings = settings)
+        assertTrue(again.grid, "the grid stays")
+    }
 }

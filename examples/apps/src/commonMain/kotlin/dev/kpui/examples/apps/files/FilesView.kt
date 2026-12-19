@@ -57,6 +57,12 @@ private fun iconOf(kind: FileKind): Pair<String, Color> = when (kind) {
     FileKind.Other -> FileIcons.File to rgb(0x7D8590)
 }
 
+/** How many files a row of the grid holds: three, as a gallery shows them on a phone. */
+private const val GRID_COLUMNS = 3
+
+/** The side of a file's picture in the grid. */
+private const val GRID_TILE = 88f
+
 /** A square with the kind's icon on its colour, as rows and cards show a file. */
 private fun ParentElement.kindTile(kind: FileKind, side: Float) = div {
     val (path, color) = iconOf(kind)
@@ -347,7 +353,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         onClick { moreOpen = !moreOpen }
         menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
             if (screen is FilesScreen.Folder) item("New folder") { nameText = ""; naming = true }
-            if (screen != null && screen != FilesScreen.Home) item("Select all") { model.selectAll(screen) }
+            if (screen != null && screen != FilesScreen.Home) {
+                item("Select all") { model.selectAll(screen) }
+                item(if (model.grid) "Show as list" else "Show as grid") { model.toggleGrid() }
+            }
             item(if (model.showHidden) "Hide hidden files" else "Show hidden files") { model.toggleHidden() }
             item("Trash") { model.openTrash() }
         }
@@ -368,6 +377,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 item("Copy") { model.takeSelection(move = false) }
                 item("Move") { model.takeSelection(move = true) }
                 if (n == 1) {
+                    item("Details") {
+                        val path = model.selected.single()
+                        model.itemsOf(screen)?.firstOrNull { it.path == path }?.let { model.showDetails(it) }
+                    }
                     item("Rename") {
                         val path = model.selected.single()
                         val item = model.itemsOf(screen)?.firstOrNull { it.path == path }
@@ -422,6 +435,21 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 col(); flex1(); center(); px(32.px)
                 text(empty) { color(palette.textMuted); textCenter() }
             }
+            model.grid -> {
+                // Rows of tiles, so that the list still lays out only what is on the screen.
+                val rows = (items.size + GRID_COLUMNS - 1) / GRID_COLUMNS
+                list(
+                    count = rows,
+                    key = { "g-${items[it * GRID_COLUMNS].path}" },
+                    estimatedHeight = 150.px,
+                    block = { flex1(); pb(96.px) },
+                ) { index ->
+                    row(); gap(8.px); px(12.px); pb(8.px)
+                    for (i in index * GRID_COLUMNS until minOf(items.size, (index + 1) * GRID_COLUMNS)) gridTile(items[i])
+                    // The last row keeps the columns' width.
+                    for (i in items.size until (index + 1) * GRID_COLUMNS) div { flex1() }
+                }
+            }
             else -> list(
                 count = items.size,
                 key = { "f-${items[it].path}" },
@@ -429,6 +457,29 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 block = { flex1(); pb(96.px) },
             ) { index -> fileRow(items[index], showFolder = screen !is FilesScreen.Folder) }
         }
+    }
+
+    /** One file in the grid: its picture large, its name under it; taps work as on a row. */
+    private fun ParentElement.gridTile(item: FileItem) = div {
+        val palette = theme.palette
+        val picked = item.path in model.selected
+        id("tile-${item.path}"); col(); itemsCenter(); gap(6.px); flex1(); minW(0.px); p(6.px); cursorPointer(); drop(14f)
+        if (picked) bg(palette.accent.withAlpha(0.14f))
+        active { bg(palette.surfacePressed) }
+        label(item.name)
+        onClick { model.tap(item) }
+        onLongPress { model.toggle(item.path) }
+        div {
+            relative()
+            fileTile(item, model.preview(item), GRID_TILE)
+            if (picked) {
+                div {
+                    absolute(); right((-4).px); bottom((-4).px); size(22.px); roundedFull(); row(); center(); bg(palette.accent)
+                    icon(AppIcons.Check) { size(15.px); stroke(2.4f); color(palette.onAccent) }
+                }
+            }
+        }
+        text(item.name) { size(13.px); textCenter(); wFull(); ellipsis(); if (item.hidden) color(palette.textMuted) }
     }
 
     private fun Div.fileRow(item: FileItem, showFolder: Boolean) {
@@ -577,6 +628,36 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 }
             }
         }
+        val shown = model.details
+        dialog(shown != null, onClose = { model.closeDetails() }, title = "Details") {
+            if (shown != null) {
+                id("details")
+                val rows = buildList {
+                    add("Name" to shown.name)
+                    add("Kind" to if (shown.folder) "Folder" else kindName(shown))
+                    if (shown.folder) {
+                        val size = model.detailsSize
+                        add("Contains" to if (size == null) "Counting..." else "${size.files} ${if (size.files == 1) "file" else "files"}, ${formatSize(size.bytes)}")
+                    } else {
+                        add("Size" to "${formatSize(shown.size)} (${grouped(shown.size)} bytes)")
+                    }
+                    add("Location" to listOf(model.storageName, shown.parent).filter { it.isNotEmpty() }.joinToString("/"))
+                    val day = model.dates.day(shown.modified)
+                    add("Modified" to "${model.dates.shortDate(day)}, ${model.dates.time(shown.modified)}")
+                }
+                for ((name, value) in rows) {
+                    div {
+                        col(); gap(2.px)
+                        text(name) { size(12.px); color(palette.textMuted) }
+                        text(value) { size(15.px) }
+                    }
+                }
+                div {
+                    row(); justifyEnd()
+                    button("Close") { id("close-details"); onClick { model.closeDetails() } }
+                }
+            }
+        }
         val trash = model.trash
         dialog(confirmingEmpty, onClose = { confirmingEmpty = false }, title = "Empty the trash?") {
             text("${trash.size} ${if (trash.size == 1) "item is" else "items are"} deleted for good.") { color(palette.textMuted) }
@@ -595,6 +676,24 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         onClick { onTap() }
         text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
     }
+
+    /** A file's kind in the singular, with its type: "Image (JPG)". */
+    private fun kindName(item: FileItem): String {
+        val kind = when (item.kind) {
+            FileKind.Image -> "Image"
+            FileKind.Video -> "Video"
+            FileKind.Audio -> "Audio"
+            FileKind.Document -> "Document"
+            FileKind.Archive -> "Archive"
+            FileKind.Apk -> "APK file"
+            else -> "File"
+        }
+        val ext = item.name.substringAfterLast('.', "")
+        return if (ext.isEmpty() || ext == item.name.removePrefix(".")) kind else "$kind (${ext.uppercase()})"
+    }
+
+    /** A number with its thousands apart: "1,234,567". */
+    private fun grouped(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
     /** When a file was changed, short: the time today, the day before. */
     private fun whenText(millis: Long): String {

@@ -68,6 +68,9 @@ data class TrashedFile(val id: String, val from: String, val folder: Boolean, va
     val name: String get() = from.substringAfterLast('/')
 }
 
+/** What a folder holds, all the way down: its [files] and their [bytes]. */
+data class FolderSize(val files: Int, val bytes: Long)
+
 /** Room on the storage, in bytes. */
 data class Space(val total: Long, val free: Long) {
     /** What is used. */
@@ -95,6 +98,27 @@ interface FileSource {
 
     /** How much room there is. */
     suspend fun space(): Space
+
+    /**
+     * What the folder [path] holds with everything in its folders, for its details. A big
+     * folder takes a while; the walk stops when the caller is cancelled.
+     */
+    suspend fun measure(path: String): FolderSize {
+        var files = 0
+        var bytes = 0L
+        val stack = ArrayDeque<String>()
+        stack.add(path)
+        while (stack.isNotEmpty()) {
+            coroutineContext.ensureActive()
+            for (item in list(stack.removeLast())) {
+                if (item.folder) stack.add(item.path) else {
+                    files++
+                    bytes += item.size
+                }
+            }
+        }
+        return FolderSize(files, bytes)
+    }
 
     /**
      * A picture of [item] for its row and its card, as Samsung's My Files shows one: the photo
@@ -188,6 +212,28 @@ class DiskFiles(
     }
 
     override suspend fun space(): Space = withContext(io) { Space(root.totalSpace, root.usableSpace) }
+
+    override suspend fun measure(path: String): FolderSize = withContext(io) {
+        var files = 0
+        var bytes = 0L
+        val stack = ArrayDeque<File>()
+        stack.add(file(path))
+        while (stack.isNotEmpty()) {
+            coroutineContext.ensureActive()
+            val dir = stack.removeLast()
+            for (f in dir.listFiles() ?: continue) {
+                // The trash is not part of the root's size; links are not followed into a loop.
+                if (dir == root && f.name == TRASH) continue
+                if (f.isDirectory) {
+                    if (f.canonicalFile.parentFile == dir.canonicalFile) stack.add(f)
+                } else {
+                    files++
+                    bytes += f.length()
+                }
+            }
+        }
+        FolderSize(files, bytes)
+    }
 
     override fun preview(item: FileItem): ImageRequest? {
         val make = pictures ?: return null
