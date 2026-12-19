@@ -12,10 +12,23 @@ import kotlin.math.min
 /**
  * A run of text. It inherits colour, size, weight and so on from its ancestors and wraps at the
  * width its parent gives it.
+ *
+ * Stretches of it can look their own way ([span]): `text("Read the guide").span(9, 14) { bold() }`,
+ * or built piece by piece, `text { append("Read "); span("the guide") { bold() } }`. It stays
+ * one text, shaped, wrapped and cut off as a whole.
  */
 @KpuiDsl
-class Text(val content: String) : Element(), Styled {
+class Text(content: String) : Element(), Styled {
+    /** What the text says: what it was made with and what [append] and [span] added. */
+    var content: String = content
+        private set
+
     override val style = Style()
+
+    // Stretches with a look of their own, in the order they were given, and what they come to
+    // with the style the text inherits: the runs a text system gets.
+    private var spans: ArrayList<TextSpan>? = null
+    private var runs: List<StyleRun> = emptyList()
     private var maxLines = Int.MAX_VALUE
     private var ellipsis = false
     private var oneLine = false
@@ -33,6 +46,34 @@ class Text(val content: String) : Element(), Styled {
 
     /** Sets what a screen reader reads this text as, e.g. [Role.Heading]. */
     fun role(role: Role): Text = apply { semanticRole = role }
+
+    /** Adds [text] to the end of what this text says, in the text's own look. For building a text. */
+    fun append(text: String): Text = apply { content += text }
+
+    /**
+     * Gives the characters from [start] up to [end] a look of their own: in [block], the
+     * styling functions for text (`bold()`, `italic()`, `textColor(…)`, `fontWeight(…)`,
+     * `fontFamily(…)`, `underline()`, `lineThrough()`) and `bg(…)` for a colour behind them.
+     * Everything else stays the text's: its size, line height and alignment, and it is still
+     * one text that wraps where a line is full, not where a span ends.
+     *
+     * Where spans overlap, a later one wins in what it sets.
+     */
+    fun span(start: Int, end: Int, block: TextSpan.() -> Unit): Text {
+        require(start in 0..end && end <= content.length) { "A span from $start to $end in a text of ${content.length} characters" }
+        if (end > start) {
+            val list = spans ?: ArrayList<TextSpan>().also { spans = it }
+            list.add(TextSpan(start, end).apply(block))
+        }
+        return this
+    }
+
+    /** Adds [text] to the end of this text with a look of its own, see [span]. */
+    fun span(text: String, block: TextSpan.() -> Unit): Text {
+        val start = content.length
+        content += text
+        return span(start, content.length, block)
+    }
 
     /** Font size. */
     fun size(value: Px): Text = apply { style.fontSize = value.value }
@@ -169,34 +210,79 @@ class Text(val content: String) : Element(), Styled {
         inherited = from
         val textStyle = from.refine(style)
         resolved = textStyle
+        val runs = resolveRuns(textStyle)
+        this.runs = runs
         natural = null
         painted = null
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
-                oneLine -> cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, 1, false).also { natural = it }
-                knownWidth != null -> cx.text.layout(content, textStyle, knownWidth, maxLines, ellipsis)
+                oneLine -> cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, 1, false).also { natural = it }
+                knownWidth != null -> cx.text.layout(content, textStyle, runs, knownWidth, maxLines, ellipsis)
                 availableWidth.isInfinite() ->
-                    cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false).also { natural = it }
+                    cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, maxLines, false).also { natural = it }
                 else -> {
-                    val single = cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false)
+                    val single = cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, maxLines, false)
                     natural = single
                     val floor = if (ellipsis) 0f else single.minIntrinsicWidth
                     if (single.maxIntrinsicWidth <= availableWidth) single
-                    else cx.text.layout(content, textStyle, max(availableWidth, ceil(floor)), maxLines, ellipsis)
+                    else cx.text.layout(content, textStyle, runs, max(availableWidth, ceil(floor)), maxLines, ellipsis)
                 }
             }
             Size(knownWidth ?: if (oneLine) layout.width else ceil(layout.width), layout.height)
         }).apply {
             // At the width painting lays it out at, so the layout comes from the cache.
             baseline = BaselineFunction { width, _ ->
-                cx.text.layout(content, textStyle, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
+                cx.text.layout(content, textStyle, runs, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
             }
         }
     }
 
     override fun keepText(cache: TextLayoutCache) {
-        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, false, it) }
-        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it) }
+        val runs = runs.takeIf { it.isNotEmpty() }
+        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, false, it, runs) }
+        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it, runs) }
+    }
+
+    /** The stretches of [content] with the look [spans] give them on top of [base]. */
+    private fun resolveRuns(base: TextStyle): List<StyleRun> {
+        val spans = spans ?: return emptyList()
+        // Where a span starts or ends the look can change.
+        val cuts = IntArray(spans.size * 2 + 1)
+        var count = 0
+        for (span in spans) {
+            cuts[count++] = span.start
+            cuts[count++] = span.end
+        }
+        cuts[count++] = content.length
+        cuts.sort(0, count)
+        val result = ArrayList<StyleRun>(count)
+        var from = 0
+        for (c in 0 until count) {
+            val to = cuts[c]
+            if (to <= from) continue
+            var look = base
+            var background: Fill? = null
+            for (span in spans) {
+                if (span.start > from || span.end < to) continue
+                look = look.refine(span.style)
+                span.style.background?.let { background = it }
+            }
+            // Of a span's style only what a stretch can have of its own.
+            if (look !== base) {
+                look = look.copy(fontSize = base.fontSize, lineHeight = base.lineHeight, align = base.align, shadow = base.shadow)
+                if (look == base) look = base
+            }
+            val last = result.lastOrNull()
+            if (last != null && last.style == look && last.background == background) {
+                result[result.size - 1] = StyleRun(to, look, background)
+            } else {
+                result.add(StyleRun(to, look, background))
+            }
+            from = to
+        }
+        // One stretch in the text's own look: nothing a text system has to know.
+        if (result.size == 1 && result[0].style === base && result[0].background == null) return emptyList()
+        return result
     }
 
     override val kind: String get() = "text"
@@ -204,6 +290,7 @@ class Text(val content: String) : Element(), Styled {
     override fun describe(into: MutableList<String>) {
         into.add("content=\"$content\"")
         into.add("style=$style")
+        spans?.forEach { into.add("span=${it.start}..${it.end} ${it.style}") }
         if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
         if (ellipsis) into.add("ellipsis")
         if (oneLine) into.add("singleLine")
@@ -228,7 +315,7 @@ class Text(val content: String) : Element(), Styled {
         val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (left + (padding.right + border.right))).coerceAtLeast(0f)
         var layout = painted
         if (layout == null || width != paintedWidth) {
-            layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)
+            layout = cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)
             painted = layout
             paintedWidth = width
         }
@@ -264,6 +351,17 @@ class Text(val content: String) : Element(), Styled {
         }
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
     }
+}
+
+/**
+ * A stretch of a [Text] with a look of its own, from [start] up to [end]: what [Text.span]
+ * hands to its block. It takes the styling functions every [Styled] takes; a text uses what
+ * they say about the text (colour, weight, family, slant, underline, strikethrough) and the
+ * background.
+ */
+@KpuiDsl
+class TextSpan internal constructor(val start: Int, val end: Int) : Styled {
+    override val style = Style()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -634,6 +732,15 @@ fun text(content: String, block: Text.() -> Unit = {}): Text = Text(content).app
 
 /** Adds a [Text] to this element. */
 fun ParentElement.text(content: String, block: Text.() -> Unit = {}): Text = add(Text(content).apply(block))
+
+/**
+ * Creates a standalone [Text] that [block] builds piece by piece:
+ * `text { append("Read "); span("the guide") { bold() } }`.
+ */
+fun text(block: Text.() -> Unit): Text = Text("").apply(block)
+
+/** Adds a [Text] that [block] builds piece by piece, see [Text.span]. */
+fun ParentElement.text(block: Text.() -> Unit): Text = add(Text("").apply(block))
 
 /** Creates a standalone [Img]. */
 fun img(image: Image, block: Img.() -> Unit = {}): Img = Img(image).apply(block)

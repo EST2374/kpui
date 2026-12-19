@@ -144,6 +144,22 @@ class Names(private val names: List<String>) : View() {
     }
 }
 
+class Notice(private val saved: Int, private val files: Int) : View() {
+    override fun render() = div {
+        col(); gap(2); p(4)
+        text {
+            append("Read ")
+            span("the guide") { bold() }
+            append(" or ask in ")
+            span("#help") { textColor(theme.palette.accent); bg(theme.palette.surfaceHover) }
+            append(".")
+        }
+        // Or by position, in a text that is already there.
+        val count = saved.toString()
+        text("Saved $count of $files files").span(6, 6 + count.length) { bold() }
+    }
+}
+
 // --- Components and theming (site/docs/theming.html) ----------------------------------------
 
 class Settings : View() {
@@ -541,6 +557,26 @@ class GuideSamplesTest {
         window.clickText("Commands…")
         window.clickText("Refresh")
         assertTrue(window.shows("Refreshed 1 times"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNoticeIsTwoTextsWithStretchesInTheirOwnLook() {
+        val window = HeadlessWindow(400, 200) { Notice(saved = 12, files = 40) }
+        window.renderFrame()
+        // One text each, whatever its stretches look like.
+        val guide = window.find { it.text == "Read the guide or ask in #help." }.single().bounds
+        val saved = window.find { it.text == "Saved 12 of 40 files" }.single().bounds
+        assertTrue(saved.y > guide.y)
+        // The bold words and the marked one take more room than the same text in one look.
+        val plain = HeadlessWindow(400, 200) {
+            object : View() {
+                override fun render() = div { col(); gap(2); p(4); text("Read the guide or ask in #help.") }
+            }
+        }
+        plain.renderFrame()
+        assertTrue(guide.width > plain.find { it.text == "Read the guide or ask in #help." }.single().bounds.width)
+        plain.dispose()
         window.dispose()
     }
 

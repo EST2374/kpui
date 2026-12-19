@@ -163,6 +163,27 @@ whatever their content. A form lines up its labels and fields this way:</p>
 <code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
 <code>bold()</code>, <code>textColor</code>, <code>lineHeight</code>) are inherited by the text
 inside an element, as in CSS.</p>
+<p>A stretch of a text can look its own way: <code>span(…) { }</code> takes the calls of a
+text's look (colour, weight, slant, family, underline, a background) for a part of it. The text
+stays one paragraph, shaped once and wrapped where a line is full, so a bold word in the middle
+of a sentence needs no row of texts:</p>
+<pre class="code"><code class="language-kotlin">class Notice(private val saved: Int, private val files: Int) : View() {
+    override fun render() = div {
+        col(); gap(2); p(4)
+        text {
+            append("Read ")
+            span("the guide") { bold() }
+            append(" or ask in ")
+            span("#help") { textColor(theme.palette.accent); bg(theme.palette.surfaceHover) }
+            append(".")
+        }
+        // Or by position, in a text that is already there.
+        val count = saved.toString()
+        text("Saved $count of $files files").span(6, 6 + count.length) { bold() }
+    }
+}</code></pre>
+<p>Size, line height and alignment are the whole text's. Where spans overlap, a later one wins
+in what it sets.</p>
 
 <h2 id="states">Hover, active, focus</h2>
 <p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and

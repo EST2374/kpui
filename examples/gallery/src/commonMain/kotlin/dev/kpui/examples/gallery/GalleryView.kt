@@ -480,6 +480,17 @@ class GalleryView : View() {
             text("italic") { italic() }
             text("bold") { bold() }
         }
+        text {
+            append("One text, many looks: ")
+            span("bold") { bold() }
+            append(", ")
+            span("italic") { italic() }
+            append(", ")
+            span("coloured") { textColor(theme.palette.accent) }
+            append(" and ")
+            span("marked") { bg(theme.palette.surfaceHover) }
+            append(", wrapped as one paragraph.")
+        }
         div {
             w(150.px); p(8.px); rounded(theme.metrics.radius)
             border(1.px, theme.palette.border)

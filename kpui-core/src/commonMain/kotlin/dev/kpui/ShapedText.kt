@@ -48,7 +48,25 @@ class TextLine internal constructor(
     internal val visibleWidth: Float,
     /** The leading this line counted a second time above its text ([ShapedTextSystem]'s `leading`). */
     internal val leading: Float,
+    /**
+     * For each of [runs] how it differs from the look of the whole text, or `null` where it
+     * does not; `null` for a line without such runs, which is most lines.
+     */
+    internal val paints: Array<RunPaint?>? = null,
 )
+
+/** How a run of a line is drawn where a [StyleRun] says so. */
+internal class RunPaint(
+    val color: Color,
+    /** An underline the whole text does not have. */
+    val underline: Boolean,
+    /** A strikethrough the whole text does not have. */
+    val strikethrough: Boolean,
+    val background: Fill?,
+) {
+    // The colour as the lines under and through the glyphs take it, boxed once.
+    val fill: Fill = color
+}
 
 /**
  * A text broken into lines of glyphs, see [ShapedTextSystem]. Unlike the result of a platform's
@@ -370,8 +388,20 @@ class ShapedTextLayout internal constructor(
         for (l in lines.indices) {
             val line = lines[l]
             val runs = line.runs
-            for (i in runs.indices) {
-                if (runs[i].glyphs.isNotEmpty()) scene.glyphs(runs[i], x, y, line.runX[i], line.baseline, color)
+            val paints = line.paints
+            if (paints == null) {
+                for (i in runs.indices) {
+                    if (runs[i].glyphs.isNotEmpty()) scene.glyphs(runs[i], x, y, line.runX[i], line.baseline, color)
+                }
+            } else {
+                paintStretches(scene, line, x, y, BACKGROUND)
+                for (i in runs.indices) {
+                    if (runs[i].glyphs.isEmpty()) continue
+                    val paint = paints[i]
+                    scene.glyphs(runs[i], x, y, line.runX[i], line.baseline, if (paint != null) paint.color else color)
+                }
+                paintStretches(scene, line, x, y, UNDERLINE)
+                paintStretches(scene, line, x, y, STRIKETHROUGH)
             }
             val width = line.visibleWidth
             if (width <= 0f || !(underline || strikethrough)) continue
@@ -386,6 +416,61 @@ class ShapedTextLayout internal constructor(
                 scene.fill(x + line.left, middle - strike / 2f, width, strike, fill)
             }
         }
+    }
+
+    /**
+     * What runs of [line] have of their own besides a colour: the background ([what] is
+     * [BACKGROUND]), an underline or a strikethrough. Runs next to each other that have the
+     * same make one box, so that no seam shows where a stretch changes its font or colour, and
+     * none goes on over the spaces a wrapped line ends with.
+     */
+    private fun paintStretches(scene: Scene, line: TextLine, x: Float, y: Float, what: Int) {
+        val runs = line.runs
+        val paints = line.paints ?: return
+        val end = line.left + line.width
+        var i = 0
+        while (i < runs.size) {
+            val paint = paints[i]
+            val fill = if (paint == null) null else stretchFill(paint, what)
+            if (fill == null) {
+                i++
+                continue
+            }
+            var last = i
+            while (last + 1 < runs.size) {
+                val next = paints[last + 1] ?: break
+                if (stretchFill(next, what) != fill) break
+                last++
+            }
+            val left = line.runX[i]
+            val right = min(line.runX[last] + runs[last].advance, max(end, left))
+            i = last + 1
+            if (right <= left) continue
+            when (what) {
+                BACKGROUND -> scene.fill(x + left, y + line.top, right - left, line.height, fill)
+                UNDERLINE -> {
+                    val thickness = metrics.lineThickness
+                    scene.fill(x + left, y + line.exactBaseline - thickness / 2f + metrics.underlineOffset, right - left, thickness, fill)
+                }
+                else -> {
+                    val strike = metrics.strikeoutThickness
+                    val middle = y + line.exactBaseline - metrics.strikeoutOffset - line.leading / 2f
+                    scene.fill(x + left, middle - strike / 2f, right - left, strike, fill)
+                }
+            }
+        }
+    }
+
+    private fun stretchFill(paint: RunPaint, what: Int): Fill? = when (what) {
+        BACKGROUND -> paint.background
+        UNDERLINE -> if (paint.underline) paint.fill else null
+        else -> if (paint.strikethrough) paint.fill else null
+    }
+
+    private companion object {
+        const val BACKGROUND = 0
+        const val UNDERLINE = 1
+        const val STRIKETHROUGH = 2
     }
 }
 
@@ -622,7 +707,9 @@ private fun isBreakingSpace(char: Char): Boolean =
  */
 @ExperimentalKpuiApi
 class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextShaper) : TextSystem {
-    private data class Key(val text: String, val font: FontId, val size: Float)
+    // [faces] are the fonts of a text whose stretches differ ([StyleRun]): the end of each
+    // stretch and its font's number, in turns.
+    private data class Key(val text: String, val font: FontId, val size: Float, val faces: List<Int>? = null)
 
     // Two generations: when the newer one is full, the older one is dropped. What is still in
     // use moves over as it is asked for.
@@ -630,10 +717,31 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     private var older = HashMap<Key, ShapedText>()
     private val ellipses = HashMap<Key, GlyphRun>()
 
-    override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
+    override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout =
+        layoutStyled(text, style, null, maxWidth, maxLines, ellipsis)
+
+    override fun layout(
+        text: String,
+        style: TextStyle,
+        runs: List<StyleRun>,
+        maxWidth: Float,
+        maxLines: Int,
+        ellipsis: Boolean,
+    ): TextLayout = layoutStyled(text, style, runs.takeIf { it.isNotEmpty() }, maxWidth, maxLines, ellipsis)
+
+    private fun layoutStyled(
+        text: String,
+        style: TextStyle,
+        styles: List<StyleRun>?,
+        maxWidth: Float,
+        maxLines: Int,
+        ellipsis: Boolean,
+    ): TextLayout {
         val font = fonts.font(style.fontFamily, style.fontWeight, style.italic)
         val metrics = fonts.metrics(font, style.fontSize)
-        val shaped = shape(text, font, style.fontSize)
+        val shaped = shape(text, font, style.fontSize, if (styles == null) null else faces(styles, font))
+        // One for every style that draws its stretch differently, made when a line first needs it.
+        val paints = if (styles == null) null else arrayOfNulls<RunPaint>(styles.size)
         val bounded = maxWidth.isFinite()
         val paragraphs = shaped.paragraphs
         val lines = ArrayList<TextLine>(paragraphs.size)
@@ -652,7 +760,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                     to = paragraph.trimmed(from, paragraph.fitClusters(from, maxWidth - run.advance))
                     dots = run
                 }
-                val line = line(paragraph, from, to, dots, top, style, font, metrics, maxWidth)
+                val line = line(paragraph, from, to, dots, top, style, font, metrics, maxWidth, styles, paints)
                 lines.add(line)
                 top += line.height
                 if (isLast) break@outer
@@ -679,14 +787,28 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         font: FontId,
         metrics: FontMetrics,
         maxWidth: Float,
+        styles: List<StyleRun>?,
+        paints: Array<RunPaint?>?,
     ): TextLine {
         val pieces = ArrayList<GlyphRun>(paragraph.runs.size + 1)
         for (run in paragraph.runs) {
-            if (run.end > from && run.start < to) pieces.add(run.slice(from, to))
+            if (run.end <= from || run.start >= to) continue
+            val piece = run.slice(from, to)
+            if (styles == null) pieces.add(piece) else splitAtStyles(piece, styles, pieces)
         }
         if (dots != null) pieces.add(dots)
         val runs = pieces.toTypedArray()
         reorder(runs)
+        var runPaints: Array<RunPaint?>? = null
+        if (styles != null && paints != null) {
+            for (i in runs.indices) {
+                // The ellipsis looks as the text does.
+                if (runs[i].text !== paragraph.text) continue
+                val paint = paint(styles, paints, styleAt(styles, runs[i].start), style) ?: continue
+                if (runPaints == null) runPaints = arrayOfNulls(runs.size)
+                runPaints[i] = paint
+            }
+        }
 
         // Without glyphs a line is as tall as one in the font the text starts with.
         var ascent = if (runs.isEmpty()) ascent(metrics, style) else 0f
@@ -739,7 +861,67 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             exactBaseline = top + height - descent,
             visibleWidth = visible,
             leading = leading,
+            paints = runPaints,
         )
+    }
+
+    /** The index of the one of [styles] that the character at [offset] is in. */
+    private fun styleAt(styles: List<StyleRun>, offset: Int): Int {
+        var index = 0
+        while (index + 1 < styles.size && styles[index].end <= offset) index++
+        return index
+    }
+
+    /**
+     * Adds [run] to [into], cut where one of [styles] ends inside it: the shaper starts a new
+     * run only where the font or the direction changes, and a stretch can differ in its colour
+     * alone. A ligature across such a place stays whole, with the stretch it starts in.
+     */
+    private fun splitAtStyles(run: GlyphRun, styles: List<StyleRun>, into: ArrayList<GlyphRun>) {
+        var from = run.start
+        var index = styleAt(styles, from)
+        while (from < run.end) {
+            // The last style goes on to the end of the text, whatever it says.
+            val to = if (index < styles.size - 1) min(styles[index].end, run.end) else run.end
+            if (to > from) {
+                into.add(if (from == run.start && to == run.end) run else run.slice(from, to))
+                from = to
+            }
+            index++
+        }
+    }
+
+    /** How a run in the style at [index] is drawn, or `null` if it is drawn as all of the text. */
+    private fun paint(styles: List<StyleRun>, paints: Array<RunPaint?>, index: Int, style: TextStyle): RunPaint? {
+        paints[index]?.let { return it }
+        val run = styles[index]
+        val underline = run.style.underline && !style.underline
+        val strikethrough = run.style.strikethrough && !style.strikethrough
+        if (run.style.color == style.color && !underline && !strikethrough && run.background == null) return null
+        return RunPaint(run.style.color, underline, strikethrough, run.background).also { paints[index] = it }
+    }
+
+    /**
+     * The font each stretch of a text with [styles] starts from, as the end of the stretch and
+     * the font's number in turns, or `null` if all of it is in [font].
+     */
+    private fun faces(styles: List<StyleRun>, font: FontId): List<Int>? {
+        var differs = false
+        val result = ArrayList<Int>(styles.size * 2)
+        for (run in styles) {
+            val face = fonts.font(run.style.fontFamily, run.style.fontWeight, run.style.italic)
+            if (face != font) differs = true
+            addFace(result, run.end, face)
+        }
+        return if (differs) result else null
+    }
+
+    private fun addFace(into: ArrayList<Int>, end: Int, font: FontId) {
+        val size = into.size
+        if (size >= 2 && into[size - 1] == font.value) into[size - 2] = end else {
+            into.add(end)
+            into.add(font.value)
+        }
     }
 
     /** Distance from the top of a line to its baseline for [metrics]: half the leading is above it. */
@@ -808,10 +990,10 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             ?: GlyphRun(ELLIPSIS, 0, ELLIPSIS.length, font, size, 0, IntArray(0), FloatArray(0), IntArray(0), 0f)
     }
 
-    private fun shape(text: String, font: FontId, size: Float): ShapedText {
-        val key = Key(text, font, size)
+    private fun shape(text: String, font: FontId, size: Float, faces: List<Int>?): ShapedText {
+        val key = Key(text, font, size, faces)
         recent[key]?.let { return it }
-        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size))
+        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size, faces))
         if (recent.size >= GENERATION) {
             val dropped = older
             older = recent
@@ -822,7 +1004,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         return shaped
     }
 
-    private fun paragraphs(text: String, font: FontId, size: Float): Array<ShapedParagraph> {
+    private fun paragraphs(text: String, font: FontId, size: Float, faces: List<Int>?): Array<ShapedParagraph> {
         val result = ArrayList<ShapedParagraph>(1)
         var start = 0
         while (true) {
@@ -831,8 +1013,9 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             // A carriage return before the line feed belongs to the break, not to the line.
             val end = if (newline > start && text[newline - 1] == '\r') newline - 1 else next
             val runs = when {
-                end > start -> shaper.shape(text, start, end, fontRuns(text, start, end, font), size)
-                else -> emptyList()
+                end <= start -> emptyList()
+                faces == null -> shaper.shape(text, start, end, fontRuns(text, start, end, font), size)
+                else -> shaper.shape(text, start, end, fontRuns(text, start, end, font, faces), size)
             }
             result.add(ShapedParagraph(text, start, end, runs, shaper))
             if (newline < 0) break
@@ -877,6 +1060,34 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         if (runs == null) return listOf(FontRun(end, current))
         runs.add(FontRun(end, current))
         return runs
+    }
+
+    /**
+     * [fontRuns] for a text whose stretches start from different fonts ([faces], see [Key]):
+     * each stretch from its own font, with stand-ins found for it alone.
+     */
+    private fun fontRuns(text: String, start: Int, end: Int, font: FontId, faces: List<Int>): List<FontRun> {
+        val result = ArrayList<FontRun>()
+        var from = start
+        var i = 0
+        while (i < faces.size && from < end) {
+            val to = min(faces[i], end)
+            if (to > from) {
+                addFontRuns(result, fontRuns(text, from, to, FontId(faces[i + 1])))
+                from = to
+            }
+            i += 2
+        }
+        // Past the last stretch the styles name: the text's own font.
+        if (from < end) addFontRuns(result, fontRuns(text, from, end, font))
+        return result
+    }
+
+    private fun addFontRuns(into: ArrayList<FontRun>, runs: List<FontRun>) {
+        for (run in runs) {
+            // One run where two stretches meet in the same font: letters join across it.
+            if (into.isNotEmpty() && into[into.size - 1].font == run.font) into[into.size - 1] = run else into.add(run)
+        }
     }
 
     /** Combining marks, the joiner of emoji sequences, variation selectors and skin tones. */

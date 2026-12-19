@@ -131,6 +131,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   library of the machine that built it, so on Windows it draws when built there.
   `KPUI_WGPU_BACKEND=dx12` (or `vulkan`, `metal`, `gl`; the property `kpui.wgpu.backend`)
   makes wgpu draw with that graphics API instead of the one it prefers.
+- `kpui-core`: stretches of a text in their own look. `text("Saved 12 files").span(6, 8) { bold() }`
+  and `text { append("Read "); span("the guide") { textColor(accent); underline() } }` give a
+  part of a `Text` its own colour, weight, slant, family, underline, strikethrough or
+  background (`TextSpan`); the text stays one paragraph that is shaped once and wraps where a
+  line is full. `Text.content` grows with `append`. For text systems: `StyleRun` and
+  `TextSystem.layout(text, style, runs, ...)`, whose default draws one look (experimental).
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.

@@ -500,6 +500,7 @@ abstract interface dev.kpui/TextShaper { // dev.kpui/TextShaper|null[0]
 
 abstract interface dev.kpui/TextSystem { // dev.kpui/TextSystem|null[0]
     abstract fun layout(kotlin/String, dev.kpui/TextStyle, kotlin/Float = ..., kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/TextLayout // dev.kpui/TextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
+    open fun layout(kotlin/String, dev.kpui/TextStyle, kotlin.collections/List<dev.kpui/StyleRun>, kotlin/Float = ..., kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/TextLayout // dev.kpui/TextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.collections.List<dev.kpui.StyleRun>;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
 }
 
 abstract interface dev.kpui/WindowHost { // dev.kpui/WindowHost|null[0]
@@ -2320,6 +2321,7 @@ final class dev.kpui/ShapedTextLayout : dev.kpui/TextLayout { // dev.kpui/Shaped
 final class dev.kpui/ShapedTextSystem : dev.kpui/TextSystem { // dev.kpui/ShapedTextSystem|null[0]
     constructor <init>(dev.kpui/FontSystem, dev.kpui/TextShaper) // dev.kpui/ShapedTextSystem.<init>|<init>(dev.kpui.FontSystem;dev.kpui.TextShaper){}[0]
 
+    final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin.collections/List<dev.kpui/StyleRun>, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui/ShapedTextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.collections.List<dev.kpui.StyleRun>;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
     final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui/ShapedTextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
 }
 
@@ -2610,6 +2612,25 @@ final class dev.kpui/Style { // dev.kpui/Style|null[0]
     final fun toString(): kotlin/String // dev.kpui/Style.toString|toString(){}[0]
 }
 
+final class dev.kpui/StyleRun { // dev.kpui/StyleRun|null[0]
+    constructor <init>(kotlin/Int, dev.kpui/TextStyle, dev.kpui/Fill? = ...) // dev.kpui/StyleRun.<init>|<init>(kotlin.Int;dev.kpui.TextStyle;dev.kpui.Fill?){}[0]
+
+    final val background // dev.kpui/StyleRun.background|{}background[0]
+        final fun <get-background>(): dev.kpui/Fill? // dev.kpui/StyleRun.background.<get-background>|<get-background>(){}[0]
+    final val end // dev.kpui/StyleRun.end|{}end[0]
+        final fun <get-end>(): kotlin/Int // dev.kpui/StyleRun.end.<get-end>|<get-end>(){}[0]
+    final val style // dev.kpui/StyleRun.style|{}style[0]
+        final fun <get-style>(): dev.kpui/TextStyle // dev.kpui/StyleRun.style.<get-style>|<get-style>(){}[0]
+
+    final fun component1(): kotlin/Int // dev.kpui/StyleRun.component1|component1(){}[0]
+    final fun component2(): dev.kpui/TextStyle // dev.kpui/StyleRun.component2|component2(){}[0]
+    final fun component3(): dev.kpui/Fill? // dev.kpui/StyleRun.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., dev.kpui/TextStyle = ..., dev.kpui/Fill? = ...): dev.kpui/StyleRun // dev.kpui/StyleRun.copy|copy(kotlin.Int;dev.kpui.TextStyle;dev.kpui.Fill?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/StyleRun.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/StyleRun.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/StyleRun.toString|toString(){}[0]
+}
+
 final class dev.kpui/StyleScope : dev.kpui/Styled { // dev.kpui/StyleScope|null[0]
     constructor <init>(dev.kpui/Style) // dev.kpui/StyleScope.<init>|<init>(dev.kpui.Style){}[0]
 
@@ -2739,11 +2760,13 @@ final class dev.kpui/TerminalPalette { // dev.kpui/TerminalPalette|null[0]
 final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text|null[0]
     constructor <init>(kotlin/String) // dev.kpui/Text.<init>|<init>(kotlin.String){}[0]
 
-    final val content // dev.kpui/Text.content|{}content[0]
-        final fun <get-content>(): kotlin/String // dev.kpui/Text.content.<get-content>|<get-content>(){}[0]
     final val style // dev.kpui/Text.style|{}style[0]
         final fun <get-style>(): dev.kpui/Style // dev.kpui/Text.style.<get-style>|<get-style>(){}[0]
 
+    final var content // dev.kpui/Text.content|{}content[0]
+        final fun <get-content>(): kotlin/String // dev.kpui/Text.content.<get-content>|<get-content>(){}[0]
+
+    final fun append(kotlin/String): dev.kpui/Text // dev.kpui/Text.append|append(kotlin.String){}[0]
     final fun color(dev.kpui/Color): dev.kpui/Text // dev.kpui/Text.color|color(dev.kpui.Color){}[0]
     final fun ellipsis(): dev.kpui/Text // dev.kpui/Text.ellipsis|ellipsis(){}[0]
     final fun highlight(kotlin/Int, kotlin/Int, dev.kpui/Color): dev.kpui/Text // dev.kpui/Text.highlight|highlight(kotlin.Int;kotlin.Int;dev.kpui.Color){}[0]
@@ -2754,6 +2777,8 @@ final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text
     final fun size(dev.kpui/Px): dev.kpui/Text // dev.kpui/Text.size|size(dev.kpui.Px){}[0]
     final fun size(kotlin/Float): dev.kpui/Text // dev.kpui/Text.size|size(kotlin.Float){}[0]
     final fun size(kotlin/Int): dev.kpui/Text // dev.kpui/Text.size|size(kotlin.Int){}[0]
+    final fun span(kotlin/Int, kotlin/Int, kotlin/Function1<dev.kpui/TextSpan, kotlin/Unit>): dev.kpui/Text // dev.kpui/Text.span|span(kotlin.Int;kotlin.Int;kotlin.Function1<dev.kpui.TextSpan,kotlin.Unit>){}[0]
+    final fun span(kotlin/String, kotlin/Function1<dev.kpui/TextSpan, kotlin/Unit>): dev.kpui/Text // dev.kpui/Text.span|span(kotlin.String;kotlin.Function1<dev.kpui.TextSpan,kotlin.Unit>){}[0]
     final fun underline(kotlin/Int, kotlin/Int, dev.kpui/Color? = ...): dev.kpui/Text // dev.kpui/Text.underline|underline(kotlin.Int;kotlin.Int;dev.kpui.Color?){}[0]
     final fun weight(dev.kpui/FontWeight): dev.kpui/Text // dev.kpui/Text.weight|weight(dev.kpui.FontWeight){}[0]
 }
@@ -2803,6 +2828,7 @@ final class dev.kpui/TextLayoutCache : dev.kpui/TextSystem { // dev.kpui/TextLay
         final fun <get-fontScale>(): dev.kpui/FontScale // dev.kpui/TextLayoutCache.fontScale.<get-fontScale>|<get-fontScale>(){}[0]
 
     final fun endFrame() // dev.kpui/TextLayoutCache.endFrame|endFrame(){}[0]
+    final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin.collections/List<dev.kpui/StyleRun>, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui/TextLayoutCache.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.collections.List<dev.kpui.StyleRun>;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
     final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui/TextLayoutCache.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
 }
 
@@ -2852,6 +2878,15 @@ final class dev.kpui/TextShadow { // dev.kpui/TextShadow|null[0]
         final val None // dev.kpui/TextShadow.Companion.None|{}None[0]
             final fun <get-None>(): dev.kpui/TextShadow // dev.kpui/TextShadow.Companion.None.<get-None>|<get-None>(){}[0]
     }
+}
+
+final class dev.kpui/TextSpan : dev.kpui/Styled { // dev.kpui/TextSpan|null[0]
+    final val end // dev.kpui/TextSpan.end|{}end[0]
+        final fun <get-end>(): kotlin/Int // dev.kpui/TextSpan.end.<get-end>|<get-end>(){}[0]
+    final val start // dev.kpui/TextSpan.start|{}start[0]
+        final fun <get-start>(): kotlin/Int // dev.kpui/TextSpan.start.<get-start>|<get-start>(){}[0]
+    final val style // dev.kpui/TextSpan.style|{}style[0]
+        final fun <get-style>(): dev.kpui/Style // dev.kpui/TextSpan.style.<get-style>|<get-style>(){}[0]
 }
 
 final class dev.kpui/TextStyle { // dev.kpui/TextStyle|null[0]
@@ -3525,6 +3560,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/popover(kotlin/Boolean, kotlin/Funct
 final fun (dev.kpui/ParentElement).dev.kpui/readOnlyText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/readOnlyText|readOnlyText@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer@dev.kpui.ParentElement(){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid@dev.kpui.ParentElement(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textArea(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textArea|textArea@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
@@ -3704,6 +3740,7 @@ final fun dev.kpui/rgba(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Float = ...):
 final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Long){}[0]
 final fun dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer(){}[0]
 final fun dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
+final fun dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/textArea(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textArea|textArea(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]

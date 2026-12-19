@@ -81,6 +81,7 @@ final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.n
 final class dev.kpui.native/NativeTextSystem : dev.kpui/TextSystem { // dev.kpui.native/NativeTextSystem|null[0]
     constructor <init>() // dev.kpui.native/NativeTextSystem.<init>|<init>(){}[0]
 
+    final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin.collections/List<dev.kpui/StyleRun>, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui.native/NativeTextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.collections.List<dev.kpui.StyleRun>;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
     final fun layout(kotlin/String, dev.kpui/TextStyle, kotlin/Float, kotlin/Int, kotlin/Boolean): dev.kpui/TextLayout // dev.kpui.native/NativeTextSystem.layout|layout(kotlin.String;dev.kpui.TextStyle;kotlin.Float;kotlin.Int;kotlin.Boolean){}[0]
 }
 

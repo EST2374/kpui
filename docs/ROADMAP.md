@@ -591,6 +591,20 @@ glyphs are, inside a ligature too.
 - Not tested: Android 12 to 16 (only the API 37 image was at hand), and versions before 12,
   whose code did not change.
 
+**Stretches of a text in their own look (2026-12-19).** The example apps asked for it
+(their `FEEDBACK.md`, 84: a reading view made a row of texts for every bold word, and such a
+row wraps between its texts, not as a sentence). `Text.span(start, end) { }` and
+`text { append("Read "); span("the guide") { bold() } }` give a part of a text its own colour,
+weight, slant, family, underline, strikethrough or background; to a text system that is a list
+of `StyleRun`s (`TextSystem.layout(text, style, runs, ...)`, with a default that ignores them).
+The paragraph is shaped once with the font of every stretch, so it wraps, reorders and cuts off
+as one text; `SkiaTextTest` holds widths, lines and pixels against Skia paragraphs with the
+same styles. Not done: a stretch that takes clicks (a link), since hitboxes belong to `Div`s; a
+size or line height per stretch; the text system before Android 12 draws one look; an
+accessibility tree hears the text without its looks. Checked on the JVM with Skia and in the
+browser's tests; `AndroidTextShaper` now shapes font by font and was only compiled, and
+Kotlin/Native was not compiled here.
+
 Still open, besides the unchecked parts: a paragraph always starts left to right (no
 `TextStyle.direction`); line breaks and shaping assume no particular
 language; and the first frame could allocate less if common simple text took a shorter way

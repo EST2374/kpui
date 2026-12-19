@@ -432,6 +432,21 @@ that brings these two gets everything else, which is the point for Kotlin/Native
 there `kpui-native` brings `FreeTypeFonts` (fontconfig and FreeType) and `HarfBuzzShaper`
 (HarfBuzz with ICU) through cinterop, the same libraries Skia uses on Linux.
 
+A text can have stretches that look their own way (`Text.span`, to the text system a list of
+`StyleRun`s beside the text's `TextStyle`): its own colour, weight, slant, family, underline,
+strikethrough or background. Size, line height and alignment stay the whole text's, so a line
+is as tall as before. The text is still one paragraph. A stretch in another font is one more
+font the paragraph is shaped with: the shaper gets the text once, with the font of every
+stretch, and starts a glyph run where the font changes, so words break and wrap as in a text of
+one look, and what is kept (`ShapedText`) is keyed by the fonts and where they change, not by
+the colours. Where only the colour changes nothing is shaped again and a ligature stays whole;
+making lines cuts a run where a look ends (`GlyphRun.slice`), and each piece of a line carries
+what to paint it with (`RunPaint`). Backgrounds and the lines under and through are drawn per
+line as one box for neighbours with the same look. Carets, selections and hit-testing do not
+know about any of it. `AndroidTextShaper` shapes a direction's stretch font by font for this;
+the `StaticLayout` text system before Android 12 takes the default of `TextSystem.layout` and
+draws such a text in one look.
+
 Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
 4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset
 and the side it belongs to (`upstream`: with the text before it). Clicks, typing, Home and the

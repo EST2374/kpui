@@ -538,7 +538,9 @@ public final class dev/kpui/ElementsKt {
 	public static final fun spacer ()Ldev/kpui/Div;
 	public static final fun spacer (Ldev/kpui/ParentElement;)Ldev/kpui/Div;
 	public static final fun text (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
+	public static final fun text (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
 	public static final fun text (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
+	public static final fun text (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
 	public static synthetic fun text$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Text;
 	public static synthetic fun text$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Text;
 	public static final fun uniformList-7-DhhRk (Ldev/kpui/ParentElement;IFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/UniformList;
@@ -2122,6 +2124,7 @@ public final class dev/kpui/ShapedTextLayout : dev/kpui/TextLayout {
 public final class dev/kpui/ShapedTextSystem : dev/kpui/TextSystem {
 	public fun <init> (Ldev/kpui/FontSystem;Ldev/kpui/TextShaper;)V
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
+	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
 }
 
 public final class dev/kpui/ShareFilesRequest : dev/kpui/PlatformRequest {
@@ -2362,6 +2365,22 @@ public final class dev/kpui/Style {
 	public final fun setUnderline (Ljava/lang/Boolean;)V
 	public final fun setWidth (Ldev/kpui/Length;)V
 	public final fun setWrap (Z)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/StyleRun {
+	public fun <init> (ILdev/kpui/TextStyle;Ldev/kpui/Fill;)V
+	public synthetic fun <init> (ILdev/kpui/TextStyle;Ldev/kpui/Fill;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ldev/kpui/TextStyle;
+	public final fun component3 ()Ldev/kpui/Fill;
+	public final fun copy (ILdev/kpui/TextStyle;Ldev/kpui/Fill;)Ldev/kpui/StyleRun;
+	public static synthetic fun copy$default (Ldev/kpui/StyleRun;ILdev/kpui/TextStyle;Ldev/kpui/Fill;ILjava/lang/Object;)Ldev/kpui/StyleRun;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBackground ()Ldev/kpui/Fill;
+	public final fun getEnd ()I
+	public final fun getStyle ()Ldev/kpui/TextStyle;
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -2633,6 +2652,7 @@ public final class dev/kpui/TerminalPalette$Companion {
 
 public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public fun <init> (Ljava/lang/String;)V
+	public final fun append (Ljava/lang/String;)Ldev/kpui/Text;
 	public final fun color-pUXEatA (I)Ldev/kpui/Text;
 	public final fun ellipsis ()Ldev/kpui/Text;
 	public final fun getContent ()Ljava/lang/String;
@@ -2645,6 +2665,8 @@ public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public final fun size (F)Ldev/kpui/Text;
 	public final fun size (I)Ldev/kpui/Text;
 	public final fun size-ibEC-14 (F)Ldev/kpui/Text;
+	public final fun span (IILkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
+	public final fun span (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
 	public final fun underline-xNC38RQ (IILdev/kpui/Color;)Ldev/kpui/Text;
 	public static synthetic fun underline-xNC38RQ$default (Ldev/kpui/Text;IILdev/kpui/Color;ILjava/lang/Object;)Ldev/kpui/Text;
 	public final fun weight-oi4FwgE (I)Ldev/kpui/Text;
@@ -2751,6 +2773,7 @@ public final class dev/kpui/TextLayoutCache : dev/kpui/TextSystem {
 	public final fun endFrame ()V
 	public final fun getFontScale ()Ldev/kpui/FontScale;
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
+	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
 }
 
 public final class dev/kpui/TextLine {
@@ -2793,6 +2816,12 @@ public abstract interface class dev/kpui/TextShaper {
 	public abstract fun shape (Ljava/lang/String;IILjava/util/List;F)Ljava/util/List;
 }
 
+public final class dev/kpui/TextSpan : dev/kpui/Styled {
+	public final fun getEnd ()I
+	public final fun getStart ()I
+	public fun getStyle ()Ldev/kpui/Style;
+}
+
 public final class dev/kpui/TextStyle {
 	public fun <init> ()V
 	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2827,11 +2856,15 @@ public final class dev/kpui/TextStyle {
 
 public abstract interface class dev/kpui/TextSystem {
 	public abstract fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
+	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
 	public static synthetic fun layout$default (Ldev/kpui/TextSystem;Ljava/lang/String;Ldev/kpui/TextStyle;FIZILjava/lang/Object;)Ldev/kpui/TextLayout;
+	public static synthetic fun layout$default (Ldev/kpui/TextSystem;Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZILjava/lang/Object;)Ldev/kpui/TextLayout;
 }
 
 public final class dev/kpui/TextSystem$DefaultImpls {
+	public static fun layout (Ldev/kpui/TextSystem;Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
 	public static synthetic fun layout$default (Ldev/kpui/TextSystem;Ljava/lang/String;Ldev/kpui/TextStyle;FIZILjava/lang/Object;)Ldev/kpui/TextLayout;
+	public static synthetic fun layout$default (Ldev/kpui/TextSystem;Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZILjava/lang/Object;)Ldev/kpui/TextLayout;
 }
 
 public final class dev/kpui/ToggleInspector : dev/kpui/Action {
@@ -3212,6 +3245,7 @@ public final class dev/kpui/android/AndroidTextShaper : dev/kpui/TextShaper {
 public final class dev/kpui/android/AndroidTextSystem : dev/kpui/TextSystem {
 	public fun <init> ()V
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
+	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
 }
 
 public final class dev/kpui/android/ContentImage : dev/kpui/ImageRequest {
