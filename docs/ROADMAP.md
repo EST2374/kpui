@@ -58,9 +58,9 @@ in parallel on branches of their own.
    Android's canvas and WebGPU.
    Started 2026-12-18 with the navigation library: `Nav` and `navHost`, which the example apps
    had grown since U4 ([APPS-ROADMAP.md](APPS-ROADMAP.md)), are public API of
-   `kpui-components` (`Navigation.kt`, `NavTest`, the guide's "Screens and back"). Left for it:
-   keeping a screen's element state while it is below the top (FEEDBACK.md of the apps, 32),
-   the stack across an Android activity's recreation (issue #28), and whatever the editor's
+   `kpui-components` (`Navigation.kt`, `NavTest`, the guide's "Screens and back"). A screen
+   below the top keeps its element state (FEEDBACK.md of the apps, 32): a `hidden()` element
+   holds the state of what is inside it. Left for it: the stack across an Android activity's recreation (issue #28), and whatever the editor's
    phone shell and the messenger ask of it.
    The component set includes motion (added 2026-12-19): popups move in and out instead of
    appearing and vanishing, I3b below and [LOOK.md](LOOK.md) ("Motion").

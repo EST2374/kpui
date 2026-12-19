@@ -1074,7 +1074,12 @@ open class Div : Element(), Styled, ParentElement {
 
     override fun paint(origin: Point, cx: Window) {
         val s = node.style
-        if (s.display == Display.None) return
+        if (s.display == Display.None) {
+            // Its content is not painted, but it is still there: it finds its scroll offsets
+            // and the like again when it shows.
+            cx.keepStatesInside(elementId)
+            return
+        }
         val bounds = boundsAt(origin, cx)
         paintedBounds = bounds
         if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)

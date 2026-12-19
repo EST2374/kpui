@@ -34,7 +34,12 @@ fun <S : Styled> S.flex(): S = apply { style.display = Display.Flex }
  */
 fun <S : Styled> S.block(): S = apply { style.display = Display.Block }
 
-/** Removes the element from layout and painting. */
+/**
+ * Removes the element from layout and painting. What is inside it keeps its element state
+ * (where it was scrolled to, a caret, a list's row heights) while the element stays in the
+ * tree hidden, even with no children: the content finds it again when it shows under the
+ * same id.
+ */
 fun <S : Styled> S.hidden(): S = apply { style.display = Display.None }
 
 /** Flex container with a horizontal main axis. */

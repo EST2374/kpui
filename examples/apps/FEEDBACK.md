@@ -462,6 +462,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     as in 16. Drawing every screen of the stack would keep it, at the cost of laying them all
     out. *Would help:* the list state of 16, or element state kept for a subtree that is
     hidden rather than gone.
+    *Done:* a `hidden()` element keeps the element state of what is inside it, children or
+    not; `navHost` leaves an empty hidden box for each screen below the top, keyed per stack
+    entry, so the screen finds where it was scrolled to when it is on top again.
 33. **No predictive back for a screen.** `KpuiView` registers an `OnBackInvokedCallback`,
     which says only that back happened. Android 14's `OnBackAnimationCallback` reports the
     gesture's progress and edge, so that the top screen can follow the finger and the one

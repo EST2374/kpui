@@ -260,6 +260,40 @@ class NavTest {
     }
 
     @Test
+    fun aScreenBelowKeepsWhereItWasScrolledToAndAReplacedOneStartsAfresh() {
+        val nav = Nav<Screen>(Screen.Home)
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { ScrollingScreens(nav) }
+        host = window
+        window.advance(0)
+        val top = window.boundsOf("row-5").y
+        window.window.scroll(100f, 300f, 0f, 300f)
+        assertEquals(top - 300f, window.boundsOf("row-5").y)
+
+        nav.push(Screen.Item(1))
+        window.renderFrame()
+        window.slide()
+        // Frames go by while the list is not drawn at all (FEEDBACK.md of the apps, 32).
+        repeat(4) { window.renderFrame() }
+        assertFalse(window.shows("Home"), "the screen below is not drawn")
+        window.window.scroll(100f, 300f, 0f, 200f)
+        assertEquals(top - 200f, window.boundsOf("row-5").y, "the item's own list scrolled")
+
+        nav.replace(Screen.Item(2))
+        repeat(4) { window.renderFrame() }
+        assertEquals(top, window.boundsOf("row-5").y, "a screen put in place of another starts at the top")
+
+        assertTrue(window.window.back())
+        window.slide()
+        assertTrue(window.shows("Home"))
+        assertEquals(top - 300f, window.boundsOf("row-5").y, "back on the first screen, its list is where it was left")
+
+        nav.push(Screen.Item(3))
+        window.renderFrame()
+        window.slide()
+        assertEquals(top, window.boundsOf("row-5").y, "a screen pushed where another was starts at the top")
+    }
+
+    @Test
     fun aScreensOwnStylesKeepItsBoxInPlace() {
         val nav = Nav<Screen>(Screen.Home)
         val view = StyledScreens(nav)
@@ -295,6 +329,20 @@ class NavTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Item 1"))
         assertTrue(window.window.back())
+    }
+
+    // Each screen is a title over a list that scrolls, with rows a test can find by id.
+    private class ScrollingScreens(val nav: Nav<Screen>) : View() {
+        override fun render(): Element = surface(Themes(light = Theme.light(), dark = Theme.dark())) {
+            col()
+            navHost(nav) { screen ->
+                text(if (screen == Screen.Home) "Home" else "Item")
+                div {
+                    flex1(); minH(0.px); overflowYScroll()
+                    for (i in 0 until 30) div { id("row-$i"); h(100.px); onClick { } }
+                }
+            }
+        }
     }
 
     // The empty onClick handlers make the boxes findable: boundsOf sees elements that take input.
