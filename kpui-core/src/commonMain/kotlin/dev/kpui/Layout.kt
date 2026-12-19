@@ -932,11 +932,17 @@ internal class LayoutEngine {
             if (knownChildH.isNaN() && !top.isNaN() && !bottom.isNaN()) {
                 knownChildH = max(0f, boxH - top - bottom - mt - mb)
             }
+            // A size that is known is not clamped again by `layoutNode`, so its limits apply here:
+            // a sheet between two insets is no wider than its maximum.
+            knownChildW = max(0f, clamp(knownChildW, cs.minWidth.resolve(boxW), cs.maxWidth.resolve(boxW)))
+            knownChildH = max(0f, clamp(knownChildH, cs.minHeight.resolve(boxH), cs.maxHeight.resolve(boxH)))
             val size = layoutNode(child, knownChildW, knownChildH, boxW, boxH, boxW, boxH, true)
-            val autoX = if (!left.isNaN() && !right.isNaN() && !ownW.isNaN()) {
+            // Without a size of its own the box fills the space between its insets and nothing
+            // is left for the margins, unless a maximum kept it smaller.
+            val autoX = if (!left.isNaN() && !right.isNaN()) {
                 autoOffset(boxW - left - right - widthOf(size) - ml - mr, mg.left.isNaN(), mg.right.isNaN())
             } else 0f
-            val autoY = if (!top.isNaN() && !bottom.isNaN() && !ownH.isNaN()) {
+            val autoY = if (!top.isNaN() && !bottom.isNaN()) {
                 autoOffset(boxH - top - bottom - heightOf(size) - mt - mb, mg.top.isNaN(), mg.bottom.isNaN())
             } else 0f
             child.x = border.left + when {

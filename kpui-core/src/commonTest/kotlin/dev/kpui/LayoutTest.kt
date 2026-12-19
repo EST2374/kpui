@@ -191,6 +191,28 @@ class LayoutTest {
     }
 
     @Test
+    fun anAbsoluteBoxKeepsToItsSmallestAndLargestSize() {
+        val sized = box {
+            position = Position.Absolute
+            width = 500.px; maxWidth = 300.px; height = 10.px; minHeight = 40.px
+        }
+        val half = box {
+            position = Position.Absolute; left = 0.px; right = 0.px; bottom = 0.px
+            width = 100.percent; maxWidth = 50.percent; height = 10.px
+        }
+        // A sheet as wide as the window on a phone and no wider than 300 on a desktop, where
+        // its margins centre it.
+        val sheet = box {
+            position = Position.Absolute; left = 0.px; top = 0.px; right = 0.px; bottom = 0.px
+            maxWidth = 300.px; maxHeight = 50.px; margin = Edges.all(autoM)
+        }
+        Layout.compute(box(sized, half, sheet), 1000f, 100f)
+        assertBox(sized, 0f, 0f, 300f, 40f)
+        assertBox(half, 0f, 90f, 500f, 10f)
+        assertBox(sheet, 350f, 25f, 300f, 50f)
+    }
+
+    @Test
     fun hiddenChildrenTakeNoSpace() {
         val hidden = box { display = Display.None; width = 50.px }
         val visible = box { width = 20.px }
