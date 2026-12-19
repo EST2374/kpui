@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: a phone's keyboard works in a page as it does in a field of the page. The
+  hidden textarea of `BrowserWindow` holds the text around the caret of the focused field, so
+  the keyboard corrects, suggests and capitalises from it, deletes before the caret, replaces
+  a word it corrects and composes over a word that is already there; the field's `TextKind`
+  says what it corrects and capitalises. A password is kept out of the page.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger

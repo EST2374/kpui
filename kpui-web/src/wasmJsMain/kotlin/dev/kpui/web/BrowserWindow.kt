@@ -8,6 +8,7 @@ import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
 import dev.kpui.MouseButton
 import dev.kpui.SystemAppearance
+import dev.kpui.TextKind
 import dev.kpui.View
 import dev.kpui.WebImageDecoder
 import dev.kpui.Window
@@ -50,8 +51,11 @@ enum class BrowserRenderer {
  * Input: the mouse as on the desktop; touches as on Android (a tap clicks, a drag scrolls what
  * is under the finger, and flings); the wheel; keys under kpui's names. Text comes through a
  * hidden `<textarea>` placed at the caret, so that input methods compose in place and phones open
- * their keyboard. Copying writes to the system's clipboard; pasting takes what the page's
- * `paste` event brings, since a page may not read the clipboard when it likes.
+ * their keyboard. It holds the text around the caret of the focused field ([TextMirror]), so
+ * that a phone's keyboard corrects, suggests, capitalises and deletes as in a field of the
+ * page, by the field's [TextKind]; a password is kept out of it. Copying writes to the
+ * system's clipboard; pasting takes what the page's `paste` event brings, since a page may not
+ * read the clipboard when it likes.
  */
 class BrowserWindow private constructor(
     private val canvas: JsAny,
@@ -102,6 +106,9 @@ class BrowserWindow private constructor(
     )
 
     private val textarea: JsAny = jsTextarea(canvas)
+
+    /** Keeps the textarea and the focused field the same; made once there is a window. */
+    private val mirror: TextMirror
     private var frameScheduled = false
     private var closed = false
     private var textInput = false
@@ -115,6 +122,19 @@ class BrowserWindow private constructor(
 
     init {
         window = Window(this, root)
+        val area = textarea
+        mirror = TextMirror(
+            window,
+            object : MirrorField {
+                override val value: String get() = jsValue(area)
+                override val selectionStart: Int get() = jsSelectionStart(area)
+                override val selectionEnd: Int get() = jsSelectionEnd(area)
+                override fun write(value: String, start: Int, end: Int) = jsWrite(area, value, start, end)
+                override fun select(start: Int, end: Int) = jsSelect(area, start, end)
+                override fun restart() = jsRestartTextarea(area)
+                override fun describe(kind: TextKind?) = describe(area, kind)
+            },
+        )
         SystemAppearance.isDark = jsPrefersDark()
         SystemAppearance.motion = motionPreference(jsPrefersReducedMotion())
         jsAttach(
@@ -122,8 +142,9 @@ class BrowserWindow private constructor(
             onPointer = ::pointer,
             onWheel = ::wheel,
             onKey = ::key,
-            onText = ::text,
+            onInput = ::input,
             onComposition = ::composition,
+            onSelection = ::selection,
             onPaste = ::paste,
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
@@ -171,11 +192,12 @@ class BrowserWindow private constructor(
         if (active == textInput) return
         textInput = active
         // The textarea takes the keys while a field has focus, the canvas otherwise: a focused
-        // textarea opens a phone's keyboard.
+        // textarea opens a phone's keyboard, which finds the field's text in it already.
+        if (active) mirror.sync() else mirror.clear()
         jsFocus(if (active) textarea else canvas)
     }
 
-    override fun resetInputMethod() = jsResetTextarea(textarea)
+    override fun resetInputMethod() = mirror.forget()
 
     override var clipboardText: String?
         get() = clipboard
@@ -200,6 +222,8 @@ class BrowserWindow private constructor(
         val pixelHeight = (cssHeight * scale).roundToInt().coerceAtLeast(1)
         jsResize(canvas, pixelWidth, pixelHeight)
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
+        // What the frame's models and coroutines did to the focused field reaches the keyboard.
+        if (textInput) mirror.sync()
         placeTextarea()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuRenderer != null) {
@@ -257,6 +281,13 @@ class BrowserWindow private constructor(
 
     private fun pointer(kind: Int, touch: Boolean, x: Double, y: Double, button: Int, mods: Int, time: Double) {
         if (closed) return
+        pointerEvent(kind, touch, x, y, button, mods, time)
+        // A press or a tap moved the caret or the focus: the keyboard hears of it before the
+        // frame. A pointer that only moves waits for that.
+        if (kind != POINTER_MOVE) mirrorField()
+    }
+
+    private fun pointerEvent(kind: Int, touch: Boolean, x: Double, y: Double, button: Int, mods: Int, time: Double) {
         val px = x.toFloat()
         val py = y.toFloat()
         if (touch) return touch(kind, px, py, time)
@@ -411,7 +442,7 @@ class BrowserWindow private constructor(
         if (closed) return false
         val name = keyName(code, key) ?: return false
         val modifiers = modifiers(mods)
-        if (!down) return window.keyUp(name, modifiers)
+        if (!down) return window.keyUp(name, modifiers).also { mirrorField() }
         // A paste shortcut whose event never came (nothing to paste) is not waiting any more.
         pendingPaste = null
         // Pasting waits for the paste event, which carries what is pasted.
@@ -420,18 +451,37 @@ class BrowserWindow private constructor(
             return false
         }
         val handled = window.keyDown(name, modifiers, repeat)
+        // What the key did to the field (Backspace, an arrow) is in the textarea before the
+        // keyboard's next step, which builds on it.
+        mirrorField()
         // A character typed without a shortcut modifier must reach the textarea as text.
         val typesText = name.length == 1 && !modifiers.control && !modifiers.meta
         return handled && !typesText
     }
 
-    private fun text(text: String) {
-        if (!closed && text.isNotEmpty()) window.textInput(text)
+    /** Brings the textarea up to the focused field after an event that may have changed it. */
+    private fun mirrorField() {
+        if (textInput && !closed) mirror.sync()
     }
 
-    private fun composition(text: String, cursor: Int, done: Boolean) {
-        if (closed) return
-        if (done) window.commitComposition(text) else window.setComposition(text, cursor.coerceIn(0, text.length))
+    // The textarea's own events, while a field takes text: the mirror works out what the
+    // keyboard did and does it to the field.
+
+    private fun input() {
+        if (textInput && !closed) mirror.input()
+    }
+
+    private fun composition(step: Int, data: String) {
+        if (!textInput || closed) return
+        when (step) {
+            COMPOSITION_START -> mirror.compositionStart(data)
+            COMPOSITION_UPDATE -> mirror.compositionUpdate(data)
+            else -> mirror.compositionEnd(data)
+        }
+    }
+
+    private fun selection() {
+        if (textInput && !closed) mirror.selectionChanged()
     }
 
     private fun paste(text: String) {
@@ -441,6 +491,7 @@ class BrowserWindow private constructor(
         pendingPaste = null
         // From the keyboard the shortcut does it, as elsewhere; from the browser's menu as typing.
         if (modifiers == null || !window.keyDown("v", modifiers)) window.textInput(text)
+        mirrorField()
     }
 
     companion object {
@@ -485,6 +536,28 @@ class BrowserWindow private constructor(
         internal const val POINTER_UP = 2
         internal const val POINTER_CANCEL = 3
         internal const val POINTER_LEAVE = 4
+
+        private const val COMPOSITION_START = 0
+        private const val COMPOSITION_UPDATE = 1
+
+        /**
+         * Tells the keyboard what the field holds, through the attributes Chrome and Safari
+         * turn into its settings, as `KpuiInputConnection` does on Android: words of a line and
+         * of prose are corrected, sentences of prose start with a capital, code is left alone
+         * but still gets suggestions, and for a password the suggestions go too
+         * (`autocomplete="off"` is what Chrome on Android makes "no suggestions" of, so the
+         * others must not carry it).
+         */
+        private fun describe(area: JsAny, kind: TextKind?) {
+            val secret = kind == TextKind.Password || kind == null
+            jsDescribeTextarea(
+                area,
+                suggest = !secret,
+                correct = kind == TextKind.Line || kind == TextKind.Prose,
+                capitals = if (kind == TextKind.Prose) "sentences" else "off",
+                enter = if (kind == TextKind.Prose || kind == TextKind.Code) "enter" else "done",
+            )
+        }
 
         private fun modifiers(mods: Int) = Modifiers(
             control = mods and 1 != 0,
@@ -649,8 +722,32 @@ private fun jsPlaceTextarea(canvas: JsAny, area: JsAny, x: Double, y: Double, he
     )
 }
 
-private fun jsResetTextarea(area: JsAny) {
-    js("{ area.value = ''; if (document.activeElement === area) { area.blur(); area.focus({ preventScroll: true }); } }")
+/** Ends what the input method composes: a field that loses the focus keeps it as text, and forgets it. */
+private fun jsRestartTextarea(area: JsAny) {
+    js("{ if (document.activeElement === area) { area.blur(); area.focus({ preventScroll: true }); } }")
+}
+
+private fun jsValue(area: JsAny): String = js("area.value")
+
+private fun jsSelectionStart(area: JsAny): Int = js("area.selectionStart")
+
+private fun jsSelectionEnd(area: JsAny): Int = js("area.selectionEnd")
+
+private fun jsWrite(area: JsAny, value: String, start: Int, end: Int) {
+    js("{ area.value = value; area.setSelectionRange(start, end); }")
+}
+
+private fun jsSelect(area: JsAny, start: Int, end: Int) { js("area.setSelectionRange(start, end)") }
+
+private fun jsDescribeTextarea(area: JsAny, suggest: Boolean, correct: Boolean, capitals: String, enter: String) {
+    js(
+        """{
+            if (suggest) area.removeAttribute('autocomplete'); else area.setAttribute('autocomplete', 'off');
+            area.setAttribute('autocorrect', correct ? 'on' : 'off');
+            area.setAttribute('autocapitalize', capitals);
+            area.setAttribute('enterkeyhint', enter);
+        }""",
+    )
 }
 
 private fun jsDetach(canvas: JsAny, area: JsAny) {
@@ -667,8 +764,9 @@ private fun jsAttach(
     onPointer: (Int, Boolean, Double, Double, Int, Int, Double) -> Unit,
     onWheel: (Double, Double, Double, Double, Int, Int) -> Boolean,
     onKey: (Boolean, String, String, Int, Boolean) -> Boolean,
-    onText: (String) -> Unit,
-    onComposition: (String, Int, Boolean) -> Unit,
+    onInput: () -> Unit,
+    onComposition: (Int, String) -> Unit,
+    onSelection: () -> Unit,
     onPaste: (String) -> Unit,
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
@@ -716,22 +814,17 @@ private fun jsAttach(
             listen(target, 'keydown', key(true));
             listen(target, 'keyup', key(false));
         }
-        listen(area, 'input', e => {
-            if (e.isComposing) return;
-            const text = area.value;
-            area.value = '';
-            if (text) onText(text);
-        });
-        listen(area, 'compositionstart', () => { area.value = ''; });
-        listen(area, 'compositionupdate', e => {
-            // The textarea holds only what is composed, so its caret is the input method's.
-            const text = e.data || '';
-            onComposition(text, area.value === text ? area.selectionStart : text.length, false);
-        });
-        listen(area, 'compositionend', e => {
-            area.value = '';
-            onComposition(e.data || '', (e.data || '').length, true);
-        });
+        // The textarea holds the focused field's text, and what a keyboard does to it is read
+        // from it (TextMirror): the events only say that something happened, and what is composed.
+        listen(area, 'input', () => onInput());
+        listen(area, 'compositionstart', e => onComposition(0, e.data || ''));
+        listen(area, 'compositionupdate', e => onComposition(1, e.data || ''));
+        listen(area, 'compositionend', e => onComposition(2, e.data || ''));
+        // A keyboard that moves the caret (a swipe along the space bar) only selects. Browsers
+        // say so at the textarea or at the document, depending on their age.
+        const selection = () => { if (document.activeElement === area) onSelection(); };
+        listen(area, 'selectionchange', selection);
+        listen(document, 'selectionchange', selection);
         const paste = e => {
             const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
             e.preventDefault();

@@ -1436,6 +1436,57 @@ findings:
 
 Not checked: WebGL 2 in Firefox and in Safari (CI runs Chrome), and on a phone.
 
+**The text around the caret for phone keyboards (2026-12-19).** Part 3's textarea was kept
+empty: every `input` was taken out of it as typed text. A phone's keyboard reads the field it
+types into, so in a kpui page it had no words before the caret to correct, suggest or
+capitalise from, could not take a word up again, and its backspace deleted nothing unless it
+fell back to a key. Now the textarea holds the focused field's text around the selection, and
+`TextMirror` (`kpui-web`) keeps the two the same, as `KpuiInputConnection` does for Android's
+keyboards (M7) and GPUI's `ime_mirror.rs` does in the browser
+([GPUI-REFERENCE.md](GPUI-REFERENCE.md)). Decisions and findings:
+- **From the field to the textarea, rarely.** A write to a textarea makes the input method
+  start over, so one happens only when the field's text is not the textarea's: after a key
+  kpui handled itself (Backspace on the desktop), a paste, or when the app changed the value.
+  A caret that moved is only selected. While the browser composes nothing is written; if the
+  app replaces the text then (a message sent in the middle of a word), the composition is
+  dropped and the input method restarted, as on Android. The mirror runs after every event
+  the window got and after every frame.
+- **From the textarea to the field, by what it holds.** Browsers report a correction, a swiped
+  word, a deletion and a suggestion each in their own way (`insertText`, `insertReplacementText`,
+  `deleteContentBackward`, compositions that end before or after their `input`), so the
+  events only say that something happened. What happened is the difference between the text
+  the textarea held and the text it holds: one stretch replaced, found from both ends, with
+  the caret deciding where the text alone cannot ("aa" to "aaa"). It becomes typed text, a
+  deletion around the caret (`Window.deleteSurroundingText`) or a replaced selection.
+- **Compositions in place.** While the input method composes, its text is shown as the field's
+  composition, where it is in the textarea. A word that is already there and composed again
+  (Android's `setComposingRegion`; Chrome's `compositionstart` then carries the word, as it
+  did when the DevTools protocol composed over a range) becomes the composition without
+  changing (`Window.setCompositionRange`); a browser that does not name it is followed from
+  the first step. Chrome says `input` before
+  `compositionend` and Firefox after: both end with the same text.
+- **Only a part of a long text.** 512 characters before and after the selection are written,
+  and that part is kept while the caret moves and the keyboard types in it, until less than
+  128 are left on a side. An editor gives only blocks of its text (`ImeText.offset`); the part
+  lies well inside them.
+- **What the keyboard is told.** The textarea's attributes follow the field's `TextKind`, as
+  the editor info does on Android: a line and prose are corrected, prose starts sentences with
+  a capital and gets a line break key, code is left alone. `autocomplete="off"`, which the
+  textarea always had, is what Chrome on Android turns into "no suggestions", so only a
+  password keeps it. A password is not mirrored either: its textarea stays empty, as every
+  field's was.
+- **Checked.** `TextMirrorTest` runs the mirror between a field that behaves as a textarea and
+  real text fields, with the steps of Android's keyboards in Chrome's order and in Firefox's;
+  `BrowserWindowTest` does the same to the page's textarea with the events a browser
+  dispatches. The built gallery was driven through Chromium's own input method interface
+  (`Input.imeSetComposition` and `Input.insertText` of the DevTools protocol): a word composed,
+  corrected, composed again over itself and committed, with not one write to the textarea.
+
+Not checked: a real keyboard on a phone (Gboard in Chrome, Safari on iOS, Firefox on
+Android), which no test here can stand in for. A password field still uses the textarea, so
+a keyboard may learn what is typed into it; an `<input type="password">` of its own would
+tell it, and bring the browser's password manager with it.
+
 ### M11 · Linux on ARM64 (phones and small boards)
 
 - [ ] Done · Depends on: M6 parts 1 to 5 (landed); I4 for part 3
