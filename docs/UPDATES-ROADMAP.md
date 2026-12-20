@@ -52,7 +52,7 @@ once people other than the maintainer depend on the apps.
 
 ## Status
 
-- [ ] R0 A project debug key, so that builds from every machine install over each other
+- [x] R0 A project debug key, so that builds from every machine install over each other
 - [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: —
 - [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1
 - [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2
@@ -92,12 +92,25 @@ These cannot be changed once a build is out, so they are made before the first o
 
 ### R0 · A project debug key
 
-- A debug keystore of the project in `examples/android/` (a debug key is public by nature), used
-  by the debug and release builds of the development APK on every machine.
-- To keep the maintainer's current install: the keystore that signed it (the laptop's
-  `~/.android/debug.keystore`) becomes that key, so the next build from the cloud or CI installs
-  over it.
-- The Android check scripts and skills stop assuming the local debug key.
+- One key signs the development APK's debug and release builds on every machine: the laptop's
+  `~/.android/debug.keystore`, which signed the maintainer's current install, so that the next
+  build from the cloud or CI installs over it.
+- It is not committed. A debug key is harmless for most apps, but this APK holds the SMS and
+  phone roles on a daily phone, and whoever has its key can build an update that replaces them.
+  Each machine gets it as a file or a secret instead.
+- The scripts say what to do when the phone's install has another key, instead of leading to
+  an uninstall.
+- **Done** (2026-12-20). `examples/android/build.gradle.kts` signs with `KPUI_DEV_KEYSTORE` (a
+  path; also `kpui.devKeystore` in `local.properties` or as a Gradle property, `~` allowed) or
+  `KPUI_DEV_KEYSTORE_BASE64` (the file itself, for a cloud environment's secret), with a debug
+  keystore's password and alias unless `KPUI_DEV_KEYSTORE_PASSWORD`, `KPUI_DEV_KEY_ALIAS` and
+  `KPUI_DEV_KEY_PASSWORD` say otherwise. Without them a build uses the machine's debug key, as
+  before. `phone_check.py` stops on `INSTALL_FAILED_UPDATE_INCOMPATIBLE` and names the setting.
+  Checked: the APK's certificate (`apksigner verify --print-certs`) is the given keystore's for
+  each of the three ways, for debug and release, and the machine's again without them.
+- Left for the maintainer: nothing changes on the laptop, whose debug key is the key. The
+  cloud environment gets `KPUI_DEV_KEYSTORE_BASE64` (the output of `base64 -w0
+  ~/.android/debug.keystore` on the laptop) as a secret, and CI the same once it builds APKs.
 
 ### R1 · Release identity
 
