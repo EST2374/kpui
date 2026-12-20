@@ -135,6 +135,14 @@ These cannot be changed once a build is out, so they are made before the first o
 - Reproducible: pinned JDK, Gradle and SDK build tools, no timestamps or machine paths in the
   APK. A second build in the same workflow must give the same unsigned APK (`apksigcopier
   compare`); F-Droid needs that to ship the project's signature (R10).
+- **Begun** (2026-12-20) with the development APK: two builds of the same commit, one of them
+  in a fresh worktree elsewhere and neither from Gradle's build cache, differed only in
+  `META-INF/version-control-info.textproto`, where AGP writes the commit (or "no valid git found"
+  in a worktree or a source tarball). The release build leaves it out (`vcsInfo.include =
+  false`) and the dependency block for Google Play is off (`dependenciesInfo`); since then the
+  two APKs are the same byte for byte. `examples/android/scripts/reproducible_check.py` does
+  that comparison and CI's `android-reproducible` job runs it on every pull request. Left: the
+  same between two different machines (CI against a local build), and the release workflow.
 - A GitHub Release per tag with the APK, its SHA-256 and the changelog of that version.
 - Changelogs and store texts in the fastlane layout F-Droid reads:
   `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.

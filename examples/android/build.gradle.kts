@@ -71,7 +71,18 @@ android {
         // build, and the two install over each other without losing data.
         release {
             signingConfig = signing
+            vcsInfo.include = false
         }
+    }
+
+    // Two builds of the same commit must give the same APK, wherever and however they were
+    // checked out (UPDATES-ROADMAP.md, R2): F-Droid ships the project's own signed APK only when
+    // its build from the source matches it byte for byte. AGP writes the commit into the APK,
+    // and "no git found" in a worktree or a source tarball, so that is left out; and it adds a
+    // block about the dependencies, encrypted for Google Play, which F-Droid refuses.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
