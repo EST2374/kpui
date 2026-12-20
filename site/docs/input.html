@@ -87,6 +87,12 @@ val editorKeys = Keymap {
     bind(&quot;ctrl-s&quot;, Save, context = &quot;Editor&quot;)
     bind(&quot;ctrl-k ctrl-m&quot;, OpenMenu)
 }</code></pre>
+<p>A context can also be a condition on what the elements of the focus path say of themselves:
+<code>"Editor &amp;&amp; !ReadOnly"</code> (with <code>if (readOnly) keyContext("ReadOnly")</code>
+on the editor), <code>"Editor || Terminal"</code>, <code>"mode == insert"</code> for a context
+with a value (<code>keyContext("mode", "insert")</code>), and <code>"Workspace &gt; Editor"</code>
+for an editor with a workspace somewhere around it. <code>!</code> and <code>!=</code> speak of
+the whole focus path: <code>"!Terminal"</code> is everywhere but in a terminal.</p>
 <p>The window consults <code>Kpui.keymap</code> (an app's defaults, then a user's keymap) and
 then its own <code>window.keymap</code>; later bindings win. A key goes from the focused element
 outwards, so the deepest binding wins and a text field keeps its own <code>ctrl-a</code> inside

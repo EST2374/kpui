@@ -99,6 +99,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   groups and the database client's tables use it.
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
+- `kpui-core`: a key binding's context can be a condition, as in GPUI's keymaps:
+  `bind("ctrl-d", DeleteLine, context = "Editor && !ReadOnly")`, `"Editor || Terminal"`,
+  `"Workspace > Editor"` (inside, however deep), and `"mode == insert"` or `"mode != insert"`
+  for a context with a value, which an element gives itself with the new
+  `keyContext("mode", "insert")`. `!` and `!=` speak of the whole focus path. A context that
+  cannot be read fails when the binding is made. A key context's name may no longer contain
+  `!`, `&`, `|`, `(`, `)`, `>` or `=`.
 - The camera example records videos (with sound, a light, the self-timer and the volume
   keys), has an exposure slider beside the focus ring and a level with the grid; a swipe
   across the preview changes between photo and video, one up or down turns the camera.

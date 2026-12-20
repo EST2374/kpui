@@ -3259,6 +3259,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun imeEditable(dev.kpui/ImeEditable): dev.kpui/Div // dev.kpui/Div.imeEditable|imeEditable(dev.kpui.ImeEditable){}[0]
     final fun keepFocus(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.keepFocus|keepFocus(kotlin.Boolean){}[0]
     final fun keyContext(kotlin/String): dev.kpui/Div // dev.kpui/Div.keyContext|keyContext(kotlin.String){}[0]
+    final fun keyContext(kotlin/String, kotlin/String): dev.kpui/Div // dev.kpui/Div.keyContext|keyContext(kotlin.String;kotlin.String){}[0]
     final fun label(kotlin/String): dev.kpui/Div // dev.kpui/Div.label|label(kotlin.String){}[0]
     final fun level(kotlin/Int): dev.kpui/Div // dev.kpui/Div.level|level(kotlin.Int){}[0]
     final fun occlude(): dev.kpui/Div // dev.kpui/Div.occlude|occlude(){}[0]

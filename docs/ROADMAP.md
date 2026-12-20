@@ -2099,8 +2099,11 @@ Done as designed, with these decisions (ARCHITECTURE.md, "Actions and key bindin
 Kotlin's `in` cannot build a binding (it returns a Boolean), so contexts are written
 `bind("ctrl-g", GoToLine(1), context = "Editor")` or inside `context("Editor") { }`. Process-wide
 bindings live in `Kpui.keymap`, a window's own in `Window.keymap`, which count as later. A
-context is one word; GPUI's predicates (`Editor && !ReadOnly`, `Workspace > Editor`) are left
-until an app needs them. At each element of the focus path its `onKey`, then the bindings of
+context was one word at first; GPUI's predicates followed on 2026-12-19: `Editor && !ReadOnly`,
+`a || b`, parentheses, `mode == insert` and `mode != insert` for a context with a value
+(`keyContext("mode", "insert")`), and `Workspace > Editor`, with "not" said of the whole focus
+path and `>` meaning anywhere around, as Zed has them since it found the per-element reading
+surprising (ARCHITECTURE.md). At each element of the focus path its `onKey`, then the bindings of
 its context, then its `onKeyDown` get the key, so an element's own keys beat the bindings
 around it, and keys the focused element uses by itself (typing into a text field, Enter or
 Space on a button) go to no binding. `Keymap.unbind` removes a default. `Window.isActionAvailable` and

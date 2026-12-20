@@ -3669,17 +3669,15 @@ class Window(private val host: WindowHost, private val root: View) {
     /** The bindings that match [typed] on [chain], in the order they get their turn. */
     private fun matchKeys(chain: List<Hitbox>, typed: List<KeyEvent>, longer: Boolean): List<KeyMatch> {
         val reach = reachOf(chain)
-        return matchBindings(keymaps, typed, longer, rootLevel(chain, reach)) { contextLevel(chain, reach, it) }
+        val contexts = keyContextsOf(chain)
+        return matchBindings(keymaps, typed, longer, rootLevel(chain, reach)) { it.level(contexts, reach) }
     }
 
     /** Where bindings without a context get their turn: at the outermost element, if keys get there. */
     private fun rootLevel(chain: List<Hitbox>, reach: Int): Int = if (reach == chain.size) maxOf(0, reach - 1) else -1
 
-    /** The innermost element within [reach] that has [context], or -1. */
-    private fun contextLevel(chain: List<Hitbox>, reach: Int, context: String): Int {
-        for (i in 0 until reach) if (chain[i].element.keyContexts?.contains(context) == true) return i
-        return -1
-    }
+    /** The key contexts of each element of [chain], for the conditions of bindings to ask. */
+    private fun keyContextsOf(chain: List<Hitbox>): List<List<String>?> = chain.map { it.element.keyContexts }
 
     private val keymaps: Array<Keymap> get() = arrayOf(Kpui.keymap, keymap)
 
@@ -3998,12 +3996,13 @@ class Window(private val host: WindowHost, private val root: View) {
         // Every binding that applies, in the order bindings get their turn (see matchBindings).
         val applying = ArrayList<KeyMatch>()
         val maps = keymaps
+        val contexts = keyContextsOf(chain)
         for (k in maps.indices.reversed()) {
             val bindings = maps[k].bindings
             for (i in bindings.indices.reversed()) {
                 val binding = bindings[i]
-                val context = binding.context
-                val level = if (context == null) root else contextLevel(chain, reach, context)
+                val condition = binding.condition
+                val level = if (condition == null) root else condition.level(contexts, reach)
                 if (level >= 0) applying.add(KeyMatch(binding, level, complete = true))
             }
         }
