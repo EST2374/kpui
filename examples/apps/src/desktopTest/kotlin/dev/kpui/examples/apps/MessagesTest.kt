@@ -143,6 +143,25 @@ class MessagesTest {
     }
 
     @Test
+    fun theOpenConversationComesBackAfterAndroidDroppedTheApp() {
+        // Issue #28: the activity made again has a new model; the conversation opens with its messages.
+        val (window, model) = open()
+        window.click("conversation-3")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val saver = model.stateSaver()
+        window.dispose()
+
+        val (again, restored) = open()
+        saver.saveInto(restored.stateSaver())
+        again.advance(0)
+        assertEquals(listOf(MessagesScreen.Conversations, MessagesScreen.Thread(3L)), restored.nav.stack)
+        assertTrue(again.shows("Grazie!"), "its messages are loaded")
+        assertTrue(again.window.back())
+        again.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(again.shows("Messages"))
+    }
+
+    @Test
     fun groupsNameTheSenderAndFailedMessagesSaySo() {
         val (window, model) = open()
         window.click("conversation-3")

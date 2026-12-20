@@ -158,6 +158,43 @@ class GalleryTest {
     }
 
     @Test
+    fun theAlbumAndThePhotoComeBackAfterAndroidDroppedTheApp() {
+        // Issue #28: the tab, the album over it and the photo shown full screen.
+        val (window, model) = open()
+        model.show(GalleryTab.Albums)
+        val album = model.albums.first()
+        model.openAlbum(album)
+        val photo = album.items[1]
+        model.open(photo)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val saver = model.stateSaver()
+        window.dispose()
+
+        // Given back before the library is read again: the photo shows once it is.
+        lateinit var again: HeadlessWindow
+        val restored = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = again.window.ask(request)
+            override suspend fun openSettings() {}
+        }, SampleMedia(picture = { _, w, h -> square(w, h) }), dates, EmptyCoroutineContext)
+        again = HeadlessWindow(390, 800, clock = VirtualClock()) { GalleryView(restored) }
+        host = again
+        saver.saveInto(restored.stateSaver())
+        assertEquals(GalleryTab.Albums, restored.tab)
+        assertEquals(listOf(GalleryScreen.Library, GalleryScreen.OpenAlbum(album.key)), restored.nav.stack)
+        restored.resume()
+        again.advance(0)
+        assertEquals(photo.id, restored.viewing?.id)
+
+        // Read already: at once. Closed, the album is below it.
+        val (_, third) = open()
+        saver.saveInto(third.stateSaver())
+        assertEquals(photo.id, third.viewing?.id)
+        assertTrue(third.back())
+        assertEquals(null, third.viewing)
+        assertEquals(GalleryScreen.OpenAlbum(album.key), third.nav.top)
+    }
+
+    @Test
     fun aPhoneHasFourColumnsAndAWideWindowMore() {
         val (phone, model) = open()
         assertTrue(phone.shows("Today"))

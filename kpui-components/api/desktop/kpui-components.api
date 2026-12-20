@@ -145,6 +145,8 @@ public final class dev/kpui/Nav : dev/kpui/Entity {
 	public final fun push (Ljava/lang/Object;)V
 	public final fun replace (Ljava/lang/Object;)V
 	public final fun reset (Ljava/util/List;)V
+	public final fun saver (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/StateSaver;
+	public static synthetic fun saver$default (Ldev/kpui/Nav;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/StateSaver;
 }
 
 public final class dev/kpui/Nav$Companion {

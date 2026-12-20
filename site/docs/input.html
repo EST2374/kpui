@@ -162,6 +162,30 @@ something of its own passes it as <code>navHost(nav, back = model::back)</code>.
 screen is drawn once a slide is over, but a screen below keeps its element state (where it was
 scrolled to, the text in a field) and shows as it was left when the screens above it close. In a test, advance the <code>VirtualClock</code> by
 <code>Nav.SLIDE_MILLIS</code> after a push or a pop.</p>
+<p>Android drops an activity it made again after a configuration change that the activity does
+not handle, and the whole process when the app is in the background; a user who comes back
+expects the screen they left. <code>nav.saver</code> keeps the stack as text, a line per screen
+that you choose, and the window keeps where its scroll containers and lists were. Register it
+in <code>onCreate</code> after <code>setKpuiContent</code>, with
+<code>view.keepState(&quot;mail&quot;, mailSaver(model))</code>; the <code>KpuiView</code> saves
+it with the activity and gives it back before the first frame. Keep keys there, such as an id
+or a path, not content: a model whose screens need loading passes its own
+<code>restore</code>, which opens them as a deep link would.</p>
+<pre class="code"><code class="language-kotlin">fun mailSaver(model: MailModel): StateSaver = model.nav.saver(
+    encode = { screen -&gt;
+        when (screen) {
+            MailScreen.Inbox -&gt; &quot;inbox&quot;
+            is MailScreen.Mail -&gt; &quot;mail:${screen.subject}&quot;
+        }
+    },
+    decode = { text -&gt;
+        when {
+            text == &quot;inbox&quot; -&gt; MailScreen.Inbox
+            text.startsWith(&quot;mail:&quot;) -&gt; MailScreen.Mail(text.substringAfter(':'))
+            else -&gt; null
+        }
+    },
+)</code></pre>
 
 <h2 id="scrolling">Scrolling from code</h2>
 <p>A <code>ScrollHandle</code> kept in a view and given to a container with

@@ -49,6 +49,7 @@ final class <#A: kotlin/Any> dev.kpui/Nav : dev.kpui/Entity { // dev.kpui/Nav|nu
     final fun push(#A) // dev.kpui/Nav.push|push(1:0){}[0]
     final fun replace(#A) // dev.kpui/Nav.replace|replace(1:0){}[0]
     final fun reset(kotlin.collections/List<#A>) // dev.kpui/Nav.reset|reset(kotlin.collections.List<1:0>){}[0]
+    final fun saver(kotlin/Function1<#A, kotlin/String?>, kotlin/Function1<kotlin/String, #A?>, kotlin/Function1<kotlin.collections/List<#A>, kotlin/Unit> = ...): dev.kpui/StateSaver // dev.kpui/Nav.saver|saver(kotlin.Function1<1:0,kotlin.String?>;kotlin.Function1<kotlin.String,1:0?>;kotlin.Function1<kotlin.collections.List<1:0>,kotlin.Unit>){}[0]
 
     final object Companion { // dev.kpui/Nav.Companion|null[0]
         final const val SLIDE_MILLIS // dev.kpui/Nav.Companion.SLIDE_MILLIS|{}SLIDE_MILLIS[0]

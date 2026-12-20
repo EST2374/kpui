@@ -256,6 +256,44 @@ class NotesTest {
     }
 
     @Test
+    fun theOpenNoteComesBackAfterAndroidDroppedTheApp() {
+        // Issue #28: the screens come back before the notes are read; the note opens once they are.
+        // No pins, so that the soup is high enough in the list to be tapped.
+        val (window, model) = open(settings = SettingsStore.inMemory())
+        window.click("note-soup.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.present()
+        assertTrue(model.nav.top is NotesScreen.Present)
+        val saver = model.stateSaver()
+        window.dispose()
+
+        val again = NotesModel(MemoryNoteStore(SampleNotes.notes, SampleNotes.trash), SettingsStore.inMemory(), SampleDates(), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        val shown = HeadlessWindow(390, 800, clock = VirtualClock()) { NotesView(again, notesThemes(ThemeMode.Light)) }
+        host = shown
+        saver.saveInto(again.stateSaver())
+        assertEquals(listOf<NotesScreen>(NotesScreen.List), again.nav.stack, "not before the notes are read")
+        again.start()
+        shown.advance(0)
+        assertEquals(listOf(NotesScreen.List, NotesScreen.Open("soup.md")), again.nav.stack, "the presentation is left out")
+        assertEquals("soup.md", again.draft?.name)
+
+        // Read already: at once.
+        val third = NotesModel(MemoryNoteStore(SampleNotes.notes, SampleNotes.trash), SettingsStore.inMemory(), SampleDates(), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        third.start()
+        shown.advance(0)
+        saver.saveInto(third.stateSaver())
+        assertEquals(NotesScreen.Open("soup.md"), third.nav.top)
+        // A note deleted meanwhile does not come back.
+        val fourth = NotesModel(MemoryNoteStore(SampleNotes.notes.filter { it.name != "soup.md" }), SettingsStore.inMemory(), SampleDates(), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        fourth.start()
+        shown.advance(0)
+        saver.saveInto(fourth.stateSaver())
+        assertEquals(listOf<NotesScreen>(NotesScreen.List), fourth.nav.stack)
+        third.release()
+        fourth.release()
+    }
+
+    @Test
     fun sharedTextBecomesANoteAndANoteIsSharedAsText() {
         val shared = ArrayList<Pair<String, String>>()
         val store = MemoryNoteStore()
