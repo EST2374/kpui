@@ -316,6 +316,16 @@ class ChipsSample : View() {
     }
 }
 
+class SegmentedSample : View() {
+    private var range by state("Week")
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf("Day", "Week", "Month"), range) { range = it }
+        caption("Showing a $range".lowercase())
+    }
+}
+
 class NavigationBarSample : View() {
     private var page by state("Alarms")
 
@@ -601,6 +611,17 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSegmentedSampleChoosesARange() {
+        val window = HeadlessWindow(400, 200) { SegmentedSample() }
+        window.renderFrame()
+        assertTrue(window.shows("showing a week"))
+        window.clickText("Month")
+        window.renderFrame()
+        assertTrue(window.shows("showing a month"))
         window.dispose()
     }
 

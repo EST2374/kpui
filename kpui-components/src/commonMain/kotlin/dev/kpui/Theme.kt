@@ -179,8 +179,9 @@ data class Theme(
  * `iconbutton.selected`, `chip`, `chip.selected`, `navigationbar`, `navigationitem`,
  * `navigationitem.selected`, `timepicker`, `timepicker.part`, `timepicker.part.selected`,
  * `timepicker.dial`, `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
- * `datepicker.day.today`, `datepicker.day.selected`, `navhost`, `navhost.screen`. Any other
- * name is a class you apply with [styleClass].
+ * `datepicker.day.today`, `datepicker.day.selected`, `segmented`, `segmented.segment`,
+ * `segmented.segment.selected`, `navhost`, `navhost.screen`. Any other name is a class you
+ * apply with [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */
