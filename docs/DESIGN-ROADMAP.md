@@ -24,13 +24,13 @@ hex values in code. Design rules referenced here are defined in
 | ID | Milestone | Priority | Branch | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | DR1 | Core dark contrast, `track`, disabled buttons & slider thumb | P0 | `fix/theme-contrast-and-components` | — | Done |
-| DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Open |
-| DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Open |
+| DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Done |
+| DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Done |
 | DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
-| DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Open |
-| DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Open |
-| DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Open |
-| DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Open |
+| DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Done |
+| DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Done |
+| DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Done |
+| DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Done |
 
 ## Dependency Graph
 
@@ -101,7 +101,13 @@ handling in `toggleRow`, and allow sliders to customize/hide their thumb.
 
 ### DR2 · Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green
 
-- [ ] Open
+- [x] Part 1: `KpuiGreen`, `kpuiThemes()`, `drop()` and the centred Play glyph in `Common.kt`;
+  notes, files, weather, camera and the photo gallery use them (the snackbar's action takes
+  the dark green). Since the audit the snackbar's Undo colour moved into `withAppSnackbars`.
+- [x] Part 2 (`refactor/look-tokens-part-2`): phone, calculator, clock, logs, the database
+  tool, settings and the notes' reader use them too; the phone's own `drop` is gone and its
+  call button takes the light green with white. The calculator's display already shrinks long
+  input since the audit, so no extra step was added.
 
 **Branch.** `refactor/look-tokens-and-contrast`
 **Depends on.** DR1
@@ -157,7 +163,13 @@ in `CalculatorView` and `NotesView`.
 
 ### DR3 · Align headers, tab bars & Launcher tokens/corners
 
-- [ ] Open
+- [x] Part 1: the messages' and the photo gallery's headers (60 px, 24 px Medium) and the
+  messages' banners in the drop shape.
+- [x] Part 2 (`fix/launcher-tokens-and-corners`): the launcher's colours are named in
+  `LauncherColors`; the kids tiles and rows, the PIN pad, the removal and pin dialogs and the
+  access notices take the shared drop; a settings row's choices have a minimum width and
+  grow with the font; `KidsGreen` is `KpuiGreen.Dark`. Bottom sheets keep their round top
+  corners, round buttons stay round.
 
 **Branch.** `fix/app-headers-and-launcher-consistency`
 **Depends on.** DR2
@@ -242,7 +254,9 @@ search icon/clear affordance, and polish dark-mode details.
 
 ### DR5 · Music visual bugs, contrast & cover polish
 
-- [ ] Open
+- [x] Done. Large covers (100 px and up) carry two soft discs placed by the title and small
+  initials; the optional heart in the mini player was left out (the row already holds the
+  play button, and the full player has one).
 
 **Branch.** `fix/music-visual-polish`
 **Depends on.** DR1
@@ -294,7 +308,8 @@ mini-player progress bar, noisy quick-picks, and repetitive mobile track covers.
 
 ### DR6 · Clock alignment to `LOOK.md` & shared helpers
 
-- [ ] Open
+- [x] Done. Items 1 and 2 landed with DR2 part 2; the tab bar is the components'
+  `navigationBar` since the audit, so its height is that component's.
 
 **Branch.** `fix/clock-look-alignment` (base: `origin/feat/w1-clock`, after DR2)
 **Depends on.** DR2
@@ -320,7 +335,8 @@ the tabular-width `digits()` helper.
 
 ### DR7 · Showcase Gallery layout & polish
 
-- [ ] Open
+- [x] Done. The cards go into up to four columns, each into the one that is shortest so far by
+  measured heights; `Screenshots.kt` finds what it clicks by text, so it needed no change.
 
 **Branch.** `fix/gallery-layout-and-polish`
 **Depends on.** DR1
@@ -345,7 +361,11 @@ the tabular-width `digits()` helper.
 
 ### DR8 · Desktop launcher hub & missing screenshots
 
-- [ ] Open
+- [x] Done, but for item 1: `--app=launcher` / `runLauncher` is already the kpui home-screen
+  launcher, and every example app has its own `run…` task, so a second launcher under that
+  name was left out. Item 2 does not apply (there is no global theme manager). The new
+  screenshots are `gallery-pills`, `chat-search`, `music-search`, `music-phone-search` and
+  `music-phone-library`; `launcher-home` and `launcher-home-light` already covered the launcher.
 
 **Branch.** `feat/desktop-launcher-and-shots`
 **Depends on.** DR4, DR5
@@ -365,6 +385,12 @@ and cover currently unscreenshotted app states.
 ---
 
 ## Android Launcher Hygiene (Verify on `origin/main`)
+
+Checked on 2026-12-20 (`feat/desktop-launcher-and-shots`): 22 of the 26 activities lacked
+`fontScale`; all have it now (KpuiView applies a new font size itself). There were no
+`themes.xml`; `Theme.Kpui` now gives the window the apps' light or dark colour (by
+`values-night`) until kpui's first frame, and the music player, always dark, takes
+`Theme.Kpui.Dark`.
 
 The earlier local `main` (`930d959`) lacked adaptive launcher icons and `fontScale` in
 `configChanges` for `ChatActivity`/`MusicActivity`. **`origin/main` already adds adaptive icons

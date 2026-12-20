@@ -412,14 +412,20 @@ class PipelinesTest {
             host.renderPng()
             val scene = host.window.scene
             val frame = GpuFrame()
-            assertSame(scene, width * 2, height * 2, 2f, name, frame)
+            // The 3D card's triangles are in view since the gallery balances its columns, and
+            // their edges are not anti-aliased in either renderer (see [triangles]): a pixel on
+            // an edge may differ fully, so only the mean and the share of differing pixels hold.
+            assertSame(scene, width * 2, height * 2, 2f, name, frame, worst = 255)
             // Everything the gallery draws, its icons included.
             assertEquals(0, frame.skipped)
             println("PIPELINE $name: ${scene.size} operations, ${frame.drawCalls} draw calls")
             // Icons are masks on pages of their own (see GlyphAtlas.mask), so where an icon sits
             // in a button next to its label, the two take a draw call each. The theme card's
             // part in the other theme (D3) is one more: its boxes come after text above them.
-            assertTrue(frame.drawCalls <= 29, "$name: ${frame.drawCalls} draw calls")
+            // The design pass (DR7) added a few more of those: the segmented theme switch, the
+            // rings of the accent swatches and the progress row, and the balanced columns
+            // bring the 3D card into the first screen (25 draw calls before, 32 after).
+            assertTrue(frame.drawCalls <= 32, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
