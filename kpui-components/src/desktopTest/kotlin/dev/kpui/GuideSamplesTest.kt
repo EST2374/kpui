@@ -369,6 +369,16 @@ class SlidersSample : View() {
     }
 }
 
+class ProgressCircleSample : View() {
+    private var loading by state(true)
+
+    override fun render() = surface {
+        row(); gap(3); p(4); itemsCenter()
+        if (loading) progressCircle() else progressCircle(1f)
+        button(if (loading) "Stop" else "Load again") { onClick { loading = !loading } }
+    }
+}
+
 class TimePickerSample : View() {
     private var hour by state(7)
     private var minute by state(30)
@@ -624,6 +634,16 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theProgressCircleSampleStops() {
+        val window = HeadlessWindow(400, 200, clock = VirtualClock()) { ProgressCircleSample() }
+        window.renderFrame()
+        window.clickText("Stop")
+        window.renderFrame()
+        assertTrue(window.shows("Load again"))
         window.dispose()
     }
 

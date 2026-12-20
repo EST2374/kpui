@@ -345,6 +345,13 @@ public final class dev/kpui/PopoversKt {
 	public static synthetic fun tooltip$default (Ldev/kpui/Div;Ljava/lang/String;JLdev/kpui/Placement;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/ProgressCircleKt {
+	public static final fun progressCircle-C81Q2t4 (Ldev/kpui/ParentElement;Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun progressCircle-C81Q2t4$default (Ldev/kpui/ParentElement;Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun progressCircle-P0N4vsg (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun progressCircle-P0N4vsg$default (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/SegmentedButtonKt {
 	public static final fun segmentedButton (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun segmentedButton (Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;

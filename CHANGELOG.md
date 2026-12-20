@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `progressCircle(progress)`, progress as a ring, and `progressCircle()`, an
+  arc that turns while the time is unknown; `size`, `thickness`, style rule `progresscircle`.
+- `kpui-core`: `PaintScope.frameTimeNanos` and `PaintScope.nextFrame()`, for a canvas that
+  moves by itself: it paints again in the next frame without its view rendering again.
 - `kpui-components`: `select(options, selected, open, onOpenChange) { option -> }`, one choice
   out of a list in a field that opens a menu with the chosen option checked; `label`,
   `placeholder` and `name`. Enter, Space or Alt+Down open it, Up and Down change the choice
