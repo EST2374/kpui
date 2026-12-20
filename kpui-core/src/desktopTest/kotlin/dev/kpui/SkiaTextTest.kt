@@ -312,6 +312,157 @@ class SkiaTextTest {
         return worst to ink
     }
 
+    private fun skiaStyle(style: TextStyle) = SkiaTextStyle().apply {
+        color = style.color.argb
+        fontSize = style.fontSize
+        fontStyle = FontStyle(style.fontWeight.value, FontWidth.NORMAL, if (style.italic) FontSlant.ITALIC else FontSlant.UPRIGHT)
+        fontFamilies = style.fontFamily?.let { arrayOf(it, *GENERIC[it].orEmpty(), *FAMILIES) } ?: FAMILIES
+    }
+
+    /** A Skia paragraph of [text] whose stretches have the styles of [runs]. */
+    private fun referenceStyled(text: String, style: TextStyle, runs: List<StyleRun>, maxWidth: Float): Paragraph {
+        val builder = ParagraphBuilder(ParagraphStyle().apply { textStyle = skiaStyle(style) }, fonts)
+        var from = 0
+        for (run in runs) {
+            builder.pushStyle(skiaStyle(run.style)).addText(text.substring(from, run.end)).popStyle()
+            from = run.end
+        }
+        val paragraph = builder.build()
+        paragraph.layout(if (maxWidth.isFinite()) maxWidth else 1_000_000f)
+        return paragraph
+    }
+
+    // Stretches that end where words do, by the words they start with.
+    private fun runsOf(text: String, base: TextStyle, vararg looks: Pair<String, TextStyle>): List<StyleRun> {
+        val runs = ArrayList<StyleRun>()
+        var from = 0
+        for ((words, look) in looks) {
+            val start = text.indexOf(words, from)
+            check(start >= 0) { "'$words' is not in '$text'" }
+            if (start > from) runs.add(StyleRun(start, base))
+            runs.add(StyleRun(start + words.length, look))
+            from = start + words.length
+        }
+        if (from < text.length) runs.add(StyleRun(text.length, base))
+        return runs
+    }
+
+    @Test
+    fun stretchesOfATextTakeTheRoomAndLeaveThePixelsOfASkiaParagraph() {
+        val text = "A base look you restyle in layers: palette, style rules, single instances."
+        var compared = 0
+        for (base in listOf(TextStyle(), TextStyle(fontSize = 13f, color = rgb(0x6A707C)), TextStyle(fontSize = 18f, fontWeight = FontWeight.Medium))) {
+            val runs = runsOf(
+                text, base,
+                "restyle in layers" to base.copy(fontWeight = FontWeight.Bold),
+                "palette," to base.copy(color = rgb(0x2F6FEB)),
+                "style rules," to base.copy(italic = true),
+                "single" to base.copy(fontFamily = "monospace", color = rgb(0xB3261E)),
+            )
+            for (width in listOf(Float.POSITIVE_INFINITY, 317.5f, 200f, 150f)) {
+                val what = "at ${base.fontSize} px in $width"
+                val old = referenceStyled(text, base, runs, width)
+                val new = system.layout(text, base, runs, width) as ShapedTextLayout
+                assertClose(old.maxIntrinsicWidth, new.maxIntrinsicWidth, "widest width $what")
+                assertEquals(old.lineNumber, new.lineCount, "lines $what")
+                assertEquals(old.lineMetrics.map { it.startIndex }, new.lines.map { it.start }, "line starts $what")
+                assertEquals(old.height, new.height, "height $what")
+                assertClose(old.longestLine, new.width, "width $what")
+                // A bold word is wider than the plain one: it is not the text's own font all through.
+                assertTrue(new.maxIntrinsicWidth > shaped(text, base).maxIntrinsicWidth + 1f, what)
+                if (!width.isFinite()) continue
+                for (scale in listOf(1f, 1.5f, 2f)) {
+                    val (worst, ink) = compare(old, new, scale)
+                    assertTrue(ink > 0)
+                    assertTrue(worst <= tolerance, "$what at scale $scale: a pixel differs by $worst")
+                    compared++
+                }
+            }
+        }
+        assertEquals(27, compared)
+    }
+
+    @Test
+    fun aTextWithSpansAsAPicture() {
+        val blue = rgb(0x2F6FEB)
+        val window = HeadlessWindow(360, 150, 2f) {
+            object : View() {
+                override fun render(): Element = div {
+                    size(360.px, 150.px); bg(Color.White); p(12.px); flex(); col(); gap(10.px); textSize(14.px); textColor(rgb(0x20242C))
+                    text {
+                        append("One text: ")
+                        span("bold") { bold() }
+                        append(", ")
+                        span("italic") { italic() }
+                        append(", ")
+                        span("coloured") { textColor(rgb(0xB3261E)) }
+                        append(", ")
+                        span("underlined") { underline() }
+                        append(", ")
+                        span("struck out") { lineThrough() }
+                        append(", ")
+                        span("marked") { bg(rgb(0xFFE08A)) }
+                        append(" and ")
+                        span("code()") { fontFamily("monospace"); bg(rgb(0xECEEF2)) }
+                        append(". It wraps as one paragraph, also in the middle of ")
+                        span("a link that is too long for what is left of its line") { textColor(blue); underline() }
+                        append(".")
+                    }
+                    text("abc שלום עולם def, and a part of it in red.") { span(6, 12) { textColor(rgb(0xB3261E)); bold() } }
+                    text {
+                        append("One line that is cut off at its end, with a ")
+                        span("bold") { bold() }
+                        append(" word in it.")
+                        ellipsis()
+                    }
+                }
+            }
+        }
+        try {
+            window.renderFrame()
+            val out = java.io.File("build/text").apply { mkdirs() }
+            window.screenshot(java.io.File(out, "styled.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun aStretchThatTakesClicksAsAPicture() {
+        val blue = rgb(0x2F6FEB)
+        var opened = 0
+        val window = HeadlessWindow(300, 110, 2f) {
+            object : View() {
+                override fun render(): Element = div {
+                    size(300.px, 110.px); bg(Color.White); p(12.px); flex(); col(); gap(10.px); textSize(14.px); textColor(rgb(0x20242C))
+                    text {
+                        append("Updates come with the app. See ")
+                        span("what is new in this version") { id("news"); textColor(blue); underline(); onClick { opened++ } }
+                        append(" or ")
+                        span("turn them off") { id("off"); textColor(blue); underline(); onClick { } }
+                        append(".")
+                    }
+                }
+            }
+        }
+        try {
+            window.renderFrame()
+            // The first link is on two lines; found once, and a click on either part opens it.
+            val first = window.boundsOf("news")
+            window.click("news")
+            window.click(14f, first.bottom + 8f)
+            assertEquals(2, opened)
+            window.click(14f, first.y + 2f)
+            assertEquals(2, opened, "the start of its first line is not the link")
+            window.window.keyDown(Keys.Tab)
+            window.renderFrame()
+            val out = java.io.File("build/text").apply { mkdirs() }
+            window.screenshot(java.io.File(out, "link.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
     @Test
     fun spacesWhereAParagraphEndsTakeRoomAndLeaveThePixelsOfASkiaParagraph() {
         val spaced = listOf("    ", "    indented code", "trailing spaces   ", "two  \nlines   ", "wraps here   and there   ")

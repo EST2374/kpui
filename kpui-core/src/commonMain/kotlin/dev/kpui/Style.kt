@@ -171,3 +171,15 @@ data class TextStyle(
         )
     }
 }
+
+/**
+ * A stretch of a text that looks its own way: the characters from where the stretch before it
+ * ends (or the text starts) up to [end], drawn as [style] says with [background] behind them.
+ * A [Text] makes these from its spans ([Text.span]); a text system gets them in the order of
+ * the text, the last one ending where the text ends.
+ *
+ * Of [style] a stretch has its own colour, weight, family, slant, underline and strikethrough.
+ * Size, line height, alignment and shadow are those of the whole text.
+ */
+@ExperimentalKpuiApi
+data class StyleRun(val end: Int, val style: TextStyle, val background: Fill? = null)
