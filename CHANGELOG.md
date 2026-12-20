@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `segmentedButton(options, selected) { option -> }`, one choice out of a
+  few as segments of one rounded bar, all as wide as the widest or sharing the bar's width;
+  `label` and `icon` per option. Left, Right, Home and End choose, and a screen reader hears
+  radio buttons. Style rules `segmented`, `segmented.segment` and `segmented.segment.selected`.
 - `kpui-components`: `datePicker(value, month, onMonthChange) { day -> }`, a day chosen on a
   month's calendar, with `today`, `min`, `max`, `firstDayOfWeek` and `names`; arrows, Page Up
   and Down, Home and End move the day, and a screen reader hears each day by its date. Style

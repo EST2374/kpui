@@ -77,6 +77,8 @@ in parallel on branches of their own.
    FEEDBACK.md of the apps, "Everyday apps" 9, asked for; the local day of a time still needs
    the host's time zone) and `DateNames` for its words. `DatePickerTest`, the guide's sample
    on the components page "Sliders".
+   Then the `segmentedButton`, one choice out of a few as segments of one bar, as the weather
+   app's units had it by hand: `SegmentedButtonTest`, the components page "Selection".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to

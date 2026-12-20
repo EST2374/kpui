@@ -132,6 +132,19 @@
 }</code></pre>
 <p>Style selectors: <code>chip</code>, and <code>chip.selected</code> while it is selected.</p>
 
+<h2 id="segmented-button">Segmented button</h2>
+<p><code>segmentedButton(options, selected) { option -&gt; }</code> chooses one of a few options as segments of one rounded bar: units, a list or a grid, day, week and month. Unlike chips, exactly one is chosen, and it is controlled like every input. The chosen segment is filled with the accent colour; the segments are as wide as the widest, or share a width the bar is given. <code>label</code> writes an option and <code>icon</code> puts an outlined icon before it. The bar takes the focus once, and Left and Right (Home, End) choose like a group of radio buttons, which is also what a screen reader hears.</p>
+<pre class="code"><code class="language-kotlin">class SegmentedSample : View() {
+    private var range by state(&quot;Week&quot;)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf(&quot;Day&quot;, &quot;Week&quot;, &quot;Month&quot;), range) { range = it }
+        caption(&quot;Showing a $range&quot;.lowercase())
+    }
+}</code></pre>
+<p>Style selectors: <code>segmented</code> on the bar, <code>segmented.segment</code> on every segment and <code>segmented.segment.selected</code> on the chosen one.</p>
+
 <h2 id="navigation-bar">Navigation bar</h2>
 <p><code>navigationBar { }</code> is the bar at the bottom of a phone's screen that switches between an app's three to five main pages. Each <code>navigationItem(label, icon, selected) { }</code> is an icon over a short label; the items share the bar's width, and the selected one is drawn in the accent colour. Which page shows is your state: the bar draws it and calls the item's block on a tap, also on the selected item, so that a second tap can go back to the page's start. The icon is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>. Put the bar last in the screen's column, below the page.</p>
 <pre class="code"><code class="language-kotlin">class NavigationBarSample : View() {
