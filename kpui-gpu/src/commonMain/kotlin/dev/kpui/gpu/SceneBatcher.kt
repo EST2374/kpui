@@ -68,6 +68,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     private var textures = IntArray(64)
     private var counts = IntArray(64)
     private var opacities = FloatArray(64)
+    // For a layer's begin: how large it is drawn and around which point, three floats a command.
+    private var growths = FloatArray(3 * 64)
     private var areas = FloatArray(4 * AREAS * 64)
     private var areaCounts = IntArray(64)
     private var commands = 0
@@ -515,9 +517,14 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         // Layers
         // -----------------------------------------------------------------------------------------
 
-        override fun pushLayer(opacity: Float) {
+        override fun pushLayer(opacity: Float) = pushLayer(opacity, 1f, 0f, 0f)
+
+        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
             val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)
             opacities[begin] = opacity
+            growths[3 * begin] = scale
+            growths[3 * begin + 1] = originX * this@SceneBatcher.scale
+            growths[3 * begin + 2] = originY * this@SceneBatcher.scale
             if ((layerDepth + 1) * LAYER > layers.size) layers = layers.copyOf(layers.size * 2)
             val at = layerDepth * LAYER
             layers[at] = begin
@@ -538,7 +545,9 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val begin = layers[at]
             var nested = false
             for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
-            if (!nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6])) {
+            // What is drawn at another size is a picture of what is in the layer: that needs one.
+            val plain = growths[3 * begin] == 1f
+            if (plain && !nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6])) {
                 // Nothing in the layer is drawn over anything else in it: each instance can take the
                 // opacity itself, and the layer is not needed.
                 fade(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6], opacities[begin])
@@ -713,6 +722,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             textures = textures.copyOf(size)
             counts = counts.copyOf(size)
             opacities = opacities.copyOf(size)
+            growths = growths.copyOf(3 * size)
             areas = areas.copyOf(4 * AREAS * size)
             areaCounts = areaCounts.copyOf(size)
         }
@@ -720,6 +730,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         textures[commands] = texture
         counts[commands] = 0
         opacities[commands] = 1f
+        growths[3 * commands] = 1f
         areaCounts[commands] = 0
         return commands++
     }
@@ -766,7 +777,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                     frame.addCommand(kind, 0, triangleNext, counts[c], 1f)
                     triangleNext += counts[c]
                 }
-                else -> frame.addCommand(kind, 0, 0, 0, opacities[c])
+                else -> frame.addCommand(kind, 0, 0, 0, opacities[c], growths[3 * c], growths[3 * c + 1], growths[3 * c + 2])
             }
         }
         scatter(quads, quadCommands, frame.quads)

@@ -999,7 +999,7 @@ class ComponentsTest {
             assertEquals(null, window.opacityOf("Sure?"), "gone, not going")
             // Slower, quicker or none at all: every kind of popup by the same factor.
             val calm = Motion().scaled(2f)
-            assertEquals(PopoverMotion.shift(400, 300, 10f), calm.dialog)
+            assertEquals(PopoverMotion.grow(400, 300, 0.96f), calm.dialog)
             assertEquals(PopoverMotion.slide(500, 400), calm.sheet)
             assertEquals(Motion.None, Motion().scaled(0f))
         } finally {

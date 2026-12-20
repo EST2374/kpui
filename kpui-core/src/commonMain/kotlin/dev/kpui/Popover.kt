@@ -41,19 +41,23 @@ class PopoverMotion private constructor(
     val inMillis: Int,
     /** How long going out takes, in milliseconds; 0 hides the popover at once. */
     val outMillis: Int,
-    /** How far it travels while it fades, in logical pixels; 0 for [fade] and [slide]. */
+    /** How far it travels while it fades, in logical pixels; 0 for all but [shift]. */
     val distance: Float,
     internal val kind: Int,
+    /** The part of its size it grows from while it fades, for [grow]; 1 for the others. */
+    val from: Float = 1f,
 ) {
     override fun equals(other: Any?): Boolean =
         other is PopoverMotion && other.kind == kind && other.inMillis == inMillis &&
-            other.outMillis == outMillis && other.distance == distance
+            other.outMillis == outMillis && other.distance == distance && other.from == from
 
-    override fun hashCode(): Int = ((kind * 31 + inMillis) * 31 + outMillis) * 31 + distance.hashCode()
+    override fun hashCode(): Int =
+        (((kind * 31 + inMillis) * 31 + outMillis) * 31 + distance.hashCode()) * 31 + from.hashCode()
 
     override fun toString(): String = when (kind) {
         FADE -> if (inMillis == 0 && outMillis == 0) "PopoverMotion.None" else "PopoverMotion.fade($inMillis, $outMillis)"
         SHIFT -> "PopoverMotion.shift($inMillis, $outMillis, $distance)"
+        GROW -> "PopoverMotion.grow($inMillis, $outMillis, $from)"
         else -> "PopoverMotion.slide($inMillis, $outMillis)"
     }
 
@@ -62,13 +66,14 @@ class PopoverMotion private constructor(
         val scale = max(0f, factor)
         val into = (inMillis * scale).roundToInt()
         val out = (outMillis * scale).roundToInt()
-        return if (into == 0 && out == 0) None else PopoverMotion(into, out, distance, kind)
+        return if (into == 0 && out == 0) None else PopoverMotion(into, out, distance, kind, from)
     }
 
     companion object {
         internal const val FADE = 0
         internal const val SHIFT = 1
         internal const val SLIDE = 2
+        internal const val GROW = 3
 
         /** No motion: the popover is there in the frame it opens and gone in the frame it closes. */
         val None = PopoverMotion(0, 0, 0f, FADE)
@@ -85,6 +90,20 @@ class PopoverMotion private constructor(
          */
         fun shift(inMillis: Int, outMillis: Int, distance: Float): PopoverMotion =
             PopoverMotion(max(0, inMillis), max(0, outMillis), max(0f, distance), SHIFT)
+
+        /**
+         * Fades, and grows into its size from [from] of it (0.96 is 96 %) out of where it
+         * belongs: the side that faces its anchor stays where it is, at the point nearest the
+         * anchor's middle, so a menu unfolds from its button and a context menu from the point
+         * that was pressed; one that hangs from no anchor grows around its middle
+         * ([Placement.Center]) or out of the window's edge it lies along. Going out, it
+         * shrinks back the same way. Its box and what can be pressed in it are in place from
+         * the first frame: only the picture grows. A dialog, a menu.
+         *
+         * A renderer that cannot draw a picture at another size lets it fade without growing.
+         */
+        fun grow(inMillis: Int, outMillis: Int, from: Float = 0.96f): PopoverMotion =
+            PopoverMotion(max(0, inMillis), max(0, outMillis), 0f, GROW, from.coerceIn(0.5f, 1f))
 
         /**
          * Travels its own size without fading, from the window's edge it lies along
@@ -667,6 +686,11 @@ internal class PopoverTransition(val id: ElementId) {
     var outMillis = 0
     var kind = PopoverMotion.FADE
     var distance = 0f
+    var from = 1f
+
+    /** The point of the window that stays where it is while the picture grows ([PopoverMotion.grow]). */
+    var originX = 0f
+    var originY = 0f
 
     /** Where the box is, relative to its place, when nothing of it shows. */
     var awayX = 0f
@@ -686,6 +710,12 @@ internal class PopoverTransition(val id: ElementId) {
     var rate = 1f
 
     val fades: Boolean get() = kind != PopoverMotion.SLIDE
+
+    /** Whether the picture is drawn at another size than its own while it fades. */
+    val grows: Boolean get() = kind == PopoverMotion.GROW && from < 1f
+
+    /** How large the picture is drawn now, as a part of its size, where it [grows]. */
+    val size: Float get() = from + (1f - from) * shown
 
     /**
      * How much of it shows at [progress]: fast at first and slowing into place on the way in

@@ -93,8 +93,8 @@ What "natural" means here:
   | What | In | Out | How it moves |
   | --- | --- | --- | --- |
   | Tooltip | 100 ms | 75 ms | fades only |
-  | Menu, context menu, completion popup, text toolbar | 150 ms | 100 ms | fades, and travels 4–8 px out of the side it hangs from |
-  | Dialog, command palette | 200 ms | 150 ms | fades and rises about 8–12 px into place; the scrim fades with it |
+  | Menu, context menu, completion popup, text toolbar | 150 ms | 100 ms | fades, and unfolds from 95 % out of the side it hangs from |
+  | Dialog, command palette | 200 ms | 150 ms | fades and grows from 96 % around its middle; the scrim fades with it |
   | Sheet, drawer | 250 ms | 200 ms | slides from its edge; the scrim fades with the distance |
   | Snackbar | 200 ms | 150 ms | slides up from the bottom edge and fades |
 
@@ -107,7 +107,8 @@ What "natural" means here:
   backwards). Linear motion only where a finger drives it.
 - **Calm.** No bounce, no overshoot, no elastic snap, nothing that spins, flips or zooms from
   nothing. Apart from sheets and drawers, which travel their own size, a popup moves a few
-  pixels at most; most of what the eye takes in is the fade.
+  pixels at most or grows from a few per cent below its size; most of what the eye takes in
+  is the fade.
 - **Interruptible.** Closing something that is still opening turns it back from where it is,
   and opening it again while it closes does the same. It never jumps to the end or starts over
   (`animate` already glides on from the current value).
@@ -123,20 +124,20 @@ What "natural" means here:
   "Remove animations", that is an animator duration scale of 0; `prefers-reduced-motion` in the
   browser; GNOME's animations switch), popups only fade, in about 100 ms, or appear at once
   when the scale is 0 (`SystemAppearance.motion`, which the hosts set).
-- **Cheap.** Only opacity and offset change from frame to frame; the content is laid out when it
+- **Cheap.** Only opacity, offset and scale change from frame to frame; the content is laid out when it
   opens, not again in every frame of the motion, and the motion allocates nothing per frame (the
   rule for hot paths in `AGENTS.md`).
 
-A scale (a dialog growing from 96 %, a menu unfolding from its button) would read even more
-naturally, but no renderer can scale an element yet; fade and offset are the start, a `scale`
-style can come later.
+A scale reads more naturally than an offset for what opens out of something (a dialog growing
+from 96 %, a menu unfolding from its button), so menus and dialogs grow (`PopoverMotion.grow`);
+`shift` stays for a popup of one's own that should travel instead.
 
 ### Where motion stands
 
 - Screens pushed and popped with `Nav` slide (260 ms, `Nav.SLIDE_MILLIS`); popups should feel
   like part of the same family.
 - Every popover comes in and goes out (roadmap I3b, done 2026-12-19): `PopoverMotion` in
-  `kpui-core` is the motion of one popover (`fade`, `shift`, `slide`, `None`), `Theme.motion`
+  `kpui-core` is the motion of one popover (`fade`, `shift`, `grow`, `slide`, `None`), `Theme.motion`
   in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
   popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
   place from its first frame; on its way out it is a picture that takes no input.
@@ -147,7 +148,10 @@ style can come later.
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
 - An app's own overlays that are not popovers (the launcher's folder, for one) still have to
   bring their own motion; a snackbar gets its line in `Theme.motion` when it lands.
-- No scale yet, see above.
+- Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
+  picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
+  Skia and Android scale the canvas, the GPU renderers sample the layer's texture. Only the
+  picture grows: its box and hitboxes are in place from the first frame.
 
 ## Tried and dropped
 
