@@ -178,8 +178,9 @@ data class Theme(
  * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `snackbar`, `snackbar.action`, `iconbutton`,
  * `iconbutton.selected`, `chip`, `chip.selected`, `navigationbar`, `navigationitem`,
  * `navigationitem.selected`, `timepicker`, `timepicker.part`, `timepicker.part.selected`,
- * `timepicker.dial`, `navhost`, `navhost.screen`. Any other name is a class you apply with
- * [styleClass].
+ * `timepicker.dial`, `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
+ * `datepicker.day.today`, `datepicker.day.selected`, `navhost`, `navhost.screen`. Any other
+ * name is a class you apply with [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */

@@ -358,6 +358,17 @@ class TimePickerSample : View() {
     }
 }
 
+class DatePickerSample : View() {
+    private var day by state(CalendarDate(2026, 12, 20))
+    private var shown by state(day)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        datePicker(day, shown, onMonthChange = { shown = it }) { day = it }
+        caption("Booked for ${DateNames.English.spoken(day)}")
+    }
+}
+
 // --- Text field (site/components/text-field.html) --------------------------------------------------
 
 class TextFieldSample : View() {
@@ -590,6 +601,19 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theDatePickerSampleBooksADay() {
+        val window = HeadlessWindow(400, 520) { DatePickerSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Booked for Sunday, 20 December 2026"))
+        window.click("next-month")
+        window.renderFrame()
+        window.clickText("8")
+        window.renderFrame()
+        assertTrue(window.shows("Booked for Friday, 8 January 2027"))
         window.dispose()
     }
 

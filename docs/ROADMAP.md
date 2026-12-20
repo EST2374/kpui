@@ -72,7 +72,11 @@ in parallel on branches of their own.
    the native desktop reads too.
    The component set followed on 2026-12-19 with `snackbar`, `iconButton`, `chip`, the
    bottom `navigationBar` and the `timePicker`, which the example apps had each built by hand.
-   Next, once an app needs it: a date picker.
+   The date picker followed on 2026-12-20: `datePicker`, a month's days in a grid, with
+   `CalendarDate` for the days it counts (Gregorian arithmetic in common code, which
+   FEEDBACK.md of the apps, "Everyday apps" 9, asked for; the local day of a time still needs
+   the host's time zone) and `DateNames` for its words. `DatePickerTest`, the guide's sample
+   on the components page "Sliders".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
