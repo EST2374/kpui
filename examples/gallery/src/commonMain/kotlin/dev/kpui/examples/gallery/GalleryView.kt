@@ -90,8 +90,11 @@ private object GalleryKeys {
 /**
  * The demo shared by the desktop and the Android example: every primitive and component on one
  * scrolling page that reflows from several columns down to one.
+ *
+ * [rightToLeft] starts it as an interface in Arabic or Hebrew is laid out, every box mirrored;
+ * its theme card has a switch for it, so that a phone shows it without changing its language.
  */
-class GalleryView : View() {
+class GalleryView(rightToLeft: Boolean = false) : View() {
     private val todos = TodoList()
     private val counter = CounterView()
 
@@ -106,6 +109,7 @@ class GalleryView : View() {
     private var plan by state("Pro")
     private var accent by state(0)
     private var pills by state(false)
+    private var rtl by state(rightToLeft)
     private var menuOpen by state(false)
     private var dialogOpen by state(false)
     private var sheetOpen by state(false)
@@ -144,6 +148,7 @@ class GalleryView : View() {
 
     override fun render(): Element = surface {
         col()
+        if (rtl) textDirection(TextDirection.Rtl)
         // Anywhere in the window, Ctrl+Shift+P opens the palette for what has focus.
         onAction<ToggleCommandPalette> { paletteOpen = !paletteOpen; paletteQuery = "" }
         header()
@@ -352,6 +357,11 @@ class GalleryView : View() {
             row(); itemsCenter(); justifyBetween()
             text("Pill-shaped controls")
             switch(pills, style = { label("Pill-shaped controls") }) { pills = it; applyTheme(themes) }
+        }
+        div {
+            row(); itemsCenter(); justifyBetween()
+            text("Right to left")
+            switch(rtl, style = { id("right-to-left"); label("Right to left") }) { rtl = it }
         }
         // A part of the window in the other theme, as a dark sidebar in a light app would be.
         themed(if (theme.isDark) themes.light else themes.dark) {
