@@ -18,6 +18,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   says which (`renderer`, a `BrowserRenderer`) and takes `open(renderer = ...)` or `?webgl` and
   `?cpu` in the page's address to start further down. A lost WebGL context is built again
   when the browser gives it back. `drawsWithGpu` is true for WebGL too.
+- Popups move in and out instead of appearing and vanishing (roadmap I3b). `kpui-core`:
+  `PopoverMotion` (`fade`, `shift`, `slide`, `None`) and `Popover.motion(...)` say how a
+  popover comes in and goes out; one that is told nothing fades out of its anchor's side, a
+  modal sheet or drawer slides, one shown on hover fades. A popover takes input from its first
+  frame and none on its way out, where `Window.find` no longer lists it. `Easing.EaseIn`.
+  `SystemAppearance.motion` (`MotionPreference`: `Full`, `Reduced`, `None`) is the system's
+  wish for less motion, set on Android, in the browser and on the JVM desktop.
+  `kpui-components`: `Theme.motion` (`Motion`) holds the motions of tooltips, menus, dialogs
+  (and the command palette) and sheets (and drawers); `Motion.None` and `scaled` change all.
+  `Theme`'s constructor and `copy` have the new parameter at their end.
 - `kpui-components`: `snackbar(message, action, onAction)`, a short message at the bottom of its
   box with at most one action ("Moved to trash · Undo"), in the palette's colours turned round;
   it shows while it is in the tree, so the model decides how long it stays. `floating = false`

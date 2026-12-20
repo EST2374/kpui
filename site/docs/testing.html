@@ -89,6 +89,11 @@ calls <code>delay</code> is tested without waiting:</p>
 val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
 window.advance(3000)
 assertTrue(window.shows(&quot;3 s&quot;))</code></pre>
+<p>Popups come in and go out with motion, and a test does not wait for it: a menu can be
+clicked in the frame it opens in, and one that closed is no longer found, though it is still
+painted for a moment. A test that looks at pixels lets the motion finish
+(<code>renderPng()</code> draws until nothing moves) or gives the window a theme with
+<code>Motion.None</code>.</p>
 
 <h2 id="stale-reads">The stale-read check</h2>
 <p>A view whose <code>render</code> reads something that is not <code>state</code> shows

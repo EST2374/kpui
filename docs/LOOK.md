@@ -103,8 +103,8 @@ What "natural" means here:
   point that was pressed, a sheet out of its edge, a dialog in the middle of the window. Nothing
   flies in from a side that has nothing to do with it.
 - **Soft landing, quick exit.** Coming in eases out: fast at first, slowing into place
-  (`Easing.EaseOut`). Going out speeds up as it leaves (an ease-in curve, which `Easing` does
-  not have yet). Linear motion only where a finger drives it.
+  (`Easing.EaseOut`). Going out speeds up as it leaves (`Easing.EaseIn`, the same curve run
+  backwards). Linear motion only where a finger drives it.
 - **Calm.** No bounce, no overshoot, no elastic snap, nothing that spins, flips or zooms from
   nothing. Apart from sheets and drawers, which travel their own size, a popup moves a few
   pixels at most; most of what the eye takes in is the fade.
@@ -122,7 +122,7 @@ What "natural" means here:
 - **Less motion when the system asks for it.** When the user turned animations down (Android's
   "Remove animations", that is an animator duration scale of 0; `prefers-reduced-motion` in the
   browser; GNOME's animations switch), popups only fade, in about 100 ms, or appear at once
-  when the scale is 0. kpui's window does not know this setting yet.
+  when the scale is 0 (`SystemAppearance.motion`, which the hosts set).
 - **Cheap.** Only opacity and offset change from frame to frame; the content is laid out when it
   opens, not again in every frame of the motion, and the motion allocates nothing per frame (the
   rule for hot paths in `AGENTS.md`).
@@ -135,11 +135,19 @@ style can come later.
 
 - Screens pushed and popped with `Nav` slide (260 ms, `Nav.SLIDE_MILLIS`); popups should feel
   like part of the same family.
-- Sheets and drawers slide in when they open (250 ms) and follow the finger, but vanish at once
-  when they close.
-- Dialogs, menus, tooltips and every other popover appear and disappear at once.
-- The missing part is the way out: a popover whose `open` turns false builds nothing and is gone
-  in that frame. Roadmap item I3b in [ROADMAP.md](ROADMAP.md) is the work that closes the gap.
+- Every popover comes in and goes out (roadmap I3b, done 2026-12-19): `PopoverMotion` in
+  `kpui-core` is the motion of one popover (`fade`, `shift`, `slide`, `None`), `Theme.motion`
+  in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
+  popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
+  place from its first frame; on its way out it is a picture that takes no input.
+- A sheet or drawer let go to close carries on from under the finger, at least as fast as the
+  finger was; it does not yet keep the finger's exact speed all the way.
+- The system's wish for less motion is read on Android (an animator duration scale of 0), in
+  the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
+  switches). The native desktop host (SDL) and Windows do not read theirs yet.
+- An app's own overlays that are not popovers (the launcher's folder, for one) still have to
+  bring their own motion; a snackbar gets its line in `Theme.motion` when it lands.
+- No scale yet, see above.
 
 ## Tried and dropped
 

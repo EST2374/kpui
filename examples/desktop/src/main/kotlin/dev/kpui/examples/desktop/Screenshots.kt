@@ -381,6 +381,34 @@ private fun overlayShots(shot: Shot) {
         window.advance(600)
         window.renderPng()
     }
+    // Popups come in and go out with motion (roadmap I3b). A thousand times slower than it
+    // is, a quarter of the way in stands still long enough for a picture: the menu faint and
+    // a little above its place, the dialog and its scrim faint and a little below it.
+    fun slowly(window: HeadlessWindow) {
+        window.window.themes = Themes(light = Theme.light().copy(motion = Motion().scaled(1000f)), mode = ThemeMode.Light)
+        window.renderPng()
+    }
+    shot("gallery-menu-entering", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        slowly(window)
+        atEnd(window)
+        window.clickText("Menu")
+        window.advance(37_500)
+    }
+    shot("gallery-dialog-entering", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        slowly(window)
+        atEnd(window)
+        window.clickText("Dialog")
+        window.advance(50_000)
+    }
+    // The dialog a third of its way out, after Escape: still painted, nothing of it to press.
+    shot("gallery-dialog-leaving", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        atEnd(window)
+        window.clickText("Dialog")
+        window.renderPng()
+        slowly(window)
+        window.window.keyDown(Keys.Escape)
+        window.advance(100_000)
+    }
     val sheet: (HeadlessWindow) -> Unit = { window ->
         atEnd(window)
         window.clickText("Sheet")

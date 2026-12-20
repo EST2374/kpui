@@ -173,6 +173,11 @@ fun brandThemes(): Themes {
     return Themes(light = brand)
 }
 
+fun calmThemes(): Themes {
+    val light = Theme.light()
+    return Themes(light = light.copy(motion = light.motion.scaled(1.5f)))
+}
+
 class DarkPanel : View() {
     override fun render() = surface {
         col(); gap(2); p(4)
@@ -628,6 +633,7 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
+        assertEquals(PopoverMotion.shift(300, 225, 10f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }
 }

@@ -547,7 +547,8 @@ class CodeView : View() {
             onMouseDown { event -> grabHandle(which, event) }
             onMouseMove { event -> if (event.isDragging) dragHandle(event) else event.propagate() }
             onMouseUp { releaseHandle() }
-        }.id("kpui.${HANDLE_IDS[which]}").anchorIn { bounds ->
+        }.id("kpui.${HANDLE_IDS[which]}").motion(PopoverMotion.None).anchorIn { bounds ->
+            // A handle is part of the caret, which does not fade in either, and follows it.
             val sel = document.primary
             caretRect(if (which == START_HANDLE) sel.start else sel.end, bounds)
         }

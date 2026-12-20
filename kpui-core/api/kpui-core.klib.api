@@ -152,6 +152,18 @@ final enum class dev.kpui/Justify : kotlin/Enum<dev.kpui/Justify> { // dev.kpui/
     final fun values(): kotlin/Array<dev.kpui/Justify> // dev.kpui/Justify.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/MotionPreference : kotlin/Enum<dev.kpui/MotionPreference> { // dev.kpui/MotionPreference|null[0]
+    enum entry Full // dev.kpui/MotionPreference.Full|null[0]
+    enum entry None // dev.kpui/MotionPreference.None|null[0]
+    enum entry Reduced // dev.kpui/MotionPreference.Reduced|null[0]
+
+    final val entries // dev.kpui/MotionPreference.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/MotionPreference> // dev.kpui/MotionPreference.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/MotionPreference // dev.kpui/MotionPreference.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/MotionPreference> // dev.kpui/MotionPreference.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/MouseButton : kotlin/Enum<dev.kpui/MouseButton> { // dev.kpui/MouseButton|null[0]
     enum entry Left // dev.kpui/MouseButton.Left|null[0]
     enum entry Middle // dev.kpui/MouseButton.Middle|null[0]
@@ -343,6 +355,8 @@ abstract fun interface dev.kpui/Easing { // dev.kpui/Easing|null[0]
     abstract fun transform(kotlin/Float): kotlin/Float // dev.kpui/Easing.transform|transform(kotlin.Float){}[0]
 
     final object Companion { // dev.kpui/Easing.Companion|null[0]
+        final val EaseIn // dev.kpui/Easing.Companion.EaseIn|{}EaseIn[0]
+            final fun <get-EaseIn>(): dev.kpui/Easing // dev.kpui/Easing.Companion.EaseIn.<get-EaseIn>|<get-EaseIn>(){}[0]
         final val EaseInOut // dev.kpui/Easing.Companion.EaseInOut|{}EaseInOut[0]
             final fun <get-EaseInOut>(): dev.kpui/Easing // dev.kpui/Easing.Companion.EaseInOut.<get-EaseInOut>|<get-EaseInOut>(){}[0]
         final val EaseOut // dev.kpui/Easing.Companion.EaseOut|{}EaseOut[0]
@@ -1874,7 +1888,31 @@ final class dev.kpui/Popover : dev.kpui/Element { // dev.kpui/Popover|null[0]
 
     final fun anchorIn(kotlin/Function1<dev.kpui/Rect, dev.kpui/Rect?>): dev.kpui/Popover // dev.kpui/Popover.anchorIn|anchorIn(kotlin.Function1<dev.kpui.Rect,dev.kpui.Rect?>){}[0]
     final fun id(kotlin/Any): dev.kpui/Popover // dev.kpui/Popover.id|id(kotlin.Any){}[0]
+    final fun motion(dev.kpui/PopoverMotion): dev.kpui/Popover // dev.kpui/Popover.motion|motion(dev.kpui.PopoverMotion){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Popover.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
+}
+
+final class dev.kpui/PopoverMotion { // dev.kpui/PopoverMotion|null[0]
+    final val distance // dev.kpui/PopoverMotion.distance|{}distance[0]
+        final fun <get-distance>(): kotlin/Float // dev.kpui/PopoverMotion.distance.<get-distance>|<get-distance>(){}[0]
+    final val inMillis // dev.kpui/PopoverMotion.inMillis|{}inMillis[0]
+        final fun <get-inMillis>(): kotlin/Int // dev.kpui/PopoverMotion.inMillis.<get-inMillis>|<get-inMillis>(){}[0]
+    final val outMillis // dev.kpui/PopoverMotion.outMillis|{}outMillis[0]
+        final fun <get-outMillis>(): kotlin/Int // dev.kpui/PopoverMotion.outMillis.<get-outMillis>|<get-outMillis>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/PopoverMotion.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/PopoverMotion.hashCode|hashCode(){}[0]
+    final fun scaled(kotlin/Float): dev.kpui/PopoverMotion // dev.kpui/PopoverMotion.scaled|scaled(kotlin.Float){}[0]
+    final fun toString(): kotlin/String // dev.kpui/PopoverMotion.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/PopoverMotion.Companion|null[0]
+        final val None // dev.kpui/PopoverMotion.Companion.None|{}None[0]
+            final fun <get-None>(): dev.kpui/PopoverMotion // dev.kpui/PopoverMotion.Companion.None.<get-None>|<get-None>(){}[0]
+
+        final fun fade(kotlin/Int, kotlin/Int): dev.kpui/PopoverMotion // dev.kpui/PopoverMotion.Companion.fade|fade(kotlin.Int;kotlin.Int){}[0]
+        final fun shift(kotlin/Int, kotlin/Int, kotlin/Float): dev.kpui/PopoverMotion // dev.kpui/PopoverMotion.Companion.shift|shift(kotlin.Int;kotlin.Int;kotlin.Float){}[0]
+        final fun slide(kotlin/Int, kotlin/Int): dev.kpui/PopoverMotion // dev.kpui/PopoverMotion.Companion.slide|slide(kotlin.Int;kotlin.Int){}[0]
+    }
 }
 
 final class dev.kpui/RangeValue { // dev.kpui/RangeValue|null[0]
@@ -3420,6 +3458,9 @@ final object dev.kpui/SystemAppearance { // dev.kpui/SystemAppearance|null[0]
     final var keyboardHeight // dev.kpui/SystemAppearance.keyboardHeight|{}keyboardHeight[0]
         final fun <get-keyboardHeight>(): kotlin/Float // dev.kpui/SystemAppearance.keyboardHeight.<get-keyboardHeight>|<get-keyboardHeight>(){}[0]
         final fun <set-keyboardHeight>(kotlin/Float) // dev.kpui/SystemAppearance.keyboardHeight.<set-keyboardHeight>|<set-keyboardHeight>(kotlin.Float){}[0]
+    final var motion // dev.kpui/SystemAppearance.motion|{}motion[0]
+        final fun <get-motion>(): dev.kpui/MotionPreference // dev.kpui/SystemAppearance.motion.<get-motion>|<get-motion>(){}[0]
+        final fun <set-motion>(dev.kpui/MotionPreference) // dev.kpui/SystemAppearance.motion.<set-motion>|<set-motion>(dev.kpui.MotionPreference){}[0]
     final var safeArea // dev.kpui/SystemAppearance.safeArea|{}safeArea[0]
         final fun <get-safeArea>(): dev.kpui/Edges // dev.kpui/SystemAppearance.safeArea.<get-safeArea>|<get-safeArea>(){}[0]
         final fun <set-safeArea>(dev.kpui/Edges) // dev.kpui/SystemAppearance.safeArea.<set-safeArea>|<set-safeArea>(dev.kpui.Edges){}[0]

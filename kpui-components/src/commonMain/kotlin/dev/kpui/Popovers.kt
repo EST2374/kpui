@@ -162,7 +162,7 @@ fun menu(
     current.styles.apply(this, "menu")
     style()
     MenuScope(this, onClose).items()
-}
+}.motion(theme.motion.menu)
 
 /** Adds a [menu] to this element, its anchor. */
 fun ParentElement.menu(
@@ -223,7 +223,7 @@ fun Div.tooltip(label: String, delayMillis: Long = 500, placement: Placement = P
         textSize((current.metrics.fontSize.value - 1f).px)
         text(label)
         current.styles.apply(this, "tooltip")
-    }
+    }.motion(theme.motion.tooltip)
     return this
 }
 
@@ -263,7 +263,7 @@ fun dialog(
     current.styles.apply(this, "dialog")
     style()
     content()
-}
+}.motion(theme.motion.dialog)
 
 /** Adds a [dialog] to this element. */
 fun ParentElement.dialog(
@@ -311,7 +311,7 @@ fun sheet(
     current.styles.apply(this, "sheet")
     style()
     content()
-}
+}.motion(theme.motion.sheet)
 
 /** Adds a [sheet] to this element. */
 fun ParentElement.sheet(
@@ -354,7 +354,7 @@ fun drawer(
     current.styles.apply(this, "drawer")
     style()
     content()
-}
+}.motion(theme.motion.sheet)
 
 /** Adds a [drawer] to this element. */
 fun ParentElement.drawer(

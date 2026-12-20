@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.provider.Settings
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyCharacterMap
@@ -33,6 +34,7 @@ import dev.kpui.Cursor
 import dev.kpui.Edges
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
+import dev.kpui.MotionPreference
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
@@ -231,8 +233,20 @@ class KpuiView @JvmOverloads constructor(
         updateAppearance(newConfig)
     }
 
+    /**
+     * Takes over the system's wish for motion: with "Remove animations" (or an animator
+     * duration scale of 0 in the developer options) popups show and hide at once. The setting
+     * changes while another app is in front, so it is read when the view comes to the front.
+     */
+    private fun updateMotion() {
+        val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        val wanted = if (scale == 0f) MotionPreference.None else MotionPreference.Full
+        if (SystemAppearance.motion != wanted) SystemAppearance.motion = wanted
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        updateMotion()
         updateBackCallback()
         accessibility.onAttachedToWindow()
     }
@@ -265,6 +279,7 @@ class KpuiView @JvmOverloads constructor(
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
         if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it), keyboardOf(it)) }
+        if (hasWindowFocus) updateMotion()
     }
 
     private fun claimSafeArea(area: Edges, keyboard: Float) {
