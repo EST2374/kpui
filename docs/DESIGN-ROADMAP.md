@@ -30,7 +30,7 @@ hex values in code. Design rules referenced here are defined in
 | DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Done |
 | DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Done |
 | DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Done |
-| DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Open |
+| DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Done |
 
 ## Dependency Graph
 
@@ -361,7 +361,11 @@ the tabular-width `digits()` helper.
 
 ### DR8 · Desktop launcher hub & missing screenshots
 
-- [ ] Open
+- [x] Done, but for item 1: `--app=launcher` / `runLauncher` is already the kpui home-screen
+  launcher, and every example app has its own `run…` task, so a second launcher under that
+  name was left out. Item 2 does not apply (there is no global theme manager). The new
+  screenshots are `gallery-pills`, `chat-search`, `music-search`, `music-phone-search` and
+  `music-phone-library`; `launcher-home` and `launcher-home-light` already covered the launcher.
 
 **Branch.** `feat/desktop-launcher-and-shots`
 **Depends on.** DR4, DR5
@@ -381,6 +385,12 @@ and cover currently unscreenshotted app states.
 ---
 
 ## Android Launcher Hygiene (Verify on `origin/main`)
+
+Checked on 2026-12-20 (`feat/desktop-launcher-and-shots`): 22 of the 26 activities lacked
+`fontScale`; all have it now (KpuiView applies a new font size itself). There were no
+`themes.xml`; `Theme.Kpui` now gives the window the apps' light or dark colour (by
+`values-night`) until kpui's first frame, and the music player, always dark, takes
+`Theme.Kpui.Dark`.
 
 The earlier local `main` (`930d959`) lacked adaptive launcher icons and `fontScale` in
 `configChanges` for `ChatActivity`/`MusicActivity`. **`origin/main` already adds adaptive icons

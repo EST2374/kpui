@@ -371,7 +371,7 @@ class GalleryView : View() {
         div {
             row(); itemsCenter(); justifyBetween()
             text("Pill-shaped controls")
-            switch(pills, style = { label("Pill-shaped controls") }) { pills = it; applyTheme(themes) }
+            switch(pills, style = { id("pills"); label("Pill-shaped controls") }) { pills = it; applyTheme(themes) }
         }
         // A part of the window in the other theme, as a dark sidebar in a light app would be.
         themed(if (theme.isDark) themes.light else themes.dark) {
