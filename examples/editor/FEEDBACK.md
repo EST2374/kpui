@@ -313,3 +313,14 @@ and what would have helped. When a framework change resolves a point, mark it *D
 56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
     `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
     adds to it, and the test selects with Ctrl+A first.
+57. **`onKeyDown` on a text field takes its keys away.** Find in Files' field had an
+    `onKeyDown` for Down, to go into the list; `TextInput` handles its keys with an
+    `onKeyDown` of its own, which the second call replaced, so Backspace and the arrows did
+    nothing in the field and typing still worked (that comes through `onTextInput`). Found
+    by a test that typed, then deleted. *Would help:* handlers that add to each other, or a
+    `TextInput` that keeps its own key handling and passes on what it does not use.
+58. **No way to give the focus to the code.** IntelliJ moves the focus to the editor when a
+    match of Find in Files is opened with Enter; here it stays in the list (point 14 again:
+    `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
+    Ctrl+Alt+Left folds the list's row instead of going back. *Would help:* a handle that an
+    element can be given and code can focus, as `ScrollHandle` does for scrolling.

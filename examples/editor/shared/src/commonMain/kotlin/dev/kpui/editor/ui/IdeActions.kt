@@ -113,6 +113,12 @@ object LastEditLocation : Action {
     override val label: String get() = "Last edit location"
 }
 
+/** Looks for a text in every file of the project, in the tool window under the editors (IntelliJ's Ctrl+Shift+F). */
+object FindInFilesAction : Action {
+    override val name: String get() = "FindInFiles"
+    override val label: String get() = "Find in files"
+}
+
 /** One of the code's line and selection commands ([EditCommand]), for the keymap and the command palette. */
 data class EditAction(val command: EditCommand) : Action {
     override val name: String get() = command.name
@@ -173,6 +179,7 @@ object IdeKeys {
             bind("ctrl-alt-left", NavigateBack)
             bind("ctrl-alt-right", NavigateForward)
             bind("primary-shift-backspace", LastEditLocation)
+            bind("primary-shift-f", FindInFilesAction)
             // The code takes these keys itself while it has focus; bound here, the palette lists
             // them with their keys and runs them on the file in front.
             bind("primary-d", EditAction(EditCommand.Duplicate))

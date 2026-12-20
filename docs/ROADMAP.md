@@ -2766,6 +2766,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     file structure, another file or tab) and Ctrl+Shift+Backspace to the last change, in any
     open file (`NavigationHistory`, `RecentFiles`). Pictures `ide-recent-files` and
     `ide-go-to-line`.
+  - [x] Find in Files: Ctrl+Shift+F looks for the selection or the word at the caret in every
+    file of the project, open files as they are in their editors, as one types, with the find
+    bar's options (regular expression, case, words); the matches are listed by file in the tool
+    window under the editors, each with its line and the match marked, and Enter opens one
+    with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
+    most). Picture `ide-find-in-files`. Replace in files is left for later.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
