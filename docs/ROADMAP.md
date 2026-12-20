@@ -2744,6 +2744,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     and lines (`ExtendSelection`, from brackets and tokens, so for every language the editor
     colours). As in IntelliJ, redo is Ctrl+Shift+Z alone and a tab closes with Ctrl+F4;
     carets above and below moved to Ctrl+Alt+Shift+Up and Down.
+  - [x] Navigation: Ctrl+G goes to a line or a line and column, Ctrl+E lists the files opened
+    lately (the one before first, so Enter goes back to it, narrowed by typing), Ctrl+Alt+Left
+    and Right go back and forward through the jumps (to a declaration, a line, an entry of the
+    file structure, another file or tab) and Ctrl+Shift+Backspace to the last change, in any
+    open file (`NavigationHistory`, `RecentFiles`). Pictures `ide-recent-files` and
+    `ide-go-to-line`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
