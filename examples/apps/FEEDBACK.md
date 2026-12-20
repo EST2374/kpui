@@ -1157,3 +1157,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     element. The line opens the first warning in place instead. *Would help:*
     `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
     wall and scrolls by pixels to read the card's end.
+147. **A `uniformList` cannot be asked to show a row (W11 grid keys).** The database grid
+    moves the cell looked at with the arrow and page keys and must keep it in view. `list`
+    has `ListHandle.revealItem`, `uniformList` only a `ScrollHandle`, which knows the content's
+    overflow but not the height of the list itself: the grid takes it as all its rows' height
+    less `maxScrollY`, which holds only while the list has no padding, and does the same
+    sideways for the columns. A page key needs that height too. After an edit the field that
+    had the focus is gone and the keys land nowhere; nothing can focus the grid by its key,
+    so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
+    focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
+    (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.

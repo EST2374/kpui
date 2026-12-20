@@ -1144,6 +1144,16 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.edit(2, 3)
     }
+    // The keys: a press in the grid, then Ctrl+End, which scrolls both ways to the last cell.
+    database("database-keys-phone", 390, 800, ThemeMode.Light) { _, window ->
+        window.click("table-notes")
+        window.advance(0)
+        window.click("rows")
+        window.advance(0)
+        window.window.keyDown(Keys.End, Modifiers(control = true))
+        window.advance(0)
+        window.window.keyDown(Keys.Up)
+    }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
