@@ -98,17 +98,20 @@ public final class dev/kpui/Icons {
 
 public final class dev/kpui/MenuBarScope : dev/kpui/ParentElement {
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
-	public final fun menu (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun menu (Ljava/lang/String;Ljava/lang/Character;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun menu$default (Ldev/kpui/MenuBarScope;Ljava/lang/String;Ljava/lang/Character;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/MenuScope : dev/kpui/ParentElement {
-	public final fun action (Ldev/kpui/Action;Ljava/lang/String;Z)Ldev/kpui/Div;
-	public static synthetic fun action$default (Ldev/kpui/MenuScope;Ldev/kpui/Action;Ljava/lang/String;ZILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun action (Ldev/kpui/Action;Ljava/lang/String;ZLjava/lang/Character;)Ldev/kpui/Div;
+	public static synthetic fun action$default (Ldev/kpui/MenuScope;Ldev/kpui/Action;Ljava/lang/String;ZLjava/lang/Character;ILjava/lang/Object;)Ldev/kpui/Div;
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
-	public final fun item (Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
-	public static synthetic fun item$default (Ldev/kpui/MenuScope;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun item (Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/Character;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun item$default (Ldev/kpui/MenuScope;Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/Character;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun section (Ljava/lang/String;)Ldev/kpui/Text;
 	public final fun separator ()Ldev/kpui/Div;
+	public final fun submenu (Ljava/lang/String;ZLjava/lang/Character;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun submenu$default (Ldev/kpui/MenuScope;Ljava/lang/String;ZLjava/lang/Character;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/Metrics {

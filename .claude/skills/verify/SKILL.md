@@ -32,7 +32,9 @@ never report success for a step you skipped.
    only the latter underlined, the caret after its second character; the greeting says "東京で"),
    `gallery-interaction.png` (focus ring on the first button, counter at -2),
    `gallery-menu.png` and `gallery-menu-dark.png` (the Overlays card's menu, opened above its
-   button for lack of room below, "Duplicate" under the pointer, "Archive" faded, "Delete" red),
+   button for lack of room below, "Duplicate" under the pointer, "Archive" faded, "Delete" red,
+   one letter of each entry underlined), `gallery-submenu.png` and `gallery-submenu-dark.png`
+   (the same menu with "Move to" open beside it and "Older" beside that, none over another),
    `gallery-dialog.png` (a dialog in the middle over a dimmed page), `gallery-tooltip.png`
    (a dark bubble above "Hover me"), `gallery-sheet-phone.png` and `gallery-sheet-phone-dark.png`
    (a sheet along the bottom edge, full width, rounded only at the top, over a dimmed page),

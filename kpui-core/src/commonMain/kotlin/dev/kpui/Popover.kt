@@ -124,6 +124,8 @@ class Popover internal constructor(
     internal val dismissible: Boolean,
     internal val gap: Float,
     internal val hoverDelayMillis: Long,
+    /** How long a popover that shows on hover stays after the pointer left it and its anchor. */
+    internal val lingerMillis: Long,
 ) : Element() {
     /** The box that is shown: give it a background, padding and children in the builder's block. */
     val box: Div = Div().id("box").occlude().also {
@@ -222,6 +224,59 @@ class Popover internal constructor(
     internal var showing = false
         private set
 
+    /**
+     * Whether the popover showed in the frame painted last. For a [popover] that is what its
+     * caller said; for one that shows by itself ([popoverOnHover]) it is what the pointer, the
+     * time and [show] made of it, which a handler cannot know otherwise.
+     */
+    val isShowing: Boolean get() = showing
+
+    /**
+     * Opens a popover that shows by itself ([popoverOnHover]) now, without the pointer, as a
+     * key or a press on a menu's entry opens its submenu. With [focus], focus moves to the
+     * first element in it that takes it, and comes back when the popover closes. It stays
+     * until [hide], or until the pointer moves on to something outside it and its anchor.
+     * Does nothing for a [popover], which its caller opens and closes.
+     */
+    fun show(window: Window, focus: Boolean = false) {
+        if (hoverDelayMillis < 0) return
+        val anchorId = parent?.idOrNull ?: return
+        val held = window.state(anchorId).slot(HELD) { HeldPopover() }
+        held.open = true
+        held.hidden = false
+        held.focus = focus
+        held.pointerOn = window.pointerOn
+        if (anchorId !in window.heldPopovers) window.heldPopovers.add(anchorId)
+        window.invalidate(anchorId)
+    }
+
+    /**
+     * Closes a popover that shows by itself ([popoverOnHover]) now, whether [show] or the
+     * pointer opened it. A pointer that still rests where it was does not open it again; one
+     * that moves does, as before.
+     */
+    fun hide(window: Window) {
+        if (hoverDelayMillis < 0) return
+        val anchorId = parent?.idOrNull ?: return
+        val held = window.state(anchorId).slot(HELD) { HeldPopover() }
+        held.open = false
+        held.hidden = true
+        held.focus = false
+        held.pointerOn = window.pointerOn
+        if (anchorId !in window.heldPopovers) window.heldPopovers.add(anchorId)
+        window.invalidate(anchorId)
+    }
+
+    /** Whether [show] asked for focus since this was last asked: the window moves it once. */
+    internal fun takesFocusNow(cx: Window): Boolean {
+        if (hoverDelayMillis < 0) return false
+        val anchorId = parent?.idOrNull ?: return false
+        val held = cx.stateOrNull(anchorId)?.slots?.get(HELD) as? HeldPopover ?: return false
+        val asked = held.focus
+        held.focus = false
+        return asked
+    }
+
     /** Gives the popover a stable identity among its siblings, like [Div.id]. */
     fun id(key: Any): Popover = apply { this.key = key }
 
@@ -276,17 +331,58 @@ class Popover internal constructor(
         cx.deferPopover(this, if (point != null) Rect(point.x, point.y, 0f, 0f) else anchor.anchorBounds)
     }
 
-    /** Open after the pointer has rested on [anchor] for the delay; asks for the frame that shows it. */
+    /**
+     * Open after the pointer has rested on [anchor] for the delay, for [lingerMillis] after it
+     * left, and while [show] holds it open; asks for the frame that changes it.
+     */
     private fun hoverOpen(anchor: Div, cx: Window): Boolean {
         val anchorId = anchor.idOrNull ?: return false
-        val since = cx.state(anchorId).slot("kpui.hoverSince") { LongArray(1) }
-        if (!cx.isHovered(anchorId)) {
+        val state = cx.state(anchorId)
+        val hovered = cx.isHovered(anchorId)
+        // [0] since when the pointer rests here, [1] when it was last seen open under the pointer.
+        val since = state.slot("kpui.hoverSince") { LongArray(2) }
+        val held = state.slots[HELD] as? HeldPopover
+        if (held != null && (held.open || held.hidden)) {
+            // What a key opened or closed stays so while the pointer rests where it was; a
+            // pointer that moves has its say again.
+            val moved = cx.pointerOn != held.pointerOn
+            if (held.open) {
+                if (hovered || !moved) {
+                    if (hovered) held.pointerOn = cx.pointerOn
+                    since[1] = max(1L, cx.frameTimeNanos)
+                    return true
+                }
+                held.open = false
+            } else {
+                if (!moved) {
+                    since[0] = 0L
+                    since[1] = 0L
+                    return false
+                }
+                held.hidden = false
+            }
+            cx.heldPopovers.remove(anchorId)
+        }
+        if (!hovered) {
             since[0] = 0L
+            val last = since[1]
+            if (lingerMillis > 0 && last != 0L) {
+                val gone = (cx.frameTimeNanos - last) / 1_000_000L
+                if (gone < lingerMillis) {
+                    cx.requestFrameAfter(lingerMillis - gone)
+                    return true
+                }
+            }
+            since[1] = 0L
             return false
         }
         if (since[0] == 0L) since[0] = max(1L, cx.frameTimeNanos)
         val elapsed = (cx.frameTimeNanos - since[0]) / 1_000_000L
-        if (elapsed >= hoverDelayMillis) return true
+        // One that lingers when the pointer comes back is open, without a second wait.
+        if (elapsed >= hoverDelayMillis || since[1] != 0L) {
+            since[1] = max(1L, cx.frameTimeNanos)
+            return true
+        }
         cx.requestFrameAfter(hoverDelayMillis - elapsed)
         return false
     }
@@ -460,7 +556,7 @@ fun popover(
     gap: Float = 4f,
     block: Div.() -> Unit,
 ): Popover {
-    val popover = Popover(open, onClose, placement, at, modal, scrimColor, takesFocus, dismissible, gap, -1L)
+    val popover = Popover(open, onClose, placement, at, modal, scrimColor, takesFocus, dismissible, gap, -1L, 0L)
     // A closed popover builds nothing.
     if (open) popover.box.apply(block)
     return popover
@@ -469,22 +565,46 @@ fun popover(
 /**
  * Adds a popover that shows while the pointer rests on this element, after [delayMillis]: a
  * tooltip or a preview card. It takes no focus and closes when the pointer leaves the element
- * (it stays while the pointer is over the popover itself). Touch screens have no pointer that
+ * (it stays while the pointer is over the popover itself), or [lingerMillis] later: time to
+ * cross the gap to it, or a corner of what is beside it. Touch screens have no pointer that
  * rests, so it does not show there.
+ *
+ * A handler can open and close it too, with [Popover.show] and [Popover.hide]: a key on a
+ * menu's entry opens its submenu, which is such a popover.
  */
 fun Div.popoverOnHover(
     delayMillis: Long = 500,
     placement: Placement = Placement.AboveCenter,
     gap: Float = 6f,
+    lingerMillis: Long = 0,
     block: Div.() -> Unit,
 ): Popover {
     showsPopoverOnHover = true
     val popover = Popover(
         open = false, onClose = {}, placement = placement, at = null, modal = false, scrimColor = null,
         takesFocus = false, dismissible = false, gap = gap, hoverDelayMillis = max(0L, delayMillis),
+        lingerMillis = max(0L, lingerMillis),
     )
     popover.box.apply(block)
     return add(popover)
+}
+
+/** The slot of an anchor's state that holds its [HeldPopover]. */
+private const val HELD = "kpui.popoverHeld"
+
+/** What [Popover.show] and [Popover.hide] leave for a popover that shows by itself. */
+internal class HeldPopover {
+    /** Shown without the pointer. */
+    var open = false
+
+    /** Closed although the pointer may rest on it. */
+    var hidden = false
+
+    /** Focus is to move into it in the frame it shows in. */
+    var focus = false
+
+    /** What the pointer was on when it was shown or hidden; either holds until that changes. */
+    var pointerOn: ElementId? = null
 }
 
 /** What the window keeps of a popover that is to be painted in this frame's overlay pass. */

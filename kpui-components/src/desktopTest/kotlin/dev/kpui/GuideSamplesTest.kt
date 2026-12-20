@@ -429,8 +429,12 @@ class MenuSample : View() {
         button("Edit") {
             onClick { open = !open }
             menu(open, onClose = { open = false }) {
-                item("Copy", shortcut = "Ctrl+C") { last = "Copy" }
-                item("Paste", shortcut = "Ctrl+V") { last = "Paste" }
+                item("Copy", shortcut = "Ctrl+C", mnemonic = 'c') { last = "Copy" }
+                item("Paste", shortcut = "Ctrl+V", mnemonic = 'p') { last = "Paste" }
+                submenu("Paste as", mnemonic = 'a') {
+                    item("Plain text") { last = "Plain text" }
+                    item("A quote") { last = "A quote" }
+                }
                 separator()
                 item("Delete", danger = true) { last = "Delete" }
             }

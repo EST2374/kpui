@@ -473,6 +473,9 @@ open class Div : Element(), Styled, ParentElement {
 
     private fun semanticsProps(): SemanticsProps = semantics ?: SemanticsProps().also { semantics = it }
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
+
+    /** Keys this element takes from anywhere in the window, see [onAccessKey]; few elements have any. */
+    internal var accessKeys: ArrayList<Pair<Keystroke, () -> Unit>>? = null
     internal var keyContexts: ArrayList<String>? = null
     internal var actionHandlers: ArrayList<ActionHandler>? = null
 
@@ -557,6 +560,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("disabled", disabledStyle, into)
         animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
+        accessKeys?.let { into.add("accessKeys=${it.size}") }
         if (showsPopoverOnHover) into.add("popoverOnHover")
         keyContexts?.let { into.add("keyContext=" + it.joinToString(" ")) }
         actionHandlers?.let { handlers -> into.add("onAction=" + handlers.joinToString(",") { it.type.simpleName.toString() }) }
@@ -900,6 +904,22 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     /**
+     * Runs [action] when the key combination is pressed anywhere in the window and nothing
+     * that has focus, nor a key binding, used it: the Alt+F that opens a menu bar's "File"
+     * while the caret is in the text, F10, a button's Alt+letter in a form. The element only
+     * has to be on screen, not in focus; while a modal popover is open, elements behind it get
+     * none. A key that types into the focused text field is never an access key.
+     *
+     * [onKey] is for keys that belong to the element while focus is in it; a command with a
+     * place in menus and keymaps is an [Action].
+     */
+    fun onAccessKey(keystroke: String, action: () -> Unit): Div {
+        val keys = accessKeys ?: ArrayList<Pair<Keystroke, () -> Unit>>(1).also { accessKeys = it }
+        keys.add(Keystroke.parse(keystroke) to action)
+        return this
+    }
+
+    /**
      * Gives the element a key context: bindings of a [Keymap] made for [name] apply while this
      * element or something inside it has focus, as `"ctrl-g"` to `GoToLine` in `"Editor"`. An
      * element can have several; repeated calls add up.
@@ -944,7 +964,7 @@ open class Div : Element(), Styled, ParentElement {
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null || pressCancelHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
-            focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
+            focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
             keyContexts != null || actionHandlers != null ||

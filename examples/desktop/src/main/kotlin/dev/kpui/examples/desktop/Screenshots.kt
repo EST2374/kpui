@@ -369,6 +369,20 @@ private fun overlayShots(shot: Shot) {
     }
     shot("gallery-menu", 1100, 760, ThemeMode.Light, { GalleryView() }, menu)
     shot("gallery-menu-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, menu)
+    val submenu: (HeadlessWindow) -> Unit = { window ->
+        // The pointer rested on "Move to", went on into its submenu and rests on "Older",
+        // whose own submenu opened in turn.
+        atEnd(window)
+        window.clickText("Menu")
+        window.hoverText("Move to")
+        window.advance(300)
+        window.renderPng()
+        window.hoverText("Older")
+        window.advance(300)
+        window.renderPng()
+    }
+    shot("gallery-submenu", 1100, 760, ThemeMode.Light, { GalleryView() }, submenu)
+    shot("gallery-submenu-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, submenu)
     shot("gallery-dialog", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
         atEnd(window)
         window.clickText("Dialog")

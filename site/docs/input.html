@@ -93,11 +93,18 @@ outwards, so the deepest binding wins and a text field keeps its own <code>ctrl-
 an editor. Keys that the focused element uses itself (typing in a field, Space on a button) go
 to no binding. <code>window.dispatch(action)</code> sends an action without a key, for menus and
 tests.</p>
+<p>An element that should hear a key wherever focus is asks for it with
+<code>onAccessKey("alt-s") { }</code>: it only has to be on screen. That is how a
+<code>menuBar</code> opens "File" on Alt+F and its first menu on F10. What has focus and the
+keymap come first, a key that types into the focused text field is never taken, and nothing
+behind an open dialog gets one.</p>
 
 <h2 id="popovers">Menus, tooltips and dialogs</h2>
 <p>Popovers are drawn above everything, outside the clip of the scroll container their anchor
 is in, and get input first. They are controlled like inputs: shown while <code>open</code> is
-true, closed through <code>onClose</code> on Escape, a press outside or the back gesture.</p>
+true, closed through <code>onClose</code> on Escape, a press outside or the back gesture. A
+menu's <code>submenu("Move to") { }</code> is the exception that needs no state: it opens by
+itself while the pointer rests on its entry or a key asks for it.</p>
 <pre class="code"><code class="language-kotlin">class Editor : View() {
     private var saved by state(0)
     private var menuOpen by state(false)
