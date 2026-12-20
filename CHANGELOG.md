@@ -15,6 +15,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `div { id(...) }` or to find it by what it says.
 - `HeadlessWindow.drag(...)` and `swipe(key, dx, dy)`: a finger's drag in tests, with the clock
   moving along. A fling no longer stops at a frame drawn at the same time as the one before.
+- `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
+  gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger

@@ -1042,6 +1042,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
     `Styled`, which would make the page a box of its own that the picture, the paper and the
     marks simply fill.
+    *Done:* `aspectRatio(ratio)` on `Styled`: given one side (its own, a stretch, a parent's
+    percentage), the other follows, within min and max.
 128. **A view cannot ask how large its box is (W8).** Which tiles a map shows follows from
     the size of its box, and `render` does not know it. The map takes `windowSize()`, which
     is never too small, and so asks for a few tiles under the card beside the box; the
