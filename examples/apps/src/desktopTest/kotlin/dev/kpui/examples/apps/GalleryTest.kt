@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.gallery.GridRow
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
 import dev.kpui.examples.apps.gallery.MAX_ZOOM
 import dev.kpui.examples.apps.gallery.PhotoZoom
+import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
 import dev.kpui.examples.apps.gallery.SampleMedia
@@ -345,6 +346,61 @@ class GalleryTest {
         model.openAlbum(Album("empty", "Empty", emptyList()))
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertNull(model.album)
+    }
+
+    @Test
+    fun anAlbumWhoseLastPhotoGoesAwayCloses() {
+        val source = editable()
+        source.add(MediaItem(10_000, taken = dates.now(), bucket = "Scans", mime = "image/jpeg", name = "scan1.jpg"))
+        source.add(MediaItem(10_001, taken = dates.now() - 1000, bucket = "Scans", mime = "image/jpeg", name = "scan2.jpg"))
+        val (window, model) = open(source)
+        model.show(GalleryTab.Albums)
+        model.openAlbum(model.albums.first { it.name == "Scans" })
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Scans"))
+
+        // From the viewer: the first leaves its neighbour, the last leaves no photo of the album.
+        model.open(model.album!!.items.first())
+        window.advance(0)
+        window.click("viewer-trash")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertEquals(10_001L, model.viewing?.id)
+        window.click("viewer-trash")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertNull(model.viewing, "no photo of another album takes its place")
+        assertEquals(GalleryScreen.Library, model.nav.top, "back at the albums, not on an empty screen")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Favourites"))
+        assertFalse(window.shows("Scans"))
+
+        // From the grid: everything in the album selected and moved to the trash.
+        source.add(MediaItem(10_002, taken = dates.now(), bucket = "Scans", mime = "image/jpeg", name = "scan3.jpg"))
+        window.advance(0)
+        model.openAlbum(model.albums.first { it.name == "Scans" })
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.toggleAll()
+        assertEquals(setOf(10_002L), model.selected)
+        model.trashSelected()
+        window.advance(0)
+        assertEquals(GalleryScreen.Library, model.nav.top)
+        assertFalse(model.selecting)
+
+        // A place opened from the search goes back to the search.
+        window.click("open-search")
+        window.advance(600)
+        val place = model.places.last()
+        model.openAlbum(place)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(GalleryScreen.OpenAlbum(place.key), model.nav.top)
+        model.toggleAll()
+        model.trashSelected()
+        window.advance(600)
+        assertEquals(GalleryScreen.Search, model.nav.top)
+        assertTrue(model.places.none { it.key == place.key })
     }
 
     // G5: share, favourites, trash.
@@ -1081,6 +1137,52 @@ class GalleryTest {
     }
 
     @Test
+    fun aSquareOfALongScreenshotIsDraggedAtThePicturesEdge() {
+        val source = editable()
+        // A scrolled screenshot, far taller than wide: a square of it is a thin band.
+        val long = MediaItem(id = 9000, taken = dates.now(), width = 1080, height = 20_000, bucket = "Screenshots", mime = "image/png", name = "long.png")
+        source.add(long)
+        val (window, model) = open(source)
+        model.open(model.media.first { it.id == long.id })
+        model.edit()
+        window.advance(0)
+        window.advance(0)
+        val editor = assertNotNull(model.editor)
+        editor.aspect(Aspect.Square)
+        val band = editor.edit.crop
+        assertTrue(band.height < 0.08f, "thinner than the smallest box a drag leaves")
+        // Up to the top edge, then a pull on each of its corners: the band keeps to the picture.
+        editor.moveCrop(band, 0f, -1f, last = true)
+        assertEquals(0f, editor.edit.crop.top)
+        for (corner in Corner.entries) {
+            val from = editor.edit.crop
+            editor.dragCorner(corner, from, 0.3f, 0.01f, last = true)
+            editor.dragCorner(corner, editor.edit.crop, -0.3f, -0.01f, last = true)
+            val c = editor.edit.crop
+            assertTrue(c.left >= 0f && c.top >= 0f && c.right <= 1f && c.bottom <= 1f && c.width > 0f && c.height > 0f, "$corner: $c")
+            assertEquals(c.width * editor.turnedWidth, c.height * editor.turnedHeight, 0.01f, "$corner keeps the square")
+        }
+        // And at the bottom edge.
+        editor.moveCrop(editor.edit.crop, 0f, 1f, last = true)
+        assertEquals(1f, editor.edit.crop.bottom)
+        for (corner in Corner.entries) editor.dragCorner(corner, editor.edit.crop, -0.2f, 0.05f, last = true)
+        window.advance(0)
+        assertTrue(editor.previewHeight > 0)
+    }
+
+    @Test
+    fun aFilesSizeIsWrittenInTheUnitThatFitsIt() {
+        val (_, model) = open()
+        assertEquals("Unknown", model.sizeOf(0))
+        assertEquals("830 KB", model.sizeOf(830_400))
+        assertEquals("999 KB", model.sizeOf(999_499))
+        assertEquals("1.0 MB", model.sizeOf(999_500), "not 1000 KB")
+        assertEquals("2.4 MB", model.sizeOf(2_449_000))
+        assertEquals("999.9 MB", model.sizeOf(999_999_999))
+        assertEquals("5.3 GB", model.sizeOf(5_321_000_000), "a long video, not 5321.0 MB")
+    }
+
+    @Test
     fun aSliderDragIsOneStepAndTheAdjustPanelShowsTheCrop() {
         val (window, model, _) = openEditor()
         val editor = assertNotNull(model.editor)
@@ -1144,5 +1246,21 @@ class GalleryTest {
         assertTrue(model.back())
         assertNull(model.editor)
         assertNotNull(model.viewing)
+    }
+
+    @Test
+    fun aCopysTimeZoneIsWrittenInAsciiDigitsWhateverThePhonesLanguage() {
+        val before = java.util.Locale.getDefault()
+        try {
+            // Egypt's Arabic writes numbers as ٠١٢, also through `"%02d".format(...)`.
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+            assertEquals("+02:00", exifOffset(120))
+            assertEquals("-03:30", exifOffset(-210))
+            assertEquals("+00:00", exifOffset(0))
+            assertEquals("+14:00", exifOffset(840))
+            assertEquals("+05:45", exifOffset(345))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
     }
 }

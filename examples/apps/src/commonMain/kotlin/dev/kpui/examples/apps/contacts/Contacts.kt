@@ -22,6 +22,35 @@ data class Contact(
 }
 
 /**
+ * One number as kpui's own editor holds it (APPS-ROADMAP.md, T7). [row] is the source's name for
+ * the number it was read from, `null` for one the editor added. A [fixed] number belongs to
+ * another app's account (a messenger's, for example) and cannot be changed here.
+ */
+data class DraftNumber(val number: String, val label: String = "", val row: Long? = null, val fixed: Boolean = false)
+
+/** One e-mail address as kpui's own editor holds it; [row] and [fixed] as for [DraftNumber]. */
+data class DraftEmail(val address: String, val label: String = "", val row: Long? = null, val fixed: Boolean = false)
+
+/**
+ * A contact as kpui's own editor reads and writes it: the name, the numbers and e-mail
+ * addresses with their labels and whether it is a favourite. [id] is `null` for a contact that
+ * is not saved yet. Everything else a contact holds (a photo, an address, a birthday) is the
+ * platform editor's ([ContactSource.edit]) and stays as it is when this is saved.
+ */
+data class ContactDraft(
+    val id: Long? = null,
+    val name: String = "",
+    val numbers: List<DraftNumber> = emptyList(),
+    val starred: Boolean = false,
+    val emails: List<DraftEmail> = emptyList(),
+)
+
+/** The platform names of what changing contacts asks for. */
+object ContactPermissions {
+    const val Write = "android.permission.WRITE_CONTACTS"
+}
+
+/**
  * Where the phone app and the messages find people (APPS-ROADMAP.md, U3). On Android it reads
  * `ContactsContract`; the desktop, the tests and the screenshots use [SampleContacts].
  * Reading may take a while with thousands of contacts: the functions suspend, and Android's
@@ -48,6 +77,38 @@ interface ContactSource {
      * saved there comes back through [observe].
      */
     fun edit(id: Long?, number: String = "") {}
+
+    /**
+     * Whether this source reads and writes [ContactDraft]s, so that the app can edit contacts
+     * itself (T7). Where it does not, the app opens the platform's editor with [edit].
+     */
+    val writes: Boolean get() = false
+
+    /** The labels a number can be given, in the phone's language, the usual one first. */
+    val numberLabels: List<String> get() = listOf("Mobile", "Home", "Work", "Other")
+
+    /** The labels an e-mail address can be given, in the phone's language, the usual one first. */
+    val emailLabels: List<String> get() = listOf("Home", "Work", "Other")
+
+    /** Where a new contact is kept ("This phone", an account's name), or `null` if unknown. */
+    suspend fun newContactHome(): String? = null
+
+    /** The contact [id] as the editor shows it, or `null` when it is gone. */
+    suspend fun draft(id: Long): ContactDraft? = null
+
+    /**
+     * Writes [draft]: a new contact when its id is `null`, else the changes to that contact,
+     * which are its name, the numbers that were changed, added or left out, and the favourite.
+     * Returns the contact's id, or `null` when nothing could be written. Needs
+     * [ContactPermissions.Write] on Android; what was written comes back through [observe].
+     */
+    suspend fun save(draft: ContactDraft): Long? = null
+
+    /**
+     * Deletes the contact [id] with everything it holds, from every account that may be
+     * written. Returns whether it is gone. Needs [ContactPermissions.Write] on Android.
+     */
+    suspend fun delete(id: Long): Boolean = false
 }
 
 /**
@@ -154,9 +215,64 @@ fun Contact.matches(query: String): Boolean {
 }
 
 /** Made-up contacts for the desktop, the tests and the screenshots. */
-class SampleContacts(private val people: List<Contact> = defaults) : ContactSource {
+class SampleContacts(
+    private val people: List<Contact> = defaults,
+    /** Whether the app edits these itself; `false` sends it to [edit], as a platform without [save] does. */
+    override val writes: Boolean = true,
+) : ContactSource {
     private var listeners = emptyList<() -> Unit>()
     private var current = people
+
+    /** Whether [save] works; a test turns it off to see what a failed save shows. */
+    var saves: Boolean = true
+
+    /** What [save] was given, oldest first. */
+    val saved = ArrayList<ContactDraft>()
+
+    /** The contacts [delete] took away, oldest first. */
+    val deleted = ArrayList<Long>()
+
+    // E-mail addresses by contact, since [Contact] carries only what the lists show.
+    private val emails = HashMap<Long, List<DraftEmail>>()
+
+    /** The e-mail addresses contact [id] has. */
+    fun emails(id: Long): List<String> = emails[id].orEmpty().map { it.address }
+
+    override suspend fun newContactHome(): String? = "This phone"
+
+    // A number's place in the contact's list is its row.
+    override suspend fun draft(id: Long): ContactDraft? = current.firstOrNull { it.id == id }?.let { contact ->
+        ContactDraft(
+            contact.id,
+            contact.name,
+            contact.numbers.mapIndexed { index, n -> DraftNumber(n.number, n.label, index.toLong()) },
+            contact.starred,
+            emails[contact.id].orEmpty().mapIndexed { index, e -> e.copy(row = index.toLong()) },
+        )
+    }
+
+    override suspend fun save(draft: ContactDraft): Long? {
+        if (!saves) return null
+        saved += draft
+        val numbers = draft.numbers.filter { it.number.isNotBlank() }.map { PhoneNumber(it.number.trim(), it.label) }
+        val id = draft.id ?: ((current.maxOfOrNull { it.id } ?: 0L) + 1L)
+        val before = current.firstOrNull { it.id == id }
+        if (draft.id != null && before == null) return null
+        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: "" }, numbers, draft.starred, before?.photo)
+        current = current.filter { it.id != id } + contact
+        emails[id] = draft.emails.filter { it.address.isNotBlank() }.map { DraftEmail(it.address.trim(), it.label) }
+        for (listener in listeners) listener()
+        return id
+    }
+
+    override suspend fun delete(id: Long): Boolean {
+        if (!saves || current.none { it.id == id }) return false
+        deleted += id
+        current = current.filter { it.id != id }
+        emails -= id
+        for (listener in listeners) listener()
+        return true
+    }
 
     /** What [edit] was asked to open, oldest first: a contact's id, or `null` for a new one. */
     val edits = ArrayList<Pair<Long?, String>>()

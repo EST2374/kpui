@@ -32,6 +32,24 @@ object MessagePermissions {
 
     /** The microphone, for recording a voice message (S4). */
     const val RecordAudio = "android.permission.RECORD_AUDIO"
+
+    /** Sending SMS without being the default app, beside the phone's own messages app (S8). */
+    const val SendSms = "android.permission.SEND_SMS"
+}
+
+/** How the messages app runs (S8). */
+enum class MessagesMode {
+    /** It only shows the phone's SMS and MMS: another app is the default, and kpui sees no notifications. */
+    Reading,
+
+    /** kpui is the default SMS app (S2): it receives, stores and sends SMS and MMS, and the phone has RCS off. */
+    Default,
+
+    /**
+     * Beside the phone's own messages app, which stays the default and keeps RCS on: kpui shows
+     * the chats it sees in that app's notifications, answers through them, and sends SMS.
+     */
+    Beside,
 }
 
 /** How long the typing in the messages' search field rests before the messages are searched (S6). */
@@ -62,6 +80,9 @@ sealed interface MessagesScreen {
 
     /** The conversations reported as spam, out of the list (S6). */
     data object Spam : MessagesScreen
+
+    /** What showing chat messages (RCS) takes and what it cannot do, with the way to the access (S8). */
+    data object Chats : MessagesScreen
 }
 
 /**
@@ -89,6 +110,8 @@ class MessagesModel(
     private val backups: BackupPlatform? = null,
     /** The phone's list of blocked numbers (S6), or `null` where there is none. */
     private val blocker: BlockedNumbers? = null,
+    /** The access to the notifications of the phone's own messages app (S8), or `null` where there is none. */
+    private val chats: ChatAccess? = null,
     /** Where backups are written and read; the tests pass `Dispatchers.Unconfined`, which works at once. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
@@ -182,14 +205,34 @@ class MessagesModel(
     // were sent or taken out.
     private val recorded = HashSet<String>()
 
-    /** Whether the user can write in [conversation]: only the default SMS app sends. */
-    fun canWrite(conversation: Conversation): Boolean = role.held == true && conversation.people.isNotEmpty()
+    /**
+     * Whether the user can write in [conversation]: as chat while the phone's own app shows a
+     * notification of it that takes a reply (S8), as the default SMS app to everyone the
+     * phone's messages know, and beside the phone's own app as SMS to one number.
+     */
+    fun canWrite(conversation: Conversation): Boolean = when {
+        repliesAsChat(conversation) -> true
+        role.held == true -> conversation.people.isNotEmpty() && (conversation.chat == null || smsNumber(conversation) != null)
+        chatAccess -> smsNumber(conversation) != null
+        else -> false
+    }
+
+    // The one number an SMS to [conversation] goes to; none for a group or a chat without one.
+    private fun smsNumber(conversation: Conversation): String? =
+        conversation.people.singleOrNull()?.number?.takeIf { !conversation.group && it.isNotBlank() }
 
     /**
      * Whether what the composer holds goes as MMS: it carries attachments, or the conversation
      * is a group, whose messages reach everyone only as MMS.
      */
-    fun sendsMms(conversation: Conversation): Boolean = attachments.isNotEmpty() || conversation.group
+    fun sendsMms(conversation: Conversation): Boolean =
+        !repliesAsChat(conversation) && (attachments.isNotEmpty() || conversation.group)
+
+    /**
+     * Whether pictures, files and voice messages can go to [conversation]: as MMS, which only
+     * the default app sends. A notification's reply action takes text alone.
+     */
+    fun canAttach(conversation: Conversation): Boolean = role.held == true && !repliesAsChat(conversation)
 
     /** Whether the composer holds something to send. */
     val canSend: Boolean get() = draft.isNotBlank() || attachments.isNotEmpty()
@@ -200,14 +243,29 @@ class MessagesModel(
         val text = draft.trim()
         if (!canSend || !canWrite(conversation) || recording) return
         val sending = attachments
+        val chat = repliesAsChat(conversation)
         val mms = sendsMms(conversation)
+        if (chat && text.isEmpty()) return
         draft = ""
         draftChanged = false
         attachments = emptyList()
         notice = null
         launch {
             if (!mms) {
-                store.send(conversation.id, conversation.people.first().number, text)
+                // Beside the phone's own app, Android asks once whether kpui may send SMS.
+                if (!chat && role.held != true) {
+                    val answer = asker.ask(PermissionRequest(listOf(MessagePermissions.SendSms)))
+                    if (answer[MessagePermissions.SendSms] != PermissionState.Granted) {
+                        giveBack(conversation, text, sending, "kpui may not send text messages. Allow SMS for it in the phone's settings.")
+                        return@launch
+                    }
+                }
+                try {
+                    store.send(conversation.id, conversation.people.firstOrNull()?.number.orEmpty(), text)
+                } catch (e: IllegalStateException) {
+                    // The notification went while the user wrote, and no SMS can stand in.
+                    giveBack(conversation, text, sending, "Not sent: $systemApp no longer shows a notification of this chat to answer.")
+                }
                 return@launch
             }
             val leftOut = store.sendMms(conversation.id, conversation.people.map { it.number }, text, sending)
@@ -216,15 +274,19 @@ class MessagesModel(
                 for (a in sending) forgetRecording(a)
                 return@launch
             }
-            // Nothing went: the composer gets it back, unless the user moved on meanwhile.
-            if (draftOf == conversation.id && draft.isEmpty() && attachments.isEmpty()) {
-                draft = text
-                draftChanged = true
-                attachments = sending
-                notice = tooLarge(leftOut)
-            } else {
-                for (a in sending) forgetRecording(a)
-            }
+            giveBack(conversation, text, sending, tooLarge(leftOut))
+        }
+    }
+
+    // Nothing went: the composer gets it back with [why], unless the user moved on meanwhile.
+    private fun giveBack(conversation: Conversation, text: String, sending: List<Attachment>, why: String) {
+        if (draftOf == conversation.id && draft.isEmpty() && attachments.isEmpty()) {
+            draft = text
+            draftChanged = true
+            attachments = sending
+            notice = why
+        } else {
+            for (a in sending) forgetRecording(a)
         }
     }
 
@@ -452,9 +514,15 @@ class MessagesModel(
         chosenView = ChosenView.Actions
     }
 
+    /**
+     * Whether [message] can be deleted: the phone's messages only by the default app, a
+     * captured chat (S8) always, as it lies in kpui's own store.
+     */
+    fun canDelete(message: Message): Boolean = role.held == true || message.chat
+
     /** Shows [view] in the chosen message's sheet. */
     fun showChosen(view: ChosenView) {
-        if (view == ChosenView.ConfirmDelete && role.held != true) return
+        if (view == ChosenView.ConfirmDelete && chosen?.let(::canDelete) != true) return
         chosenView = view
     }
 
@@ -467,7 +535,7 @@ class MessagesModel(
     fun deleteChosen() {
         val message = chosen ?: return
         chosen = null
-        if (role.held != true) return
+        if (!canDelete(message)) return
         messages = messages.filter { it.id != message.id }
         launch { store.delete(message.id) }
     }
@@ -519,7 +587,8 @@ class MessagesModel(
         val thread = draftOf
         val text = draft
         // Only the default app may write drafts into the phone's messages.
-        if (role.held == true) launch { store.saveDraft(thread, text.trimEnd()) }
+        // A captured chat's draft (S8) is kpui's own to keep.
+        if (role.held == true || thread < 0) launch { store.saveDraft(thread, text.trimEnd()) }
     }
 
     /** The pictures loaded so far, by key; a picture that is not here yet shows a placeholder. */
@@ -563,8 +632,21 @@ class MessagesModel(
         resumed = true
         access.check()
         role.check()
+        val sees = chats?.allowed() == true
+        if (sees && !chatAccess && role.held != true) {
+            // Turned on a moment ago: kpui posts its own notifications of the chats, which
+            // Android 13 and later ask the user about.
+            launch {
+                val needed = Kpui.notifications.permissions
+                if (needed.isNotEmpty()) asker.ask(PermissionRequest(needed))
+            }
+        }
+        chatAccess = sees
         seen()
-        (nav.top as? MessagesScreen.Thread)?.id?.let(::loadSim)
+        (nav.top as? MessagesScreen.Thread)?.id?.let {
+            loadSim(it)
+            loadChatReply(it)
+        }
     }
 
     /** The app went to the background: new messages notify again. */
@@ -597,6 +679,58 @@ class MessagesModel(
     /** Shows what changes when kpui becomes the default SMS app. */
     fun showBecomeDefault() {
         if (nav.top != MessagesScreen.BecomeDefault) nav.push(MessagesScreen.BecomeDefault)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Chat messages (RCS) through the notifications of the phone's own app (S8)
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether chats can be shown here at all: the platform lets apps read notifications. */
+    val canShowChats: Boolean get() = chats != null
+
+    /** What the phone's own messages app is called. */
+    val systemApp: String get() = chats?.systemApp ?: "Google Messages"
+
+    /** Whether kpui may read the notifications; looked at each time the app comes to the front. */
+    var chatAccess: Boolean by state(false)
+        private set
+
+    /** How the app runs now: as the default app, beside the phone's own, or only reading. */
+    val mode: MessagesMode
+        get() = when {
+            role.held == true -> MessagesMode.Default
+            chatAccess -> MessagesMode.Beside
+            else -> MessagesMode.Reading
+        }
+
+    // Whether the open conversation's next message goes as chat, and the conversation it is for.
+    private var chatReply: Boolean by state(false)
+    private var chatReplyOf = Long.MIN_VALUE
+
+    /**
+     * Whether a message to [conversation], the open one, goes as a chat message through the
+     * phone's own app: while that app shows a notification of it that takes a reply.
+     */
+    fun repliesAsChat(conversation: Conversation): Boolean = chatReply && chatReplyOf == conversation.id
+
+    private fun loadChatReply(id: Long) {
+        if (chatReplyOf != id) chatReply = false
+        chatReplyOf = id
+        launch {
+            val found = store.sendsChat(id)
+            if (chatReplyOf == id) chatReply = found
+        }
+    }
+
+    /** Shows what chat messages take and what they cannot do. */
+    fun showChats() {
+        if (!canShowChats) return
+        if (nav.top != MessagesScreen.Chats) nav.push(MessagesScreen.Chats)
+    }
+
+    /** Opens the system's page where the user gives kpui the notifications, or takes them back. */
+    fun openChatAccess() {
+        chats?.openSettings()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -987,7 +1121,9 @@ class MessagesModel(
         if ((nav.top as? MessagesScreen.Thread)?.id != draftOf) keepDraft()
         val thread = (nav.top as? MessagesScreen.Thread)?.id?.takeIf { resumed }
         notifier?.visible = thread
-        if (thread != null && role.held == true && conversationOf(thread)?.let { it.unread > 0 } != false) {
+        // Beside the phone's own app, reading marks the captured chats and presses that app's
+        // "Mark as read" (S8); the phone's messages themselves are only the default app's to mark.
+        if (thread != null && mode != MessagesMode.Reading && conversationOf(thread)?.let { it.unread > 0 } != false) {
             notifier?.clear(thread)
             launch { store.markRead(thread) }
         }
@@ -1016,6 +1152,7 @@ class MessagesModel(
                 MessagesScreen.Backup -> "backup"
                 MessagesScreen.Blocked -> "blocked"
                 MessagesScreen.Spam -> "spam"
+                MessagesScreen.Chats -> "chats"
             }
         },
         decode = { text ->
@@ -1026,6 +1163,7 @@ class MessagesModel(
                 text == "backup" -> MessagesScreen.Backup
                 text == "blocked" -> MessagesScreen.Blocked
                 text == "spam" -> MessagesScreen.Spam
+                text == "chats" -> MessagesScreen.Chats
                 else -> null
             }
         },
@@ -1053,6 +1191,7 @@ class MessagesModel(
         }
         loadMessages(id)
         loadSim(id)
+        loadChatReply(id)
     }
 
     /**
@@ -1090,7 +1229,10 @@ class MessagesModel(
         if (watching == null) {
             watching = own(store.observe {
                 load()
-                if (messagesOf != Long.MIN_VALUE) loadMessages(messagesOf)
+                if (messagesOf != Long.MIN_VALUE) {
+                    loadMessages(messagesOf)
+                    loadChatReply(messagesOf)
+                }
             })
         }
         load()

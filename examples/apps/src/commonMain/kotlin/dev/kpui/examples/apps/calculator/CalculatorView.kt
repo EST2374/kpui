@@ -334,15 +334,9 @@ class CalculatorView(
             id("categories"); row(); wrap(); gap(6.px); pb(8.px)
             for (category in ConverterCategory.entries) {
                 val chosen = category == converter.category
-                div {
-                    id("cat-${category.name}"); h(30.px); px(11.px); row(); center(); cursorPointer(); flexNone()
-                    roundedFull(); bg(if (chosen) palette.accent else palette.surface)
-                    active { opacity(0.7f) }
+                calculatorChip(category.label, chosen) {
+                    id("cat-${category.name}"); h(30.px); px(11.px)
                     onClick { converter.choose(category) }
-                    text(category.label) {
-                        size(13.px); weight(FontWeight.Medium)
-                        color(if (chosen) palette.onAccent else palette.textMuted)
-                    }
                 }
             }
         }
@@ -438,18 +432,23 @@ class CalculatorView(
         id("science-groups"); row(); gap(6.px); flexNone()
         for (group in ScienceGroup.entries) {
             val chosen = group.name == model.scienceGroup
-            div {
-                id("group-${group.name}"); h(32.px); flex1(); row(); center(); cursorPointer(); roundedFull()
-                bg(if (chosen) palette.accent else palette.surface)
-                active { opacity(0.7f) }
+            calculatorChip(group.label, chosen) {
+                id("group-${group.name}"); h(32.px); flex1()
                 onClick { model.scienceGroup = group.name }
-                text(group.label) {
-                    size(13.px); weight(FontWeight.Medium)
-                    color(if (chosen) palette.onAccent else palette.textMuted)
-                }
             }
         }
     }
+
+    // The components' chip in the calculator's look: no border, the label muted until chosen,
+    // a press that dims it rather than darkens it.
+    private fun ParentElement.calculatorChip(label: String, chosen: Boolean, block: Div.() -> Unit): Div =
+        chip(label, selected = chosen) {
+            val palette = theme.palette
+            border(0.px); textSize(13.px); focusable(false)
+            if (!chosen) textColor(palette.textMuted)
+            active { opacity(0.7f) }
+            block()
+        }
 
     /** The keys of the chosen group, one row: the same keys the grid on its side has, in parts. */
     private fun groupKeys(): List<Key> {

@@ -593,6 +593,29 @@ class ShapedTextTest {
     }
 
     @Test
+    fun aTextCutOffAtAHardBreakHasRoomForItsEllipsis() {
+        // In a row a text is as wide as it asks to be. What it asks for has to count the
+        // ellipsis that stands for the second line, or the ellipsis costs it a letter.
+        val view = object : View() {
+            override fun render(): Element = div {
+                row(); itemsStart(); textSize(10.px)
+                text("ab\ncd") { ellipsis() }
+                text("hello\nworld") { maxLines(1) }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        val glyphs = window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
+        assertEquals(listOf("ab", "…", "hello"), glyphs.map { it.text })
+        // "ab…" is three glyphs wide; the text without an ellipsis starts right after it.
+        assertEquals(listOf(0f, 10f, 15f), glyphs.map { it.x })
+        // Which is what the text is measured as: at any width, three glyphs.
+        val measured = layout("ab\ncd", maxLines = 1, ellipsis = true)
+        assertEquals("ab…", measured.lines[0].drawn())
+        assertEquals(15f, measured.width)
+    }
+
+    @Test
     fun aTextShadowIsInheritedPaintedBeforeAllGlyphsAndSwitchedOff() {
         val shadow = TextShadow(Color.Black.withAlpha(0.5f), offsetX = 1f, offsetY = 2f, blur = 3f)
         val view = object : View() {

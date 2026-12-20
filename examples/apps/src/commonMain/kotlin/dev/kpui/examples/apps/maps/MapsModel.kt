@@ -1,0 +1,643 @@
+package dev.kpui.examples.apps.maps
+
+import dev.kpui.Entity
+import dev.kpui.Kpui
+import dev.kpui.Nav
+import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
+import dev.kpui.SettingsStore
+import dev.kpui.examples.apps.PlatformAsker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.max
+
+/** The maps app's screens. */
+enum class MapsScreen {
+    /** The map, with the search over it. */
+    Map,
+
+    /** Where the tiles and the search come from, and whom the map is owed to. */
+    Settings,
+}
+
+/** Where the phone is, and to how many metres the phone is sure of it (0 when it does not say). */
+class MapFix(val point: GeoPoint, val accuracy: Float = 0f)
+
+/** What only the platform can do for the maps app. */
+interface MapsPlatform {
+    /**
+     * Starts telling where the phone is, [onFix] on the UI thread for every new place, until
+     * what it returns is closed. Called only once the location may be read.
+     */
+    fun follow(onFix: (MapFix) -> Unit): AutoCloseable
+
+    /** Opens [link] (a `geo:` link or a web page) in whatever app the system has for it; `false` when none took it. */
+    fun open(link: String): Boolean
+}
+
+/**
+ * The maps app of APPS-ROADMAP.md (W8): a map of OpenStreetMap's tiles that a finger drags and
+ * two fingers zoom, a search by name, the phone's own place, and places other apps send as
+ * `geo:` links.
+ *
+ * The model holds the [camera] and moves it: [panBy] and [zoomBy] under the fingers, [fling]
+ * and [zoomTo] on their own afterwards, a frame at a time. Tiles and search come from the
+ * servers named in the settings ([tileServer], [searchServer]) through [http]; either can be
+ * changed or emptied there, which is how the servers' operators ask apps to be built. What
+ * their usage policies ask beyond that is kept in [WebTiles] and [Nominatim]; here it is that
+ * the search runs only when [submit] sends it off, never while [type] changes the words.
+ */
+class MapsModel(
+    private val http: MapHttp,
+    private val store: TileStore? = null,
+    private val settings: SettingsStore = SettingsStore.inMemory(),
+    private val platform: MapsPlatform? = null,
+    private val asker: PlatformAsker? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val language: String = Locale.getDefault().language,
+) : Entity() {
+    /** The screens, [MapsScreen.Map] at the bottom. */
+    val nav = Nav(MapsScreen.Map)
+
+    /** What the map shows. */
+    var camera: MapCamera by state(savedCamera())
+        private set
+
+    /** The tile server's address with `{z}`, `{x}` and `{y}` in it; empty for none. */
+    var tileServer: String by state(settings[TILES] ?: MapDefaults.TILES)
+        private set
+
+    /** The search server's address; empty for none. */
+    var searchServer: String by state(settings[SEARCH] ?: MapDefaults.SEARCH)
+        private set
+
+    /** Where the pictures come from; `null` when the settings name no usable server. */
+    var tiles: MapTiles? by state(null)
+        private set
+
+    /** What is wrong with the tiles, in words for the map's edge; `null` while all is well. */
+    var trouble: String? by state(null)
+        private set
+
+    /**
+     * The level whose tiles stay under the map after zooming in from it: until the closer
+     * tiles have come, the map is soft instead of empty. They were on screen a moment ago, so
+     * showing them asks the server for nothing; a drag or a jump elsewhere takes them away.
+     */
+    var backdrop: Int? by state(null)
+        private set
+
+    private var search: MapSearch? = null
+
+    /** Counts the times failed tiles were given another try; the map reads it to ask for them again. */
+    var retries: Int by state(0)
+        private set
+
+    // The map's box, as the view last laid it out: what a place's box is fitted into.
+    private var width = 390f
+    private var height = 700f
+
+    // ---- search ----
+
+    /** The words in the search field. */
+    var query: String by state("")
+        private set
+
+    /** Whether the search's panel is open under its field. */
+    var searchOpen: Boolean by state(false)
+        private set
+
+    /** Whether an answer is on its way. */
+    var searching: Boolean by state(false)
+        private set
+
+    /** What the last search found; `null` before one was sent off and after the words changed. */
+    var results: List<MapPlace>? by state(null)
+        private set
+
+    /** Why there are no results, in words; `null` when there is nothing to say. */
+    var searchNote: String? by state(null)
+        private set
+
+    /** The places chosen from earlier searches, the last one first. */
+    var recents: List<MapPlace> by state(settings.lines(RECENTS).mapNotNull(MapPlace::ofLine))
+        private set
+
+    /** Whom the search's answers are owed to; `null` without a search. */
+    val searchCredit: String? get() = search?.credit
+
+    // ---- the place shown ----
+
+    /** The place with the marker and the card; `null` for none. */
+    var place: MapPlace? by state(null)
+        private set
+
+    // ---- where the phone is ----
+
+    /** Whether the location may be read; `null` until [resume] or [locate] looked. */
+    var location: PermissionState? by state(null)
+        private set
+
+    /** Where the phone is, by its last word. */
+    var fix: MapFix? by state(null)
+        private set
+
+    /** Whether the phone is being asked where it is. */
+    var locating: Boolean by state(false)
+        private set
+
+    /** Whether the map keeps the phone's place in its middle; a drag ends that. */
+    var following: Boolean by state(false)
+        private set
+
+    /** Whether this platform can say where the phone is at all. */
+    val canLocate: Boolean get() = platform != null && asker != null
+
+    /** Whether places can be handed to other apps. */
+    val canOpenElsewhere: Boolean get() = platform != null
+
+    private var wanted = settings.boolean(LOCATING) ?: false
+    private var updates: AutoCloseable? = null
+    private var motion: Job? = null
+    private var searchJob: Job? = null
+    private var restJob: Job? = null
+    private var lastRetry = 0L
+
+    init {
+        connect()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The camera
+    // -----------------------------------------------------------------------------------------
+
+    /** The map's box is [width] × [height] pixels; the view says so when it lays the map out. */
+    fun viewport(width: Float, height: Float) {
+        if (width > 0f && height > 0f) {
+            this.width = width
+            this.height = height
+        }
+    }
+
+    /** A finger or the mouse went down on the map: whatever moved on its own stops. */
+    fun press() {
+        motion?.cancel()
+        motion = null
+    }
+
+    /** The map is dragged by [dx] and [dy] pixels. */
+    fun panBy(dx: Float, dy: Float) {
+        if (dx == 0f && dy == 0f) return
+        following = false
+        backdrop = null
+        camera = camera.moved(dx, dy)
+    }
+
+    /** Zooms by [levels] (1 doubles the size) about the point [focusX], [focusY] pixels from the box's middle. */
+    fun zoomBy(levels: Float, focusX: Float = 0f, focusY: Float = 0f) {
+        if (levels == 0f) return
+        // Zooming about another point than the middle moves the middle away from the phone's place.
+        if (focusX != 0f || focusY != 0f) following = false
+        zoom(camera.zoomed(camera.zoom + levels, focusX, focusY))
+    }
+
+    /** Two fingers moved the map by [dx] and [dy] pixels and zoomed it by [levels] about the point between them. */
+    fun pinchBy(dx: Float, dy: Float, levels: Float, focusX: Float, focusY: Float) {
+        following = false
+        zoom(camera.moved(dx, dy).zoomed(camera.zoom + levels, focusX, focusY))
+    }
+
+    // Takes a camera that differs in its zoom, and keeps or drops the tiles of the level left.
+    private fun zoom(next: MapCamera) {
+        val before = Math.round(camera.zoom)
+        val after = Math.round(next.zoom)
+        if (after > before) backdrop = before else if (after < before) backdrop = null
+        camera = next
+    }
+
+    /** The finger lifted at [velocityX] and [velocityY] pixels a second: the map glides on and slows down. */
+    fun fling(velocityX: Float, velocityY: Float) {
+        press()
+        if (hypot(velocityX, velocityY) < MIN_FLING) {
+            settle()
+            return
+        }
+        motion = launch {
+            var vx = velocityX
+            var vy = velocityY
+            while (hypot(vx, vy) >= END_FLING) {
+                delay(FRAME_MILLIS)
+                camera = camera.moved(vx * FRAME_MILLIS / 1000f, vy * FRAME_MILLIS / 1000f)
+                vx *= FRICTION
+                vy *= FRICTION
+            }
+            motion = null
+            settle()
+        }
+    }
+
+    /** Glides to the zoom [target] about the point [focusX], [focusY] pixels from the box's middle. */
+    fun zoomTo(target: Float, focusX: Float = 0f, focusY: Float = 0f) {
+        press()
+        if (focusX != 0f || focusY != 0f) following = false
+        val from = camera
+        val to = target.coerceIn(MapCamera.MIN_ZOOM, MapCamera.MAX_ZOOM)
+        if (to == from.zoom) return
+        motion = launch {
+            var elapsed = 0L
+            while (elapsed < ZOOM_MILLIS) {
+                delay(FRAME_MILLIS)
+                elapsed += FRAME_MILLIS
+                val t = (elapsed.toFloat() / ZOOM_MILLIS).coerceAtMost(1f)
+                // Fast at first, slowing into place.
+                val eased = 1f - (1f - t) * (1f - t)
+                zoom(from.zoomed(from.zoom + (to - from.zoom) * eased, focusX, focusY))
+            }
+            motion = null
+            settle()
+        }
+    }
+
+    /** One level closer or, with [by] below 0, further away. */
+    fun zoomStep(by: Int) = zoomTo(Math.round(camera.zoom).toFloat() + by)
+
+    /**
+     * The map came to rest: remembers where, and gives tiles that failed another try (a
+     * connection that was gone may be back), not more often than every [RETRY_MILLIS].
+     */
+    fun settle() {
+        settings[CAMERA] = "${camera.x}\t${camera.y}\t${camera.zoom}"
+        retry(force = false)
+    }
+
+    /** Like [settle], a moment after the last call: a wheel turns in many small steps. */
+    fun rest() {
+        restJob?.cancel()
+        restJob = launch {
+            delay(REST_MILLIS)
+            settle()
+        }
+    }
+
+    private fun retry(force: Boolean) {
+        val tiles = tiles ?: return
+        val now = clock()
+        if (!force && now - lastRetry < RETRY_MILLIS) return
+        var any = false
+        for (placed in camera.tiles(width, height, tiles.maxLevel)) {
+            val key = tiles.picture(placed.tile).key
+            if (Kpui.images.hasFailed(key)) {
+                Kpui.images.forget(key)
+                any = true
+            }
+        }
+        if (any) {
+            lastRetry = now
+            retries++
+        }
+    }
+
+    private fun savedCamera(): MapCamera {
+        val parts = settings[CAMERA]?.split('\t')
+        val x = parts?.getOrNull(0)?.toDoubleOrNull()
+        val y = parts?.getOrNull(1)?.toDoubleOrNull()
+        val zoom = parts?.getOrNull(2)?.toFloatOrNull()
+        // The first start shows the world.
+        return if (x == null || y == null || zoom == null) MapCamera(GeoPoint(30.0, 10.0), 2f) else MapCamera.at(x, y, zoom)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Places
+    // -----------------------------------------------------------------------------------------
+
+    /** Shows [shown] with a marker and a card, the map on it; at [zoom] when given, else as large as the place is. */
+    fun show(shown: MapPlace, zoom: Float? = null) {
+        press()
+        following = false
+        backdrop = null
+        place = shown
+        val box = shown.box
+        camera = when {
+            zoom != null -> MapCamera(shown.point, zoom)
+            box != null -> MapCamera.fitting(box, width, height)
+            else -> MapCamera(shown.point, max(camera.zoom, MapCamera.PLACE_ZOOM))
+        }
+        settle()
+    }
+
+    /** Puts a pin where the user pressed, [dx] and [dy] pixels from the box's middle. */
+    fun dropPin(dx: Float, dy: Float) {
+        val point = camera.pointAt(dx, dy)
+        place = MapPlace("Dropped pin", point.label(), point, kind = PlaceKind.Pin)
+    }
+
+    /** Takes the marker and the card away. */
+    fun closePlace() {
+        place = null
+    }
+
+    /** Hands the place shown to another app, as a `geo:` link: a navigation app takes it from there. */
+    fun openElsewhere() {
+        val shown = place ?: return
+        platform?.open(GeoLink.of(shown))
+    }
+
+    /**
+     * Shows what [link] asks for: a `geo:` link from another app. A point gets a pin; words
+     * are searched for, once, as if the user had sent them off. `false` for any other link.
+     */
+    fun open(link: String): Boolean {
+        val geo = GeoLink.parse(link) ?: return false
+        nav.popTo { it == MapsScreen.Map }
+        val point = geo.point
+        val words = geo.query
+        when {
+            point != null -> {
+                closeSearch()
+                show(MapPlace(geo.label ?: "Shared place", point.label(), point, kind = PlaceKind.Pin), geo.zoom ?: MapCamera.PLACE_ZOOM)
+            }
+            words != null -> {
+                type(words)
+                submit()
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Search
+    // -----------------------------------------------------------------------------------------
+
+    /** The search field took the focus: its panel opens, with the last places while there is nothing typed. */
+    fun openSearch() {
+        searchOpen = true
+    }
+
+    /** The words changed to [text]. Nothing is searched yet: that is [submit]. */
+    fun type(text: String) {
+        if (text == query) return
+        query = text
+        searchOpen = true
+        results = null
+        searchNote = null
+        searchJob?.cancel()
+        searching = false
+    }
+
+    /** Sends the search off. Coordinates ("47.07, 15.44") are a place without asking anyone. */
+    fun submit() {
+        val words = query.trim()
+        if (words.isEmpty()) return
+        searchOpen = true
+        GeoLink.parse("geo:$words")?.point?.let { point ->
+            choose(MapPlace("Coordinates", point.label(), point, kind = PlaceKind.Pin), remember = false)
+            return
+        }
+        val search = search
+        if (search == null) {
+            results = null
+            searchNote = "The search is switched off in the settings."
+            return
+        }
+        searchJob?.cancel()
+        searching = true
+        searchNote = null
+        searchJob = launch {
+            try {
+                val found = search.search(words)
+                results = found
+                searchNote = if (found.isEmpty()) "Nothing found for \"$words\"." else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                results = null
+                searchNote = "The search did not answer."
+            }
+            searching = false
+        }
+    }
+
+    /** Shows [chosen], one of the results or of the last places, and closes the panel. */
+    fun choose(chosen: MapPlace, remember: Boolean = true) {
+        if (remember) {
+            recents = (listOf(chosen) + recents.filter { it.point != chosen.point }).take(MAX_RECENTS)
+            settings.setLines(RECENTS, recents.map { it.line() })
+        }
+        searchOpen = false
+        show(chosen)
+    }
+
+    /** Forgets the last places. */
+    fun clearRecents() {
+        recents = emptyList()
+        settings.remove(RECENTS)
+    }
+
+    /** Empties the field and what it found. */
+    fun clearSearch() {
+        type("")
+    }
+
+    /** Closes the search's panel; the words stay. */
+    fun closeSearch() {
+        searchOpen = false
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Where the phone is
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The button with the crosshair: asks for the location when it may not be read yet (or,
+     * refused for good, opens the app's settings), then shows the phone's place and keeps the
+     * map on it until the user drags the map away.
+     */
+    fun locate() {
+        val asker = asker ?: return
+        if (platform == null) return
+        val known = fix
+        if (locating && known != null) {
+            following = true
+            backdrop = null
+            camera = MapCamera(known.point, max(camera.zoom, FIX_ZOOM))
+            settle()
+            return
+        }
+        launch {
+            location = if (location == PermissionState.DeniedForGood) {
+                asker.openSettings()
+                look(asker, ask = false)
+            } else {
+                look(asker, ask = true)
+            }
+            if (location == PermissionState.Granted) {
+                wanted = true
+                settings[LOCATING] = true
+                following = true
+                listen()
+            }
+        }
+    }
+
+    private suspend fun look(asker: PlatformAsker, ask: Boolean): PermissionState {
+        val answer = asker.ask(PermissionRequest(PERMISSIONS, ask))
+        return when {
+            // The rough place is enough for a dot on a map.
+            PERMISSIONS.any { answer[it] == PermissionState.Granted } -> PermissionState.Granted
+            answer.anyDeniedForGood -> PermissionState.DeniedForGood
+            // A look without asking cannot tell a refusal for good; keep what asking found.
+            !ask && location == PermissionState.DeniedForGood -> PermissionState.DeniedForGood
+            else -> PermissionState.Denied
+        }
+    }
+
+    private fun listen() {
+        val platform = platform ?: return
+        if (updates != null) return
+        locating = true
+        updates = platform.follow { found ->
+            val first = fix == null
+            fix = found
+            if (following) {
+                backdrop = null
+                camera = MapCamera(found.point, if (first) max(camera.zoom, FIX_ZOOM) else camera.zoom)
+                if (first) settle()
+            }
+        }
+    }
+
+    /** The app is on screen: shows the phone's place again if it did when the app was left. */
+    fun resume() {
+        retry(force = true)
+        val asker = asker ?: return
+        if (!wanted || platform == null) return
+        launch {
+            location = look(asker, ask = false)
+            if (location == PermissionState.Granted) listen()
+        }
+    }
+
+    /** The app left the screen: the phone is not asked where it is while nobody looks. */
+    fun pause() {
+        updates?.close()
+        updates = null
+        locating = false
+        settle()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Settings
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether [template] can name tiles: an address with all three of `{z}`, `{x}` and `{y}`. */
+    fun usableTiles(template: String): Boolean {
+        val address = template.trim()
+        return (address.startsWith("https://") || address.startsWith("http://")) &&
+            listOf("{z}", "{x}", "{y}").all { it in address }
+    }
+
+    /** Takes the tiles from [tileServer] and the search from [searchServer] from now on; an empty one switches its part off. */
+    fun setServers(tileServer: String, searchServer: String) {
+        this.tileServer = tileServer.trim()
+        this.searchServer = searchServer.trim()
+        settings[TILES] = this.tileServer
+        settings[SEARCH] = this.searchServer
+        connect()
+    }
+
+    /** Back to OpenStreetMap's own servers. */
+    fun resetServers() = setServers(MapDefaults.TILES, MapDefaults.SEARCH)
+
+    private fun connect() {
+        trouble = null
+        backdrop = null
+        tiles = if (usableTiles(tileServer)) WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }) else null
+        search = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
+            Nominatim(searchServer, http, language, clock)
+        } else {
+            null
+        }
+        results = null
+        searchNote = null
+    }
+
+    /** The line that says whose map this is: OpenStreetMap's credit, and the server when it is not theirs. */
+    val credit: String
+        get() {
+            val host = tileServer.substringAfter("://", "").substringBefore('/')
+            return if (host.isEmpty() || host.endsWith("openstreetmap.org")) MapDefaults.CREDIT else "${MapDefaults.CREDIT}, tiles by $host"
+        }
+
+    fun openSettings() {
+        if (nav.top != MapsScreen.Settings) nav.push(MapsScreen.Settings)
+    }
+
+    /** OpenStreetMap's page on its licence. */
+    fun openLicence() {
+        platform?.open("https://www.openstreetmap.org/copyright")
+    }
+
+    /** OpenStreetMap's page for telling its mappers what is wrong where the map stands. */
+    fun reportMapIssue() {
+        val at = camera.center
+        platform?.open(
+            String.format(Locale.US, "https://www.openstreetmap.org/fixthemap?lat=%.5f&lon=%.5f&zoom=%d", at.latitude, at.longitude, Math.round(camera.zoom)),
+        )
+    }
+
+    /** One step back: the search's panel closes, then the place's card, then the screen; `false` at the map itself. */
+    fun back(): Boolean {
+        if (nav.top == MapsScreen.Map) {
+            if (searchOpen) {
+                searchOpen = false
+                return true
+            }
+            if (place != null) {
+                place = null
+                return true
+            }
+        }
+        return nav.pop()
+    }
+
+    override fun release() {
+        updates?.close()
+        updates = null
+        super.release()
+    }
+
+    companion object {
+        /** The fine and the rough location: Android asks for both at once and the user chooses. */
+        const val FINE_LOCATION = "android.permission.ACCESS_FINE_LOCATION"
+        const val COARSE_LOCATION = "android.permission.ACCESS_COARSE_LOCATION"
+        val PERMISSIONS = listOf(FINE_LOCATION, COARSE_LOCATION)
+
+        /** How long one step of a glide lasts. */
+        const val FRAME_MILLIS = 16L
+
+        /** How long a zoom by a button or a double tap takes. */
+        const val ZOOM_MILLIS = 208L
+
+        /** How close the map shows the phone's place when it was further out. */
+        const val FIX_ZOOM = 16f
+
+        /** How long failed tiles wait for their next try while the map is moved. */
+        const val RETRY_MILLIS = 5_000L
+
+        private const val REST_MILLIS = 300L
+        private const val MIN_FLING = 120f
+        private const val END_FLING = 24f
+        private const val FRICTION = 0.92f
+        private const val MAX_RECENTS = 8
+
+        private const val CAMERA = "camera"
+        private const val TILES = "tiles"
+        private const val SEARCH = "search"
+        private const val RECENTS = "recents"
+        private const val LOCATING = "locating"
+    }
+}

@@ -1,8 +1,12 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.util.Log
+import java.io.FileNotFoundException
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogsView
@@ -11,6 +15,9 @@ import dev.kpui.examples.apps.logs.LogsView
  * The log viewer on the phone: this app's own log, read from `logcat` as it is written. An app
  * may read only its own lines without READ_LOGS, which is what a developer wants here anyway:
  * what the example apps said, with their errors in red.
+ *
+ * A text file another app hands over ("open with", as Files does for a `.log`) or one picked
+ * with the viewer's Open button is shown instead, read once from its start.
  */
 class LogsActivity : Activity() {
     private val model = LogModel("logcat")
@@ -20,11 +27,36 @@ class LogsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Log.i(TAG, "Log viewer opened")
+        // A file opened in the viewer takes the place of logcat for good.
+        model.onOpen = ::stopLogcat
         setKpuiContent { LogsView(model) }
+        open(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        open(intent)
+    }
+
+    // The file of an "open with": read through its provider, which granted this activity the one URI.
+    private fun open(intent: Intent?) {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
+        model.open(nameOf(uri)) { contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString()) }
+    }
+
+    private fun nameOf(uri: Uri): String {
+        val named = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        return named ?: uri.lastPathSegment?.substringAfterLast('/') ?: "log"
     }
 
     override fun onStart() {
         super.onStart()
+        if (model.fromFile) return
         // From the start of what logcat still holds; the model's lines are those up to now, so
         // a restart begins empty and reads it all again.
         model.clear()
@@ -34,7 +66,6 @@ class LogsActivity : Activity() {
                 return
             }
         process = logcat
-        // Lines are handed over in batches, so that a burst of thousands is one frame, not thousands.
         // Lines are handed over in batches, so that a burst of thousands is one frame, not
         // thousands; a batch ends when nothing more waits to be read.
         reader = Thread({
@@ -57,13 +88,18 @@ class LogsActivity : Activity() {
     }
 
     private fun hand(lines: List<String>) {
-        runOnUiThread { model.addLines(lines) }
+        // What logcat still sent after a file was opened does not belong to the file.
+        runOnUiThread { if (!model.fromFile) model.addLines(lines) }
     }
 
-    override fun onStop() {
+    private fun stopLogcat() {
         process?.destroy()
         process = null
         reader = null
+    }
+
+    override fun onStop() {
+        stopLogcat()
         super.onStop()
     }
 

@@ -717,7 +717,7 @@ class MmsDownloadedReceiver : BroadcastReceiver() {
             val bytes = if (ok && file.exists()) file.readBytes() else null
             file.delete()
             val messaging = Messaging.of(context)
-            for (thread in messaging.store.fetched(row, bytes)) messaging.notifier.update(thread)
+            for (thread in messaging.sms.fetched(row, bytes)) messaging.notifier.update(thread)
         }
     }
 
