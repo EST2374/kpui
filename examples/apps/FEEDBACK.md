@@ -980,3 +980,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Icon` itself, which neither reaches. The bars now share 1.8. *Would help:* a stroke width
     that is inherited like the text colour (`iconStroke(2.2f)` on any element), so that a
     theme rule gives all icons of an app their line.
+122. **Two screens on one settings store do not hear each other (W9).** The settings app
+    writes the calculator's "degrees" into the calculator's store, the same `SettingsStore`
+    object the open calculator holds, yet the calculator keeps its old value until its model
+    is built again: `saved` reads the store once, and a store has no listeners. The keys are
+    a second copy too, strings private to each app's model, so the settings app repeats them
+    and its test starts every app's model on the store to notice a renamed key. Workaround:
+    none for the open app; the settings read the stores again on every `resume`. *Would
+    help:* `saved` properties that follow their store (`SettingsStore.observe(key)`), and a
+    declared setting (`Setting("grid", false)`) that two screens can share instead of a key
+    and a default each.

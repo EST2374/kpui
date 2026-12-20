@@ -1060,6 +1060,35 @@ private fun appShots(shot: Shot) {
         weather("weather-scene-$label", ThemeMode.Light, noon + (hour * 3_600_000L).toLong())
     }
 
+    // The settings (W9): a made-up phone with the kpui launcher as its home screen, the list
+    // from its top and from its end, and a search.
+    fun settings(name: String, mode: ThemeMode, height: Int = 800, query: String = "", dark: Boolean = false, end: Boolean = false) {
+        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings()
+        if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = false, battery = 37, powerSaving = true)
+        val asker = object : dev.kpui.examples.apps.PlatformAsker {
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A =
+                if (request is RoleRequest) (request.role == dev.kpui.examples.apps.settings.AppRole.HOME) as A else request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = dev.kpui.examples.apps.settings.SettingsModel(phone, asker)
+        shot(name, 390, height, mode, { dev.kpui.examples.apps.settings.SettingsView(model, dev.kpui.examples.apps.settings.settingsThemes(it)) }) { window ->
+            model.resume()
+            model.query = query
+            if (end) model.set(model.switches.first(), true)
+            window.advance(0)
+            window.renderFrame()
+            if (end) {
+                val page = window.boundsOf("settings-page")
+                window.window.scroll(page.x + page.width / 2, page.y + page.height / 2, 0f, 4000f)
+            }
+        }
+    }
+    settings("settings", ThemeMode.Light)
+    settings("settings-dark", ThemeMode.Dark, dark = true)
+    settings("settings-apps", ThemeMode.Light, end = true)
+    settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
+
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).
     // And transparent, with dark and with light type, at noon.
