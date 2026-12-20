@@ -50,7 +50,12 @@ private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
  * note open for writing, and the trash. On a wide window the list shows two columns of cards.
  */
-class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : View() {
+class NotesView(
+    val model: NotesModel,
+    val themes: Themes = notesThemes(),
+    /** The sync with kpui-backend, where the host offers it: the list's menu opens its account screen. */
+    private val sync: NotesSync? = null,
+) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
 
@@ -63,6 +68,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     // The presentation is a view of its own too: turning a slide renders it alone.
     private val presentation by lazy { PresentationView(model, themes) }
 
+    // The account screen of the sync, a view of its own like the editor.
+    private val account by lazy { sync?.view(onBack = { model.back() }) }
+
     private fun editorFor(draft: NoteDraft): NoteEditorView =
         editor?.takeIf { it.draft === draft } ?: NoteEditorView(model, draft).also { editor = it }
 
@@ -74,6 +82,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
                 is NotesScreen.Open -> model.draft?.takeIf { it.name == screen.name }?.let { child(editorFor(it)) }
                 NotesScreen.Trash -> trashScreen()
                 is NotesScreen.Present -> child(presentation)
+                NotesScreen.Account -> account?.let { child(it) }
             }
         }
         confirmDialog(asking) { asking = null }
@@ -105,6 +114,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
                 menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
                     item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                    if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
                 }
             }
         }

@@ -28,6 +28,9 @@ sealed interface NotesScreen {
 
     /** The note in the file [name] as slides, one at a time, filling the screen. */
     data class Present(val name: String) : NotesScreen
+
+    /** The account the notes sync with (kpui-backend), its devices, or the form to sign in. */
+    data object Account : NotesScreen
 }
 
 /** What the notes app asks of the platform besides its files. */
@@ -143,6 +146,15 @@ class NotesModel(
     private var saveJob: Job? = null
     private var undoJob: Job? = null
 
+    /**
+     * Called after every change the user makes to the notes, the trash or the pins: [NotesSync]
+     * pushes them a moment later. Nothing by default, where the notes do not sync.
+     */
+    var onLocalChange: () -> Unit = {}
+
+    /** Called each time the notes have been read ([start]). */
+    var onLoaded: () -> Unit = {}
+
     // The text of the draft as last written, to tell whether it changed since.
     private var savedText: String? = null
 
@@ -188,6 +200,8 @@ class NotesModel(
                 reopen = null
                 reopenNote(name)
             }
+            if (old.isNotEmpty()) onLocalChange()
+            onLoaded()
         }
     }
 
@@ -247,6 +261,7 @@ class NotesModel(
                 NotesScreen.List -> "list"
                 is NotesScreen.Open -> "open:${screen.name}"
                 NotesScreen.Trash -> "trash"
+                NotesScreen.Account -> "account"
                 is NotesScreen.Present -> null
             }
         },
@@ -255,6 +270,7 @@ class NotesModel(
                 text == "list" -> NotesScreen.List
                 text.startsWith("open:") -> NotesScreen.Open(text.substringAfter(':'))
                 text == "trash" -> NotesScreen.Trash
+                text == "account" -> NotesScreen.Account
                 else -> null
             }
         },
@@ -363,6 +379,7 @@ class NotesModel(
             if (existed) {
                 store.delete(draft.name, Shelf.Notes)
                 notes = notes.filter { it.name != draft.name }
+                onLocalChange()
             }
             savedText = null
             return
@@ -371,6 +388,7 @@ class NotesModel(
         store.write(note)
         notes = if (existed) notes.map { if (it.name == note.name) note else it } else notes + note
         savedText = text
+        onLocalChange()
     }
 
     /** Offers [note] to other apps as text. */
@@ -464,6 +482,7 @@ class NotesModel(
     fun togglePin(name: String) {
         pinned = if (name in pinned) pinned - name else pinned + name
         settings.setLines(PINNED, pinned)
+        onLocalChange()
     }
 
     /** The colour the note [name]'s card and page show. */
@@ -502,6 +521,7 @@ class NotesModel(
         trash = listOf(note.copy(modified = now)) + trash.filter { it.name != name }
         if (name in pinned) togglePin(name).also { unpinnedByTrash = name }
         trashed = note
+        onLocalChange()
         undoJob?.cancel()
         undoJob = launch {
             delay(UNDO_MILLIS)
@@ -523,6 +543,13 @@ class NotesModel(
         notes = notes + note
         if (unpinnedByTrash == note.name) togglePin(note.name)
         unpinnedByTrash = null
+        onLocalChange()
+    }
+
+    /** Opens the account the notes sync with. */
+    fun openAccount() {
+        saveNow()
+        nav.push(NotesScreen.Account)
     }
 
     /** Opens the trash. */
@@ -537,6 +564,7 @@ class NotesModel(
         store.move(note.name, Shelf.Trash, Shelf.Notes, now)
         trash = trash.filter { it.name != note.name }
         notes = notes.filter { it.name != note.name } + note.copy(modified = now)
+        onLocalChange()
     }
 
     /** Deletes [note] from the trash for good. */
@@ -544,6 +572,7 @@ class NotesModel(
         store.delete(note.name, Shelf.Trash)
         trash = trash.filter { it.name != note.name }
         forgetColor(note.name)
+        onLocalChange()
     }
 
     /** Deletes everything in the trash for good. */
@@ -553,11 +582,80 @@ class NotesModel(
             forgetColor(note.name)
         }
         trash = emptyList()
+        onLocalChange()
     }
 
     /** How many days ago [note] went to the trash, and how many it has left there. */
     fun daysLeft(note: Note): Int =
         (TRASH_DAYS - ((dates.now() - note.modified) / DAY).toInt()).coerceAtLeast(1)
+
+    // -----------------------------------------------------------------------------------------
+    // Sync (NotesSync)
+    // -----------------------------------------------------------------------------------------
+
+    /** Every note and every note in the trash, with what was typed so far saved first; for [NotesSync]. */
+    fun allNotes(): Pair<List<Note>, List<Note>> {
+        saveNow()
+        return notes to trash
+    }
+
+    /**
+     * Keeps a note another device wrote: [text] in the file [name], or in a new file when [name]
+     * is `null` (named after [modified], or the name of one of [sameAs] that holds the same
+     * text: a note this device had before it first synced). It goes to the trash when [trashedAt]
+     * is set. Answers the file's name. A note open here shows the new text, unless something
+     * typed is still waiting to be saved, which is then saved over it and syncs as a change.
+     */
+    fun putFromSync(name: String?, text: String, pin: Boolean, modified: Long, trashedAt: Long?, sameAs: Set<String> = emptySet()): String {
+        val file = name
+            ?: sameAs.firstOrNull { n -> (notes + trash).any { it.name == n && it.text == text } }
+            ?: freeName(modified)
+        val note = Note(file, text, trashedAt ?: modified)
+        val inNotes = notes.any { it.name == file }
+        val inTrash = trash.any { it.name == file }
+        if (trashedAt == null) {
+            if (inTrash) { store.delete(file, Shelf.Trash); trash = trash.filter { it.name != file } }
+            store.write(note, Shelf.Notes)
+            notes = if (inNotes) notes.map { if (it.name == file) note else it } else notes + note
+        } else {
+            if (inNotes) { store.delete(file, Shelf.Notes); notes = notes.filter { it.name != file } }
+            store.write(note, Shelf.Trash)
+            trash = (listOf(note) + trash.filter { it.name != file }).sortedByDescending { it.modified }
+            if (nav.top == NotesScreen.Open(file)) nav.pop()
+        }
+        if (pin != (file in pinned)) {
+            pinned = if (pin) pinned + file else pinned - file
+            settings.setLines(PINNED, pinned)
+        }
+        val open = draft
+        if (open != null && open.name == file && saveJob == null && savedText != text && trashedAt == null) {
+            // The open note shows what came: a new draft over the same screen.
+            val reading = open.reading
+            startDraft(note, new = false, read = reading)
+        }
+        return file
+    }
+
+    /** Removes the note [name] that was deleted for good on another device. */
+    fun deleteFromSync(name: String) {
+        if (nav.top == NotesScreen.Open(name)) {
+            saveJob?.cancel(); saveJob = null
+            savedText = null
+            nav.pop()
+        }
+        if (notes.any { it.name == name }) { store.delete(name, Shelf.Notes); notes = notes.filter { it.name != name } }
+        if (trash.any { it.name == name }) { store.delete(name, Shelf.Trash); trash = trash.filter { it.name != name } }
+        if (name in pinned) { pinned = pinned - name; settings.setLines(PINNED, pinned) }
+        forgetColor(name)
+    }
+
+    // A file name no note has yet, from the time the note was made.
+    private fun freeName(millis: Long): String {
+        var name = "$millis.md"
+        var n = 1
+        while ((notes + trash).any { it.name == name }) name = "$millis-${n++}.md"
+        return name
+    }
 
     override fun release() {
         saveNow()

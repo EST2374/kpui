@@ -27,6 +27,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":kpui-components"))
+            api(project(":examples:backend-client"))
         }
         getByName("desktopTest").dependencies {
             implementation(kotlin("test"))
