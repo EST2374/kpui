@@ -8,6 +8,33 @@ public final class dev/kpui/ButtonVariant : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/ButtonVariant;
 }
 
+public final class dev/kpui/CalendarDate : java/lang/Comparable {
+	public static final field Companion Ldev/kpui/CalendarDate$Companion;
+	public fun <init> (III)V
+	public fun compareTo (Ldev/kpui/CalendarDate;)I
+	public synthetic fun compareTo (Ljava/lang/Object;)I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDay ()I
+	public final fun getDayOfWeek ()I
+	public final fun getEpochDay ()J
+	public final fun getFirstOfMonth ()Ldev/kpui/CalendarDate;
+	public final fun getLengthOfMonth ()I
+	public final fun getMonth ()I
+	public final fun getYear ()I
+	public fun hashCode ()I
+	public final fun plusDays (I)Ldev/kpui/CalendarDate;
+	public final fun plusDays (J)Ldev/kpui/CalendarDate;
+	public final fun plusMonths (I)Ldev/kpui/CalendarDate;
+	public final fun sameMonth (Ldev/kpui/CalendarDate;)Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/CalendarDate$Companion {
+	public final fun isLeapYear (I)Z
+	public final fun lengthOfMonth (II)I
+	public final fun ofEpochDay (J)Ldev/kpui/CalendarDate;
+}
+
 public final class dev/kpui/CommandPaletteKt {
 	public static final fun commandPalette (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static final fun commandPalette (ZLkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
@@ -86,9 +113,34 @@ public final class dev/kpui/ComponentsKt {
 	public static synthetic fun textToolbar$default (Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/DateNames {
+	public static final field Companion Ldev/kpui/DateNames$Companion;
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMonths ()Ljava/util/List;
+	public final fun getNextMonth ()Ljava/lang/String;
+	public final fun getPreviousMonth ()Ljava/lang/String;
+	public final fun getShortWeekdays ()Ljava/util/List;
+	public final fun getWeekdays ()Ljava/util/List;
+	public final fun month (Ldev/kpui/CalendarDate;)Ljava/lang/String;
+	public final fun spoken (Ldev/kpui/CalendarDate;)Ljava/lang/String;
+}
+
+public final class dev/kpui/DateNames$Companion {
+	public final fun getEnglish ()Ldev/kpui/DateNames;
+}
+
+public final class dev/kpui/DatePickerKt {
+	public static final fun datePicker (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun datePicker (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/Icons {
 	public static final field Check Ljava/lang/String;
 	public static final field ChevronDown Ljava/lang/String;
+	public static final field ChevronLeft Ljava/lang/String;
 	public static final field ChevronRight Ljava/lang/String;
 	public static final field Close Ljava/lang/String;
 	public static final field INSTANCE Ldev/kpui/Icons;
