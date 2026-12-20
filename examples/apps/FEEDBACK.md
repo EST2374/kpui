@@ -936,6 +936,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     no such element though it was on screen: `find` walks the hitboxes, and a `div` without a
     handler has none. Workaround: `shows(...)` by its text. *Would help:* `find` also over
     elements with an explicit id, or the error saying that the id exists but has no hitbox.
+    *Done:* the error now says so. Bounds come only from hitboxes: a cached view is painted
+    from its picture, so its plain elements' own bounds can be old.
 115. **A `uniformList` kept at its end shows its rows a frame late (W11).** The log viewer
     starts following its newest line: the first frame chooses the rows for scroll offset 0,
     `stickToBottom` moves to the end while painting, and the rows down there come in the next

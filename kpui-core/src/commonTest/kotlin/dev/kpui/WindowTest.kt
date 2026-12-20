@@ -2279,6 +2279,25 @@ class WindowTest {
     }
 
     @Test
+    fun aLookupOfAnElementWithoutHandlersSaysWhyItFindsNone() {
+        val (window, _, _) = window {
+            div {
+                // Neither takes input, so neither has a hitbox (FEEDBACK.md, apps 114).
+                div { id("details"); h(30.px); text("Details") }
+                div { id("hidden"); h(30.px); hidden() }
+            }
+        }
+        window.redraw()
+        val error = assertFailsWith<NoSuchElementException> { window.boundsOf("details") }
+        assertTrue("takes no input" in error.message!!, error.message)
+        // One that is not shown, or not there, is reported as before.
+        for (key in listOf("hidden", "nothing")) {
+            val other = assertFailsWith<NoSuchElementException> { window.boundsOf(key) }
+            assertTrue("No visible element" in other.message!!, other.message)
+        }
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {
