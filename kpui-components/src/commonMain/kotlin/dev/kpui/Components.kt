@@ -757,7 +757,7 @@ private fun TextInput.touchSelectionLook(current: Theme, selector: String) {
  * `selectabletext.magnifier`, and the toolbar's of [textField].
  *
  * ```
- * selectableText("Order 4711 ships today") { textSm() }
+ * selectableText("Order 4711 ships today") { semibold() }
  * ```
  */
 fun selectableText(text: String, style: TextInput.() -> Unit = {}): TextInput = themedSelectableText(text, style)
