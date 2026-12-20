@@ -109,20 +109,22 @@ public final class dev/kpui/MenuScope : dev/kpui/ParentElement {
 
 public final class dev/kpui/Metrics {
 	public fun <init> ()V
-	public synthetic fun <init> (FFFFFFLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (FFFFFFLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFFFFFFLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFFFFFFLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-BeYzXSo ()F
 	public final fun component2-BeYzXSo ()F
 	public final fun component3-BeYzXSo ()F
 	public final fun component4-BeYzXSo ()F
 	public final fun component5-BeYzXSo ()F
 	public final fun component6-BeYzXSo ()F
-	public final fun component7 ()Ljava/lang/String;
-	public final fun copy-mW1Ooik (FFFFFFLjava/lang/String;)Ldev/kpui/Metrics;
-	public static synthetic fun copy-mW1Ooik$default (Ldev/kpui/Metrics;FFFFFFLjava/lang/String;ILjava/lang/Object;)Ldev/kpui/Metrics;
+	public final fun component7-BeYzXSo ()F
+	public final fun component8 ()Ljava/lang/String;
+	public final fun copy-eHHULA8 (FFFFFFFLjava/lang/String;)Ldev/kpui/Metrics;
+	public static synthetic fun copy-eHHULA8$default (Ldev/kpui/Metrics;FFFFFFFLjava/lang/String;ILjava/lang/Object;)Ldev/kpui/Metrics;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBorderWidth-BeYzXSo ()F
 	public final fun getControlHeight-BeYzXSo ()F
+	public final fun getDropCorner-BeYzXSo ()F
 	public final fun getFontFamily ()Ljava/lang/String;
 	public final fun getFontSize-BeYzXSo ()F
 	public final fun getRadius-BeYzXSo ()F
