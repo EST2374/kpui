@@ -1,0 +1,171 @@
+# Design Standards
+
+Shared visual, accessibility, and component rules for kpui's component library and example apps.
+[LOOK.md](LOOK.md) defines the *identity* (why the "drop" shape, calm palette, and quiet scale
+were chosen); this document turns it into **concrete, enforceable standards** for reviews and PRs.
+
+---
+
+## 1. Shape Language: The Drop ("Tropfen")
+
+Every rectangular interactive surface or card in default consumer apps uses the drop shape: three
+rounded corners and one nearly square **top-right** corner.
+
+```kotlin
+rounded(r, dropCorner, r, r) // topLeft, topRight, bottomRight, bottomLeft
+```
+
+| Surface | Corner radius `r` | Top-right (`dropCorner`) |
+| --- | --- | --- |
+| Small chips / checkboxes / ticks | 25–30% of side (e.g., `4–6.px`) | `4.px` *(or `2.px` below 20 px side)* |
+| Buttons, text fields, tabs, banners | `14–16.px` | `4.px` |
+| Cards, keypad keys, alarm rows, action tiles | `18–20.px` | `4.px` |
+| Large dialog cards, FAB, kids tiles | `22–32.px` | `4.px` |
+
+**Rules.**
+- Never duplicate a local `drop()` helper per app. Use the shared helper (sourced from
+  `theme.metrics.dropCorner`).
+- Keep `dropCorner` consistent across an app (`4.px` default). Do not mix `4.px` and `6.px`
+  inside the same screen.
+- **Stay round** only where roundness has meaning: avatars, icon buttons (`48×48` touch circles),
+  radio buttons, toggle thumbs, FABs only if explicitly circular, unread count badges.
+- **Bottom sheets** use rounded **top** corners (`roundedT(28.px)`) flush with the bottom edge of
+  the screen.
+- **IDE / Editor track (`examples/editor`)** is intentionally exempt: it uses dense desktop tool
+  geometry rather than consumer-app shapes.
+
+---
+
+## 2. Colour & WCAG Contrast Standards
+
+All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
+- Normal text (< 18 px, or < 14 px bold): **≥ 4.5:1**
+- Large text (≥ 18 px regular / ≥ 14 px bold) and essential UI controls/icons: **≥ 3.0:1**
+- Always verify **both** states:
+  1. `onAccent` on top of `accent` (buttons, badges, active chips).
+  2. `accent` on top of `window` **and** `surface` (links, operator keys, active tab labels, timestamps).
+
+### Verified Reference Palettes
+
+**Shared neutral surfaces (`LOOK.md`):**
+- **Light:** `window = #F4F4F2`, `surface = #FFFFFF`, `text = #111111`
+- **Dark:** `window = #111111`, `surface = #1F1F1F`, `text = #E3E5EA` / `#FFFFFF`
+
+**Approved accent pairs (all verified ≥ 4.5:1):**
+
+| Use | Mode | Accent | On-Accent | On-Accent / Accent | Accent / Surface | Accent / Window |
+| --- | --- | --- | --- | --- | --- | --- |
+| Core `Theme.light()` | Light | `#2F6FEB` | `#FFFFFF` | **4.57:1** | — | — |
+| Core `Theme.dark()` | Dark | `#4C8DFF` | `#0F1218` | **5.86:1** | — | — |
+| Core `danger` (Light) | Light | `#D63B30` | `#FFFFFF` | **4.64:1** | — | — |
+| Core `danger` (Dark) | Dark | `#E5584D` | `#150A0A` | **5.40:1** | — | — |
+| Default app green | Light | `#246F45` | `#FFFFFF` | **6.11:1** | **6.11:1** | **5.55:1** |
+| Default app green | Dark | `#4CB87A` | `#0A1F14` | **6.93:1** | **6.63:1** | **7.59:1** |
+| Blue app (Messages) | Light | `#3367D6` | `#FFFFFF` | **5.18:1** | **5.18:1** | — |
+| Blue app (Gallery) | Light | `#3B6FE0` | `#FFFFFF` | **4.63:1** | **4.63:1** | — |
+| Blue app (Messages/Gallery) | Dark | `#8AB4F8` | `#0B1E3F` | **7.84:1** | — | — |
+| Chat green | Light | `#0C7D5E` | `#FFFFFF` | **5.11:1** | **5.11:1** | — |
+| Chat green | Dark | `#23C498` | `#06231B` | **7.45:1** | **6.58:1** | — |
+| Music green | Light | `#14833C` | `#FFFFFF` | **4.84:1** | **4.84:1** | — |
+| Music green | Dark | `#1FC45A` | `#000000` | **9.10:1** | **8.12:1** | — |
+
+**Do not use:**
+- `#2E8B57` with white text or on `#1F1F1F` / `#F4F4F2` (3.85–4.45:1, fails AA).
+- `#FFFFFF` on `#4C8DFF` (3.20:1) or `#E5584D` (3.60:1) in dark themes.
+- `#1FC45A` as text/accent on white in light mode (2.31:1).
+- Hardcoded hex literals inside view builders for surfaces/text/accents; always read from `theme.palette` or a single app `*Colors` object at the top of the file.
+- `track == border` in dark mode (keep unfilled tracks slightly distinct from border hairlines).
+
+**Semantic rules:**
+- Red (`palette.danger`) is reserved for destructive actions, errors, and missed/declined states.
+- Selected bottom-bar tabs use a **neutral raised drop block** (`palette.surface`), not a loud accent fill.
+- Hover/pressed state shifts must adapt to theme polarity: **darken** on light themes, **lighten** on dark themes (never hardcode `.darken(0.1f)`).
+
+---
+
+## 3. Sizing, Spacing & Touch Targets
+
+- Base spacing unit: **`4.px`** (`theme.metrics.spacingUnit`). Prefer step overloads (`gap(2)`, `p(4)`) or multiples of 4 px for layout spacing.
+- **Touch targets:** Minimum **`44×44 px`** on phones (standard icon buttons `48×48 px`). Visual geometry may be smaller if the hit box keeps ≥ 44 px.
+- **Control heights:**
+  - Desktop: `32.px` (`theme.metrics.controlHeight`)
+  - Phone buttons / fields: `40–44.px`
+  - Phone dial / keypad keys: `56.px`+
+  - Top screen header (default apps): **`60.px`**
+  - Bottom tab bar (default apps): **`56.px`**
+- **Never** rely on rigid fixed widths for localized/scalable labels (use `minW(...)` or `flex1()` so large system `fontScale` does not clip text).
+
+---
+
+## 4. Typography
+
+- **Default app scale (`LOOK.md`):**
+  - Screen title: `24.px`, `FontWeight.Medium` (no bold uppercase titles)
+  - Card / section title: `17–18.px`, `FontWeight.Medium`
+  - Body text: `14–15.px`, `FontWeight.Normal`
+  - Secondary / metadata / timestamps: `12–13.px`, `palette.textMuted`
+  - Tab labels: `11.px`, `FontWeight.Medium`
+- **No layout jumping on changing numbers:** Whenever numeric readouts change live (counters, timers, stopwatches, percentages, track positions), either reserve width (`minW(...)` + `textEnd()` / `textCenter()`) or use the fixed-width `digits()` helper until kpui exposes tabular figures.
+- **Consistent units:** Pick one format per app and stick to it (English: `"40%"`, no space before `%`).
+- **Consistency across views:** Checked checklist items must use the same visual treatment in both previews and editors (muted text **and** `lineThrough(true)`).
+- **Avoid orphan punctuation/emoji** in static demo copy by tightening phrasing or wrapping cleanly.
+
+---
+
+## 5. Components, Icons & Surfaces
+
+- **No soft drop shadows** on default consumer-app surfaces (`LOOK.md`). Create hierarchy through subtle surface tone steps (`window` → `surface`), crisp borders (`1.px`), or spacing.
+- **Dividers:**
+  - Use `borderB(1.px); borderColor(...)` instead of mutating `style.borderWidths` manually.
+  - Omit trailing bottom dividers on the last row of a list and around a selected/highlighted row.
+- **Disabled state:** Filled `Primary`/`Danger` buttons should switch to neutral disabled tokens (`bg = palette.track`, `text = palette.textMuted`) rather than applying bare `opacity(0.5f)` to a saturated fill.
+- **Icons:**
+  - Set inherited color on the **parent container** (`textColor(muted)`) whenever a parent defines `hover { textColor(...) }`. Setting `color(...)` directly on `Icon` blocks inheritance and breaks hover feedback.
+  - Document filled vs. outlined SVG paths (until `IconData(path, stroked)` exists).
+  - Optically center asymmetric glyphs such as Play triangles rather than relying purely on bounding-box centers.
+- **Gradients:**
+  - Avoid purple-blue gradients and frosted glass (`LOOK.md`).
+  - Adjacent vertical gradient panels must share the exact same **opaque** edge color (never apply `.withAlpha(...)` to only one side of a seam).
+  - Keep screen-head color washes subtle (15–25% in dark mode, less in light) and use at most one per screen.
+- **Scrolling containers with rounded borders:** Always add `overflowHidden()` so striped rows or progress bars do not poke outside rounded corners. Inset horizontal progress bars inside rounded mini-players (`mx(8.px); roundedFull()`).
+- **Empty states:** Every mutable list or search result (to-dos, chats, notes, history, playlists) must render a calm, helpful empty message rather than blank space.
+- **Redundant handlers:** Put `onClick` on the single logical row/control container, not duplicated on nested visual indicators. The exception is the part that takes the focus: Enter and Space click only the focused element, so that part needs the handler (as the checkbox's box does).
+- **Media placeholders:** Use subtle geometric/layered `canvas` artwork rather than oversized centered initials; never repeat the exact same album/playlist cover on every track row inside a playlist view.
+
+---
+
+## 6. App Architecture & Platform Hygiene
+
+- **One shared theme helper per app suite:** Build default apps from `kpuiThemes(...)` rather than copy-pasting `window`/`surface`/`text` overrides in each app file.
+- **Android launcher:**
+  - Every launcher `<activity>` must declare its own adaptive `android:icon` and `android:roundIcon`.
+  - Include `fontScale` in `android:configChanges` alongside `uiMode|orientation|screenSize|...|density` so system font scaling never destroys in-memory app state.
+  - Provide `values/themes.xml` and `values-night/themes.xml` with matching `windowBackground` (and dedicated dark theme for always-dark apps) to prevent white startup flashes.
+- **Tests:** Keep test-referenced height constants (`HEADER_HEIGHT`, `SEARCH_HEIGHT`, `ROW_HEIGHT`) explicit and documented, and avoid breaking coordinate-based tests without updating them in the same PR.
+
+---
+
+## 7. Known Framework Constraints
+
+Design specs and PRs must respect what kpui currently supports without inventing APIs:
+
+- **No `groupHover`:** Child elements cannot yet fade in when hovering a parent row. Show contextual row actions cleanly (muted tint, active item only) until `groupHover` lands.
+- **No tabular numerals (`tnum`):** Use fixed-width character boxes (`digits()`) or `minW(...)` + `textEnd()`.
+- **No `IconData(path, stroked)` yet:** Callers must pass `stroke(...)` explicitly for outline icons and omit it for filled icons.
+- **Check `main` vs. `origin/main` before theming:** Older snapshots used process-global `ThemeManager`; `origin/main` supports per-window `Themes` passed to `surface(themes)` and reactive `windowSize()` / `windowSizeClass()`.
+
+---
+
+## 8. PR Visual Verification Checklist
+
+Before marking a UI change done:
+
+- [ ] Core/component/app tests pass (`:kpui-core:desktopTest`, `:kpui-components:desktopTest`, `:examples:apps:desktopTest`).
+- [ ] Screenshots regenerated and **actually opened** in:
+  - Light mode (desktop & phone)
+  - Dark mode (desktop & phone)
+  - Relevant interactive states (typing, search, selection, disabled controls, focus ring)
+- [ ] Landscape layout checked for apps supporting rotation (Calculator, Launcher, Clock).
+- [ ] Contrast verified ≥ 4.5:1 for all new/modified text and ≥ 3.0:1 for essential icons/controls.
+- [ ] No unintended hardcoded hex colors, duplicate `drop()` helpers, soft shadows, or gradient seams introduced.
+- [ ] If Android-facing: `./gradlew :examples:android:assembleDebug` succeeds and adaptive icons + dark window backgrounds are verified.

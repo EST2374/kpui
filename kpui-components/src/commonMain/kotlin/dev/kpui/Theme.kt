@@ -43,6 +43,12 @@ data class Metrics(
     val spacingUnit: Px = 4.px,
     val fontSize: Px = 14.px,
     val borderWidth: Px = 1.px,
+    /**
+     * The nearly square top-right corner of the drop shape that kpui's apps give their surfaces
+     * (`rounded(r, dropCorner, r, r)`, docs/LOOK.md). One value per theme, so an app does not
+     * mix 4 and 6 px corners.
+     */
+    val dropCorner: Px = 4.px,
     /** `null` uses the platform's UI font. */
     val fontFamily: String? = null,
 )

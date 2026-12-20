@@ -11,7 +11,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger
   button is drawn in `track` and `textMuted` instead of half transparent. `slider` takes
   `thumbSize` (16 px) and `showThumb` (true); without a thumb it is its bar alone, and in a
-  dark theme the thumb has no ring.
+  dark theme the thumb has no ring. `Metrics.dropCorner` (4 px) is the nearly square corner of
+  the drop shape (docs/LOOK.md), so apps take it from the theme.
 - `kpui-web`: a browser without WebGPU draws with WebGL 2 instead of on the CPU.
   `WebGlRenderer` draws the GPU renderer's frames from the same shaders written in GLSL, with
   the instances in textures; `BrowserWindow` picks WebGPU, WebGL 2 or the CPU, in that order,
