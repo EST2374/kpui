@@ -320,7 +320,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val last = messages.lastOrNull()
         if (last != null && conversation.at > last.at + 60_000L) {
             div {
-                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); rounded(12.px); bg(palette.surface); flexNone()
+                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); drop(14f); bg(palette.surface); flexNone()
                 icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.textMuted); flexNone() }
                 val beside = model.mode == MessagesMode.Beside
                 text(
@@ -810,7 +810,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             if (progress != null) {
                 div {
-                    id("backup-progress"); col(); gap(8.px); p(14.px); rounded(12.px); bg(palette.surface)
+                    id("backup-progress"); col(); gap(8.px); p(14.px); drop(14f); bg(palette.surface)
                     val what = if (progress.restoring) "Restoring" else "Saving"
                     val count = if (progress.total > 0) "${progress.done} of ${progress.total}" else "${progress.done}"
                     text("$what… $count") { size(14.px) }
@@ -819,7 +819,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             model.backupResult?.let { result ->
                 div {
-                    id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); rounded(12.px); bg(palette.accent.withAlpha(0.10f))
+                    id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); drop(14f); bg(palette.accent.withAlpha(0.10f))
                     text(result) { flex1(); size(14.px) }
                 }
             }
@@ -854,7 +854,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         div {
             id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
             div {
-                id("chat-mode"); col(); gap(4.px); p(14.px); rounded(12.px); bg(palette.surface)
+                id("chat-mode"); col(); gap(4.px); p(14.px); drop(14f); bg(palette.surface)
                 val (title, body) = when (model.mode) {
                     MessagesMode.Default -> "Now: kpui is your messages app" to
                         "The phone has chat turned off, and everything comes as SMS and MMS. To get chats back, make " +

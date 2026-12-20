@@ -410,3 +410,6 @@ verify on `origin/main`:
   in Photos, Messages, the database tool and the access pages are Medium instead of SemiBold,
   as `LOOK.md` asks. Music, Chat and the launcher keep their own bold type on purpose: they
   follow the apps they are modelled on.
+- [x] Same branch: the maps' place card, search results and zoom buttons and the messages'
+  info cards (chat mode, backup progress and result, the RCS note) take the drop shape;
+  pictures, search pills and bubbles stay round.
