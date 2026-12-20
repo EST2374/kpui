@@ -11,6 +11,7 @@ import dev.kpui.NotificationStyle
 import dev.kpui.RecordedNotifications
 import dev.kpui.SettingsStore
 import dev.kpui.Nav
+import dev.kpui.StateSaver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.util.TimeZone
@@ -148,6 +149,30 @@ class ClockModel(
 
     /** The screens: the pages, and an editor or a list over them. */
     val nav = Nav<ClockScreen>(ClockScreen.Pages)
+
+    /**
+     * Keeps the screens across Android dropping the activity (`KpuiView.keepState`); the page
+     * is kept in the settings already. An alarm being edited does not come back, since its
+     * changes lived only here. A model that outlived the activity (the process stayed) keeps
+     * its own screens, the editor among them.
+     */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                ClockScreen.Pages -> "pages"
+                ClockScreen.EditAlarm -> null
+                ClockScreen.AddCity -> "city"
+            }
+        },
+        decode = { text ->
+            when (text) {
+                "pages" -> ClockScreen.Pages
+                "city" -> ClockScreen.AddCity
+                else -> null
+            }
+        },
+        restore = { screens -> if (!nav.canPop) nav.reset(screens) },
+    )
 
     // -----------------------------------------------------------------------------------------
     // Alarms

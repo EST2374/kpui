@@ -1803,6 +1803,36 @@ public final class dev/kpui/SavedProperty : kotlin/properties/ReadWriteProperty 
 	public fun setValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;Ljava/lang/Object;)V
 }
 
+public final class dev/kpui/SavedState {
+	public static final field Companion Ldev/kpui/SavedState$Companion;
+	public fun <init> ()V
+	public final fun encode ()Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBoolean (Ljava/lang/String;)Ljava/lang/Boolean;
+	public final fun getFloat (Ljava/lang/String;)Ljava/lang/Float;
+	public final fun getInt (Ljava/lang/String;)Ljava/lang/Integer;
+	public final fun getKeys ()Ljava/util/Set;
+	public final fun getLong (Ljava/lang/String;)Ljava/lang/Long;
+	public final fun getState (Ljava/lang/String;)Ldev/kpui/SavedState;
+	public final fun getString (Ljava/lang/String;)Ljava/lang/String;
+	public final fun getStrings (Ljava/lang/String;)Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isEmpty ()Z
+	public final fun putBoolean (Ljava/lang/String;Z)V
+	public final fun putFloat (Ljava/lang/String;F)V
+	public final fun putInt (Ljava/lang/String;I)V
+	public final fun putLong (Ljava/lang/String;J)V
+	public final fun putState (Ljava/lang/String;Ldev/kpui/SavedState;)V
+	public final fun putString (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun putStrings (Ljava/lang/String;Ljava/util/List;)V
+	public final fun remove (Ljava/lang/String;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/SavedState$Companion {
+	public final fun decode (Ljava/lang/String;)Ldev/kpui/SavedState;
+}
+
 public final class dev/kpui/Scene {
 	public fun <init> ()V
 	public final fun add (Ldev/kpui/DrawOp;)V
@@ -2109,6 +2139,11 @@ public final class dev/kpui/StaleRead {
 public final class dev/kpui/StateProperty : kotlin/properties/ReadWriteProperty {
 	public fun getValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;)Ljava/lang/Object;
 	public fun setValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;Ljava/lang/Object;)V
+}
+
+public abstract interface class dev/kpui/StateSaver {
+	public abstract fun restore (Ldev/kpui/SavedState;)V
+	public abstract fun save (Ldev/kpui/SavedState;)V
 }
 
 public final class dev/kpui/Style {
@@ -2858,6 +2893,7 @@ public final class dev/kpui/Window {
 	public final fun focusAccessibilityNode (I)Z
 	public final fun focusNext ()V
 	public final fun focusPrevious ()V
+	public final fun forgetState (Ljava/lang/String;)V
 	public final fun get (Ldev/kpui/Inherited;)Ljava/lang/Object;
 	public final fun getAcceptsMultiLineText ()Z
 	public final fun getAcceptsTextInput ()Z
@@ -2897,6 +2933,7 @@ public final class dev/kpui/Window {
 	public final fun isFocused (Ldev/kpui/ElementId;)Z
 	public final fun isHovered (Ldev/kpui/ElementId;)Z
 	public final fun isTouchScrolling ()Z
+	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public final fun keyBindingsFor (Ldev/kpui/Action;)Ljava/util/List;
 	public final fun keyBindingsFor (Ldev/kpui/Action;Ldev/kpui/ElementId;)Ljava/util/List;
 	public final fun keyDown (Ljava/lang/String;Ldev/kpui/Modifiers;Z)Z
@@ -2924,7 +2961,9 @@ public final class dev/kpui/Window {
 	public final fun requestAnimationFrame ()V
 	public final fun requestFrame ()V
 	public final fun requestFrameAfter (J)V
+	public final fun restoreState (Ldev/kpui/SavedState;)V
 	public final fun revealFocused ()V
+	public final fun saveState ()Ldev/kpui/SavedState;
 	public final fun scroll (FFFFLdev/kpui/Modifiers;Z)Z
 	public static synthetic fun scroll$default (Ldev/kpui/Window;FFFFLdev/kpui/Modifiers;ZILjava/lang/Object;)Z
 	public final fun scrollIntoView (Ldev/kpui/ElementId;Ldev/kpui/Rect;)V

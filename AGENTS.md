@@ -260,8 +260,7 @@ Each gap below has an issue; the smaller ones carry the labels `good first issue
 `help wanted`.
 
 IME composition on
-Android (M7, part 2); saving view state across an
-Android activity's recreation; touch gestures beyond tap and scroll;
+Android (M7, part 2); touch gestures beyond tap and scroll;
 the GPU renderer's windows on macOS and Windows (M5b); iOS; Safari, which nobody has checked
 (M10 left it out); screen readers on the desktop (M8). The larger items have
 milestones with designs and acceptance criteria in

@@ -24,6 +24,8 @@ class GalleryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { GalleryView(model) }
+        // The screens come back after Android dropped the activity in the background.
+        view.keepState("screens", model.stateSaver())
     }
 
     // Each time it comes to the front, since the user may have changed what it may do in the

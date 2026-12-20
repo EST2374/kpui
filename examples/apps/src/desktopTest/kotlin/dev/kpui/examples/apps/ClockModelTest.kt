@@ -53,6 +53,27 @@ class ClockModelTest {
     }
 
     @Test
+    fun theScreensComeBackButNotAnAlarmBeingEdited() {
+        // Issue #28: an editor's changes lived only in the model that is gone.
+        val model = model()
+        model.openAddCity()
+        val withCity = model.stateSaver()
+        val fresh = model()
+        withCity.saveInto(fresh.stateSaver())
+        assertEquals(listOf(ClockScreen.Pages, ClockScreen.AddCity), fresh.nav.stack)
+
+        model.nav.pop()
+        model.newAlarm()
+        val other = model()
+        model.stateSaver().saveInto(other.stateSaver())
+        assertEquals(listOf<ClockScreen>(ClockScreen.Pages), other.nav.stack)
+
+        // The model of the process outlived the activity: it keeps its own screens.
+        withCity.saveInto(model.stateSaver())
+        assertEquals(ClockScreen.EditAlarm, model.nav.top)
+    }
+
+    @Test
     fun anAlarmOnWeekdaysRingsMondayNotSaturday() {
         val wednesday = Alarm(1, 7, 0, Alarm.WEEKDAYS)
         assertEquals(at(2026, 12, 7, 7), wednesday.next(at(2026, 12, 5, 6), vienna), "Saturday morning: Monday")

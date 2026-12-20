@@ -115,6 +115,25 @@
     <tr><td><code>button.primary</code></td><td>one variant: <code>.default</code>, <code>.primary</code>, <code>.ghost</code>, <code>.danger</code></td></tr>
   </tbody>
 </table>
+<h2 id="icon-button">Icon button</h2>
+<p><code>iconButton(icon, label)</code> is a round button with an icon and no text, for toolbars and bars: back, search, more. <code>icon</code> is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>; <code>label</code> is what a screen reader says. <code>selected = true</code> draws the icon in the accent colour, for a toggle that is on. It is as tall as a button; a phone's 48 pixel target is <code>size(48.px); p(12.px)</code>, since the icon fills the box inside its padding.</p>
+<pre class="code"><code class="language-kotlin">class IconButtonSample : View() {
+    private var starred by state(false)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        iconButton(&quot;M15 5l-7 7 7 7&quot;, &quot;Back&quot;) { onClick { } }
+        iconButton(STAR, &quot;Star&quot;, selected = starred, filled = true) {
+            onClick { starred = !starred }
+        }
+    }
+
+    private companion object {
+        const val STAR = &quot;M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z&quot;
+    }
+}</code></pre>
+<p>Style selectors: <code>iconbutton</code>, and <code>iconbutton.selected</code> while it is selected.</p>
+
 <p class="next">Next: <a href="selection.html">Checkbox, radio and switch</a></p>
     </main>
   </div>
