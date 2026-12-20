@@ -413,3 +413,5 @@ verify on `origin/main`:
 - [x] Same branch: the maps' place card, search results and zoom buttons and the messages'
   info cards (chat mode, backup progress and result, the RCS note) take the drop shape;
   pictures, search pills and bubbles stay round.
+- [x] Same branch: the photo editor's "Save copy" is neutral while there is nothing to save,
+  instead of a faded accent.

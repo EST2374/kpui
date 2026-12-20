@@ -1262,10 +1262,16 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 id("edit-save")
-                h(44.px); px(18.px); center(); cursorPointer()
-                drop(theme.palette.accent, radius = 22f)
-                if (!edit.isNone && !editor.saving) onClick { editor.save() } else opacity(0.5f)
-                text(if (editor.saving) "Saving…" else "Save copy") { size(15.px); weight(FontWeight.Medium); color(theme.palette.onAccent) }
+                h(44.px); px(18.px); center()
+                // Off is neutral on the editor's dark ground, as the components' disabled
+                // primary buttons are, not a faded accent whose text no longer reads.
+                val enabled = !edit.isNone && !editor.saving
+                drop(if (enabled) theme.palette.accent else White.withAlpha(0.12f), radius = 22f)
+                if (enabled) cursorPointer()
+                onClick { if (enabled) editor.save() }
+                text(if (editor.saving) "Saving…" else "Save copy") {
+                    size(15.px); weight(FontWeight.Medium); color(if (enabled) theme.palette.onAccent else White.withAlpha(0.5f))
+                }
             }
         }
         val size = windowSize()
