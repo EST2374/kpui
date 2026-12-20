@@ -1032,3 +1032,35 @@ to press, and the `VirtualClock` let a test wait out the long press.
     works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
     `Styled`, which would make the page a box of its own that the picture, the paper and the
     marks simply fill.
+128. **A view cannot ask how large its box is (W8).** Which tiles a map shows follows from
+    the size of its box, and `render` does not know it. The map takes `windowSize()`, which
+    is never too small, and so asks for a few tiles under the card beside the box; the
+    gestures take the real box from their events. *Would help:* the size of the last layout
+    in `render` (an `onSize { }` that sets state, or a builder that hands the box's size to
+    its block), which a chart, a grid of photos and a page of a PDF would use as well.
+129. **Whether a picture is loaded is not something a view may read (W8).** After zooming
+    in, the map was to show the loaded tiles of the level above under the ones still on
+    their way, so `render` asked `Kpui.images.cached(key)`. The stale-read check said so at
+    once, and rightly: a tile that arrives changes what `render` returns without any state
+    changing. The model now keeps the level that was left as state and the map draws that
+    level underneath, loaded or not. *Would help:* `img(request, until = other)`, a second
+    request shown until the first has come, which a photo's thumbnail under its full
+    picture needs too.
+130. **A picture that failed stays failed (W8).** Without a connection every tile fails, and
+    `ImageLoader` then leaves those keys alone, which is right for a broken file and wrong
+    for a tile. The model walks the tiles in view, calls `forget` for the failed ones and
+    counts a state up so that the map renders and asks again, when the app comes to the
+    front and at most every five seconds while the map is moved. *Would help:* a request
+    that can say "try me again" (`retryAfterMillis`), or `ImageLoader.retry(keys)` that
+    also invalidates the elements showing them.
+131. **A fling is a loop in the model (W8).** As for the camera's swipe (118), the drag is
+    `onMouseDown`, `onMouseMove`, `onMouseUp` and two flags, one of them only to drop the
+    click that ends a drag. The glide after the finger lifts and the zoom of a double tap
+    are coroutines that wait 16 ms and move the camera, since nothing calls an app once a
+    frame: `animate` moves a style, not a value of the app. *Would help:* `onDrag` with the
+    lift's velocity, and a value that glides (`animated(0f)` in an entity, with a fling's
+    decay as one of its curves).
+132. **What made W8 easy:** a tile is an `ImageRequest` of twenty lines, and the loader did
+    the rest: a few at a time, none twice, cancelled when the map has moved on, kept within
+    its memory. Placing everything from one element in the box's middle (`left(50.percent)`,
+    `top(50.percent)`, no size) made the tiles, the dot and the pin plain `left` and `top`.

@@ -1,0 +1,143 @@
+package dev.kpui.examples.android
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.Looper
+import dev.kpui.Kpui
+import dev.kpui.android.KpuiView
+import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.maps.GeoPoint
+import dev.kpui.examples.apps.maps.MapFix
+import dev.kpui.examples.apps.maps.MapsModel
+import dev.kpui.examples.apps.maps.MapsPlatform
+import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.TileStore
+import dev.kpui.examples.apps.maps.UrlHttp
+import java.io.File
+
+/**
+ * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap's tiles, kept in the app's
+ * cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
+ * (no Google services), and `geo:` links from other apps. Android may empty the cache
+ * directory when the phone runs short of space; the tiles then come from the server again.
+ */
+class MapsActivity : Activity() {
+    private lateinit var view: KpuiView
+    private val store by lazy { TileStore(File(cacheDir, "map-tiles")) }
+    private val model by lazy {
+        MapsModel(UrlHttp(), store, Kpui.settings("maps"), AndroidMaps(this), AndroidAsker(this) { view })
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        view = setKpuiContent { MapsView(model) }
+        // A link is shown once: after the activity was made anew, the map is where it was left.
+        if (savedInstanceState == null) intent?.dataString?.let(model::open)
+        Thread({ store.trim() }, "kpui-maps-trim").start()
+    }
+
+    // Another app sent another place while this one was open.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let(model::open)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        model.resume()
+    }
+
+    // Nobody looks: the phone is not asked where it is.
+    override fun onPause() {
+        model.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) model.release()
+        super.onDestroy()
+    }
+}
+
+/**
+ * Where the phone is, from the providers Android has without Google's services: the fused one
+ * where the phone has it (Android 12), else GPS and the network side by side. With only the
+ * rough location allowed, Android blurs what they say by itself.
+ */
+private class AndroidMaps(private val activity: Activity) : MapsPlatform {
+    private val manager = activity.getSystemService(LocationManager::class.java)
+
+    @Suppress("MissingPermission")
+    override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
+        val listener = object : LocationListener {
+            private var best: Location? = null
+
+            override fun onLocationChanged(location: Location) {
+                // GPS and the network take turns: a rougher word does not replace a finer one
+                // that is still fresh, or the dot would jump between the two.
+                val kept = best
+                val rougher = kept != null && location.hasAccuracy() && kept.hasAccuracy() && location.accuracy > kept.accuracy * 1.5f
+                if (rougher && location.time - kept!!.time < FRESH_MILLIS) return
+                best = location
+                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f))
+            }
+
+            // Not optional before Android 11.
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+
+            override fun onProviderEnabled(provider: String) {}
+
+            override fun onProviderDisabled(provider: String) {}
+        }
+        val enabled = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())
+        // What the phone knew last shows at once, when it is not older than a few minutes.
+        enabled.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+            ?.takeIf { System.currentTimeMillis() - it.time < LAST_KNOWN_MILLIS }
+            ?.let(listener::onLocationChanged)
+        val providers = if (FUSED in enabled) {
+            listOf(FUSED)
+        } else {
+            enabled.filter { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }
+        }
+        for (provider in providers) {
+            // A provider the granted permission does not cover refuses; the others still tell.
+            runCatching { manager.requestLocationUpdates(provider, UPDATE_MILLIS, UPDATE_METRES, listener, Looper.getMainLooper()) }
+        }
+        return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
+    }
+
+    override fun open(link: String): Boolean {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+        return try {
+            if (link.startsWith("geo:")) {
+                // Any app that shows places, but not this one again.
+                val chooser = Intent.createChooser(view, null)
+                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(activity, MapsActivity::class.java)))
+                activity.startActivity(chooser)
+            } else {
+                activity.startActivity(view)
+            }
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    private companion object {
+        const val FUSED = "fused"
+        const val UPDATE_MILLIS = 2_000L
+        const val UPDATE_METRES = 2f
+        const val FRESH_MILLIS = 10_000L
+        const val LAST_KNOWN_MILLIS = 5 * 60_000L
+    }
+}

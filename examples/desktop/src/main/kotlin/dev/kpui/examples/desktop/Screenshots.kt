@@ -1180,6 +1180,62 @@ private fun appShots(shot: Shot) {
     pdf("pdf-landscape", ThemeMode.Light, width = 800) { model, _ -> model.show(dev.kpui.examples.apps.pdf.SamplePdf.LANDSCAPE) }
     pdf("pdf-locked-dark", ThemeMode.Dark, locked = true)
 
+    // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
+    // results, the place chosen from them with its card, the phone's place, the settings, and
+    // the map at a desktop window's width.
+    fun maps(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, zoom: Float = 15f, step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        val server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
+        val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t$zoom"), "maps-shot-$name")
+        val phone = object : dev.kpui.examples.apps.maps.MapsPlatform {
+            override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit): AutoCloseable {
+                onFix(dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f))
+                return AutoCloseable { }
+            }
+
+            override fun open(link: String) = true
+        }
+        val user = object : dev.kpui.examples.apps.PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
+            step(model, window)
+            // The tiles are drawn off the UI thread: wait until none is on its way.
+            for (attempt in 0 until 400) {
+                window.advance(0)
+                window.renderFrame()
+                if (Kpui.images.pendingCount == 0) break
+                Thread.sleep(10)
+            }
+            // Past the fade of a card or a panel.
+            window.advance(300)
+            window.renderFrame()
+        }
+    }
+    maps("maps", ThemeMode.Light)
+    maps("maps-search-dark", ThemeMode.Dark) { model, window ->
+        model.type("r")
+        model.submit()
+        window.advance(0)
+    }
+    maps("maps-place", ThemeMode.Light) { model, window ->
+        model.type("museum")
+        model.submit()
+        window.advance(0)
+        model.results?.firstOrNull()?.let(model::choose)
+    }
+    maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
+        model.locate()
+        window.advance(0)
+    }
+    maps("maps-settings", ThemeMode.Light) { model, window ->
+        model.openSettings()
+        window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+    }
+    maps("maps-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f)
+    maps("maps-far", ThemeMode.Light, zoom = 5f)
+
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).
     // And transparent, with dark and with light type, at noon.
