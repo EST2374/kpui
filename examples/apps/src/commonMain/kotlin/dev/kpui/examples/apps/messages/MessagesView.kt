@@ -457,7 +457,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     // The round field around it is the look: the text area itself shows nothing.
                     bg(Color.Transparent); border(0.px, Color.Transparent)
                     hover { borderColor(Color.Transparent) }
-                    focus { borderColor(Color.Transparent); shadow(Color.Transparent, blur = 0.px, spread = 0.px) }
+                    // shadowNone, not a transparent shadow: shadow() adds to the field's focus
+                    // ring, which then showed as a square frame inside the round field (#342).
+                    focus { borderColor(Color.Transparent); shadowNone() }
                 }) { model.editDraft(it) }
                 if (attaches) {
                     fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
