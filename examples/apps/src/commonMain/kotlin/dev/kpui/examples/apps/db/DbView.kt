@@ -62,16 +62,18 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
         table.rows?.let { text(it.toString()) { size(12.px); color(palette.textMuted) } }
     }
 
-    private fun Div.tableChip(table: TableInfo) = div {
+    // The components' chip with the table's row count after its name, in the apps' drop shape.
+    private fun Div.tableChip(table: TableInfo): Div {
         val palette = theme.palette
-        id("table-${table.name}")
-        row(); itemsCenter(); gap(6.px); h(34.px); px(12.px); cursorPointer(); flexNone()
-        role(Role.Button); label("Open ${table.name}")
-        drop(if (model.table == table.name) palette.accent else palette.surface, 10f)
-        onClick { model.open(table.name) }
         val on = model.table == table.name
-        text(table.name) { size(13.px); color(if (on) palette.onAccent else palette.text) }
-        table.rows?.let { text(it.toString()) { size(12.px); color(if (on) palette.onAccent.withAlpha(0.8f) else palette.textMuted) } }
+        return chip(table.name, selected = on) {
+            id("table-${table.name}")
+            h(34.px); border(0.px); textSize(13.px); fontWeight(FontWeight.Normal); focusable(false)
+            label("Open ${table.name}")
+            drop(if (on) palette.accent else palette.surface, 10f)
+            onClick { model.open(table.name) }
+            table.rows?.let { text(it.toString()) { size(12.px); color(if (on) palette.onAccent.withAlpha(0.8f) else palette.textMuted) } }
+        }
     }
 
     private fun Div.main() {

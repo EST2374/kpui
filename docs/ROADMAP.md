@@ -70,9 +70,9 @@ in parallel on branches of their own.
    The first further renderer back end is WebGL 2 in the browser (2026-12-19, under M10):
    the GPU renderer's shaders exist in GLSL ES 3.00 since, which OpenGL ES 3 on Android and on
    the native desktop reads too.
-   The component set followed on 2026-12-19 with `snackbar`, which the notes and files apps
-   had each built by hand. Next, each once an app needs it: chips, a date and time picker, a
-   bottom navigation bar.
+   The component set followed on 2026-12-19 with `snackbar`, `iconButton` and `chip`, which
+   the example apps had each built by hand. Next, each once an app needs it: a date and time
+   picker, a bottom navigation bar.
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to

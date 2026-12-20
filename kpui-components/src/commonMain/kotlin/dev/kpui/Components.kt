@@ -294,6 +294,83 @@ private fun buildIconButton(
     return button
 }
 
+/**
+ * A small rounded button with a short label that can be selected: one of a few choices shown
+ * side by side (a converter's categories, a set of filters, the tables of a database). A
+ * [selected] chip is filled with the accent colour. [icon], SVG path data on a 24-unit grid,
+ * goes before the label as an outline. Add the click handler in the block:
+ *
+ * ```
+ * for (unit in Units.entries) {
+ *     chip(unit.label, selected = unit == chosen) { onClick { chosen = unit } }
+ * }
+ * ```
+ *
+ * The chip only shows whether it is selected; which chips may be selected together is the
+ * caller's. A screen reader hears it as a button that is selected or not. Style rules: `chip`,
+ * then `chip.selected` while it is selected.
+ */
+fun chip(
+    label: String,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    icon: String? = null,
+    block: Div.() -> Unit = {},
+): Div = buildChip(label, selected, enabled, icon, block)
+
+/** Adds a [chip] to this element. */
+fun ParentElement.chip(
+    label: String,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    icon: String? = null,
+    block: Div.() -> Unit = {},
+): Div = add(buildChip(label, selected, enabled, icon, block))
+
+private fun buildChip(
+    label: String,
+    on: Boolean,
+    enabled: Boolean,
+    svgPath: String?,
+    block: Div.() -> Unit,
+): Div {
+    val current = theme
+    val palette = current.palette
+    val metrics = current.metrics
+    val chip = Div()
+    chip.apply {
+        row(); center(); gap(6.px); flexNone()
+        h(metrics.controlHeight); px(12.px)
+        roundedFull()
+        textSize((metrics.fontSize.value - 1f).px); medium()
+        cursorPointer()
+        focusable()
+        enabled(enabled)
+        role(Role.Button)
+        selected(on)
+        if (on) {
+            val hovered = palette.accent.emphasize(0.10f)
+            bg(palette.accent); border(metrics.borderWidth, palette.accent)
+            textColor(palette.onAccent)
+            hover { bg(hovered); borderColor(hovered) }
+            active { bg(palette.accent.emphasize(0.20f)) }
+        } else {
+            bg(palette.surface); border(metrics.borderWidth, palette.border)
+            textColor(palette.text)
+            hover { bg(palette.surfaceHover); borderColor(palette.borderStrong) }
+            active { bg(palette.surfacePressed) }
+        }
+        focusVisible { focusRing(palette) }
+        whenDisabled { opacity(0.5f) }
+        if (svgPath != null) icon(svgPath) { size(16.px); stroke(1.8f); flexNone() }
+        text(label) { ellipsis() }
+        current.styles.apply(this, "chip")
+        if (on) current.styles.apply(this, "chip.selected")
+        block()
+    }
+    return chip
+}
+
 // ---------------------------------------------------------------------------------------------
 // Checkbox and radio button
 // ---------------------------------------------------------------------------------------------

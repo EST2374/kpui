@@ -53,6 +53,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Style rules `iconbutton` and `iconbutton.selected`. The chat, notes, files, logs and
   calculator examples use it instead of their own, and their icon buttons now have a label for
   screen readers and keep the focus where it was (roadmap step 5, the component set).
+- `kpui-components`: `chip(label, selected)`, a small rounded button for one of a few choices
+  side by side, filled with the accent colour while selected, with an optional leading icon.
+  Style rules `chip` and `chip.selected`. The calculator's converter categories and scientific
+  groups and the database client's tables use it.
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
 - The camera example records videos (with sound, a light, the self-timer and the volume

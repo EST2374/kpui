@@ -118,6 +118,20 @@
     <tr><td><code>switch.thumb</code></td><td>the knob</td></tr>
   </tbody>
 </table>
+<h2 id="chips">Chips</h2>
+<p><code>chip(label, selected)</code> is a small rounded button for one of a few choices shown side by side: a converter's units, a set of filters, the tables of a database. A selected chip is filled with the accent colour. It only shows whether it is selected; whether one or several may be selected is up to the caller. <code>icon</code> puts an outlined icon before the label.</p>
+<pre class="code"><code class="language-kotlin">class ChipsSample : View() {
+    private var unit by state(&quot;Metres&quot;)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        for (choice in listOf(&quot;Metres&quot;, &quot;Feet&quot;, &quot;Miles&quot;)) {
+            chip(choice, selected = choice == unit) { onClick { unit = choice } }
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>chip</code>, and <code>chip.selected</code> while it is selected.</p>
+
 <p class="next">Next: <a href="sliders.html">Slider and progress</a></p>
     </main>
   </div>
