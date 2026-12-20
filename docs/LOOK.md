@@ -49,8 +49,10 @@ What people are used to, not a brand colour:
 
 - Light: an off-white window (`#F4F4F2`), white surfaces, near-black text (`#111111`).
 - Dark: a near-black window (`#111111`), dark grey surfaces (`#1F1F1F`), white text.
-- One calm accent: green `#2E8B57` with white on it. In the phone app it marks calling (the
-  call button, outgoing calls); other apps may pick another calm accent, never a loud one.
+- One calm accent: kpui's green, `#246F45` with white on it in light themes and `#4CB87A`
+  with `#0A1F14` on it in dark ones (`KpuiGreen` and `kpuiThemes()` in the apps' `Common.kt`;
+  the first green, `#2E8B57`, stayed under 4.5:1 for text). In the phone app it marks calling
+  (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
 - The chosen tab is a neutral raised block in the drop shape, not a coloured one.
 - Red only for what is wrong or missed (`palette.danger`).
 

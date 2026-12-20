@@ -8,7 +8,8 @@ import dev.kpui.*
  */
 object AppIcons {
     /** Filled. */
-    const val Play = "M7 4.5v15l13-7.5z"
+    // Moved right by about a unit, so the triangle's middle, not its box, is in the centre.
+    const val Play = "M8.2 4.5v15l12.6-7.5z"
 
     /** Filled. */
     const val Pause = "M6 4h4v16H6zM14 4h4v16h-4z"
@@ -72,6 +73,55 @@ object AppIcons {
     const val Convert = "M4 8h13M17 8l-3.5-3.5M17 8l-3.5 3.5M20 16H7M7 16l3.5-3.5M7 16l3.5 3.5"
 }
 
+/**
+ * kpui's calm green (docs/LOOK.md), in the shades that pass WCAG AA: [Light] with white on it
+ * on light pages (6.1:1 on white, 5.6:1 on the window), [Dark] with [OnDark] on it on dark ones
+ * (7.6:1 on the window, 6.6:1 on a surface, 6.9:1 for the text on it).
+ */
+object KpuiGreen {
+    val Light = rgb(0x246F45)
+    val Dark = rgb(0x4CB87A)
+    val OnDark = rgb(0x0A1F14)
+}
+
+/**
+ * The default apps' light and dark theme (docs/LOOK.md): an off-white or near-black window,
+ * white or dark grey surfaces, and one calm accent, kpui's green unless an app picks another.
+ * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]).
+ */
+fun kpuiThemes(
+    mode: ThemeMode = ThemeMode.System,
+    accentLight: Color = KpuiGreen.Light,
+    onAccentLight: Color = Color.White,
+    accentDark: Color = KpuiGreen.Dark,
+    onAccentDark: Color = KpuiGreen.OnDark,
+    snackbars: Boolean = false,
+): Themes {
+    fun Theme.finish(): Theme = if (snackbars) withAppSnackbars() else this
+    val light = Theme.light().withAccent(accentLight, onAccentLight)
+    val dark = Theme.dark().withAccent(accentDark, onAccentDark)
+    return Themes(
+        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).finish(),
+        dark = dark.copy(palette = dark.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).finish(),
+        mode = mode,
+    )
+}
+
+/**
+ * kpui's drop ("Tropfen"): every corner rounded by [radius] except the top-right one, which
+ * stays nearly square ([Metrics.dropCorner]). Round enough to sit beside the launcher, odd
+ * enough to be recognised.
+ */
+fun <S : Styled> S.drop(radius: Float = 14f): S {
+    val r = radius.px
+    return rounded(r, theme.metrics.dropCorner, r, r)
+}
+
+/** The [drop] shape filled with [fill]. */
+fun Div.drop(fill: Color, radius: Float = 14f) {
+    drop(radius); bg(fill)
+}
+
 /** A round picture made of initials on a colour picked by [hue], for people without a photo. */
 fun avatar(name: String, hue: Float, diameter: Px): Div = div {
     size(diameter); roundedFull(); flexNone(); row(); center()
@@ -122,11 +172,12 @@ internal fun formatDuration(seconds: Int): String {
 fun Theme.withAppSnackbars(): Theme = copy(
     styles = styles.extend {
         rule("snackbar") {
-            rounded(18.px, 4.px, 18.px, 18.px); minH(52.px); pl(18.px); shadowNone()
+            drop(18f); minH(52.px); pl(18.px); shadowNone()
             bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222)); textColor(Color.White)
         }
         rule("snackbar.action") {
-            h(40.px); px(14.px); rounded(14.px, 4.px, 14.px, 14.px); textColor(rgb(0x7FD1A2))
+            // The dark theme's green: the bar is dark in both themes (6.4:1 and more on it).
+            h(40.px); px(14.px); drop(14f); textColor(KpuiGreen.Dark)
         }
     },
 )

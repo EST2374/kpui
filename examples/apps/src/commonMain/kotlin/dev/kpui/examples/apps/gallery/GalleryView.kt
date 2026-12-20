@@ -7,7 +7,7 @@ import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.drop
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
