@@ -1146,3 +1146,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
     bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
+146. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
+    lies below the day's scene, out of sight on a phone, so the most severe warning is also a
+    line under the temperature. That line would best scroll the page to the card, but an app
+    cannot ask for that by the card's id: `scrollIntoView` is the window's, for focus and
+    carets, and a `ScrollHandle` scrolls by pixels, which the app does not know for an
+    element. The line opens the first warning in place instead. *Would help:*
+    `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
+    wall and scrolls by pixels to read the card's end.

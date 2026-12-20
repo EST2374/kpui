@@ -1481,7 +1481,19 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
   widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
   also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
-  Left: warnings, rain radar, and a forecast for the next hour by the minute.
+  Left: rain radar, and a forecast for the next hour by the minute.
+  **Warnings** (2026-12-20): Open-Meteo has none, so they come from
+  [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
+  account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by
+  its position, in English as the app's other texts. It covers Austria only, so places outside
+  it are not asked about; MeteoAlarm would cover Europe, but by warning regions that need their
+  outlines to find a place in. Wind, rain, snow, black ice, thunderstorms, heat and cold in
+  yellow, orange and red: a card under the weather now with each warning's level colour (the
+  sun's amber, the theme's danger, and between them), when it holds on the place's clock
+  ("Until 07:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
+  severe also as a line under the temperature. Fetched after the forecast and kept with it,
+  so they show offline until they are over. Two cases in `WeatherTest`, pictures in
+  `examples/apps/build/weather/`. Not yet checked on a phone.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the

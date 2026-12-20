@@ -14,8 +14,8 @@ import kotlin.math.roundToInt
 /** The weather's accent: kpui's calm green. */
 private val weatherAccent = rgb(0x2E8B57)
 
-/** The sun, and the bolt of a thunderstorm. */
-private val sunColor = rgb(0xE9A23B)
+/** The sun, and the bolt of a thunderstorm; also a yellow warning (WarningsView.kt). */
+internal val sunColor = rgb(0xE9A23B)
 
 /** The moon at night. */
 private val moonColor = rgb(0x9AA8C4)
@@ -137,6 +137,9 @@ class WeatherView(
     // The units the user picked; render reads them, so a change draws the page again.
     private val units: WeatherUnits get() = model.units
 
+    // The warnings shown in full, by warningKey; a tap opens and closes one.
+    private var openWarnings: Set<String> by state(emptySet())
+
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
 
@@ -191,6 +194,9 @@ class WeatherView(
                 div {
                     id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
                     now(place, forecast, at)
+                    warningsCard(model.warningsFor(place), forecast, model.now, model.warningService.credit, openWarnings) { key ->
+                        openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
+                    }
                     hours(forecast)
                     days(forecast)
                     details(forecast)
@@ -270,6 +276,8 @@ class WeatherView(
                 else -> age
             }
             text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px) }
+            // The most severe warning up here, where it is seen; the card below has them all.
+            warningLine(model.warningsFor(place))
             if (shown.size > 1) {
                 div {
                     row(); gap(6.px); mt(12.px); selfCenter()
