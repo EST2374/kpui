@@ -153,12 +153,13 @@ data class Theme(
                 border = rgb(0x3B3E46),
                 borderStrong = rgb(0x555A65),
                 accent = rgb(0x4C8DFF),
-                onAccent = rgb(0xFFFFFF),
+                // Dark text: white on these lighter fills stays under 4.5:1 (3.2:1 and 3.6:1).
+                onAccent = rgb(0x0F1218),
                 danger = rgb(0xE5584D),
-                onDanger = rgb(0xFFFFFF),
+                onDanger = rgb(0x150A0A),
                 focusRing = rgb(0x4C8DFF).withAlpha(0.45f),
                 selection = rgb(0x4C8DFF).withAlpha(0.35f),
-                track = rgb(0x3B3E46),
+                track = rgb(0x34373F),
             ),
         )
     }
@@ -175,7 +176,9 @@ data class Theme(
  * `slider`, `slider.track`, `slider.fill`, `slider.thumb`, `textfield`, `progress`,
  * `progress.fill`, `card`, `divider`, `menu`, `menu.item`, `menu.item.danger`, `menu.separator`,
  * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `snackbar`, `snackbar.action`, `iconbutton`,
- * `iconbutton.selected`, `navhost`, `navhost.screen`. Any other name is a class you apply with
+ * `iconbutton.selected`, `chip`, `chip.selected`, `navigationbar`, `navigationitem`,
+ * `navigationitem.selected`, `timepicker`, `timepicker.part`, `timepicker.part.selected`,
+ * `timepicker.dial`, `navhost`, `navhost.screen`. Any other name is a class you apply with
  * [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {

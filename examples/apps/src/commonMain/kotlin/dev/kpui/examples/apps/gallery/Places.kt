@@ -192,8 +192,13 @@ class PlaceIndex(private val file: File? = null) {
             "${deg(latitude, 10_000.0, "N", "S")}, ${deg(longitude, 10_000.0, "E", "W")}"
 
         private fun deg(v: Double, scale: Double, plus: String, minus: String): String {
-            val r = round(abs(v) * scale) / scale
-            return "$r° ${if (v >= 0) plus else minus}"
+            // Whole steps of 1 / scale, written out digit by digit: a Double below a thousandth
+            // prints as "5.0E-4", which a photo taken on the prime meridian or the equator has.
+            val steps = round(abs(v) * scale).toLong()
+            val per = scale.toLong()
+            val digits = per.toString().length - 1
+            val fraction = (steps % per).toString().padStart(digits, '0').trimEnd('0').ifEmpty { "0" }
+            return "${steps / per}.$fraction° ${if (v >= 0) plus else minus}"
         }
     }
 }

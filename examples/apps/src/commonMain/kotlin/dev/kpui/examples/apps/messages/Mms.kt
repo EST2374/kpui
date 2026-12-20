@@ -670,14 +670,28 @@ internal class WspReader(private val bytes: ByteArray) {
         }
     }
 
+    /**
+     * A Uintvar: seven bits a byte, the highest first. One that does not fit an `Int` breaks the
+     * encoding here: every Uintvar of a PDU is a length or a count, and one that came out
+     * negative would send the reader backwards, into the same bytes again and again.
+     */
     fun uintvar(): Int {
         var value = 0
         repeat(5) {
             val b = byte()
+            if (value > (Int.MAX_VALUE shr 7)) throw IllegalArgumentException("A uintvar longer than 31 bits")
             value = (value shl 7) or (b and 0x7F)
             if (b and 0x80 == 0) return value
         }
-        throw IllegalArgumentException("A uintvar longer than 32 bits")
+        throw IllegalArgumentException("A uintvar longer than 31 bits")
+    }
+
+    /** Where a value of [length] bytes from here ends: the PDU's end for one cut short. */
+    private fun endOf(length: Int): Int = if (length > bytes.size - at) bytes.size else at + length
+
+    /** Goes [length] bytes on, to the PDU's end at the most. */
+    private fun skip(length: Int) {
+        at = endOf(length)
     }
 
     fun shortInteger(): Int? {
@@ -704,7 +718,7 @@ internal class WspReader(private val bytes: ByteArray) {
     fun encodedString(): String {
         val b = peek()
         if (b > 31) return text()
-        val end = valueLength() + at
+        val end = endOf(valueLength())
         val charset = integer().toInt()
         val s = text(charset)
         at = end
@@ -713,7 +727,7 @@ internal class WspReader(private val bytes: ByteArray) {
 
     /** The From header: a Value-length, then the address, or a token that the network fills in. */
     fun from(): String {
-        val end = valueLength() + at
+        val end = endOf(valueLength())
         val token = byte()
         val address = if (token == 0x80) encodedString() else ""
         at = end
@@ -737,7 +751,7 @@ internal class WspReader(private val bytes: ByteArray) {
         val b = peek()
         if (b >= 0x80) return WspContentType(wellKnown(byte() and 0x7F), emptyMap())
         if (b > 31) return WspContentType(text(), emptyMap())
-        val end = valueLength() + at
+        val end = endOf(valueLength())
         val type = if (peek() >= 0x80) wellKnown(byte() and 0x7F) else text()
         val parameters = HashMap<String, Any>()
         while (at < end) {
@@ -764,7 +778,7 @@ internal class WspReader(private val bytes: ByteArray) {
             b <= 30 -> longInteger()
             b == 31 -> {
                 at += 1
-                at += uintvar()
+                skip(uintvar())
                 ""
             }
             else -> text()
@@ -786,9 +800,11 @@ internal class WspReader(private val bytes: ByteArray) {
             if (!more()) return out
             val headersLength = uintvar()
             val dataLength = uintvar()
+            // Compared with what is left, not added up first: two large lengths would add up
+            // to a small number again.
+            if (headersLength > bytes.size - at || dataLength > bytes.size - at - headersLength) return out
             val headersEnd = at + headersLength
             val dataEnd = headersEnd + dataLength
-            if (dataEnd > bytes.size || headersLength < 0 || dataLength < 0) return out
             val type = contentType()
             var location = ""
             var id = ""
@@ -821,8 +837,8 @@ internal class WspReader(private val bytes: ByteArray) {
     fun skipValue() {
         val b = byte()
         when {
-            b <= 30 -> at += b
-            b == 31 -> at += uintvar()
+            b <= 30 -> skip(b)
+            b == 31 -> skip(uintvar())
             b < 128 -> skipText(first = b)
             // A Short-integer: one byte, read already.
         }

@@ -973,3 +973,151 @@ to press, and the `VirtualClock` let a test wait out the long press.
 120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.
+121. **An icon inside a component cannot be reached to change its line (step 5).** Moving the
+    four bottom bars to `navigationBar` showed three line widths for the same kind of icon
+    (1.8, 2 and 2.2). Colour and size of a component's icon follow the text colour and the
+    component's box, so a rule or the caller's block sets them; the stroke is a call on the
+    `Icon` itself, which neither reaches. The bars now share 1.8. *Would help:* a stroke width
+    that is inherited like the text colour (`iconStroke(2.2f)` on any element), so that a
+    theme rule gives all icons of an app their line.
+122. **Two screens on one settings store do not hear each other (W9).** The settings app
+    writes the calculator's "degrees" into the calculator's store, the same `SettingsStore`
+    object the open calculator holds, yet the calculator keeps its old value until its model
+    is built again: `saved` reads the store once, and a store has no listeners. The keys are
+    a second copy too, strings private to each app's model, so the settings app repeats them
+    and its test starts every app's model on the store to notice a renamed key. Workaround:
+    none for the open app; the settings read the stores again on every `resume`. *Would
+    help:* `saved` properties that follow their store (`SettingsStore.observe(key)`), and a
+    declared setting (`Setting("grid", false)`) that two screens can share instead of a key
+    and a default each.
+123. **A special access is neither a permission nor a role (S8).** Reading notifications is
+    a switch in a page of the system's settings, as are the launcher's badges, the files'
+    access to all files and exact alarms. K10 asks for permissions and roles; for these each
+    app brings an interface of its own (`ChatAccess` here, `hasNotificationAccess` in the
+    launcher) with "is it on" and "open the page", looks again when it comes back to the
+    front, and the Android half repeats the `Settings.ACTION_...` intents and their fallbacks.
+    *Would help:* a `SpecialAccessRequest(kind, ask)` beside `PermissionRequest`, answered
+    with on or off, that opens the right page for `ask = true` and returns when the user
+    comes back.
+124. **Nowhere to keep a log that grows (S8).** The captured chats are a few lines more with
+    every message and must never be lost, as no other copy exists. `Kpui.settings` writes
+    its whole file for every change (fine for a dozen values, not for years of messages),
+    and common code has no files. Workaround: `ChatFile` (read all lines, append, replace),
+    a `File` in the app's private storage on Android and memory on the desktop, so the
+    desktop program forgets its chats. *Would help:* an append-only file among the app's
+    own data in common code (`Kpui.data("chats.log")` with `lines()`, `append` and an
+    atomic `replace`), kept where `Kpui.settings` keeps its files.
+
+125. **A list does not say where it is scrolled to (W7).** The PDF reader was to read like a
+    paper: pages below each other, the page number following the scrolling. `ListHandle` has
+    `firstVisibleIndex`, but only when asked; nothing calls the app when it changes, and
+    reading it in `render` shows the number of the last render. The reader became a `pager`,
+    whose `onPageChange` says it. *Would help:* `onScroll { first, offset -> }` on `list` (or
+    a handle whose values are state a view can read), so that a number, a scroll bar of the
+    app's own or a "new messages" pill can follow a list.
+126. **A zoomed picture is asked for at its unzoomed size (W7).** `zoomPan` scales what was
+    painted, so the `img` of a page inside it is still asked for at the box's size and is
+    soft at a zoom of 3. The reader listens to `onZoomChange`, keeps a detail per page and
+    lays a second `img` over the first whose request carries that detail in its key and
+    multiplies the size it is asked for; the same key asked for larger would not do, since
+    nothing asks for it larger. Writing those loaders also took a look into
+    `ImageLoading.kt`: a picture that comes back a pixel short of what was asked (a size
+    rounded down) counts as the file's own size and is never asked for again, silently, so
+    both loaders round up. *Would help:* an `img` inside a `zoomPan` asking for its picture
+    again at the zoom it settles at (in tiles, for a page at six times), and a way for a
+    loader to say "this is all there is" that is not a guess from the size.
+127. **A box with a page's proportions is computed by hand (W7).** The paper under a page and
+    the search's marks need the rectangle an `img` with `fit(ObjectFit.Contain)` draws into;
+    there is neither an aspect-ratio style nor a way to ask the image for it, so `fitted()`
+    works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
+    `Styled`, which would make the page a box of its own that the picture, the paper and the
+    marks simply fill.
+128. **A view cannot ask how large its box is (W8).** Which tiles a map shows follows from
+    the size of its box, and `render` does not know it. The map takes `windowSize()`, which
+    is never too small, and so asks for a few tiles under the card beside the box; the
+    gestures take the real box from their events. *Would help:* the size of the last layout
+    in `render` (an `onSize { }` that sets state, or a builder that hands the box's size to
+    its block), which a chart, a grid of photos and a page of a PDF would use as well.
+129. **Whether a picture is loaded is not something a view may read (W8).** After zooming
+    in, the map was to show the loaded tiles of the level above under the ones still on
+    their way, so `render` asked `Kpui.images.cached(key)`. The stale-read check said so at
+    once, and rightly: a tile that arrives changes what `render` returns without any state
+    changing. The model now keeps the level that was left as state and the map draws that
+    level underneath, loaded or not. *Would help:* `img(request, until = other)`, a second
+    request shown until the first has come, which a photo's thumbnail under its full
+    picture needs too.
+130. **A picture that failed stays failed (W8).** Without a connection every tile fails, and
+    `ImageLoader` then leaves those keys alone, which is right for a broken file and wrong
+    for a tile. The model walks the tiles in view, calls `forget` for the failed ones and
+    counts a state up so that the map renders and asks again, when the app comes to the
+    front and at most every five seconds while the map is moved. *Would help:* a request
+    that can say "try me again" (`retryAfterMillis`), or `ImageLoader.retry(keys)` that
+    also invalidates the elements showing them.
+131. **A fling is a loop in the model (W8).** As for the camera's swipe (118), the drag is
+    `onMouseDown`, `onMouseMove`, `onMouseUp` and two flags, one of them only to drop the
+    click that ends a drag. The glide after the finger lifts and the zoom of a double tap
+    are coroutines that wait 16 ms and move the camera, since nothing calls an app once a
+    frame: `animate` moves a style, not a value of the app. *Would help:* `onDrag` with the
+    lift's velocity, and a value that glides (`animated(0f)` in an entity, with a fling's
+    decay as one of its curves).
+132. **What made W8 easy:** a tile is an `ImageRequest` of twenty lines, and the loader did
+    the rest: a few at a time, none twice, cancelled when the map has moved on, kept within
+    its memory. Placing everything from one element in the box's middle (`left(50.percent)`,
+    `top(50.percent)`, no size) made the tiles, the dot and the pin plain `left` and `top`.
+133. **A picked file cannot be changed where it lies (W11).** The database client opens a
+    file from the picker, but a `PickedFile` is the file's bytes and nothing else, and SQLite
+    opens paths. So the bytes go into a temporary file, and what the user edits in the grid
+    stays in that copy; the client can only say so under the file's name. On the desktop
+    `--file=...` edits the file itself, the Open button beside it does not. (Point 116 met the
+    same class when it wanted to read in pieces.) *Would help:* a `PickedFile` that also says
+    where it lies when the platform knows (the desktop's path), and one that can be written
+    back to (`ACTION_OPEN_DOCUMENT` with a write grant on Android).
+134. **`autoFocus()` focuses once per state, and state outlives its element by a frame
+    (W11).** The cell editor of the database grid is a text field with `autoFocus()` under the
+    cell's key. After an edit was saved, starting the next edit of the same cell gave a field
+    without focus: the field's state from the edit before was still there, since a state is
+    dropped only in the second frame without its element, and a window that is left alone draws
+    no frames, so "a frame later" can be seconds later. Workaround: a key that counts the edits
+    (`id("edit-$n")`) around the field. *Would help:* `autoFocus()` that takes effect whenever
+    the element was not there in the frame before, or `window.focus(key)` for an element that
+    the next render builds.
+135. **Work in slices has nothing to wait for but `yield()` (W11).** The log viewer filters a
+    million lines in slices of a few milliseconds with `yield()` between them, which is right on
+    a UI thread. A test or a measurement cannot see it: `VirtualClock.runCurrent()` runs the
+    whole chain of `yield()`s before the next frame, so the frame budget between two slices is
+    not observable, and `logsBench` brought a dispatcher of its own that runs one turn at a
+    time. *Would help:* `awaitFrame()` on a window (suspend until the next frame was drawn),
+    which is what such a model means, and a `VirtualClock.runOne()` for tests.
+136. **`find` and `clickText` cannot be told where to look (W11).** The grid shows "3" as a
+    row number, as an id and as a table's row count; the test had to pick the right one by
+    comparing bounds with those of the rows' container. *Would help:*
+    `find(within = "rows") { ... }` and `clickText("3", within = "rows")`.
+137. **The frame scenarios cannot draw an example app (W11).** `benchmarks/` also runs on
+    Kotlin/Native, the example apps are built for the JVM and Android, so the million-line
+    measurement is a program of its own in `examples/desktop` with a second, smaller copy of
+    the measuring loop (warm-up, input and frame timed together, median and percentiles).
+    *Would help:* the runner's measuring core where a JVM-only program can use it too.
+138. **What made W11's next steps easy:** `uniformList` did not care whether its million rows
+    came from an array that grows behind its end; `event.window.clipboardText` made copying one
+    line; `HeadlessWindow.answerRequests` let the tests pick a file; and a text field in a
+    28 px row of a list needed only a height, a border and `onSubmit`.
+139. **`ellipsis()` quietly undoes `maxLines(2)` (T2).** A favourite's name was to take two
+    lines and end in "…" beyond them: `maxLines(2); ellipsis()` gave one line, because
+    `ellipsis()` also sets the line count to one; only `ellipsis(); maxLines(2)` works. It
+    looked like a layout problem (a text that would not wrap in a column) until `Elements.kt`
+    was read. *Would help:* `ellipsis()` that keeps a line count already given, or
+    `ellipsis(lines = 2)`.
+140. **A test cannot ask whether a key is on screen (T7).** `find { }` hands out `Found.id` as
+    an `ElementId`, a chain of keys, so "the new contact has no Delete row" was tested by its
+    words (`!shows("Delete contact")`) instead of by `editor-delete`, the key the other
+    tests click. *Would help:* `HeadlessWindow.exists(key)`, or `Found.key` for the last key of
+    the chain.
+141. **Rows of a label and a value are written twice (T7).** The contact editor's numbers and
+    e-mail addresses are the same thing (a field, a cross that takes the row away, chips for
+    the label, a row that adds one, the caret in a new row) with two copies of the view and the
+    model's five functions each. *Would help:* a component for an editable list of labelled
+    values, or at least an example of the pattern with a generic row type.
+142. **What made T7 easy:** `confirmDialog` from the apps' `Confirm.kt` gave deleting a contact
+    the same question as every other app in one line; `chip` made the labels; and
+    `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
+    a failed write.

@@ -567,6 +567,39 @@ private fun appShots(shot: Shot) {
     }
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
+    // kpui's own contact editor (T7): a contact with two numbers, a new one being typed with an
+    // e-mail address, and the question before a contact is deleted.
+    fun contactEditor(name: String, mode: ThemeMode, id: Long?, deleting: Boolean = false) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = PhoneTab.Contacts }
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            model.edit(model.contacts.contacts.firstOrNull { it.id == id })
+            window.advance(0)
+            if (id == null) {
+                window.click("editor-name")
+                window.window.textInput("Nora Lang")
+                window.click("editor-number-0")
+                window.window.textInput("0660 1234567")
+                window.click("editor-star")
+                window.click("editor-add-email")
+                window.advance(0)
+                window.window.textInput("nora@example.org")
+                window.advance(200)
+            }
+            if (deleting) {
+                window.click("editor-delete")
+                // Past the dialog's way in.
+                window.advance(400)
+            }
+        }
+    }
+    contactEditor("phone-contact-edit", ThemeMode.Light, 2)
+    contactEditor("phone-contact-new-dark", ThemeMode.Dark, null)
+    contactEditor("phone-contact-delete", ThemeMode.Light, 2, deleting = true)
     // The dial pad (T1): typing "26" suggests the names it spells and the numbers holding it.
     fun keypad(name: String, mode: ThemeMode, keys: String) {
         val model = PhoneModel(object : PlatformAsker {
@@ -582,7 +615,7 @@ private fun appShots(shot: Shot) {
     keypad("phone-keypad", ThemeMode.Light, "26")
     keypad("phone-keypad-dark", ThemeMode.Dark, "0151")
     // The recent calls (T2), one row open in the dark one.
-    fun recents(name: String, mode: ThemeMode, openFirst: Boolean) {
+    fun recents(name: String, mode: ThemeMode, openFirst: Boolean, missedOnly: Boolean = false, query: String = "") {
         val model = PhoneModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
@@ -590,11 +623,16 @@ private fun appShots(shot: Shot) {
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
+            model.calls.missedOnly = missedOnly
+            model.calls.query = query
             if (openFirst) model.calls.toggle(model.calls.groups.first().key)
         }
     }
     recents("phone-recents", ThemeMode.Light, openFirst = false)
     recents("phone-recents-dark", ThemeMode.Dark, openFirst = true)
+    // What T2 left for later: only the missed calls, and the log searched by a number.
+    recents("phone-recents-missed", ThemeMode.Light, openFirst = true, missedOnly = true)
+    recents("phone-recents-search-dark", ThemeMode.Dark, openFirst = false, query = "0160 555")
 
     // The messages app (APPS-ROADMAP.md, S1-S4): the conversations, a thread with an MMS picture,
     // a group conversation, writing as the default app, and a voice message being recorded.
@@ -629,6 +667,9 @@ private fun appShots(shot: Shot) {
         blockedList: Boolean = false,
         sims: Boolean = false,
         spam: Boolean = false,
+        // S8: "page" for the page about chat messages, anything else for the app beside the
+        // phone's own messages app, with chats seen in its notifications.
+        chats: String? = null,
     ) {
         // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
         val simCards = if (sims) listOf(
@@ -668,13 +709,39 @@ private fun appShots(shot: Shot) {
                 dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true, read = true,
             ))
         }
+        // Chats from the notifications of the phone's own app (S8): two messages of Anna's,
+        // whose notification still takes an answer, and a group that only the notifications know.
+        val noon = dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON
+        val beside = chats != null && chats != "page"
+        val shownStore: dev.kpui.examples.apps.messages.MessageStore = if (!beside) store else {
+            val pressed = object : dev.kpui.examples.apps.messages.ChatActions {
+                override fun reply(key: String, text: String) = true
+                override fun markRead(key: String) = true
+            }
+            dev.kpui.examples.apps.messages.ChatMessages(store, dev.kpui.examples.apps.messages.ChatCapture(), pressed) { noon }.also { merged ->
+                fun said(text: String, ago: Long, sender: String, number: String? = null) =
+                    dev.kpui.examples.apps.messages.NoticeMessage(text, noon - ago * 60_000L, sender, number)
+                kotlinx.coroutines.runBlocking {
+                    merged.take(dev.kpui.examples.apps.messages.ChatNotice(
+                        "anna", "Anna Berg",
+                        listOf(said("Back now. The lake was freezing!", 12, "Anna Berg", "+4915123456789"), said("Dinner at ours on Friday?", 11, "Anna Berg", "+4915123456789")),
+                        canReply = true, canMarkRead = true,
+                    ))
+                    merged.take(dev.kpui.examples.apps.messages.ChatNotice(
+                        "hiking", "Hiking on Sunday",
+                        listOf(said("Who drives?", 34, "Mia Roth"), said("I can take three", 31, "Tom"), said("Then 8:30 at the station", 30, "Mia Roth")),
+                        group = true, canReply = true, canMarkRead = true,
+                    ))
+                }
+            }
+        }
         val model = MessagesModel(object : PlatformAsker {
             // Writing (S3) needs kpui as the default SMS app.
             @Suppress("UNCHECKED_CAST")
             override suspend fun <A> ask(request: PlatformRequest<A>): A =
                 if (isDefault && request is RoleRequest) true as A else request.fallback
             override suspend fun openSettings() {}
-        }, store, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder,
+        }, shownStore, notifier = if (menu) dev.kpui.examples.apps.messages.MessageNotifier(store, RecordedNotifications()) else null, photos = photos, recorder = recorder,
             // Backups into memory (S7): enough for the page and the line about the last one.
             backups = object : dev.kpui.examples.apps.messages.BackupPlatform {
                 override suspend fun create(name: String, type: String) = object : dev.kpui.examples.apps.messages.BackupSink {
@@ -686,11 +753,33 @@ private fun appShots(shot: Shot) {
             },
             // Jonas and a number without a conversation on the phone's list (S6).
             blocker = if (blocked || blockedList) dev.kpui.examples.apps.messages.MemoryBlockedNumbers(listOf("0170 9876543", "+44 20 7946 0000")) else null,
+            chats = if (chats == null) null else object : dev.kpui.examples.apps.messages.ChatAccess {
+                override fun allowed() = beside
+                override fun openSettings() {}
+            },
             io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
+            if (chats == "page") {
+                // What chat messages take and what they cannot do (S8).
+                model.showChats()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
+            if (chats == "answer") {
+                // An answer that went through the notification, and the next one being written.
+                window.click("conversation-1")
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                model.editDraft("Friday works!")
+                model.send()
+                model.editDraft("Shall I bring dessert?")
+                window.advance(0)
+                window.renderFrame()
+                window.advance(0)
+            }
             if (conversation != null) {
                 window.click("conversation-$conversation")
                 window.advance(0)
@@ -798,6 +887,10 @@ private fun appShots(shot: Shot) {
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
     messages("messages-sims", ThemeMode.Light, 2, isDefault = true, sims = true)
     messages("messages-spam", ThemeMode.Light, null, isDefault = true, spam = true)
+    messages("messages-chats", ThemeMode.Light, null, chats = "list")
+    messages("messages-chat-answer-dark", ThemeMode.Dark, null, chats = "answer")
+    messages("messages-chat-group", ThemeMode.Light, -2, chats = "group")
+    messages("messages-chat-access", ThemeMode.Light, null, chats = "page")
 
     // The calculator (W2): a calculation with its preview, the history, and on its side with
     // the scientific keys.
@@ -993,9 +1086,19 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    // W11's next steps: a line looked at with its Copy button, pressed once.
+    logs("logs-copy", 1200, 780, ThemeMode.Light) { model, window ->
+        window.click("level-error")
+        window.advance(0)
+        window.advance(0)
+        // One near the end, where the list stands, so that the line looked at is in the picture.
+        model.select(model.shown.withIndex().filter { model.line(it.value).message.contains("failed") }.let { it[it.size - 3].index })
+        window.advance(0)
+        window.click("line-copy")
+    }
     fun database(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.db.DbModel, HeadlessWindow) -> Unit) {
         // A real SQLite file, made with the sample tables, through JDBC.
-        val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(null), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(null), io = kotlinx.coroutines.Dispatchers.Unconfined, opener = JdbcDatabase::copyOf)
         shot(name, width, height, mode, { dev.kpui.examples.apps.db.DbView(model, dev.kpui.examples.apps.db.dbThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -1007,7 +1110,7 @@ private fun appShots(shot: Shot) {
     database("database", 1200, 780, ThemeMode.Light) { model, window ->
         window.click("table-contacts")
         window.advance(0)
-        model.cell = 2 to 3
+        model.select(2 to 3)
     }
     database("database-query-dark", 1200, 780, ThemeMode.Dark) { model, _ ->
         model.sql = "SELECT folder, COUNT(*) AS notes, SUM(pinned) AS pinned,\n       MAX(changed) AS last_changed\nFROM notes GROUP BY folder ORDER BY notes DESC"
@@ -1015,6 +1118,31 @@ private fun appShots(shot: Shot) {
     }
     database("database-phone", 390, 800, ThemeMode.Light) { model, window ->
         window.click("table-notes")
+    }
+    // W11's next steps, on the real SQLite file: sorted by a column, and a cell edited where it
+    // stands after another one was written.
+    database("database-sorted", 1200, 780, ThemeMode.Light) { model, window ->
+        window.click("table-contacts")
+        window.advance(0)
+        window.click("column-1")
+        window.click("column-1")
+        window.advance(0)
+        model.select(model.rowAt(1) to 1)
+    }
+    database("database-edit-dark", 1200, 780, ThemeMode.Dark) { model, window ->
+        window.click("table-contacts")
+        window.advance(0)
+        model.edit(1, 2)
+        model.draft = "+43 676 0000000"
+        model.commitEdit()
+        window.advance(0)
+        model.edit(2, 1)
+        model.draft = "Clara Huber-Lang"
+    }
+    database("database-edit-phone", 390, 800, ThemeMode.Light) { model, window ->
+        window.click("table-alarms")
+        window.advance(0)
+        model.edit(2, 3)
     }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
@@ -1101,6 +1229,127 @@ private fun appShots(shot: Shot) {
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
         weather("weather-scene-$label", ThemeMode.Light, noon + (hour * 3_600_000L).toLong())
     }
+
+    // The settings (W9): a made-up phone with the kpui launcher as its home screen, the list
+    // from its top and from its end, and a search.
+    fun settings(name: String, mode: ThemeMode, height: Int = 800, query: String = "", dark: Boolean = false, end: Boolean = false) {
+        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings()
+        if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = false, battery = 37, powerSaving = true)
+        val asker = object : dev.kpui.examples.apps.PlatformAsker {
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A =
+                if (request is RoleRequest) (request.role == dev.kpui.examples.apps.settings.AppRole.HOME) as A else request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = dev.kpui.examples.apps.settings.SettingsModel(phone, asker)
+        shot(name, 390, height, mode, { dev.kpui.examples.apps.settings.SettingsView(model, dev.kpui.examples.apps.settings.settingsThemes(it)) }) { window ->
+            model.resume()
+            model.query = query
+            if (end) model.set(model.switches.first(), true)
+            window.advance(0)
+            window.renderFrame()
+            if (end) {
+                val page = window.boundsOf("settings-page")
+                window.window.scroll(page.x + page.width / 2, page.y + page.height / 2, 0f, 4000f)
+            }
+        }
+    }
+    settings("settings", ThemeMode.Light)
+    settings("settings-dark", ThemeMode.Dark, dark = true)
+    settings("settings-apps", ThemeMode.Light, end = true)
+    settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
+
+    // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
+    // search with its marks, all pages small, and a locked document.
+    fun pdf(name: String, mode: ThemeMode, width: Int = 390, locked: Boolean = false, step: (dev.kpui.examples.apps.pdf.PdfModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        val sample = dev.kpui.examples.apps.pdf.SamplePdf(pictures = ::samplePdfPicture)
+        val source = dev.kpui.examples.apps.pdf.PdfSource {
+            if (locked) dev.kpui.examples.apps.pdf.PdfOpening.Locked else dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample)
+        }
+        val model = dev.kpui.examples.apps.pdf.PdfModel(source)
+        shot(name, width, 800, mode, { dev.kpui.examples.apps.pdf.PdfView(model, dev.kpui.examples.apps.pdf.pdfThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            step(model, window)
+            // The pages are drawn off the UI thread: wait until none is on its way.
+            for (attempt in 0 until 200) {
+                window.renderFrame()
+                if (Kpui.images.pendingCount == 0) break
+                Thread.sleep(10)
+                window.advance(0)
+            }
+            window.renderFrame()
+        }
+    }
+    pdf("pdf", ThemeMode.Light) { model, _ -> model.show(1) }
+    pdf("pdf-search-dark", ThemeMode.Dark) { model, window ->
+        model.openSearch()
+        model.search("list")
+        window.advance(dev.kpui.examples.apps.pdf.PdfModel.SEARCH_DELAY_MILLIS + 10)
+    }
+    pdf("pdf-pages", ThemeMode.Light) { model, window ->
+        model.show(4)
+        model.openPages()
+        window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+    }
+    pdf("pdf-landscape", ThemeMode.Light, width = 800) { model, _ -> model.show(dev.kpui.examples.apps.pdf.SamplePdf.LANDSCAPE) }
+    pdf("pdf-locked-dark", ThemeMode.Dark, locked = true)
+
+    // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
+    // results, the place chosen from them with its card, the phone's place, the settings, and
+    // the map at a desktop window's width.
+    fun maps(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, zoom: Float = 15f, step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        val server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
+        val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t$zoom"), "maps-shot-$name")
+        val phone = object : dev.kpui.examples.apps.maps.MapsPlatform {
+            override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit): AutoCloseable {
+                onFix(dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f))
+                return AutoCloseable { }
+            }
+
+            override fun open(link: String) = true
+        }
+        val user = object : dev.kpui.examples.apps.PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
+            step(model, window)
+            // The tiles are drawn off the UI thread: wait until none is on its way.
+            for (attempt in 0 until 400) {
+                window.advance(0)
+                window.renderFrame()
+                if (Kpui.images.pendingCount == 0) break
+                Thread.sleep(10)
+            }
+            // Past the fade of a card or a panel.
+            window.advance(300)
+            window.renderFrame()
+        }
+    }
+    maps("maps", ThemeMode.Light)
+    maps("maps-search-dark", ThemeMode.Dark) { model, window ->
+        model.type("r")
+        model.submit()
+        window.advance(0)
+    }
+    maps("maps-place", ThemeMode.Light) { model, window ->
+        model.type("museum")
+        model.submit()
+        window.advance(0)
+        model.results?.firstOrNull()?.let(model::choose)
+    }
+    maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
+        model.locate()
+        window.advance(0)
+    }
+    maps("maps-settings", ThemeMode.Light) { model, window ->
+        model.openSettings()
+        window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+    }
+    maps("maps-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f)
+    maps("maps-far", ThemeMode.Light, zoom = 5f)
 
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).

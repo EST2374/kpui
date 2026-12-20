@@ -3,6 +3,11 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactDraft
+import dev.kpui.examples.apps.contacts.ContactPermissions
+import dev.kpui.examples.apps.contacts.DraftEmail
+import dev.kpui.examples.apps.contacts.DraftNumber
+import dev.kpui.examples.apps.contacts.EditorProblem
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.contacts.SampleContacts
@@ -203,8 +208,8 @@ class ContactsTest {
     }
 
     @Test
-    fun editingAndAddingGoThroughThePlatformsEditor() {
-        val source = SampleContacts()
+    fun whereContactsCannotBeWrittenEditingAndAddingGoThroughThePlatformsEditor() {
+        val source = SampleContacts(writes = false)
         val (window, model) = openPhone(source)
         window.click("contact-new")
         window.click("contact-1")
@@ -212,6 +217,269 @@ class ContactsTest {
         window.click("contact-edit")
         assertEquals(listOf<Pair<Long?, String>>(null to "", 1L to ""), source.edits)
         assertEquals(1L, model.openContact?.id)
+    }
+
+    // T7: kpui's own editor.
+
+    @Test
+    fun aNewContactIsWrittenAndItsPageOpens() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-new")
+        window.advance(0)
+        assertTrue(window.shows("New contact"))
+        assertTrue(window.shows("Saved to: This phone"))
+        assertFalse(window.shows("Keypad"), "the editor lies over the pages and their bar")
+        val editor = model.editor!!
+        assertFalse(editor.canSave)
+
+        // The name has the focus; a name alone is not saved, since people are listed by number.
+        window.window.textInput("Nora Lang")
+        assertEquals("Nora Lang", editor.name)
+        assertFalse(editor.canSave)
+        window.click("editor-number-0")
+        window.window.textInput("0660 1234567")
+        window.click("editor-label-0-Work")
+        window.click("editor-star")
+        assertTrue(editor.canSave)
+        window.click("editor-save")
+        window.advance(0)
+
+        assertEquals(listOf(ContactDraft(null, "Nora Lang", listOf(DraftNumber("0660 1234567", "Work")), starred = true)), source.saved)
+        assertNull(model.editor)
+        assertEquals("Nora Lang", model.openContact?.name)
+        assertTrue(window.shows("0660 1234567"))
+        assertEquals(emptyList(), source.edits)
+    }
+
+    @Test
+    fun anEditChangesAddsAndRemovesNumbers() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        // Jonas Anders, further down the list than a window shows.
+        model.open(model.contacts.contacts.first { it.id == 2L })
+        window.advance(0)
+        window.click("contact-edit")
+        window.advance(0)
+        assertTrue(window.shows("Edit contact"))
+        val editor = model.editor!!
+        assertEquals(listOf("0170 9876543", "030 1234567"), editor.numbers.map { it.number })
+        assertFalse(editor.canSave, "nothing changed yet")
+
+        // The work number goes, a home number comes, and the mobile number becomes "Other".
+        val (mobile, work) = editor.numbers.map { it.key }
+        window.click("editor-remove-$work")
+        window.click("editor-add-number")
+        window.advance(0)
+        // The new row has the caret, and the first label that is free.
+        window.window.textInput("089 555")
+        assertEquals(listOf("Mobile", "Home"), editor.numbers.map { it.label })
+        window.click("editor-label-$mobile-Other")
+        window.click("editor-save")
+        window.advance(0)
+
+        val written = source.saved.single()
+        assertEquals(2L, written.id)
+        assertEquals(listOf(DraftNumber("0170 9876543", "Other", row = 0), DraftNumber("089 555", "Home")), written.numbers)
+        assertNull(model.editor)
+        val jonas = model.openContact!!
+        assertEquals(listOf(PhoneNumber("0170 9876543", "Other"), PhoneNumber("089 555", "Home")), jonas.numbers)
+        assertEquals("Jonas Anders", jonas.name)
+    }
+
+    @Test
+    fun leavingWithChangesAsksAndWithoutDoesNot() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        // Nothing changed: the cross closes at once, back on the contact's page.
+        window.click("editor-close")
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(1L, model.openContact?.id)
+
+        window.click("contact-edit")
+        window.advance(0)
+        window.click("editor-name")
+        window.window.textInput("!")
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        assertTrue(model.editor != null)
+        window.clickText("Keep editing")
+        window.advance(0)
+        assertTrue(model.editor != null)
+        window.click("editor-close")
+        window.advance(0)
+        window.click("editor-discard")
+        window.advance(0)
+        assertNull(model.editor)
+        assertTrue(source.saved.isEmpty())
+        assertEquals("Anna Berg", model.openContact?.name)
+    }
+
+    @Test
+    fun aRefusalOrAFailedSaveKeepsTheEditorOpenAndSaysWhy() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        var writing = PermissionState.Denied
+        window.answerRequests = { r ->
+            if (r is PermissionRequest && ContactPermissions.Write in r.permissions) PermissionAnswer(mapOf(ContactPermissions.Write to writing)) else r.fallback
+        }
+        window.click("contact-new")
+        window.advance(0)
+        window.click("editor-number-0")
+        window.window.textInput("0151 000")
+        window.click("editor-save")
+        window.advance(0)
+        // The words wrap, so they are looked for line by line.
+        fun says(words: String) = window.find { it.text?.contains(words) == true }.isNotEmpty()
+        assertEquals(EditorProblem.NotAllowed, model.editor?.problem)
+        assertTrue(says("may not change your contacts"))
+        assertTrue(source.saved.isEmpty())
+
+        writing = PermissionState.DeniedForGood
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals(EditorProblem.NotAllowedForGood, model.editor?.problem)
+        assertTrue(window.shows("Open the settings"))
+
+        writing = PermissionState.Granted
+        source.saves = false
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals(EditorProblem.Failed, model.editor?.problem)
+        assertTrue(says("could not be saved"))
+
+        // The way on to the platform's editor takes the number along.
+        window.click("editor-elsewhere")
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(listOf<Pair<Long?, String>>(null to "0151 000"), source.edits)
+    }
+
+    @Test
+    fun emailAddressesAreAddedLabelledAndRemoved() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        assertEquals(emptyList(), editor.emails, "no empty address row to start with")
+        window.click("editor-add-email")
+        window.advance(0)
+        // The new row has the caret.
+        window.window.textInput("anna@example.org")
+        val key = editor.emails.single().key
+        assertEquals("Home", editor.emails.single().label)
+        window.click("editor-email-label-$key-Work")
+        assertTrue(editor.canSave)
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals(listOf(DraftEmail("anna@example.org", "Work")), source.saved.single().emails)
+        assertEquals(listOf("anna@example.org"), source.emails(1))
+
+        // Read back on the next edit, and taken away again.
+        window.click("contact-edit")
+        window.advance(0)
+        val again = model.editor!!
+        assertEquals(listOf("anna@example.org" to "Work"), again.emails.map { it.address to it.label })
+        window.click("editor-remove-email-${again.emails.single().key}")
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals(emptyList(), source.emails(1))
+        assertEquals(listOf(PhoneNumber("+49 151 23456789", "Mobile")), model.openContact?.numbers, "the numbers stay")
+    }
+
+    @Test
+    fun deletingAContactAsksFirst() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        model.open(model.contacts.contacts.first { it.id == 2L })
+        window.advance(0)
+        window.click("contact-edit")
+        window.advance(0)
+
+        // Cancel keeps it.
+        window.click("editor-delete")
+        window.advance(0)
+        assertTrue(window.shows("Delete this contact?"))
+        window.click("confirm-cancel")
+        window.advance(0)
+        assertTrue(source.deleted.isEmpty())
+        assertTrue(model.editor != null)
+
+        window.click("editor-delete")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertEquals(listOf(2L), source.deleted)
+        assertNull(model.editor)
+        assertNull(model.openContact, "back on the list")
+        assertTrue(model.contacts.contacts.none { it.id == 2L })
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertFalse(window.shows("Jonas Anders"))
+    }
+
+    @Test
+    fun aNewContactHasNothingToDelete() {
+        val (window, model) = openPhone(SampleContacts())
+        window.click("contact-new")
+        window.advance(0)
+        assertFalse(model.editor!!.canDelete)
+        assertFalse(window.shows("Delete contact"))
+    }
+
+    @Test
+    fun aRefusedDeleteKeepsTheContactAndSaysWhy() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        var writing = PermissionState.Denied
+        window.answerRequests = { r ->
+            if (r is PermissionRequest && ContactPermissions.Write in r.permissions) PermissionAnswer(mapOf(ContactPermissions.Write to writing)) else r.fallback
+        }
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        window.click("editor-delete")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertEquals(EditorProblem.NotAllowed, model.editor?.problem)
+        assertTrue(source.deleted.isEmpty())
+
+        // Allowed, but the source keeps it (another app's contact).
+        writing = PermissionState.Granted
+        source.saves = false
+        window.click("editor-delete")
+        window.advance(0)
+        window.click("confirm-delete")
+        window.advance(0)
+        assertEquals(EditorProblem.NotDeleted, model.editor?.problem)
+        assertEquals(1L, model.openContact?.id)
+    }
+
+    @Test
+    fun aNumberFromTheCallLogStartsANewContact() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        model.edit(null, "+43 660 1072131")
+        window.advance(0)
+        val editor = model.editor!!
+        assertEquals(listOf("+43 660 1072131"), editor.numbers.map { it.number })
+        assertTrue(editor.canSave, "a number is enough")
+        window.click("editor-name")
+        window.window.textInput("Lena")
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals("Lena", model.openContact?.name)
+        assertEquals(PhoneTab.Contacts, model.tab)
     }
 
     @Test

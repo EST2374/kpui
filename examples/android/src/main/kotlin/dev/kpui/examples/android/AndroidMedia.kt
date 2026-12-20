@@ -44,6 +44,7 @@ import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.VideoListener
 import dev.kpui.examples.apps.gallery.VideoPlayer
+import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.android.KpuiView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -341,10 +342,9 @@ class AndroidMedia(
                     android.media.ExifInterface.TAG_DATETIME_ORIGINAL,
                     java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).apply { timeZone = zone }.format(java.util.Date(item.taken)),
                 )
-                val offset = zone.getOffset(item.taken) / 60_000
                 exif.setAttribute(
                     android.media.ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-                    "%s%02d:%02d".format(if (offset < 0) "-" else "+", kotlin.math.abs(offset) / 60, kotlin.math.abs(offset) % 60),
+                    exifOffset(zone.getOffset(item.taken) / 60_000),
                 )
                 exif.saveAttributes()
             }

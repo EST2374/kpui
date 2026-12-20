@@ -239,6 +239,20 @@ private class Chained : View() {
         .child(progressBar(0.5f).w(50))
 }
 
+/** A disabled primary button, a checkbox that counts its changes and a slider without thumb. */
+private class Quiet : View() {
+    var toggles by state(0)
+    var checked by state(false)
+    var position by state(0f)
+
+    override fun render(): Element = surface {
+        col(); gap(16.px); p(16.px)
+        checkbox(checked, "Count", style = { id("count") }) { checked = it; toggles++ }
+        button("Continue", ButtonVariant.Primary) { id("continue"); enabled(false) }
+        slider(position, showThumb = false, style = { id("bar"); w(200.px) }) { position = it }
+    }
+}
+
 /** A phone screen with a drawer that a swipe from the left edge opens. */
 private class DrawerScreen : View() {
     var open by state(false)
@@ -526,6 +540,86 @@ class ComponentsTest {
         val root = div { card().child(button("Save")) }
         assertEquals(1, root.children.size)
         assertEquals(1, (root.children[0] as Div).children.size)
+    }
+
+    @Test
+    fun accentAndDangerTextIsReadableInBothThemes() {
+        // WCAG AA asks 4.5:1 for normal text; the buttons' labels are 14 px.
+        fun luminance(c: Color): Double {
+            fun channel(v: Int): Double {
+                val x = v / 255.0
+                return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+        }
+        fun contrast(a: Color, b: Color): Double {
+            val (hi, lo) = listOf(luminance(a), luminance(b)).sortedDescending()
+            return (hi + 0.05) / (lo + 0.05)
+        }
+        for (palette in listOf(Theme.light().palette, Theme.dark().palette)) {
+            assertTrue(contrast(palette.onAccent, palette.accent) >= 4.5, "onAccent on accent")
+            assertTrue(contrast(palette.onDanger, palette.danger) >= 4.5, "onDanger on danger")
+        }
+        // The track of a slider or a switch is a colour of its own, not the border's.
+        assertTrue(Theme.dark().palette.track != Theme.dark().palette.border)
+    }
+
+    private fun quiet(test: (Quiet, HeadlessWindow) -> Unit) {
+        val quiet = Quiet()
+        val window = HeadlessWindow(320, 200) { quiet }
+        try {
+            window.renderPng()
+            test(quiet, window)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun aDisabledPrimaryButtonIsNeutralNotFaded() {
+        ThemeManager.mode = ThemeMode.Light
+        quiet { _, window ->
+            val bounds = window.boundsOf("continue")
+            val scene = window.renderFrame()
+            val fill = scene.ops.filterIsInstance<DrawOp.Quad>().first { it.bounds == bounds }.fill
+            assertEquals(Theme.light().palette.track, fill)
+            // Neutral colours instead of a half transparent accent: no layer with an opacity.
+            assertTrue(scene.ops.none { it is DrawOp.PushLayer })
+        }
+    }
+
+    @Test
+    fun aCheckboxChangesOnceFromPointerAndKeyboard() {
+        quiet { view, window ->
+            val box = window.boundsOf("count")
+            window.click(box.x + 8f, box.center.y)
+            assertEquals(1, view.toggles)
+            assertTrue(view.checked)
+            window.clickText("Count")
+            assertEquals(2, view.toggles)
+            // The box takes the focus, so the keyboard toggles it too.
+            window.window.focusNext()
+            window.window.keyDown(Keys.Space)
+            window.renderPng()
+            assertEquals(3, view.toggles)
+            assertTrue(view.checked)
+        }
+    }
+
+    @Test
+    fun aSliderWithoutThumbFollowsThePointerOverItsWholeWidth() {
+        quiet { view, window ->
+            val bar = window.boundsOf("bar")
+            window.click(bar.x + bar.width * 0.1f, bar.center.y)
+            assertEquals(0.1f, view.position, 0.01f)
+            window.click(bar.x + bar.width * 0.9f, bar.center.y)
+            assertEquals(0.9f, view.position, 0.01f)
+            // Only the bar and its fill are drawn on it: no white disc.
+            val onBar = window.renderFrame().ops.filterIsInstance<DrawOp.Quad>()
+                .filter { it.bounds.x >= bar.x && it.bounds.right <= bar.right && it.bounds.y >= bar.y && it.bounds.bottom <= bar.bottom }
+            assertTrue(onBar.isNotEmpty())
+            assertTrue(onBar.none { it.fill == Color.White })
+        }
     }
 
     @Test
@@ -851,6 +945,32 @@ class ComponentsTest {
         frame()
         assertEquals("Ada", view.name)
         assertEquals("Ada", node(Role.TextField).value)
+    }
+
+    @Test
+    fun aProgressBarAndASliderShowAValueThatIsNoNumberAsEmpty() {
+        // What `done / total` is while the total is still 0.
+        val nothing = 0f / 0f
+        val changes = ArrayList<Float>()
+        val window = HeadlessWindow(240, 120) {
+            object : View() {
+                override fun render(): Element = surface().col().gap(2).p(4)
+                    .child(progressBar(nothing).w(50))
+                    .child(slider(nothing, 10f..20f, style = { id("level"); w(200.px) }) { changes.add(it) })
+            }
+        }
+        window.renderPng()
+        val tree = window.window.semantics()
+        val bar = tree.nodes.single { it.role == Role.ProgressBar }
+        assertEquals("0 %", bar.value)
+        assertEquals(RangeValue(0f, 0f, 1f), bar.range)
+        val slider = tree.nodes.single { it.role == Role.Slider }
+        assertEquals(RangeValue(10f, 10f, 20f), slider.range)
+        // The keys step from the start of the range, not from nothing to nothing.
+        window.click("level")
+        changes.clear()
+        window.window.keyDown(Keys.Right)
+        assertEquals(listOf(10.5f), changes)
     }
 
     @Test

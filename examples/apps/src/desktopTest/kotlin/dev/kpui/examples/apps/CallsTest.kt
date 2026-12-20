@@ -42,12 +42,16 @@ class CallsTest {
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
-    private fun open(source: CallSource = SampleCalls(), allowed: Boolean = true): Pair<HeadlessWindow, PhoneModel> {
+    private fun open(
+        source: CallSource = SampleCalls(),
+        allowed: Boolean = true,
+        contacts: SampleContacts = SampleContacts(),
+    ): Pair<HeadlessWindow, PhoneModel> {
         lateinit var window: HeadlessWindow
         val model = PhoneModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, SampleContacts(), line, source, dates)
+        }, contacts, line, source, dates)
         model.tab = PhoneTab.Recents
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
         if (!allowed) {
@@ -162,5 +166,114 @@ class CallsTest {
         model.contacts.query = "mia"
         window.renderFrame()
         assertFalse(window.shows("Favourites"))
+    }
+
+    @Test
+    fun theMissedFilterShowsOnlyCallsThatDidNotArrive() {
+        val (window, model) = open()
+        window.click("calls-missed")
+        assertTrue(model.calls.missedOnly)
+        assertTrue(model.calls.shown.isNotEmpty() && model.calls.shown.all { it.type.missed })
+        assertTrue(window.shows("Anna Berg (2)"))
+        assertTrue(window.shows("Unknown number"), "a declined call did not arrive either")
+        assertFalse(window.shows("0221 4455667"), "an answered call is not shown")
+        // Days without a missed call have no header.
+        val days = model.calls.groups.map { dates.day(it.latest.at) }.distinct().size
+        assertEquals(3, days)
+        window.click("calls-missed")
+        assertFalse(model.calls.missedOnly)
+        assertTrue(window.shows("0221 4455667"))
+    }
+
+    @Test
+    fun callsAFilterLeavesNextToEachOtherAreOneRow() {
+        val now = dates.now()
+        val source = object : CallSource {
+            override suspend fun calls() = listOf(
+                CallEntry(3, "+49 151 23456789", CallType.Missed, now - 60_000L, name = "Anna Berg"),
+                CallEntry(2, "+49 151 23456789", CallType.Outgoing, now - 120_000L, 30, name = "Anna Berg"),
+                CallEntry(1, "+49 151 23456789", CallType.Missed, now - 180_000L, name = "Anna Berg"),
+            )
+        }
+        val (window, model) = open(source)
+        assertEquals(3, model.calls.groups.size)
+        window.click("calls-missed")
+        assertEquals(listOf(2), model.calls.groups.map { it.calls.size })
+        assertTrue(window.shows("Anna Berg (2)"))
+    }
+
+    @Test
+    fun theLogIsSearchedByNameAndByNumber() {
+        val (window, model) = open()
+        window.click("call-search")
+        window.window.textInput("berg anna")
+        window.renderFrame()
+        assertEquals("berg anna", model.calls.query)
+        assertTrue(model.calls.shown.isNotEmpty() && model.calls.shown.all { it.name == "Anna Berg" }, "the words in any order")
+        assertTrue(window.shows("Anna Berg (2)"))
+        assertFalse(window.shows("Unknown number"))
+
+        // Digits are looked for in the number, however it is written.
+        model.calls.query = "0221"
+        window.renderFrame()
+        assertEquals(listOf("0221 4455667"), model.calls.shown.map { it.number })
+        model.calls.query = "0151 2345"
+        assertEquals(setOf("+49 151 23456789"), model.calls.shown.map { it.number }.toSet(), "a national zero finds the number saved with its country")
+        model.calls.query = "+49 (160)"
+        assertEquals(setOf("+49 160 5550123"), model.calls.shown.map { it.number }.toSet())
+
+        // The search and the filter work together, and say so when nothing is left.
+        model.calls.query = "5550123"
+        model.calls.missedOnly = true
+        window.renderFrame()
+        assertTrue(model.calls.shown.isEmpty())
+        assertTrue(window.shows("No call matches."))
+        assertTrue(window.find { it.key == "call-search" }.isNotEmpty(), "the way back stays")
+        model.calls.query = ""
+        window.renderFrame()
+        assertTrue(window.shows("Anna Berg (2)"))
+    }
+
+    @Test
+    fun aLogWithoutMissedCallsSaysSo() {
+        val source = object : CallSource {
+            override suspend fun calls() = listOf(CallEntry(1, "0221 4455667", CallType.Incoming, dates.now() - 60_000L, 48))
+        }
+        val (window, _) = open(source)
+        window.click("calls-missed")
+        assertTrue(window.shows("No missed calls."))
+    }
+
+    @Test
+    fun anOpenRowWritesAMessage() {
+        val (window, _) = open()
+        window.clickText("Anna Berg (2)")
+        window.click("call-message")
+        assertEquals(listOf("+49 151 23456789"), line.messages)
+        assertTrue(line.calls.isEmpty())
+        // The three buttons stay inside the row at a phone's width.
+        val row = window.boundsOf("call-contact")
+        assertTrue(row.right <= 390f - 12f, "the last button ends at ${row.right}")
+    }
+
+    @Test
+    fun aFavouritesLongNameTakesTwoLines() {
+        // A name that fits no tile's line in any font, where "Mia Schneider" just does in some.
+        val people = SampleContacts.defaults.map { if (it.id == 3L) it.copy(name = "Maximilian Schneider") else it }
+        val (window, _) = open(contacts = SampleContacts(people))
+        window.click("tab-contacts")
+        // Both words are shown, one under the other.
+        val tile = window.boundsOf("favourite-3")
+        // A line that was broken keeps the space it was broken at.
+        fun inTile(text: String) = window.find { it.text?.trim() == text }.firstOrNull { it.bounds.y >= tile.y && it.bounds.bottom <= tile.bottom && it.bounds.x >= tile.x && it.bounds.right <= tile.right }
+        val first = inTile("Maximilian")
+        val family = inTile("Schneider")
+        assertTrue(first != null && family != null, "both words inside the tile")
+        assertTrue(family!!.bounds.y > first!!.bounds.y)
+        // A short name stays on one line, and its picture stands where the other tile's does.
+        assertTrue(window.find { it.text == "Anna Berg" }.any { it.bounds.x >= window.boundsOf("favourite-1").x && it.bounds.bottom <= window.boundsOf("favourite-1").bottom })
+        val pictures = window.find { it.text == "AB" || it.text == "MS" }.filter { it.bounds.bottom <= tile.bottom }.map { it.bounds.y }
+        assertEquals(2, pictures.size)
+        assertEquals(pictures[0], pictures[1], 0.5f)
     }
 }
