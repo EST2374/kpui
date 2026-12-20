@@ -390,7 +390,11 @@ public final class dev/kpui/DrawOp$PushClip : dev/kpui/DrawOp {
 
 public final class dev/kpui/DrawOp$PushLayer : dev/kpui/DrawOp {
 	public fun <init> (F)V
+	public fun <init> (FFFF)V
 	public final fun getOpacity ()F
+	public final fun getOriginX ()F
+	public final fun getOriginY ()F
+	public final fun getScale ()F
 }
 
 public final class dev/kpui/DrawOp$Quad : dev/kpui/DrawOp {
@@ -1700,6 +1704,7 @@ public final class dev/kpui/PopoverMotion {
 	public static final field Companion Ldev/kpui/PopoverMotion$Companion;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDistance ()F
+	public final fun getFrom ()F
 	public final fun getInMillis ()I
 	public final fun getOutMillis ()I
 	public fun hashCode ()I
@@ -1710,6 +1715,8 @@ public final class dev/kpui/PopoverMotion {
 public final class dev/kpui/PopoverMotion$Companion {
 	public final fun fade (II)Ldev/kpui/PopoverMotion;
 	public final fun getNone ()Ldev/kpui/PopoverMotion;
+	public final fun grow (IIF)Ldev/kpui/PopoverMotion;
+	public static synthetic fun grow$default (Ldev/kpui/PopoverMotion$Companion;IIFILjava/lang/Object;)Ldev/kpui/PopoverMotion;
 	public final fun shift (IIF)Ldev/kpui/PopoverMotion;
 	public final fun slide (II)Ldev/kpui/PopoverMotion;
 }
@@ -1896,6 +1903,7 @@ public final class dev/kpui/Scene {
 	public final fun pushClip (Ldev/kpui/Rect;Ldev/kpui/Corners;)V
 	public static synthetic fun pushClip$default (Ldev/kpui/Scene;Ldev/kpui/Rect;Ldev/kpui/Corners;ILjava/lang/Object;)V
 	public final fun pushLayer (F)V
+	public final fun pushLayer (FFFF)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;I)V
 	public static synthetic fun quad-fMo4Jxs$default (Ldev/kpui/Scene;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Fill;Ldev/kpui/Edges;IILjava/lang/Object;)V
 	public final fun replay (Ldev/kpui/SceneVisitor;)V
@@ -1938,6 +1946,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun popLayer ()V
 	public abstract fun pushClip (FFFFFFFF)V
 	public abstract fun pushLayer (F)V
+	public fun pushLayer (FFFF)V
 	public abstract fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public abstract fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public abstract fun text (Ldev/kpui/TextLayout;FF)V
@@ -1948,6 +1957,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun glyphShadow-jqYmqwM (Ldev/kpui/SceneVisitor;Ldev/kpui/GlyphRun;FFIFFF)V
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
+	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
 }
 
 public final class dev/kpui/ScrollEvent : dev/kpui/InputEvent {
@@ -3210,6 +3220,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun popLayer ()V
 	public fun pushClip (FFFFFFFF)V
 	public fun pushLayer (F)V
+	public fun pushLayer (FFFF)V
 	public fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
 	public fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V

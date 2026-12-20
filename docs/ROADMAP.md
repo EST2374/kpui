@@ -1766,8 +1766,11 @@ them.
   frames, `PopoverMotionAllocationTest` the bytes, `gallery-menu-entering.png`,
   `gallery-dialog-entering.png` and `gallery-dialog-leaving.png` the pictures. Left: the
   setting on the native desktop host and on Windows, a look on a phone (the work was done
-  where there is none), a sheet that keeps the finger's exact speed, and a `scale` style
-  ([LOOK.md](LOOK.md)).
+  where there is none) and a sheet that keeps the finger's exact speed. The `scale` style
+  came on 2026-12-20: `PopoverMotion.grow` fades and grows a popover from a part of its size
+  out of the side that faces its anchor (around its middle when it has none), and menus and
+  dialogs grow by default (95 % and 96 %). `Scene.pushLayer` takes a scale and the point that
+  stays put; `PipelinesTest.grownLayers` holds the GPU path against Skia.
 
 **I4 · Touch gestures in common code.**
 - Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns

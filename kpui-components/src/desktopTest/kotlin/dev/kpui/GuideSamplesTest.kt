@@ -679,7 +679,7 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
-        assertEquals(PopoverMotion.shift(300, 225, 10f), calmThemes().light.motion.dialog)
+        assertEquals(PopoverMotion.grow(300, 225, 0.96f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }
 }

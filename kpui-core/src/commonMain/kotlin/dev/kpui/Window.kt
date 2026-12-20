@@ -2294,7 +2294,14 @@ class Window(private val host: WindowHost, private val root: View) {
                 currentHitbox = entry.parentHitbox
                 val boxFirst = hitboxes.size
                 val fading = transition != null && transition.fades && shown < 1f
-                if (fading) scene.pushLayer(shown)
+                if (transition != null && fading && transition.grows) {
+                    // With the box where a finger pulled it to, if one did.
+                    transition.originX += shiftX
+                    transition.originY += shiftY
+                    scene.pushLayer(shown, transition.size, transition.originX, transition.originY)
+                } else if (fading) {
+                    scene.pushLayer(shown)
+                }
                 val opStart = scene.size
                 val floatStart = scene.floatCount
                 val intStart = scene.intCount
@@ -2374,6 +2381,7 @@ class Window(private val host: WindowHost, private val root: View) {
         transition.outMillis = outMillis
         transition.kind = kind
         transition.distance = motion.distance
+        transition.from = motion.from
         transition.fling = 0f
         transition.rate = 1f
         return transition
@@ -2411,6 +2419,37 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         transition.awayX = x * distance
         transition.awayY = y * distance
+        if (transition.kind != PopoverMotion.GROW) return
+        // What grows does so out of the side that faces its anchor, at the point nearest the
+        // anchor's middle, or around its own middle where it hangs from none.
+        val middleX = placed.x + node.width / 2f
+        val middleY = placed.y + node.height / 2f
+        when (placement) {
+            Placement.Center -> {
+                transition.originX = middleX
+                transition.originY = middleY
+            }
+            Placement.Top -> {
+                transition.originX = middleX
+                transition.originY = placed.y
+            }
+            Placement.Bottom -> {
+                transition.originX = middleX
+                transition.originY = placed.y + node.height
+            }
+            Placement.Start -> {
+                transition.originX = placed.x
+                transition.originY = middleY
+            }
+            Placement.RightStart, Placement.LeftStart -> {
+                transition.originX = if (placed.x >= anchor.right) placed.x else placed.x + node.width
+                transition.originY = (anchor.y + anchor.height / 2f).coerceIn(placed.y, placed.y + node.height)
+            }
+            else -> {
+                transition.originX = (anchor.x + anchor.width / 2f).coerceIn(placed.x, placed.x + node.width)
+                transition.originY = if (placed.y >= anchor.bottom) placed.y else placed.y + node.height
+            }
+        }
     }
 
     /**
@@ -2476,7 +2515,13 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.shiftY = y
             }
             val fading = transition.fades && !whole
-            if (fading) scene.pushLayer(shown)
+            if (fading) {
+                if (transition.grows) {
+                    scene.pushLayer(shown, transition.size, transition.originX, transition.originY)
+                } else {
+                    scene.pushLayer(shown)
+                }
+            }
             scene.append(transition.picture)
             if (fading) scene.popLayer()
             animating = true

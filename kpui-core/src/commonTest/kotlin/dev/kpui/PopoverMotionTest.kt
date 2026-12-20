@@ -294,6 +294,90 @@ class PopoverMotionTest {
         assertNull(painted())
     }
 
+    /** The layer of a popover that is drawn at another size than its own, if one is painted. */
+    private fun grown(): DrawOp.PushLayer? = window.scene.ops.filterIsInstance<DrawOp.PushLayer>().firstOrNull { it.scale != 1f }
+
+    @Test
+    fun aPopoverThatGrowsUnfoldsFromItsAnchorWithItsBoxInPlace() {
+        start(menu(PopoverMotion.grow(150, 100, 0.9f)))
+        view.open = true
+        frame()
+        // Painted where it belongs, in a layer that is drawn smaller: the middle of the side
+        // at the anchor stays where it is, below the anchor's middle (the anchor is 60 wide).
+        val place = Rect(8f, 24f, 40f, 40f)
+        assertEquals(place, painted())
+        assertEquals(place, window.boundsOf("box"))
+        val first = grown()!!
+        assertTrue(first.opacity > 0f && first.opacity < 0.5f, "faint at first: ${first.opacity}")
+        assertTrue(first.scale > 0.9f && first.scale < 0.95f, "small at first: ${first.scale}")
+        assertEquals(30f, first.originX)
+        assertEquals(24f, first.originY)
+        assertEquals(1, layers().size)
+        // What can be pressed is at its full size already.
+        window.click("item")
+        assertEquals(listOf("item"), view.log)
+
+        frame(59)
+        near(0.875f, grown()!!.opacity)
+        near(0.9875f, grown()!!.scale)
+        frame(75)
+        assertEquals(emptyList(), layers())
+        assertEquals(place, painted())
+
+        // Going out it shrinks back into the same point, as a picture.
+        view.open = false
+        frame(50)
+        assertFalse(has("box"))
+        near(0.875f, grown()!!.opacity)
+        near(0.9875f, grown()!!.scale)
+        assertEquals(30f, grown()!!.originX)
+        assertEquals(24f, grown()!!.originY)
+        assertEquals(place, painted())
+        frame(60)
+        assertNull(painted())
+        assertEquals(emptyList(), layers())
+    }
+
+    @Test
+    fun whatGrowsDoesSoOutOfTheSideItHangsFromOrAroundItsMiddle() {
+        // Flipped above its button at the window's bottom edge: out of its bottom edge.
+        start(menu(PopoverMotion.grow(150, 100), onPage = true))
+        view.open = true
+        frame()
+        assertEquals(Rect(8f, 136f, 40f, 40f), window.boundsOf("box"))
+        assertEquals(30f, grown()!!.originX)
+        assertEquals(176f, grown()!!.originY)
+        window.dispose()
+
+        // A dialog in the middle of the window: around its own middle, with its scrim fading.
+        start {
+            div {
+                sizeFull()
+                popover(open, onClose = { open = false }, placement = Placement.Center, modal = true, scrimColor = dim) {
+                    size(40.px); bg(green)
+                }.motion(PopoverMotion.grow(200, 150))
+            }
+        }
+        view.open = true
+        frame()
+        val dialog = grown()!!
+        assertEquals(100f, dialog.originX)
+        assertEquals(100f, dialog.originY)
+        assertTrue(dialog.scale >= 0.96f && dialog.scale < 0.98f, "from 96 % of its size: ${dialog.scale}")
+        assertEquals(2, layers().size)
+        assertEquals(Rect(80f, 80f, 40f, 40f), painted())
+    }
+
+    @Test
+    fun withLessMotionWhatWouldGrowOnlyFades() {
+        SystemAppearance.motion = MotionPreference.Reduced
+        start(menu(PopoverMotion.grow(150, 100, 0.9f)))
+        view.open = true
+        frame()
+        assertNull(grown())
+        assertTrue(layers().single() < 1f)
+    }
+
     @Test
     fun aSheetSlidesOutAndItsScrimFadesWithTheDistance() {
         start {
@@ -436,6 +520,11 @@ class PopoverMotionTest {
         assertEquals(PopoverMotion.shift(300, 200, 6f), PopoverMotion.shift(150, 100, 6f).scaled(2f))
         assertEquals(PopoverMotion.None, PopoverMotion.fade(100, 75).scaled(0f))
         assertEquals("PopoverMotion.slide(250, 200)", PopoverMotion.slide(250, 200).toString())
+        assertEquals("PopoverMotion.grow(200, 150, 0.96)", PopoverMotion.grow(200, 150).toString())
+        assertEquals(PopoverMotion.grow(400, 300, 0.9f), PopoverMotion.grow(200, 150, 0.9f).scaled(2f))
+        assertFalse(PopoverMotion.grow(200, 150, 0.9f) == PopoverMotion.grow(200, 150))
+        assertFalse(PopoverMotion.grow(200, 150, 1f) == PopoverMotion.fade(200, 150))
+        assertEquals(1f, PopoverMotion.shift(150, 100, 6f).from)
         // Leaving is coming in, backwards.
         for (t in listOf(0f, 0.25f, 0.5f, 1f)) near(1f - Easing.EaseOut.transform(1f - t), Easing.EaseIn.transform(t))
     }

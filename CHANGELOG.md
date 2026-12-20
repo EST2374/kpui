@@ -135,6 +135,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   a narrower one loses nothing, a wider one joins what it broke, and the cursor stays on its
   character. `Terminal.resize` cut the lines before. The alternate screen is still cut, and a
   grid drops its selection.
+- Popups can grow into place (the rest of roadmap I3b). `kpui-core`: `PopoverMotion.grow(in,
+  out, from)` fades and grows a popover from a part of its size out of the side that faces its
+  anchor, or around its middle; `Scene.pushLayer(opacity, scale, originX, originY)` and
+  `SceneVisitor.pushLayer` with the same arguments draw a layer's picture at another size;
+  `DrawOp.PushLayer` carries them. `kpui-gpu`: `GpuFrame.layerScale`, `layerOriginX` and
+  `layerOriginY`. `kpui-components`: `Theme.motion` lets menus unfold from 95 % and dialogs grow
+  from 96 % instead of travelling a few pixels.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
