@@ -250,11 +250,12 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     does is split by its maker, and the KDoc says so.
   - *Shadows.* First a soft blob under each object (`PaintScope.soft`), then the silhouette
     projected on the ground along the light, blurred.
-    *Done* except the blur: `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline
-    is laid on the ground along the sun and drawn opaque in a layer with the shadows' opacity
+    *Done:* `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline is laid on the
+    ground along the sun and drawn opaque in a layer with the shadows' opacity
     (`Lighting.shadows`, `CastShadows`), so overlaps are no darker; longer and fainter as the
-    sun sinks, gone below the horizon, faded by the fog. Their edges are sharp until a layer
-    can be blurred.
+    sun sinks, gone below the horizon, faded by the fog. Instead of a blur, `softness` gives
+    them rims that fade outwards, wider the higher the edge that casts them, built along the
+    outline the sun sees.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on

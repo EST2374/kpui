@@ -881,12 +881,14 @@ final class dev.kpui/Caret { // dev.kpui/Caret|null[0]
 }
 
 final class dev.kpui/CastShadows { // dev.kpui/CastShadows|null[0]
-    constructor <init>(dev.kpui/Color = ..., kotlin/Float = ...) // dev.kpui/CastShadows.<init>|<init>(dev.kpui.Color;kotlin.Float){}[0]
+    constructor <init>(dev.kpui/Color = ..., kotlin/Float = ..., kotlin/Float = ...) // dev.kpui/CastShadows.<init>|<init>(dev.kpui.Color;kotlin.Float;kotlin.Float){}[0]
 
     final val color // dev.kpui/CastShadows.color|{}color[0]
         final fun <get-color>(): dev.kpui/Color // dev.kpui/CastShadows.color.<get-color>|<get-color>(){}[0]
     final val groundY // dev.kpui/CastShadows.groundY|{}groundY[0]
         final fun <get-groundY>(): kotlin/Float // dev.kpui/CastShadows.groundY.<get-groundY>|<get-groundY>(){}[0]
+    final val softness // dev.kpui/CastShadows.softness|{}softness[0]
+        final fun <get-softness>(): kotlin/Float // dev.kpui/CastShadows.softness.<get-softness>|<get-softness>(){}[0]
 
     final object Companion { // dev.kpui/CastShadows.Companion|null[0]
         final const val MAX_LENGTH // dev.kpui/CastShadows.Companion.MAX_LENGTH|{}MAX_LENGTH[0]
