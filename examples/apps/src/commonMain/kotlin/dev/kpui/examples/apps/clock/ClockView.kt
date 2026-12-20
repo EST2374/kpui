@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.phone.drop
 import java.util.TimeZone
 import kotlin.math.PI
@@ -22,10 +23,10 @@ private val clockAccent = rgb(0x2E8B57)
 fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(clockAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
+    }.withAppNavigation(),
     dark = Theme.dark().withAccent(clockAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
+    }.withAppNavigation(),
     mode = mode,
 )
 
@@ -83,8 +84,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                 ClockTab.Timer -> timerPage()
             }
         }
-        div {
-            row(); h(60.px); flexNone(); px(8.px); py(4.px)
+        navigationBar {
             tab("tab-alarms", ClockIcons.Alarm, "Alarms", ClockTab.Alarms)
             tab("tab-world", ClockIcons.Globe, "World", ClockTab.World)
             tab("tab-stopwatch", ClockIcons.Stopwatch, "Stopwatch", ClockTab.Stopwatch)
@@ -92,16 +92,8 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         }
     }
 
-    private fun ParentElement.tab(key: String, path: String, label: String, page: ClockTab) = div {
-        id(key); flex1(); col(); center(); gap(4.px); cursorPointer()
-        label(label)
-        onClick { model.tab = page }
-        val chosen = model.tab == page
-        if (chosen) drop(theme.palette.surface, 16f)
-        val color = if (chosen) theme.palette.text else theme.palette.textMuted
-        icon(path) { size(22.px); stroke(1.8f); color(color) }
-        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
-    }
+    private fun ParentElement.tab(key: String, path: String, label: String, page: ClockTab) =
+        navigationItem(label, path, selected = model.tab == page, style = { id(key) }) { model.tab = page }
 
     /** A page's title with an optional round button at its end. */
     private fun ParentElement.header(title: String, action: Pair<String, () -> Unit>? = null) = div {

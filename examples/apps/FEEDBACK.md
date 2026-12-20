@@ -973,3 +973,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
 120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.
+121. **An icon inside a component cannot be reached to change its line (step 5).** Moving the
+    four bottom bars to `navigationBar` showed three line widths for the same kind of icon
+    (1.8, 2 and 2.2). Colour and size of a component's icon follow the text colour and the
+    component's box, so a rule or the caller's block sets them; the stroke is a call on the
+    `Icon` itself, which neither reaches. The bars now share 1.8. *Would help:* a stroke width
+    that is inherited like the text colour (`iconStroke(2.2f)` on any element), so that a
+    theme rule gives all icons of an app their line.

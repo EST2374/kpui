@@ -53,6 +53,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Style rules `iconbutton` and `iconbutton.selected`. The chat, notes, files, logs and
   calculator examples use it instead of their own, and their icon buttons now have a label for
   screen readers and keep the focus where it was (roadmap step 5, the component set).
+- `kpui-components`: `navigationBar { navigationItem(label, icon, selected) { } }`, the bar at
+  the bottom of a phone's screen that switches between an app's main pages: icons over short
+  labels that share its width, the selected one in the accent colour. Style rules
+  `navigationbar`, `navigationitem` and `navigationitem.selected`. The clock, phone, gallery
+  and music examples use it instead of their own bars; the phone's and the music player's
+  icons are drawn with the line the others have (1.8 instead of 2 and 2.2).
 - `kpui-components`: `chip(label, selected)`, a small rounded button for one of a few choices
   side by side, filled with the accent colour while selected, with an optional leading icon.
   Style rules `chip` and `chip.selected`. The calculator's converter categories and scientific

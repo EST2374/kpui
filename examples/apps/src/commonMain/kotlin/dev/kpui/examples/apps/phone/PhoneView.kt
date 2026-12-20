@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.contacts.Contact
@@ -40,10 +41,10 @@ private val padRows = listOf("123", "456", "789", "*0#")
 fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(phoneAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = ink))
-    },
+    }.withAppNavigation(),
     dark = Theme.dark().withAccent(phoneAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
+    }.withAppNavigation(),
     mode = mode,
 )
 
@@ -103,30 +104,20 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         content = content,
     )
 
-    private fun ParentElement.tabBar() = div {
-        row(); h(56.px); flexNone(); px(8.px); py(4.px)
+    private fun ParentElement.tabBar() = navigationBar(style = { h(56.px) }) {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
     }
 
-    private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) = div {
-        id(key); flex1(); col(); center(); gap(4.px); cursorPointer()
-        onClick {
+    // The chosen tab is a block of the surface colour with the cut corner, not a tinted icon
+    // (withAppNavigation).
+    private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) =
+        navigationItem(label, path, selected = model.tab == page, filled = path == AppIcons.Keypad, style = { id(key) }) {
             // The chosen tab tapped again goes back to its start, as on the phone's own app.
             if (model.tab == page) model.closeContact()
             model.tab = page
         }
-        val chosen = model.tab == page
-        // The chosen tab is a block of signal colour with the cut corner, not a tinted icon.
-        if (chosen) drop(theme.palette.surface, 16f)
-        val color = if (chosen) theme.palette.text else theme.palette.textMuted
-        icon(path) {
-            size(22.px); color(color)
-            if (path != AppIcons.Keypad) stroke(2f)
-        }
-        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
-    }
 
     // -----------------------------------------------------------------------------------------
     // The dial pad (T1)
