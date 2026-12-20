@@ -249,7 +249,7 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
 - layouts mirrored for right-to-left languages (right-to-left text itself is shaped,
   selected and edited)
 - blurred shadows on Android below API 28 (they render with hard edges)
-- iOS; Safari and browsers without WebGPU beyond a slow CPU fallback; screen readers on
+- iOS; Safari (unchecked; browsers without WebGPU draw with WebGL 2); screen readers on
   Windows and macOS (Android has TalkBack, Linux AT-SPI)
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like

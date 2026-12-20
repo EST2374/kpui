@@ -124,7 +124,7 @@
           <img src="components/images/hero-light.png" width="640" height="320" alt="A counter with the buttons −1 and +1, drawn by kpui.">
         </picture>
         <canvas data-kpui-demo="hero" aria-label="Interactive demo"></canvas>
-        <figcaption>Without WebGPU, a picture of it.</figcaption>
+        <figcaption>Where it cannot run, a picture of it.</figcaption>
       </figure>
     </section>
 
@@ -209,9 +209,9 @@
           <article>
             <h3>Browser</h3>
             <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with the browser's WebGPU
-              (on the CPU where there is none), text by HarfBuzz.
+              (with WebGL 2 where there is none), text by HarfBuzz.
               <a href="gallery/">The gallery runs live here.</a></p>
-            <span class="tag ok">Chrome · Firefox, others on the CPU</span>
+            <span class="tag ok">Chrome · Firefox, others with WebGL 2</span>
           </article>
         </div>
         <figure class="shot phone">
@@ -331,8 +331,8 @@
         </p>
         <p>
           Still open, each with a design and an issue: GPU and native windows on macOS and
-          Windows, screen readers there, Linux phones on real hardware, iOS, and browsers
-          without WebGPU beyond the CPU fallback. Further out: a component set on par with
+          Windows, screen readers there, Linux phones on real hardware, iOS, and Safari, which
+          is unchecked. Further out: a component set on par with
           Material, navigation, and the phone apps on F-Droid.
         </p>
         <div class="actions">

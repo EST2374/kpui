@@ -20,8 +20,9 @@ import kotlin.js.Promise
  *   The page shows its own picture of the demo until the canvas draws, and a browser that
  *   cannot run it keeps that picture.
  *
- * Fonts are listed in `fonts/fonts.json` next to this script, whichever page loads it. `?cpu` in
- * the address draws on the CPU instead of with WebGPU.
+ * Fonts are listed in `fonts/fonts.json` next to this script, whichever page loads it. A page
+ * draws with WebGPU, in a browser without it with WebGL 2; `?webgl` in the address draws with
+ * WebGL anyway and `?cpu` on the CPU.
  */
 fun main() {
     val base = scriptBase()
@@ -35,7 +36,7 @@ fun main() {
                 Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
                 val window = BrowserWindow.open("kpui", fonts) { GalleryView() }
                 showMessage(null)
-                exposeForTests(if (window.drawsWithGpu) "webgpu" else "cpu")
+                exposeForTests(window.renderer.name.lowercase())
             } else {
                 for (i in 0 until demoCount()) {
                     val view = SiteDemos.create(demoName(i)) ?: continue

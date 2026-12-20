@@ -57,10 +57,11 @@ class GalleryTest {
         height: Int,
         mode: ThemeMode,
         gpu: WebGpuContext? = null,
+        gl: WebGlContext? = null,
         interact: (HeadlessWindow) -> Unit = {},
     ): Difference {
         ThemeManager.mode = mode
-        val host = HeadlessWindow(machineFonts(), width, height, scale = 2f, gpu = gpu) { GalleryView() }
+        val host = HeadlessWindow(machineFonts(), width, height, scale = 2f, gpu = gpu, gl = gl) { GalleryView() }
         try {
             // As the JVM's screenshots are made (examples/desktop, Screenshots.kt).
             val drawn = if (gpu != null) {
@@ -74,8 +75,10 @@ class GalleryTest {
                 interact(host)
                 host.render()
             }
-            val actual = if (gpu != null) host.readGpu() else drawn
-            val kept = if (gpu != null) "$name-webgpu" else name
+            // WebGL reports what it rejects only when asked.
+            if (gl != null) assertEquals(0, gl.error(), "WebGL error")
+            val actual = if (gpu != null) host.readGpu() else if (gl != null) host.readGl() else drawn
+            val kept = if (gpu != null) "$name-webgpu" else if (gl != null) "$name-webgl" else name
             keepPicture(kept, host.pixelWidth, host.pixelHeight, actual)
             val expected = assertNotNull(screenshot(name), "screenshots/$name.png (run :examples:desktop:screenshots)")
             assertEquals(expected.width, host.pixelWidth)
@@ -142,6 +145,38 @@ class GalleryTest {
             }
         } finally {
             gpu.close()
+        }
+    }
+
+    /**
+     * The gallery drawn with WebGL 2, what a browser without WebGPU draws with (in a headless
+     * Chrome, ANGLE on SwiftShader), against the same screenshots and threshold: the shaders are
+     * the WGSL ones written again in GLSL, the instances in textures. The scrolled, selected and
+     * composed pictures bring the paths WebGPU's test leaves out: clips, layers, images.
+     */
+    @Test
+    fun theGalleryWithWebGl() = runTest(timeout = 10.minutes) {
+        val gl = assertNotNull(WebGlContext.create(), "no WebGL 2")
+        try {
+            val results = listOf(
+                gallery("gallery-light", 1100, 760, ThemeMode.Light, gl = gl),
+                gallery("gallery-dark", 1100, 760, ThemeMode.Dark, gl = gl),
+                gallery("gallery-phone", 390, 800, ThemeMode.Light, gl = gl),
+                gallery("gallery-text", 1100, 760, ThemeMode.Light, gl = gl) { it.window.scroll(550f, 400f, 0f, 2000f) },
+                gallery("gallery-interaction", 1100, 760, ThemeMode.Light, gl = gl) {
+                    it.window.keyDown(Keys.Tab)
+                    it.window.keyDown(Keys.Enter)
+                    it.window.keyDown(Keys.Enter)
+                    it.advance(300)
+                },
+            )
+            for (difference in results) {
+                assertTrue(difference.mean <= MEAN, difference.toString())
+                assertTrue(difference.over <= difference.total * SHARE, difference.toString())
+                assertTrue(difference.beyond <= EDGES, difference.toString())
+            }
+        } finally {
+            gl.close()
         }
     }
 

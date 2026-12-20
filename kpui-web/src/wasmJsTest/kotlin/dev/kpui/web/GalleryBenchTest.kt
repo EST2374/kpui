@@ -17,9 +17,9 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * What a gallery frame costs in the browser (roadmap M10, part 4), measured as
  * `examples/native --bench` measures it on the native desktop, so the two can be set side by
- * side: the gallery at 1100 × 760 and twice its resolution, drawn frame after frame, once with
- * the CPU reference (what a browser without WebGPU shows) and once with WebGPU, each GPU frame
- * waiting until the GPU is done.
+ * side: the gallery at 1100 × 760 and twice its resolution, drawn frame after frame, with the
+ * CPU reference (what a browser with neither WebGPU nor WebGL 2 shows), with WebGPU and with
+ * WebGL 2 (what a browser without WebGPU shows), each GPU frame waiting until the GPU is done.
  *
  * It runs only under `./gradlew :kpui-web:bench`, which opens a Chrome window: a headless
  * Chrome draws WebGPU on SwiftShader, whose times say nothing about a visitor's browser. In the
@@ -111,15 +111,78 @@ class GalleryBenchTest {
                 renderer.close()
                 gpu.close()
             }
+            val glAdapter = webGl(host, fonts, results)
             jsKeepResult(
                 "gallery-bench.json",
                 "{\"size\": \"${WIDTH}x$HEIGHT at ${SCALE}x\", \"userAgent\": \"${jsUserAgent()}\", " +
-                    "\"adapter\": \"$adapter\", ${results.removeSuffix(", ")}}",
+                    "\"adapter\": \"$adapter\", \"webglAdapter\": \"$glAdapter\", ${results.removeSuffix(", ")}}",
             ).await<JsAny?>()
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
         }
+    }
+
+    /**
+     * The same frames with WebGL 2, as a browser without WebGPU draws them; returns the GPU's
+     * name. WebGL has no promise for work done: reading a pixel back waits for the frame.
+     */
+    private fun webGl(host: HeadlessWindow, fonts: WebFonts, results: StringBuilder): String {
+        val gl = assertNotNull(WebGlContext.create(), "no WebGL 2")
+        val adapter = jsGlAdapterName(gl.gl)
+        val atlas = GlyphAtlas(WebGlyphRasterizer(fonts), paths = WebPathRasterizer())
+        val images = ImageStore { it.platformImage as? ByteArray }
+        val batcher = SceneBatcher(atlas, images)
+        val renderer = WebGlRenderer(gl, atlas, images)
+        val target = WebGlTarget(gl, host.pixelWidth, host.pixelHeight)
+        val frame = GpuFrame()
+        val white = floatArrayOf(1f, 1f, 1f, 1f)
+        val total = DoubleArray(GPU_FRAMES)
+        val draw = DoubleArray(GPU_FRAMES)
+        val submit = DoubleArray(GPU_FRAMES)
+        val wait = DoubleArray(GPU_FRAMES)
+        try {
+            fun glFrame(i: Int) {
+                val t0 = jsNow()
+                val scene = host.window.draw(WIDTH.toFloat(), HEIGHT.toFloat(), SCALE)
+                val t1 = jsNow()
+                batcher.batch(scene, SCALE, host.pixelWidth, host.pixelHeight, frame)
+                renderer.render(frame, target, white)
+                val t2 = jsNow()
+                jsGlRead(gl.gl, target.framebuffer, 1, 1)
+                val t3 = jsNow()
+                if (i >= 0) {
+                    total[i] = t3 - t0
+                    draw[i] = t1 - t0
+                    submit[i] = t2 - t1
+                    wait[i] = t3 - t2
+                }
+            }
+            repeat(WARM_UP) { glFrame(-1) }
+            check(gl.error() == 0) { "WebGL error" }
+            for (i in 0 until GPU_FRAMES) glFrame(i)
+            report(results, "webgl", "WebGL 2 ($adapter)", total)
+            report(results, "webgl-draw", "  of it Window.draw (layout and paint)", draw)
+            report(results, "webgl-submit", "  of it batching, uploads and the draw calls", submit)
+            report(results, "webgl-wait", "  of it waiting for the GPU", wait)
+
+            val pipelined = DoubleArray(RUNS)
+            for (run in pipelined.indices) {
+                val start = jsNow()
+                repeat(RUN) {
+                    batcher.batch(host.window.draw(WIDTH.toFloat(), HEIGHT.toFloat(), SCALE), SCALE, host.pixelWidth, host.pixelHeight, frame)
+                    renderer.render(frame, target, white)
+                }
+                jsGlRead(gl.gl, target.framebuffer, 1, 1)
+                pipelined[run] = (jsNow() - start) / RUN
+            }
+            report(results, "webgl-pipelined", "WebGL 2, $RUN frames per wait", pipelined)
+        } finally {
+            target.close()
+            renderer.close()
+            gl.close()
+        }
+        return adapter
     }
 
     /** Prints the mean, median and 95th percentile of [times] and adds them to [json]. */
@@ -170,6 +233,11 @@ private fun jsAdapterName(): Promise<JsString> = js(
         const i = a.info || {};
         return [i.vendor, i.architecture, i.description].filter(s => s).join(' ') || 'unknown';
     })""",
+)
+
+/** The GPU behind a WebGL context, where the browser tells a page. */
+private fun jsGlAdapterName(gl: JsAny): String = js(
+    "(() => { const info = gl.getExtension('WEBGL_debug_renderer_info'); return String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); })()",
 )
 
 private fun jsUserAgent(): String = js("navigator.userAgent")

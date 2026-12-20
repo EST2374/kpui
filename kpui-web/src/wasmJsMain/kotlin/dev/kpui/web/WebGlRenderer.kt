@@ -1,0 +1,257 @@
+package dev.kpui.web
+
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.ImageStore
+import kotlin.math.max
+
+/**
+ * Draws [GpuFrame]s with the browser's WebGL 2, where it has no WebGPU: the same batches, atlas
+ * uploads and draw calls as [WebGpuRenderer], with the same shaders in WebGL's language
+ * ([GlslShaders]). One program per kind of instance, the atlas pages and the images as textures,
+ * and a texture per open layer. WebGL 2 has no storage buffers, so the instances go to the GPU
+ * as textures of four floats a texel, and each draw command of the frame becomes one instanced
+ * draw call.
+ *
+ * [images] has the pixels of the frames' images; the [dev.kpui.gpu.SceneBatcher] must use the
+ * same. A renderer belongs to its [context]: when the browser takes the context away
+ * ([WebGlContext.isLost]) and gives it back, make a new one, which uploads the atlas again.
+ */
+class WebGlRenderer(
+    private val context: WebGlContext,
+    private val atlas: GlyphAtlas,
+    private val images: ImageStore? = null,
+) {
+    private val gl = context.gl
+
+    private val quadProgram = jsGlProgram(gl, GlslShaders.QUAD_VERTEX, GlslShaders.QUAD_FRAGMENT)
+    private val shadowProgram = jsGlProgram(gl, GlslShaders.SHADOW_VERTEX, GlslShaders.SHADOW_FRAGMENT)
+    private val glyphProgram = jsGlProgram(gl, GlslShaders.GLYPH_VERTEX, GlslShaders.GLYPH_FRAGMENT)
+    private val colorGlyphProgram = jsGlProgram(gl, GlslShaders.GLYPH_VERTEX, GlslShaders.COLOR_GLYPH_FRAGMENT)
+    private val imageProgram = jsGlProgram(gl, GlslShaders.IMAGE_VERTEX, GlslShaders.IMAGE_FRAGMENT)
+    private val triangleProgram = jsGlProgram(gl, GlslShaders.TRIANGLE_VERTEX, GlslShaders.TRIANGLE_FRAGMENT)
+    private val layerProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.LAYER_FRAGMENT)
+
+    /**
+     * A texture of instances, [GlslShaders.INSTANCE_ROW] texels wide and as many rows as were
+     * ever needed. A texture may be 2048 rows high in every WebGL 2, 16384 on most GPUs: 160,000
+     * quads of one frame at the least, which no window comes near.
+     */
+    private inner class Instances {
+        var texture: JsAny? = null
+        var rows = 0
+
+        fun upload(data: FloatArray, floats: Int) {
+            val row = GlslShaders.INSTANCE_ROW * 4
+            val needed = max((floats + row - 1) / row, 1)
+            if (needed > rows) {
+                jsGlDeleteTexture(gl, texture)
+                rows = max(needed, rows * 2)
+                texture = jsGlTexture(gl, GlslShaders.INSTANCE_ROW, rows, GL_RGBA32F)
+            }
+            glWriteFloats(gl, texture!!, data, floats, GlslShaders.INSTANCE_ROW)
+        }
+
+        fun release() = jsGlDeleteTexture(gl, texture)
+    }
+
+    private val quads = Instances()
+    private val shadows = Instances()
+    private val glyphs = Instances()
+    private val pictures = Instances()
+    private val triangles = Instances()
+    private val layerOpacities = Instances()
+    private var opacities = FloatArray(4 * 16)
+
+    // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
+    // by depth, each of those with the framebuffer that draws into it.
+    private val pageTextures = ArrayList<JsAny>()
+    private val imageTextures = ArrayList<JsAny?>()
+    private val layers = ArrayList<Layer>()
+
+    private class Layer(val texture: JsAny, val framebuffer: JsAny, val width: Int, val height: Int)
+
+    /**
+     * Draws [frame] into [target], which must be as large as the frame. With a [clear] colour
+     * (premultiplied RGBA, 0 to 1) the target is filled with it first; without, the frame is
+     * drawn over what is there.
+     */
+    fun render(frame: GpuFrame, target: WebGlTarget, clear: FloatArray? = null) = render(frame, target.framebuffer, clear)
+
+    /**
+     * Draws [frame] into [framebuffer], or into the context's canvas if null; either must be as
+     * large as the frame.
+     */
+    internal fun render(frame: GpuFrame, framebuffer: JsAny?, clear: FloatArray?) {
+        if (context.isLost) return
+        jsGlBegin(gl)
+        uploadAtlas()
+        quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
+        shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
+        glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
+        pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
+        triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
+        var layerCount = 0
+        for (c in 0 until frame.commandCount) {
+            if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
+            if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
+                if (4 * layerCount >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                opacities[4 * layerCount] = frame.opacity(c)
+                layerCount++
+            }
+        }
+        layerOpacities.upload(opacities, 4 * max(layerCount, 1))
+
+        val width = frame.width.toFloat()
+        val height = frame.height.toFloat()
+        fun draw(program: JsAny, instances: Instances, page: JsAny?, c: Int, vertices: Int = 6) =
+            jsGlDraw(gl, program, instances.texture!!, page, width, height, frame.first(c), frame.count(c), vertices)
+
+        // The targets of the passes: the frame's, then one framebuffer per layer that is open.
+        val targets = ArrayList<JsAny?>()
+        targets.add(framebuffer)
+        target(framebuffer, frame, clear)
+        var layer = 0
+        val layerIndices = ArrayList<Int>()
+        for (c in 0 until frame.commandCount) {
+            when (frame.kind(c)) {
+                GpuFrame.DRAW_QUADS -> draw(quadProgram, quads, null, c)
+                GpuFrame.DRAW_SHADOWS -> draw(shadowProgram, shadows, null, c)
+                GpuFrame.DRAW_GLYPHS -> {
+                    val page = atlas.pages[frame.texture(c)]
+                    draw(if (page.color) colorGlyphProgram else glyphProgram, glyphs, pageTextures[page.id], c)
+                }
+                GpuFrame.DRAW_IMAGES -> {
+                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    draw(imageProgram, pictures, texture, c)
+                }
+                GpuFrame.DRAW_TRIANGLES -> draw(triangleProgram, triangles, null, c, vertices = 3)
+                GpuFrame.BEGIN_LAYER -> {
+                    val made = layer(targets.size - 1, frame.width, frame.height)
+                    targets.add(made.framebuffer)
+                    layerIndices.add(layer++)
+                    target(made.framebuffer, frame, TRANSPARENT)
+                }
+                GpuFrame.END_LAYER -> {
+                    if (targets.size < 2) continue
+                    targets.removeAt(targets.size - 1)
+                    val drawn = layers[targets.size - 1]
+                    target(targets[targets.size - 1], frame, null)
+                    val index = layerIndices.removeAt(layerIndices.size - 1)
+                    jsGlDraw(gl, layerProgram, layerOpacities.texture!!, drawn.texture, width, height, index, 1, 6)
+                }
+            }
+        }
+    }
+
+    private fun target(framebuffer: JsAny?, frame: GpuFrame, clear: FloatArray?) =
+        if (clear == null) {
+            jsGlTarget(gl, framebuffer, frame.width, frame.height, false, 0f, 0f, 0f, 0f)
+        } else {
+            jsGlTarget(gl, framebuffer, frame.width, frame.height, true, clear[0], clear[1], clear[2], clear[3])
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Textures
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Brings the pages of the atlas to the GPU: a page this renderer has not seen as a whole,
+     * whatever the atlas counts as changed (a renderer made after a lost context starts from
+     * nothing), and of the others the changed parts.
+     */
+    private fun uploadAtlas() {
+        val size = atlas.pageSize
+        for (page in atlas.pages) {
+            val bytes = if (page.color) 4 else 1
+            var whole = false
+            while (pageTextures.size <= page.id) {
+                val color = atlas.pages[pageTextures.size].color
+                pageTextures.add(jsGlTexture(gl, size, size, if (color) GL_RGBA8 else GL_R8))
+                whole = true
+            }
+            val dirty = page.dirty
+            if (whole) {
+                glWriteBytes(gl, pageTextures[page.id], page.pixels, 0, size * size * bytes, size, 0, 0, size, size, !page.color)
+            } else if (dirty[2] > dirty[0]) {
+                // The changed rectangle is written straight from the page's pixels, a row of the page apart.
+                val first = (dirty[1] * size + dirty[0]) * bytes
+                val last = ((dirty[3] - 1) * size + dirty[2]) * bytes
+                glWriteBytes(
+                    gl, pageTextures[page.id], page.pixels, first, last - first, size,
+                    dirty[0], dirty[1], dirty[2] - dirty[0], dirty[3] - dirty[1], !page.color,
+                )
+            }
+        }
+        atlas.markUploaded()
+    }
+
+    /** The texture of image [id], made and filled the first time a frame draws the image. */
+    private fun imageTexture(id: Int): JsAny? {
+        val store = images ?: return null
+        while (imageTextures.size <= id) imageTextures.add(null)
+        imageTextures[id]?.let { return it }
+        val width = store.width(id)
+        val height = store.height(id)
+        val made = jsGlTexture(gl, width, height, GL_RGBA8)
+        glWriteBytes(gl, made, store.pixels(id), 0, width * height * 4, width, 0, 0, width, height, red = false)
+        imageTextures[id] = made
+        return made
+    }
+
+    private fun layer(depth: Int, width: Int, height: Int): Layer {
+        val existing = layers.getOrNull(depth)
+        if (existing != null && existing.width == width && existing.height == height) return existing
+        existing?.let {
+            jsGlDeleteFramebuffer(gl, it.framebuffer)
+            jsGlDeleteTexture(gl, it.texture)
+        }
+        val texture = jsGlTexture(gl, width, height, GL_RGBA8)
+        val made = Layer(texture, jsGlFramebuffer(gl, texture), width, height)
+        if (depth < layers.size) layers[depth] = made else layers.add(made)
+        return made
+    }
+
+    /** Releases the GPU's memory for the textures and programs; the renderer cannot draw after. */
+    fun close() {
+        for (texture in pageTextures) jsGlDeleteTexture(gl, texture)
+        for (layer in layers) {
+            jsGlDeleteFramebuffer(gl, layer.framebuffer)
+            jsGlDeleteTexture(gl, layer.texture)
+        }
+        for (texture in imageTextures) jsGlDeleteTexture(gl, texture)
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) instances.release()
+        for (program in listOf(quadProgram, shadowProgram, glyphProgram, colorGlyphProgram, imageProgram, triangleProgram, layerProgram)) {
+            jsGlDeleteProgram(gl, program)
+        }
+    }
+
+    private companion object {
+        val TRANSPARENT = floatArrayOf(0f, 0f, 0f, 0f)
+    }
+}
+
+/**
+ * A texture to draw into without a canvas, [width] × [height] pixels of RGBA8, whose pixels can
+ * be read back ([read]): for tests and screenshots, as [OffscreenTarget] is with WebGPU.
+ */
+class WebGlTarget(private val context: WebGlContext, val width: Int, val height: Int) {
+    private val texture = jsGlTexture(context.gl, width, height, GL_RGBA8)
+    internal val framebuffer = jsGlFramebuffer(context.gl, texture)
+
+    /** The pixels drawn so far as ARGB, premultiplied, row after row. */
+    fun read(): IntArray {
+        val rgba = readInts(jsGlRead(context.gl, framebuffer, width, height), width * height)
+        // Each Int is the bytes R, G, B, A read little-endian: 0xAABBGGRR.
+        for (i in rgba.indices) {
+            val p = rgba[i]
+            rgba[i] = (p and 0xFF00FF00.toInt()) or ((p and 0xFF) shl 16) or ((p ushr 16) and 0xFF)
+        }
+        return rgba
+    }
+
+    fun close() {
+        jsGlDeleteFramebuffer(context.gl, framebuffer)
+        jsGlDeleteTexture(context.gl, texture)
+    }
+}
