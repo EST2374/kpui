@@ -14,6 +14,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   since U4. Each screen now draws into a column of its own inside the box that slides, so a
   screen's own styles (`relative()`) no longer undo the slide; style rules `navhost` and
   `navhost.screen`.
+- The camera example also reads passkey sign-ins (`FIDO:/`, handed to the system as the phone's
+  own camera does), two-step code keys (`otpauth://`, for an authenticator app), text messages,
+  contact cards (vCard, MECARD) and calendar events from QR codes.
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
 - The camera example records videos (with sound, a light, the self-timer and the volume
