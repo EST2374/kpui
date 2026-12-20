@@ -254,6 +254,40 @@ class IdeTest {
     }
 
     @Test
+    fun findInFilesListsTheMatchesAndOpensOne() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        window.clickText("fun main() {")
+        window.key(Keys.Home)
+        // Ctrl+Shift+F takes the word at the caret.
+        window.key("f", Modifiers(control = true, shift = true))
+        assertEquals(BottomTool.Find, ide.bottomTool)
+        assertEquals("fun", ide.findQuery.text)
+        // Typing in its field looks again.
+        window.window.textInput("c")
+        repeat(4) { settle(window) }
+        assertTrue(window.shows("Nothing found"))
+        window.key(Keys.Backspace)
+        repeat(4) { settle(window) }
+        assertEquals("fun", ide.findQuery.text)
+        assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
+        assertTrue(window.shows("2 matches in 2 files"))
+        assertTrue(window.shows("twice(x: Int) = 2 * x"), "the line of a match")
+        // A match opens its file with the match selected.
+        window.clickText("fun twice(x: Int) = 2 * x")
+        window.key(Keys.Enter)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        val doc = ide.editorOf("/work/kpui/src/main/Util.kt")!!.code.document
+        assertEquals("fun", doc.textOf(doc.primary))
+        // The focus stays in the list (FEEDBACK point 57), whose Left folds; Back from the IDE.
+        ide.goBack()
+        settle(window)
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath, "Back returns from it")
+    }
+
+    @Test
     fun thePaletteRunsTheLineCommandsOnTheFileInFront() {
         val ide = IdeView(project(), "/work/kpui")
         val window = open(ide)
@@ -354,7 +388,7 @@ class IdeTest {
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
-        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark())) {
+        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark())) {
             val ide = IdeView(project(), "/work/kpui")
             val window = open(ide, 1100, 700, theme, scale = 2f)
             ide.toggle("/work/kpui/src")
@@ -380,6 +414,11 @@ class IdeTest {
                 ide.open("/work/kpui/src/main/App.kt")
                 ide.openRecent()
                 settle(window)
+            }
+            if (name == "ide-find-in-files") {
+                ide.findInFiles(dev.kpui.editor.model.SearchQuery("main"))
+                ide.bottomTool = BottomTool.Find
+                repeat(4) { settle(window) }
             }
             if (name == "ide-go-to-line") {
                 ide.openGoToLine()
