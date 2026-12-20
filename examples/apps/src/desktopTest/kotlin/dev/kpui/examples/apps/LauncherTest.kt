@@ -925,6 +925,31 @@ class LauncherTest {
     }
 
     @Test
+    fun aScreenReaderReachesTheAppsFoldersAndDockOfTheHomeScreen() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        if (model.editing) model.stopEditing()
+        settle()
+        // The home screen takes taps of its own (one on a free place ends the edit mode); it
+        // used to be read as one button without a label, everything on it out of reach.
+        val tree = window.semantics()
+        val dump = tree.dump()
+        for (name in listOf("Mail", "Calendar", "Notes", "All apps", "09:41")) {
+            assertTrue(tree.find(name) != null, "'$name' in\n$dump")
+        }
+        val folder = tree.find("Folder with 2 apps")
+        assertTrue(folder != null && AccessibilityAction.Default in folder.actions, dump)
+        val dockApp = model.dockEntries().filterNotNull().first()
+        assertTrue(tree.find(dockApp.label) != null, "the dock's icons show no name, but are read by it:\n$dump")
+        assertTrue("M Mail" !in dump, "an app is read by its name, not with the letter of its glyph")
+
+        assertTrue(window.performAccessibilityAction(tree.find("Mail")!!.id, AccessibilityAction.Default))
+        assertEquals(listOf("sample.mail"), catalog.launched)
+        assertTrue(window.performAccessibilityAction(folder!!.id, AccessibilityAction.Default))
+        assertEquals(model.folders.keys.single(), model.openFolder)
+    }
+
+    @Test
     fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
         lift("sample.maps")
         val b = window.boundsOf("cell-0-13")

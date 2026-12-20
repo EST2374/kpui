@@ -536,6 +536,10 @@ class LauncherView(
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (!swallowClick && model.editing) model.stopEditing() }
+        // An element that takes clicks is read as one button, everything inside it merged into
+        // its label and its apps, folders and clock lost to a screen reader: the home screen is
+        // a group whose elements are read one by one.
+        role(Role.None)
         child(homeContent)
     }
 
@@ -1644,23 +1648,29 @@ class LauncherView(
             event.propagate()
             pressedApp = app to source
         }
-        onClick { event ->
+        fun tap(from: Rect?) {
             when {
-                takeSwallowedClick() -> {}
                 model.editing && source != DragSource.Drawer -> {}
                 // The drawer gliding out takes no taps.
                 source == DragSource.Drawer && !model.drawerOpen -> {}
-                else -> model.open(app, event.bounds)
+                else -> model.open(app, from)
             }
         }
+        onClick { event -> if (!takeSwallowedClick()) tap(event.bounds) }
+        // A screen reader's double tap comes without a press of its own: what the last swipe or
+        // drag left to swallow is not for it.
+        onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; tap(null) }
         onContextMenu { model.openMenu(app, it.position) }
+        val count = model.badge(app)
+        // Read by its name alone, also in the dock, where no name shows, and not as the letter
+        // of a glyph followed by the name.
+        this.label(if (count > 0) "${app.label}, $count new" else app.label)
 
         val side = iconSide(label)
         div {
             relative(); flexNone()
             if (onto != null) dropOntoIcon(onto, side)
             appGlyph(app, side)
-            val count = model.badge(app)
             if (count > 0) countBadge(count)
         }
         if (label) {
@@ -1718,15 +1728,20 @@ class LauncherView(
             pressedApp = model.asApp(folder) to source
         }
         onClick { if (!takeSwallowedClick()) model.openFolder(folder.id) }
+        onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; model.openFolder(folder.id) }
+        val name = folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }
+        val count = model.badge(folder)
+        val what = "folder with ${cell.apps.size} apps"
+        label((if (name == LauncherModel.DEFAULT_FOLDER_NAME) what.replaceFirstChar { it.uppercase() } else "$name, $what") +
+            if (count > 0) ", $count new" else "")
         val side = iconSide(true)
         div {
             relative(); flexNone()
             if (onto != null) dropOntoIcon(onto, side)
             folderGlyph(cell.apps, side)
-            val count = model.badge(folder)
             if (count > 0) countBadge(count)
         }
-        text(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+        text(name) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         if (model.editing) {
             removeBadge("remove") { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }

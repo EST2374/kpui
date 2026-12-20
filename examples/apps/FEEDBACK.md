@@ -1121,3 +1121,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the same question as every other app in one line; `chip` made the labels; and
     `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
     a failed write.
+143. **A container that takes taps hides everything inside it from screen readers (launcher).**
+    The home screen has an `onClick` (a tap on a free place ends the edit mode), so kpui read it
+    as one button and merged what is inside into its label; the apps, folders and clock inside
+    are nodes of their own, which a merging node drops, so TalkBack saw one unlabelled button
+    on the whole home screen (found with `uiautomator dump` on the S24). The workaround is
+    `role(Role.None)` on the container. Merging nested nodes into the parent is right for a
+    button's text, but losing actionable nodes inside it quietly is not. *Would help:* nodes
+    inside a merging node kept as its children (as Compose does for nested clickables), or a
+    check in tests that warns when a clickable element swallows other clickable elements.
+    A second, smaller trap: a screen reader's activation goes straight to `onClick`, without
+    the press that resets a launcher's "swallow the click after a swipe" flag, so the first
+    activation after a drag did nothing; `onAccessibilityAction(Default)` now bypasses it.
