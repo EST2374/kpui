@@ -1253,18 +1253,18 @@ class TextInput internal constructor(
                     else -> event.propagate()
                 }
             }
-            "a" -> if (mods.primary) select(0, value.length) else event.propagate()
+            "a" -> if (mods.shortcut) select(0, value.length) else event.propagate()
             // A password's text never leaves the field: copy and cut do nothing there.
-            "c" -> if (mods.primary) {
+            "c" -> if (mods.shortcut) {
                 if (hasSelection && !isPassword) cx.clipboardText = value.substring(selectionStart, selectionEnd)
             } else event.propagate()
-            "x" -> if (mods.primary) {
+            "x" -> if (mods.shortcut) {
                 if (hasSelection && !isPassword) {
                     cx.clipboardText = value.substring(selectionStart, selectionEnd)
                     replace(selectionStart, selectionEnd, "", upstream = false)
                 }
             } else event.propagate()
-            "v" -> if (mods.primary) {
+            "v" -> if (mods.shortcut) {
                 cx.clipboardText?.let { pasted -> insert(pastedText(pasted)) }
             } else event.propagate()
             else -> event.propagate()
@@ -1275,8 +1275,8 @@ class TextInput internal constructor(
     private fun readOnlyKey(event: KeyEvent) {
         val mods = event.modifiers
         when {
-            mods.primary && event.key == "a" -> select(0, value.length)
-            mods.primary && event.key == "c" -> if (hasSelection) cx().clipboardText = value.substring(selectionStart, selectionEnd)
+            mods.shortcut && event.key == "a" -> select(0, value.length)
+            mods.shortcut && event.key == "c" -> if (hasSelection) cx().clipboardText = value.substring(selectionStart, selectionEnd)
             // Shift and the arrows extend the selection; without Shift they are the page's.
             mods.shift && event.key == Keys.Left -> step(cx(), rightward = false, extend = true)
             mods.shift && event.key == Keys.Right -> step(cx(), rightward = true, extend = true)
@@ -1289,6 +1289,14 @@ class TextInput internal constructor(
     }
 
     private fun cx(): Window = window!!
+
+    /**
+     * Whether a letter with these modifiers is a shortcut (select all, copy, cut, paste) and not
+     * a character: Control or Command without Alt. Windows reports AltGr as Control and Alt, and
+     * AltGr with A, C, X or V types a letter on many layouts (Polish ą, ć and ź, Czech @, & and
+     * #), which then arrives as typed text.
+     */
+    private val Modifiers.shortcut: Boolean get() = primary && !alt
 
     // -----------------------------------------------------------------------------------------
     // Content

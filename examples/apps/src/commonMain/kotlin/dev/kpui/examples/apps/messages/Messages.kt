@@ -31,16 +31,25 @@ data class Conversation(
     val unread: Int = 0,
     val photo: Image? = null,
     val draft: String = "",
+    /**
+     * Set for a conversation that exists only as chats seen in the notifications of the phone's
+     * own messages app (S8): a group chat, or a sender whose number the notification did not
+     * say. The phone's messages have no thread for it, so its [id] is below zero.
+     */
+    val chat: ChatInfo? = null,
 ) {
-    /** The names of [people], as the list's title. */
-    val title: String get() = people.joinToString(", ") { it.shown }.ifEmpty { "Unknown sender" }
+    /** The names of [people], as the list's title; a captured chat has the title its notification had. */
+    val title: String get() = chat?.title ?: people.joinToString(", ") { it.shown }.ifEmpty { "Unknown sender" }
 
     /** Whether it is a group conversation. */
-    val group: Boolean get() = people.size > 1
+    val group: Boolean get() = chat?.group ?: (people.size > 1)
 
     /** Whether the one person has a contact, so that the list shows initials, not a silhouette. */
     val named: Boolean get() = people.size == 1 && people.first().name != null
 }
+
+/** What a notification said of a captured chat (S8): its [title], and whether it is a [group]. */
+data class ChatInfo(val title: String, val group: Boolean)
 
 /** How far a message the user sent has come. */
 enum class Delivery { Sending, Sent, Delivered, Failed }
@@ -181,6 +190,11 @@ data class Message(
     val read: Boolean = true,
     /** The [Sim] it came in on or went with (S6), by id; `null` where the phone does not say. */
     val sim: Int? = null,
+    /**
+     * Whether it is a chat message (RCS) that kpui saw in a notification of the phone's own
+     * messages app (S8), rather than an SMS or MMS of the phone's store.
+     */
+    val chat: Boolean = false,
 ) {
     /** The text of the message, its text parts joined. */
     val text: String get() = parts.filterIsInstance<MessagePart.Text>().joinToString("\n") { it.text }
@@ -305,6 +319,13 @@ interface MessageStore {
 
     /** Marks conversation [thread] as spam, or takes the mark away. */
     suspend fun markSpam(thread: Long, spam: Boolean) {}
+
+    /**
+     * Whether [send] in conversation [thread] goes as a chat message through the phone's own
+     * messages app (S8): only while that app shows a notification of the conversation that
+     * takes a reply.
+     */
+    suspend fun sendsChat(thread: Long): Boolean = false
 
     /** Calls [onChange] when a message came, was sent, read or deleted. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}

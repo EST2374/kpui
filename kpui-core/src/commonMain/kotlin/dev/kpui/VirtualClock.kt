@@ -66,7 +66,10 @@ class VirtualClock : CoroutineDispatcher(), Delay {
         schedule(timeMillis, block)
 
     private fun schedule(timeMillis: Long, block: Runnable): Timer = Kpui.exclusive {
-        val timer = Timer(nowMillis + maxOf(0L, timeMillis), order++, block)
+        // A wait without an end (`withTimeout(Long.MAX_VALUE)`) must not wrap around into the past.
+        val wait = maxOf(0L, timeMillis)
+        val due = if (wait > Long.MAX_VALUE - nowMillis) Long.MAX_VALUE else nowMillis + wait
+        val timer = Timer(due, order++, block)
         timers.add(timer)
         timer
     }

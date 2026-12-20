@@ -53,6 +53,13 @@ object Arithmetic {
         }
     }
 
+    /**
+     * How deep brackets, signs and functions may nest. The parser calls itself for each, and
+     * text with thousands of them (pasted into the launcher's search, which asks here for
+     * everything typed) would otherwise end in a stack overflow instead of "no value".
+     */
+    private const val MAX_DEPTH = 200
+
     /** [text] with the calculator's signs as the parser reads them and without spaces. */
     fun normalize(text: String): String = buildString {
         for (c in text) {
@@ -110,6 +117,20 @@ object Arithmetic {
     //   primary    = number | 'π' | 'e' | function primary-or-signed | '(' expression ')'
     private class Parser(private val s: String, private val degrees: Boolean) {
         private var i = 0
+
+        // How many brackets, signs and functions deep the parser is, see [MAX_DEPTH].
+        private var depth = 0
+
+        /** [parse] one level deeper; deeper than [MAX_DEPTH] the text has no value. */
+        private inline fun nested(parse: () -> BigDecimal?): BigDecimal? {
+            if (depth >= MAX_DEPTH) throw ArithmeticException("nested too deep")
+            depth++
+            try {
+                return parse()
+            } finally {
+                depth--
+            }
+        }
 
         // Whether the last term read was a lone percentage ("10%"), which + and - take as a
         // share of the value before them.
@@ -169,7 +190,7 @@ object Arithmetic {
         private fun signed(): BigDecimal? {
             if (peek() == '-') {
                 i++
-                return signed()?.negate()
+                return nested { signed() }?.negate()
             }
             return power()
         }
@@ -181,7 +202,7 @@ object Arithmetic {
             if (peek() == '^') {
                 i++
                 val percent = lastPercent
-                val exponent = signed() ?: return null
+                val exponent = nested { signed() } ?: return null
                 lastPercent = percent
                 return pow(base, exponent)
             }
@@ -205,7 +226,7 @@ object Arithmetic {
             when {
                 c == '(' -> {
                     i++
-                    val value = expression() ?: return null
+                    val value = nested { expression() } ?: return null
                     if (peek() != ')') return null
                     i++
                     return value
@@ -231,7 +252,7 @@ object Arithmetic {
             val name = functions.firstOrNull { s.startsWith(it, i) } ?: return null
             i += name.length
             // "sin(30)" and "√2", "√-4" (which has no value).
-            val argument = if (peek() == '(') primary() else signed()
+            val argument = nested { if (peek() == '(') primary() else signed() }
             return apply(name, argument ?: return null)
         }
 
@@ -282,9 +303,10 @@ object Arithmetic {
             val nn = n.stripTrailingZeros()
             val kk = k.stripTrailingZeros()
             if (nn.scale() > 0 || kk.scale() > 0 || nn.signum() < 0 || kk.signum() < 0 || nn > BigDecimal(10000)) throw ArithmeticException("choose")
+            // Compared as they are: a k past what an Int holds would wrap around to a small one.
+            if (kk > nn) return BigDecimal.ZERO
             val nInt = nn.toInt()
             val kInt = kk.toInt()
-            if (kInt > nInt) return BigDecimal.ZERO
             var result = BigInteger.ONE
             if (ordered) {
                 for (j in 0 until kInt) result = result.multiply(BigInteger.valueOf((nInt - j).toLong()))

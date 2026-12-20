@@ -1,6 +1,16 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
+import java.io.InputStream
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** How serious a line of a log is, from the least to the most. */
 enum class LogLevel(val label: String, val letter: Char) {
@@ -120,23 +130,81 @@ object LogParser {
 }
 
 /**
+ * The lines of a log that its filter lets through, as their indices into the log, in order. It
+ * is read by row, as a list's rows are built; a log of a million lines has a million rows.
+ */
+class ShownLines internal constructor(private val items: IntArray, val size: Int) : Iterable<Int> {
+    /** The index into the log of the line at [row]. */
+    operator fun get(row: Int): Int {
+        if (row !in 0 until size) throw IndexOutOfBoundsException("Row $row of $size")
+        return items[row]
+    }
+
+    /** The index into the log of the line at [row], or null where the list has no such row. */
+    fun getOrNull(row: Int): Int? = if (row in 0 until size) items[row] else null
+
+    fun isEmpty(): Boolean = size == 0
+
+    override fun iterator(): Iterator<Int> = object : Iterator<Int> {
+        private var next = 0
+        override fun hasNext(): Boolean = next < size
+        override fun next(): Int = get(next++)
+    }
+}
+
+/**
  * A log being looked at: its lines, taken apart once, and which of them the filter lets through.
- * Lines arrive with [append] (a file read at once, or followed as it grows, or a running
- * logcat), the filter is [query] and [minLevel].
+ * Lines arrive with [append] (a file followed as it grows, or a running logcat) or from a file
+ * read once with [open]; the filter is [query] and [minLevel].
+ *
+ * A log may have a million lines, so nothing here works through all of them in one go on the UI
+ * thread: a change of the filter is worked off in slices of a few milliseconds between frames
+ * ([filtering]), and lines that arrive are added to what is shown without copying it.
  */
 class LogModel(
     /** What the log is, for the title: a file's name, "logcat", ... */
-    val title: String = "log",
+    title: String = "log",
+    /** Where a file is read; the tests pass `Dispatchers.Unconfined`, which reads at once. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Whether memory has room for more of a file; the tests say no to see what happens then. */
+    private val room: () -> Boolean = ::hasRoom,
 ) : Entity() {
     private val lines = ArrayList<LogLine>()
     private var partial = ""
+
+    // The rows of `shown`. Lines that arrive are written behind its end, so that a view of the
+    // rows made earlier stays right; a change of the filter starts a new one.
+    private var rows = IntArray(0)
+    private var rowCount = 0
+
+    // The pass of a changed filter through the log, while it is under way.
+    private var pass: Job? = null
+
+    // How long a slice of a filter's pass may take. The tests set it to nothing, so that a log
+    // of some ten thousand lines is already worked off in slices.
+    internal var sliceTime = SLICE
+
+    // Counts the files opened, so that what is left of reading an earlier one knows it is over.
+    private var opened = 0
+    private var reader: Job? = null
+
+    /** What the log is, for the title: a file's name, "logcat", ... */
+    var title by state(title)
+        private set
 
     /** How many lines of each level there are, by [LogLevel.ordinal]. */
     var counts by state(IntArray(LogLevel.entries.size))
         private set
 
     /** The indices into the log of the lines the filter lets through, in order. */
-    var shown by state(IntArray(0))
+    var shown by state(ShownLines(rows, 0))
+        private set
+
+    /**
+     * Whether a changed filter is still on its way through the log. [shown] holds the lines of
+     * the filter before until it is through: a list that fills up bit by bit would jump.
+     */
+    var filtering by state(false)
         private set
 
     /** The words the lines must contain, ignoring case; several words must all be there. */
@@ -152,6 +220,24 @@ class LogModel(
 
     /** The line looked at in the details below the list, by its index in the log, or -1. */
     var selected by state(-1)
+
+    /** Whether the log is a file opened with [open], and no longer what its host feeds it. */
+    var fromFile by state(false)
+        private set
+
+    /** Whether a file is still being read. */
+    var reading by state(false)
+        private set
+
+    /** What the user should know about the file opened: that it could not be read, or not all of it; or null. */
+    var notice by state<String?>(null)
+        private set
+
+    /**
+     * Called when a file is opened in place of the log the host feeds, so that the host stops
+     * feeding: a followed file is let go, logcat is stopped.
+     */
+    var onOpen: (() -> Unit)? = null
 
     /** How many lines the log has. */
     val total: Int get() = lines.size
@@ -209,17 +295,28 @@ class LogModel(
             if (!line.continued) counts[line.level.ordinal]++
         }
         this.counts = counts
-        // Only the new lines need the filter.
-        val added = filtered(from, lines.size)
-        if (added.isNotEmpty()) shown = shown + added
+        // A filter on its way through the log comes to the new lines by itself.
+        if (filtering) return
+        // Only the new lines need the filter, and they go behind the rows that are there: a log
+        // that grows by a few hundred lines a frame must not copy a million rows each time.
+        val words = words()
+        val before = rowCount
+        if (rows.size < rowCount + lines.size - from) rows = rows.copyOf(maxOf(rows.size * 2, rowCount + lines.size - from, 1024))
+        for (i in from until lines.size) if (passes(lines[i], words, minLevel)) rows[rowCount++] = i
+        if (rowCount != before) shown = ShownLines(rows, rowCount)
     }
 
     /** Forgets every line, as a log that was cleared or rotated. */
     fun clear() {
+        pass?.cancel()
+        pass = null
+        filtering = false
         lines.clear()
         partial = ""
         counts = IntArray(LogLevel.entries.size)
-        shown = IntArray(0)
+        rows = IntArray(0)
+        rowCount = 0
+        shown = ShownLines(rows, 0)
         selected = -1
     }
 
@@ -231,21 +328,199 @@ class LogModel(
         if (selected >= 0) follow = false
     }
 
-    private fun refilter() {
-        shown = filtered(0, lines.size)
+    /**
+     * Shows the file called [name] in place of what the log held, read from [input] piece by
+     * piece away from the UI thread; the lines appear as they are read. Reading stops where
+     * memory runs out, and [notice] says so: the lines are kept in memory, taken apart.
+     */
+    fun open(name: String, input: () -> InputStream) {
+        reader?.cancel()
+        val mine = ++opened
+        onOpen?.invoke()
+        clear()
+        title = name
+        fromFile = true
+        notice = null
+        reading = true
+        reader = launch {
+            try {
+                val stream = withContext(io) { input() }
+                try {
+                    take(stream)
+                } finally {
+                    withContext(NonCancellable + io) { runCatching { stream.close() } }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice = "$name could not be read: ${e.message ?: e}"
+            } finally {
+                // Unless another file was opened meanwhile, whose reading this is not.
+                if (opened == mine) reading = false
+            }
+        }
     }
 
-    private fun filtered(from: Int, to: Int): IntArray {
-        val words = query.trim().split(' ').filter { it.isNotEmpty() }
-        val out = IntArray(to - from)
-        var n = 0
-        for (i in from until to) {
-            val line = lines[i]
-            if (line.level < minLevel) continue
-            if (words.isNotEmpty() && words.any { !line.raw.contains(it, ignoreCase = true) }) continue
-            out[n++] = i
+    private suspend fun take(stream: InputStream) {
+        val buffer = ByteArray(PIECE)
+        var kept = 0
+        while (true) {
+            val n = withContext(io) { stream.read(buffer, kept, buffer.size - kept) }
+            if (n < 0) break
+            val have = kept + n
+            // Text is cut at a line break, where no character of several bytes is cut in two.
+            var end = have
+            while (end > 0 && buffer[end - 1] != NEWLINE) end--
+            if (end == 0) {
+                if (have < buffer.size) {
+                    kept = have
+                    continue
+                }
+                // A line longer than a piece is taken as it comes.
+                end = have
+            }
+            append(String(buffer, 0, end, Charsets.UTF_8))
+            buffer.copyInto(buffer, 0, end, have)
+            kept = have - end
+            if (!room()) {
+                notice = "Only the first $total lines fit in memory"
+                return
+            }
         }
-        return out.copyOf(n)
+        if (kept > 0) append(String(buffer, 0, kept, Charsets.UTF_8))
+        flush()
+    }
+
+    /** Asks for a file with [window]'s picker and opens it. */
+    fun pick(window: Window) {
+        launch {
+            val file = window.pickFiles().firstOrNull() ?: return@launch
+            // The picker hands over a file whole; a stream would do (FEEDBACK 133).
+            val bytes = try {
+                file.read()
+            } catch (e: Exception) {
+                notice = "${file.name} could not be read: ${e.message ?: e}"
+                return@launch
+            }
+            open(file.name) { bytes.inputStream() }
+        }
+    }
+
+    // A changed filter goes through every line. The first slice runs at once, so that a log of
+    // some thousand lines is filtered in the frame of the key press; what is left of a long log
+    // follows in slices, between which frames are drawn and input is taken.
+    private fun refilter() {
+        pass?.cancel()
+        pass = null
+        val words = words()
+        val level = minLevel
+        val found = Rows()
+        var at = slice(found, 0, words, level, least = AT_ONCE)
+        if (at >= lines.size) {
+            show(found)
+            return
+        }
+        filtering = true
+        pass = launch {
+            // Lines that arrive meanwhile lengthen the log, and the pass goes on to its new end.
+            while (at < lines.size) {
+                yield()
+                at = slice(found, at, words, level, least = 0)
+            }
+            pass = null
+            show(found)
+        }
+    }
+
+    private fun show(found: Rows) {
+        rows = found.items
+        rowCount = found.size
+        shown = ShownLines(rows, rowCount)
+        filtering = false
+    }
+
+    // Filters lines from [from] on for a few milliseconds, but [least] lines in any case, and
+    // gives where it stopped.
+    private fun slice(into: Rows, from: Int, words: List<Word>, level: LogLevel, least: Int): Int {
+        val started = TimeSource.Monotonic.markNow()
+        var i = from
+        val end = lines.size
+        while (i < end) {
+            val stop = minOf(end, i + CHECK)
+            while (i < stop) {
+                if (passes(lines[i], words, level)) into.add(i)
+                i++
+            }
+            if (i - from >= least && started.elapsedNow() >= sliceTime) break
+        }
+        return i
+    }
+
+    private fun words(): List<Word> = query.trim().split(' ').filter { it.isNotEmpty() }.map { Word(it) }
+
+    private fun passes(line: LogLine, words: List<Word>, level: LogLevel): Boolean {
+        if (line.level < level) return false
+        for (word in words) if (!word.isIn(line.raw)) return false
+        return true
+    }
+
+    private class Rows {
+        var items = IntArray(1024)
+        var size = 0
+
+        fun add(value: Int) {
+            if (size == items.size) items = items.copyOf(size * 2)
+            items[size++] = value
+        }
+    }
+
+    /**
+     * A word of the filter, looked for without regard to case. `contains(ignoreCase = true)`
+     * compares at every place of a line; this looks for the word's first letter, small or
+     * capital, with the platform's fast search and compares only there, which is what lets a
+     * million lines through in tens of milliseconds.
+     */
+    private class Word(private val text: String) {
+        private val small = text[0].lowercaseChar()
+        private val capital = text[0].uppercaseChar()
+
+        // Letters beyond ASCII may match more than their two forms (the dotless i, the long s).
+        private val plain = text[0].code < 128
+
+        fun isIn(line: String): Boolean {
+            if (!plain) return line.contains(text, ignoreCase = true)
+            val last = line.length - text.length
+            var a = line.indexOf(small)
+            var b = if (capital != small) line.indexOf(capital) else -1
+            while (a >= 0 || b >= 0) {
+                val at = if (b < 0 || (a >= 0 && a < b)) a else b
+                if (at > last) return false
+                if (line.regionMatches(at, text, 0, text.length, ignoreCase = true)) return true
+                if (at == a) a = line.indexOf(small, at + 1) else b = line.indexOf(capital, at + 1)
+            }
+            return false
+        }
+    }
+
+    private companion object {
+        /** How much of a file is read and taken apart at a time. */
+        const val PIECE = 256 * 1024
+        const val NEWLINE = '\n'.code.toByte()
+
+        /** The lines a changed filter goes through at once, however long that takes. */
+        const val AT_ONCE = 20_000
+
+        /** How long a slice of a filter's pass may take, and after how many lines it looks at the clock. */
+        val SLICE = 4.milliseconds
+        const val CHECK = 2048
+
+        /** The memory that must stay free while a file is read, for the frames and everything else. */
+        const val RESERVE = 48L * 1024 * 1024
+
+        fun hasRoom(): Boolean {
+            val runtime = Runtime.getRuntime()
+            return runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()) > RESERVE
+        }
     }
 }
 

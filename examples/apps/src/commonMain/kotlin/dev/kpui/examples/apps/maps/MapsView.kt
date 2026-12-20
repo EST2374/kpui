@@ -1,0 +1,524 @@
+package dev.kpui.examples.apps.maps
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.FeedbackButton
+import kotlin.math.log2
+import kotlin.math.roundToInt
+
+/** The maps app's accent: the green of a park on a printed map. */
+private val mapsAccent = rgb(0x1F7A4D)
+
+/** The blue of the dot that says "you are here". */
+private val hereBlue = rgb(0x2F6FED)
+
+/** What shows where no tile has come yet: the grey of OpenStreetMap's land. */
+private val ground = rgb(0xE6E4DF)
+
+/** The maps app's light and dark theme, starting in [mode]. The map itself stays as its tiles are. */
+fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+    light = Theme.light().withAccent(mapsAccent, onAccent = Color.White).let {
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F3EF), surface = Color.White, text = rgb(0x14181A)))
+    },
+    dark = Theme.dark().withAccent(rgb(0x58C48D), onAccent = rgb(0x04210F)).let {
+        it.copy(palette = it.palette.copy(window = rgb(0x101213), surface = rgb(0x1E2123)))
+    },
+    mode = mode,
+)
+
+/** The maps app's own icons, outlines on the 24 unit grid of [AppIcons]. */
+internal object MapsIcons {
+    const val Locate = "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v4M12 18v4M2 12h4M18 12h4"
+    const val Minus = "M5 12h14"
+    const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
+    const val Pin = "M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 0 0 0-4.6z"
+    const val Recent = "M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5v3.5h3.5"
+    const val Outside = "M14 4h6v6M20 4l-9 9M10 6H5.5A1.5 1.5 0 0 0 4 7.5v11A1.5 1.5 0 0 0 5.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"
+}
+
+/**
+ * The map itself: the tiles under the camera, the phone's place and the marker of the place
+ * shown. A view of its own, so that a drag, which moves the camera many times a second,
+ * renders this and not the search and the buttons over it.
+ */
+internal class MapSurface(val model: MapsModel) : View() {
+    // Where the pointer was at the last event of a drag, and whether it moved at all: a press
+    // that never moved is a click, one that did must not become one.
+    private var lastX = 0f
+    private var lastY = 0f
+    private var pressed = false
+    private var dragged = false
+
+    override fun render(): Element = div {
+        val accent = theme.palette.accent
+        // The box is never larger than the window, and the tiles that the window's size asks
+        // for beyond the box are the ones next to it.
+        val size = windowSize()
+        model.viewport(size.width, size.height)
+        val camera = model.camera
+        val tiles = model.tiles
+        // Read so that tiles given another try are asked for again.
+        model.retries
+        id("map"); flex1(); relative(); overflowHidden(); bg(ground)
+        role(Role.Image); label("Map")
+        gestures()
+        // Everything on the map is placed from the box's middle, where the camera looks.
+        div {
+            absolute(); left(50.percent); top(50.percent); size(0.px)
+            if (tiles != null) {
+                val placed = camera.tiles(size.width, size.height, tiles.maxLevel)
+                // After zooming in, the level left stays underneath, stretched, until the
+                // closer tiles have come over it.
+                val under = model.backdrop
+                if (under != null && placed.isNotEmpty() && under < placed[0].tile.level) {
+                    for (tile in camera.tiles(size.width, size.height, tiles.maxLevel, of = under)) {
+                        img(tiles.picture(tile.tile)) {
+                            id("under-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
+                            size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
+                        }
+                    }
+                }
+                for (tile in placed) {
+                    img(tiles.picture(tile.tile)) {
+                        id("tile-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
+                        size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
+                    }
+                }
+            }
+            model.fix?.let { here(camera, it) }
+            model.place?.let { marker(camera, it, accent) }
+        }
+        scale(camera)
+    }
+
+    private fun Div.here(camera: MapCamera, fix: MapFix) {
+        val x = camera.offsetX(fix.point)
+        val y = camera.offsetY(fix.point)
+        val radius = (fix.accuracy / Mercator.metresPerPixel(fix.point.latitude, camera.zoom)).toFloat()
+        // How sure the phone is, when that is more than the dot itself covers.
+        if (radius > DOT) {
+            div {
+                id("here-accuracy"); absolute(); left((x - radius).px); top((y - radius).px); size((radius * 2).px)
+                roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
+            }
+        }
+        div {
+            id("here"); absolute(); left((x - DOT).px); top((y - DOT).px); size((DOT * 2).px)
+            roundedFull(); bg(hereBlue); border(3.px, Color.White); shadowMd()
+            role(Role.Image); label("Your place")
+        }
+    }
+
+    // A pin: a round head on a short stem that stands on the place.
+    private fun Div.marker(camera: MapCamera, place: MapPlace, accent: Color) {
+        val x = camera.offsetX(place.point)
+        val y = camera.offsetY(place.point)
+        div { absolute(); left((x - 1.5f).px); top((y - STEM).px); size(3.px, STEM.px); bg(accent) }
+        div {
+            id("marker"); absolute(); left((x - HEAD / 2).px); top((y - STEM - HEAD + 2f).px); size(HEAD.px)
+            roundedFull(); bg(accent); border(2.px, Color.White); shadowMd(); row(); center()
+            role(Role.Image); label(place.name)
+            div { size(8.px); roundedFull(); bg(Color.White) }
+        }
+    }
+
+    private fun Div.scale(camera: MapCamera) {
+        val bar = ScaleBar.fitting(camera.center.latitude, camera.zoom)
+        div {
+            id("scale"); absolute(); left(12.px); bottom(10.px); col(); gap(2.px)
+            text(bar.label) { size(11.px); color(rgb(0x30363A)) }
+            div { h(4.px); w(bar.pixels.px); borderB(2.px); borderL(2.px); borderR(2.px); borderColor(rgb(0x30363A)) }
+        }
+    }
+
+    private fun Div.gestures() {
+        onMouseDown { event ->
+            model.press()
+            lastX = event.position.x
+            lastY = event.position.y
+            pressed = true
+            dragged = false
+        }
+        onMouseMove { event ->
+            if (pressed && event.isDragging) {
+                model.panBy(event.position.x - lastX, event.position.y - lastY)
+                lastX = event.position.x
+                lastY = event.position.y
+                dragged = true
+            }
+        }
+        onMouseUp { event ->
+            if (pressed && dragged) model.fling(event.velocityX, event.velocityY)
+            pressed = false
+        }
+        onPressCancel {
+            // Two fingers took over, or the system did: the pinch or nothing carries on.
+            pressed = false
+            dragged = false
+        }
+        onPinch { event ->
+            when (event.phase) {
+                GesturePhase.Start -> model.press()
+                GesturePhase.Move -> {
+                    val levels = if (event.scale > 0f) log2(event.scale) else 0f
+                    model.pinchBy(event.panX, event.panY, levels, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+                }
+                GesturePhase.End -> model.settle()
+            }
+        }
+        onScrollWheel { event ->
+            model.press()
+            model.zoomBy(-event.deltaY / WHEEL_LEVEL, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+            model.rest()
+        }
+        onDoubleTap { event -> closer(event) }
+        onClick { event ->
+            // The click that ends a drag is the drag's, not a tap on the map.
+            if (dragged) {
+                dragged = false
+                return@onClick
+            }
+            if (event.clickCount == 2 && event.pointer == PointerKind.Mouse) {
+                closer(event)
+            } else {
+                // A tap on the map ends the search for now: its panel and the keyboard go.
+                event.window.blur()
+                model.closeSearch()
+            }
+        }
+        onLongPress { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
+        onContextMenu { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
+    }
+
+    private fun closer(event: MouseEvent) {
+        model.zoomTo(model.camera.zoom.roundToInt() + 1f, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+    }
+
+    // Where a pointer is from the box's middle: the box comes with the event, since the view
+    // may have moved since it was painted.
+    private fun focusX(position: Point, bounds: Rect): Float = position.x - bounds.x - bounds.width / 2f
+
+    private fun focusY(position: Point, bounds: Rect): Float = position.y - bounds.y - bounds.height / 2f
+
+    private companion object {
+        const val DOT = 9f
+        const val HEAD = 26f
+        const val STEM = 12f
+
+        // How much wheel makes one zoom level.
+        const val WHEEL_LEVEL = 200f
+    }
+}
+
+/**
+ * The maps app (APPS-ROADMAP.md, W8): the map with a search field over it, buttons for the
+ * phone's place and the zoom, a card for the place shown, and the line that says whose map it
+ * is, which no card or panel ever covers.
+ */
+class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View() {
+    // Wishes and bugs, as an issue of the project (Feedback.kt).
+    private val feedback = FeedbackButton("Maps")
+    private val surface = MapSurface(model)
+
+    // The place the card last showed: it stays on the card while the card fades away.
+    private var carded: MapPlace? = null
+
+    // And what the search's panel last showed, for the same reason.
+    private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
+
+    private var paneled: Paneled? = null
+
+    // What the settings' fields hold until "Use these" takes them.
+    private var tileField by state(model.tileServer)
+    private var searchField by state(model.searchServer)
+
+    override fun render(): Element = surface(themes) {
+        col(); bg(theme.palette.window)
+        navHost(model.nav, back = model::back) { screen ->
+            when (screen) {
+                MapsScreen.Map -> map()
+                MapsScreen.Settings -> settings()
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The map and what lies over it
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.map() = div {
+        id("map-area"); relative(); flex1(); col(); minH(0.px); overflowHidden()
+        child(surface)
+        val open = model.place != null
+        // The buttons and the credit make room for the card instead of lying under it.
+        div {
+            absolute(); right(0.px); bottom(0.px); col(); itemsEnd(); gap(10.px); p(12.px)
+            animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT) { t -> translate(0.px, (-t * CARD_HEIGHT).px) }
+            buttons()
+            credit()
+        }
+        placeCard(open)
+        searchPanel()
+        searchBar()
+    }
+
+    private fun Div.searchBar() = div {
+        absolute(); left(12.px); right(12.px); top(12.px); row(); itemsCenter(); gap(8.px)
+        textField(model.query, placeholder = "Search places", style = {
+            id("search-field"); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
+            onSubmit { model.submit() }
+            onFocusChange { focused -> if (focused) model.openSearch() }
+        }) { model.type(it) }
+        if (model.query.isNotEmpty()) roundButton("search-clear", AppIcons.Close, "Clear the search") { _ -> model.clearSearch() }
+        roundButton("search-go", AppIcons.Search, "Search", filled = true, enabled = model.query.isNotBlank()) { event ->
+            // The keyboard makes room for what the search finds.
+            event.window.blur()
+            model.submit()
+        }
+        roundButton("settings", MapsIcons.Settings, "Map settings") { _ -> model.openSettings() }
+    }
+
+    // The panel under the search field: what the search found, or the last places while
+    // nothing is typed. It fades in and out; on its way out it shows what it showed and takes
+    // no presses.
+    private fun Div.searchPanel() {
+        val palette = theme.palette
+        val results = model.results
+        val note = model.searchNote
+        val recents = if (results == null && note == null && !model.searching && model.query.isEmpty()) model.recents else emptyList()
+        val open = model.searchOpen && (model.searching || results != null || note != null || recents.isNotEmpty())
+        if (open) paneled = Paneled(model.searching, note, results, recents, model.searchCredit)
+        val shown = paneled ?: return
+        div {
+            id("search-panel"); absolute(); left(12.px); right(12.px); top(68.px); col()
+            maxH(60.percent); rounded(16.px); bg(palette.surface); shadowLg(); overflowHidden()
+            animate(if (open) 1f else 0f, if (open) PANEL_IN else PANEL_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 6f).px) }
+            when {
+                shown.searching -> text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
+                shown.note != null -> text(shown.note) { p(16.px); size(14.px); color(palette.textMuted) }
+                shown.results != null -> div {
+                    col(); minH(0.px)
+                    if (open) overflowYScroll()
+                    for ((index, place) in shown.results.withIndex()) placeRow("result-$index", place, MapsIcons.Pin, open)
+                }
+                else -> div {
+                    col(); minH(0.px)
+                    if (open) overflowYScroll()
+                    div {
+                        row(); itemsCenter(); justifyBetween(); pl(16.px); pr(8.px); pt(8.px)
+                        text("Last places") { size(12.px); color(palette.textMuted) }
+                        button("Clear", ButtonVariant.Ghost) {
+                            if (open) {
+                                id("recents-clear"); onClick { model.clearRecents() }
+                            }
+                        }
+                    }
+                    for ((index, place) in shown.recents.withIndex()) placeRow("recent-$index", place, MapsIcons.Recent, open)
+                }
+            }
+            // Whose answers these are, as their licence asks.
+            if (!shown.searching && shown.note == null && !shown.results.isNullOrEmpty() && shown.credit != null) {
+                text(shown.credit) { px(16.px); py(8.px); size(11.px); color(palette.textMuted); borderT(1.px); borderColor(palette.border) }
+            }
+        }
+    }
+
+    private fun Div.placeRow(key: String, place: MapPlace, symbol: String, live: Boolean) = div {
+        val palette = theme.palette
+        row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); flexNone()
+        if (live) {
+            id(key); cursorPointer()
+            role(Role.Button); label(place.name)
+            hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
+            active { bg(palette.surfacePressed) }
+            onClick { event ->
+                // The keyboard goes with the focus: the place's card shows where it was.
+                event.window.blur()
+                model.choose(place)
+            }
+        }
+        icon(symbol) { size(20.px); stroke(1.7f); color(palette.textMuted); flexNone() }
+        div {
+            col(); flex1(); minW(0.px)
+            text(place.name) { size(15.px); ellipsis() }
+            if (place.detail.isNotEmpty()) text(place.detail) { size(12.px); color(palette.textMuted); ellipsis() }
+        }
+    }
+
+    private fun Div.buttons() = div {
+        val palette = theme.palette
+        col(); gap(10.px); itemsEnd()
+        div {
+            col(); rounded(14.px); bg(palette.surface); shadowMd(); overflowHidden()
+            mapButton("zoom-in", AppIcons.Plus, "Zoom in") { model.zoomStep(1) }
+            div { h(1.px); bg(palette.border) }
+            mapButton("zoom-out", MapsIcons.Minus, "Zoom out") { model.zoomStep(-1) }
+        }
+        if (model.canLocate) {
+            val refused = model.location == PermissionState.DeniedForGood
+            div {
+                rounded(14.px); bg(palette.surface); shadowMd(); overflowHidden()
+                mapButton(
+                    "locate", MapsIcons.Locate,
+                    if (refused) "Allow the location in the settings" else "Show my place",
+                    tint = if (model.following) hereBlue else if (model.locating) palette.text else palette.textMuted,
+                ) { model.locate() }
+            }
+        }
+    }
+
+    private fun Div.mapButton(key: String, path: String, name: String, tint: Color? = null, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); size(46.px); row(); center(); cursorPointer()
+        role(Role.Button); label(name)
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        icon(path) { size(22.px); stroke(1.9f); color(tint ?: palette.text) }
+    }
+
+    private fun Div.roundButton(key: String, path: String, name: String, filled: Boolean = false, enabled: Boolean = true, onTap: (ClickEvent) -> Unit) = div {
+        val palette = theme.palette
+        id(key); size(48.px); flexNone(); row(); center(); roundedFull(); shadowMd()
+        bg(if (filled && enabled) palette.accent else palette.surface)
+        role(Role.Button); label(name)
+        if (enabled) {
+            cursorPointer()
+            active { opacity(0.8f) }
+            onClick { event -> onTap(event) }
+        }
+        icon(path) {
+            size(22.px); stroke(1.9f)
+            color(if (filled && enabled) theme.palette.onAccent else if (enabled) palette.text else palette.textMuted)
+        }
+    }
+
+    // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
+    // trouble, when there is any, stands beside it.
+    private fun Div.credit() = div {
+        row(); itemsCenter(); gap(6.px)
+        model.trouble?.let { trouble ->
+            text(trouble) { size(11.px); color(rgb(0x8A1F11)); bg(Color.White.withAlpha(0.85f)); px(6.px); py(2.px); rounded(6.px) }
+        }
+        if (model.tiles == null) {
+            text("No tile server set") { size(11.px); color(rgb(0x30363A)); bg(Color.White.withAlpha(0.85f)); px(6.px); py(2.px); rounded(6.px) }
+        }
+        div {
+            id("credit"); px(6.px); py(2.px); rounded(6.px); bg(Color.White.withAlpha(0.85f)); cursorPointer()
+            role(Role.Button); label(model.credit)
+            onClick { model.openLicence() }
+            text(model.credit) { size(11.px); color(rgb(0x30363A)) }
+        }
+    }
+
+    // The card of the place shown, along the bottom edge. It slides up and fades in, and out
+    // again; on its way out it shows what it showed and takes no presses.
+    private fun Div.placeCard(open: Boolean) {
+        val palette = theme.palette
+        val place = model.place ?: carded
+        if (model.place != null) carded = model.place
+        if (place == null) return
+        div {
+            id("place-card"); absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col(); gap(4.px)
+            p(16.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
+            animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
+            div {
+                row(); itemsCenter(); gap(8.px)
+                text(place.name) { flex1(); size(18.px); weight(FontWeight.Medium); ellipsis() }
+                if (open) {
+                    div {
+                        id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+                        role(Role.Button); label("Close")
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.closePlace() }
+                        icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
+                    }
+                }
+            }
+            if (place.detail.isNotEmpty()) text(place.detail) { size(13.px); color(palette.textMuted); ellipsis() }
+            // A place with a name also says where it is; a pin's detail already does.
+            if (place.kind == PlaceKind.Found) text(place.point.label()) { size(12.px); color(palette.textMuted) }
+            div { flex1() }
+            if (open && model.canOpenElsewhere) {
+                div {
+                    row(); justifyEnd()
+                    button("Open in another app", ButtonVariant.Primary) {
+                        id("place-elsewhere"); onClick { model.openElsewhere() }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Settings
+    // -----------------------------------------------------------------------------------------
+
+    private fun Div.settings() = div {
+        val palette = theme.palette
+        id("map-settings"); col(); flex1(); minH(0.px)
+        div {
+            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
+            div {
+                id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+                role(Role.Button); label("Back")
+                active { bg(palette.surfacePressed) }
+                onClick { model.back() }
+                icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
+            }
+            text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium) }
+            child(feedback)
+        }
+        div {
+            col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
+            section("Map tiles", "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go. Empty for no map.") {
+                textField(tileField, placeholder = MapDefaults.TILES, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
+                if (tileField.isNotBlank() && !model.usableTiles(tileField)) {
+                    text("An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
+                }
+            }
+            section("Search", "The address of a Nominatim server. The search asks it only when you send a search off. Empty for no search.") {
+                textField(searchField, placeholder = MapDefaults.SEARCH, style = { id("search-server-field"); w(100.percent) }) { searchField = it }
+            }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("OpenStreetMap's servers") {
+                    id("servers-reset")
+                    onClick {
+                        model.resetServers()
+                        tileField = model.tileServer
+                        searchField = model.searchServer
+                    }
+                }
+                val changed = tileField.trim() != model.tileServer || searchField.trim() != model.searchServer
+                button("Use these", ButtonVariant.Primary, enabled = changed && (tileField.isBlank() || model.usableTiles(tileField))) {
+                    id("servers-use"); onClick { model.setServers(tileField, searchField) }
+                }
+            }
+            section("About the map", "The map is made by the people of OpenStreetMap and free to use under the Open Database License. Tiles you have looked at are kept on this device, so that they are not fetched twice.") {
+                div {
+                    row(); gap(8.px); wrap()
+                    button("Licence") { id("about-licence"); onClick { model.openLicence() } }
+                    button("Report a mistake on the map") { id("about-report"); onClick { model.reportMapIssue() } }
+                }
+            }
+        }
+    }
+
+    private fun Div.section(title: String, detail: String, content: Div.() -> Unit) = div {
+        val palette = theme.palette
+        col(); gap(8.px); p(16.px); rounded(16.px); bg(palette.surface)
+        text(title) { size(16.px); weight(FontWeight.Medium) }
+        text(detail) { size(13.px); color(palette.textMuted) }
+        content()
+    }
+
+    private companion object {
+        const val CARD_HEIGHT = 144f
+
+        // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
+        const val CARD_IN = 200
+        const val CARD_OUT = 150
+        const val PANEL_IN = 150
+        const val PANEL_OUT = 100
+    }
+}

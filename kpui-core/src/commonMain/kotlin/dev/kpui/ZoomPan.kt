@@ -181,8 +181,11 @@ class ZoomPan internal constructor(
         }
         val limitX = (scale - 1f) * mem.width / 2f
         val limitY = (scale - 1f) * mem.height / 2f
-        val nextX = mem.panX + dx
-        val nextY = mem.panY + dy
+        // From where the finger put the pan, not from where the rubber band shows it: a step
+        // added to the banded place would be banded again with every move, and the content
+        // would creep back to its edge under a finger that still pulls.
+        val nextX = unrubber(mem.panX, limitX) + dx
+        val nextY = unrubber(mem.panY, limitY) + dy
         if ((nextX > limitX && dx > 0f) || (nextX < -limitX && dx < 0f)) {
             // The picture's edge: what is around it, the pager, takes the drag from here, and
             // the picture keeps to the place it had. Alone the edge still gives: the picture
@@ -314,6 +317,13 @@ class ZoomPan internal constructor(
         val beyond = abs(value) - limit
         if (beyond <= 0f) return value
         return (if (value < 0f) -1f else 1f) * (limit + beyond * RUBBER)
+    }
+
+    /** The pan a finger asked for where the rubber band shows [value]: what [rubber] was given. */
+    private fun unrubber(value: Float, limit: Float): Float {
+        val beyond = abs(value) - limit
+        if (beyond <= 0f) return value
+        return (if (value < 0f) -1f else 1f) * (limit + beyond / RUBBER)
     }
 
     /** Glides the zoom and the pan to where they go, as long as the way there suggests. */

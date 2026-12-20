@@ -1665,7 +1665,8 @@ class LauncherModel(
      */
     fun dragToDrawerPage(direction: Int, count: Int) {
         if (!dragInDrawer) return
-        val target = drawerPage + direction
+        // From the page shown, which is the last one when there are fewer than there were.
+        val target = drawerPage.coerceIn(0, (count - 1).coerceAtLeast(0)) + direction
         if (target in 0 until count) drawerPage = target
     }
 

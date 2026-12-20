@@ -15,7 +15,9 @@ import dev.kpui.examples.apps.messages.MessagesView
  * The messages app of APPS-ROADMAP.md: reads the phone's SMS and MMS (S1) and, as the default
  * SMS app, stores what arrives (S2, [SmsDeliverReceiver]). It answers `sms:` and `smsto:` links
  * of other apps with the conversation, and the taps on its notifications. Backups go to and
- * come from the system's document pickers (S7, [AndroidMessageBackups]).
+ * come from the system's document pickers (S7, [AndroidMessageBackups]). Beside the phone's
+ * own messages app it shows the RCS chats that [ChatNotificationListener] saw in that app's
+ * notifications (S8).
  */
 @OptIn(ExperimentalKpuiApi::class)
 class MessagesActivity : Activity() {
@@ -30,6 +32,7 @@ class MessagesActivity : Activity() {
             recorder = AndroidMessageRecorder(this),
             backups = AndroidMessageBackups(this, asker),
             blocker = AndroidBlockedNumbers(this),
+            chats = AndroidChatAccess(this),
         )
     }
 

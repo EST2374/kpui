@@ -754,8 +754,10 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                 val isLast = lines.size + 1 >= maxLines
                 var to = if (bounded) paragraph.fit(from, maxWidth) else paragraph.end
                 var dots: GlyphRun? = null
-                if (isLast && ellipsis && bounded && (to < paragraph.end || index + 1 < paragraphs.size)) {
+                if (isLast && ellipsis && (to < paragraph.end || index + 1 < paragraphs.size)) {
                     // Text is left over: as much as fits next to the ellipsis, wherever that ends.
+                    // At any width too, where only a hard break leaves text over: a text that
+                    // is measured that way asks for the room its ellipsis takes.
                     val run = ellipsis(font, style.fontSize)
                     to = paragraph.trimmed(from, paragraph.fitClusters(from, maxWidth - run.advance))
                     dots = run
