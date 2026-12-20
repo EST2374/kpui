@@ -423,6 +423,54 @@ class StyledTextTest {
     }
 
     @Test
+    fun aLinkLooksItsOwnWayWhileThePointerIsOverItAndWhileItIsPressed() {
+        val green = rgb(0x00FF00)
+        val blue = rgb(0x0000FF)
+        var renders = 0
+        val (window, view) = linked(width = 60f) { box ->
+            renders++
+            // "see the long" / "link here": the link is on both lines.
+            box.text("see the long link here") {
+                span(8, 17) {
+                    id("link"); textColor(red); onClick { clicks++ }
+                    hover { textColor(green) }
+                    active { bg(blue) }
+                }
+            }
+        }
+        fun linkColors() = window.scene.glyphs().filter { it.text.trim() in setOf("long", "link") }.map { it.color }.distinct()
+        fun backgrounds() = window.scene.boxes().filter { it.fill == blue }.size
+        assertEquals(listOf(red), linkColors())
+        window.mouseMove(3f, 15f)
+        window.draw(400f, 400f)
+        assertEquals(listOf(green), linkColors(), "the whole link, on both lines, over the second")
+        assertEquals(0, backgrounds())
+        window.mouseDown(3f, 15f)
+        window.draw(400f, 400f)
+        assertEquals(listOf(green), linkColors())
+        assertEquals(2, backgrounds(), "one box per line")
+        assertEquals(1, renders, "the look changes without rendering the view again")
+        window.mouseUp(3f, 15f)
+        window.draw(400f, 400f)
+        assertEquals(1, view.clicks)
+        assertEquals(0, backgrounds())
+        window.mouseMove(3f, 5f)
+        window.draw(400f, 400f)
+        assertEquals(listOf(red), linkColors(), "over \"see\", beside the link")
+        // Where it wraps stays the same: a colour does not change the width.
+        assertEquals(Rect(40f, 0f, 20f, 10f), window.boundsOf("link"))
+    }
+
+    @Test
+    fun aHoverLookIsPartOfWhatTheSpanIs() {
+        fun described(color: Color) = ArrayList<String>().also {
+            text("abc").span(0, 2) { onClick { }; hover { textColor(color) } }.describe(it)
+        }
+        assertEquals(described(red), described(red))
+        assertTrue(described(red) != described(yellow))
+    }
+
+    @Test
     fun thePointerShowsAHandOverASpanThatTakesClicks() {
         val (window, view) = linked { box ->
             box.text("read the guide or ask.") { span(5, 14) { onClick { clicks++ } } }

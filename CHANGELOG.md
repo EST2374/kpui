@@ -113,6 +113,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   a narrower one loses nothing, a wider one joins what it broke, and the cursor stays on its
   character. `Terminal.resize` cut the lines before. The alternate screen is still cut, and a
   grid drops its selection.
+- `TextSpan.hover { }` and `TextSpan.active { }`: a link inside a text looks its own way while
+  the pointer is over it and while it is pressed, on every line it is on, without its view
+  rendering again. The gallery's link shows it.
 - Popups can grow into place (the rest of roadmap I3b). `kpui-core`: `PopoverMotion.grow(in,
   out, from)` fades and grows a popover from a part of its size out of the side that faces its
   anchor, or around its middle; `Scene.pushLayer(opacity, scale, originX, originY)` and

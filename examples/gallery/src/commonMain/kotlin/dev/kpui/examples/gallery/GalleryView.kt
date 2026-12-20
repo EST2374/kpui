@@ -493,6 +493,8 @@ class GalleryView : View() {
             append(", wrapped as one paragraph, with ")
             span(if (linkClicks == 0) "a link" else "a link (clicked $linkClicks)") {
                 id("text-link"); textColor(theme.palette.accent); underline()
+                hover { bg(theme.palette.surfaceHover) }
+                active { bg(theme.palette.surfacePressed) }
                 onClick { linkClicks++ }
             }
             append(" in it.")

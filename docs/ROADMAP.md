@@ -602,9 +602,11 @@ as one text; `SkiaTextTest` holds widths, lines and pixels against Skia paragrap
 same styles. A stretch with `onClick { }` is a link: it takes clicks on its characters on every
 line it is on, shows a hand, is a stop for Tab and clicked by Enter, with a focus ring the text
 draws, and a screen reader finds it as a button after its text (a `Div` that is only a hitbox
-stands for it, ARCHITECTURE.md, "Text"). Not done: a look of its own while the pointer is over
-a link or presses it; a `Role.Link` (every platform's roles would need it); a size or line
-height per stretch; the text system before Android 12 draws one look (its links take clicks); an
+stands for it, ARCHITECTURE.md, "Text"). `TextSpan.hover { }` and `active { }` give a link a
+look of its own while the pointer is over it or presses it (2026-12-20): the element that stands
+for it asks the window for a layout when that changes, and the text lays itself out again with
+the stretch's other look, without its view rendering again. Not done: a `Role.Link` (every
+platform's roles would need it); a size or line height per stretch; the text system before Android 12 draws one look (its links take clicks); an
 accessibility tree hears the text without its looks. Checked on the JVM with Skia and in the
 browser's tests; `AndroidTextShaper` now shapes font by font and was only compiled, and
 Kotlin/Native was not compiled here.
