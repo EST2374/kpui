@@ -1167,3 +1167,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
     focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
     (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.
+148. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
+    picture fitted into its stage, and its links are boxes in the page's points. Where the
+    paper lies is known only while painting (a canvas's `width` and `height`, as the search's
+    marks are drawn), so the links cannot be elements of their own: one element over the whole
+    stage takes a tap, works out the paper from `event.bounds` (zoomed bounds, which the hitboxes
+    follow) and looks for the link there. A link therefore has no hand cursor and is no node
+    for a screen reader. *Would help:* children placed in a picture's coordinates, as an
+    `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
+    fitted rect), or an `aspectRatio` box that a page can be put in.
