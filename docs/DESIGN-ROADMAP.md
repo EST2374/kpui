@@ -26,7 +26,7 @@ hex values in code. Design rules referenced here are defined in
 | DR1 | Core dark contrast, `track`, disabled buttons & slider thumb | P0 | `fix/theme-contrast-and-components` | — | Done |
 | DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Open |
 | DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Open |
-| DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Open |
+| DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
 | DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Open |
 | DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Open |
 | DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Open |
@@ -193,7 +193,7 @@ radii in `LauncherView`.
 
 ### DR4 · Chat visual polish & WCAG contrast
 
-- [ ] Open
+- [x] Done
 
 **Branch.** `fix/chat-visual-polish`
 **Depends on.** DR1

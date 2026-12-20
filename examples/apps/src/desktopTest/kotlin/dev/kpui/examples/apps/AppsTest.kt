@@ -253,6 +253,19 @@ class AppsTest {
         assertEquals(listOf(1), model.visibleChats.map { it.id })
     }
 
+    @Test
+    fun theCrossInTheSearchPillEmptiesTheSearch() {
+        val model = ChatModel()
+        val window = open(1200, 780) { ChatView(model) }
+        assertTrue(window.find { it.key == "clear-search" }.isEmpty(), "no cross while the search is empty")
+        model.search = "kyoto"
+        window.renderPng()
+        window.click("clear-search")
+        assertEquals("", model.search)
+        window.renderPng()
+        assertTrue(window.find { it.key == "clear-search" }.isEmpty())
+    }
+
     // -----------------------------------------------------------------------------------------
     // Music
     // -----------------------------------------------------------------------------------------
