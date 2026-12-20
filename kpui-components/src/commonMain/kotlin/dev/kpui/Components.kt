@@ -182,12 +182,14 @@ fun button(
                 textColor(palette.text)
                 hover { bg(palette.surfaceHover); borderColor(palette.borderStrong) }
                 active { bg(palette.surfacePressed) }
+                whenDisabled { opacity(0.5f) }
             }
             ButtonVariant.Ghost -> {
                 border(metrics.borderWidth, Color.Transparent)
                 textColor(palette.text)
                 hover { bg(palette.surfaceHover) }
                 active { bg(palette.surfacePressed) }
+                whenDisabled { opacity(0.5f) }
             }
             ButtonVariant.Primary, ButtonVariant.Danger -> {
                 val fill = if (variant == ButtonVariant.Primary) palette.accent else palette.danger
@@ -198,10 +200,13 @@ fun button(
                 textColor(if (variant == ButtonVariant.Primary) palette.onAccent else palette.onDanger)
                 hover { bg(hovered); borderColor(hovered) }
                 active { bg(pressed); borderColor(pressed) }
+                // Not half transparent like the others: that leaves a pale fill under text made
+                // for the full one, which nobody can read. Neutral colours say "off" and stay
+                // readable. A disabled element takes neither `hover` nor `active`.
+                whenDisabled { bg(palette.track); borderColor(palette.track); textColor(palette.textMuted) }
             }
         }
         focusVisible { focusRing(palette) }
-        whenDisabled { opacity(0.5f) }
         current.styles.apply(this, "button")
         if (variant != ButtonVariant.Default) current.styles.apply(this, "button.${variant.name.lowercase()}")
         if (label != null) text(label)
@@ -324,6 +329,9 @@ private fun toggleRow(
             border(current.metrics.borderWidth, if (marked) palette.accent else palette.borderStrong)
             focusable()
             enabled(enabled)
+            // Not a repeat of the row's handler: the box is what takes the focus, and Enter and
+            // Space click the focused element only. A click with the pointer ends here, since a
+            // handler consumes its event, so the row's does not run a second time.
             onClick { onToggle() }
             hover { borderColor(palette.accent) }
             focusVisible { focusRing(palette) }
@@ -439,17 +447,20 @@ fun ParentElement.switch(
 // Slider
 // ---------------------------------------------------------------------------------------------
 
-private const val THUMB = 16f
-
 /**
  * A horizontal slider over [range]. Drag it, click the track, or use the arrow keys while it is
  * focused. With a [step] the value snaps to multiples of it.
+ *
+ * The thumb is a disc [thumbSize] across. Without one ([showThumb] is `false`) the slider is
+ * its bar alone, as the position of a song or a video often is; it works the same.
  */
 fun slider(
     value: Float,
     range: ClosedFloatingPointRange<Float> = 0f..1f,
     step: Float = 0f,
     enabled: Boolean = true,
+    thumbSize: Px = 16.px,
+    showThumb: Boolean = true,
     style: Div.() -> Unit = {},
     onChange: (Float) -> Unit,
 ): Div {
@@ -457,6 +468,10 @@ fun slider(
     val palette = current.palette
     val span = range.endInclusive - range.start
     val fraction = if (span > 0f) ((value - range.start) / span).coerceIn(0f, 1f) else 0f
+    // The thumb stays on the bar, so its middle covers all but half of it at either end. Without
+    // a thumb the value follows the pointer over the whole width.
+    val thumb = if (showThumb) thumbSize.value.coerceAtLeast(0f) else 0f
+    val height = maxOf(20f, thumb + 4f)
 
     fun snap(raw: Float): Float {
         var result = raw
@@ -465,8 +480,8 @@ fun slider(
     }
 
     fun pick(event: MouseEvent) {
-        val usable = event.bounds.width - THUMB
-        val position = if (usable > 0f) (event.localPosition.x - THUMB / 2f) / usable else 0f
+        val usable = event.bounds.width - thumb
+        val position = if (usable > 0f) (event.localPosition.x - thumb / 2f) / usable else 0f
         val picked = snap(range.start + position.coerceIn(0f, 1f) * span)
         if (picked != value) onChange(picked)
     }
@@ -474,7 +489,7 @@ fun slider(
     val slider = Div()
     slider.apply {
         row(); itemsCenter()
-        h(20.px); minW(80.px)
+        h(height.px); minW(80.px)
         roundedFull()
         cursorPointer()
         focusable()
@@ -511,14 +526,16 @@ fun slider(
                 current.styles.apply(this, "slider.fill")
             }
         }
-        div {
+        if (showThumb) div {
             // `left` positions the thumb's edge along the full width; the negative margin
             // shifts it back so it stays inside the track at both ends.
-            absolute(); top(2.px); left(Fraction(fraction)); ml(Px(-fraction * THUMB))
-            size(THUMB.px)
+            absolute(); top(((height - thumb) / 2f).px); left(Fraction(fraction)); ml(Px(-fraction * thumb))
+            size(thumb.px)
             roundedFull()
             bg(Color.White)
-            border(current.metrics.borderWidth, palette.borderStrong)
+            // The ring sets the white disc off from a light page. On a dark one the disc stands
+            // out by itself, and a lighter ring around it only makes it look bigger.
+            if (!current.isDark) border(current.metrics.borderWidth, palette.borderStrong)
             shadowSm()
             current.styles.apply(this, "slider.thumb")
         }
@@ -543,9 +560,11 @@ fun ParentElement.slider(
     range: ClosedFloatingPointRange<Float> = 0f..1f,
     step: Float = 0f,
     enabled: Boolean = true,
+    thumbSize: Px = 16.px,
+    showThumb: Boolean = true,
     style: Div.() -> Unit = {},
     onChange: (Float) -> Unit,
-): Div = add(dev.kpui.slider(value, range, step, enabled, style, onChange))
+): Div = add(dev.kpui.slider(value, range, step, enabled, thumbSize, showThumb, style, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Text field
