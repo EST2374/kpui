@@ -1123,9 +1123,15 @@ there and leaves to later items:
   tiles above the contacts. A tap opens a row and shows each call with its length and a
   button that calls back. The call itself is only placed by that button, never by the tap.
   Checked on the S24: the log groups exactly as Samsung's does.
-- Left for later, as Samsung has them: filtering the log (missed only), search, deleting
-  calls, a contact's page from the row (T7), a message button (S3), and favourite names on
-  two lines.
+- Added after that (not yet checked on a phone): a "Missed" switch beside a search field
+  above the log. The switch leaves the calls that did not arrive (missed, declined, blocked);
+  the search takes words of a name in any order or digits of a number, and `0650` finds a
+  number saved as `+43 650 ...`. Calls that a filter leaves next to each other become one
+  row. An open row has a Message button beside Call and Contact, and a favourite's name
+  takes two lines. `CallsTest`; screenshots `phone-recents-missed` and
+  `phone-recents-search-dark`.
+- Left for later, as Samsung has them: deleting calls (it needs `WRITE_CALL_LOG`, and cannot
+  be undone), and a search that also finds callers by the contact's other fields.
 
 ### T3 · Becoming the default phone app: the call screen
 

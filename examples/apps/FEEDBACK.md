@@ -1101,3 +1101,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     came from an array that grows behind its end; `event.window.clipboardText` made copying one
     line; `HeadlessWindow.answerRequests` let the tests pick a file; and a text field in a
     28 px row of a list needed only a height, a border and `onSubmit`.
+139. **`ellipsis()` quietly undoes `maxLines(2)` (T2).** A favourite's name was to take two
+    lines and end in "…" beyond them: `maxLines(2); ellipsis()` gave one line, because
+    `ellipsis()` also sets the line count to one; only `ellipsis(); maxLines(2)` works. It
+    looked like a layout problem (a text that would not wrap in a column) until `Elements.kt`
+    was read. *Would help:* `ellipsis()` that keeps a line count already given, or
+    `ellipsis(lines = 2)`.
