@@ -1,25 +1,17 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.KpuiGreen
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 
-private val logsAccent = rgb(0x2E8B57)
-
-/** The log viewer's light and dark theme, starting in [mode]. */
-fun logsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(logsAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(logsAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+/** The log viewer's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun logsThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /** The colour a level's mark takes; the calm ones stay grey, so that what matters stands out. */
 internal fun levelColor(level: LogLevel, dark: Boolean): Color = when (level) {
     LogLevel.Trace, LogLevel.Debug -> if (dark) rgb(0x8A8A86) else rgb(0x8A8A86)
-    LogLevel.Info -> if (dark) rgb(0x5CC28A) else rgb(0x2E8B57)
+    LogLevel.Info -> if (dark) rgb(0x5CC28A) else KpuiGreen.Light
     LogLevel.Warn -> if (dark) rgb(0xE6B450) else rgb(0xB7791F)
     LogLevel.Error -> if (dark) rgb(0xF07167) else rgb(0xC0392B)
 }

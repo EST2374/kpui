@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.KpuiGreen
+import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
@@ -9,13 +11,35 @@ import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
+/**
+ * The launcher's own colours. It draws on a wallpaper rather than on a theme's window, so its
+ * sheets and cards are always dark with white text; these are kept here, one name each,
+ * instead of being written out wherever a sheet or a chip needs them.
+ */
+internal object LauncherColors {
+    /** The light blue accent: the selected choice, primary buttons, notices that ask for access. */
+    val Accent = rgb(0x8AB4F8)
+
+    /** Sheets, dialogs and the kids mode's set-up page (white text on it, 16:1). */
+    val Sheet = rgb(0x202027)
+
+    /** An open folder's card, a little lighter than a sheet so it lifts off the home screen. */
+    val Folder = rgb(0x2A2A33)
+
+    /** The round corner buttons of the edit mode (remove, settings). */
+    val Badge = rgb(0x3C3C44)
+
+    /** A soft red for messages on the dark sheets, such as a wrong PIN (10.6:1 on [Sheet]). */
+    val Error = rgb(0xF2B8B5)
+}
+
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
 fun launcherThemes(): Themes {
-    val dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = Color.Black)
+    val dark = Theme.dark().withAccent(LauncherColors.Accent, onAccent = Color.Black)
     return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
 }
 
-/** The width of a settings row's choices, the same in every row. */
+/** The narrowest a settings row's choices get, the same in every row. */
 private const val CHOICES_WIDTH = 176f
 
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
@@ -353,7 +377,7 @@ class LauncherView(
         flex1(); minW(0.px); col(); itemsCenter(); justifyCenter(); gap(12.px); py(24.px); cursorPointer()
         // Dark glass with white labels, whatever the wallpaper: Samsung's live wallpapers do
         // not say whether they are light, and dark ink on the glass would not read.
-        rounded(32.px, 6.px, 32.px, 32.px); bg(KidsGlass); textColor(Color.White)
+        drop(32f); bg(KidsGlass); textColor(Color.White)
         active { opacity(0.6f) }
         onClick { event -> model.open(app, event.bounds) }
         appGlyph(app, 80.px)
@@ -369,7 +393,7 @@ class LauncherView(
         val safe = SystemAppearance.safeArea
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
-        bg(rgb(0x202027)); textColor(Color.White)
+        bg(LauncherColors.Sheet); textColor(Color.White)
         animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
         control()
         onClick {}
@@ -384,7 +408,7 @@ class LauncherView(
                 val on = model.kids.allows(app.id)
                 div {
                     id("kids-app-" + app.id)
-                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); rounded(18.px, 4.px, 18.px, 18.px); cursorPointer(); flexNone()
+                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); drop(18f); cursorPointer(); flexNone()
                     if (on) bg(KidsGreen.withAlpha(0.16f))
                     active { opacity(0.6f) }
                     onClick { model.kids.toggle(app.id) }
@@ -418,7 +442,7 @@ class LauncherView(
         onClick { kids.closePad() }
         div {
             col(); itemsCenter(); gap(18.px); p(24.px); w(Fraction(1f)); maxW(320.px)
-            rounded(28.px, 6.px, 28.px, 28.px); bg(rgb(0x202027))
+            drop(28f); bg(LauncherColors.Sheet)
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
@@ -438,7 +462,7 @@ class LauncherView(
                     }
                 }
             }
-            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else rgb(0xF2B8B5)) }
+            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else LauncherColors.Error) }
             div {
                 col(); gap(10.px); w(Fraction(1f))
                 if (kids.waiting) opacity(0.35f)
@@ -478,7 +502,7 @@ class LauncherView(
         onClick { model.cancelRemoval() }
         div {
             col(); gap(18.px); p(22.px); w(Fraction(1f)); maxW(340.px)
-            rounded(28.px); bg(rgb(0x202027)); textColor(Color.White)
+            drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
@@ -1436,7 +1460,7 @@ class LauncherView(
         style = {
             id("settings")
             gap(14.px); px(20.px)
-            roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+            roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
         },
     ) {
         div {
@@ -1492,8 +1516,8 @@ class LauncherView(
         if (settings.badges && !model.notificationAccess) {
             div {
                 id("allow-notifications")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
-                bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestNotificationAccess() }
                 text("Badges need access to notifications. Allow it…") { size(13.px); flex1() }
             }
@@ -1505,8 +1529,8 @@ class LauncherView(
         if (settings.doubleTapLock && !model.lockAccess) {
             div {
                 id("allow-lock")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
-                bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestLockAccess() }
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's…") { size(13.px); flex1() }
             }
@@ -1521,7 +1545,7 @@ class LauncherView(
         id("widget-picker")
         absolute(); left(0.px); right(0.px); bottom(0.px); maxH(Fraction(0.75f))
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+        roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
         control()
@@ -1608,10 +1632,11 @@ class LauncherView(
     private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
         row(); itemsCenter(); gap(8.px); flexNone()
         text(label) { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
-        // Every row's choices are as wide as the others and split it evenly, so they line up
-        // in one column down the sheet, wide enough for "Centred" and "Custom".
+        // Every row's choices are at least as wide as the others and split it evenly, so they
+        // line up in one column down the sheet, wide enough for "Centred" and "Custom"; with a
+        // large font they grow instead of cutting their labels.
         div {
-            row(); gap(2.px); p(3.px); w(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
+            row(); gap(2.px); p(3.px); minW(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
             choices()
         }
     }
@@ -1621,7 +1646,7 @@ class LauncherView(
         chip.apply {
             id(key)
             flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
-            if (selected) bg(rgb(0x8AB4F8)) else active { opacity(0.6f) }
+            if (selected) bg(LauncherColors.Accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
             text(label) {
                 size(13.px); color(if (selected) Color.Black else Color.White)
@@ -1771,7 +1796,7 @@ class LauncherView(
         div {
             id("folder-panel")
             col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px)
-            rounded(28.px); bg(rgb(0x2A2A33).withAlpha(0.96f))
+            rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
@@ -1806,7 +1831,7 @@ class LauncherView(
         id(key)
         size(24.px); roundedFull(); cursorPointer()
         col(); itemsCenter(); justifyCenter()
-        bg(rgb(0x3C3C44)); border(1.5.px, Color.White.withAlpha(0.85f))
+        bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))
         control()
         onClick { action() }
         icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
@@ -2115,8 +2140,8 @@ class LauncherView(
         /** The shadow under the home screen's light text: the clock, the date and the labels. */
         val LabelShadow = TextShadow(Color.Black.withAlpha(0.55f), offsetY = 1f, blur = 4f)
 
-        /** The kids mode's calm green: the apps a parent picked. */
-        val KidsGreen = rgb(0x7FC8A0)
+        /** The kids mode's green, kpui's own dark-theme green: the apps a parent picked. */
+        val KidsGreen = KpuiGreen.Dark
 
         /** Behind the kids mode's tiles: dark enough for white labels on any wallpaper. */
         val KidsGlass = rgb(0x101018).withAlpha(0.38f)

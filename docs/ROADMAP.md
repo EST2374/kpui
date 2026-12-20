@@ -591,6 +591,50 @@ glyphs are, inside a ligature too.
 - Not tested: Android 12 to 16 (only the API 37 image was at hand), and versions before 12,
   whose code did not change.
 
+**Stretches of a text in their own look (2026-12-19).** The example apps asked for it
+(their `FEEDBACK.md`, 84: a reading view made a row of texts for every bold word, and such a
+row wraps between its texts, not as a sentence). `Text.span(start, end) { }` and
+`text { append("Read "); span("the guide") { bold() } }` give a part of a text its own colour,
+weight, slant, family, underline, strikethrough or background; to a text system that is a list
+of `StyleRun`s (`TextSystem.layout(text, style, runs, ...)`, with a default that ignores them).
+The paragraph is shaped once with the font of every stretch, so it wraps, reorders and cuts off
+as one text; `SkiaTextTest` holds widths, lines and pixels against Skia paragraphs with the
+same styles. A stretch with `onClick { }` is a link: it takes clicks on its characters on every
+line it is on, shows a hand, is a stop for Tab and clicked by Enter, with a focus ring the text
+draws, and a screen reader finds it as a button after its text (a `Div` that is only a hitbox
+stands for it, ARCHITECTURE.md, "Text"). `TextSpan.hover { }` and `active { }` give a link a
+look of its own while the pointer is over it or presses it (2026-12-20): the element that stands
+for it asks the window for a layout when that changes, and the text lays itself out again with
+the stretch's other look, without its view rendering again. Not done: a `Role.Link` (every
+platform's roles would need it); a size or line height per stretch; the text system before Android 12 draws one look (its links take clicks); an
+accessibility tree hears the text without its looks. Checked on the JVM with Skia and in the
+browser's tests; `AndroidTextShaper` now shapes font by font and was only compiled, and
+Kotlin/Native was not compiled here.
+
+**Paragraphs that run right to left (2026-12-20).** A paragraph always started at the left,
+whatever it held. `TextStyle.direction` (`textDirection(TextDirection.Rtl)` on any element,
+inherited) is the paragraph's own direction: `Rtl` starts lines at the right edge, takes
+`textStart()` as the right side, hangs a wrapped line's spaces over the left edge, cuts a line
+off at its left end and puts the full stop of a Hebrew sentence where it belongs; `Auto` goes
+by the first letter of each paragraph. `TextShaper.shape` got a variant with `rtl`, which the
+four shapers pass on to their bidi (ICU, `java.text.Bidi`, bidi-js); lines, carets, selections
+and the ellipsis are common code. The spaces a line ends in now take the paragraph's direction
+(Unicode's L1) in paragraphs from the left as well, where a line that ended in a Hebrew word
+had them on the wrong side of it. `SkiaTextTest` holds lines, widths, positions and pixels
+against Skia paragraphs of both directions. A one-line text field keeps such a text at its
+right edge. `Rtl` mirrors the boxes as well (2026-12-20): a row fills from the right, start
+and end of `justify` and `items` swap sides, a grid's first column is the rightmost, and left
+and right swap in paddings, margins, borders, corners and the insets of an absolute child
+(`MirroredLayoutTest`; ARCHITECTURE.md, "Layout"; screenshot `gallery-rtl`). Not done: an
+event does not say which way its element runs, so the slider, which looks mirrored, still takes
+the pointer and the arrow keys from the left; a box that scrolls sideways starts at its left end; a shadow's sideways offset and `translate` are not mirrored; the system's
+language does not set the direction yet; `textAlign` has no "left" and "right" that ignore the
+direction; the
+text system before Android 12 and a `TextSystem` of one's own ignore the direction. Checked on
+the JVM with Skia and in the browser's tests; `AndroidTextShaper` was only compiled, and
+`HarfBuzzShaper` (Kotlin/Native) could not be compiled here. This settles the first of the
+open points below.
+
 Still open, besides the unchecked parts: a paragraph always starts left to right (no
 `TextStyle.direction`); line breaks and shaping assume no particular
 language; and the first frame could allocate less if common simple text took a shorter way
@@ -1730,8 +1774,11 @@ them.
   frames, `PopoverMotionAllocationTest` the bytes, `gallery-menu-entering.png`,
   `gallery-dialog-entering.png` and `gallery-dialog-leaving.png` the pictures. Left: the
   setting on the native desktop host and on Windows, a look on a phone (the work was done
-  where there is none), a sheet that keeps the finger's exact speed, and a `scale` style
-  ([LOOK.md](LOOK.md)).
+  where there is none) and a sheet that keeps the finger's exact speed. The `scale` style
+  came on 2026-12-20: `PopoverMotion.grow` fades and grows a popover from a part of its size
+  out of the side that faces its anchor (around its middle when it has none), and menus and
+  dialogs grow by default (95 % and 96 %). `Scene.pushLayer` takes a scale and the point that
+  stays put; `PipelinesTest.grownLayers` holds the GPU path against Skia.
 
 **I4 · Touch gestures in common code.**
 - Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns
@@ -1827,7 +1874,16 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   join the cell before, by a small `wcwidth` of its own. Lines are objects that scrolling
   moves, and a line's id changes with its content, so a grid knows what it drew already. The
   scrollback is a ring of lines that are used again. A lower screen moves its top lines into
-  the scrollback and a taller one takes them back; lines are cut, not reflowed.
+  the scrollback and a taller one takes them back. Another width wraps the lines anew
+  (2026-12-20), the scrollback's too: the lines one line of the program was wrapped over are
+  put in a row and broken at the new width, so a narrower screen loses nothing and a wider one
+  joins what it broke. The cursor stays on its character (behind a full line it waits to
+  wrap, as after printing that line), a wide character goes to the next line whole, a
+  background up to the edge makes no line of its own, and what no longer fits on the screen
+  goes into the scrollback as with a lower screen. A line that was not wrapped and fits is
+  kept as it is, so the cost is that of the lines that change. The alternate screen is cut
+  instead, since its program draws it again. A grid drops its selection, whose lines' numbers
+  were of the lines before.
   `terminalGrid(terminal) { }` is the element: it makes the terminal as large as its box,
   draws backgrounds as one box per stretch of a colour, shapes a line's text once per stretch
   of a style and puts every glyph into the cell of its character (a font's fallback glyph is
@@ -1863,12 +1919,13 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   line's text these characters are gaps, they take the cell's colours like any other, and one
   under a block cursor is drawn again in the background's colour. A steady frame still
   allocates nothing.
-  53 cases in `TerminalTest`, 20 in `TerminalGridTest`, 11 in `TerminalBoxesTest`, 3 in
+  64 cases in `TerminalTest`, 21 in `TerminalGridTest`, 11 in `TerminalBoxesTest`, 3 in
   `TerminalBoxNamesTest`, 5 in `TerminalSkiaTest` (glyphs in their cells, pictures in
-  `kpui-core/build/terminal/`, allocations). Not done: reflowing lines on resize, hyperlinks
+  `kpui-core/build/terminal/`, allocations). Not done: hyperlinks
   (OSC 8), sixel pictures, an input method's composition shown at the cursor, the sextants and
   other shapes of Symbols for Legacy Computing, Powerline's separators, and a pseudo-terminal:
-  the host runs the program (on Android Termux's session, H13c).
+  the host runs the program (on Android Termux's session, H13c). After another width a grid
+  that is scrolled back stays as many lines from the end, not on the same text.
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
