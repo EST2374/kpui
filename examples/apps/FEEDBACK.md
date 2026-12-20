@@ -1131,3 +1131,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     keep it behind the keyboard. A test sets the safe area and the keyboard height by hand,
     which works, but nothing in `HeadlessWindow` says it can: *would help:* a
     `HeadlessWindow.showKeyboard(height)` that does both and undoes them on `dispose`.
+144. **Half the contact editor was German (T7).** On a German phone the editor's labels
+    ("Mobil", "Privat", "Arbeit") came from Android's `Phone.getTypeLabel`, in the system's
+    language, while every text the app writes itself is English; `AndroidDates` had already
+    met the same thing for day names and pinned `Locale.ENGLISH`. The labels are now named by
+    `ContactLabels` in common code, by Android's type numbers, and Samsung's own accounts
+    ("vnd.sec.contact.phone") are called "This phone" and "SIM". The system's permission
+    dialog stays in the phone's language. *Would help:* the roadmap's languages item (texts
+    per language, chosen from the system's), so that an app follows the phone instead of
+    pinning every platform name to English one by one.
