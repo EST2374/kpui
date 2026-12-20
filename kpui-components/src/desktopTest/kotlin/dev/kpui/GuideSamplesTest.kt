@@ -352,6 +352,21 @@ class NavigationBarSample : View() {
     }
 }
 
+class BadgeSample : View() {
+    private var unread by state(3)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text("$unread unread") }
+        navigationBar {
+            navigationItem("Inbox", BELL, selected = true, style = {
+                badge(unread, label = "$unread unread") { absolute(); top(6.px); left(50.percent); ml(4.px) }
+            }) { unread = 0 }
+            navigationItem("Timer", HOURGLASS, selected = false) {}
+        }
+    }
+}
+
 private const val BELL = "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20h4"
 private const val HOURGLASS = "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 17M16 3.5c0 5-8 5-8 17"
 
@@ -634,6 +649,18 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theBadgeSampleGoesAwayWhenTheInboxIsRead() {
+        val window = HeadlessWindow(400, 300) { BadgeSample() }
+        window.renderFrame()
+        assertTrue(window.shows("3"))
+        window.clickText("Inbox")
+        window.renderFrame()
+        assertTrue(window.shows("0 unread"))
+        assertTrue(window.find { it.text == "3" }.isEmpty(), "the badge is gone")
         window.dispose()
     }
 

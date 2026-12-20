@@ -370,8 +370,12 @@ internal class SemanticsBuilder(private val window: Window) {
                 if (!element.isLaidOut || element.node.style.display == Display.None) return
                 if (element.isSemanticNode) {
                     if (merging) {
-                        // Text that only shows is part of a label, as a text is, in a button or a list row.
-                        val shown = (element as? TextInput)?.takeIf { it.isReadOnly }?.currentText
+                        // Text that only shows is part of a label, as a text is, in a button or a list row,
+                        // and so is the label of something that only shows, as a badge's "3 unread".
+                        val named = element.semantics?.label?.takeIf {
+                            element.clickHandler == null && !element.focusable && element.textInputHandler == null
+                        }
+                        val shown = named ?: (element as? TextInput)?.takeIf { it.isReadOnly }?.currentText
                         if (!shown.isNullOrBlank()) {
                             if (label.isNotEmpty()) label.append(' ')
                             label.append(shown.trim())

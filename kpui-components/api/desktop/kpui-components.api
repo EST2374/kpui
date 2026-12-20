@@ -1,3 +1,10 @@
+public final class dev/kpui/BadgeKt {
+	public static final fun badge (Ldev/kpui/ParentElement;Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun badge (Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun badge$default (Ldev/kpui/ParentElement;Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun badge$default (Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/ButtonVariant : java/lang/Enum {
 	public static final field Danger Ldev/kpui/ButtonVariant;
 	public static final field Default Ldev/kpui/ButtonVariant;

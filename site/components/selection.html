@@ -177,6 +177,24 @@
 }</code></pre>
 <p>A screen reader hears a list of tabs. Style selectors: <code>navigationbar</code>, <code>navigationitem</code>, and <code>navigationitem.selected</code> while it is selected.</p>
 
+<h2 id="badge">Badge</h2>
+<p><code>badge(count)</code> marks that something new is waiting: a round pill with the number, &quot;99+&quot; past <code>max</code>, in the theme's danger colour. <code>badge()</code> without a count is a dot. A count of 0 shows nothing, so the badge can stay in the tree. It flows like any element; on the corner of an icon or a navigation item it is placed with <code>absolute()</code>. <code>label</code> is what a screen reader hears, and a button or row it is in reads it as part of its own label.</p>
+<pre class="code"><code class="language-kotlin">class BadgeSample : View() {
+    private var unread by state(3)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text(&quot;$unread unread&quot;) }
+        navigationBar {
+            navigationItem(&quot;Inbox&quot;, BELL, selected = true, style = {
+                badge(unread, label = &quot;$unread unread&quot;) { absolute(); top(6.px); left(50.percent); ml(4.px) }
+            }) { unread = 0 }
+            navigationItem(&quot;Timer&quot;, HOURGLASS, selected = false) {}
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>badge</code>, then <code>badge.dot</code> for a dot.</p>
+
 <p class="next">Next: <a href="sliders.html">Slider and progress</a></p>
     </main>
   </div>

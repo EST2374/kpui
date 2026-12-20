@@ -3079,6 +3079,22 @@ class WindowTest {
     }
 
     @Test
+    fun aButtonReadsTheLabelsOfWhatOnlyShowsInItButNotOfWhatTakesInput() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); onClick {}; text("Inbox")
+                    // A badge: a node of its own outside, a part of the button's label inside.
+                    div { role(Role.Text); label("3 unread"); text("3") }
+                    div { onClick {}; label("Mark all read") }
+                }
+            }
+        }
+        assertEquals("Button \"Inbox 3 unread\"\n", window.semantics().dump())
+    }
+
+    @Test
     fun aScreenReaderPressesScrollsAndTypesThroughTheTree() {
         val (window, view, _) = window {
             div {

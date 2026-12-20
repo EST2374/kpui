@@ -181,7 +181,7 @@ data class Theme(
  * `timepicker.dial`, `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
  * `datepicker.day.today`, `datepicker.day.selected`, `segmented`, `segmented.segment`,
  * `segmented.segment.selected`, `select`, `select.option.selected`, `progresscircle`,
- * `navhost`, `navhost.screen`. Any other name is a class you apply with [styleClass].
+ * `badge`, `badge.dot`, `navhost`, `navhost.screen`. Any other name is a class you apply with [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */
