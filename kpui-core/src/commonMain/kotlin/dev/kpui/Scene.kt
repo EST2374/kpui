@@ -163,6 +163,23 @@ class Scene {
         objects[objectCount++] = fill
     }
 
+    /**
+     * The border of a box whose corners all have [radius], [border] wide and in [color], with
+     * nothing inside: for callers that have its numbers, as [fill] is.
+     */
+    internal fun ring(x: Float, y: Float, width: Float, height: Float, radius: Float, border: Float, color: Color) {
+        val at = begin(QUAD)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = width
+        f[at + 3] = height
+        f.fill(radius, at + 4, at + 8)
+        f.fill(border, at + 8, at + 12)
+        ints[intCount++] = color.argb
+        objects[objectCount++] = null
+    }
+
     /** The part [source] of [image], scaled into [bounds]. */
     fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) {
         val at = begin(PICTURE)
@@ -267,6 +284,17 @@ class Scene {
         val at = begin(PUSH_CLIP)
         putRect(at, bounds)
         putCorners(at + 4, radii)
+    }
+
+    /** [pushClip] to a plain rectangle, for callers that have its numbers. */
+    internal fun pushClip(x: Float, y: Float, width: Float, height: Float) {
+        val at = begin(PUSH_CLIP)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = width
+        f[at + 3] = height
+        f.fill(0f, at + 4, at + 8)
     }
 
     fun popClip() {

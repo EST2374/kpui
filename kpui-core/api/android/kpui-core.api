@@ -2556,6 +2556,7 @@ public final class dev/kpui/Terminal : dev/kpui/Entity {
 	public final fun getApplicationCursorKeys ()Z
 	public final fun getBracketedPaste ()Z
 	public final fun getColumns ()I
+	public final fun getCursorBlinks ()Z
 	public final fun getCursorColumn ()I
 	public final fun getCursorRow ()I
 	public final fun getCursorShape ()Ldev/kpui/CursorShape;
@@ -2601,6 +2602,7 @@ public final class dev/kpui/TerminalCellStyle {
 
 public final class dev/kpui/TerminalGrid : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/Terminal;)V
+	public final fun cursorBlink (Z)Ldev/kpui/TerminalGrid;
 	public final fun getSelection ()Ljava/lang/String;
 	public final fun getTerminal ()Ldev/kpui/Terminal;
 	public final fun palette (Ldev/kpui/TerminalPalette;)Ldev/kpui/TerminalGrid;

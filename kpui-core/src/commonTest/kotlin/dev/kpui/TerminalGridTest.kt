@@ -115,6 +115,124 @@ class TerminalGridTest {
     }
 
     @Test
+    fun theCursorBlinksWhileItRestsAndTheGridHasFocus() {
+        val s = setup()
+        s.terminal.write("ab")
+        val cursor = TerminalPalette.Dark.cursor
+        val millis = 1_000_000L
+        fun lit(atMillis: Long) =
+            s.window.draw(200f, 200f, 1f, atMillis * millis).ops.filterIsInstance<DrawOp.Quad>().any { it.fill == cursor }
+        // Without the focus the hollow box stays.
+        assertTrue(lit(0) && lit(600) && lit(1200))
+        s.window.mouseDown(1f, 1f)
+        s.window.mouseUp(1f, 1f)
+        // Lit for half a second and a little, dark as long, lit again.
+        assertTrue(lit(2000))
+        assertTrue(lit(2500))
+        assertFalse(lit(2600))
+        assertFalse(lit(3000))
+        assertTrue(lit(3100))
+        // Output that moves the cursor, or changes its line, lights it at once and starts over.
+        assertFalse(lit(3700))
+        s.terminal.write("c")
+        assertTrue(lit(3750))
+        assertTrue(lit(4200))
+        assertFalse(lit(4300))
+        // A program that asks for a steady cursor gets one.
+        s.terminal.write("$esc[2 q")
+        assertTrue(lit(4400) && lit(4900) && lit(5500))
+    }
+
+    @Test
+    fun aGridCanKeepItsCursorSteady() {
+        val host = FakeHost()
+        val terminal = Terminal(80, 24)
+        val window = Window(host, object : View() {
+            override fun render(): Element = div {
+                size(200.px, 200.px)
+                terminalGrid(terminal) { w(85.px); h(170.px); cursorBlink(false) }
+            }
+        })
+        window.draw(200f, 200f, 1f, 0L)
+        window.mouseDown(1f, 1f)
+        window.mouseUp(1f, 1f)
+        val cursor = TerminalPalette.Dark.cursor
+        for (at in listOf(0L, 600L, 1200L, 1800L)) {
+            val scene = window.draw(200f, 200f, 1f, at * 1_000_000L)
+            assertTrue(scene.ops.filterIsInstance<DrawOp.Quad>().any { it.fill == cursor }, "at $at ms")
+        }
+    }
+
+    private fun Scene.boxes(fill: Fill): List<Rect> = ops.filterIsInstance<DrawOp.Quad>().filter { it.fill == fill }.map { it.bounds }
+
+    // Whether the boxes cover every pixel from ([x0], [y0]) up to, not including, ([x1], [y1]).
+    private fun List<Rect>.cover(x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
+        for (y in y0 until y1) for (x in x0 until x1) {
+            if (none { x >= it.x && x + 1 <= it.right && y >= it.y && y + 1 <= it.bottom }) return false
+        }
+        return true
+    }
+
+    @Test
+    fun lineDrawingCharactersAreBoxesNotGlyphs() {
+        val s = setup()
+        s.terminal.write("a─b$esc[31m│$esc[0m")
+        val scene = s.draw()
+        assertEquals(listOf("a b"), scene.textsShown(), "the text has a gap where the line is")
+        // The second cell is from 8 to 17 px, the line in the middle of its 17 px.
+        assertEquals(listOf(Rect(8f, 8f, 9f, 1f)), scene.boxes(TerminalPalette.Dark.foreground))
+        // The fourth cell is from 25 to 34 px.
+        assertEquals(listOf(Rect(29f, 0f, 1f, 17f)), scene.boxes(TerminalPalette.Dark.ansi[1]), "in the cell's colour")
+    }
+
+    @Test
+    fun aFrameIsClosedAcrossCellsAndRows() {
+        val s = setup()
+        s.terminal.write("┌─┬┐\r\n├─┼┤\r\n└─┴┘")
+        val lines = s.draw().boxes(TerminalPalette.Dark.foreground)
+        // Cells start at 0, 8, 17 and 25 px and are 8 or 9 px wide; rows are 17 px.
+        val left = 3
+        val middle = 17 + 3
+        val right = 25 + 4
+        for (row in 0..2) {
+            val y = row * 17 + 8
+            assertTrue(lines.cover(left, y, right + 1, y + 1), "row $row from the left edge to the right one")
+        }
+        for (x in listOf(left, middle, right)) assertTrue(lines.cover(x, 8, x + 1, 2 * 17 + 9), "the line at $x from top to bottom")
+        assertFalse(lines.cover(left, 7, left + 1, 8), "nothing above the corner")
+        assertFalse(lines.cover(0, 8, left, 9), "nothing left of it")
+        assertTrue(s.draw().textsShown().isEmpty())
+    }
+
+    @Test
+    fun blocksFillTheirCellsWithoutAGapBetweenRows() {
+        val s = setup()
+        s.terminal.write("██\r\n█▄\r\n▒")
+        val scene = s.draw()
+        val blocks = scene.boxes(TerminalPalette.Dark.foreground)
+        assertTrue(blocks.cover(0, 0, 17, 17) && blocks.cover(0, 17, 8, 34))
+        assertTrue(blocks.cover(8, 26, 17, 34), "the lower half of the second row")
+        assertFalse(blocks.cover(8, 25, 17, 26))
+        // A shade is the cell filled with the colour let through by half.
+        val half = Color((TerminalPalette.Dark.foreground.argb and 0x00FFFFFF) or (0x80 shl 24))
+        assertEquals(listOf(Rect(0f, 34f, 8f, 17f)), scene.boxes(half))
+    }
+
+    @Test
+    fun aLineUnderTheBlockCursorIsDrawnInTheBackgroundsColour() {
+        val s = setup()
+        s.terminal.write("│─\r")
+        s.focus()
+        val scene = s.draw()
+        assertEquals(listOf(Rect(0f, 0f, 8f, 17f)), scene.boxes(TerminalPalette.Dark.cursor))
+        // The grid's own background has that colour too.
+        assertEquals(listOf(Rect(3f, 0f, 1f, 17f)), scene.boxes(TerminalPalette.Dark.background).filter { it.width < 85f })
+        assertTrue(scene.textsShown().isEmpty(), "no glyph for it")
+        val order = scene.ops.filterIsInstance<DrawOp.Quad>().map { it.fill }
+        assertTrue(order.indexOf(TerminalPalette.Dark.cursor) < order.lastIndexOf(TerminalPalette.Dark.background))
+    }
+
+    @Test
     fun theFocusedCursorIsABlock() {
         val s = setup()
         s.terminal.write("ab")

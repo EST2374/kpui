@@ -124,6 +124,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   children, so content that shows again under the same id finds it. `navHost` uses it: a
   screen below the top shows as it was left (where it was scrolled to) when the screens above
   it close, while a replaced screen, or one pushed where another was, starts afresh.
+- `kpui-core`: a terminal's cursor blinks while its grid has the focus, as a text field's
+  caret does. A program that asks for a steady cursor gets one (DECSCUSR, private mode 12;
+  `Terminal.cursorBlinks` says which), and `terminalGrid(terminal) { cursorBlink(false) }`
+  keeps it steady whatever the program says.
+- `kpui-core`: a terminal grid draws line-drawing and block characters itself (U+2500 to
+  U+259F, but for the three diagonals) instead of taking them from the font: frames, tables
+  and bars have no gaps between rows or cells and sharp lines at every scale.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.

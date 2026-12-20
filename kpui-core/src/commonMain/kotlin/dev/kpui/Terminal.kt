@@ -121,6 +121,13 @@ class Terminal(
     var cursorShape = CursorShape.Block
         private set
 
+    /**
+     * Whether the cursor blinks while it rests, as a terminal's does unless the program asks
+     * for a steady one: with DECSCUSR's even shapes (`CSI 2 SP q`, 4, 6) or `CSI ? 12 l`.
+     */
+    var cursorBlinks = true
+        private set
+
     /** Whether the alternate screen is shown, as full-screen programs (`vim`, `less`) use it. */
     val isAlternateScreen: Boolean get() = screen === altScreen
 
@@ -682,11 +689,14 @@ class Terminal(
         if (privateMarker != 0) return
         if (intermediate == ' '.code) {
             if (final == 'q'.code) {
-                cursorShape = when (param(0, 1)) {
+                val shape = param(0, 1)
+                cursorShape = when (shape) {
                     3, 4 -> CursorShape.Underline
                     5, 6 -> CursorShape.Bar
                     else -> CursorShape.Block
                 }
+                // 0 is the default and 1 its name; both blink, like the odd shapes.
+                cursorBlinks = shape == 0 || shape % 2 == 1
             }
             return
         }
@@ -748,6 +758,7 @@ class Terminal(
             1 -> applicationCursorKeys = on
             6 -> { originMode = on; setCursor(0, 0) }
             7 -> autoWrap = on
+            12 -> cursorBlinks = on
             25 -> cursorVisible = on
             47, 1047 -> switchScreen(on, clear = mode == 1047 && !on, saveCursor = false)
             1049 -> switchScreen(on, clear = on, saveCursor = true)
@@ -856,7 +867,7 @@ class Terminal(
         clearScrollback()
         cursorColumn = 0; cursorRow = 0; pendingWrap = false
         penFg = 0; penBg = 0; penAttrs = 0
-        cursorVisible = true; cursorShape = CursorShape.Block
+        cursorVisible = true; cursorShape = CursorShape.Block; cursorBlinks = true
         applicationCursorKeys = false; bracketedPaste = false; mouseTracking = MouseTracking.None
         sgrMouse = false; focusEvents = false; autoWrap = true; insertMode = false; originMode = false; newLineMode = false
         scrollTop = 0; scrollBottom = rows - 1
