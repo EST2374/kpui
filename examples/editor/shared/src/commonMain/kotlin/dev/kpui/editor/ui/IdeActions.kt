@@ -87,6 +87,32 @@ object RenameSymbol : Action {
     override val label: String get() = "Rename"
 }
 
+/** Asks for a line, or a line and a column, to put the caret on (IntelliJ's Ctrl+G). */
+object GoToLine : Action {
+    override val label: String get() = "Go to line:column"
+}
+
+/** Lists the files opened lately, to switch to one (IntelliJ's Ctrl+E). */
+object RecentFilesAction : Action {
+    override val name: String get() = "RecentFiles"
+    override val label: String get() = "Recent files"
+}
+
+/** Goes back to where the caret was before the last jump (IntelliJ's Ctrl+Alt+Left). */
+object NavigateBack : Action {
+    override val label: String get() = "Back"
+}
+
+/** Goes forward again after going back (IntelliJ's Ctrl+Alt+Right). */
+object NavigateForward : Action {
+    override val label: String get() = "Forward"
+}
+
+/** Goes to where the text was changed last (IntelliJ's Ctrl+Shift+Backspace). */
+object LastEditLocation : Action {
+    override val label: String get() = "Last edit location"
+}
+
 /** One of the code's line and selection commands ([EditCommand]), for the keymap and the command palette. */
 data class EditAction(val command: EditCommand) : Action {
     override val name: String get() = command.name
@@ -142,6 +168,11 @@ object IdeKeys {
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
             bind("primary-shift-m", GoToBracket)
+            bind("primary-g", GoToLine)
+            bind("primary-e", RecentFilesAction)
+            bind("ctrl-alt-left", NavigateBack)
+            bind("ctrl-alt-right", NavigateForward)
+            bind("primary-shift-backspace", LastEditLocation)
             // The code takes these keys itself while it has focus; bound here, the palette lists
             // them with their keys and runs them on the file in front.
             bind("primary-d", EditAction(EditCommand.Duplicate))

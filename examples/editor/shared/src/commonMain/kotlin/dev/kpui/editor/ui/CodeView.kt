@@ -1035,12 +1035,33 @@ class CodeView : View() {
         return true
     }
 
-    /** Puts the caret at [offset] and scrolls it into view, as a pick in the file structure does. */
-    fun showOffset(offset: Int) {
+    /**
+     * Puts the caret at [offset] and scrolls it into view, as a pick in the file structure does;
+     * a [jump] tells [onJump] first, so that Back comes here again.
+     */
+    fun showOffset(offset: Int, jump: Boolean = true) {
         closeCompletion()
+        if (jump) onJump?.invoke(document.primary.head)
         document.setCaret(offset.coerceIn(0, document.rope.length))
         refresh(reveal = true)
     }
+
+    /**
+     * Puts the caret on [line] at [column] (both from 0; the column in characters, past the
+     * line's end at its end), as IntelliJ's Go to Line (Ctrl+G) does, and tells [onJump].
+     */
+    fun goToLine(line: Int, column: Int = 0) {
+        val rope = document.rope
+        val target = line.coerceIn(0, rope.lineCount - 1)
+        val start = rope.lineStart(target)
+        showOffset(start + column.coerceIn(0, rope.lineEnd(target) - start))
+    }
+
+    /**
+     * Called with the caret's offset before it jumps elsewhere in this file (to a declaration,
+     * a line, an entry of the file structure), so that the IDE can come back to it with Back.
+     */
+    var onJump: ((Int) -> Unit)? = null
 
     // How wide the list of [items] wants to be: the font is monospace, so the longest label and
     // detail in characters, with the kind's column, the gaps and the padding.
@@ -1327,10 +1348,7 @@ class CodeView : View() {
             val target = found.firstOrNull()
             when {
                 target == null -> note("Cannot find a declaration to go to", offset)
-                target.uri == lsp.uri -> {
-                    document.setCaret(document.rope.offsetsOf(target.range).first)
-                    refresh(reveal = true)
-                }
+                target.uri == lsp.uri -> showOffset(document.rope.offsetsOf(target.range).first)
                 onNavigate?.invoke(target) != true -> note("Declared in ${target.uri.substringAfterLast('/')}, outside the project", offset)
             }
         }
@@ -1733,6 +1751,15 @@ class CodeView : View() {
             }
         }
         when {
+            // Ctrl+Alt+Left and Right are Back and Forward, Ctrl+Shift+Backspace the last edit: the IDE's.
+            (event.key == Keys.Left || event.key == Keys.Right) && m.primary && m.alt -> {
+                event.propagate()
+                return
+            }
+            event.key == Keys.Backspace && m.primary && shift -> {
+                event.propagate()
+                return
+            }
             event.key == Keys.Left -> doc.move(if (word) Motion.WordLeft else Motion.Left, shift)
             event.key == Keys.Right -> doc.move(if (word) Motion.WordRight else Motion.Right, shift)
             // IntelliJ moves lines with Alt+Shift and statements with Ctrl+Shift; both move lines

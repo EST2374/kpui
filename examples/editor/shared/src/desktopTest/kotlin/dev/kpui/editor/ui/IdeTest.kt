@@ -184,13 +184,73 @@ class IdeTest {
         val window = open(ide)
         window.key("a", Modifiers(control = true, shift = true))
         assertTrue(ide.paletteOpen)
+        for (c in "go to file") window.window.textInput(c.toString())
+        settle(window)
         assertTrue(window.shows("Go to file"))
         assertTrue(window.shows("Ctrl+Shift+N"))
+        window.key(Keys.Escape)
+        window.key("a", Modifiers(control = true, shift = true))
         for (c in "split") window.window.textInput(c.toString())
         settle(window)
         assertTrue(window.shows("Split right"))
         window.key(Keys.Escape)
         assertFalse(ide.paletteOpen)
+    }
+
+    @Test
+    fun recentFilesGoToLineBackForwardAndTheLastEdit() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        val app = "/work/kpui/src/main/App.kt"
+        val readme = "/work/kpui/README.md"
+        val util = "/work/kpui/src/main/Util.kt"
+        ide.open(app)
+        ide.open(readme)
+        settle(window)
+        // Ctrl+E lists the file before first, so Enter goes back to it.
+        window.key("e", ctrl)
+        assertTrue(ide.recentOpen)
+        assertTrue(window.shows("App.kt"))
+        assertFalse(window.shows("README.md") && ide.recentMatches().any { it.file.path == readme }, "not the file in front")
+        window.key(Keys.Enter)
+        assertFalse(ide.recentOpen)
+        assertEquals(app, ide.files.activePath)
+        // Ctrl+G takes a line and a column, from 1.
+        window.key("g", ctrl)
+        assertTrue(ide.goToLineOpen)
+        window.key("a", ctrl)
+        for (c in "2:5") window.window.textInput(c.toString())
+        window.key(Keys.Enter)
+        assertFalse(ide.goToLineOpen)
+        val code = ide.editorOf(app)!!.code
+        assertEquals(17, code.document.primary.head, "line 2, column 5")
+        // Back goes to where the caret was before the jump, then to the file before; Forward returns.
+        window.key(Keys.Left, Modifiers(control = true, alt = true))
+        assertEquals(0, code.document.primary.head)
+        window.key(Keys.Left, Modifiers(control = true, alt = true))
+        assertEquals(readme, ide.files.activePath)
+        window.key(Keys.Right, Modifiers(control = true, alt = true))
+        window.key(Keys.Right, Modifiers(control = true, alt = true))
+        assertEquals(app, ide.files.activePath)
+        assertEquals(17, code.document.primary.head)
+        // Ctrl+Shift+Backspace goes to the last change, in another file too.
+        ide.open(util)
+        settle(window)
+        window.clickText("fun twice(x: Int) = 2 * x")
+        window.window.textInput("q")
+        settle(window)
+        val changed = ide.editorOf(util)!!.code.document.primary.head
+        ide.open(readme)
+        settle(window)
+        window.key(Keys.Backspace, Modifiers(control = true, shift = true))
+        assertEquals(util, ide.files.activePath)
+        assertEquals(changed, ide.editorOf(util)!!.code.document.primary.head)
+        // The palette offers all of them.
+        window.key("a", Modifiers(control = true, shift = true))
+        for (c in "back") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(window.shows("Back"))
+        assertTrue(window.shows("Ctrl+Alt+←"))
     }
 
     @Test
@@ -294,7 +354,7 @@ class IdeTest {
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
-        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark())) {
+        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark())) {
             val ide = IdeView(project(), "/work/kpui")
             val window = open(ide, 1100, 700, theme, scale = 2f)
             ide.toggle("/work/kpui/src")
@@ -313,6 +373,16 @@ class IdeTest {
                 ide.openGoToFile()
                 settle(window)
                 ide.searchFile("apt")
+                settle(window)
+            }
+            if (name == "ide-recent-files") {
+                ide.open("/work/kpui/README.md")
+                ide.open("/work/kpui/src/main/App.kt")
+                ide.openRecent()
+                settle(window)
+            }
+            if (name == "ide-go-to-line") {
+                ide.openGoToLine()
                 settle(window)
             }
             window.screenshot(File(out, "$name.png"))

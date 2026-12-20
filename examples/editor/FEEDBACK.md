@@ -305,3 +305,11 @@ and what would have helped. When a framework change resolves a point, mark it *D
     enum works, with `name` and `label` overridden, since the keymap and the palette compare
     actions by equality. Not wrong, but nothing says that an action may carry data; a sentence
     in `Action`'s KDoc would have saved looking it up.
+55. **A handler sees the frame it was built in.** Go to Line's field submits with Enter, and
+    the line to go to was read in the popover's block, so Enter right after typing went to the
+    line of the frame before (a test types and presses Enter without a frame between). The
+    handler reads the state when it runs instead. Easy to get wrong in every `onSubmit`; the
+    KDoc of `onSubmit` could say that its block sees the values of its frame.
+56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
+    `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
+    adds to it, and the test selects with Ctrl+A first.

@@ -113,6 +113,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var filePath: String? = null
     private var saving by state(false)
     private var revealOnOpen: LspRange? = null
+    private var offsetOnOpen = -1
     private var historyOnOpen: String? = null
 
     private fun show(name: String, rope: Rope, from: String?) {
@@ -130,6 +131,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         historyOnOpen = null
         revealOnOpen?.let { reveal(it) }
         revealOnOpen = null
+        if (offsetOnOpen >= 0) revealOffset(offsetOnOpen)
+        offsetOnOpen = -1
     }
 
     // Connects the text to the language server for its kind, after the text is in place: the
@@ -169,6 +172,15 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
         code.document.setCaret(code.document.rope.offsetsOf(range).first)
         code.refresh(reveal = true)
+    }
+
+    /** Puts the caret at [offset] and scrolls to it, as Back and Forward do; once it is shown, for a file still being read. */
+    fun revealOffset(offset: Int) {
+        if (loading) {
+            offsetOnOpen = offset
+            return
+        }
+        code.showOffset(offset, jump = false)
     }
 
     /**

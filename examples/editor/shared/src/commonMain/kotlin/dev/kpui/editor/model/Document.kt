@@ -82,6 +82,17 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** Whether there is something to redo. */
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
+    /**
+     * Where the primary caret was after the last change of the text, for IntelliJ's last edit
+     * location (Ctrl+Shift+Backspace); -1 before the first change.
+     */
+    var lastEditOffset: Int = -1
+        private set
+
+    /** When the change of [lastEditOffset] was made, in the milliseconds of the clock. */
+    var lastEditTime: Long = Long.MIN_VALUE
+        private set
+
     /** Replaces the whole text, as opening a file does: the caret goes to the start and the history is cleared. */
     fun setText(text: Rope) {
         composing = null
@@ -1242,6 +1253,8 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val beforePrimary = primaryIndex
         rope = applyEdits(rope, changes)
         putSelections(after, primary)
+        lastEditOffset = selections[primaryIndex].head
+        lastEditTime = clock()
         record(before, beforeSelections, beforePrimary, group, changes[0].start)
         onEdit?.invoke(before, changes)
         onTextChange?.invoke(rope, rope.lineOf(changes[0].start))
