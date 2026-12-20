@@ -40,9 +40,10 @@ once people other than the maintainer depend on the apps.
 4. **Forward only.** Android refuses a lower `versionCode` without an uninstall, so a broken
    release is fixed by the next one, never by going back. Stored formats are migrated forward,
    and the file before a migration is kept once as `<name>.v<old>`.
-5. **Older code never destroys newer data.** A store that finds a version line higher than it
-   knows (a debug build installed with `-d`, a restored backup) leaves the file alone, starts
-   with defaults in memory and says so, instead of overwriting.
+5. **Older code never destroys newer data.** A store that finds another version than its own
+   (a newer one after a debug build installed with `-d`, a restored backup) or a text it cannot
+   read keeps a copy of it once before it first writes over it, and a file that is only added to
+   is never written afresh in another version's place. It reads what it understands meanwhile.
 6. **No update check without the user (X4).** The apps make no request to learn about updates.
    F-Droid's client, or Obtainium, does that; an update check inside a kpui app (R8) is off
    until the user turns it on.
@@ -188,6 +189,14 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   home screen). The last version seen is saved in `SettingsStore`. A new gesture gets one step
   of H14's guide instead.
 - One `MY_PACKAGE_REPLACED` receiver per app that arms its alarms and jobs again.
+- **Begun** (2026-12-20): the launcher's layout and the captured chats, the two formats with a
+  version line. `LauncherStore.keep(name, text)` keeps a copy (`layout.v1`, `layout.v7`,
+  `layout.unreadable` in the preferences) before the first save writes over a layout of another
+  version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
+  version and otherwise only adds to it. `FormatsTest` loads the fixtures in
+  `examples/apps/src/desktopTest/resources/formats/` (the launcher's version 1 and 2, the latter
+  with every kind of line). Left: the other apps' files as they get version lines, "What's
+  new", the receivers.
 - On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
   update of the launcher while it is the home app (One UI starts it again, the layout is there),
   update of the phone app (never during a call when R8 or F-Droid install; checked by hand).
