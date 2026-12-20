@@ -1140,3 +1140,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     dialog stays in the phone's language. *Would help:* the roadmap's languages item (texts
     per language, chosen from the system's), so that an app follows the phone instead of
     pinning every platform name to English one by one.
+145. **A snackbar does not know what is at the bottom (W3 export).** The export's message
+    over an open note sat on the note's own bottom bar ("Checklist" and the time of the last
+    edit) at the list's `bottom(28.px)`; it needed `bottom(64.px)` in the editor and
+    `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
+    showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
+    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.

@@ -1400,6 +1400,16 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   (`ExportFolderMemory`). The files are written off the UI thread; a failing picker or write
   ends the export with a message saying how far it got, and a second tap while one runs does
   nothing. Six cases in `NotesTest`, a screenshot of the menu. Not yet checked on a phone.
+  Then: a note's own ⋮ menu exports that note alone, to write and to read, with the message
+  over the note. The files are named after the notes (`ExportNames`), not after the app's
+  file names (`1765022400000.md`): the title, else the first line, as a `.md` file (a `.txt`
+  note too), without the characters a file system or provider refuses, Windows' device names
+  or a trailing dot, cut to 120 bytes at a word, and unique without regard to case
+  (`Soup (2).md`), in the order the notes were made, so that a note keeps its name from one
+  export to the next and a single note's file is the one the full export writes. A
+  document tree finds an earlier file without regard to case, as the phone's storage does.
+  Two cases more in `NotesTest`, two pictures in `examples/apps/build/notes/`. Left: a
+  renamed note leaves its old file in the folder, since the export deletes nothing.
 
 ### W4 · Files
 
