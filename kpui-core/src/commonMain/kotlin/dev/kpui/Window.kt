@@ -684,8 +684,16 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Asks the host for a frame without touching any view; safe from any thread. */
     internal fun scheduleFrame() {
+        if (askedNanos == 0L) askedNanos = max(1L, nowNanos())
         if (!disposed) host.requestFrame()
     }
+
+    // When the first frame since the last one was asked for ([scheduleFrame]): the time of the
+    // change that frame shows, such as a popover closing. 0 for none.
+    @Volatile private var askedNanos = 0L
+
+    // [askedNanos] as the frame being drawn took it, or 0.
+    private var changedNanos = 0L
 
     /** Called by [Entity.notify] for every window that shows the entity. */
     internal fun notified(entity: Entity) {
@@ -964,6 +972,8 @@ class Window(private val host: WindowHost, private val root: View) {
         this.scale = scale
         layoutEngine.pixel = 1f / scale
         frameTimeNanos = timeNanos
+        changedNanos = askedNanos
+        askedNanos = 0L
         frame++
         animating = false
         markChanges()
@@ -2482,6 +2492,15 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.rate = if (finger > own) min(MAX_FLING_RATE, finger / max(own, 1e-6f)) else 1f
             }
             transition.leaving = true
+            // Its way out starts when it was closed, not when it was last painted open: a window
+            // draws nothing while a popover rests (on a phone, under a mouse that keeps still),
+            // so that can be seconds before. Without a time for the close, the frame it closes
+            // in counts one frame's time at most, as on the way in.
+            val closed = changedNanos
+            transition.lastNanos = max(
+                transition.lastNanos,
+                if (closed in 1L..frameTimeNanos) closed else frameTimeNanos - FIRST_FRAME_NANOS,
+            )
             leaving.add(transition)
         }
         if (leaving.isEmpty()) return
@@ -4344,8 +4363,9 @@ class Window(private val host: WindowHost, private val root: View) {
         /** How long a popover fades at most when the system asks for less motion, see [MotionPreference.Reduced]. */
         const val REDUCED_MOTION_MILLIS = 100
 
-        /** How far on its way in a popover is in the frame it opens in: the time of a frame at 60 Hz. */
+        /** How far on its way a popover is in the frame it opens or closes in: the time of a frame at 60 Hz. */
         const val FIRST_FRAME_MILLIS = 16f
+        private const val FIRST_FRAME_NANOS = (FIRST_FRAME_MILLIS * 1_000_000f).toLong()
 
         /** How many times quicker than its own way out a flicked sheet leaves at most. */
         const val MAX_FLING_RATE = 4f
