@@ -1,7 +1,10 @@
 package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.phone.drop
@@ -30,6 +33,20 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Photos")
 
+    // What a delete asks before it happens (Confirm.kt): the phone's gallery asks too.
+    private var asking: Confirmation? by state(null)
+
+    private fun ask(title: String, detail: String, action: String = "Delete", run: () -> Unit) {
+        asking = Confirmation(title, detail, action, run)
+    }
+
+    /** "photo", "video" or "item", for [items]. */
+    private fun what(items: List<MediaItem>): String = when {
+        items.all { it.video } -> counted(items.size, "video")
+        items.none { it.video } -> counted(items.size, "photo")
+        else -> counted(items.size, "item")
+    }
+
     override fun render(): Element = surface(themes) {
         val shown = model.viewing
         val editor = model.editor
@@ -42,6 +59,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         // The viewer lies over the grid, which stays as it was: the photo grows from its cell
         // and goes back into it, and the grid keeps where it was scrolled to.
         if (shown != null) child(viewerView)
+        confirmDialog(asking) { asking = null }
     }
 
     /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
@@ -128,7 +146,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val allFavourite = model.selection.all { it.favorite }
         action("selection-share", GalleryIcons.Share, "Share") { model.shareSelected() }
         action("selection-favourite", AppIcons.Heart, if (allFavourite) "Unfavourite" else "Favourite") { model.favoriteSelected() }
-        action("selection-trash", GalleryIcons.Trash, "Delete") { model.trashSelected() }
+        action("selection-trash", GalleryIcons.Trash, "Delete") {
+            val items = model.selection
+            ask("Move ${what(items)} to the trash?", "They stay there for 30 days, then they are deleted for good.", "Move to trash") { model.trashSelected() }
+        }
     }
 
     private fun ParentElement.action(key: String, path: String, label: String, onTap: () -> Unit) = div {
@@ -224,7 +245,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     id("trash-empty")
                     h(40.px); px(14.px); center(); cursorPointer(); flexNone()
                     role(Role.Button); label("Empty the trash")
-                    onClick { model.emptyTrash() }
+                    onClick {
+                        ask("Empty the trash?", "${what(items)} ${if (items.size == 1) "is" else "are"} deleted for good. This cannot be undone.") { model.emptyTrash() }
+                    }
                     text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
                 }
             }
@@ -1074,7 +1097,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         // In the trash: back into the library, or gone for good.
                         row(); gap(10.px)
                         pill("viewer-restore", GalleryIcons.Restore, "Restore") { model.restoreShown() }
-                        pill("viewer-delete", GalleryIcons.Trash, "Delete") { model.deleteShown() }
+                        pill("viewer-delete", GalleryIcons.Trash, "Delete") {
+                            ask("Delete for good?", "The ${if (item.video) "video" else "photo"} is deleted for good. This cannot be undone.") { model.deleteShown() }
+                        }
                     }
                     model.canChange -> div {
                         // As the phone's gallery: favourite, edit, share and delete in one bar.
@@ -1083,7 +1108,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
                         if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                         barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
-                        barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") { model.trashShown() }
+                        barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") {
+                            ask("Move to the trash?", "The ${if (item.video) "video" else "photo"} stays there for 30 days, then it is deleted for good.", "Move to trash") { model.trashShown() }
+                        }
                     }
                     model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                 }

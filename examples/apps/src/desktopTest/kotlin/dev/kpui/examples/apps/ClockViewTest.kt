@@ -89,6 +89,9 @@ class ClockViewTest {
         assertEquals(19, model.draft?.hour)
         assertEquals(30, model.draft?.minute)
         window.click("edit-delete")
+        window.renderFrame()
+        assertTrue(model.alarms.isNotEmpty(), "asked first")
+        window.click("confirm-delete")
         window.slide()
         assertTrue(model.alarms.isEmpty())
     }

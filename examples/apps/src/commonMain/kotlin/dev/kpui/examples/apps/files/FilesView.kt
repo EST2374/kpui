@@ -1,7 +1,10 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppSnackbars
 
@@ -100,6 +103,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Files")
 
+    // What a delete asks before it happens (Confirm.kt).
+    private var asking: Confirmation? by state(null)
+
     // Which dialog is open: renaming a file, or a new folder in the folder shown.
     private var renaming by state<FileItem?>(null)
     private var naming by state(false)
@@ -129,6 +135,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
         }
         dialogs()
+        confirmDialog(asking) { asking = null }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -371,7 +378,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         text("$n selected") { flex1(); pl(4.px); size(18.px); ellipsis() }
         iconButton("select-all", FileIcons.SelectAll, "Select all") { model.selectAll(screen) }
         iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
-        iconButton("delete", FileIcons.Trash, "Delete") { model.deleteSelection() }
+        iconButton("delete", FileIcons.Trash, "Delete") {
+            val count = model.selectedItems().size
+            asking = Confirmation("Move ${counted(count, "item")} to the trash?", "Files in the trash are deleted for good after ${FilesModel.TRASH_DAYS} days.", "Move to trash") { model.deleteSelection() }
+        }
         iconButton("selection-more", AppIcons.MoreVertical, "More", filled = true).apply {
             onClick { moreOpen = !moreOpen }
             menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
@@ -562,7 +572,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 val days = model.daysLeft(file)
                 text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
                 smallButton("restore-${file.id}", "Restore", palette.accent) { model.restore(file) }
-                smallButton("forget-${file.id}", "Delete", palette.danger) { model.deleteForever(file) }
+                smallButton("forget-${file.id}", "Delete", palette.danger) {
+                    asking = Confirmation("Delete ${file.name} for good?", "This cannot be undone.") { model.deleteForever(file) }
+                }
             }
         }
     }

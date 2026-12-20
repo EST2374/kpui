@@ -29,6 +29,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   since U4. Each screen now draws into a column of its own inside the box that slides, so a
   screen's own styles (`relative()`) no longer undo the slide; style rules `navhost` and
   `navhost.screen`.
+- The example apps ask before they delete: photos and videos (to the trash, for good, emptying
+  the trash), files, notes, alarms, the calculator's history and weather places each get a
+  dialog with Cancel first (`confirmDialog` in the apps' `Confirm.kt`).
 - `kpui-components`: `iconButton(icon, label)`, a round button with an icon and no text, as
   tall as a button and sized with `size` and `p` (the icon fills it inside its padding);
   `selected` draws the icon in the accent colour, `filled` fills it instead of outlining it.
