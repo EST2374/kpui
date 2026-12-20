@@ -46,6 +46,14 @@ class Text(val content: String) : Element(), Styled {
     @Suppress("UNUSED_PARAMETER")
     fun size(steps: Int): Text = this
 
+    // The same for half steps of the scale.
+    @Deprecated(
+        "On a text, size() is the font size and takes pixels: size(14.px). Give its box a size with w() and h().",
+        level = DeprecationLevel.ERROR,
+    )
+    @Suppress("UNUSED_PARAMETER")
+    fun size(steps: Float): Text = this
+
     fun color(value: Color): Text = apply { style.textColor = value }
     fun weight(value: FontWeight): Text = apply { style.fontWeight = value }
     fun maxLines(count: Int): Text = apply { maxLines = count }

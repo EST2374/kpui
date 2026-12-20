@@ -1376,9 +1376,18 @@ drawn twice.
 Views are classes, as everywhere in these docs; an object made in a function outside any block
 works as well.
 
+A chain has no `if`, which a block simply writes. `applyIf(condition) { }` runs its block on
+the element when the condition holds and returns the element either way, and
+`applyNotNull(value) { }` does so with a value that may be missing; GPUI's `when` and
+`when_some`, under names Kotlin leaves free. Both are on `Styled`, so they keep the chain's
+type and work in `hover { }` and in theme rules:
+`div().row().applyIf(selected) { bg(accent) }.applyNotNull(badge) { text(it) }`. The block
+is the element's own, so a builder in it adds to the element.
+
 Whole numbers are steps of a spacing scale: `gap(2)` is twice `theme.metrics.spacingUnit`, 8 px
-by default, while `gap(8.px)` is 8 px with any theme. These overloads are in `kpui-components`
-(`Spacing.kt`), where the theme is; kpui-core only knows lengths.
+by default, while `gap(8.px)` is 8 px with any theme. A number with a fraction is a part of a
+step, `gap(1.5f)` 6 px, for what lies between two (Tailwind's `1.5`, `2.5`). These overloads
+are in `kpui-components` (`Spacing.kt`), where the theme is; kpui-core only knows lengths.
 
 ## Components and theming
 

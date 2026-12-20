@@ -2376,6 +2376,8 @@ public abstract interface class dev/kpui/Styled {
 
 public final class dev/kpui/StyledKt {
 	public static final fun absolute (Ldev/kpui/Styled;)Ldev/kpui/Styled;
+	public static final fun applyIf (Ldev/kpui/Styled;ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Styled;
+	public static final fun applyNotNull (Ldev/kpui/Styled;Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Styled;
 	public static final fun basis (Ldev/kpui/Styled;Ldev/kpui/Length;)Ldev/kpui/Styled;
 	public static final fun bg (Ldev/kpui/Styled;Ldev/kpui/Fill;)Ldev/kpui/Styled;
 	public static final fun block (Ldev/kpui/Styled;)Ldev/kpui/Styled;
@@ -2638,6 +2640,7 @@ public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Text;
 	public final fun singleLine ()Ldev/kpui/Text;
+	public final fun size (F)Ldev/kpui/Text;
 	public final fun size (I)Ldev/kpui/Text;
 	public final fun size-ibEC-14 (F)Ldev/kpui/Text;
 	public final fun underline-xNC38RQ (IILdev/kpui/Color;)Ldev/kpui/Text;
