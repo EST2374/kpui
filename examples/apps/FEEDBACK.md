@@ -1176,3 +1176,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     for a screen reader. *Would help:* children placed in a picture's coordinates, as an
     `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
     fitted rect), or an `aspectRatio` box that a page can be put in.
+149. **A picture cannot be drawn through a colour filter, and a view does not know the screen's
+    density (W8 dark map).** The dark map needs each tile through a colour matrix; `img` has no
+    filter and `Image` no pixels, so every platform decodes and redraws the tile itself (Skia
+    on the desktop, `Bitmap` and `ColorMatrixColorFilter` on Android) behind a hook of the
+    app's own, with the matrix's offsets in 0..1 for one and 0..255 for the other. Whether a
+    sharper tile is worth fetching depends on the density, which a view cannot read
+    (`windowSize()` has none); the tile's request works it out from the pixels its `load` is
+    asked for against the points the view shows it at, and keeps that out of its key. A test
+    cannot find the dark layer either, as it takes no input (point 99's kin): it reads the
+    screenshot's pixels. *Would help:* `colorFilter(matrix)` on `img` (and in the renderers),
+    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`.

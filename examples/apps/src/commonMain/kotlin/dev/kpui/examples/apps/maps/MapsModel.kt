@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.Entity
+import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.Nav
 import dev.kpui.PermissionRequest
@@ -36,6 +37,13 @@ interface MapsPlatform {
 
     /** Opens [link] (a `geo:` link or a web page) in whatever app the system has for it; `false` when none took it. */
     fun open(link: String): Boolean
+
+    /**
+     * Decodes a tile's bytes into its picture for the dark map, drawn through [DarkMap.matrix]
+     * with the platform's colour filter; `null` (the default) where the platform has none, and
+     * the map dims its light tiles instead. Called off the UI thread.
+     */
+    val darkTiles: ((ByteArray) -> Image?)? get() = null
 }
 
 /**
@@ -555,7 +563,7 @@ class MapsModel(
     private fun connect() {
         trouble = null
         backdrop = null
-        tiles = if (usableTiles(tileServer)) WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }) else null
+        tiles = if (usableTiles(tileServer)) WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles) else null
         search = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
             Nominatim(searchServer, http, language, clock)
         } else {

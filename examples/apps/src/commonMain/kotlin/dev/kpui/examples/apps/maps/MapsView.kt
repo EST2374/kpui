@@ -15,7 +15,13 @@ private val hereBlue = rgb(0x2F6FED)
 /** What shows where no tile has come yet: the grey of OpenStreetMap's land. */
 private val ground = rgb(0xE6E4DF)
 
-/** The maps app's light and dark theme, starting in [mode]. The map itself stays as its tiles are. */
+/** What shows where no tile has come yet in a dark theme: that grey as the dark map has it. */
+private val darkGround = DarkMap.color(ground)
+
+/**
+ * The maps app's light and dark theme, starting in [mode]. In the dark one the map goes dark
+ * too: its tiles through [DarkMap] where the platform can, else dimmed.
+ */
 fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(mapsAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F3EF), surface = Color.White, text = rgb(0x14181A)))
@@ -59,7 +65,8 @@ internal class MapSurface(val model: MapsModel) : View() {
         val tiles = model.tiles
         // Read so that tiles given another try are asked for again.
         model.retries
-        id("map"); flex1(); relative(); overflowHidden(); bg(ground)
+        val dark = theme.isDark
+        id("map"); flex1(); relative(); overflowHidden(); bg(if (dark) darkGround else ground)
         role(Role.Image); label("Map")
         gestures()
         // Everything on the map is placed from the box's middle, where the camera looks.
@@ -72,16 +79,24 @@ internal class MapSurface(val model: MapsModel) : View() {
                 val under = model.backdrop
                 if (under != null && placed.isNotEmpty() && under < placed[0].tile.level) {
                     for (tile in camera.tiles(size.width, size.height, tiles.maxLevel, of = under)) {
-                        img(tiles.picture(tile.tile)) {
+                        img(tiles.picture(tile.tile, dark, tile.width)) {
                             id("under-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
                             size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
                         }
                     }
                 }
                 for (tile in placed) {
-                    img(tiles.picture(tile.tile)) {
+                    img(tiles.picture(tile.tile, dark, tile.width)) {
                         id("tile-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
                         size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
+                    }
+                }
+                // Light tiles the platform cannot darken are dimmed, so that a dark theme is
+                // not a bright map in a dark frame.
+                if (dark && !tiles.darkens) {
+                    div {
+                        id("map-dim"); absolute(); left((-size.width / 2).px); top((-size.height / 2).px)
+                        size(size.width.px, size.height.px); bg(Color.Black.withAlpha(DIM))
                     }
                 }
             }
@@ -124,10 +139,12 @@ internal class MapSurface(val model: MapsModel) : View() {
 
     private fun Div.scale(camera: MapCamera) {
         val bar = ScaleBar.fitting(camera.center.latitude, camera.zoom)
+        // Ink of the map's names, light on the dark map.
+        val ink = if (theme.isDark) rgb(0xC9CDD0) else rgb(0x30363A)
         div {
             id("scale"); absolute(); left(12.px); bottom(10.px); col(); gap(2.px)
-            text(bar.label) { size(11.px); color(rgb(0x30363A)) }
-            div { h(4.px); w(bar.pixels.px); borderB(2.px); borderL(2.px); borderR(2.px); borderColor(rgb(0x30363A)) }
+            text(bar.label) { size(11.px); color(ink) }
+            div { h(4.px); w(bar.pixels.px); borderB(2.px); borderL(2.px); borderR(2.px); borderColor(ink) }
         }
     }
 
@@ -204,6 +221,9 @@ internal class MapSurface(val model: MapsModel) : View() {
         const val DOT = 9f
         const val HEAD = 26f
         const val STEM = 12f
+
+        // How dark light tiles are made in a dark theme where the platform cannot darken them.
+        const val DIM = 0.55f
 
         // How much wheel makes one zoom level.
         const val WHEEL_LEVEL = 200f
@@ -395,18 +415,23 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
     // trouble, when there is any, stands beside it.
     private fun Div.credit() = div {
+        // The plates are of the map's own colours, light or dark, like the tiles they lie on.
+        val dark = theme.isDark
+        val plate = if (dark) DarkMap.color(Color.White).withAlpha(0.85f) else Color.White.withAlpha(0.85f)
+        val ink = if (dark) rgb(0xC9CDD0) else rgb(0x30363A)
+        val warning = if (dark) rgb(0xF0A08F) else rgb(0x8A1F11)
         row(); itemsCenter(); gap(6.px)
         model.trouble?.let { trouble ->
-            text(trouble) { size(11.px); color(rgb(0x8A1F11)); bg(Color.White.withAlpha(0.85f)); px(6.px); py(2.px); rounded(6.px) }
+            text(trouble) { size(11.px); color(warning); bg(plate); px(6.px); py(2.px); rounded(6.px) }
         }
         if (model.tiles == null) {
-            text("No tile server set") { size(11.px); color(rgb(0x30363A)); bg(Color.White.withAlpha(0.85f)); px(6.px); py(2.px); rounded(6.px) }
+            text("No tile server set") { size(11.px); color(ink); bg(plate); px(6.px); py(2.px); rounded(6.px) }
         }
         div {
-            id("credit"); px(6.px); py(2.px); rounded(6.px); bg(Color.White.withAlpha(0.85f)); cursorPointer()
+            id("credit"); px(6.px); py(2.px); rounded(6.px); bg(plate); cursorPointer()
             role(Role.Button); label(model.credit)
             onClick { model.openLicence() }
-            text(model.credit) { size(11.px); color(rgb(0x30363A)) }
+            text(model.credit) { size(11.px); color(ink) }
         }
     }
 
@@ -470,7 +495,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
         div {
             col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
-            section("Map tiles", "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go. Empty for no map.") {
+            section("Map tiles", "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go, and {r} where a server that has sharper tiles wants @2x. Empty for no map.") {
                 textField(tileField, placeholder = MapDefaults.TILES, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
                 if (tileField.isNotBlank() && !model.usableTiles(tileField)) {
                     text("An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }

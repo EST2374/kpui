@@ -223,6 +223,8 @@ fun main(args: Array<String>) {
                     java.awt.Desktop.getDesktop().browse(java.net.URI(link))
                     true
                 }.getOrDefault(false)
+
+                override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
             }
             val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)
             if (store != null) Thread({ store.trim() }, "kpui-maps-trim").apply { isDaemon = true }.start()

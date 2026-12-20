@@ -1652,9 +1652,21 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), tiles at the screen's density (a phone shows 256 pixels on 256 dp, readable
-  but soft; vector tiles would be the real answer), a dark map, turning the map, and what
-  the item itself leaves for later.
+  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
+  real answer), turning the map, and what the item itself leaves for later.
+- **A dark map, and tiles at the screen's density where a server has them.** In the dark
+  theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
+  turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
+  the platform draws each tile once through that colour matrix as it is decoded
+  (`MapsPlatform.darkTiles`: Skia's colour filter on the desktop, `ColorMatrixColorFilter`
+  on Android). A dark tile is a picture of its own beside the light one, so switching the
+  theme asks the server for nothing. A platform without a filter gets its light tiles dimmed
+  under a dark layer; the ground and the credit's plate follow the dark map. A tile template
+  with `{r}` names a server that has tiles of twice the pixels (`@2x`): on a screen of one
+  and a half pixels a point and more those are fetched instead, still one picture a tile.
+  OpenStreetMap's own server has one size, and fetching the next level's four tiles in its
+  place would ask it four times as much as the map shows, which its policy asks apps not to
+  do; there the tiles stay as they are, drawn larger. Four cases in `MapsTest`.
 
 ### W9 · Settings (maybe)
 
