@@ -25,7 +25,9 @@ sealed class BackupMessage {
     /**
      * An SMS: [type] is the box it lies in, as `Telephony.Sms.TYPE` says it ([SmsBox]);
      * [status] the network's report (`-1` none, `0` delivered, `64` and up failed);
-     * [contactName] the name the sender had when the backup was made, for a reader.
+     * [contactName] the name the sender had when the backup was made, for a reader. A chat
+     * message that kpui saw in a notification (S8) is kept as one too, with its [chat]: other
+     * readers take it for an SMS, kpui puts it back among the captured chats.
      */
     data class Sms(
         val address: String,
@@ -36,6 +38,7 @@ sealed class BackupMessage {
         override val read: Boolean = true,
         val status: Int = -1,
         val contactName: String? = null,
+        val chat: BackupChat? = null,
     ) : BackupMessage() {
         /** Whether the phone sent it, rather than received it. */
         val outgoing: Boolean get() = type != SmsBox.INBOX
@@ -67,6 +70,13 @@ sealed class BackupMessage {
         val text: String get() = parts.filter { !it.layout }.mapNotNull { it.text }.joinToString("\n")
     }
 }
+
+/**
+ * What a backup keeps of a captured chat message besides its text (S8): the [key] and [title]
+ * of its conversation as the notification named them, whether that is a [group], and the
+ * [sender]'s name as the notification showed it (`null` for the user's own message).
+ */
+data class BackupChat(val key: String, val title: String, val group: Boolean = false, val sender: String? = null)
 
 /** The boxes of `Telephony.Sms.TYPE` that a backup keeps. */
 object SmsBox {
@@ -219,6 +229,13 @@ object SmsBackupXml {
         attr("sub_id", "-1")
         attr("readable_date", readableDate(m.date, dates))
         attr("contact_name", m.contactName ?: "(Unknown)")
+        // kpui's own attributes for a captured chat (S8); other readers pass over them.
+        m.chat?.let { chat ->
+            attr("kpui_chat", chat.key)
+            attr("kpui_chat_title", chat.title)
+            attr("kpui_chat_group", if (chat.group) "1" else "0")
+            attr("kpui_chat_sender", chat.sender)
+        }
         append(" />\n")
     }
 
@@ -362,6 +379,9 @@ object SmsBackupXml {
             read = a["read"] != "0",
             status = a["status"]?.toIntOrNull() ?: -1,
             contactName = a["contact_name"].orNull(),
+            chat = a["kpui_chat"].orNull()?.let { key ->
+                BackupChat(key, a["kpui_chat_title"].orNull() ?: key, a["kpui_chat_group"] == "1", a["kpui_chat_sender"].orNull())
+            },
         )
     }
 
@@ -641,8 +661,9 @@ class BackupText(private val dates: Dates) {
         append(readableDate(message.date, dates)).append("  ")
         when (message) {
             is BackupMessage.Sms -> {
-                append(if (message.outgoing) "You" else conversation.people.firstOrNull()?.shown ?: message.address)
+                append(if (message.outgoing) "You" else message.chat?.sender ?: conversation.people.firstOrNull()?.shown ?: message.address)
                 if (message.type == SmsBox.FAILED) append(" (not sent)")
+                if (message.chat != null) append(" (chat)")
                 append(": ").append(indented(message.body))
             }
             is BackupMessage.Mms -> {

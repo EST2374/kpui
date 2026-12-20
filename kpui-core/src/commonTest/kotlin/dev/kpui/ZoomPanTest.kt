@@ -167,6 +167,32 @@ class ZoomPanTest {
         assertEquals(-300f, back.block(red).x, "the pan glides back to its edge")
     }
 
+    @Test
+    fun theRubberBandFollowsAFingerThatMovesInSteps() {
+        val (window, _, _) = window { _ -> zoomPan(block = { h(200.px) }, content = blocks()) }
+        window.redraw()
+        window.touchDown(0, 100f, 100f, 0L)
+        window.touchUp(0, 100f, 100f, 16L)
+        window.touchDown(0, 100f, 100f, 32L)
+        window.touchUp(0, 100f, 100f, 48L)
+        window.redraw(600L)
+
+        // A drag up of 190 px, 40 past the range of 150, in the many small moves a finger
+        // makes: the band stands a third of those 40 beyond, as after one large move, and stays
+        // there under a finger that rests.
+        window.mouseDown(100f, 190f)
+        for (y in 185 downTo 0 step 5) window.mouseMove(100f, y.toFloat())
+        window.mouseMove(100f, 0f)
+        window.mouseMove(100f, 0f)
+        val dragged = window.redraw()
+        assertTrue(abs(dragged.block(red).y + 313.33f) < 0.5f, "the band is ${dragged.block(red).y}, not a step's worth")
+
+        // Back within the range the pan follows the finger again, pixel for pixel.
+        window.mouseMove(100f, 50f)
+        assertTrue(abs(window.redraw().block(red).y + 290f) < 0.5f)
+        window.mouseUp(100f, 50f)
+    }
+
     // -----------------------------------------------------------------------------------------
     // What belongs to the pager around it
     // -----------------------------------------------------------------------------------------

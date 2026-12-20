@@ -445,6 +445,39 @@ class LauncherTest {
     }
 
     @Test
+    fun aSwipeTurnsTheDrawerFromThePageShownWhenTheWindowGrewAndLeftFewerPages() {
+        // Two rows of four: the 24 sample apps take three pages.
+        host.resize(390, 300)
+        openDrawer()
+        model.showDrawerPage(2)
+        settle()
+        assertTrue(window.shows("Terminal"))
+        // Four rows: two pages, and the drawer shows the last, which is the second now.
+        host.resize(390, 500)
+        settle()
+        assertTrue(window.shows("Terminal"))
+        assertFalse(window.shows("Browser"))
+
+        fingerDown(100f, 250f)
+        fingerMove(140f, 250f)
+        fingerMove(300f, 250f)
+        fingerUp(300f, 250f)
+        settle()
+        assertTrue(window.shows("Browser"), "one swipe back shows the first page")
+        assertEquals(0, model.drawerPage)
+
+        // Moving an app about the drawer at the screen's side turns from the page shown too.
+        model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
+        model.showDrawerPage(5)
+        settle()
+        val weather = model.apps.first { it.label == "Weather" }
+        model.startDrag(weather, DragSource.Drawer, Point(200f, 200f))
+        model.dragToDrawerPage(-1, 2)
+        assertEquals(0, model.drawerPage)
+        model.cancelDrag()
+    }
+
+    @Test
     fun theTimeOpensTheClockAndTheDateTheCalendar() {
         window.clickText("09:41")
         window.clickText("Wednesday, 2 December")

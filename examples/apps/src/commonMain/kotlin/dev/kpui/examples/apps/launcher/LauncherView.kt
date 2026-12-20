@@ -211,6 +211,11 @@ class LauncherView(
         set(value) { drawerContent.swiping = value }
     private val drawerPages: Int get() = drawerContent.pages
 
+    // The drawer's page as it is shown. The model's may be past the last one: a window that
+    // grew or an app that was uninstalled leaves fewer pages than when it was set, and a swipe
+    // counted from there would first walk back over pages that no longer exist.
+    private val drawerPage: Int get() = model.drawerPage.coerceIn(0, (drawerPages - 1).coerceAtLeast(0))
+
     /** How far a finger has pulled the drawer in (0 closed, 1 open), or -1 while none does. */
     private var pull by state(-1f)
 
@@ -1927,7 +1932,7 @@ class LauncherView(
                 followEdge(at)
             }
             Gesture.PageSwipe -> swipe = rubberBand(dx, model.page, model.pages.lastIndex)
-            Gesture.DrawerSwipe -> drawerSwipe = rubberBand(dx, model.drawerPage, drawerPages - 1)
+            Gesture.DrawerSwipe -> drawerSwipe = rubberBand(dx, drawerPage, drawerPages - 1)
             Gesture.PullUp -> pull = (-dy / pullHeight).coerceIn(0f, 1f)
             Gesture.PullDown -> pull = (1f - dy / pullHeight).coerceIn(0f, 1f)
             // Once, as soon as the swipe is clearly one: the system's shade follows the finger
@@ -2004,8 +2009,8 @@ class LauncherView(
             }
             Gesture.DrawerSwipe -> {
                 if (!cancelled) when {
-                    dx < -turn && model.drawerPage < drawerPages - 1 -> model.showDrawerPage(model.drawerPage + 1)
-                    dx > turn -> model.showDrawerPage(model.drawerPage - 1)
+                    dx < -turn && drawerPage < drawerPages - 1 -> model.showDrawerPage(drawerPage + 1)
+                    dx > turn -> model.showDrawerPage(drawerPage - 1)
                 }
                 drawerSwiping = false
                 drawerSwipe = 0f

@@ -177,6 +177,19 @@ data class PhotoInfo(
 )
 
 /**
+ * A time zone's distance from UTC as a photo's EXIF writes it (`OffsetTimeOriginal`):
+ * "+02:00", "-03:30", for [offsetMinutes] east of UTC. In the digits 0 to 9 whatever the
+ * phone's language: `"%02d".format(...)` writes them as the language does (Arabic, Persian,
+ * Bengali), which is no EXIF and no reader takes for a time zone.
+ */
+fun exifOffset(offsetMinutes: Int): String {
+    val minutes = kotlin.math.abs(offsetMinutes)
+    val hours = (minutes / 60).toString().padStart(2, '0')
+    val rest = (minutes % 60).toString().padStart(2, '0')
+    return (if (offsetMinutes < 0) "-" else "+") + hours + ":" + rest
+}
+
+/**
  * [picture] decoded at no more than [maxPixels], however large the element showing it grows:
  * a zoomed photo asks for its pixels at the zoomed size, which for a 200 MP photo no bitmap
  * holds (tiles at the zoom's resolution are K9's). The key stays the picture's, so the decode
