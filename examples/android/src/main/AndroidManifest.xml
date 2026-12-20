@@ -487,7 +487,9 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
             android:exported="true" />
 
-        <!-- The tools of the README: this app's own log, and an SQLite database of its own. -->
+        <!-- The tools of the README: this app's own log, and an SQLite database of its own.
+             Each also opens a file another app hands over: a text file as a log, an SQLite
+             file as a database. -->
         <activity
             android:name=".LogsActivity"
             android:icon="@mipmap/ic_logs"
@@ -498,6 +500,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/x-log" />
             </intent-filter>
         </activity>
 
@@ -511,6 +520,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.sqlite3" />
+                <data android:mimeType="application/x-sqlite3" />
             </intent-filter>
         </activity>
 

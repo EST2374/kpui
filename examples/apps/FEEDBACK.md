@@ -1064,3 +1064,40 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the rest: a few at a time, none twice, cancelled when the map has moved on, kept within
     its memory. Placing everything from one element in the box's middle (`left(50.percent)`,
     `top(50.percent)`, no size) made the tiles, the dot and the pin plain `left` and `top`.
+133. **A picked file cannot be changed where it lies (W11).** The database client opens a
+    file from the picker, but a `PickedFile` is the file's bytes and nothing else, and SQLite
+    opens paths. So the bytes go into a temporary file, and what the user edits in the grid
+    stays in that copy; the client can only say so under the file's name. On the desktop
+    `--file=...` edits the file itself, the Open button beside it does not. (Point 116 met the
+    same class when it wanted to read in pieces.) *Would help:* a `PickedFile` that also says
+    where it lies when the platform knows (the desktop's path), and one that can be written
+    back to (`ACTION_OPEN_DOCUMENT` with a write grant on Android).
+134. **`autoFocus()` focuses once per state, and state outlives its element by a frame
+    (W11).** The cell editor of the database grid is a text field with `autoFocus()` under the
+    cell's key. After an edit was saved, starting the next edit of the same cell gave a field
+    without focus: the field's state from the edit before was still there, since a state is
+    dropped only in the second frame without its element, and a window that is left alone draws
+    no frames, so "a frame later" can be seconds later. Workaround: a key that counts the edits
+    (`id("edit-$n")`) around the field. *Would help:* `autoFocus()` that takes effect whenever
+    the element was not there in the frame before, or `window.focus(key)` for an element that
+    the next render builds.
+135. **Work in slices has nothing to wait for but `yield()` (W11).** The log viewer filters a
+    million lines in slices of a few milliseconds with `yield()` between them, which is right on
+    a UI thread. A test or a measurement cannot see it: `VirtualClock.runCurrent()` runs the
+    whole chain of `yield()`s before the next frame, so the frame budget between two slices is
+    not observable, and `logsBench` brought a dispatcher of its own that runs one turn at a
+    time. *Would help:* `awaitFrame()` on a window (suspend until the next frame was drawn),
+    which is what such a model means, and a `VirtualClock.runOne()` for tests.
+136. **`find` and `clickText` cannot be told where to look (W11).** The grid shows "3" as a
+    row number, as an id and as a table's row count; the test had to pick the right one by
+    comparing bounds with those of the rows' container. *Would help:*
+    `find(within = "rows") { ... }` and `clickText("3", within = "rows")`.
+137. **The frame scenarios cannot draw an example app (W11).** `benchmarks/` also runs on
+    Kotlin/Native, the example apps are built for the JVM and Android, so the million-line
+    measurement is a program of its own in `examples/desktop` with a second, smaller copy of
+    the measuring loop (warm-up, input and frame timed together, median and percentiles).
+    *Would help:* the runner's measuring core where a JVM-only program can use it too.
+138. **What made W11's next steps easy:** `uniformList` did not care whether its million rows
+    came from an array that grows behind its end; `event.window.clipboardText` made copying one
+    line; `HeadlessWindow.answerRequests` let the tests pick a file; and a text field in a
+    28 px row of a list needed only a height, a border and `onSubmit`.

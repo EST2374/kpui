@@ -1006,9 +1006,19 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    // W11's next steps: a line looked at with its Copy button, pressed once.
+    logs("logs-copy", 1200, 780, ThemeMode.Light) { model, window ->
+        window.click("level-error")
+        window.advance(0)
+        window.advance(0)
+        // One near the end, where the list stands, so that the line looked at is in the picture.
+        model.select(model.shown.withIndex().filter { model.line(it.value).message.contains("failed") }.let { it[it.size - 3].index })
+        window.advance(0)
+        window.click("line-copy")
+    }
     fun database(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.db.DbModel, HeadlessWindow) -> Unit) {
         // A real SQLite file, made with the sample tables, through JDBC.
-        val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(null), io = kotlinx.coroutines.Dispatchers.Unconfined)
+        val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(null), io = kotlinx.coroutines.Dispatchers.Unconfined, opener = JdbcDatabase::copyOf)
         shot(name, width, height, mode, { dev.kpui.examples.apps.db.DbView(model, dev.kpui.examples.apps.db.dbThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -1020,7 +1030,7 @@ private fun appShots(shot: Shot) {
     database("database", 1200, 780, ThemeMode.Light) { model, window ->
         window.click("table-contacts")
         window.advance(0)
-        model.cell = 2 to 3
+        model.select(2 to 3)
     }
     database("database-query-dark", 1200, 780, ThemeMode.Dark) { model, _ ->
         model.sql = "SELECT folder, COUNT(*) AS notes, SUM(pinned) AS pinned,\n       MAX(changed) AS last_changed\nFROM notes GROUP BY folder ORDER BY notes DESC"
@@ -1028,6 +1038,31 @@ private fun appShots(shot: Shot) {
     }
     database("database-phone", 390, 800, ThemeMode.Light) { model, window ->
         window.click("table-notes")
+    }
+    // W11's next steps, on the real SQLite file: sorted by a column, and a cell edited where it
+    // stands after another one was written.
+    database("database-sorted", 1200, 780, ThemeMode.Light) { model, window ->
+        window.click("table-contacts")
+        window.advance(0)
+        window.click("column-1")
+        window.click("column-1")
+        window.advance(0)
+        model.select(model.rowAt(1) to 1)
+    }
+    database("database-edit-dark", 1200, 780, ThemeMode.Dark) { model, window ->
+        window.click("table-contacts")
+        window.advance(0)
+        model.edit(1, 2)
+        model.draft = "+43 676 0000000"
+        model.commitEdit()
+        window.advance(0)
+        model.edit(2, 1)
+        model.draft = "Clara Huber-Lang"
+    }
+    database("database-edit-phone", 390, 800, ThemeMode.Light) { model, window ->
+        window.click("table-alarms")
+        window.advance(0)
+        model.edit(2, 3)
     }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.

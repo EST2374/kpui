@@ -3,10 +3,12 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.db.Database
+import dev.kpui.examples.apps.db.DatabaseError
 import dev.kpui.examples.apps.db.DbModel
 import dev.kpui.examples.apps.db.DbView
 import dev.kpui.examples.apps.db.QueryResult
 import dev.kpui.examples.apps.db.SampleDatabase
+import dev.kpui.examples.apps.db.SqliteEdits
 import dev.kpui.examples.apps.db.TableInfo
 import dev.kpui.examples.apps.db.dbThemes
 import dev.kpui.examples.apps.logs.LogLevel
@@ -20,9 +22,12 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 
 /** The log viewer and the database client: the desktop tools the README names. */
 class ToolsTest {
@@ -176,5 +181,564 @@ class ToolsTest {
         assertEquals("notes", DbModel.quote("notes"))
         assertEquals("\"my table\"", DbModel.quote("my table"))
         assertEquals("\"a\"\"b\"", DbModel.quote("a\"b"))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // W11, the next steps: sorting, copying, editing in place, files, long logs
+    // -----------------------------------------------------------------------------------------
+
+    private fun client(width: Int = 1100, height: Int = 720, database: Database = SampleDatabase()): Pair<DbModel, HeadlessWindow> {
+        val model = DbModel(database, io = Dispatchers.Unconfined, opener = { name, bytes -> PickedDatabase(name, bytes) })
+        val window = HeadlessWindow(width, height, clock = VirtualClock()) { DbView(model, dbThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.advance(0)
+        window.renderFrame()
+        return model to window
+    }
+
+    private fun HeadlessWindow.open(table: String) {
+        window.click("table-$table")
+        advance(0)
+        renderFrame()
+    }
+
+    private fun DbModel.shownColumn(column: Int, rows: Int = 3): List<String?> =
+        List(rows) { result!!.rows[rowAt(it)][column] }
+
+    // A double click on a text of the grid's rows; the same text may stand elsewhere too.
+    private fun HeadlessWindow.doubleClickText(text: String) {
+        val rows = window.boundsOf("rows")
+        val found = window.find { it.text == text && it.bounds.y >= rows.y && it.bounds.x >= rows.x + 30f }.first()
+        val x = found.bounds.x + found.bounds.width / 2
+        val y = found.bounds.y + found.bounds.height / 2
+        for (count in 1..2) {
+            window.mouseDown(x, y, clickCount = count)
+            window.mouseUp(x, y, clickCount = count)
+        }
+        renderFrame()
+    }
+
+    @Test
+    fun aColumnSortsUpwardsDownwardsAndBack() {
+        val (model, window) = client()
+        window.open("contacts")
+        window.window.click("column-1")
+        window.renderFrame()
+        assertEquals(listOf("Anna Berger", "Ben Fischer", "Clara Huber"), model.shownColumn(1))
+        window.window.click("column-1")
+        window.renderFrame()
+        assertEquals(listOf("Hannah Bauer", "Greta Hofer", "Felix Steiner"), model.shownColumn(1))
+        assertTrue(model.sort!!.descending)
+        // The grid shows the sorted rows, numbered by where they stand now.
+        val first = window.window.find { it.text == "Hannah Bauer" }.first().bounds.y
+        assertTrue(first < window.window.find { it.text == "Greta Hofer" }.first().bounds.y)
+        window.window.clickText("Hannah Bauer")
+        window.renderFrame()
+        assertTrue(window.window.shows("name, row 1"), "the row's place in the grid, not in the result")
+        window.window.click("column-1")
+        window.renderFrame()
+        assertNull(model.sort)
+        assertEquals(listOf("Anna Berger", "Ben Fischer", "Clara Huber"), model.shownColumn(1))
+        assertTrue(window.window.shows("name, row 8"), "the cell looked at stays the same cell")
+    }
+
+    @Test
+    fun sortingKnowsNumbersAndNull() {
+        val (model, window) = client()
+        window.open("notes")
+        // Text would put "100" before "99"; and downwards the largest number comes first.
+        val id = model.result!!.columns.indexOf("id")
+        model.sortBy(id)
+        model.sortBy(id)
+        assertEquals(listOf("240", "239", "238"), model.shownColumn(id))
+        // NULL sorts before every value, as in SQLite, and rows that compare equal keep their order.
+        val folder = model.result!!.columns.indexOf("folder")
+        model.sortBy(folder)
+        assertEquals(listOf(null, null, null), model.shownColumn(folder))
+        assertEquals(listOf("3", "6", "9"), model.shownColumn(id), "the NULL folders in the order they came")
+        model.sortBy(folder)
+        assertEquals(listOf("Work", "Work", "Work"), model.shownColumn(folder))
+        assertEquals(listOf("1", "4", "7"), model.shownColumn(id))
+
+        // A statement's result sorts too, and a new result starts unsorted.
+        model.sql = "SELECT * FROM alarms"
+        window.window.click("run")
+        window.advance(0)
+        window.renderFrame()
+        assertNull(model.sort)
+        window.window.click("column-1")
+        window.window.click("column-1")
+        window.renderFrame()
+        assertEquals(listOf("13:15", "08:00", "06:30"), model.shownColumn(1))
+    }
+
+    @Test
+    fun aCellIsCopiedWithItsButtonAndWithTheKeys() {
+        val (model, window) = client()
+        window.open("contacts")
+        window.window.clickText("Clara Huber")
+        window.renderFrame()
+        window.window.click("cell-copy")
+        window.renderFrame()
+        assertEquals("Clara Huber", window.clipboardText)
+        assertTrue(window.window.shows("Copied"), "the button says that it worked")
+        window.advance(2000)
+        window.renderFrame()
+        assertFalse(window.window.shows("Copied"))
+
+        // The press in the grid gave it the focus, so Ctrl+C is the cell's.
+        window.window.clickText("+43 660 1234567")
+        window.renderFrame()
+        window.window.keyDown("c", Modifiers(control = true))
+        assertEquals("+43 660 1234567", window.clipboardText)
+
+        // NULL is copied as nothing.
+        val email = model.result!!.columns.indexOf("email")
+        model.select(1 to email)
+        window.renderFrame()
+        window.window.click("cell-copy")
+        assertEquals("", window.clipboardText)
+    }
+
+    @Test
+    fun aCellIsEditedWhereItStands() {
+        val database = SampleDatabase()
+        val (model, window) = client(database = database)
+        window.open("contacts")
+        assertTrue(model.editable)
+        window.doubleClickText("Clara Huber")
+        assertEquals(2 to 1, model.editing)
+        assertEquals("Clara Huber", model.draft)
+        // The field in the cell has the focus: typing goes there, Enter writes.
+        window.renderFrame()
+        window.window.textInput(" MSc")
+        window.renderFrame()
+        assertEquals("Clara Huber MSc", model.draft)
+        window.window.keyDown(Keys.Enter)
+        window.advance(0)
+        window.renderFrame()
+        assertNull(model.editing)
+        assertTrue(window.window.shows("Clara Huber MSc"))
+        assertEquals("Clara Huber MSc", database.run("SELECT * FROM contacts", 10).rows[2][1], "written to the database")
+
+        // Escape gives the edit up, wherever the focus is.
+        window.window.click("cell-edit")
+        window.renderFrame()
+        window.renderFrame()
+        window.window.textInput("x")
+        window.window.keyDown(Keys.Escape)
+        window.renderFrame()
+        assertNull(model.editing)
+        assertEquals("Clara Huber MSc", model.cellValue())
+
+        // Text that was not changed is not written.
+        var written = 0
+        val counting = object : Database by database {
+            override fun set(table: String, key: String, column: String, value: String?) =
+                database.set(table, key, column, value).also { written++ }
+        }
+        host?.dispose()
+        val (second, other) = client(database = counting)
+        other.open("contacts")
+        second.edit(0, 1)
+        second.commitEdit()
+        other.advance(0)
+        assertEquals(0, written)
+        assertNull(second.editing)
+
+        // NULL has a button of its own: an empty field writes an empty text.
+        second.select(0 to 2)
+        other.renderFrame()
+        other.window.click("cell-null")
+        other.advance(0)
+        other.renderFrame()
+        assertNull(second.cellValue())
+        assertEquals(1, written)
+        second.edit(0, 2)
+        second.draft = ""
+        second.commitEdit()
+        other.advance(0)
+        assertEquals("", second.cellValue())
+    }
+
+    @Test
+    fun whatTheDatabaseRefusesStaysInTheField() {
+        val (model, window) = client()
+        window.open("contacts")
+        window.doubleClickText("3")
+        assertEquals(2 to 0, model.editing)
+        model.draft = "three"
+        window.renderFrame()
+        window.window.click("edit-save")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals("datatype mismatch", model.editError)
+        assertTrue(window.window.shows("datatype mismatch"))
+        assertEquals(2 to 0, model.editing, "the edit is still open, to be put right")
+        assertEquals("3", model.cellValue())
+        // A key that changes is followed: the row is found under its new key afterwards.
+        model.draft = "30"
+        window.window.click("edit-save")
+        window.advance(0)
+        assertEquals("30", model.cellValue())
+        model.edit(2, 1)
+        model.draft = "Clara"
+        model.commitEdit()
+        window.advance(0)
+        assertNull(model.editError)
+        assertEquals("Clara", model.cellValue())
+    }
+
+    @Test
+    fun onlyATablesOwnRowsAreEdited() {
+        val (model, window) = client()
+        model.sql = "SELECT * FROM contacts LIMIT 3"
+        window.window.click("run")
+        window.advance(0)
+        window.renderFrame()
+        assertFalse(model.editable, "a statement's rows have no keys")
+        window.doubleClickText("Clara Huber")
+        assertNull(model.editing)
+        assertEquals("Clara Huber", model.cellValue(), "a double click still looks at the cell")
+        assertTrue(window.window.find { it.key == "cell-edit" }.isEmpty())
+        assertTrue(window.window.find { it.key == "cell-copy" }.isNotEmpty())
+
+        // The statement a table was opened with is that table again.
+        window.open("contacts")
+        window.window.click("run")
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(model.editable)
+    }
+
+    @Test
+    fun aValueOfSeveralLinesIsEditedBelowTheGrid() {
+        val written = ArrayList<String?>()
+        val database = object : Database {
+            override val name = "notes.db"
+            private val row = arrayOf<String?>("1", "first line\nsecond line")
+            override fun tables() = listOf(TableInfo("t", rows = 1))
+            override fun run(sql: String, limit: Int) = QueryResult(listOf("id", "body"), listOf(row))
+            override fun open(table: String, limit: Int) = QueryResult(listOf("id", "body"), listOf(row), keys = listOf("1"))
+            override fun set(table: String, key: String, column: String, value: String?): dev.kpui.examples.apps.db.CellWritten {
+                written.add(value)
+                return dev.kpui.examples.apps.db.CellWritten(value, key)
+            }
+        }
+        val (model, window) = client(database = database)
+        window.open("t")
+        model.edit(0, 1)
+        window.renderFrame()
+        window.renderFrame()
+        val editor = window.window.boundsOf("cell-editor")
+        assertTrue(editor.y > window.window.boundsOf("grid").bottom, "the editor is below the grid, where lines have room")
+        assertTrue(editor.height > 50f)
+        // It has the focus; Enter breaks the line, Ctrl+Enter saves.
+        window.window.textInput("!")
+        window.window.keyDown(Keys.Enter)
+        window.window.textInput("third line")
+        window.window.keyDown(Keys.Enter, Modifiers(control = true))
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(listOf<String?>("first line\nsecond line!\nthird line"), written)
+        assertNull(model.editing)
+        // Escape gives up there too.
+        model.edit(0, 1)
+        window.renderFrame()
+        window.renderFrame()
+        window.window.textInput("?")
+        window.window.keyDown(Keys.Escape)
+        assertNull(model.editing)
+        assertEquals(1, written.size)
+    }
+
+    /** What SQLite is asked, in order, by a host that only runs statements. */
+    private class Statements(val rowidOf: (String) -> List<String>?) {
+        val asked = ArrayList<Pair<String, List<String>>>()
+        var count = "1"
+        var moved = false
+
+        fun run(sql: String, args: List<String>, limit: Int): QueryResult {
+            asked.add(sql to args)
+            return when {
+                sql.startsWith("SELECT rowid, *") -> {
+                    val ids = rowidOf(sql) ?: throw DatabaseError("no such column: rowid")
+                    QueryResult(listOf("rowid", "id", "name"), ids.map { arrayOf<String?>(it, it, "n$it") })
+                }
+                sql.startsWith("SELECT * FROM") -> QueryResult(listOf("id", "name"), listOf(arrayOf("1", "n1")))
+                sql.startsWith("SELECT COUNT") -> QueryResult(listOf("COUNT(*)"), listOf(arrayOf<String?>(count)))
+                sql.startsWith("UPDATE") -> QueryResult(emptyList(), emptyList(), changed = 1)
+                // The row is under its old key unless the write moved it.
+                else -> QueryResult(listOf("c"), if (moved && args == listOf("7")) emptyList() else listOf(arrayOf<String?>("42")))
+            }
+        }
+    }
+
+    @Test
+    fun sqliteRowsAreNamedByTheirRowid() {
+        val statements = Statements { listOf("7", "9") }
+        val edits = SqliteEdits(statements::run)
+        val opened = edits.open("my \"table\"", 100)
+        assertEquals("SELECT rowid, * FROM \"my \"\"table\"\"\"", statements.asked.single().first)
+        assertEquals(listOf("id", "name"), opened.columns, "the rowid is not shown")
+        assertEquals(listOf("7", "9"), opened.keys)
+        assertEquals(listOf("9", "n9"), opened.rows[1].toList())
+
+        statements.asked.clear()
+        val written = edits.set("order", "7", "name", "0042")
+        assertEquals(
+            listOf(
+                "SELECT COUNT(*) FROM \"order\" WHERE rowid = ?" to listOf("7"),
+                "UPDATE \"order\" SET \"name\" = ? WHERE rowid = ?" to listOf("0042", "7"),
+                "SELECT \"name\" FROM \"order\" WHERE rowid = ?" to listOf("7"),
+            ),
+            statements.asked,
+        )
+        assertEquals("42", written.value, "what the column made of the text")
+        assertEquals("7", written.key)
+
+        statements.asked.clear()
+        edits.set("t", "7", "name", null)
+        assertEquals("UPDATE \"t\" SET \"name\" = NULL WHERE rowid = ?" to listOf("7"), statements.asked[1])
+
+        // Writing to the column that is the rowid moves the row to the new number.
+        statements.moved = true
+        assertEquals("8", edits.set("t", "7", "id", "8").key)
+
+        // Not exactly one row: nothing is written.
+        statements.asked.clear()
+        statements.count = "2"
+        assertFailsWith<DatabaseError> { edits.set("t", "7", "name", "x") }
+        assertTrue(statements.asked.none { it.first.startsWith("UPDATE") })
+    }
+
+    @Test
+    fun aViewsRowsComeWithoutKeys() {
+        val statements = Statements { null }
+        val opened = SqliteEdits(statements::run).open("v", 100)
+        assertNull(opened.keys)
+        assertEquals(listOf("SELECT rowid, * FROM \"v\"", "SELECT * FROM \"v\""), statements.asked.map { it.first })
+    }
+
+    /** A database that is only its file's name and size, for the picker. */
+    private class PickedDatabase(override val name: String, bytes: ByteArray) : Database {
+        override val note = "A copy: what is changed here does not reach the file"
+        private val size = bytes.size
+        var closed = false
+
+        override fun tables(): List<TableInfo> {
+            if (size == 0) throw DatabaseError("file is not a database")
+            return listOf(TableInfo("picked", rows = size.toLong()))
+        }
+
+        override fun run(sql: String, limit: Int) = QueryResult(emptyList(), emptyList(), changed = 0)
+        override fun close() { closed = true }
+    }
+
+    @Test
+    fun aDatabaseFileIsPicked() {
+        val first = PickedDatabase("first.db", ByteArray(1))
+        val (model, window) = client(database = first)
+        window.answerRequests = { request ->
+            if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("trips.db", 3, null) { ByteArray(3) })) else request.fallback
+        }
+        window.window.click("open")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals("trips.db", model.database.name)
+        assertTrue(first.closed, "the database before is closed")
+        assertTrue(window.window.shows("trips.db"))
+        assertTrue(window.window.shows("A copy: what is changed here does not reach the file"))
+        assertEquals(listOf("picked"), model.tables.map { it.name })
+
+        // Nothing picked: nothing changes.
+        window.answerRequests = { it.fallback }
+        window.window.click("open")
+        window.advance(0)
+        assertEquals("trips.db", model.database.name)
+
+        // A file that cannot be opened leaves the database shown, and says why.
+        model.replace("broken.db") { throw DatabaseError("file is not a database") }
+        window.advance(0)
+        window.renderFrame()
+        assertEquals("trips.db", model.database.name)
+        assertEquals("broken.db could not be opened: file is not a database", model.error)
+        assertFalse(model.opening)
+    }
+
+    @Test
+    fun aLineIsCopied() {
+        val model = LogModel("server.log")
+        model.append("2026-12-18 10:00:00 INFO a - one\n2026-12-18 10:00:01 ERROR b - two\twith a tab\n")
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        window.renderFrame()
+        window.renderFrame()
+        window.window.clickText("one")
+        window.renderFrame()
+        window.window.click("line-copy")
+        window.renderFrame()
+        assertEquals("2026-12-18 10:00:00 INFO a - one", window.clipboardText, "the line as it was written")
+        assertTrue(window.window.shows("Copied"))
+        window.advance(2000)
+        window.renderFrame()
+        assertFalse(window.window.shows("Copied"))
+        // A press in the list gives it the focus, so Ctrl+C is the line's.
+        window.window.clickText("two with a tab")
+        window.renderFrame()
+        assertEquals(1, model.selected)
+        window.window.keyDown("c", Modifiers(control = true))
+        assertTrue(window.clipboardText!!.endsWith("two    with a tab"))
+    }
+
+    @Test
+    fun theFilterFindsWordsWhateverTheirCase() {
+        val model = LogModel("server.log")
+        model.addLines(listOf("Connection closed", "no CONNECTION", "ärger mit Ärger", "the end is connect", "con", "ICONNECT ion"))
+        fun found(query: String): List<Int> {
+            model.filter(query)
+            return model.shown.toList()
+        }
+        assertEquals(listOf(0, 1), found("connection"))
+        assertEquals(listOf(0, 1), found("CONNECTION"))
+        assertEquals(listOf(0, 1, 3, 5), found("connect"), "at the end of a line and after another c")
+        assertEquals(listOf(2), found("ÄRGER"))
+        assertEquals(listOf(0), found("closed connection"), "every word must be there, in any order")
+        assertEquals(listOf(5), found("ion  iconnect"))
+        assertEquals(emptyList(), found("connections"))
+    }
+
+    @Test
+    fun aLongLogIsFilteredInSlicesBetweenFrames() {
+        val model = LogModel("server.log")
+        // A window first: its clock is where the slices wait.
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        model.append(SampleLogs.text(30_000))
+        val total = model.total
+        window.renderFrame()
+        model.sliceTime = Duration.ZERO
+        model.filter("failed")
+        assertTrue(model.filtering, "the first slice is not the whole log")
+        assertEquals(total, model.shown.size, "the lines of the filter before, until the new one is through")
+        // Lines that arrive meanwhile are reached by the same pass.
+        model.addLines(listOf("2026-12-19 10:00:00 ERROR late - this one failed too", "2026-12-19 10:00:01 INFO late - fine"))
+        window.renderFrame()
+        assertFalse(model.filtering)
+        assertTrue(model.shown.all { "failed" in model.line(it).raw })
+        assertEquals(total, model.shown.last(), "the line that arrived on the way")
+        assertEquals(model.shown.size, (0 until model.total).count { "failed" in model.line(it).raw })
+        assertTrue(window.window.shows("${model.shown.size} of ${model.total}"))
+
+        // A filter changed again before the pass is through starts over; only the last one counts.
+        model.filter("fail")
+        model.filter("slow")
+        model.showFrom(LogLevel.Warn)
+        assertTrue(model.filtering)
+        window.renderFrame()
+        assertFalse(model.filtering)
+        assertTrue(model.shown.size > 0 && model.shown.all { "slow" in model.line(it).raw.lowercase() })
+
+        // Clearing the log on the way ends the pass.
+        model.filter("")
+        assertTrue(model.filtering)
+        model.clear()
+        window.renderFrame()
+        assertFalse(model.filtering)
+        assertEquals(0, model.shown.size)
+    }
+
+    @Test
+    fun linesThatArriveGoBehindTheRowsShown() {
+        val model = LogModel("server.log")
+        model.showFrom(LogLevel.Warn)
+        model.addLines(listOf("2026-12-18 10:00:00 ERROR a - one", "2026-12-18 10:00:01 INFO a - two"))
+        val before = model.shown
+        repeat(3000) { model.addLines(listOf("2026-12-18 10:00:02 WARN a - more $it", "2026-12-18 10:00:02 DEBUG a - less $it")) }
+        assertEquals(1, before.size, "a list read earlier stays what it was")
+        assertEquals(3001, model.shown.size)
+        assertEquals(listOf(0, 2, 4), model.shown.take(3))
+        assertEquals(model.total - 2, model.shown[3000])
+    }
+
+    @Test
+    fun aLogFileIsReadPieceByPiece() {
+        var stopped = 0
+        val model = LogModel("logcat", io = Dispatchers.Unconfined)
+        model.onOpen = { stopped++ }
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        model.addLines(listOf("a line of the log before"))
+        // Longer than two pieces, with letters of two bytes, so that a piece ends inside one
+        // unless it is cut at a line break; and without a line break at its end.
+        val text = buildString {
+            for (i in 0 until 9000) append("2026-12-18 10:00:00 INFO übung - Größe $i äöü äöü äöü äöü äöü äöü äöü äöü äöü äöü\n")
+            append("the last line")
+        }
+        val bytes = text.toByteArray()
+        assertTrue(bytes.size > 600_000)
+        var closed = false
+        model.open("übung.log") {
+            object : java.io.ByteArrayInputStream(bytes) {
+                override fun close() { closed = true }
+            }
+        }
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(1, stopped, "the host is told to stop feeding")
+        assertTrue(model.fromFile)
+        assertFalse(model.reading)
+        assertTrue(closed)
+        assertEquals(9001, model.total)
+        assertEquals("Größe 0 äöü äöü äöü äöü äöü äöü äöü äöü äöü äöü", model.line(0).message)
+        assertTrue((0 until 9000).all { '\uFFFD' !in model.line(it).raw }, "no letter cut in two")
+        assertEquals("the last line", model.line(9000).raw)
+        assertTrue(window.window.shows("übung.log"))
+        assertNull(model.notice)
+
+        // A file that cannot be read says so.
+        model.open("gone.log") { throw java.io.FileNotFoundException("no such file") }
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(0, model.total)
+        assertEquals("gone.log could not be read: no such file", model.notice)
+        assertTrue(window.window.shows("gone.log could not be read: no such file"))
+    }
+
+    @Test
+    fun readingStopsWhereMemoryRunsOut() {
+        var pieces = 0
+        val model = LogModel("logcat", io = Dispatchers.Unconfined, room = { ++pieces < 2 })
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        val bytes = SampleLogs.text(20_000).toByteArray()
+        model.open("huge.log") { bytes.inputStream() }
+        window.advance(0)
+        window.renderFrame()
+        assertFalse(model.reading)
+        assertTrue(model.total in 1 until 20_000, "two pieces of it: ${model.total}")
+        assertEquals("Only the first ${model.total} lines fit in memory", model.notice)
+        assertTrue(window.window.shows("Only the first ${model.total} lines fit in memory"))
+    }
+
+    @Test
+    fun aLogFileIsPicked() {
+        val model = LogModel("logcat", io = Dispatchers.Unconfined)
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        window.renderFrame()
+        val text = "2026-12-18 10:00:00 WARN a - picked\n"
+        window.answerRequests = { request ->
+            if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("picked.log", text.length.toLong(), "text/plain") { text.toByteArray() }))
+            else request.fallback
+        }
+        window.window.click("open")
+        window.advance(0)
+        window.renderFrame()
+        window.renderFrame()
+        assertEquals("picked.log", model.title)
+        assertEquals(1, model.total)
+        assertTrue(window.window.shows("picked"))
     }
 }

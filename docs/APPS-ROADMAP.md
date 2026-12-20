@@ -1701,8 +1701,37 @@ database clients)". The editor is track E; these are the other two, small, to sh
   sort by a column, edit a cell in place, and a log of a million lines measured against the
   frame budget (M0's scenarios).
 
-Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `database`,
-`database-query-dark`, `database-phone`.
+  Built, not yet checked on a phone (the box stays open until then):
+  - **Files.** Both tools have an Open button (K5's picker). On Android a text file handed over
+    by another app opens in the log viewer and an SQLite file in the database client (`VIEW`
+    filters; Files hands over `.log` as `text/plain` and `.db`, `.sqlite`, `.sqlite3` as
+    `application/vnd.sqlite3`). A log is read once, in pieces of 256 KB away from the UI
+    thread, and reading stops with a notice where memory runs out. SQLite opens paths, so a
+    database from a provider or the picker is a copy and the client says so; only a file that
+    this app's own Files hands over is opened where it lies.
+  - **Copy.** The line or the cell looked at, with a button that answers "Copied" or with
+    Ctrl+C; NULL is copied as nothing.
+  - **Sort.** A click on a column's name sorts upwards, the next downwards, the third gives
+    the order the rows came in: NULL first, numbers by value, text without regard to case,
+    within the rows the client holds (it says so when the result was cut at its limit).
+  - **Edit.** In a table opened from the list, a double click, Enter or the Edit button puts a
+    field into the cell; Enter saves, Escape gives up, "Set NULL" writes NULL. A row is named
+    by SQLite's rowid (`SqliteEdits`, shared by JDBC and Android), exactly one row must match
+    or nothing is written, and the cell then shows what the column made of the text. What a
+    statement gave, views and `WITHOUT ROWID` tables are not edited.
+  - **A million lines.** `./gradlew :examples:desktop:logsBench` measures the viewer as M0's
+    scenarios are measured. Typing in the filter stopped the UI thread for 300 ms a letter
+    and a level for 40 to 70 ms; now a changed filter goes through the log in slices of 4 ms
+    between frames (the list is right about 125 ms after the last letter), and lines that
+    arrive go behind the rows shown instead of copying them. Scrolling, jumping, following
+    500 new lines a frame and looking at a line stay under 8.3 ms at the 95th percentile on
+    the development machine. Open: the lines are kept in memory, taken apart (280 MB for a
+    million), which a phone's heap does not have; keeping an index and reading the text from
+    the file is the next step there, with moving the cell looked at by the arrow keys.
+
+Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
+`database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
+`database-edit-phone`.
 
 ## Not planned
 
