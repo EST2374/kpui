@@ -1107,3 +1107,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     looked like a layout problem (a text that would not wrap in a column) until `Elements.kt`
     was read. *Would help:* `ellipsis()` that keeps a line count already given, or
     `ellipsis(lines = 2)`.
+140. **A test cannot ask whether a key is on screen (T7).** `find { }` hands out `Found.id` as
+    an `ElementId`, a chain of keys, so "the new contact has no Delete row" was tested by its
+    words (`!shows("Delete contact")`) instead of by `editor-delete`, the key the other
+    tests click. *Would help:* `HeadlessWindow.exists(key)`, or `Found.key` for the last key of
+    the chain.
+141. **Rows of a label and a value are written twice (T7).** The contact editor's numbers and
+    e-mail addresses are the same thing (a field, a cross that takes the row away, chips for
+    the label, a row that adds one, the caret in a new row) with two copies of the view and the
+    model's five functions each. *Would help:* a component for an editable list of labelled
+    values, or at least an example of the pattern with a generic row type.
+142. **What made T7 easy:** `confirmDialog` from the apps' `Confirm.kt` gave deleting a contact
+    the same question as every other app in one line; `chip` made the labels; and
+    `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
+    a failed write.

@@ -1212,6 +1212,17 @@ Then:
   the system's back, a call log row in `0664 …` leading to its contact saved as `+43 664 …`
   with all its calls, and the pencil opening Samsung's editor and coming back. Left: kpui's
   own editor, and the messages with the contact once S3 writes them.
+- Second part in (2026-12-20): kpui's own editor, over every page of the phone app. It
+  creates, edits and deletes a contact: the name, the favourite, numbers and e-mail addresses
+  with their labels (chips), rows that another app's account keeps shown but not changed, and
+  a link on to the system's editor for the photo, an address and the rest. It asks for
+  `WRITE_CONTACTS` only when the user saves or deletes, says why when it is refused (with the
+  settings for a refusal for good), asks before it leaves with changes, and deleting asks
+  first as every app does since #338. On Android it reads and writes `ContactsContract`'s data
+  rows in one batch, new contacts go to the account the system's settings name, and deleting
+  takes every raw contact that may be written. Tests in `ContactsTest`; pictures
+  `phone-contact-edit`, `phone-contact-new-dark` and `phone-contact-delete`. Left: a check on
+  the S24, and the messages with the contact once S3 writes them.
 
 ## More apps
 
