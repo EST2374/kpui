@@ -163,6 +163,45 @@ whatever their content. A form lines up its labels and fields this way:</p>
 <code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
 <code>bold()</code>, <code>textColor</code>, <code>lineHeight</code>) are inherited by the text
 inside an element, as in CSS.</p>
+<p>A stretch of a text can look its own way: <code>span(…) { }</code> takes the calls of a
+text's look (colour, weight, slant, family, underline, a background) for a part of it. The text
+stays one paragraph, shaped once and wrapped where a line is full, so a bold word in the middle
+of a sentence needs no row of texts:</p>
+<pre class="code"><code class="language-kotlin">class Notice(private val saved: Int, private val files: Int, private val openGuide: () -&gt; Unit) : View() {
+    override fun render() = div {
+        col(); gap(2); p(4)
+        text {
+            append("Read ")
+            span("the guide") { id("guide"); textColor(theme.palette.accent); underline(); onClick { openGuide() } }
+            append(" or ask in ")
+            span("#help") { bold(); bg(theme.palette.surfaceHover) }
+            append(".")
+        }
+        // Or by position, in a text that is already there.
+        val count = saved.toString()
+        text("Saved $count of $files files").span(6, 6 + count.length) { bold() }
+    }
+}</code></pre>
+<p>Size, line height and alignment are the whole text's. Where spans overlap, a later one wins
+in what it sets. A span with <code>onClick { }</code> is a link: it takes clicks and taps on its
+characters, on every line it is on, the pointer shows a hand over it, Tab stops at it and Enter
+clicks it. How it looks is still up to the span, and <code>hover { … }</code> and
+<code>active { … }</code> give it a look while the pointer is over it and while it is pressed,
+as they do for an element: <code>span("the guide") { …; hover { bg(theme.palette.surfaceHover) } }</code>.
+<code>id(…)</code> names it, so that a test clicks it with <code>window.click("guide")</code>.</p>
+<p>A paragraph starts at the left, and words in Hebrew or Arabic run from right to left inside
+it. <code>textDirection(TextDirection.Rtl)</code> turns the whole paragraph round: it starts at
+the right edge, <code>textStart()</code> means the right side and <code>textEnd()</code> the
+left, a line that is cut off has its ellipsis at the left, and a one-line text field keeps its
+text at the right. With <code>TextDirection.Auto</code> each paragraph goes by its first letter,
+which suits text that people typed. The direction is inherited like the other text styles, so
+one call at the root of a view sets it for all text inside. <code>TextDirection.Rtl</code>
+mirrors the boxes as well, as an interface in Arabic or Hebrew is laid out: a row fills from the
+right, <code>justifyStart()</code> and <code>itemsStart()</code> mean the right side, a grid's
+first column is the rightmost, and left and right swap in paddings, margins, borders, corners
+and the insets of an absolute child, so <code>pl(16.px)</code> is the side where a row starts,
+whichever way it runs. A box inside can turn back with <code>textDirection(TextDirection.Ltr)</code>:
+it is placed from the right and laid out from the left inside.</p>
 
 <h2 id="states">Hover, active, focus</h2>
 <p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and

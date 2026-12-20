@@ -241,7 +241,10 @@ class SkiaTextShaper : TextShaper {
     private val collector = Collector()
     private val fontRuns = ArrayList<SkiaFontRun>()
 
-    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> =
+        shape(text, start, end, fonts, size, rtl = false)
+
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> {
         if (end <= start || fonts.isEmpty()) return emptyList()
         val part = if (start == 0 && end == text.length) text else text.substring(start, end)
         val runs = ArrayList<GlyphRun>(fonts.size)
@@ -260,7 +263,7 @@ class SkiaTextShaper : TextShaper {
         // call that takes a font and finds these itself opens a font manager every time, which
         // takes 12 ms; this takes 18 µs. The three share one copy of the text on Skia's side.
         val shared = ManagedString(part)
-        val directions = IcuBidiRunIterator(shared, false, LEFT_TO_RIGHT)
+        val directions = IcuBidiRunIterator(shared, false, if (rtl) RIGHT_TO_LEFT else LEFT_TO_RIGHT)
         val scripts = HbIcuScriptRunIterator(shared, false)
         try {
             shaper.shape(
@@ -303,6 +306,7 @@ class SkiaTextShaper : TextShaper {
 
         /** The embedding level a paragraph starts at. */
         const val LEFT_TO_RIGHT = 0
+        const val RIGHT_TO_LEFT = 1
         const val LANGUAGE = "en"
     }
 }

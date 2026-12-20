@@ -13,6 +13,16 @@ private class GridView(val terminal: Terminal) : View() {
     }
 }
 
+/** A grid whose box is as wide as [columns] cells. */
+private class NarrowingGridView(val terminal: Terminal) : View() {
+    var columns by state(10)
+
+    override fun render(): Element = div {
+        size(200.px, 200.px)
+        terminalGrid(terminal) { w((columns * 8.4f + 1f).px); h(170.px) }
+    }
+}
+
 class TerminalGridTest {
     private val esc = "\u001b"
     private val cellWidth = 8.4f
@@ -291,6 +301,30 @@ class TerminalGridTest {
         s.window.mouseUp(x(3), y(2))
         s.window.keyDown("c", Modifiers(control = true, shift = true))
         assertEquals("56789abc\nnext", s.host.clipboardText)
+    }
+
+    @Test
+    fun aNarrowerBoxWrapsTheLinesAnewAndDropsTheSelection() {
+        val terminal = Terminal()
+        val view = NarrowingGridView(terminal)
+        val window = Window(FakeHost(), view)
+        window.draw(200f, 200f, 1f, 0L)
+        terminal.write("hello world")
+        window.mouseDown(x(0), y(0))
+        window.mouseMove(x(4), y(0))
+        window.mouseUp(x(4), y(0))
+        val selection = TerminalPalette.Dark.selection
+        fun Scene.selected() = ops.filterIsInstance<DrawOp.Quad>().any { it.fill == selection }
+        assertTrue(window.draw(200f, 200f, 1f, 0L).selected())
+        view.columns = 5
+        val narrow = window.draw(200f, 200f, 1f, 0L)
+        assertEquals(5, terminal.columns)
+        assertEquals("hello\n worl\nd", terminal.screenText.trimEnd())
+        assertFalse(narrow.selected(), "its lines' numbers were of the lines before")
+        assertTrue("hello" in narrow.textsShown() && "d" in narrow.textsShown(), "drawn anew: ${narrow.textsShown()}")
+        view.columns = 10
+        window.draw(200f, 200f, 1f, 0L)
+        assertEquals("hello worl\nd", terminal.screenText.trimEnd())
     }
 
     @Test

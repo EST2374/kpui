@@ -365,6 +365,8 @@ internal class SemanticsBuilder(private val window: Window) {
                     ),
                     parent,
                 )
+                // Its stretches that take clicks come after it, as buttons beside it would.
+                element.links?.forEach { visitNode(it, parent) }
             }
             is Div -> {
                 if (!element.isLaidOut || element.node.style.display == Display.None) return

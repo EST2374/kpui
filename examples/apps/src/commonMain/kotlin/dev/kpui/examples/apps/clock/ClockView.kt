@@ -7,25 +7,17 @@ import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.digits
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The clock's accent: kpui's calm green. */
-private val clockAccent = rgb(0x2E8B57)
-
-/** The clock's light and dark theme, starting in [mode]. */
-fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(clockAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    }.withAppNavigation().withClockDial(),
-    dark = Theme.dark().withAccent(clockAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    }.withAppNavigation().withClockDial(),
-    mode = mode,
-)
+/** The clock's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, style = { it.withAppNavigation().withClockDial() })
 
 /** The time picker's chosen part as a drop, the apps' shape. */
 private fun Theme.withClockDial(): Theme = styled {
@@ -99,8 +91,9 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
 
     /** A page's title with an optional round button at its end. */
     private fun ParentElement.header(title: String, action: Pair<String, () -> Unit>? = null) = div {
-        row(); itemsCenter(); h(64.px); pl(20.px); pr(12.px); flexNone()
-        text(title) { flex1(); size(26.px); weight(FontWeight.Normal) }
+        // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+        row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
+        text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
         child(feedback)
         if (action != null) roundButton(action.first, AppIcons.Plus, "Add") { action.second() }
     }
@@ -383,35 +376,20 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         }
     }
 
-    /**
-     * [value] with each digit in a box of its own width, so that the numbers do not shift as
-     * they change: kpui's text has no tabular figures (FEEDBACK.md, apps 79).
-     */
-    private fun ParentElement.digits(value: String, size: Float, key: String) = div {
-        id(key); row(); itemsBaseline()
-        label(value)
-        for (char in value) {
-            val width = if (char.isDigit()) size * 0.6f else size * 0.3f
-            div {
-                w(width.px); row(); justifyCenter()
-                text(char.toString()) { size(size.px); weight(FontWeight.Light) }
-            }
-        }
-    }
-
     private fun ParentElement.bigButton(key: String, label: String, primary: Boolean, enabled: Boolean = true, onTap: () -> Unit) = div {
         val palette = theme.palette
         id(key); flex1(); h(60.px); row(); center()
         label(label)
-        drop(if (primary) palette.accent else palette.surface, 22f)
+        // Off is neutral, as the components' disabled buttons are, not a faded accent with
+        // text that no longer reads on it.
+        drop(if (!enabled) palette.track else if (primary) palette.accent else palette.surface, 22f)
         if (enabled) {
             cursorPointer()
             active { opacity(0.8f) }
             onClick { onTap() }
-        } else {
-            opacity(0.5f)
         }
-        text(label) { size(17.px); weight(FontWeight.Medium); color(if (primary) palette.onAccent else palette.text) }
+        val ink = if (!enabled) palette.textMuted else if (primary) palette.onAccent else palette.text
+        text(label) { size(17.px); weight(FontWeight.Medium); color(ink) }
     }
 
     // -----------------------------------------------------------------------------------------
