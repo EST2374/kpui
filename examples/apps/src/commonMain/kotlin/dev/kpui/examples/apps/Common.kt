@@ -113,3 +113,20 @@ internal fun formatDuration(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
+
+/**
+ * The apps' look for the components' [snackbar], as style rules on top of the theme: the drop
+ * shape, a dark bar in light and dark themes alike, and a green action. Each app adds it to its
+ * themes; where a bar sits stays with the screen that shows it.
+ */
+fun Theme.withAppSnackbars(): Theme = copy(
+    styles = styles.extend {
+        rule("snackbar") {
+            rounded(18.px, 4.px, 18.px, 18.px); minH(52.px); pl(18.px); shadowNone()
+            bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222)); textColor(Color.White)
+        }
+        rule("snackbar.action") {
+            h(40.px); px(14.px); rounded(14.px, 4.px, 14.px, 14.px); textColor(rgb(0x7FD1A2))
+        }
+    },
+)

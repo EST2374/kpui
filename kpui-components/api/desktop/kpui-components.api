@@ -246,6 +246,13 @@ public final class dev/kpui/PopoversKt {
 	public static synthetic fun tooltip$default (Ldev/kpui/Div;Ljava/lang/String;JLdev/kpui/Placement;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/SnackbarKt {
+	public static final fun snackbar (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun snackbar (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun snackbar$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun snackbar$default (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/SpacingKt {
 	public static final fun gap (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun gapX (Ldev/kpui/Styled;I)Ldev/kpui/Styled;

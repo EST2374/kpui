@@ -215,7 +215,7 @@ class FilesTest {
         assertFalse(File(root, "Download/train-tickets.pdf").exists())
         assertTrue(window.shows("2 items moved to trash"))
         assertEquals(2, model.trash.size)
-        window.click("undo")
+        window.clickText("Undo")
         window.renderFrame()
         assertTrue(File(root, "Download/train-tickets.pdf").isFile)
         assertTrue(File(root, "Download/kpui-gallery.apk").isFile)

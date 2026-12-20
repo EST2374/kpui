@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `snackbar(message, action, onAction)`, a short message at the bottom of its
+  box with at most one action ("Moved to trash · Undo"), in the palette's colours turned round;
+  it shows while it is in the tree, so the model decides how long it stays. `floating = false`
+  lays it out in place. Style rules `snackbar` and `snackbar.action`. The notes and files
+  examples use it instead of their own bars (roadmap step 5, the component set).
 - Keeping a window's state across Android dropping it (issue #28): an activity made again
   after a configuration change it does not handle, and the process ended in the background.
   `kpui-core` has `SavedState` (plain values by key, as text with `encode`/`decode`) and

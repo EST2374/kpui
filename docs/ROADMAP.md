@@ -67,6 +67,9 @@ in parallel on branches of their own.
    screens. Left for it: whatever the editor's phone shell and the messenger ask of it.
    The component set includes motion (added 2026-12-19): popups move in and out instead of
    appearing and vanishing, I3b below and [LOOK.md](LOOK.md) ("Motion").
+   The component set followed on 2026-12-19 with `snackbar`, which the notes and files apps
+   had each built by hand. Next, each once an app needs it: chips, a date and time picker, a
+   bottom navigation bar.
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to

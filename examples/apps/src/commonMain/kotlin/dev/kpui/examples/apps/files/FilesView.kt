@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.files
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppSnackbars
 
 /** The files' accent: kpui's calm green. */
 private val filesAccent = rgb(0x2E8B57)
@@ -10,10 +11,10 @@ private val filesAccent = rgb(0x2E8B57)
 /** The files app's light and dark theme, starting in [mode]. */
 fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(filesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).withAppSnackbars()
     },
     dark = Theme.dark().withAccent(filesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).withAppSnackbars()
     },
     mode = mode,
 )
@@ -578,19 +579,13 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         div {
             absolute(); left(12.px); right(12.px); bottom(16.px); col(); gap(8.px)
             if (message != null) {
-                div {
-                    id("message-bar"); h(52.px); row(); itemsCenter(); pl(18.px); pr(6.px)
-                    drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
-                    text(message) { flex1(); size(14.px); color(Color.White); ellipsis() }
-                    if (model.undoable) {
-                        div {
-                            id("undo"); h(40.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
-                            active { opacity(0.7f) }
-                            onClick { model.undo() }
-                            text("Undo") { size(14.px); weight(FontWeight.Medium); color(rgb(0x7FD1A2)) }
-                        }
-                    }
-                }
+                snackbar(
+                    message,
+                    action = if (model.undoable) "Undo" else null,
+                    onAction = model::undo,
+                    floating = false,
+                    style = { id("message-bar") },
+                )
             }
             if (clip != null) {
                 val top = model.nav.top
