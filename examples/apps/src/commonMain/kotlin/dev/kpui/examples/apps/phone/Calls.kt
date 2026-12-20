@@ -100,10 +100,40 @@ class CallsModel(private val source: CallSource, val dates: Dates) : Entity() {
     /** The [CallGroup.key] of the row that is open, showing each call and the buttons. */
     var open: String? by state(null)
 
+    /** Whether the log shows only the calls that did not reach the user. */
+    var missedOnly: Boolean by state(false)
+
+    /**
+     * What the log is searched for: words of a caller's name in any order, or digits of a
+     * number. Empty shows every call.
+     */
+    var query: String by state("")
+
     private var watching: Subscription? = null
 
-    /** The rows of the log. */
-    val groups: List<CallGroup> get() = groupCalls(calls, dates)
+    /** The calls that [missedOnly] and [query] let through, newest first. */
+    val shown: List<CallEntry> get() {
+        val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+        if (!missedOnly && words.isEmpty()) return calls
+        return calls.filter { call -> (!missedOnly || call.type.missed) && words.all { matches(call, it) } }
+    }
+
+    /**
+     * The rows of the log. Calls that a filter leaves next to each other are one row, as they
+     * would be had nothing been between them.
+     */
+    val groups: List<CallGroup> get() = groupCalls(shown, dates)
+
+    // A word is found in the caller's name, or as digits in the number: "0650" finds
+    // "+43 650 ..." too, since the zero only stands for the country.
+    private fun matches(call: CallEntry, word: String): Boolean {
+        if (call.name?.lowercase()?.contains(word) == true) return true
+        if (word.any { !it.isDigit() && it !in "+-/()" }) return false
+        val digits = word.filter { it.isDigit() }
+        if (digits.isEmpty()) return false
+        val number = call.number.filter { it.isDigit() }
+        return number.contains(digits) || (digits.length > 1 && digits[0] == '0' && number.contains(digits.drop(1)))
+    }
 
     /** Loads the calls and follows the log; calling it again only loads again. */
     fun start() {

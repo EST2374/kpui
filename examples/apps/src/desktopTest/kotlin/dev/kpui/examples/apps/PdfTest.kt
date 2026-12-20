@@ -1,0 +1,347 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.pdf.PdfModel
+import dev.kpui.examples.apps.pdf.PdfOpening
+import dev.kpui.examples.apps.pdf.PdfPage
+import dev.kpui.examples.apps.pdf.PdfPicker
+import dev.kpui.examples.apps.pdf.PdfScreen
+import dev.kpui.examples.apps.pdf.PdfSource
+import dev.kpui.examples.apps.pdf.PdfStatus
+import dev.kpui.examples.apps.pdf.PdfView
+import dev.kpui.examples.apps.pdf.SamplePdf
+import dev.kpui.examples.apps.pdf.fitted
+import dev.kpui.examples.apps.pdf.pdfThemes
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * W7 of APPS-ROADMAP.md: the PDF reader turns pages, jumps to one by its number or from the
+ * overview, remembers where a document was left, searches the text where there is one, and
+ * says so plainly when a document is locked or cannot be read. The document is a made-up one
+ * ([SamplePdf]) without pictures: the pages are their paper.
+ */
+class PdfTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private class Opened(val window: HeadlessWindow, val model: PdfModel, val view: PdfView)
+
+    private fun open(
+        source: PdfSource? = PdfSource { PdfOpening.Opened(SamplePdf()) },
+        settings: SettingsStore = SettingsStore.inMemory(),
+        picker: PdfPicker? = null,
+    ): Opened {
+        val model = PdfModel(source, settings, picker)
+        val view = PdfView(model, pdfThemes(ThemeMode.Light))
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        host = window
+        model.start()
+        window.settle()
+        return Opened(window, model, view)
+    }
+
+    private fun HeadlessWindow.settle() {
+        advance(0)
+        renderFrame()
+    }
+
+    private fun HeadlessWindow.slide() {
+        advance(Nav.SLIDE_MILLIS.toLong())
+        renderFrame()
+    }
+
+    @Test
+    fun aDocumentOpensAtItsFirstPageAndTurns() {
+        val (window, model) = open().let { it.window to it.model }
+        assertTrue(window.shows("kpui handbook.pdf"))
+        assertTrue(window.shows("1 / 12"))
+        window.click("next-page")
+        window.settle()
+        assertTrue(window.shows("2 / 12"))
+        window.click("previous-page")
+        window.click("previous-page") // at the first page the button is dead
+        window.settle()
+        assertEquals(0, model.page)
+        model.show(99)
+        window.settle()
+        assertTrue(window.shows("12 / 12"), "a page past the end is the last")
+        window.click("next-page")
+        assertEquals(11, model.page)
+    }
+
+    @Test
+    fun aDocumentOpensWhereItWasLeft() {
+        val settings = SettingsStore.inMemory()
+        val first = open(settings = settings)
+        first.model.show(5)
+        first.window.dispose()
+
+        val again = open(settings = settings)
+        assertEquals(5, again.model.page)
+        assertTrue(again.window.shows("6 / 12"))
+        again.window.dispose()
+
+        // Another document starts at its own beginning, and a shorter one never past its end.
+        val other = open(PdfSource { PdfOpening.Opened(SamplePdf("Invoice.pdf", pageCount = 2)) }, settings)
+        assertEquals(0, other.model.page)
+        other.window.dispose()
+        settings.setLines("places", listOf("30\t${SamplePdf().id}"))
+        assertEquals(11, open(settings = settings).model.page)
+    }
+
+    @Test
+    fun thePageNumberOpensAJumpByNumber() {
+        val (window, model) = open().let { it.window to it.model }
+        window.click("page-number")
+        window.settle()
+        assertTrue(window.shows("Go to page"))
+        model.jumpText = "13"
+        window.settle()
+        assertTrue(window.shows("This document has 12 pages."))
+        assertNull(model.jumpTarget)
+        model.jump()
+        assertTrue(model.jumping, "a page that is none keeps the dialog")
+        model.jumpText = "7"
+        window.settle()
+        window.click("jump")
+        window.settle()
+        assertFalse(model.jumping)
+        assertEquals(6, model.page)
+        assertTrue(window.shows("7 / 12"))
+    }
+
+    @Test
+    fun allPagesShowSmallAndATapGoesThere() {
+        val (window, model) = open().let { it.window to it.model }
+        window.click("all-pages")
+        window.slide()
+        assertEquals(PdfScreen.Pages, model.nav.top)
+        assertTrue(window.shows("Pages"))
+        window.click("tile-7")
+        window.slide()
+        assertEquals(PdfScreen.Reader, model.nav.top)
+        assertEquals(7, model.page)
+        assertTrue(window.shows("8 / 12"))
+    }
+
+    @Test
+    fun theSearchMarksWhatItFindsAndWalksThroughIt() {
+        val sample = SamplePdf()
+        val (window, model) = open(PdfSource { PdfOpening.Opened(sample) }).let { it.window to it.model }
+        window.click("search")
+        window.settle()
+        assertTrue(model.searching)
+
+        model.search("LIST")
+        window.settle()
+        assertEquals(emptyList<String>(), sample.searched, "the document is read a moment after the last key")
+        assertTrue(window.shows("..."))
+        window.advance(PdfModel.SEARCH_DELAY_MILLIS + 10)
+        window.renderFrame()
+        assertEquals(listOf("LIST"), sample.searched)
+        val matches = model.matches!!
+        assertTrue(matches.size > 2, "the handbook speaks of lists on several pages")
+        assertEquals(matches.first().page, model.page, "the reader goes to the first place")
+        assertTrue(window.shows("1 of ${matches.size}"))
+        assertEquals(matches.count { it.page == model.page }, model.matchesOn(model.page).size)
+
+        window.click("match-next")
+        window.settle()
+        assertEquals(1, model.found)
+        assertEquals(matches[1].page, model.page)
+        window.click("match-previous")
+        window.click("match-previous")
+        window.settle()
+        assertEquals(matches.lastIndex, model.found, "back from the first is the last")
+        assertEquals(matches.last().page, model.page)
+
+        model.search("zebra")
+        window.advance(PdfModel.SEARCH_DELAY_MILLIS + 10)
+        window.renderFrame()
+        assertTrue(window.shows("None"))
+
+        window.click("search-close")
+        window.settle()
+        assertFalse(model.searching)
+        assertNull(model.matches)
+        assertEquals("", model.query)
+    }
+
+    @Test
+    fun aSearchStartsFromThePageShown() {
+        val sample = SamplePdf()
+        val (window, model) = open(PdfSource { PdfOpening.Opened(sample) }).let { it.window to it.model }
+        model.show(6)
+        model.openSearch()
+        model.search("list")
+        window.advance(PdfModel.SEARCH_DELAY_MILLIS + 10)
+        val matches = model.matches!!
+        assertTrue(matches.first().page < 6)
+        assertTrue(model.match!!.page >= 6)
+        assertEquals(matches.indexOfFirst { it.page >= 6 }, model.found)
+    }
+
+    @Test
+    fun aPhoneThatCannotReadTextSaysSo() {
+        val sample = SamplePdf(searchable = false)
+        val (window, model) = open(PdfSource { PdfOpening.Opened(sample) }).let { it.window to it.model }
+        window.click("search")
+        window.settle()
+        assertTrue(window.shows("Searching the text needs Android 15."))
+        window.click("search-close")
+        assertFalse(model.searching)
+    }
+
+    @Test
+    fun aLockedDocumentAsksForItsPassword() {
+        val source = PdfSource { password -> if (password == "open sesame") PdfOpening.Opened(SamplePdf()) else PdfOpening.Locked }
+        val (window, model) = open(source).let { it.window to it.model }
+        assertTrue(window.shows("This document is locked"))
+        assertTrue(window.shows("It opens with its password."))
+        model.unlock("")
+        assertIs<PdfStatus.Locked>(model.status, "no password is no try")
+        model.unlock("guess")
+        window.settle()
+        assertTrue(window.shows("That password did not open it."))
+        model.unlock("open sesame")
+        window.settle()
+        assertTrue(window.shows("1 / 12"))
+    }
+
+    @Test
+    fun whatCannotBeOpenedSaysWhy() {
+        val failed = open(PdfSource { PdfOpening.Failed("It is not a PDF.") })
+        assertTrue(failed.window.shows("This document cannot be opened"))
+        assertTrue(failed.window.shows("It is not a PDF."))
+        failed.window.dispose()
+
+        val broken = open(PdfSource { throw java.io.IOException("EBADF") })
+        assertTrue(broken.window.shows("It could not be read."))
+        assertFalse(broken.window.shows("EBADF"))
+        broken.window.dispose()
+
+        val empty = open(PdfSource { PdfOpening.Opened(SamplePdf(pageCount = 0)) })
+        assertTrue(empty.window.shows("It has no pages."))
+    }
+
+    @Test
+    fun startedByItselfItOffersToChooseADocument() {
+        var picks = 0
+        val picker = PdfPicker {
+            picks++
+            if (picks == 1) null else PdfSource { PdfOpening.Opened(SamplePdf("Ticket.pdf", pageCount = 1)) }
+        }
+        val (window, model) = open(source = null, picker = picker).let { it.window to it.model }
+        assertTrue(window.shows("No document open"))
+        window.click("pick")
+        window.settle()
+        assertIs<PdfStatus.Empty>(model.status, "the picker left without a choice")
+        window.click("pick")
+        window.settle()
+        assertTrue(window.shows("Ticket.pdf"))
+        assertTrue(window.shows("1 / 1"))
+    }
+
+    @Test
+    fun anotherDocumentTakesThePlaceOfTheOpenOne() {
+        val first = SamplePdf()
+        val (window, model) = open(PdfSource { PdfOpening.Opened(first) }).let { it.window to it.model }
+        model.show(3)
+        model.openSearch()
+        model.openPages()
+        window.slide()
+        model.open(PdfSource { PdfOpening.Opened(SamplePdf("Invoice.pdf", pageCount = 2)) })
+        window.slide()
+        assertTrue(first.closed)
+        assertEquals(PdfScreen.Reader, model.nav.top)
+        assertFalse(model.searching)
+        assertTrue(window.shows("Invoice.pdf"))
+        assertTrue(window.shows("1 / 2"))
+
+        val second = model.document as SamplePdf
+        model.release()
+        assertTrue(second.closed)
+    }
+
+    @Test
+    fun aZoomedPageAsksForASharperPicture() {
+        val asked = ArrayList<Pair<Int, Int>>()
+        val sample = SamplePdf(pictures = { document, page, detail ->
+            asked.add(page to detail)
+            object : ImageRequest() {
+                override val key: Any = Triple(document.id, page, detail)
+                override suspend fun load(width: Int, height: Int): Image? = null
+            }
+        })
+        val opened = open(PdfSource { PdfOpening.Opened(sample) })
+        assertTrue(0 to 1 in asked)
+        assertTrue(asked.none { it.second > 1 }, "at the screen's size one picture is enough")
+
+        asked.clear()
+        opened.view.sharpen(0, 2.4f)
+        opened.window.settle()
+        assertTrue(0 to 1 in asked, "the first picture stays under the sharper one")
+        assertTrue(0 to 3 in asked)
+
+        // A little more zoom is the same step, the page's own size needs none, and no zoom
+        // asks past the cap.
+        asked.clear()
+        opened.view.sharpen(0, 2.9f)
+        opened.window.settle()
+        assertEquals(emptyList<Pair<Int, Int>>(), asked, "nothing changed, nothing is rendered again")
+        opened.view.sharpen(0, 6f)
+        opened.window.settle()
+        assertTrue(0 to PdfView.MAX_DETAIL in asked)
+        asked.clear()
+        opened.view.sharpen(0, 1f)
+        opened.window.settle()
+        assertTrue(asked.none { it.second > 1 })
+    }
+
+    @Test
+    fun backClosesWhatIsOpenFromTheTopDown() {
+        val (window, model) = open().let { it.window to it.model }
+        model.openSearch()
+        model.openPages()
+        window.slide()
+        model.openJump()
+        assertTrue(model.back())
+        assertFalse(model.jumping)
+        assertTrue(model.back())
+        window.slide()
+        assertEquals(PdfScreen.Reader, model.nav.top)
+        assertTrue(model.searching)
+        assertTrue(model.back())
+        assertFalse(model.searching)
+        assertFalse(model.back(), "nothing left to close: the app goes")
+    }
+
+    @Test
+    fun aPageLiesAsLargeAsFitsInTheMiddle() {
+        val upright = fitted(PdfPage(595f, 842f), 400f, 842f)
+        assertEquals(Rect(0f, (842f - 400f * 842f / 595f) / 2f, 400f, 400f * 842f / 595f), upright)
+        val lying = fitted(PdfPage(842f, 595f), 842f, 1000f)
+        assertEquals(Rect(0f, 202.5f, 842f, 595f), lying)
+        assertEquals(Rect(0f, 0f, 0f, 0f), fitted(PdfPage(0f, 0f), 100f, 100f))
+    }
+}

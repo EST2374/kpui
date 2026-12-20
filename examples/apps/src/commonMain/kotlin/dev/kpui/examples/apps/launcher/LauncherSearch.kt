@@ -64,7 +64,12 @@ fun rankApps(apps: List<LauncherApp>, query: String, launches: Map<String, Int>)
     if (q.isEmpty()) return apps
     return apps.filter { it.label.contains(q, ignoreCase = true) }
         .sortedWith(
-            compareBy<LauncherApp> { app -> if (app.label.split(' ').any { it.startsWith(q, ignoreCase = true) }) 0 else 1 }
+            compareBy<LauncherApp> { app ->
+                // The label as a whole too: "google m" starts "Google Maps" and none of its words.
+                val starts = app.label.startsWith(q, ignoreCase = true) ||
+                    app.label.split(' ').any { it.startsWith(q, ignoreCase = true) }
+                if (starts) 0 else 1
+            }
                 .thenByDescending { launches[it.id] ?: 0 },
         )
 }
