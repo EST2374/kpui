@@ -127,6 +127,18 @@ private class Loader : Entity() {
     fun start() = launch { value = 1; yield(); value = 2 }
 }
 
+/** A row of a list with a height of its own, which counts how often it renders. */
+private class ListRow : View() {
+    var label by state("")
+    var height by state(10)
+    var renders = 0
+
+    override fun render(): Element {
+        renders++
+        return div { h(height.px); text(label) }
+    }
+}
+
 /** A row a parent shows with `child(key, ...)`: [label] comes from the parent, [clicks] is its own. */
 private class KeyedRow : View() {
     var label by state("")
@@ -438,6 +450,18 @@ class WindowTest {
     }
 
     @Test
+    fun aWaitWithoutAnEndDoesNotEndOnTheVirtualClock() {
+        val clock = VirtualClock()
+        val scope = CoroutineScope(clock)
+        clock.advance(10)
+        // Long.MAX_VALUE from a clock that has moved is past what a Long holds: not "due long ago".
+        var finished: Boolean? = false
+        scope.launch { finished = withTimeoutOrNull(Long.MAX_VALUE) { delay(100); true } }
+        clock.advance(1_000)
+        assertEquals(true, finished, "the timeout did not fire")
+    }
+
+    @Test
     fun aModelThatWaitsIsTestedThroughTheWindowWithTheVirtualClock() {
         val clock = VirtualClock()
         Kpui.uiDispatcher = clock
@@ -641,6 +665,30 @@ class WindowTest {
         window.keyDown(Keys.Tab, Modifiers(shift = true))
         window.keyDown(Keys.Enter)
         assertEquals(listOf("first", "second", "first"), view.log)
+    }
+
+    @Test
+    fun tabGoesOnFromAFocusedElementThatIsNoTabStop() {
+        val (window, view, _) = window {
+            div {
+                col()
+                div { size(20.px); focusable(); onClick { log.add("first") } }
+                readOnlyText("read me") { w(100.px) }
+                div { size(20.px); focusable(); onClick { log.add("second") } }
+            }
+        }
+        // A click focuses the text that only shows, to select in it; Tab passes it by, and goes
+        // on to what comes after it, not back to the window's first element.
+        window.click(10f, 25f)
+        window.redraw()
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("second"), view.log)
+        window.click(10f, 25f)
+        window.redraw()
+        window.keyDown(Keys.Tab, Modifiers(shift = true))
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("second", "first"), view.log)
     }
 
     @Test
@@ -1576,6 +1624,28 @@ class WindowTest {
     }
 
     @Test
+    fun altGrWithALetterTypesItAndIsNoShortcut() {
+        val (window, view, host) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        window.textInput("abc")
+        host.clipboardText = "pasted"
+        // Windows reports AltGr as Control and Alt. On a Polish keyboard AltGr with A, C, X and
+        // V types letters: the key comes first, then the character it made.
+        val altGr = Modifiers(control = true, alt = true)
+        assertFalse(window.keyDown("a", altGr), "not select all")
+        window.textInput("ą")
+        assertEquals("abcą", view.text, "the letter did not replace a selection of everything")
+        window.keyDown("a", Modifiers(control = true))
+        assertFalse(window.keyDown("x", altGr), "not cut")
+        assertFalse(window.keyDown("c", altGr), "not copy")
+        assertFalse(window.keyDown("v", altGr), "not paste")
+        assertEquals("abcą", view.text)
+        assertEquals("pasted", host.clipboardText)
+    }
+
+    @Test
     fun aPasswordShowsDotsAndKeepsItsTextInside() {
         val (window, view, host) = window {
             div { textInput(text, { text = it }) { w(150.px); password(); placeholder("Token") } }
@@ -1927,6 +1997,19 @@ class WindowTest {
         window.deleteSurroundingText(1, 0, codePoints = true)
         assertEquals("ab", view.text)
         assertEquals(ImeText("ab", 1, 1), window.imeText)
+        // "Everything before and after", as input methods clear a field: the largest numbers
+        // there are must not wrap around to nothing.
+        window.textInput("cdef")
+        window.setImeSelection(3, 3)
+        window.deleteSurroundingText(0, Int.MAX_VALUE)
+        assertEquals("acd", view.text)
+        window.setImeSelection(1, 1)
+        window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE)
+        assertEquals("", view.text)
+        window.textInput("a😀b")
+        window.setImeSelection(1, 1)
+        window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE, codePoints = true)
+        assertEquals("", view.text)
     }
 
     @Test
@@ -1958,6 +2041,10 @@ class WindowTest {
         assertFalse(window.setCompositionRange(0, 1))
         assertTrue(window.deleteSurroundingText(2, 1))
         assertEquals(listOf("key ${Keys.Backspace}", "key ${Keys.Backspace}", "key ${Keys.Delete}"), view.log)
+        // An input method that clears the field asks for more than any text holds: the keys end.
+        view.log.clear()
+        assertTrue(window.deleteSurroundingText(Int.MAX_VALUE, 0))
+        assertEquals(4096, view.log.size)
     }
 
     // A long text of its own, of which input methods see the part from 100 on: an editor's
@@ -4010,6 +4097,164 @@ class WindowTest {
         window.scroll(10f, 10f, 0f, -10_000f)
         assertTrue("Row 0" in window.redraw().texts())
         assertTrue(rows.getValue(0) !== first, "a row that comes back is a new view")
+        window.dispose()
+    }
+
+    @Test
+    fun aListScrollsOnAfterItsOnlyRowThatIsAViewIsOutOfSight() {
+        // A header that is a view above rows that are not: scrolled away, the list's view
+        // embeds no view any more, and is laid out again with every step.
+        val header = KeyedRow().also { it.label = "Header" }
+        val (window, _) = window {
+            div {
+                sizeFull()
+                uniformList(count = 200, itemHeight = 10.px, block = { sizeFull() }) { index ->
+                    if (index == 0) child(header) else text("Row $index")
+                }
+            }
+        }
+        assertTrue("Header" in window.scene.texts())
+        // Out of sight in one step, as a flick or a jump to the end takes it.
+        window.scroll(10f, 10f, 0f, 600f)
+        window.redraw()
+        repeat(3) {
+            window.scroll(10f, 10f, 0f, 100f)
+            window.redraw()
+        }
+        assertTrue("Row 90" in window.redraw().texts())
+        // And back to it.
+        window.scroll(10f, 10f, 0f, -10_000f)
+        assertTrue("Header" in window.redraw().texts())
+        window.dispose()
+    }
+
+    @Test
+    fun aRowThatChangesByItselfFindsTheListWithNewBoxesForTheRowsOutOfSight() {
+        // The rows are views of several heights. Scrolling brings two more of them in below
+        // the bottom edge; the list learns their heights when it paints, and with them a new
+        // guess for the rows it does not show. Then one row changes by itself: only the way to
+        // it is laid out, on which the list makes new boxes above and below its rows. They
+        // have to be laid out too, although no mark leads to them.
+        val rows = HashMap<Int, ListRow>()
+        val (window, view) = window {
+            div {
+                sizeFull(); col()
+                text("Shown $count times")
+                list(count = 100, estimatedHeight = 10.px, block = { flex1() }) { index ->
+                    child(index, ::ListRow) { it.label = "Row $index"; it.height = 10 + index % 7 * 3; rows[index] = it }
+                }
+            }
+        }
+        // Rendered again, the list knows the heights of its rows and measures none.
+        view.count++
+        window.redraw()
+        window.scroll(50f, 100f, 0f, 40f)
+        assertTrue("Row 15" !in window.redraw().texts().take(12), "came in below the edge")
+        rows.getValue(5).label = "Changed"
+        val texts = window.redraw().texts()
+        assertTrue("Changed" in texts && "Row 6" in texts, "painted with the row that changed: $texts")
+        window.dispose()
+    }
+
+    @Test
+    fun aRowOfAListThatIsAViewRendersOnceAndChangesByItself() {
+        // A list measures the rows that come into view and then places them: two layouts of
+        // the same element in one frame, which is not the view shown at two places.
+        val rows = HashMap<Int, ListRow>()
+        val beside = CountingDiv().apply { h(10.px) }
+        val (window, _) = window {
+            div {
+                sizeFull(); col()
+                child(beside)
+                list(count = 100, estimatedHeight = 10.px, block = { flex1() }) { index ->
+                    child(index, ::ListRow) { it.label = "Row $index"; it.height = 10 + index % 7 * 3; rows[index] = it }
+                }
+            }
+        }
+        assertTrue("Row 5" in window.redraw().texts())
+        assertEquals(setOf(1), rows.values.map { it.renders }.toSet(), "each row rendered once")
+        window.scroll(50f, 100f, 0f, 150f)
+        assertTrue("Row 18" in window.redraw().texts())
+        assertEquals(setOf(1), rows.values.map { it.renders }.toSet(), "and so did those that scrolled in")
+
+        // So the view around the list is not laid out in full when one row changes.
+        beside.layouts = 0
+        rows.getValue(12).label = "Changed"
+        assertTrue("Changed" in window.redraw().texts())
+        assertEquals(2, rows.getValue(12).renders)
+        assertEquals(1, rows.getValue(13).renders)
+        assertEquals(0, beside.layouts, "only the way to the row is visited")
+        window.dispose()
+    }
+
+    @Test
+    fun rowsAListMeasuredFromTheBottomUpAreRepaintedInTheirPlaces() {
+        // Scrolling back, a list measures the rows that come in at the top from the lowest one
+        // up and then places them from the top down. Two of them that change by themselves are
+        // painted into the picture of the view around the list, which is taken apart in the
+        // order the rows were placed in.
+        val rows = HashMap<Int, ListRow>()
+        val (window, _) = window {
+            div {
+                sizeFull(); col()
+                list(count = 100, estimatedHeight = 10.px, block = { flex1() }) { index ->
+                    child(index, ::ListRow) { it.label = "Row $index"; it.height = 10 + index % 7 * 3; rows[index] = it }
+                }
+            }
+        }
+        window.scroll(50f, 100f, 0f, 2000f)
+        window.redraw()
+        window.redraw()
+        window.scroll(50f, 100f, 0f, -150f)
+        window.redraw()
+        // The first change after scrolling has the view around the list painted in full, from
+        // the pictures of the rows; that is the picture the next changes are painted into.
+        // What is in sight, with where it is: rows above and below the edges may be left out.
+        fun shown() = window.scene.ops.filterIsInstance<DrawOp.Text>()
+            .filter { it.y + it.layout.height > 0f && it.y < 200f }.map { it.layout.text to it.y }
+        val first = shown()[0].first.removePrefix("Row ").toInt()
+        rows.getValue(first + 4).label = "Row ${first + 4}!"
+        window.redraw()
+        val before = shown()
+        assertTrue(first < 90 && before.any { it.first == "Row ${first + 4}!" }, "rows came in at the top: $before")
+        rows.getValue(first + 1).label = "First"
+        rows.getValue(first + 2).label = "Second"
+        window.redraw()
+        val expected = before.map { (text, y) ->
+            (if (text == "Row ${first + 1}") "First" else if (text == "Row ${first + 2}") "Second" else text) to y
+        }
+        assertEquals(expected, shown())
+        assertEquals(1, rows.getValue(first + 3).renders)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewInsideAViewThatWasScrolledIsPaintedWhereItIsNow() {
+        // A group of rows, each a view, in a scroll container. Scrolling moves the group's
+        // picture as a whole. A row that changes afterwards (the one that comes under the
+        // pointer lights up) is painted alone into that picture, at the place it has now and
+        // not at the one it had when the picture was taken.
+        val rows = List(4) { index ->
+            CountingView { div { id("row"); h(12.px); bg(rgb(0x100 + index)); hover { bg(rgb(0xFFFFFF)) }; text("Row $index") } }
+        }
+        val group = CountingView { div { col(); div { h(10.px); text("Group") }; for (row in rows) child(row) } }
+        val (window, _) = window {
+            div {
+                size(100.px, 50.px); overflowYScroll()
+                child(group)
+                div { h(200.px) }
+            }
+        }
+        fun tops() = window.scene.quads().filter { it.bounds.height == 12f }.map { it.bounds.y to it.fill }
+        window.mouseMove(10f, 30f)
+        window.redraw()
+        assertEquals(listOf(10f to rgb(0x100), 22f to rgb(0xFFFFFF), 34f to rgb(0x102), 46f to rgb(0x103)), tops())
+        // Seven pixels up: the third row is under the pointer now.
+        window.scroll(10f, 30f, 0f, 7f)
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf(3f to rgb(0x100), 15f to rgb(0x101), 27f to rgb(0xFFFFFF), 39f to rgb(0x103)), tops())
+        assertEquals(listOf(1, 1, 1, 1, 1), (rows + group).map { it.renders }, "nothing rendered for that")
         window.dispose()
     }
 

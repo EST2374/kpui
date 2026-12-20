@@ -38,6 +38,7 @@ new contributors.
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
+| What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |

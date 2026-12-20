@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.Facing
 import dev.kpui.examples.apps.camera.Flash
 import dev.kpui.examples.apps.camera.SampleCamera
+import dev.kpui.examples.apps.camera.CodeAction
 import dev.kpui.examples.apps.camera.ScannedCode
 import dev.kpui.examples.apps.camera.SelfTimer
 import kotlin.test.AfterTest
@@ -323,6 +324,31 @@ class CameraTest {
         assertEquals(48.2, (ScannedCode.read("geo:48.2,16.37") as ScannedCode.Place).latitude)
         assertIs<ScannedCode.Text>(ScannedCode.read("geo:nowhere"))
         assertIs<ScannedCode.Text>(ScannedCode.read("just words"))
+    }
+
+    @Test
+    fun passkeysAndOtherModernCodesAreRecognised() {
+        val passkey = ScannedCode.read("FIDO:/1234567890123456789012345678901234567890")
+        assertIs<ScannedCode.Passkey>(passkey)
+        assertEquals(CodeAction.SignIn, passkey.action)
+        val otp = ScannedCode.read("otpauth://totp/Example%20Co:alice@example.org?secret=JBSWY3DPEHPK3PXP&issuer=Example%20Co")
+        assertIs<ScannedCode.OneTimeCodes>(otp)
+        assertEquals("Example Co · alice@example.org", otp.detail)
+        assertFalse("JBSWY3DPEHPK3PXP" in otp.detail, "the secret stays out of the chip")
+        assertIs<ScannedCode.Text>(ScannedCode.read("otpauth://totp/x"), "no secret, no key")
+        val sms = ScannedCode.read("SMSTO:+4312345:Hello there") as ScannedCode.Sms
+        assertEquals("+4312345", sms.number)
+        assertEquals("Hello there", sms.message)
+        assertEquals("Hi you", (ScannedCode.read("sms:+4312345?body=Hi%20you") as ScannedCode.Sms).message)
+        val card = ScannedCode.read("BEGIN:VCARD\r\nVERSION:3.0\r\nN:Muster;Anna\r\nTEL;TYPE=cell:+43 660 1234\r\nEMAIL:anna@example.org\r\nEND:VCARD")
+        assertIs<ScannedCode.Contact>(card)
+        assertEquals("Anna Muster", card.name)
+        assertEquals("+43 660 1234", card.phone)
+        assertEquals("Anna Muster", (ScannedCode.read("MECARD:N:Muster,Anna;TEL:+431;;") as ScannedCode.Contact).name)
+        val event = ScannedCode.read("BEGIN:VEVENT\nSUMMARY:Christmas dinner\nDTSTART:20261224T180000\nLOCATION:Vienna\nEND:VEVENT")
+        assertIs<ScannedCode.Event>(event)
+        assertEquals("Christmas dinner · 2026-12-24 18:00", event.detail)
+        assertEquals(CodeAction.Add, event.action)
     }
 
     @Test

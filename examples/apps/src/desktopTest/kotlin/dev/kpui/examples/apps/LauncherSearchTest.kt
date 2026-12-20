@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.launcher.Calculator
+import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -11,6 +12,7 @@ import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.SearchResult
+import dev.kpui.examples.apps.launcher.rankApps
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -45,6 +47,16 @@ class LauncherSearchTest {
     }
 
     private fun labels() = model.visibleApps.map { it.label }
+
+    @Test
+    fun aQueryOfTwoWordsThatStartsALabelRanksItFirst() {
+        fun app(label: String) = LauncherApp(label.lowercase().replace(' ', '.'), label, 0f)
+        val apps = listOf(app("Old Play Music"), app("Play Music"), app("Play Store"))
+        // The app opened most would come first if "play m" started no label.
+        val launches = mapOf("old.play.music" to 9)
+        assertEquals(listOf("Play Music", "Old Play Music"), rankApps(apps, "play m", launches).map { it.label })
+        assertEquals(listOf("Old Play Music", "Play Music", "Play Store"), rankApps(apps, "play", launches).map { it.label })
+    }
 
     @Test
     fun calculatorAnswersArithmeticOnly() {

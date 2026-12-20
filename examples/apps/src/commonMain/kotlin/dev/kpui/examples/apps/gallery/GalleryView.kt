@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import kotlin.math.abs
@@ -14,8 +15,8 @@ import kotlinx.coroutines.delay
 
 /** The gallery's light and dark theme, starting in [mode]: the phone's own gallery is plain. */
 fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(rgb(0x3B6FE0)),
-    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)),
+    light = Theme.light().withAccent(rgb(0x3B6FE0)).withAppNavigation(),
+    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)).withAppNavigation(),
     mode = mode,
 )
 
@@ -162,23 +163,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     }
 
     // The two pages, as the phone's gallery has them at the bottom.
-    private fun ParentElement.tabBar() = div {
-        id("gallery-tabs")
-        row(); justifyCenter(); gap(8.px); h(60.px); flexNone(); py(6.px)
-        tab("tab-photos", AppIcons.Photo, "Photos", GalleryTab.Photos)
-        tab("tab-albums", GalleryIcons.Albums, "Albums", GalleryTab.Albums)
-    }
+    private fun ParentElement.tabBar() =
+        navigationBar(style = { id("gallery-tabs"); justifyCenter(); gap(8.px); py(6.px) }) {
+            tab("tab-photos", AppIcons.Photo, "Photos", GalleryTab.Photos)
+            tab("tab-albums", GalleryIcons.Albums, "Albums", GalleryTab.Albums)
+        }
 
-    private fun ParentElement.tab(key: String, path: String, label: String, page: GalleryTab) = div {
-        id(key); w(96.px); col(); center(); gap(3.px); cursorPointer()
-        role(Role.Tab); label(label)
-        onClick { model.show(page) }
-        val chosen = model.tab == page
-        if (chosen) drop(theme.palette.surface, 16f)
-        val color = if (chosen) theme.palette.text else theme.palette.textMuted
-        icon(path) { size(22.px); stroke(1.8f); color(color) }
-        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
-    }
+    // Two tabs do not share the bar: they stand in its middle, 96 pixels each.
+    private fun ParentElement.tab(key: String, path: String, label: String, page: GalleryTab) =
+        navigationItem(label, path, selected = model.tab == page, style = { id(key); flexNone(); basis(96.px); gap(3.px) }) {
+            model.show(page)
+        }
 
     // -----------------------------------------------------------------------------------------
     // The albums (G4): a card for each, its newest photo as the cover, two a row on a phone.

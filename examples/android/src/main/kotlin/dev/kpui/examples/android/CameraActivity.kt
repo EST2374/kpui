@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Toast
@@ -91,6 +93,26 @@ class CameraActivity : Activity() {
             is ScannedCode.Place -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:${code.latitude},${code.longitude}?q=${code.latitude},${code.longitude}"))
             // Joining needs the system's question; the Wi-Fi settings are one tap from it.
             is ScannedCode.Wifi -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            // The system finishes a passkey sign-in (Google Play services on Android 14+ hands
+            // it to the passkey provider); the phone's own camera does the same.
+            is ScannedCode.Passkey -> Intent(Intent.ACTION_VIEW, Uri.parse(code.text.trim()))
+            // An authenticator app (Google Authenticator, Aegis, 2FAS, ...) takes otpauth links.
+            is ScannedCode.OneTimeCodes -> Intent(Intent.ACTION_VIEW, Uri.parse(code.text.trim()))
+            is ScannedCode.Sms -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", code.number, null))
+                .putExtra("sms_body", code.message)
+            is ScannedCode.Contact -> Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE)
+                .putExtra(ContactsContract.Intents.Insert.NAME, code.name)
+                .apply {
+                    code.phone?.let { putExtra(ContactsContract.Intents.Insert.PHONE, it) }
+                    code.email?.let { putExtra(ContactsContract.Intents.Insert.EMAIL, it) }
+                }
+            is ScannedCode.Event -> Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE, code.summary)
+                .apply {
+                    code.location?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
+                    millisOf(code.start)?.let { putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
+                    millisOf(code.end)?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+                }
             is ScannedCode.Text -> return
         }
         try {
@@ -100,6 +122,17 @@ class CameraActivity : Activity() {
         } catch (e: SecurityException) {
             Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** An iCalendar time ("20261224T180000", "...Z" in UTC, or a day) in milliseconds, or `null`. */
+    private fun millisOf(value: String?): Long? {
+        if (value == null) return null
+        val utc = value.endsWith("Z")
+        val digits = value.removeSuffix("Z")
+        val pattern = if ('T' in digits) "yyyyMMdd'T'HHmmss" else "yyyyMMdd"
+        val format = java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT)
+        if (utc) format.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return runCatching { format.parse(digits)?.time }.getOrNull()
     }
 
     /** kpui Photos, when the library has nothing to show yet. */

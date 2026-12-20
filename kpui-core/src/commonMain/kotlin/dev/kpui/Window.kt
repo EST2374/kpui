@@ -1408,6 +1408,24 @@ class Window(private val host: WindowHost, private val root: View) {
         return cache
     }
 
+    /**
+     * Whether [cache] was rendered or taken in earlier in this frame and is still what its view
+     * shows: then an element that is laid out once more has its layout already.
+     */
+    internal fun laidOutInThisFrame(cache: ViewCache): Boolean =
+        cache.lastFrame == frame && cache.registered && cache.window === this && cache.isCurrent()
+
+    /**
+     * Lists [cache], which is laid out a second time in this frame ([laidOutInThisFrame]), among
+     * the views of the one around it once more: after those placed before it, which is the
+     * order they paint in and the picture is taken apart by. A list measures its rows in
+     * another order than it places them in.
+     */
+    internal fun takeInAgain(cache: ViewCache) {
+        val outer = currentView ?: return
+        if (partialWalk) takeIn(cache) else outer.addChild(cache)
+    }
+
     /** `null` for [keptView], saying why to the inspector if it is on. */
     private fun renders(why: String): ViewCache? {
         inspector?.renderReason = why
@@ -1740,6 +1758,7 @@ class Window(private val host: WindowHost, private val root: View) {
         // copied part; the few views that have open ones paint in full instead.
         if (!cache.popovers.isNullOrEmpty()) return false
         val map = cache.pictureMap ?: return false
+        if (!map.inOrder) return false
         val children = cache.children ?: return false
         if (cache.paintedPass != cache.node?.layoutPass) return false
         if (x != cache.opsX || y != cache.opsY || x != cache.hitboxX || y != cache.hitboxY) return false
@@ -1757,6 +1776,9 @@ class Window(private val host: WindowHost, private val root: View) {
         for (i in 0 until unique) {
             val slot = slots[i]
             if (slot >= cache.childCount || !map.isRecorded(slot)) return false
+            // A clip of this view's own around the view was recorded as what the clips around
+            // this view left of it. Once the picture has moved under those, that is not known.
+            if (map.depth(slot) > 0 && map.movedSince(slot)) return false
             val child = children[slot] ?: return false
             if (child.element == null) return false
             for (kind in 0 until PictureMap.KINDS) {
@@ -1908,6 +1930,9 @@ class Window(private val host: WindowHost, private val root: View) {
         if (visible) {
             if (opsDx != 0f || opsDy != 0f) {
                 cache.translateOps(opsDx, opsDy, scale)
+                // The views in the picture moved with it: one of them that changes later is
+                // painted into it from where it is then (repaintAround).
+                cache.pictureMap?.moved(opsDx, opsDy)
                 cache.opsX = x
                 cache.opsY = y
             }
@@ -2080,16 +2105,30 @@ class Window(private val host: WindowHost, private val root: View) {
         val trap = focusTrap()
         val first = trap?.boxFirst ?: 0
         val end = trap?.boxEnd ?: hitboxes.size
+        // How many candidates were painted before the focused element, when it is none itself.
+        var before = -1
         for (i in first until end) {
             val element = hitboxes.elements[i] ?: continue
+            val id = hitboxes.ids[i] ?: continue
+            if (id == focused) before = candidates.size
             // Text that only shows takes focus by a click, to select, but Tab passes it by.
-            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) hitboxes.ids[i]?.let { candidates.add(it) }
+            if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) candidates.add(id)
         }
         // The popover's box holds focus only when nothing in it can.
-        if (trap != null && candidates.size > 1) candidates.remove(trap.boxId)
+        if (trap != null && candidates.size > 1) {
+            val box = candidates.indexOf(trap.boxId)
+            if (box >= 0) {
+                candidates.removeAt(box)
+                if (box < before) before--
+            }
+        }
         if (candidates.isEmpty()) return
         val index = candidates.indexOfFirst { it == focused }
         val next = when {
+            // Focus is on something Tab does not stop at (text that only shows, which a click
+            // focused, or an element disabled since): Tab goes on from where it is, not from
+            // the window's first element.
+            index < 0 && before >= 0 -> if (forward) before % candidates.size else (before - 1 + candidates.size) % candidates.size
             index < 0 -> if (forward) 0 else candidates.lastIndex
             forward -> (index + 1) % candidates.size
             else -> (index - 1 + candidates.size) % candidates.size
@@ -3832,8 +3871,11 @@ class Window(private val host: WindowHost, private val root: View) {
         val input = imeTarget()
         if (input == null) {
             if (textTarget() == null) return false
-            repeat(before.coerceAtLeast(0)) { keyDown(Keys.Backspace) }
-            repeat(after.coerceAtLeast(0)) { keyDown(Keys.Delete) }
+            // How much text there is, is not known here: an input method that clears a field
+            // with "everything before and after" (Int.MAX_VALUE) gets as many keys as a long
+            // text has characters, not two thousand million.
+            repeat(before.coerceIn(0, MAX_DELETE_KEYS)) { keyDown(Keys.Backspace) }
+            repeat(after.coerceIn(0, MAX_DELETE_KEYS)) { keyDown(Keys.Delete) }
             return true
         }
         echo = null
@@ -3843,12 +3885,16 @@ class Window(private val host: WindowHost, private val root: View) {
         val text = state.text
         var from = start
         var to = end
+        // No more than there is: input methods clear a field with Int.MAX_VALUE each way, which
+        // added to an offset would wrap around to "nothing after".
+        val before = before.coerceIn(0, max(0, start))
+        val after = after.coerceIn(0, max(0, text.length - end))
         if (codePoints) {
-            repeat(before.coerceAtLeast(0)) { if (from > 0) from -= if (from >= 2 && text[from - 1].isLowSurrogate() && text[from - 2].isHighSurrogate()) 2 else 1 }
-            repeat(after.coerceAtLeast(0)) { if (to < text.length) to += if (to + 1 < text.length && text[to].isHighSurrogate() && text[to + 1].isLowSurrogate()) 2 else 1 }
+            repeat(before) { if (from > 0) from -= if (from >= 2 && text[from - 1].isLowSurrogate() && text[from - 2].isHighSurrogate()) 2 else 1 }
+            repeat(after) { if (to < text.length) to += if (to + 1 < text.length && text[to].isHighSurrogate() && text[to + 1].isLowSurrogate()) 2 else 1 }
         } else {
-            from = (start - before.coerceAtLeast(0)).coerceAtLeast(0)
-            to = (end + after.coerceAtLeast(0)).coerceAtMost(text.length)
+            from = start - before
+            to = end + after
         }
         input.imeDelete(start - from, to - end)
         return true
@@ -3897,6 +3943,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Space kept around an element that is scrolled into view, in logical pixels. */
         const val REVEAL_MARGIN = 8f
+
+        /**
+         * The most Backspace or Delete keys [deleteSurroundingText] sends an element whose text
+         * it cannot read, however many characters the input method asked for.
+         */
+        const val MAX_DELETE_KEYS = 4096
 
         /** How far a screen reader's "scroll forward" moves a container, in parts of what it shows. */
         const val PAGE_FRACTION = 0.8f

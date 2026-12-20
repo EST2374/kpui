@@ -15,9 +15,13 @@ import android.telephony.SubscriptionManager
 import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.apps.messages.ChatArrival
+import dev.kpui.examples.apps.messages.ChatCapture
+import dev.kpui.examples.apps.messages.ChatMessages
 import dev.kpui.examples.apps.messages.MessageArrival
 import dev.kpui.examples.apps.messages.MessageNotifier
 import dev.kpui.examples.apps.messages.SmsPart
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,10 +40,17 @@ object Messaging {
     private var made: Made? = null
 
     class Made(context: Context) {
-        val store = AndroidMessages(context, AndroidContacts(context))
+        /** The phone's SMS and MMS. */
+        val sms = AndroidMessages(context, AndroidContacts(context))
+
+        /** The same together with the chats seen in the notifications of the phone's own app (S8). */
+        val store = ChatMessages(
+            sms, ChatCapture(AndroidChatFile(File(context.filesDir, "chats.log"))), ChatNotificationListener.actions(context),
+        ) { System.currentTimeMillis() }
         private val host = AndroidNotifications(context, smallIcon = R.mipmap.ic_messages, open = { MessagesActivity.intent(context) })
         val notifier = MessageNotifier(store, host)
         val arrival = MessageArrival(store, notifier) { System.currentTimeMillis() }
+        val chatArrival = ChatArrival(store, notifier)
 
         init {
             Kpui.notifications.onResponse(MessageNotifier.channel.id) { response ->
@@ -101,7 +112,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
         val pdu = intent.getByteArrayExtra("data") ?: return
         Messaging.async(this, "an incoming MMS") {
             val messaging = Messaging.of(context)
-            if (!messaging.arrival.mms(pdu)) messaging.store.deliveryReport(pdu)
+            if (!messaging.arrival.mms(pdu)) messaging.sms.deliveryReport(pdu)
         }
     }
 }
@@ -138,6 +149,18 @@ object SmsSending {
      */
     fun send(context: Context, address: String, text: String, subscription: Int = -1): Uri? {
         val app = context.applicationContext
+        // Beside the phone's own messages app (S8) kpui may not write the messages: it hands
+        // the text to the radio, and Android itself puts it into the sent box.
+        if (Telephony.Sms.getDefaultSmsPackage(app) != app.packageName) {
+            try {
+                val manager = MmsTransport.manager(app, subscription)
+                manager.sendMultipartTextMessage(address, null, manager.divideMessage(text), null, null)
+            } catch (e: RuntimeException) {
+                // SEND_SMS was taken back, or the radio refused the number.
+                Log.e("kpui-messages", "Could not send an SMS beside the default app", e)
+            }
+            return null
+        }
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, address)
             put(Telephony.Sms.BODY, text)

@@ -300,6 +300,33 @@ class SelectionSample : View() {
     }
 }
 
+class ChipsSample : View() {
+    private var unit by state("Metres")
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        for (choice in listOf("Metres", "Feet", "Miles")) {
+            chip(choice, selected = choice == unit) { onClick { unit = choice } }
+        }
+    }
+}
+
+class NavigationBarSample : View() {
+    private var page by state("Alarms")
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text("The $page page") }
+        navigationBar {
+            navigationItem("Alarms", BELL, selected = page == "Alarms") { page = "Alarms" }
+            navigationItem("Timer", HOURGLASS, selected = page == "Timer") { page = "Timer" }
+        }
+    }
+}
+
+private const val BELL = "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20h4"
+private const val HOURGLASS = "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 17M16 3.5c0 5-8 5-8 17"
+
 // --- Slider and progress (site/components/sliders.html) --------------------------------------------
 
 class SlidersSample : View() {
@@ -311,6 +338,18 @@ class SlidersSample : View() {
         slider(volume, style = { label("Volume") }) { volume = it }
         slider(rating, range = 1f..5f, step = 1f, style = { label("Rating") }) { rating = it }
         progressBar(volume)
+    }
+}
+
+class TimePickerSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+    private var part by state(TimePart.Hours)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -> hour = h; minute = m }
+        caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
     }
 }
 
@@ -518,6 +557,30 @@ class GuideSamplesTest {
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
         window.advance(3000)
         assertTrue(window.shows("3 s"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNavigationBarSwitchesThePage() {
+        val window = HeadlessWindow(360, 480) { NavigationBarSample() }
+        window.renderFrame()
+        assertTrue(window.shows("The Alarms page"))
+        window.clickText("Timer")
+        window.renderFrame()
+        assertTrue(window.shows("The Timer page"))
+        window.dispose()
+    }
+
+    @Test
+    fun theTimePickerSetsTheHourThenTheMinutes() {
+        val window = HeadlessWindow(400, 520) { TimePickerSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 7:30"))
+        window.clickText("9")
+        window.renderFrame()
+        window.clickText("45")
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 9:45"))
         window.dispose()
     }
 

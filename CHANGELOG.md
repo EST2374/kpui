@@ -42,6 +42,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   since U4. Each screen now draws into a column of its own inside the box that slides, so a
   screen's own styles (`relative()`) no longer undo the slide; style rules `navhost` and
   `navhost.screen`.
+- The camera example also reads passkey sign-ins (`FIDO:/`, handed to the system as the phone's
+  own camera does), two-step code keys (`otpauth://`, for an authenticator app), text messages,
+  contact cards (vCard, MECARD) and calendar events from QR codes.
 - The example apps ask before they delete: photos and videos (to the trash, for good, emptying
   the trash), files, notes, alarms, the calculator's history and weather places each get a
   dialog with Cancel first (`confirmDialog` in the apps' `Confirm.kt`).
@@ -51,6 +54,22 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Style rules `iconbutton` and `iconbutton.selected`. The chat, notes, files, logs and
   calculator examples use it instead of their own, and their icon buttons now have a label for
   screen readers and keep the focus where it was (roadmap step 5, the component set).
+- `kpui-components`: `navigationBar { navigationItem(label, icon, selected) { } }`, the bar at
+  the bottom of a phone's screen that switches between an app's main pages: icons over short
+  labels that share its width, the selected one in the accent colour. Style rules
+  `navigationbar`, `navigationitem` and `navigationitem.selected`. The clock, phone, gallery
+  and music examples use it instead of their own bars; the phone's and the music player's
+  icons are drawn with the line the others have (1.8 instead of 2 and 2.2).
+- `kpui-components`: `timePicker(hour, minute, part, onPartChange) { h, m -> }`, a time of day
+  chosen on a dial as on a phone's alarm clock: the time in large type over a dial with the
+  hours on two rings or the minutes; `part` (`TimePart.Hours` or `Minutes`) is controlled like
+  the time. Up and Down change the focused part, and a screen reader gets two values. Style
+  rules `timepicker`, `timepicker.part`, `timepicker.part.selected` and `timepicker.dial`. It
+  comes from the clock example, which uses it for an alarm's time.
+- `kpui-components`: `chip(label, selected)`, a small rounded button for one of a few choices
+  side by side, filled with the accent colour while selected, with an optional leading icon.
+  Style rules `chip` and `chip.selected`. The calculator's converter categories and scientific
+  groups and the database client's tables use it.
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
 - The camera example records videos (with sound, a light, the self-timer and the volume

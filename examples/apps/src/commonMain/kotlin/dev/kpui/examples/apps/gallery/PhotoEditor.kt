@@ -9,6 +9,9 @@ import kotlinx.coroutines.withContext
 /** The editor's two panels, as Samsung's has them: turn and crop, and the colour sliders. */
 enum class EditTool { Crop, Adjust }
 
+/** The smallest side a drag leaves the crop box, as a fraction of the picture's. */
+private const val MIN_CROP = 0.08f
+
 /** A corner of the crop box, clockwise from the top left. */
 enum class Corner { TopLeft, TopRight, BottomRight, BottomLeft }
 
@@ -125,16 +128,20 @@ class PhotoEditor(
      * of the turned picture). A fixed aspect keeps its shape, led by the horizontal move.
      */
     fun dragCorner(corner: Corner, from: CropBox, dx: Float, dy: Float, last: Boolean = false) {
-        val min = 0.08f
+        // A fixed shape on a long picture (a square of a scrolled screenshot, 9:16 of a
+        // panorama) is thinner than the smallest box a drag otherwise leaves: then it may stay
+        // as thin as it is, or at the picture's edge there would be no room to keep it in.
+        val minW = minOf(MIN_CROP, from.width)
+        val minH = minOf(MIN_CROP, from.height)
         var l = from.left
         var t = from.top
         var r = from.right
         var b = from.bottom
         when (corner) {
-            Corner.TopLeft -> { l = (l + dx).coerceIn(0f, r - min); t = (t + dy).coerceIn(0f, b - min) }
-            Corner.TopRight -> { r = (r + dx).coerceIn(l + min, 1f); t = (t + dy).coerceIn(0f, b - min) }
-            Corner.BottomRight -> { r = (r + dx).coerceIn(l + min, 1f); b = (b + dy).coerceIn(t + min, 1f) }
-            Corner.BottomLeft -> { l = (l + dx).coerceIn(0f, r - min); b = (b + dy).coerceIn(t + min, 1f) }
+            Corner.TopLeft -> { l = (l + dx).coerceIn(0f, r - minW); t = (t + dy).coerceIn(0f, b - minH) }
+            Corner.TopRight -> { r = (r + dx).coerceIn(l + minW, 1f); t = (t + dy).coerceIn(0f, b - minH) }
+            Corner.BottomRight -> { r = (r + dx).coerceIn(l + minW, 1f); b = (b + dy).coerceIn(t + minH, 1f) }
+            Corner.BottomLeft -> { l = (l + dx).coerceIn(0f, r - minW); b = (b + dy).coerceIn(t + minH, 1f) }
         }
         var box = CropBox(l, t, r, b)
         val ratio = fixedRatio()

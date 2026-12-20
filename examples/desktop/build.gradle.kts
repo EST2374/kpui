@@ -41,8 +41,8 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runLauncher`, `runLogs` or `runDatabase`.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runLauncher" to "launcher", "runLogs" to "logs", "runDatabase" to "database")) {
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runLogs` or `runDatabase`.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runLogs" to "logs", "runDatabase" to "database")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -82,4 +82,16 @@ tasks.register<JavaExec>("appImages") {
     mainClass.set("dev.kpui.examples.desktop.AppImagesKt")
     args(rootProject.layout.projectDirectory.dir("site/images/apps").asFile.absolutePath)
     systemProperty("java.awt.headless", "true")
+}
+
+// What the log viewer costs on a log of a million lines (roadmap W11): a Markdown table on the
+// console and in build/results/logs-bench.md. `-Plines=200000` measures a smaller log.
+tasks.register<JavaExec>("logsBench") {
+    group = "verification"
+    description = "Measures the log viewer on a log of a million lines against the frame budget."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.LogsBenchKt")
+    args(layout.buildDirectory.file("results/logs-bench.md").get().asFile.absolutePath, providers.gradleProperty("lines").orNull ?: "1000000")
+    systemProperty("java.awt.headless", "true")
+    maxHeapSize = "2g"
 }

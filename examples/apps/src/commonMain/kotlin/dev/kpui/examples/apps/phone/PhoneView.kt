@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.phone
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.contacts.Contact
@@ -40,10 +41,10 @@ private val padRows = listOf("123", "456", "789", "*0#")
 fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(phoneAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = ink))
-    },
+    }.withAppNavigation(),
     dark = Theme.dark().withAccent(phoneAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
+    }.withAppNavigation(),
     mode = mode,
 )
 
@@ -103,30 +104,20 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         content = content,
     )
 
-    private fun ParentElement.tabBar() = div {
-        row(); h(56.px); flexNone(); px(8.px); py(4.px)
+    private fun ParentElement.tabBar() = navigationBar(style = { h(56.px) }) {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
     }
 
-    private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) = div {
-        id(key); flex1(); col(); center(); gap(4.px); cursorPointer()
-        onClick {
+    // The chosen tab is a block of the surface colour with the cut corner, not a tinted icon
+    // (withAppNavigation).
+    private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) =
+        navigationItem(label, path, selected = model.tab == page, filled = path == AppIcons.Keypad, style = { id(key) }) {
             // The chosen tab tapped again goes back to its start, as on the phone's own app.
             if (model.tab == page) model.closeContact()
             model.tab = page
         }
-        val chosen = model.tab == page
-        // The chosen tab is a block of signal colour with the cut corner, not a tinted icon.
-        if (chosen) drop(theme.palette.surface, 16f)
-        val color = if (chosen) theme.palette.text else theme.palette.textMuted
-        icon(path) {
-            size(22.px); color(color)
-            if (path != AppIcons.Keypad) stroke(2f)
-        }
-        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
-    }
 
     // -----------------------------------------------------------------------------------------
     // The dial pad (T1)
@@ -346,12 +337,18 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             row(); wrap(); gap(10.px)
             for (contact in favourites) {
                 div {
-                    id("favourite-${contact.id}"); w(104.px); h(116.px); col(); itemsCenter(); justifyCenter(); gap(8.px)
+                    id("favourite-${contact.id}"); w(104.px); h(124.px); col(); itemsCenter(); justifyCenter(); gap(6.px)
                     px(8.px); drop(palette.surface); cursorPointer()
                     active { opacity(0.6f) }
                     onClick { model.dial.call(contact.numbers.first().number) }
                     portrait(contact, 52.px)
-                    text(contact.name) { size(13.px); textCenter(); ellipsis() }
+                    // A first name and a family name seldom fit one line of a tile; two lines
+                    // show both, and their room is kept so that every tile's picture stands alike.
+                    div {
+                        h(34.px); wFull(); col(); justifyCenter()
+                        // ellipsis() means one line, so the two lines are asked for after it.
+                        text(contact.name) { size(13.px); lineHeight(1.3f); textCenter(); ellipsis(); maxLines(2) }
+                    }
                 }
             }
         }
@@ -480,11 +477,33 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
     /** The log under a header for each day, newest first; a tap opens a row. */
     private fun ParentElement.recents(calls: CallsModel) {
         val palette = theme.palette
+        // The search and the filter stay while nothing matches: they are the way back.
+        if (calls.calls.isNotEmpty()) {
+            div {
+                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px); flexNone()
+                textField(calls.query, placeholder = "Search calls", style = {
+                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
+                }) { calls.query = it }
+                div {
+                    id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
+                    role(Role.Button); label(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
+                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f)
+                    active { opacity(0.8f) }
+                    onClick { calls.missedOnly = !calls.missedOnly }
+                    icon(directionIcon(CallType.Missed)) { size(16.px); stroke(2f); color(if (calls.missedOnly) palette.onDanger else palette.danger) }
+                    text("Missed") { size(14.px); weight(FontWeight.Medium); color(if (calls.missedOnly) palette.onDanger else palette.text) }
+                }
+            }
+        }
         val groups = calls.groups
         if (calls.loaded && groups.isEmpty()) {
             div {
                 col(); flex1(); center()
-                text("No calls yet.") { color(palette.textMuted) }
+                text(when {
+                    calls.calls.isEmpty() -> "No calls yet."
+                    calls.query.isNotBlank() -> "No call matches."
+                    else -> "No missed calls."
+                }) { color(palette.textMuted) }
             }
             return
         }
@@ -551,13 +570,21 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
                     if (call.number.isNotEmpty()) {
                         val person = model.contactFor(call)
                         div {
-                            row(); gap(8.px); pl(32.px); pt(6.px)
+                            // Three buttons do not fit beside each other on every phone.
+                            row(); wrap(); gap(8.px); pl(32.px); pt(6.px)
                             div {
                                 id("call-back"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
                                 drop(palette.accent, 14f); active { opacity(0.8f) }
                                 onClick { model.dial.call(call.number) }
                                 icon(AppIcons.Call) { size(18.px); color(palette.onAccent) }
                                 text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
+                            }
+                            div {
+                                id("call-message"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
+                                drop(palette.window, 14f); active { opacity(0.8f) }
+                                onClick { model.message(call.number) }
+                                icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.text) }
+                                text("Message") { size(14.px); weight(FontWeight.Medium) }
                             }
                             // The caller's page when they are a contact, else saving them as one.
                             div {

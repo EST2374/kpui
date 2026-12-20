@@ -130,7 +130,14 @@ class MessageNotifier(
         val answered = store.messages(thread).filter { !it.outgoing && !it.read }.takeLast(SHOWN - 1)
         // Sending clears the draft, which the user wrote in the app, not here: keep it.
         val draft = store.draft(thread)
-        store.send(thread, to.number, body)
+        try {
+            store.send(thread, to.number, body)
+        } catch (e: IllegalStateException) {
+            // A captured chat whose own notification went meanwhile, and no number for an SMS
+            // (S8): nothing was sent, and the notification says what it said.
+            update(thread)
+            return
+        }
         if (draft.isNotEmpty()) store.saveDraft(thread, draft)
         store.markRead(thread)
         if (visible == thread) {

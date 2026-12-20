@@ -55,6 +55,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 MessagesScreen.Backup -> backupScreen()
                 MessagesScreen.Blocked -> blockedScreen()
                 MessagesScreen.Spam -> spamScreen()
+                MessagesScreen.Chats -> chatsScreen()
             }
         }
         chosenSheet()
@@ -82,6 +83,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     if (model.canBackUp) item("Back up and restore") { model.showBackup() }
                     if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
                     item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { model.showSpam() }
+                    if (model.canShowChats) item("Chat messages (RCS)") { model.showChats() }
                 }
             }
         }
@@ -106,7 +108,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     button("Cancel", ButtonVariant.Ghost) { id("cancel-forwarding"); onClick { model.cancelForwarding() } }
                 }
             }
-            if (model.role.held == false) {
+            // Beside the phone's own app (S8) nothing is missing: that app receives, kpui shows.
+            if (model.role.held == false && model.mode != MessagesMode.Beside) {
                 div {
                     id("not-default")
                     row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); bg(theme.palette.surface)
@@ -206,6 +209,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         div {
             col(); itemsEnd(); gap(6.px); flexNone()
             if (model.isBlocked(conversation)) text("Blocked") { size(11.px); weight(FontWeight.SemiBold); color(palette.danger) }
+            // A conversation that only the notifications know (S8).
+            if (conversation.chat != null) text("Chat") { size(11.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
             text(model.timeOf(conversation.at)) {
                 size(12.px)
                 if (unread) color(palette.accent) else color(palette.textMuted)
@@ -315,10 +320,18 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val last = messages.lastOrNull()
         if (last != null && conversation.at > last.at + 60_000L) {
             div {
-                id("rcs-note"); row(); gap(10.px); mx(16.px); mb(8.px); p(12.px); rounded(12.px); bg(palette.surface); flexNone()
+                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); rounded(12.px); bg(palette.surface); flexNone()
                 icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.textMuted); flexNone() }
-                text("Later messages here were chat messages (RCS). Only the phone's own messages app can show them.") {
+                val beside = model.mode == MessagesMode.Beside
+                text(
+                    if (beside) "Later chat messages here did not reach kpui: it sees those that ${model.systemApp} notifies of."
+                    else "Later messages here were chat messages (RCS). Only the phone's own messages app can show them.",
+                ) {
                     flex1(); size(13.px); color(palette.textMuted)
+                }
+                // Not as the default app, which has chat turned off, nor where it is on already.
+                if (model.canShowChats && model.mode == MessagesMode.Reading) {
+                    button("Show chats", ButtonVariant.Ghost) { id("rcs-more"); onClick { model.showChats() } }
                 }
             }
         }
@@ -339,7 +352,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 button("Unblock", ButtonVariant.Ghost) { id("unblock"); onClick { model.unblock(conversation.people.first().number) } }
             }
         }
-        if (model.canWrite(conversation)) composer(conversation) else replyBar()
+        if (model.canWrite(conversation)) composer(conversation) else replyBar(conversation)
     }
 
     /**
@@ -353,6 +366,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val draft = model.draft
         val length = SmsLength.of(draft)
         val mms = model.sendsMms(conversation)
+        val chat = model.repliesAsChat(conversation)
+        val attaches = model.canAttach(conversation)
         val empty = !model.canSend
         val attachments = model.attachments
         if (attachments.isNotEmpty()) {
@@ -414,6 +429,16 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             return
         }
+        // A conversation of chats whose notification is gone (S8): the answer goes as SMS, and
+        // the user hears of it before sending, not after.
+        if (!chat && model.mode == MessagesMode.Beside && (conversation.chat != null || model.messages.lastOrNull()?.chat == true)) {
+            div {
+                id("sms-instead"); row(); px(20.px); pt(6.px); flexNone()
+                text("${model.systemApp} shows no notification of this chat to answer. Your message goes as SMS.") {
+                    flex1(); size(12.px); color(palette.textMuted)
+                }
+            }
+        }
         // As in the chat apps people know: the text in a filled, round field that also holds the
         // buttons for files and pictures, and one round button beside it that sends, or records a
         // voice message while there is nothing to send.
@@ -427,7 +452,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 // White on the light window, like the bubbles of the other side; a lighter grey on
                 // the dark one, where the bubbles' grey would hardly stand out.
                 bg(if (theme.isDark) palette.surfacePressed else palette.surface)
-                textArea(draft, placeholder = if (mms) "MMS" else "Text message", minLines = 1, style = {
+                textArea(draft, placeholder = if (chat) "Chat message" else if (mms) "MMS" else "Text message", minLines = 1, style = {
                     id("composer"); flex1(); minW(0.px); maxH(140.px); px(10.px)
                     // One line sits in the middle of the round field.
                     py(14.px)
@@ -436,10 +461,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     hover { borderColor(Color.Transparent) }
                     focus { borderColor(Color.Transparent); shadow(Color.Transparent, blur = 0.px, spread = 0.px) }
                 }) { model.editDraft(it) }
-                fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
-                fieldButton("attach", "Attach pictures", AppIcons.Photo) { model.attach() }
+                if (attaches) {
+                    fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
+                    fieldButton("attach", "Attach pictures", AppIcons.Photo) { model.attach() }
+                }
                 // With only attachments to send, the round button sends: the microphone moves in here.
-                if (model.canRecord && !empty && draft.isBlank()) {
+                if (attaches && model.canRecord && !empty && draft.isBlank()) {
                     fieldButton("record", "Record voice message", AppIcons.Mic) { model.startRecording() }
                 }
             }
@@ -447,12 +474,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 col(); itemsCenter(); gap(2.px); flexNone()
                 val sim = model.sim
                 if (sim != null) simChooser(sim)
-                if (mms) {
+                if (chat) {
+                    text("Chat") { size(11.px); color(palette.textMuted) }
+                } else if (mms) {
                     text("MMS") { size(11.px); color(palette.textMuted) }
                 } else if (draft.isNotBlank() && (length.parts > 1 || length.remaining <= COUNTER_FROM)) {
                     text("${length.remaining} / ${length.parts}") { size(11.px); color(palette.textMuted) }
                 }
-                val records = empty && model.canRecord
+                val records = empty && model.canRecord && attaches
                 div {
                     id(if (records) "record" else "send")
                     role(Role.Button); label(if (records) "Record voice message" else "Send")
@@ -561,12 +590,17 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     // Where the user cannot write, the bar says why.
-    private fun Div.replyBar() {
+    private fun Div.replyBar(conversation: Conversation) {
         val palette = theme.palette
         div {
             id("reply-bar")
             row(); itemsCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); borderT(1.px); borderColor(palette.border)
-            if (model.role.held == true) {
+            if (conversation.chat != null || (model.mode == MessagesMode.Beside && conversation.group)) {
+                // A chat without a number for an SMS, or a group, which only MMS or chat reach (S8).
+                text("You can answer here while ${model.systemApp} shows a notification of this chat. It shows none now.") {
+                    flex1(); size(13.px); color(palette.textMuted); textCenter()
+                }
+            } else if (model.role.held == true) {
                 text("This conversation has no number to reply to.") {
                     flex1(); size(13.px); color(palette.textMuted); textCenter()
                 }
@@ -604,8 +638,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             sheetAction("forward", "Forward") { model.forwardChosen() }
         }
-        // Only the default app may change the phone's messages.
-        if (model.role.held == true) sheetAction("delete", "Delete") { model.showChosen(ChosenView.ConfirmDelete) }
+        // Only the default app may change the phone's messages; a captured chat is kpui's own.
+        if (model.canDelete(message)) sheetAction("delete", "Delete") { model.showChosen(ChosenView.ConfirmDelete) }
         sheetAction("details", "Details") { model.showChosen(ChosenView.Details) }
     }
 
@@ -633,7 +667,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 text(label) { w(90.px); flexNone(); size(14.px); color(palette.textMuted) }
                 text(value) { flex1(); size(14.px) }
             }
-            line("Type", if (message.mms) "Picture message (MMS)" else "Text message (SMS)")
+            line("Type", if (message.chat) "Chat message (RCS)" else if (message.mms) "Picture message (MMS)" else "Text message (SMS)")
+            if (message.chat) line("Seen in", "a notification of ${model.systemApp}; kept by kpui")
             line(if (message.outgoing) "To" else "From", other)
             line(if (message.outgoing) "Sent" else "Received", at)
             if (message.outgoing) {
@@ -644,7 +679,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     Delivery.Failed -> "Not sent"
                 })
             }
-            if (!message.mms) {
+            if (!message.mms && !message.chat) {
                 val length = SmsLength.of(message.text)
                 line("Size", if (length.parts == 1) "1 SMS" else "${length.parts} SMS, sent as one message")
             }
@@ -694,8 +729,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 "Chat messages (RCS) stop" to
                     "Only the phone's own messages app can use chat. While kpui is the default, the phone sends and " +
                     "receives SMS and MMS, and people who wrote to you in chat get SMS from you.",
-                "Not everything is there yet" to
-                    "A second SIM and blocking come in later versions.",
+                "Or keep chat" to
+                    "kpui can also run beside the phone's own messages app, which then stays the default and keeps " +
+                    "chat on: see “Chat messages (RCS)” in the list's menu.",
                 "You can switch back" to
                     "In the phone's settings, under default apps, choose another SMS app. Your messages stay where they are.",
             )) {
@@ -793,6 +829,95 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     "choose another app for SMS; kpui stops receiving messages then.",
             ) {
                 button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+            }
+        }
+    }
+
+    /**
+     * Chat messages beside the phone's own messages app (S8): what kpui sees with the access to
+     * notifications, what it cannot do that way, and the button to the system's page. It says
+     * which of the two ways of running the app is on.
+     */
+    private fun Div.chatsScreen() {
+        val palette = theme.palette
+        val app = model.systemApp
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Chat messages (RCS)") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        div {
+            id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
+            div {
+                id("chat-mode"); col(); gap(4.px); p(14.px); rounded(12.px); bg(palette.surface)
+                val (title, body) = when (model.mode) {
+                    MessagesMode.Default -> "Now: kpui is your messages app" to
+                        "The phone has chat turned off, and everything comes as SMS and MMS. To get chats back, make " +
+                        "$app the default again; kpui can then show them from its notifications."
+                    MessagesMode.Beside -> "Now: beside $app" to
+                        "$app stays your messages app and keeps chat on. kpui shows its chats as they arrive, " +
+                        "together with your SMS and MMS."
+                    MessagesMode.Reading -> "Now: SMS and MMS only" to
+                        "$app is your messages app. kpui shows the phone's SMS and MMS, but no chats."
+                }
+                text(title) { size(15.px); weight(FontWeight.SemiBold) }
+                text(body) { size(14.px); color(palette.textMuted) }
+            }
+            backupSection(
+                "How it works",
+                "No app but the phone's own may read or send chat messages. What Android allows, if you say so, is " +
+                    "reading another app's notifications and answering through them, as a watch or a car does. " +
+                    "kpui keeps the chat messages it sees in the notifications of $app, and sends your answers through them.",
+            ) {}
+            backupSection(
+                "What kpui can see then",
+                "Android gives this access for the notifications of every app at once. kpui looks only at those of " +
+                    "Google Messages and Samsung Messages, keeps their messages on this phone, and sends nothing anywhere.",
+            ) {
+                if (model.mode == MessagesMode.Default) {
+                    text("While kpui is the default app there are no chats to see.") { size(13.px); color(palette.textMuted) }
+                    if (model.canOpenDefaultApps) {
+                        button("Open default apps", ButtonVariant.Default) { id("chats-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+                    }
+                } else if (model.chatAccess) {
+                    div {
+                        id("chat-access-on"); row(); itemsCenter(); gap(10.px)
+                        icon(AppIcons.Check) { size(20.px); stroke(2f); color(palette.accent) }
+                        text("kpui sees the notifications of $app.") { flex1(); size(15.px) }
+                    }
+                    button("Turn off…", ButtonVariant.Default) { id("chat-access-off"); selfStart(); onClick { model.openChatAccess() } }
+                } else {
+                    button("Open notification access", ButtonVariant.Primary) { id("chat-access"); selfStart(); onClick { model.openChatAccess() } }
+                    text(
+                        "If Android says the setting is restricted: it locks this switch for apps installed from a file. " +
+                            "Open kpui's page under Apps in the phone's settings, tap ⋮ there and choose “Allow restricted " +
+                            "settings”, then come back.",
+                    ) { size(13.px); color(palette.textMuted) }
+                }
+            }
+            div {
+                col(); gap(8.px)
+                text("What it cannot do") { size(17.px); weight(FontWeight.SemiBold) }
+                for (limit in listOf(
+                    "Show chats from before you turned this on.",
+                    "Show messages that never notify: a chat that is open in $app or muted, and messages you read " +
+                        "first on the web or a watch.",
+                    "Show what you send from $app itself.",
+                    "Show pictures, videos and voice messages of a chat: they appear as the words the notification has for them.",
+                    "Start a new chat. You answer one while $app shows its notification; without one, your message goes as SMS.",
+                    "Show typing and read receipts.",
+                )) {
+                    div {
+                        row(); gap(10.px)
+                        text("•") { size(14.px); color(palette.textMuted); flexNone() }
+                        text(limit) { flex1(); size(14.px); color(palette.textMuted) }
+                    }
+                }
             }
         }
     }
@@ -933,6 +1058,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 message.delivery == Delivery.Failed && model.role.held == true -> "Not sent · Tap to retry"
                 message.delivery == Delivery.Failed -> "Not sent"
                 message.delivery == Delivery.Sending -> "Sending…"
+                // The small mark of a message that came from the phone's own app's notification (S8).
+                message.chat -> "$time · Chat"
                 message.mms && delivered -> "$time · MMS · Delivered"
                 message.mms -> "$time · MMS"
                 delivered -> "$time · Delivered"

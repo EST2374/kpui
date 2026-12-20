@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The maps (W8) show the phone's place to the metre when the user allows that; the rough
+         place does as well. Asked for only when the user taps the button for it. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -451,6 +458,28 @@
             </intent-filter>
         </activity>
 
+        <!-- The maps app (W8): an icon of its own, and the app that takes geo: links. -->
+        <activity
+            android:name=".MapsActivity"
+            android:icon="@mipmap/ic_maps"
+            android:label="@string/maps_name"
+            android:taskAffinity="dev.kpui.examples.maps"
+            android:launchMode="singleTask"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
+        </activity>
+
         <!-- A check for the pager (K11) and the zoom (K9), started by adb only: no icon. -->
         <activity
             android:name=".PagerZoomActivity"
@@ -458,7 +487,9 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
             android:exported="true" />
 
-        <!-- The tools of the README: this app's own log, and an SQLite database of its own. -->
+        <!-- The tools of the README: this app's own log, and an SQLite database of its own.
+             Each also opens a file another app hands over: a text file as a log, an SQLite
+             file as a database. -->
         <activity
             android:name=".LogsActivity"
             android:icon="@mipmap/ic_logs"
@@ -469,6 +500,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/x-log" />
             </intent-filter>
         </activity>
 
@@ -482,6 +520,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.sqlite3" />
+                <data android:mimeType="application/x-sqlite3" />
             </intent-filter>
         </activity>
 
@@ -500,6 +545,42 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.APP_CALCULATOR" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- W9: the phone's settings as far as an app may read them, and the kpui apps' own. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:icon="@mipmap/ic_settings"
+            android:label="@string/settings_name"
+            android:taskAffinity="dev.kpui.examples.settings"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- W7: the PDF reader. Other apps open a PDF with it; its own icon offers the picker. -->
+        <activity
+            android:name=".PdfActivity"
+            android:icon="@mipmap/ic_pdf"
+            android:label="@string/pdf_name"
+            android:taskAffinity="dev.kpui.examples.pdf"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
 
@@ -606,6 +687,20 @@
         <service
             android:name=".BadgeListener"
             android:label="@string/launcher_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- Reads the chat notifications of the phone's own messages app for kpui Messages
+             (APPS-ROADMAP.md, S8): RCS chats have no API, their notifications are what an app
+             may see. The user allows it in the system's settings; the code looks at Google
+             Messages and Samsung Messages only. -->
+        <service
+            android:name=".ChatNotificationListener"
+            android:label="@string/messages_name"
+            android:icon="@mipmap/ic_messages"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

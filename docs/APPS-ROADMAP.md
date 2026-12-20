@@ -981,8 +981,8 @@ Then:
   `MessageArchive` on Android, `SampleMessages` on the desktop and in the tests. Eleven
   cases in `MessagesBackupTest`, screenshots `messages-backup` and `messages-backup-dark`.
   Left: checking it on the S24 (a backup of the maintainer's messages, restored onto a phone
-  that lost some, the file opened in SMS Backup & Restore), the desktop's file dialogs
-  (FEEDBACK.md, apps 116), and S8's captured chats, which join the backup once they exist.
+  that lost some, the file opened in SMS Backup & Restore) and the desktop's file dialogs
+  (FEEDBACK.md, apps 116). S8's captured chats are in the backup since S8's first part.
 
 ### S8 · RCS chats through the notifications of the system's app
 
@@ -1043,6 +1043,44 @@ the RCS messages it saw in notifications.
   kpui closed, reply from kpui and see it arrive as RCS, a group, a picture, a message read
   first in Google Messages, and a restart of the phone (the listener comes back without the
   app being opened).
+- First part in, built without a phone at hand: everything above except hiding the system
+  app's notifications. `ChatNotice` is what a notification says; `ChatCapture`
+  (`messages/ChatCapture.kt`) keeps the chats in a file of the app's own that only grows
+  (`chats.log` in the private storage on Android: a line per conversation, message, read mark
+  and deletion), a message once by conversation, sender, time and text. `ChatMessages` wraps
+  the phone's `MessageStore`: a chat joins the thread of its sender's number, or of the one
+  contact with its title as name; a group or an unknown sender is a conversation of its own
+  with an id below zero and a "Chat" label in the list. The system app notifies of SMS too:
+  a captured message that an SMS of the thread repeats (same words and direction within
+  three minutes) is dropped when it arrives, and the SMS it repeated is remembered, so that
+  a chat with the same words stays. A bubble from a notification has "· Chat" beside its
+  time, and its details say where it was seen. An answer goes through the notification's
+  reply action while there is one ("Chat message" in the composer) and as SMS otherwise,
+  which the composer says first; a group or a sender without a number can then not be
+  answered, and the bar says why. Beside the system app kpui sends SMS with `SEND_SMS`
+  (asked for at the first one) and no attachments. Opening a conversation presses the
+  notification's "Mark as read"; a notification that the system app takes away itself marks
+  the captured messages read. `ChatArrival` posts kpui's own notification for a captured
+  message through `MessageNotifier`, whose reply goes back through the system app's.
+  "Chat messages (RCS)" in the list's ⋮ menu opens a page (`MessagesScreen.Chats`) that
+  says which of the two ways the app runs in, what kpui sees with the access, how to lift
+  Android's restricted setting, and what the capture cannot do; `MessagesModel.mode` is
+  `Reading`, `Default` or `Beside`. S7's backup carries the captured chats as `sms`
+  elements with `kpui_chat` attributes, and a restore puts them back into the capture, not
+  among the SMS. On Android, `ChatNotificationListener` reads `MessagingStyle`
+  (`EXTRA_MESSAGES`, the `Person`'s `tel:` uri or the contact's first number, the shortcut
+  id as the key; a plain notification of the category "message" as one message), looks only
+  at `com.google.android.apps.messaging` and `com.samsung.android.messaging`, reads what is
+  in the shade when it connects, and presses the actions through `RemoteInput`.
+  Seventeen cases in `MessagesChatsTest`, screenshots `messages-chats`,
+  `messages-chat-answer-dark`, `messages-chat-group` and `messages-chat-access`.
+  Left, all on the S24 with Google Messages as the default and a second phone with RCS: the
+  structure of a real chat notification against what the listener expects (`adb shell
+  dumpsys notification --noredact`: where the number is, which action marks as read, what
+  a picture looks like), a chat received with kpui closed, an answer that arrives as RCS, a
+  group, a message read first in Google Messages, a restart of the phone; then the setting
+  that hides the system app's notifications, and answering a group from kpui's own
+  notification.
 
 ## Phone
 
@@ -1085,9 +1123,15 @@ there and leaves to later items:
   tiles above the contacts. A tap opens a row and shows each call with its length and a
   button that calls back. The call itself is only placed by that button, never by the tap.
   Checked on the S24: the log groups exactly as Samsung's does.
-- Left for later, as Samsung has them: filtering the log (missed only), search, deleting
-  calls, a contact's page from the row (T7), a message button (S3), and favourite names on
-  two lines.
+- Added after that (not yet checked on a phone): a "Missed" switch beside a search field
+  above the log. The switch leaves the calls that did not arrive (missed, declined, blocked);
+  the search takes words of a name in any order or digits of a number, and `0650` finds a
+  number saved as `+43 650 ...`. Calls that a filter leaves next to each other become one
+  row. An open row has a Message button beside Call and Contact, and a favourite's name
+  takes two lines. `CallsTest`; screenshots `phone-recents-missed` and
+  `phone-recents-search-dark`.
+- Left for later, as Samsung has them: deleting calls (it needs `WRITE_CALL_LOG`, and cannot
+  be undone), and a search that also finds callers by the contact's other fields.
 
 ### T3 · Becoming the default phone app: the call screen
 
@@ -1511,6 +1555,26 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   with Android's `PdfRenderer` at the zoom's resolution (K9, tiles as for large photos), pages
   in a list or a pager (K11), a page jump, and text search where `PdfRenderer` (Android 15)
   gives the text. On the desktop and in the tests a fake renderer.
+- **Built, not yet checked on a phone.** `pdf/` in `examples/apps`: `PdfDocument` is what the
+  platform fills (the pages' sizes, a picture of a page as an `ImageRequest`, `search`),
+  `PdfSource` opens one with or without a password, and `SamplePdf` is the made-up handbook
+  of the desktop and the tests, whose pages `examples/desktop` draws with Skia letter by
+  letter, so that the search's marks lie on the words. The reader is a pager (K11) of pages
+  that zoom and pan (K9); a page is asked for at the size it is shown at and, from a zoom of
+  1.2 on, again at two to four times that, the sharper picture lying over the first once it
+  has come. A tap on the page number asks for a page, the grid of all pages jumps to one, and
+  the reader comes back to the page a document was left at (kept per document for the last
+  forty). The search waits a moment after the last key, goes to the first place at or after
+  the page in view, steps through the places and marks them on the pages. On Android
+  `PdfActivity` ("kpui PDF") with `PdfRenderer`: it opens from W4 and other apps
+  (`ACTION_VIEW`), picks a document itself (`ACTION_OPEN_DOCUMENT`), and searches the text
+  and opens documents with a password from Android 15 on; below that the search says what it
+  needs and a locked document says that it is locked. `runPdf` on the desktop; fourteen
+  cases in `PdfTest`, five screenshots. Left: the check on the S24 (above all whether the
+  places `PdfRenderer` finds are in the page's points from its top left, as the marks
+  assume), tiles at the zoom's resolution in place of one picture capped at ten million
+  pixels (so a page is sharp to about four times and soft beyond), links inside a
+  document, and reading by scrolling down a list of pages (FEEDBACK.md, apps 125).
 
 ### W8 · Maps (maybe)
 
@@ -1518,6 +1582,37 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   and keeps to its usage policy), pan and pinch (K9, I4), the current place, search
   (Nominatim), and opening `geo:` links from other apps. Offline areas and routing come later,
   if at all.
+- **Built, not yet checked on a phone or against the real servers.** `maps/` in
+  `examples/apps`. The map is raster tiles from `tile.openstreetmap.org`, placed by a camera
+  (a point and a real-numbered zoom) that a drag moves, two fingers, the wheel, a double tap
+  and two buttons zoom, and a flick lets glide on; the tiles come from the level nearest to
+  the zoom, and after zooming in the level left stays underneath until the closer tiles
+  have come. A search field with a panel of results, a card for the place shown, a pin on a
+  long press, the phone's place with how sure the phone is of it, a scale, and `geo:` links
+  in (points, labels, words to search for) and out ("Open in another app").
+  What the servers' operators ask is kept in code and in tests. For the tiles
+  ([tile usage policy](https://operations.osmfoundation.org/policies/tiles/)): the app's own
+  `User-Agent` and no `Referer` (`UrlHttp`), a disk cache that goes by the server's
+  `Cache-Control` and `Expires`, asks again with `If-None-Match` and keeps a tile seven days
+  when the server says nothing (`WebTiles`, `TileStore`), only the tiles in view, two
+  requests at a time, a minute's silence after a refusal, no offline download, and
+  "© OpenStreetMap contributors" in view at all times, the card and the panel moving out of
+  its way. For the search
+  ([Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/)): it
+  runs only when the user sends it off, never per key, at most once a second, the same
+  words are answered from memory, and the last places chosen are kept. Both servers are
+  settings of the app, so either can be changed or switched off without a new build. The
+  policy counts the one request a second for the app as a whole: fine for an example, while
+  an app with many users needs a geocoder of its own, which the setting is for.
+  On Android `MapsActivity` ("kpui Maps") with `LocationManager` (no Google services) and
+  `ACCESS_FINE_LOCATION` as the one new permission, asked for on the first tap of the
+  button; the rough place does as well. On the desktop `runMaps`, with `--sample` an island
+  drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
+  answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
+  screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
+  cannot reach), tiles at the screen's density (a phone shows 256 pixels on 256 dp, readable
+  but soft; vector tiles would be the real answer), a dark map, turning the map, and what
+  the item itself leaves for later.
 
 ### W9 · Settings (maybe)
 
@@ -1526,6 +1621,26 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   shown with its state where Android lets an app read it and opening the system's page
   (`Settings.ACTION_*`, `Settings.Panel`) to change it. Also the place for the kpui apps' own
   settings (U2) and roles (U1), in one list.
+- **Built, not yet checked on a phone.** `settings/` in `examples/apps`: `PhoneSettings` is
+  what the platform fills (`state()`, read again each time the app comes to the front, and
+  `open(setting)`), `PhoneState` what an app may read, every value optional, so a phone that
+  lacks or refuses one shows the row without a state and never a guess. Twenty-one settings
+  under four headings (connections, sound and display, phone, apps), a search over their
+  names and what else people call them ("wlan", "gps"), and a note with a way to all
+  settings when the phone has no such page. The roles (home screen, messages, phone) show
+  who holds them through `RoleModel`: a tap asks in the system's dialog, or shows the default
+  apps once kpui holds the role. The apps' own switches (the calculator's degrees and
+  scientific keys, the camera's grid, sound and QR codes, the files' hidden files, the notes'
+  reading) are written into the stores the apps read; the test starts each app's model on the
+  store to see that the keys still agree. On Android `SettingsActivity` ("kpui Settings")
+  with `AndroidPhoneSettings`: public API only, `ACCESS_WIFI_STATE` and
+  `ACCESS_NETWORK_STATE` as the two new permissions (neither asks), a `Settings.Panel` over
+  the app where Android 10 has one (Wi-Fi, internet, NFC, volume) and the page otherwise.
+  `runSettings` on the desktop with a made-up phone; ten cases in `PhoneSettingsTest`, four
+  screenshots. Left: the check on the S24 (which pages One UI answers, above all Do not
+  disturb and Dark mode, whose actions have no public name), brightness and volume as
+  numbers one can trust (Android gives the brightness in a unit of its own), and an open app
+  taking over a switch changed here without a restart (FEEDBACK.md, apps 122).
 
 ### W10 · Keyboard
 
@@ -1592,8 +1707,37 @@ database clients)". The editor is track E; these are the other two, small, to sh
   sort by a column, edit a cell in place, and a log of a million lines measured against the
   frame budget (M0's scenarios).
 
-Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `database`,
-`database-query-dark`, `database-phone`.
+  Built, not yet checked on a phone (the box stays open until then):
+  - **Files.** Both tools have an Open button (K5's picker). On Android a text file handed over
+    by another app opens in the log viewer and an SQLite file in the database client (`VIEW`
+    filters; Files hands over `.log` as `text/plain` and `.db`, `.sqlite`, `.sqlite3` as
+    `application/vnd.sqlite3`). A log is read once, in pieces of 256 KB away from the UI
+    thread, and reading stops with a notice where memory runs out. SQLite opens paths, so a
+    database from a provider or the picker is a copy and the client says so; only a file that
+    this app's own Files hands over is opened where it lies.
+  - **Copy.** The line or the cell looked at, with a button that answers "Copied" or with
+    Ctrl+C; NULL is copied as nothing.
+  - **Sort.** A click on a column's name sorts upwards, the next downwards, the third gives
+    the order the rows came in: NULL first, numbers by value, text without regard to case,
+    within the rows the client holds (it says so when the result was cut at its limit).
+  - **Edit.** In a table opened from the list, a double click, Enter or the Edit button puts a
+    field into the cell; Enter saves, Escape gives up, "Set NULL" writes NULL. A row is named
+    by SQLite's rowid (`SqliteEdits`, shared by JDBC and Android), exactly one row must match
+    or nothing is written, and the cell then shows what the column made of the text. What a
+    statement gave, views and `WITHOUT ROWID` tables are not edited.
+  - **A million lines.** `./gradlew :examples:desktop:logsBench` measures the viewer as M0's
+    scenarios are measured. Typing in the filter stopped the UI thread for 300 ms a letter
+    and a level for 40 to 70 ms; now a changed filter goes through the log in slices of 4 ms
+    between frames (the list is right about 125 ms after the last letter), and lines that
+    arrive go behind the rows shown instead of copying them. Scrolling, jumping, following
+    500 new lines a frame and looking at a line stay under 8.3 ms at the 95th percentile on
+    the development machine. Open: the lines are kept in memory, taken apart (280 MB for a
+    million), which a phone's heap does not have; keeping an index and reading the text from
+    the file is the next step there, with moving the cell looked at by the arrow keys.
+
+Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
+`database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
+`database-edit-phone`.
 
 ## Not planned
 
