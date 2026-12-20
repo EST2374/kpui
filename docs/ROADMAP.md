@@ -635,8 +635,7 @@ the JVM with Skia and in the browser's tests; `AndroidTextShaper` was only compi
 `HarfBuzzShaper` (Kotlin/Native) could not be compiled here. This settles the first of the
 open points below.
 
-Still open, besides the unchecked parts: a paragraph always starts left to right (no
-`TextStyle.direction`); line breaks and shaping assume no particular
+Still open, besides the unchecked parts: line breaks and shaping assume no particular
 language; and the first frame could allocate less if common simple text took a shorter way
 through Skiko than the general one.
 
