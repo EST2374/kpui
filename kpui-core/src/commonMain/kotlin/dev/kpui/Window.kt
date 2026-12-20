@@ -135,6 +135,66 @@ class ElementState internal constructor() {
         (dropped ?: ArrayList<() -> Unit>().also { dropped = it }).add(block)
     }
 
+    // What Window.restoreState brought back for this element and the element has not used
+    // yet. The scroll offsets to go back to (NaN for none, infinity for the end) stay wanted
+    // until the content is long enough for them, since it often arrives after the first frame,
+    // or until something else scrolls: the offsets the last restoring paint left are compared.
+    internal var restoreX = Float.NaN
+    internal var restoreY = Float.NaN
+    internal var restoredX = 0f
+    internal var restoredY = 0f
+
+    // What a VirtualList saved of itself, for the list to take once it has items.
+    internal var restoredList: SavedState? = null
+
+    internal val restoring: Boolean get() = !restoreX.isNaN() || !restoreY.isNaN()
+
+    // Moves the offsets as far towards the wanted ones as the content allows; called by a
+    // scroll container while painted, after it knows its range.
+    internal fun continueRestore() {
+        if (!restoreX.isNaN()) {
+            if (scrollX != restoredX) {
+                restoreX = Float.NaN
+            } else {
+                scrollX = min(restoreX, maxScrollX)
+                restoredX = scrollX
+                if (scrollX >= restoreX || (restoreX == Float.POSITIVE_INFINITY && maxScrollX > 0f)) restoreX = Float.NaN
+            }
+        }
+        if (!restoreY.isNaN()) {
+            if (scrollY != restoredY) {
+                restoreY = Float.NaN
+            } else {
+                scrollY = min(restoreY, maxScrollY)
+                restoredY = scrollY
+                if (scrollY >= restoreY || (restoreY == Float.POSITIVE_INFINITY && maxScrollY > 0f)) restoreY = Float.NaN
+            }
+        }
+    }
+
+    // What of this state is worth keeping across the window being made again, or null: where
+    // a scroll container or a list is.
+    internal fun save(): SavedState? {
+        val list = saveListState(this) ?: restoredList
+        if (list != null) return list
+        // Offsets still wanted from an earlier restore are kept as they are. At the end is kept
+        // as the end, which may lie further once the content is back.
+        val x = if (!restoreX.isNaN()) restoreX else if (scrollX > 0f && scrollX >= maxScrollX - ScrollHandle.AT_END_SLOP) Float.POSITIVE_INFINITY else scrollX
+        val y = if (!restoreY.isNaN()) restoreY else if (scrollY > 0f && scrollY >= maxScrollY - ScrollHandle.AT_END_SLOP) Float.POSITIVE_INFINITY else scrollY
+        if (x == 0f && y == 0f) return null
+        val out = SavedState()
+        if (x != 0f) out.putFloat("x", x)
+        if (y != 0f) out.putFloat("y", y)
+        return out
+    }
+
+    // Takes what save wrote, for this state's element to use when it is painted next.
+    internal fun restoreFrom(saved: SavedState) {
+        saved.getFloat("x")?.let { restoreX = it; restoredX = scrollX }
+        saved.getFloat("y")?.let { restoreY = it; restoredY = scrollY }
+        if (isListState(saved)) restoredList = saved
+    }
+
     internal fun drop() {
         val blocks = dropped ?: return
         dropped = null
@@ -172,6 +232,10 @@ private class Animation(var value: Float) {
  * something drives continuously, as a dragged slider does, is followed, not chased.
  */
 private const val FOLLOW_NANOS = 50_000_000L
+
+// The parts of Window.saveState: what the savers kept, and the elements' state by path.
+private const val SAVED_KEPT = "kept"
+private const val SAVED_ELEMENTS = "elements"
 
 /**
  * A window: owns the root [View], turns it into a [Scene] every frame and routes input to
@@ -640,6 +704,151 @@ class Window(private val host: WindowHost, private val root: View) {
         get() = host.clipboardText
         set(value) { host.clipboardText = value }
 
+    // -----------------------------------------------------------------------------------------
+    // Saved state: what survives the platform dropping the window and making it again
+    // -----------------------------------------------------------------------------------------
+
+    // The savers by key, in the order they came; and what restoreState brought for keys that
+    // have no saver yet, which the saver gets when it comes.
+    private val savers = LinkedHashMap<String, StateSaver>()
+    private var savedForSavers: SavedState? = null
+
+    // What restoreState brought for elements, by their path (savePath), until an element with
+    // that path shows; null once none is left.
+    private var savedElements: HashMap<String, SavedState>? = null
+
+    /**
+     * Keeps what [saver] saves under [key] in [saveState], and gives it back to the saver in
+     * [restoreState]: a model's screens, a choice it made that lives nowhere else. When the
+     * state was restored before the saver came (a host that restores before the app registers),
+     * it gets it now. Another saver with the same key takes its place.
+     */
+    fun keepState(key: String, saver: StateSaver) {
+        savers[key] = saver
+        val waiting = savedForSavers ?: return
+        val saved = waiting.getState(key) ?: return
+        waiting.remove(key)
+        if (waiting.isEmpty) savedForSavers = null
+        saver.restore(saved)
+    }
+
+    /** Stops keeping what the saver under [key] saves; see [keepState]. */
+    fun forgetState(key: String) {
+        savers.remove(key)
+    }
+
+    /**
+     * What the window would need to look as it does now after the platform dropped it and
+     * made it again: what every saver of [keepState] saves, and where the scroll containers and
+     * lists are scrolled to. A host keeps it, as text with [SavedState.encode], and hands it to
+     * [restoreState] of the new window; on Android `KpuiView` does both by itself.
+     *
+     * An element's state is kept under the chain of its keys, with each view in it as its
+     * class's name: only where every key is a string, a number, a boolean, a character or an
+     * enum entry, and where no other element has the same chain (two views of one class side by
+     * side), since it must find its element again in a window with new views.
+     */
+    fun saveState(): SavedState {
+        val kept = SavedState()
+        for ((key, saver) in savers) {
+            val state = SavedState()
+            saver.save(state)
+            kept.putState(key, state)
+        }
+        savedForSavers?.let { waiting -> for (key in waiting.keys) if (key !in savers) kept.putState(key, waiting.getState(key)!!) }
+
+        val elements = SavedState()
+        // Every path is looked at, also of states with nothing to save: one of two elements
+        // with the same path could take the other's state.
+        val seen = HashSet<String>()
+        val ambiguous = HashSet<String>()
+        for ((id, state) in states) {
+            val path = savePath(id) ?: continue
+            if (!seen.add(path)) ambiguous.add(path)
+            state.save()?.let { elements.putState(path, it) }
+        }
+        for (path in ambiguous) elements.remove(path)
+        // What was restored for an element that has not shown since, such as one on a screen
+        // below the top, waits on.
+        savedElements?.let { waiting -> for ((path, saved) in waiting) if (path !in elements.keys && path !in ambiguous) elements.putState(path, saved) }
+
+        val out = SavedState()
+        out.putState(SAVED_KEPT, kept)
+        out.putState(SAVED_ELEMENTS, elements)
+        return out
+    }
+
+    /**
+     * Puts back what [saveState] saved, in a window made again: each saver of [keepState] gets
+     * its part, now or when it is registered, and each element its scroll offsets once it shows
+     * with the same chain of keys. Best called before the first frame, but a later call works:
+     * elements shown already take their part at once. Call it on the UI thread.
+     */
+    fun restoreState(saved: SavedState) {
+        saved.getState(SAVED_KEPT)?.let { kept ->
+            for (key in kept.keys) {
+                val part = kept.getState(key) ?: continue
+                val saver = savers[key]
+                if (saver != null) {
+                    saver.restore(part)
+                } else {
+                    (savedForSavers ?: SavedState().also { savedForSavers = it }).putState(key, part)
+                }
+            }
+        }
+        val elements = saved.getState(SAVED_ELEMENTS)
+        if (elements != null && !elements.isEmpty) {
+            val waiting = savedElements ?: HashMap<String, SavedState>().also { savedElements = it }
+            for (path in elements.keys) elements.getState(path)?.let { waiting[path] = it }
+            for ((id, state) in states) {
+                adoptSaved(id, state)
+                if (savedElements == null) break
+            }
+        }
+        refresh()
+    }
+
+    // Hands [state] what was saved for an element with [id]'s path, if anything.
+    private fun adoptSaved(id: ElementId, state: ElementState) {
+        val waiting = savedElements ?: return
+        val path = savePath(id) ?: return
+        val saved = waiting.remove(path) ?: return
+        if (waiting.isEmpty()) savedElements = null
+        state.restoreFrom(saved)
+    }
+
+    // The chain of [id]'s keys as text that a window made again gives the same element: null
+    // when a key is one that is not the same there (an object of the app's, a lambda).
+    private fun savePath(id: ElementId): String? {
+        val out = StringBuilder()
+        return if (appendPath(out, id)) out.toString() else null
+    }
+
+    private fun appendPath(out: StringBuilder, id: ElementId): Boolean {
+        val parent = id.parent
+        if (parent != null) {
+            if (!appendPath(out, parent)) return false
+            out.append('/')
+        }
+        when (val key = id.key) {
+            is String -> {
+                out.append('s')
+                for (c in key) {
+                    if (c == '/' || c == '\\') out.append('\\')
+                    out.append(c)
+                }
+            }
+            is Int -> out.append('i').append(key)
+            is Long -> out.append('l').append(key)
+            is Boolean -> out.append('b').append(key)
+            is Char -> out.append('c').append(key)
+            is Enum<*> -> out.append('e').append(key.name)
+            is View -> out.append('v').append(key::class.simpleName ?: return false)
+            else -> return false
+        }
+        return true
+    }
+
     fun dispose() {
         disposed = true
         Kpui.unregister(this)
@@ -860,7 +1069,12 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     fun state(id: ElementId): ElementState {
-        val state = states.getOrPut(id) { ElementState() }
+        var state = states[id]
+        if (state == null) {
+            state = ElementState()
+            states[id] = state
+            if (savedElements != null) adoptSaved(id, state)
+        }
         state.lastFrame = frame
         val view = currentView
         if (view != null) state.owner = view

@@ -9,6 +9,7 @@ import dev.kpui.Subscription
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
+import dev.kpui.StateSaver
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
@@ -1001,6 +1002,42 @@ class MessagesModel(
         show(id)
         nav.reset(listOf(MessagesScreen.Conversations, MessagesScreen.Thread(id)))
     }
+
+    /**
+     * Keeps the screens across Android dropping the activity (`KpuiView.keepState`): the
+     * conversation that was open opens again, with its messages loaded, as from a notification.
+     */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                MessagesScreen.Conversations -> "list"
+                is MessagesScreen.Thread -> "thread:${screen.id}"
+                MessagesScreen.BecomeDefault -> "default"
+                MessagesScreen.Backup -> "backup"
+                MessagesScreen.Blocked -> "blocked"
+                MessagesScreen.Spam -> "spam"
+            }
+        },
+        decode = { text ->
+            when {
+                text == "list" -> MessagesScreen.Conversations
+                text.startsWith("thread:") -> text.substringAfter(':').toLongOrNull()?.let { MessagesScreen.Thread(it) }
+                text == "default" -> MessagesScreen.BecomeDefault
+                text == "backup" -> MessagesScreen.Backup
+                text == "blocked" -> MessagesScreen.Blocked
+                text == "spam" -> MessagesScreen.Spam
+                else -> null
+            }
+        },
+        restore = { screens ->
+            val thread = screens.last() as? MessagesScreen.Thread
+            if (thread != null) {
+                if (opened?.id != thread.id) opened = null
+                show(thread.id)
+            }
+            nav.reset(screens)
+        },
+    )
 
     /** Back to the list. */
     fun close() {

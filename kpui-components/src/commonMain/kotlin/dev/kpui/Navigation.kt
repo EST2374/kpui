@@ -26,8 +26,10 @@ import kotlinx.coroutines.delay
  * }
  * ```
  *
- * The stack lives as long as the entity that holds it; across an Android activity's recreation
- * it is lost with the rest of the models.
+ * The stack lives as long as the entity that holds it. To keep it across an Android activity's
+ * recreation and the process ending in the background, register its [saver] with the window
+ * (`KpuiView.keepState`, [Window.keepState]); it saves each screen as text that the app chooses,
+ * and the window's own state keeps where the screens shown were scrolled to.
  */
 class Nav<S : Any>(first: S) : Entity() {
     /** The screens, the first at index 0 and the one shown last. Never empty. */
@@ -189,6 +191,38 @@ class Nav<S : Any>(first: S) : Entity() {
         exitSign = 1f
     }
 
+    /**
+     * Keeps this stack across the platform dropping the window: register it with
+     * [Window.keepState] (on Android `KpuiView.keepState`). [encode] turns a screen into text,
+     * such as an enum entry's name or `"thread:42"`, or `null` for a screen that cannot come
+     * back (one whose content lived only in memory, such as a form not yet saved); [decode]
+     * turns the text back into the screen, or `null` when it no longer exists. Screens that do
+     * not come back are left out of the stack; when none does, the stack stays as it is.
+     *
+     * [restore] puts the screens back; by default it shows them as [reset] does. A model whose
+     * screens need more than that (loading a conversation's messages) passes its own, which
+     * opens them as a deep link would.
+     *
+     * ```
+     * view.keepState("nav", model.nav.saver(
+     *     encode = { screen -> when (screen) {
+     *         Screen.Inbox -> "inbox"
+     *         is Screen.Conversation -> "conversation:${screen.id}"
+     *     } },
+     *     decode = { text -> when {
+     *         text == "inbox" -> Screen.Inbox
+     *         text.startsWith("conversation:") -> text.substringAfter(':').toLongOrNull()?.let(Screen::Conversation)
+     *         else -> null
+     *     } },
+     * ))
+     * ```
+     */
+    fun saver(
+        encode: (S) -> String?,
+        decode: (String) -> S?,
+        restore: (List<S>) -> Unit = ::reset,
+    ): StateSaver = NavSaver(this, encode, decode, restore)
+
     /** Constants of every stack. */
     companion object {
         /**
@@ -197,6 +231,27 @@ class Nav<S : Any>(first: S) : Entity() {
          * which is outside the window until it has slid in.
          */
         const val SLIDE_MILLIS: Int = 260
+    }
+}
+
+// Saves a stack as the texts of its screens, the first at index 0.
+private class NavSaver<S : Any>(
+    private val nav: Nav<S>,
+    private val encode: (S) -> String?,
+    private val decode: (String) -> S?,
+    private val restore: (List<S>) -> Unit,
+) : StateSaver {
+    override fun save(into: SavedState) {
+        into.putStrings(SCREENS, nav.stack.mapNotNull(encode))
+    }
+
+    override fun restore(from: SavedState) {
+        val screens = from.getStrings(SCREENS)?.mapNotNull(decode) ?: return
+        if (screens.isNotEmpty()) restore(screens)
+    }
+
+    private companion object {
+        const val SCREENS = "screens"
     }
 }
 

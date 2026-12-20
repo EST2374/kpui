@@ -65,6 +65,26 @@ class FilesTest {
     }
 
     @Test
+    fun theFoldersComeBackAfterAndroidDroppedTheApp() {
+        // Issue #28: each folder on the stack is read again.
+        val (window, model) = open()
+        model.goTo("Documents")
+        window.go()
+        val saver = model.stateSaver()
+        val stack = model.nav.stack
+        window.dispose()
+
+        val (again, restored) = open()
+        saver.saveInto(restored.stateSaver())
+        again.go()
+        assertEquals(stack, restored.nav.stack)
+        assertTrue(again.shows("Lebenslauf.docx"))
+        assertTrue(again.window.back())
+        again.go()
+        assertEquals(FilesScreen.Folder(""), restored.nav.top)
+    }
+
+    @Test
     fun picturesAndVideosHaveAPreviewAndOtherFilesTheirIcon() {
         SampleFiles.create(root, now)
         val asked = ArrayList<Pair<String, FileKind>>()
