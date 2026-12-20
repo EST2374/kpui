@@ -161,7 +161,9 @@ in `CalculatorView` and `NotesView`.
 
 ### DR3 · Align headers, tab bars & Launcher tokens/corners
 
-- [ ] Open
+- [x] Part 1: the messages' and the photo gallery's headers (60 px, 24 px Medium) and the
+  messages' banners in the drop shape.
+- [ ] Part 2: `LauncherView` colours, corners, `settingRow` width and `KidsGreen`.
 
 **Branch.** `fix/app-headers-and-launcher-consistency`
 **Depends on.** DR2

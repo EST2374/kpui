@@ -80,8 +80,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.tabsScreen() {
         if (model.selecting) selectionBar() else {
             div {
-                row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-                text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+                row(); itemsCenter(); h(60.px); px(20.px); flexNone()
+                text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(24.px); weight(FontWeight.Medium) }
                 child(feedback)
                 if (model.access.allowed) {
                     div {

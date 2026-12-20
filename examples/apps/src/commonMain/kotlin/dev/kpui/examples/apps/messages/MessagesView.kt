@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
@@ -65,8 +66,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.conversationsScreen() {
         div {
-            row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-            text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); px(20.px); flexNone()
+            text("Messages") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
             if (model.access.allowed) {
                 val more = div {
@@ -94,7 +96,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             if (forwarding != null) {
                 div {
                     id("forwarding")
-                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px)
+                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f)
                     bg(theme.palette.accent.withAlpha(0.12f))
                     div {
                         col(); flex1(); minW(0.px); gap(2.px)
@@ -107,7 +109,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             if (model.role.held == false) {
                 div {
                     id("not-default")
-                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); bg(theme.palette.surface)
+                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); bg(theme.palette.surface)
                     text("New messages go to another app.") { flex1(); size(13.px); color(theme.palette.textMuted) }
                     button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
                 }
@@ -323,7 +325,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         if (model.isSpam(conversation)) {
             div {
                 id("spam-banner")
-                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
                 bg(palette.danger.withAlpha(0.10f))
                 text("You reported this conversation as spam. It stays out of the list, and its messages arrive silently.") { flex1(); size(13.px) }
                 button("Not spam", ButtonVariant.Ghost) { id("not-spam"); onClick { model.notSpam(conversation) } }
@@ -331,7 +333,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         } else if (model.isBlocked(conversation)) {
             div {
                 id("blocked-banner")
-                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
                 bg(palette.danger.withAlpha(0.10f))
                 text("You blocked this number. Its messages and calls no longer reach you.") { flex1(); size(13.px) }
                 button("Unblock", ButtonVariant.Ghost) { id("unblock"); onClick { model.unblock(conversation.people.first().number) } }
