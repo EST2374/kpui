@@ -1310,6 +1310,11 @@ the difference between the text the textarea held and the text it holds, which i
 the field through the calls Android's keyboards use (`textInput`, `setComposition`,
 `setCompositionRange`, `deleteSurroundingText`, `setImeSelection`).
 
+A page has only the fonts it brings, so a character none of them has (an emoji a person
+types, another script) falls back to the browser's own fonts (`BrowserFonts`): a face that
+the browser resolves for the style, whose glyphs are grapheme clusters, measured and drawn by
+a 2D canvas. Everything above the font system (runs, lines, carets) treats it as any face.
+
 Without WebGPU it draws with WebGL 2 (`WebGlRenderer`): the same frames, atlas uploads and
 draw calls, with the shaders written again in GLSL ES 3.00 (`GlslShaders.kt`, function for
 function; a change to `Shaders.WGSL` is a change there too, and `RenderersTest` holds both

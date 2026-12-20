@@ -35,6 +35,11 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   only a password's textarea carries it. After a change here, drive the built page through
   Chromium's input method with the DevTools protocol (`Input.imeSetComposition`,
   `Input.insertText`), and count the writes to the textarea: typing and composing make none.
+- A character no registered face has comes from the browser's fonts (`BrowserFonts.kt`): font
+  ids from `BrowserFonts.FIRST` on have no `WebFonts.Face`, so whatever takes a `FontId` in this
+  module asks `fonts.isBrowser(font)` before `fonts.face(font)`. Tests that hold pictures
+  against the JVM's screenshots stay exact only while the machine's fonts have every character;
+  `WebFonts.browserFallback = false` shows the page's own boxes instead.
 - `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that `FIREFOX_BIN` names (Nightly
   has WebGPU on Linux); CI runs Chrome only, so check Firefox by hand after a change to the host
   or the renderer. Firefox throws where Chrome forgives (`setPointerCapture` for a pointer that

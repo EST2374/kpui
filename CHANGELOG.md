@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: a character that no font of the page has (an emoji a person types, a name in
+  another script) is drawn in the browser's own fonts, through a 2D canvas, instead of as a
+  box. `WebFonts.browserFallback` turns it off.
 - `kpui-web`: a phone's keyboard works in a page as it does in a field of the page. The
   hidden textarea of `BrowserWindow` holds the text around the caret of the focused field, so
   the keyboard corrects, suggests and capitalises from it, deletes before the caret, replaces

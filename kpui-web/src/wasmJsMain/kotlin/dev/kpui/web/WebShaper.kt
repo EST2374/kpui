@@ -65,6 +65,7 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
         size: Float,
         level: Int,
     ): GlyphRun {
+        if (fonts.isBrowser(font)) return browserRun(text, start, part, from, to, font, size, level)
         val hbFont = fonts.face(font).font
         // 16.16 fixed point, as Skia's shaper sets it: positions finer than a 64th of a pixel.
         val scale = (size * 65536f).toInt()
@@ -105,6 +106,52 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
             positions = xy,
             clusters = clusters,
             advance = x / 65536f,
+        )
+    }
+
+    /**
+     * A run in the browser's own fonts ([BrowserFonts]): a glyph for each grapheme cluster,
+     * as wide as the browser measures it, in visual order.
+     */
+    private fun browserRun(
+        text: String,
+        start: Int,
+        part: String,
+        from: Int,
+        to: Int,
+        font: FontId,
+        size: Float,
+        level: Int,
+    ): GlyphRun {
+        val browser = fonts.browser
+        val ends = browser.clusters(part, from, to)
+        val n = ends.size
+        val rtl = level and 1 == 1
+        val ids = IntArray(n)
+        val xy = FloatArray(2 * n)
+        val clusters = IntArray(n)
+        var x = 0f
+        for (k in 0 until n) {
+            // Right to left, the last cluster comes first.
+            val i = if (rtl) n - 1 - k else k
+            val clusterStart = if (i == 0) from else ends[i - 1]
+            val glyph = browser.glyph(part.substring(clusterStart, ends[i]))
+            ids[k] = glyph
+            clusters[k] = start + clusterStart
+            xy[2 * k] = x
+            x += browser.advance(font, glyph, size)
+        }
+        return GlyphRun(
+            text = text,
+            start = start + from,
+            end = start + to,
+            font = font,
+            size = size,
+            level = level,
+            glyphs = ids,
+            positions = xy,
+            clusters = clusters,
+            advance = x,
         )
     }
 
