@@ -81,6 +81,8 @@ fun main(args: Array<String>) {
         // The last card is below what fits: scroll the page to its end.
         window.window.scroll(550f, 400f, 0f, 2000f)
     }
+    // The gallery as an interface in Arabic or Hebrew would lay it out: every box mirrored.
+    shot("gallery-rtl", 1100, 760, ThemeMode.Light, view = { RightToLeft(GalleryView()) })
     shot("gallery-selection", 1100, 760, ThemeMode.Light) { window ->
         // Text in two directions in the name field, and six steps to the right on screen from
         // its start with Shift held: through "abc ", into the Hebrew word at its left end and two
@@ -132,6 +134,14 @@ fun main(args: Array<String>) {
     overlayShots(::shot)
     appShots(::shot)
     launcherShots(::shot)
+}
+
+/** [inner] in a box that runs from the right, as `textDirection(TextDirection.Rtl)` at a root does. */
+private class RightToLeft(private val inner: View) : View() {
+    override fun render(): Element = div {
+        textDirection(TextDirection.Rtl); sizeFull()
+        child(inner)
+    }
 }
 
 /**

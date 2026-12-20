@@ -135,6 +135,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   a narrower one loses nothing, a wider one joins what it broke, and the cursor stays on its
   character. `Terminal.resize` cut the lines before. The alternate screen is still cut, and a
   grid drops its selection.
+- `textDirection(TextDirection.Rtl)` mirrors the boxes too: a row fills from the right,
+  start and end of `justify` and `items` swap sides, a grid's first column is the rightmost,
+  and left and right swap in paddings, margins, borders, corners and absolute insets.
+  `LayoutNode.rtl` says so to the layout engine.
 - `TextSpan.hover { }` and `TextSpan.active { }`: a link inside a text looks its own way while
   the pointer is over it and while it is pressed, on every line it is on, without its view
   rendering again. The gallery's link shows it.

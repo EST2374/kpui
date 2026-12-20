@@ -254,6 +254,8 @@ class Text(content: String) : Element(), Styled {
             }
             Size(knownWidth ?: if (oneLine) layout.width else ceil(layout.width), layout.height)
         }).apply {
+            // A paragraph from the right is the mirror image of its box: padding and border too.
+            rtl = textStyle.direction == TextDirection.Rtl
             // At the width painting lays it out at, so the layout comes from the cache.
             baseline = BaselineFunction { width, _ ->
                 cx.text.layout(content, textStyle, runs, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
@@ -473,11 +475,14 @@ class Text(content: String) : Element(), Styled {
         // a page of text paints thousands of these in every frame it scrolls.
         val padding = style.padding
         val border = style.borderWidths
-        val left = padding.left + border.left
+        // From the right, what the style says of the left is the right side.
+        val start = padding.left + border.left
+        val end = padding.right + border.right
+        val left = if (node.rtl) end else start
         val top = padding.top + border.top
         // Lay out at the width layout decided on, not at the pixel-snapped one: snapping can
         // shave off a fraction of a pixel, which would be enough to wrap the last character.
-        val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (left + (padding.right + border.right))).coerceAtLeast(0f)
+        val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (start + end)).coerceAtLeast(0f)
         var layout = painted
         if (layout == null || width != paintedWidth) {
             layout = cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)

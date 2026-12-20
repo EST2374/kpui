@@ -364,6 +364,17 @@ absolute positioning against the padding box. Sizes are border-box.
 the final layout and writes `x`, `y`, `width`, `height`. Available space is a float: finite to
 wrap at, `0` for min-content, infinity for max-content.
 
+A box that runs from the right (`LayoutNode.rtl`, which a `Div` sets when its text direction
+is `Rtl`) is laid out from the left and its children are then mirrored inside it,
+`x = width - x - childWidth`: in-flow children, a grid's cells and absolute children alike.
+Since every position flips, so do the paddings and margins that led to it, and the result is the
+mirror image of the box from the left, as Compose's layout direction and Android's start/end
+give it. The box's own sides are the mirror image too: `Div` paints borders and corners swapped
+(a copy of the style it keeps while the style stays the same), and `Text` takes its right padding
+as the one its paragraph starts after. Nothing else in the engine knows about the direction, and
+a box from the left costs nothing more. A box that scrolls sideways mirrors within its content,
+so it starts scrolled to the left, which is the end of its content there.
+
 Two deliberate simplifications of the CSS rules: a flex item with an explicit size can shrink
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.

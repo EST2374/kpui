@@ -1033,6 +1033,7 @@ public final class dev/kpui/LayoutNode {
 	public final fun getContentWidth ()F
 	public final fun getHeight ()F
 	public final fun getMeasure ()Ldev/kpui/MeasureFunction;
+	public final fun getRtl ()Z
 	public final fun getStyle ()Ldev/kpui/Style;
 	public final fun getWidth ()F
 	public final fun getX ()F
@@ -1041,6 +1042,7 @@ public final class dev/kpui/LayoutNode {
 	public final fun setContentHeight (F)V
 	public final fun setContentWidth (F)V
 	public final fun setHeight (F)V
+	public final fun setRtl (Z)V
 	public final fun setWidth (F)V
 	public final fun setX (F)V
 	public final fun setY (F)V

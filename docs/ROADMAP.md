@@ -622,8 +622,14 @@ and the ellipsis are common code. The spaces a line ends in now take the paragra
 (Unicode's L1) in paragraphs from the left as well, where a line that ended in a Hebrew word
 had them on the wrong side of it. `SkiaTextTest` holds lines, widths, positions and pixels
 against Skia paragraphs of both directions. A one-line text field keeps such a text at its
-right edge. Not done: boxes are not mirrored (a row fills from the left, `ps`/`pe`-like
-paddings do not exist); `textAlign` has no "left" and "right" that ignore the direction; the
+right edge. `Rtl` mirrors the boxes as well (2026-12-20): a row fills from the right, start
+and end of `justify` and `items` swap sides, a grid's first column is the rightmost, and left
+and right swap in paddings, margins, borders, corners and the insets of an absolute child
+(`MirroredLayoutTest`; ARCHITECTURE.md, "Layout"; screenshot `gallery-rtl`). Not done: an
+event does not say which way its element runs, so the slider, which looks mirrored, still takes
+the pointer and the arrow keys from the left; a box that scrolls sideways starts at its left end; a shadow's sideways offset and `translate` are not mirrored; the system's
+language does not set the direction yet; `textAlign` has no "left" and "right" that ignore the
+direction; the
 text system before Android 12 and a `TextSystem` of one's own ignore the direction. Checked on
 the JVM with Skia and in the browser's tests; `AndroidTextShaper` was only compiled, and
 `HarfBuzzShaper` (Kotlin/Native) could not be compiled here. This settles the first of the
