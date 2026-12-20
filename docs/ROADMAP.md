@@ -82,6 +82,10 @@ in parallel on branches of their own.
    And `select`, one choice out of a list in a field that opens a menu, whose menu opens on
    the chosen option (a popover now moves focus to an element marked `autoFocus()` in it):
    `SelectTest`, the components page "Selection".
+   And `progressCircle`, progress as a ring or an arc that turns while the time is unknown,
+   which the weather and messages apps say in words ("Fetching the weather..."); a canvas
+   that moves by itself has `frameTimeNanos` and `nextFrame()` for it. `ProgressCircleTest`,
+   the components page "Slider and progress".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
