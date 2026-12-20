@@ -123,7 +123,13 @@ fun main(args: Array<String>) {
             }
             val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
-            window(title = "Notes", width = 420, height = 780) { NotesView(model) }
+            // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
+            // made-up notes never leave this program.
+            val sync = folder?.let {
+                val backend = dev.kpui.backend.Backend(Kpui.settings("kpui-backend"), dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()))
+                dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
+            }
+            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }
             model.start()
         }
         "files" -> application {
@@ -264,4 +270,20 @@ private fun reportAndExit() {
     val memory = status.filter { it.startsWith("VmRSS") || it.startsWith("VmHWM") }.joinToString(", ") { it.replace(Regex("\\s+"), " ") }
     println("first frame: $memory")
     exitProcess(0)
+}
+
+/** What this computer is called, for the list of devices on kpui-backend. */
+private fun computerName(): String =
+    (System.getenv("HOSTNAME") ?: System.getenv("COMPUTERNAME") ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull())
+        ?.takeIf { it.isNotBlank() }?.take(64) ?: "Computer"
+
+/** The contract's name of this computer's system. */
+private fun desktopPlatform(): String {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return when {
+        "linux" in os -> "linux"
+        "windows" in os -> "windows"
+        "mac" in os -> "macos"
+        else -> "other"
+    }
 }

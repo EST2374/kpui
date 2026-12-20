@@ -35,3 +35,11 @@ kotlin {
         }
     }
 }
+
+// The notes' integration test (NotesSyncIntegrationTest) runs against a kpui-backend only when one is named.
+tasks.named<Test>("desktopTest") {
+    for (name in listOf("KPUI_BACKEND_URL", "KPUI_BACKEND_USER", "KPUI_BACKEND_PASSWORD")) {
+        System.getenv(name)?.let { environment(name, it) }
+    }
+    inputs.property("backendUrl", System.getenv("KPUI_BACKEND_URL") ?: "")
+}
