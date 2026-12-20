@@ -342,6 +342,19 @@ class SegmentedSample : View() {
     }
 }
 
+class SelectSample : View() {
+    private var language by state("English")
+    private var open by state(false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        select(listOf("English", "German", "Italian"), language, open, onOpenChange = { open = it }, name = "Language") {
+            language = it
+        }
+        caption("Writing in $language")
+    }
+}
+
 class NavigationBarSample : View() {
     private var page by state("Alarms")
 
@@ -627,6 +640,20 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSelectSampleChoosesALanguage() {
+        val window = HeadlessWindow(400, 300) { SelectSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Writing in English"))
+        window.clickText("English")
+        window.renderFrame()
+        window.renderFrame()
+        window.clickText("Italian")
+        window.renderFrame()
+        assertTrue(window.shows("Writing in Italian"))
         window.dispose()
     }
 
