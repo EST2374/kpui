@@ -25,7 +25,7 @@ hex values in code. Design rules referenced here are defined in
 | --- | --- | --- | --- | --- | --- |
 | DR1 | Core dark contrast, `track`, disabled buttons & slider thumb | P0 | `fix/theme-contrast-and-components` | — | Done |
 | DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Done |
-| DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Open |
+| DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Done |
 | DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
 | DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Done |
 | DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Done |
@@ -165,7 +165,11 @@ in `CalculatorView` and `NotesView`.
 
 - [x] Part 1: the messages' and the photo gallery's headers (60 px, 24 px Medium) and the
   messages' banners in the drop shape.
-- [ ] Part 2: `LauncherView` colours, corners, `settingRow` width and `KidsGreen`.
+- [x] Part 2 (`fix/launcher-tokens-and-corners`): the launcher's colours are named in
+  `LauncherColors`; the kids tiles and rows, the PIN pad, the removal and pin dialogs and the
+  access notices take the shared drop; a settings row's choices have a minimum width and
+  grow with the font; `KidsGreen` is `KpuiGreen.Dark`. Bottom sheets keep their round top
+  corners, round buttons stay round.
 
 **Branch.** `fix/app-headers-and-launcher-consistency`
 **Depends on.** DR2
