@@ -188,6 +188,12 @@ def build_and_install(phone, debug, report):
     apk = os.path.join(ROOT, "examples/android/build/outputs/apk", variant.lower(),
                        f"android-{variant.lower()}.apk")
     output = phone.adb("install", "-r", apk)
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in output:
+        # The installed app was signed with another machine's key. Uninstalling would get past
+        # this and lose the home screen, the settings and the roles, so say what to do instead.
+        sys.exit("the installed app is signed with another key. Build with the key that signed it:\n"
+                 "  KPUI_DEV_KEYSTORE=/path/to/that.keystore (docs/UPDATES-ROADMAP.md, R0).\n"
+                 "Do not uninstall: that loses the launcher's layout, the settings and the roles.")
     report.check("install -r", "Success" in output, output.strip().splitlines()[-1])
 
 

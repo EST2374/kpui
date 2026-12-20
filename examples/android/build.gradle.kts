@@ -1,5 +1,38 @@
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
+}
+
+// The key that signs this APK (UPDATES-ROADMAP.md, R0). Android installs an update only over an
+// install with the same key, and every machine has a debug key of its own, so a build from the
+// cloud or CI could not replace the one on the maintainer's phone without an uninstall, which
+// loses the home screen, the settings and the roles. One project key, given to every machine
+// that builds, fixes that. It stays out of the repository: whoever holds it can replace the
+// installed SMS and phone app. Without it, builds use the machine's own debug key, as before.
+//   KPUI_DEV_KEYSTORE (or kpui.devKeystore in local.properties or as a Gradle property): its path
+//   KPUI_DEV_KEYSTORE_BASE64: the keystore itself, for a cloud environment's secret
+//   KPUI_DEV_KEYSTORE_PASSWORD, KPUI_DEV_KEY_ALIAS, KPUI_DEV_KEY_PASSWORD: a debug keystore's
+//   values ("android", "androiddebugkey") unless given
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
+fun devSetting(env: String, property: String): String? =
+    providers.environmentVariable(env).orNull?.takeIf { it.isNotBlank() }
+        ?: providers.gradleProperty(property).orNull?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty(property)?.takeIf { it.isNotBlank() }
+
+val devKeystore: File? = devSetting("KPUI_DEV_KEYSTORE", "kpui.devKeystore")?.let { path ->
+    rootProject.file(path.replaceFirst(Regex("^~(?=/|$)"), System.getProperty("user.home"))).also { require(it.isFile) { "KPUI_DEV_KEYSTORE: no file at $it" } }
+} ?: devSetting("KPUI_DEV_KEYSTORE_BASE64", "kpui.devKeystoreBase64")?.let { encoded ->
+    // Written below build/, which is not committed, so that the signing task can read a file.
+    layout.buildDirectory.file("dev-signing/dev.keystore").get().asFile.apply {
+        parentFile.mkdirs()
+        writeBytes(Base64.getMimeDecoder().decode(encoded))
+    }
 }
 
 // A plain Android application (no Kotlin Multiplatform plugin) that uses kpui like any other
@@ -16,12 +49,28 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (devKeystore != null) {
+            create("dev") {
+                storeFile = devKeystore
+                storePassword = devSetting("KPUI_DEV_KEYSTORE_PASSWORD", "kpui.devKeystorePassword") ?: "android"
+                keyAlias = devSetting("KPUI_DEV_KEY_ALIAS", "kpui.devKeyAlias") ?: "androiddebugkey"
+                keyPassword = devSetting("KPUI_DEV_KEY_PASSWORD", "kpui.devKeyPassword") ?: storePassword
+            }
+        }
+    }
+
     buildTypes {
+        val signing = signingConfigs.findByName("dev") ?: signingConfigs.getByName("debug")
+        debug {
+            signingConfig = signing
+        }
         // The release build is what the launcher should be measured and used with: a debuggable
-        // app runs several times slower on Android. An example is never published, so it is
-        // signed with the debug key, and it installs over a debug build without losing its data.
+        // app runs several times slower on Android. This APK is the development build, never
+        // published (the released apps are R1's), so it is signed with the same key as the debug
+        // build, and the two install over each other without losing data.
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signing
         }
     }
 
