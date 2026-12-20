@@ -61,6 +61,19 @@ class Text(content: String) : Element(), Styled {
     /** Sets what a screen reader reads this text as, e.g. [Role.Heading]. */
     fun role(role: Role): Text = apply { semanticRole = role }
 
+    /**
+     * A text has no id of its own: it takes no input, and lookups find it by what it says
+     * (`shows("...")`, `clickText("...")`). This is here so that `id(...)` in a text's block is
+     * an error that says so, instead of naming the element around it when that one is in reach
+     * (FEEDBACK.md, apps 113). Give the id to a `div` around the text.
+     */
+    @Deprecated(
+        "A text has no id: find it by what it says (shows, clickText), or put it in div { id(...) }.",
+        level = DeprecationLevel.ERROR,
+    )
+    @Suppress("UNUSED_PARAMETER")
+    fun id(key: Any): Text = this
+
     /** Adds [text] to the end of what this text says, in the text's own look. For building a text. */
     fun append(text: String): Text = apply { content += text }
 

@@ -2674,6 +2674,7 @@ public final class dev/kpui/Text : dev/kpui/Element, dev/kpui/Styled {
 	public final fun getContent ()Ljava/lang/String;
 	public fun getStyle ()Ldev/kpui/Style;
 	public final fun highlight-hCK7bRE (III)Ldev/kpui/Text;
+	public final fun id (Ljava/lang/Object;)Ldev/kpui/Text;
 	public final fun maxLines (I)Ldev/kpui/Text;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Text;

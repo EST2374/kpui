@@ -932,6 +932,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     around is not a DSL receiver (the feedback form's `dialog`), the call compiles and quietly
     names the outer element. Workaround: a `div { id(...) }` around the text or the field.
     *Would help:* `id` on every element, or at least on `Text` and `TextInput`.
+    *Done:* `id(...)` in a text's block is now a compile error that says to find the text by
+    what it says or to give the id to a `div` around it, never the outer element's id. A field's
+    `style = { id(...) }` already names the field (`TextInput` is a `Div`).
 114. **Lookups find only what has a handler (W11).** `boundsOf("line-details")` said there was
     no such element though it was on screen: `find` walks the hitboxes, and a `div` without a
     handler has none. Workaround: `shows(...)` by its text. *Would help:* `find` also over

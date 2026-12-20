@@ -10,6 +10,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   instead of after a blank frame.
 - `boundsOf(id)` and `click(id)` on an element that is shown but takes no input say so,
   instead of reporting that there is no such element.
+- `Text.id(...)` exists only to be an error: inside a text's block, `id(...)` used to name the
+  element around the text where that one was in reach; now it says to put the text in a
+  `div { id(...) }` or to find it by what it says.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger

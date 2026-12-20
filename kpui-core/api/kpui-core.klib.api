@@ -2802,6 +2802,7 @@ final class dev.kpui/Text : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Text
     final fun color(dev.kpui/Color): dev.kpui/Text // dev.kpui/Text.color|color(dev.kpui.Color){}[0]
     final fun ellipsis(): dev.kpui/Text // dev.kpui/Text.ellipsis|ellipsis(){}[0]
     final fun highlight(kotlin/Int, kotlin/Int, dev.kpui/Color): dev.kpui/Text // dev.kpui/Text.highlight|highlight(kotlin.Int;kotlin.Int;dev.kpui.Color){}[0]
+    final fun id(kotlin/Any): dev.kpui/Text // dev.kpui/Text.id|id(kotlin.Any){}[0]
     final fun maxLines(kotlin/Int): dev.kpui/Text // dev.kpui/Text.maxLines|maxLines(kotlin.Int){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/Text.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
     final fun role(dev.kpui/Role): dev.kpui/Text // dev.kpui/Text.role|role(dev.kpui.Role){}[0]
