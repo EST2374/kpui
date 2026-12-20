@@ -76,15 +76,17 @@ class Text(val content: String) : Element(), Styled {
         painted = null
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
-                oneLine -> cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, 1, false).also { natural = it }
+                oneLine -> cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, 1, ellipsis).also { natural = it }
                 knownWidth != null -> cx.text.layout(content, textStyle, knownWidth, maxLines, ellipsis)
+                // With its ellipsis: where a hard break cuts the text off, the ellipsis takes room
+                // at any width, and painting needs that room to show every letter before it.
                 availableWidth.isInfinite() ->
-                    cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false).also { natural = it }
+                    cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, ellipsis).also { natural = it }
                 else -> {
-                    val single = cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, false)
+                    val single = cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, ellipsis)
                     natural = single
                     val floor = if (ellipsis) 0f else single.minIntrinsicWidth
-                    if (single.maxIntrinsicWidth <= availableWidth) single
+                    if (max(single.maxIntrinsicWidth, single.width) <= availableWidth) single
                     else cx.text.layout(content, textStyle, max(availableWidth, ceil(floor)), maxLines, ellipsis)
                 }
             }
@@ -98,7 +100,7 @@ class Text(val content: String) : Element(), Styled {
     }
 
     override fun keepText(cache: TextLayoutCache) {
-        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, false, it) }
+        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, ellipsis, it) }
         painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it) }
     }
 

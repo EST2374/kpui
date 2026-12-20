@@ -8,7 +8,9 @@ import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.ConverterCategory
 import dev.kpui.examples.apps.calculator.ConverterModel
+import dev.kpui.examples.apps.calculator.NumberBase
 import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.calculator.ProgrammerModel
 import dev.kpui.examples.apps.calculator.grouped
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -62,6 +64,8 @@ class CalculatorTest {
         assertEquals("10", calc("5C2"))
         assertEquals("20", calc("5P2"))
         assertEquals("0", calc("2C5"))
+        assertEquals("0", calc("5C4294967298"), "a k of 2³² + 2 is not 2")
+        assertEquals("0", calc("5P4294967298"))
         assertEquals("100891344545564193334812497256", Arithmetic.evaluate("100C50")!!.toBigInteger().toString(), "exact")
         assertNull(calc("5.5C2"), "whole numbers only")
         assertEquals("2", calc("17mod5"))
@@ -69,6 +73,18 @@ class CalculatorTest {
         assertEquals("1.5", calc("7.5mod3"))
         assertNull(calc("5mod0"))
         assertEquals("7", calc("1+17mod5×3"), "mod binds as × does: 1 + (17 mod 5) × 3")
+    }
+
+    @Test
+    fun textNestedThousandsDeepHasNoValueAndDoesNotOverflowTheStack() {
+        // What someone pastes into the launcher's search, which asks the calculator about it.
+        assertNull(Arithmetic.evaluate("(".repeat(100_000) + "1"))
+        assertNull(Arithmetic.evaluate("-".repeat(100_000) + "1"))
+        assertNull(Arithmetic.evaluate("√".repeat(100_000) + "1"))
+        assertNull(Arithmetic.evaluate("2" + "^2".repeat(100_000)))
+        // What a person types is nowhere near the limit.
+        assertEquals("7", calc("(".repeat(50) + "3+4" + ")".repeat(50)))
+        assertEquals("-1", calc("-".repeat(51) + "1"))
     }
 
     @Test
@@ -326,6 +342,36 @@ class CalculatorTest {
         window.click("convert")
         window.renderFrame()
         assertFalse(p.open)
+    }
+
+    @Test
+    fun theProgrammersModeDeletesFromANegativeNumberAndShiftsPastTheLastBit() {
+        val p = ProgrammerModel()
+        fun type(vararg keys: String) { for (key in keys) p.press(key) }
+        // −15 loses its last digit, not the last of its 64 bits written in decimal.
+        type("1", "5", "±", "⌫")
+        assertEquals("−1", p.written())
+        type("⌫")
+        assertEquals("", p.written(), "a lone sign is no number")
+        // In hexadecimal a negative number is its 64 bits, and they lose one digit.
+        p.base = NumberBase.Hex
+        type("1", "±", "⌫")
+        assertEquals("FFFFFFFFFFFFFFF", p.written())
+        // All 64 bits moved out leave none; a shift's count is not taken modulo 64.
+        p.base = NumberBase.Dec
+        type("C", "1", "<<", "6", "4", "=")
+        assertEquals(0L, p.value, "1 << 64")
+        type("C", "1", "<<", "6", "3", "=")
+        assertEquals(Long.MIN_VALUE, p.value)
+        type("C", "8", "±", ">>", "6", "4", "=")
+        assertEquals(-1L, p.value, "a negative number keeps its sign in every bit")
+        type("C", "8", ">>", "1", "0", "0", "=")
+        assertEquals(0L, p.value)
+        // A negative count moves the other way.
+        type("C", "8", ">>", "1", "±", "=")
+        assertEquals(16L, p.value)
+        type("C", "8", "<<", "1", "±", "=")
+        assertEquals(4L, p.value)
     }
 
     private fun open(width: Int = 390, height: Int = 800): Pair<HeadlessWindow, CalculatorModel> {

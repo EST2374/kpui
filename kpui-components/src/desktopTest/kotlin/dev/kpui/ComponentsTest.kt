@@ -925,6 +925,32 @@ class ComponentsTest {
     }
 
     @Test
+    fun aProgressBarAndASliderShowAValueThatIsNoNumberAsEmpty() {
+        // What `done / total` is while the total is still 0.
+        val nothing = 0f / 0f
+        val changes = ArrayList<Float>()
+        val window = HeadlessWindow(240, 120) {
+            object : View() {
+                override fun render(): Element = surface().col().gap(2).p(4)
+                    .child(progressBar(nothing).w(50))
+                    .child(slider(nothing, 10f..20f, style = { id("level"); w(200.px) }) { changes.add(it) })
+            }
+        }
+        window.renderPng()
+        val tree = window.window.semantics()
+        val bar = tree.nodes.single { it.role == Role.ProgressBar }
+        assertEquals("0 %", bar.value)
+        assertEquals(RangeValue(0f, 0f, 1f), bar.range)
+        val slider = tree.nodes.single { it.role == Role.Slider }
+        assertEquals(RangeValue(10f, 10f, 20f), slider.range)
+        // The keys step from the start of the range, not from nothing to nothing.
+        window.click("level")
+        changes.clear()
+        window.window.keyDown(Keys.Right)
+        assertEquals(listOf(10.5f), changes)
+    }
+
+    @Test
     fun anOpenMenuIsAMenuOfItemsAtTheEndOfTheTree() {
         overlays { view, window ->
             window.clickText("Menu")

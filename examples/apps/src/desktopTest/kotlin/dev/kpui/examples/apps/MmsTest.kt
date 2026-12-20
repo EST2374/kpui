@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.examples.apps.messages.MmsDeliveryReport
+import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.MmsPart
 import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.OwnNumber
@@ -102,6 +103,40 @@ class MmsTest {
         for (size in 0 until whole.size step 7) MmsPdu.parseRetrieved(whole.copyOf(size))
         // Another PDU type is not a fetched message.
         assertNull(MmsPdu.parseRetrieved(MmsPdu.notifyResponse("t")))
+    }
+
+    @Test
+    fun aLengthThatPointsBackwardsEndsTheReadingAndDoesNotRepeatIt() {
+        // A five-byte Uintvar whose 35 bits come out as −2 in an Int: taken as the length of a
+        // header's value, it sends the reader back to that header, for ever. Anyone can send
+        // such a notification by SMS.
+        val backwards = byteArrayOf(0xFF.toByte(), 0x1F, 0x8F.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x7E)
+        fun pdu(type: Int) = byteArrayOf(0x8C.toByte(), type.toByte()) + backwards
+        val done = java.util.concurrent.CountDownLatch(1)
+        val results = ArrayList<Any?>()
+        val reader = Thread {
+            results += MmsNotice.parse(pdu(0x82))
+            results += MmsPdu.parseRetrieved(pdu(0x84))
+            results += MmsDeliveryReport.parse(pdu(0x86))
+            done.countDown()
+        }
+        reader.isDaemon = true
+        reader.start()
+        assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS), "the reader came to an end")
+        assertEquals(listOf<Any?>(null, null, null), results, "what breaks the encoding is no message")
+        // A value of 31 bytes or more has its length as a Uintvar, and is skipped from where
+        // that ends: the header after a long one the app does not know is read.
+        val long = byteArrayOf(0x8C.toByte(), 0x84.toByte(), 0xFF.toByte(), 0x1F, 40) + ByteArray(40) { 0x41 } +
+            byteArrayOf(0x96.toByte(), 'H'.code.toByte(), 'i'.code.toByte(), 0)
+        assertEquals("Hi", assertNotNull(MmsPdu.parseRetrieved(long)).subject)
+        // A part whose lengths are the largest there are (and add up to a small number again)
+        // runs past the end like any other: the parts before it stay.
+        val huge = byteArrayOf(0x87.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x7F)
+        val mixed = byteArrayOf(0x8C.toByte(), 0x84.toByte(), 0x84.toByte(), 0xA3.toByte())
+        val onePart = byteArrayOf(0x02, 0x01, 0x02, 0x83.toByte(), 'h'.code.toByte(), 'i'.code.toByte())
+        val message = assertNotNull(MmsPdu.parseRetrieved(mixed + onePart + huge + huge))
+        assertEquals(listOf("text/plain"), message.parts.map { it.contentType })
+        assertEquals("hi", message.text)
     }
 
     @Test

@@ -180,6 +180,11 @@ class GallerySearchTest {
         assertTrue(model.places.all { it.name.contains("° N") && (it.name.endsWith("° E") || it.name.endsWith("° W")) }, model.places.map { it.name }.toString())
         assertEquals("48.2° N, 16.4° E", PlaceIndex.coarse(Position(48.2082, 16.3738)))
         assertEquals("38.7° N, 9.1° W", PlaceIndex.coarse(Position(38.7223, -9.1393)))
+        assertEquals("48.2082° N, 16.3738° E", PlaceIndex.exact(48.2082, 16.3738))
+        // Greenwich, a few steps west of the meridian, and a boat on the equator: no "5.0E-4".
+        assertEquals("51.4779° N, 0.0005° W", PlaceIndex.exact(51.4779, -0.0005))
+        assertEquals("0.0001° S, 6.5° E", PlaceIndex.exact(-0.0001, 6.5))
+        assertEquals("0.0° N, 0.0° E", PlaceIndex.coarse(Position(0.0004, 0.0004)))
     }
 
     @Test

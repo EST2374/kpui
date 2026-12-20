@@ -203,6 +203,20 @@ class ViewElement(val view: View) : Element() {
 
     override fun buildLayout(cx: Window): LayoutNode {
         if (dirtyBelow) dirtyBelow = false
+        // A second time in one frame: a list measures a row before it places it, a popover is
+        // laid out again where it has less room. The view rendered or was taken in the first
+        // time, and what came of that stands. Without this the second time would look like a
+        // second place the view is shown at: it would render again, and the view around it
+        // would be laid out in full in every frame from then on.
+        val own = cache
+        if (own != null && own.element === this && cx.laidOutInThisFrame(own)) {
+            val node = own.node
+            if (node != null) {
+                cx.takeInAgain(own)
+                noteSlot(own)
+                return node
+            }
+        }
         val kept = cx.keptView(view)
         val content = kept?.content
         val laidOut = kept?.node
@@ -400,6 +414,10 @@ open class Div : Element(), Styled, ParentElement {
         list[dirtyChildCount++] = index
     }
 
+    // Set when [clearChildren] made room for other children, until they are laid out: no mark
+    // leads to them, and as many as before are not the same ones.
+    private var childrenReplaced = false
+
     // What the last layout of this element worked out, for the next one to compare with.
     private var childNodes: ArrayList<LayoutNode>? = null
     private var laidOutWith: TextStyle? = null
@@ -505,6 +523,7 @@ open class Div : Element(), Styled, ParentElement {
     protected fun clearChildren() {
         for (i in children.indices) children[i].parent = null
         children.clear()
+        childrenReplaced = true
     }
 
     override fun keepText(cache: TextLayoutCache) {
@@ -1016,7 +1035,11 @@ open class Div : Element(), Styled, ParentElement {
             // Only a view inside changed, and this element is as it was: the children that lead
             // to no change keep their nodes without being visited.
             val keeps = previous != null && sameCount && previous.style === resolved
-            val onlyMarked = cx.partialWalk && keeps && inherited === laidOutWith
+            // Children that `prepare` has just put in (the rows of a list, the boxes for those
+            // out of sight) are all visited: they may never have been laid out.
+            val replaced = childrenReplaced
+            if (replaced) childrenReplaced = false
+            val onlyMarked = cx.partialWalk && keeps && inherited === laidOutWith && !replaced
             laidOutWith = inherited
             // Whether layout has to visit this node again: a child that kept its node has to be
             // laid out itself, or there are other children.
