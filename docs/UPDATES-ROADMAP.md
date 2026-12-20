@@ -75,9 +75,9 @@ R10 follow.
 
 These cannot be changed once a build is out, so they are made before the first one.
 
-- **Application ids.** Proposal: `dev.kpui.launcher`, `dev.kpui.photos`, `dev.kpui.messages`,
-  `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's package, short). The alternative is
-  `io.github.est2374.kpui.<app>`, the Maven namespace, which the project provably controls.
+- **Application ids.** Decided on 2026-12-20: `dev.kpui.<app>`, so `dev.kpui.launcher`,
+  `dev.kpui.photos`, `dev.kpui.messages`, `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's
+  package, short). The alternative was `io.github.est2374.kpui.<app>`, the Maven namespace.
   `dev.kpui.examples.gallery` stays the development APK with every app inside.
 - **One version per app or one for all.** Proposal: per app (`launcher-v1.2.0`), since the
   apps move at different speeds and F-Droid keeps versions per app. Tags of this form do not
