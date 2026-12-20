@@ -29,7 +29,7 @@ hex values in code. Design rules referenced here are defined in
 | DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
 | DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Open |
 | DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Open |
-| DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Open |
+| DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Done |
 | DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Open |
 
 ## Dependency Graph
@@ -320,7 +320,8 @@ the tabular-width `digits()` helper.
 
 ### DR7 · Showcase Gallery layout & polish
 
-- [ ] Open
+- [x] Done. The cards go into up to four columns, each into the one that is shortest so far by
+  measured heights; `Screenshots.kt` finds what it clicks by text, so it needed no change.
 
 **Branch.** `fix/gallery-layout-and-polish`
 **Depends on.** DR1
