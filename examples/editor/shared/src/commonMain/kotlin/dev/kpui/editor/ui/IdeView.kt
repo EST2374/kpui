@@ -597,6 +597,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<GoToFile> { openGoToFile() }
             onAction<FileStructure> { openStructure() }
             onAction<GoToBracket> { activeEditor?.code?.jumpToBracket() }
+            onAction<EditAction> { activeEditor?.code?.edit(it.command) }
             onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
             onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
             onAction<OpenSettings> { settingsOpen = true }

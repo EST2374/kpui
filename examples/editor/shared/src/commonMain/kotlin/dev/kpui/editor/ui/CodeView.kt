@@ -5,6 +5,7 @@ import dev.kpui.editor.model.Brackets
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
+import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -377,12 +378,67 @@ class CodeView : View() {
         refresh(reveal = true)
     }
 
-    /** Makes the step taken back again, as Ctrl+Y does. */
+    /** Makes the step taken back again, as Ctrl+Shift+Z does. */
     fun redo() {
         if (readOnly) return
         closeCompletion()
         document.redo()
         refresh(reveal = true)
+    }
+
+    /**
+     * Runs one of IntelliJ's line and selection commands on the document (Ctrl+D, Ctrl+Y,
+     * Ctrl+/, Alt+Shift+Up, ...), as its key and the command palette do; nothing happens in a
+     * read-only view or for a comment the language does not have.
+     */
+    fun edit(command: EditCommand) {
+        if (readOnly && command != EditCommand.ExtendSelection && command != EditCommand.ShrinkSelection) return
+        closeCompletion()
+        val doc = document
+        when (command) {
+            EditCommand.Duplicate -> doc.duplicate()
+            EditCommand.DeleteLines -> doc.deleteLines()
+            EditCommand.MoveLinesUp -> doc.moveLines(up = true)
+            EditCommand.MoveLinesDown -> doc.moveLines(up = false)
+            EditCommand.JoinLines -> doc.joinLines()
+            EditCommand.ToggleCase -> doc.toggleCase()
+            EditCommand.LineComment -> doc.toggleLineComment(tokenizer.lineComment ?: return)
+            EditCommand.BlockComment -> {
+                val (open, close) = tokenizer.blockComment ?: return
+                doc.toggleBlockComment(open, close)
+            }
+            EditCommand.ExtendSelection -> extendSelection()
+            EditCommand.ShrinkSelection -> shrinkSelection()
+        }
+        refresh(reveal = true)
+    }
+
+    // What Ctrl+W selected step by step, for Ctrl+Shift+W to go back through, and the version
+    // of the document it belongs to: any other change of the selections ends it.
+    private val grown = ArrayList<Pair<List<dev.kpui.editor.model.Selection>, Int>>()
+    private var grownVersion = -1
+
+    private fun extendSelection() {
+        val doc = document
+        if (grownVersion != doc.version) grown.clear()
+        val lines = if (highlighterFor === tokenizer && highlighter.rope === doc.rope) highlighter else null
+        val before = doc.selections
+        val after = before.map { sel ->
+            val range = ExtendSelection.grow(doc.rope, sel.start, sel.end, lines) ?: return@map sel
+            dev.kpui.editor.model.Selection(range.first, range.second)
+        }
+        if (after == before) return
+        grown.add(before to doc.primaryIndex)
+        doc.setSelections(after, doc.primaryIndex)
+        grownVersion = doc.version
+    }
+
+    private fun shrinkSelection() {
+        val doc = document
+        if (grownVersion != doc.version || grown.isEmpty()) return
+        val (back, primary) = grown.removeAt(grown.size - 1)
+        doc.setSelections(back, primary)
+        grownVersion = doc.version
     }
 
     init {
@@ -1679,8 +1735,15 @@ class CodeView : View() {
         when {
             event.key == Keys.Left -> doc.move(if (word) Motion.WordLeft else Motion.Left, shift)
             event.key == Keys.Right -> doc.move(if (word) Motion.WordRight else Motion.Right, shift)
-            event.key == Keys.Up && m.alt && shift -> doc.addCaretAbove()
-            event.key == Keys.Down && m.alt && shift -> doc.addCaretBelow()
+            // IntelliJ moves lines with Alt+Shift and statements with Ctrl+Shift; both move lines
+            // here. Carets above and below, which IntelliJ adds with Ctrl pressed twice, take all
+            // three modifiers.
+            (event.key == Keys.Up || event.key == Keys.Down) && m.alt && shift && m.primary ->
+                if (event.key == Keys.Up) doc.addCaretAbove() else doc.addCaretBelow()
+            (event.key == Keys.Up || event.key == Keys.Down) && shift && (m.alt || m.primary) && editable -> {
+                edit(if (event.key == Keys.Up) EditCommand.MoveLinesUp else EditCommand.MoveLinesDown)
+                return
+            }
             event.key == Keys.Up && !word -> doc.move(Motion.Up, shift)
             event.key == Keys.Down && !word -> doc.move(Motion.Down, shift)
             event.key == Keys.Home -> doc.move(if (word) Motion.DocumentStart else Motion.LineStart, shift)
@@ -1700,8 +1763,35 @@ class CodeView : View() {
             m.primary && event.key == "x" && !shift && editable -> event.window.clipboardText = doc.cut()
             m.primary && event.key == "v" && !shift && editable -> event.window.clipboardText?.let { doc.paste(it) }
             m.primary && event.key == "z" && !shift && editable -> doc.undo()
-            m.primary && (event.key == "y" || event.key == "z" && shift) && editable -> doc.redo()
+            m.primary && event.key == "z" && shift && editable -> doc.redo()
             m.alt && event.key == "j" && !shift -> doc.selectNextOccurrence()
+            m.primary && event.key == "d" && !shift && !m.alt -> {
+                edit(EditCommand.Duplicate)
+                return
+            }
+            m.primary && event.key == "y" && !shift && !m.alt -> {
+                edit(EditCommand.DeleteLines)
+                return
+            }
+            // Ctrl+/ comments lines, Ctrl+Shift+/ puts a block comment around the selection; a
+            // German keyboard has the slash on Shift+7, so Ctrl+Shift+7 comments lines there, as
+            // IntelliJ's support for national layouts does.
+            m.primary && !m.alt && (event.key == "/" || event.key == "7" && shift) -> {
+                edit(if (event.key == "/" && shift) EditCommand.BlockComment else EditCommand.LineComment)
+                return
+            }
+            m.primary && shift && event.key == "j" && !m.alt -> {
+                edit(EditCommand.JoinLines)
+                return
+            }
+            m.primary && shift && event.key == "u" && !m.alt -> {
+                edit(EditCommand.ToggleCase)
+                return
+            }
+            m.primary && event.key == "w" && !m.alt -> {
+                edit(if (shift) EditCommand.ShrinkSelection else EditCommand.ExtendSelection)
+                return
+            }
             m.primary && shift && event.key == "m" && !m.alt -> {
                 jumpToBracket()
                 return

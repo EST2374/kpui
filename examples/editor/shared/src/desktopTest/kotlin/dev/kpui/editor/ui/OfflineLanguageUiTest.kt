@@ -145,7 +145,11 @@ class OfflineLanguageUiTest {
         assertEquals(text.indexOf("sell"), code.document.primary.head)
         // The palette offers it, and Ctrl+Shift+M jumps between brackets.
         window.key("a", Modifiers(control = true, shift = true))
+        window.type("structure")
         assertTrue(window.shows("File structure"), "in the palette")
+        window.key(Keys.Escape)
+        window.key("a", Modifiers(control = true, shift = true))
+        window.type("bracket")
         assertTrue(window.shows("Go to matching bracket"), "in the palette")
         window.key(Keys.Escape)
         code.document.setCaret(text.indexOf("{"))

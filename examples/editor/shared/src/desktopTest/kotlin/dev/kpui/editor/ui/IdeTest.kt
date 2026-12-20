@@ -113,7 +113,7 @@ class IdeTest {
         assertEquals("/work/kpui/README.md", ide.selected, "the tree follows the tab in front")
         window.key(Keys.Tab, ctrl)
         assertEquals("/work/kpui/build.gradle.kts", ide.files.activePath)
-        window.key("w", ctrl)
+        window.key("f4", ctrl)
         assertEquals(listOf("/work/kpui/README.md"), ide.files.paths)
         // The close button of a tab.
         window.click("close")
@@ -135,7 +135,7 @@ class IdeTest {
         settle(window)
         assertTrue(editor.isModified)
         assertTrue(window.window.semantics().find("Util.kt, modified") != null, "the tab says it has changes")
-        window.key("w", ctrl)
+        window.key("f4", ctrl)
         settle(window)
         assertTrue("re" in fs.contents.getValue("/work/kpui/src/main/Util.kt"), "saved on closing: ${fs.contents}")
     }
@@ -191,6 +191,24 @@ class IdeTest {
         assertTrue(window.shows("Split right"))
         window.key(Keys.Escape)
         assertFalse(ide.paletteOpen)
+    }
+
+    @Test
+    fun thePaletteRunsTheLineCommandsOnTheFileInFront() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/src/main/Util.kt")
+        settle(window)
+        window.clickText("fun twice(x: Int) = 2 * x")
+        window.key("a", Modifiers(control = true, shift = true))
+        for (c in "duplicate") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(window.shows("Duplicate line or selection"))
+        assertTrue(window.shows("Ctrl+D"))
+        window.key(Keys.Enter)
+        settle(window)
+        val text = ide.editorOf("/work/kpui/src/main/Util.kt")!!.code.document.rope.toString()
+        assertEquals(2, Regex("fun twice").findAll(text).count(), text)
     }
 
     @Test

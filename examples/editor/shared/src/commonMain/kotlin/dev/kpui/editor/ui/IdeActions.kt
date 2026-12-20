@@ -87,6 +87,25 @@ object RenameSymbol : Action {
     override val label: String get() = "Rename"
 }
 
+/** One of the code's line and selection commands ([EditCommand]), for the keymap and the command palette. */
+data class EditAction(val command: EditCommand) : Action {
+    override val name: String get() = command.name
+
+    override val label: String
+        get() = when (command) {
+            EditCommand.Duplicate -> "Duplicate line or selection"
+            EditCommand.DeleteLines -> "Delete line"
+            EditCommand.MoveLinesUp -> "Move line up"
+            EditCommand.MoveLinesDown -> "Move line down"
+            EditCommand.JoinLines -> "Join lines"
+            EditCommand.ToggleCase -> "Toggle case"
+            EditCommand.LineComment -> "Comment with line comment"
+            EditCommand.BlockComment -> "Comment with block comment"
+            EditCommand.ExtendSelection -> "Extend selection"
+            EditCommand.ShrinkSelection -> "Shrink selection"
+        }
+}
+
 /**
  * The IDE's keys, in the key context `"ide"` that [IdeView] sets, so they apply only inside it.
  * Bound once into [Kpui.keymap]; the command palette lists these actions with their keys.
@@ -107,7 +126,8 @@ object IdeKeys {
             bind("primary-s", SaveFile)
             bind("primary-f", FindInFile)
             bind("primary-r", ReplaceInFile)
-            bind("primary-w", CloseTab)
+            // IntelliJ closes a tab with Ctrl+F4; Ctrl+W grows the selection in the code.
+            bind("ctrl-f4", CloseTab)
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)
             bind("primary-shift-n", GoToFile)
@@ -122,6 +142,18 @@ object IdeKeys {
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
             bind("primary-shift-m", GoToBracket)
+            // The code takes these keys itself while it has focus; bound here, the palette lists
+            // them with their keys and runs them on the file in front.
+            bind("primary-d", EditAction(EditCommand.Duplicate))
+            bind("primary-y", EditAction(EditCommand.DeleteLines))
+            bind("alt-shift-up", EditAction(EditCommand.MoveLinesUp))
+            bind("alt-shift-down", EditAction(EditCommand.MoveLinesDown))
+            bind("primary-shift-j", EditAction(EditCommand.JoinLines))
+            bind("primary-shift-u", EditAction(EditCommand.ToggleCase))
+            bind("primary-/", EditAction(EditCommand.LineComment))
+            bind("primary-shift-/", EditAction(EditCommand.BlockComment))
+            bind("primary-w", EditAction(EditCommand.ExtendSelection))
+            bind("primary-shift-w", EditAction(EditCommand.ShrinkSelection))
         }
     }
 }
