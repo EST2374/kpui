@@ -1142,6 +1142,32 @@ without seams: Skia and Android with `drawVertices`, the GPU renderer with a pip
 own (below). A depth buffer for large or intersecting meshes would come to the GPU renderer
 only.
 
+A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
+`Lighting.shadows`) goes through the same steps a second time, but each of its points first
+slides along the sunlight onto the ground plane, and the result is coloured with the shadows'
+colour, not lit. Laid flat, the faces turned to the sun face up and the others down, so the
+camera's back-face test keeps one set, which for a closed mesh without dents covers its
+outline once. Where outlines still overlap (a dented mesh, two shadows that meet) the overlap
+must not be darker, so the shadows are drawn opaque inside a layer that has the shadows'
+opacity: the scene gets three triangle operations, the ground (and lower layers), the
+shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room for them with
+a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
+shadow's colour towards the fog's, so that through the layer it fades with the ground under
+it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
+the layer costs Skia's raster replay more than that.
+
+Their rims are soft without blurring anything (`CastShadows.softness`). A mesh's edges,
+between triangles and welded across sharp corners where each face has vertices of its own,
+are found once per shape (`Mesh.edges`, kept until the mesh changes). Per frame the faces
+turned to the sun are marked, and each edge between such a face and one turned away is a
+piece of the outline the sun sees, laid on the ground like the shadow. Along it goes a band
+from opaque to clear, outwards, as wide as `softness` times the height of its ends, so a rim
+is sharp where a thing touches the ground; where the outline turns outwards a fan joins two
+bands. The bands go into the shadows' layer with the rest: over a shadow they change
+nothing, beyond it they fade. A blurred layer would do the same in every renderer at a
+higher cost, and none has one. The rims of the ring in the benchmark add 0.1 ms to the
+paint.
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none

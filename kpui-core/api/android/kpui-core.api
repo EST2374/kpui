@@ -154,6 +154,20 @@ public final class dev/kpui/Caret {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/CastShadows {
+	public static final field Companion Ldev/kpui/CastShadows$Companion;
+	public static final field MAX_LENGTH F
+	public fun <init> ()V
+	public synthetic fun <init> (IFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor-YtzwoA8 ()I
+	public final fun getGroundY ()F
+	public final fun getSoftness ()F
+}
+
+public final class dev/kpui/CastShadows$Companion {
+}
+
 public final class dev/kpui/Color : dev/kpui/Fill {
 	public static final field Companion Ldev/kpui/Color$Companion;
 	public static final synthetic fun box-impl (I)Ldev/kpui/Color;
@@ -1046,13 +1060,14 @@ public abstract interface class dev/kpui/Length : dev/kpui/GridTrack {
 public final class dev/kpui/Lighting {
 	public static final field Companion Ldev/kpui/Lighting$Companion;
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAmbient-YtzwoA8 ()I
 	public final fun getColor-YtzwoA8 ()I
 	public final fun getDirection ()Ldev/kpui/Point3D;
 	public final fun getFog ()Ldev/kpui/Fog;
 	public final fun getPoints ()Ljava/util/List;
+	public final fun getShadows ()Ldev/kpui/CastShadows;
 }
 
 public final class dev/kpui/Lighting$Companion {
@@ -1913,8 +1928,8 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
-	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZI)V
-	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIILjava/lang/Object;)V
+	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZ)V
+	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
 	public final fun softShadow-fHICWn0 (FFFFFI)V
 	public static synthetic fun softShadow-fHICWn0$default (Ldev/kpui/Scene3DScope;FFFFFIILjava/lang/Object;)V

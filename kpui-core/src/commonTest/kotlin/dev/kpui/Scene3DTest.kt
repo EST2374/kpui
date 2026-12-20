@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -31,6 +32,32 @@ class Scene3DTest {
         window.draw(100f, 100f)
         return window.scene.ops.filterIsInstance<DrawOp.Triangles>()
     }
+
+    /** Every operation one frame of [draw] writes, with the window at 100 by 100. */
+    private fun ops(
+        camera: Camera = Camera(Point3D(0f, 0f, 5f), fieldOfView = 90f),
+        lighting: Lighting = Lighting.Default,
+        draw: Scene3DScope.() -> Unit,
+    ): List<DrawOp> {
+        val window = Window(FakeHost(), SceneView(draw, { camera }, { lighting }))
+        window.draw(100f, 100f)
+        return window.scene.ops
+    }
+
+    // Ten above the origin looking straight down, -z up the canvas: at the ground a unit is
+    // five pixels, and (x, 0, z) lands on (50 + 5x, 50 + 5z).
+    private val above = Camera(Point3D(0f, 10f, 0f), target = Point3D.Origin, fieldOfView = 90f, up = Point3D(0f, 0f, -1f))
+
+    /** The triangles drawn in the shadows' layer of [ops]. */
+    private fun castShadows(ops: List<DrawOp>): DrawOp.Triangles {
+        val layer = ops.indexOfFirst { it is DrawOp.PushLayer }
+        assertTrue(layer >= 0, "a layer for the shadows")
+        assertEquals(DrawOp.PopLayer, ops[layer + 2])
+        return ops[layer + 1] as DrawOp.Triangles
+    }
+
+    private fun DrawOp.Triangles.xs() = (0 until count * 3).map { xy[2 * it] }
+    private fun DrawOp.Triangles.ys() = (0 until count * 3).map { xy[2 * it + 1] }
 
     private fun assertNear(expected: Float, actual: Float, tolerance: Float = 0.001f, what: String = "") {
         assertTrue(abs(expected - actual) <= tolerance, "$what: expected $expected, got $actual")
@@ -256,6 +283,124 @@ class Scene3DTest {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Shadows cast
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aMeshCastsItsOutlineOnTheGroundAwayFromTheSun() {
+        // The sun at 45° from +x: a unit cube on the ground throws a shadow one unit long to -x.
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), shadows = CastShadows(Color(0x80000000.toInt())))
+        val ops = ops(above, lighting) { mesh(Mesh.box(1f, 1f, 1f, Color.White), castsShadow = true) }
+        assertNear(0x80 / 255f, (ops.first { it is DrawOp.PushLayer } as DrawOp.PushLayer).opacity)
+        val shadow = castShadows(ops)
+        // From x = -1.5 (the top, moved a unit) to 0.5 (the foot), across the cube's depth.
+        assertNear(42.5f, shadow.xs().min(), 0.01f, "left")
+        assertNear(52.5f, shadow.xs().max(), 0.01f, "right")
+        assertNear(47.5f, shadow.ys().min(), 0.01f, "top")
+        assertNear(52.5f, shadow.ys().max(), 0.01f, "bottom")
+        // Opaque in a layer that is not, so that overlaps are no darker.
+        for (i in 0 until shadow.count * 3) assertEquals(Color.Black.argb, shadow.colors[i])
+        // Only the faces turned to the sun, the top and the right side: four triangles.
+        assertEquals(4, shadow.count)
+    }
+
+    @Test
+    fun shadowsLieBetweenTheGroundAndTheRestInOneLayer() {
+        val ground = rgb(0x00FF00)
+        val ops = ops(Camera(Point3D(0f, 4f, 6f), target = Point3D.Origin), Lighting(direction = Point3D(0.5f, 1f, 0.3f))) {
+            mesh(Mesh.box(1f, 1f, 1f, Color.White), castsShadow = true)
+            mesh(Mesh.box(1f, 2f, 1f, Color.White), Transform3D().translate(0.8f, 0f, 0f), castsShadow = true)
+            ground(Mesh.plane(20f, 20f, ground))
+        }
+        val kinds = ops.filter { it is DrawOp.Triangles || it is DrawOp.PushLayer || it == DrawOp.PopLayer }
+            .map { it::class.simpleName }
+        assertEquals(listOf("Triangles", "PushLayer", "Triangles", "PopLayer", "Triangles"), kinds)
+        val triangles = ops.filterIsInstance<DrawOp.Triangles>()
+        assertTrue((0 until triangles[0].count * 3).all { Color(triangles[0].colors[it]).green > 0 }, "the ground first")
+        assertTrue((0 until triangles[2].count * 3).none { Color(triangles[2].colors[it]) == ground }, "and only the ground")
+    }
+
+    @Test
+    fun withoutShadowsCastTheSceneStaysOneOperation() {
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        // Not asked for, and asked for with the sun below the horizon.
+        for (cast in listOf(false, true)) {
+            val ops = ops(above, Lighting(direction = Point3D(0.3f, -1f, 0f))) {
+                ground(Mesh.plane(20f, 20f, Color.White))
+                mesh(box, castsShadow = cast)
+            }
+            assertTrue(ops.none { it is DrawOp.PushLayer }, "no layer (castsShadow = $cast)")
+            assertEquals(1, ops.filterIsInstance<DrawOp.Triangles>().size)
+        }
+    }
+
+    @Test
+    fun aLowSunMakesLongFaintShadows() {
+        // The sun 5.7° high: a shadow ten times the height, cut to eight, and about half as dark.
+        val lighting = Lighting(direction = Point3D(1f, 0.1f, 0f), shadows = CastShadows(Color(0x80000000.toInt())))
+        val ops = ops(above, lighting) { mesh(Mesh.box(1f, 1f, 1f, Color.White), castsShadow = true) }
+        val opacity = (ops.first { it is DrawOp.PushLayer } as DrawOp.PushLayer).opacity
+        assertNear(0x80 / 255f * 0.1f / sqrt(1.01f) / 0.2f, opacity, 0.001f, "opacity")
+        // The top's far edge lies eight units beyond the cube's left side, at x = -8.5.
+        assertNear(50f + 5f * -8.5f, castShadows(ops).xs().min(), 0.01f, "the far end")
+    }
+
+    @Test
+    fun whatIsBelowTheGroundThrowsNoShadowTowardsTheSun() {
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f))
+        val ops = ops(above, lighting) {
+            mesh(Mesh.box(1f, 1f, 1f, Color.White), Transform3D().translate(0f, -0.5f, 0f), castsShadow = true)
+        }
+        val xs = castShadows(ops).xs()
+        // The top, half a unit up, moves half a unit to -x; the sunk foot stays at x = 0.5.
+        assertNear(45f, xs.min(), 0.01f, "left")
+        assertNear(52.5f, xs.max(), 0.01f, "right")
+    }
+
+    @Test
+    fun aBoxsEdgesAreFoundAcrossItsSharpCorners() {
+        // Each face has its own four vertices; welded, the box has 8 corners and 18 edges (its
+        // 12 and a diagonal per face), each between two triangles.
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        assertEquals(8, box.weldCount)
+        assertEquals(18, box.edgeCount)
+        val edges = box.edges()
+        assertTrue((0 until box.edgeCount).all { edges[it * 4 + 3] >= 0 }, "closed")
+        // A plane's outline is open: four rim edges have one triangle only.
+        val plane = Mesh.plane(1f, 1f, Color.White)
+        assertEquals(4, (0 until plane.edgeCount).count { plane.edges()[it * 4 + 3] == -1 })
+        // Changing the shape finds them again.
+        box.add(Mesh.box(1f, 1f, 1f, Color.White), Transform3D().translate(3f, 0f, 0f))
+        assertEquals(36, box.edgeCount)
+    }
+
+    @Test
+    fun aSoftRimFadesOutwardsAndWidensWithHeight() {
+        // As before, with a rim of 0.2 a unit of height: the top's shadow grows by 0.2 on its
+        // three open sides, and the foot, on the ground, stays sharp.
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), shadows = CastShadows(softness = 0.2f))
+        for (transform in listOf(null, Transform3D().scale(-1f, 1f, 1f))) {
+            val shadow = castShadows(ops(above, lighting) { mesh(Mesh.box(1f, 1f, 1f, Color.White), transform, castsShadow = true) })
+            val what = if (transform == null) "plain" else "mirrored"
+            assertNear(41.5f, shadow.xs().min(), 0.01f, "$what: left")
+            assertNear(52.5f, shadow.xs().max(), 0.01f, "$what: right")
+            assertNear(46.5f, shadow.ys().min(), 0.01f, "$what: top")
+            assertNear(53.5f, shadow.ys().max(), 0.01f, "$what: bottom")
+            val alphas = (0 until shadow.count * 3).map { Color(shadow.colors[it]).alpha }.toSet()
+            assertEquals(setOf(0, 255), alphas, "$what: solid inside, clear at the rim's outer edge")
+        }
+    }
+
+    @Test
+    fun fogFadesShadowsWithTheGround() {
+        val sky = rgb(0x88AAFF)
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), fog = Fog(sky, 1f, 2f))
+        // Everything is ten away, in the fog.
+        val shadow = castShadows(ops(above, lighting) { mesh(Mesh.box(1f, 1f, 1f, Color.White), castsShadow = true) })
+        for (i in 0 until shadow.count * 3) assertEquals(sky.argb, shadow.colors[i])
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Light
     // -----------------------------------------------------------------------------------------
 
@@ -341,6 +486,31 @@ class Scene3DTest {
         val again = window.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
         assertEquals(first.count, again.count)
         assertTrue(before.first === arrays().first && before.second === arrays().second, "the same arrays")
+    }
+
+    @Test
+    fun steadyFramesWithShadowsKeepTheirArrays() {
+        val view = SceneView(
+            {
+                ground(Mesh.plane(20f, 20f, Color.White))
+                mesh(Mesh.sphere(1f, Color.White, segments = 12), Transform3D().translate(0f, 1f, 0f), castsShadow = true)
+            },
+            { Camera(Point3D(0f, 3f, 6f)) },
+            { Lighting(shadows = CastShadows(softness = 0.2f)) },
+        )
+        val window = Window(FakeHost(), view)
+        fun arrays(): List<Any> {
+            val all = ArrayList<Any>()
+            window.scene.replay(TrianglesOnly { a, b -> all.add(a); all.add(b) })
+            return all
+        }
+        window.draw(100f, 100f)
+        val before = arrays()
+        assertEquals(6, before.size, "ground, shadows and the rest")
+        view.frame++
+        window.draw(100f, 100f)
+        val after = arrays()
+        assertTrue(before.indices.all { before[it] === after[it] }, "the same arrays")
     }
 }
 

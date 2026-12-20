@@ -340,8 +340,28 @@ class PipelinesTest {
         }
     }
 
-    /** What [triangles] draws. */
-    private class ThreeDView : dev.kpui.View() {
+    /**
+     * Shadows cast (K16): the same scene with the cube and the lathe throwing their outlines
+     * on the floor, opaque in a layer that is not, which the GPU draws into a texture of its own,
+     * with soft rims that fade outwards.
+     */
+    @Test
+    fun castShadows() {
+        for (scale in listOf(1f, 2f)) {
+            val host = HeadlessWindow(320, 200, scale = scale) { ThreeDView(cast = true) }
+            try {
+                host.renderPng()
+                val frame = GpuFrame()
+                assertSame(host.window.scene, ceil(320 * scale).toInt(), ceil(200 * scale).toInt(), scale, "cast shadows at $scale", frame, worst = 255)
+                assertTrue(frame.triangles.count > 100, "${frame.triangles.count} triangles")
+            } finally {
+                host.dispose()
+            }
+        }
+    }
+
+    /** What [triangles] draws, and with [cast], [castShadows]. */
+    private class ThreeDView(private val cast: Boolean = false) : dev.kpui.View() {
         override fun render(): dev.kpui.Element = dev.kpui.div {
             canvas({ size(320.px, 200.px) }) {
                 quad(Rect(0f, 0f, width, height), dev.kpui.linearGradient(90f, rgb(0x9CC7F0), rgb(0xE8F1FA)))
@@ -351,13 +371,14 @@ class PipelinesTest {
                     ambient = rgb(0x6A6F7A),
                     points = listOf(dev.kpui.PointLight(dev.kpui.Point3D(1.5f, 1.2f, 1.5f), rgb(0xFFC070), 3f)),
                     fog = dev.kpui.Fog(rgb(0xE8F1FA), 6f, 14f),
+                    shadows = dev.kpui.CastShadows(softness = if (cast) 0.3f else 0f),
                 )
                 scene3d(camera, lighting) {
                     ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
-                    softShadow(-0.6f, 0f, 0.9f)
-                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f))
-                    softShadow(1.1f, 0.3f, 0.6f)
-                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f))
+                    if (!cast) softShadow(-0.6f, 0f, 0.9f)
+                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f), castsShadow = cast)
+                    if (!cast) softShadow(1.1f, 0.3f, 0.6f)
+                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f), castsShadow = cast)
                 }
             }
         }

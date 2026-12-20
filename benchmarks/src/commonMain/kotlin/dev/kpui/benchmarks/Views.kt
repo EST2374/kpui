@@ -1,6 +1,7 @@
 package dev.kpui.benchmarks
 
 import dev.kpui.Camera
+import dev.kpui.CastShadows
 import dev.kpui.Color
 import dev.kpui.Element
 import dev.kpui.Fog
@@ -147,16 +148,20 @@ class FeedView(private val count: Int) : View() {
  */
 class Scene3DView : View() {
     var angle by state(0f)
+
+    /** Whether the spheres cast their shadows on the floor. */
+    var shadows by state(false)
     private val turn = Transform3D()
 
     override fun render(): Element {
         val degrees = angle
+        val cast = shadows
         return div {
             sizeFull(); bg(rgb(0xDDE8F3))
             canvas({ sizeFull() }) {
                 scene3d(CAMERA, LIGHTING) {
                     ground(FLOOR)
-                    mesh(RING, turn.reset().rotateY(degrees))
+                    mesh(RING, turn.reset().rotateY(degrees), castsShadow = cast)
                 }
             }
         }
@@ -170,6 +175,7 @@ class Scene3DView : View() {
         private val LIGHTING = Lighting(
             points = listOf(PointLight(Point3D(0f, 2f, 0f), rgb(0xFFC27A), range = 5f)),
             fog = Fog(rgb(0xDDE8F3), 8f, 16f),
+            shadows = CastShadows(softness = 0.3f),
         )
         private val FLOOR = Mesh.plane(20f, 20f, rgb(0x9CC484), segments = 10)
         private val RING = Mesh().apply {
