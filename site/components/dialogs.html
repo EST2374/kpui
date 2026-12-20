@@ -122,6 +122,21 @@
     <tr><td><code>sheet.handle</code></td><td>its drag handle</td></tr>
   </tbody>
 </table>
+<h2 id="snackbar">Snackbar</h2>
+<p>A short message about what just happened, at the bottom of the screen, with at most one action: “Note moved to trash · Undo”. Unlike a dialog it asks for nothing and blocks nothing beside itself. It shows while it is in the tree, so the model decides when it comes and how long it stays (a coroutine that clears the message after a few seconds). It floats 16 pixels above the bottom of the nearest positioned box, such as a screen of <code>navHost</code>; <code>floating = false</code> lays it out where it is added.</p>
+<pre class="code"><code class="language-kotlin">class SnackbarSample : View() {
+    private var trashed by state&lt;String?&gt;(null)
+
+    override fun render() = surface {
+        col(); relative(); p(4)
+        button(&quot;Move to trash&quot;) { onClick { trashed = &quot;Shopping list&quot; } }
+        trashed?.let { name -&gt;
+            snackbar(&quot;$name moved to trash&quot;, action = &quot;Undo&quot;, onAction = { trashed = null })
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>snackbar</code> for the bar, <code>snackbar.action</code> for its button.</p>
+
 <p class="next">Next: <a href="menus.html">Menus and tooltips</a></p>
     </main>
   </div>

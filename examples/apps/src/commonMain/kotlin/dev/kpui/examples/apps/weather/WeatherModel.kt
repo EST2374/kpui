@@ -5,6 +5,7 @@ import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.Nav
+import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,6 +47,26 @@ class WeatherModel(
 ) : Entity() {
     /** The screens, [WeatherScreen.Home] at the bottom. */
     val nav = Nav<WeatherScreen>(WeatherScreen.Home)
+
+    /**
+     * Keeps the screens across Android dropping the activity (`KpuiView.keepState`); the place
+     * shown is kept in the settings already.
+     */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                WeatherScreen.Home -> "home"
+                WeatherScreen.Places -> "places"
+            }
+        },
+        decode = { text ->
+            when (text) {
+                "home" -> WeatherScreen.Home
+                "places" -> WeatherScreen.Places
+                else -> null
+            }
+        },
+    )
 
     /** The places the user added, in their order. */
     var places: List<Place> by state(settings.lines(PLACES).mapNotNull { Place.read(it) })

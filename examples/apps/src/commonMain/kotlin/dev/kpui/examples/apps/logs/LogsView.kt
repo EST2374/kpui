@@ -176,15 +176,13 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         }
     }
 
-    private fun Div.iconButton(key: String, path: String, label: String, active: Boolean, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); size(44.px); center(); roundedFull(); cursorPointer(); flexNone()
-        role(Role.Button); label(label)
-        if (active) bg(palette.accent.withAlpha(0.14f))
-        hover { bg(palette.surfaceHover) }
-        onClick { onTap() }
-        icon(path) { size(22.px); stroke(1.8f); color(if (active) palette.accent else palette.text) }
-    }
+    // The components' icon button, 44 pixels with a 22 pixel icon; a filter that is on is tinted.
+    private fun Div.iconButton(key: String, path: String, label: String, active: Boolean, onTap: () -> Unit): Div =
+        add(dev.kpui.iconButton(path, label, selected = active) {
+            id(key); size(44.px); p(11.px); keepFocus()
+            if (active) bg(theme.palette.accent.withAlpha(0.14f))
+            onClick { onTap() }
+        })
 
     private companion object {
         const val ROW = 24f

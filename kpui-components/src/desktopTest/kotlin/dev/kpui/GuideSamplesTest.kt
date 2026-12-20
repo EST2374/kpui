@@ -239,6 +239,22 @@ class MailView(private val model: MailModel) : View() {
     }
 }
 
+fun mailSaver(model: MailModel): StateSaver = model.nav.saver(
+    encode = { screen ->
+        when (screen) {
+            MailScreen.Inbox -> "inbox"
+            is MailScreen.Mail -> "mail:${screen.subject}"
+        }
+    },
+    decode = { text ->
+        when {
+            text == "inbox" -> MailScreen.Inbox
+            text.startsWith("mail:") -> MailScreen.Mail(text.substringAfter(':'))
+            else -> null
+        }
+    },
+)
+
 // --- Buttons (site/components/buttons.html) --------------------------------------------------------
 
 class ButtonsSample : View() {
@@ -250,6 +266,22 @@ class ButtonsSample : View() {
         button("Cancel") { onClick { } }
         button("More", ButtonVariant.Ghost) { tooltip("More actions") }
         button("Delete", ButtonVariant.Danger, enabled = saved > 0) { onClick { saved = 0 } }
+    }
+}
+
+class IconButtonSample : View() {
+    private var starred by state(false)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        iconButton("M15 5l-7 7 7 7", "Back") { onClick { } }
+        iconButton(STAR, "Star", selected = starred, filled = true) {
+            onClick { starred = !starred }
+        }
+    }
+
+    private companion object {
+        const val STAR = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
     }
 }
 
@@ -326,6 +358,18 @@ class DialogSample : View() {
                     button("Delete", ButtonVariant.Danger) { onClick { open = false } }
                 }
             }
+        }
+    }
+}
+
+class SnackbarSample : View() {
+    private var trashed by state<String?>(null)
+
+    override fun render() = surface {
+        col(); relative(); p(4)
+        button("Move to trash") { onClick { trashed = "Shopping list" } }
+        trashed?.let { name ->
+            snackbar("$name moved to trash", action = "Undo", onAction = { trashed = null })
         }
     }
 }
@@ -408,6 +452,37 @@ class GuideSamplesTest {
         assertTrue(window.shows("Hello"))
         assertEquals(listOf<MailScreen>(MailScreen.Inbox), model.nav.stack)
         window.dispose()
+    }
+
+    @Test
+    fun theSnackbarComesAndItsUndoTakesItAway() {
+        val window = HeadlessWindow(360, 480, clock = VirtualClock()) { SnackbarSample() }
+        window.advance(0)
+        window.clickText("Move to trash")
+        window.advance(200)
+        assertTrue(window.shows("Shopping list moved to trash"))
+        window.clickText("Undo")
+        window.advance(0)
+        assertTrue(!window.shows("Shopping list moved to trash"))
+        window.dispose()
+    }
+
+    @Test
+    fun theMailScreensComeBackInAWindowMadeAgain() {
+        val model = MailModel()
+        val window = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(model) }
+        window.window.keepState("mail", mailSaver(model))
+        model.nav.push(MailScreen.Mail("Hello"))
+        val saved = window.window.saveState().encode()
+        window.dispose()
+
+        val again = MailModel()
+        val restored = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(again) }
+        restored.window.keepState("mail", mailSaver(again))
+        restored.window.restoreState(SavedState.decode(saved)!!)
+        restored.advance(0)
+        assertTrue(restored.shows("Subject: Hello"))
+        restored.dispose()
     }
 
     @Test
