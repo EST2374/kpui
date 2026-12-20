@@ -2397,6 +2397,7 @@ Desktop:
 - [x] E2 IDE shell · Depends on: E1, I2, I3, A1, A2 (L1 helpful) ([#32](https://github.com/EST2374/kpui/issues/32))
 - [x] E3 Language support · Depends on: E2 ([#33](https://github.com/EST2374/kpui/issues/33))
 - [x] E4 Native and polish · Depends on: E3, M5, M6, M8 ([#34](https://github.com/EST2374/kpui/issues/34))
+- [ ] E5 Closer to IntelliJ · Depends on: E3 (no issue yet; built in parts)
 
 Phone (Android):
 
@@ -2726,6 +2727,23 @@ renderer. It is where the input track and M7's Android part get their acceptance
     TLS needs certificates or a dependency), a language server connection that comes back
     after it was lost (the files' does). The phone keeps the token in the framework's secrets
     since K7.
+
+**E5 · Closer to IntelliJ.**
+- What someone who works in IntelliJ every day reaches for without thinking, with IntelliJ's
+  keys (the Linux and Windows keymap): the line commands, navigation through files and places,
+  search in the whole project, the name at the caret marked where else it is used, indent
+  guides, and folding.
+- Each part is its own branch and pull request, with tests in `editor.model` and through
+  `HeadlessWindow`; the commands are `Action`s of the IDE, so the command palette lists them.
+- Progress:
+  - [x] Line and selection commands: Ctrl+D duplicates the line or the selection, Ctrl+Y
+    deletes lines, Alt+Shift+Up and Down (and Ctrl+Shift+Up and Down) move them, Ctrl+Shift+J
+    joins them, Ctrl+Shift+U toggles case, Ctrl+/ and Ctrl+Shift+/ comment with a line or
+    block comment (Ctrl+Shift+7 on a German keyboard, as IntelliJ's national layouts have it),
+    and Ctrl+W and Ctrl+Shift+W grow and shrink the selection through words, strings, brackets
+    and lines (`ExtendSelection`, from brackets and tokens, so for every language the editor
+    colours). As in IntelliJ, redo is Ctrl+Shift+Z alone and a tab closes with Ctrl+F4;
+    carets above and below moved to Ctrl+Alt+Shift+Up and Down.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
