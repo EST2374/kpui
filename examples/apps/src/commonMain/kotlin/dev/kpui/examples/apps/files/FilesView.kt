@@ -147,8 +147,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun Div.homeScreen() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
-            text("Files") { flex1(); size(26.px); weight(FontWeight.Normal) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+            text("Files") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
             moreButton(null)
         }
