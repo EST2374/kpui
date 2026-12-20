@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- Depths for 3D in a canvas (roadmap K16). `kpui-core`: `Scene.triangles` and
+  `SceneVisitor.triangles` take `depths`, one per corner, and `DrawOp.Triangles` has them;
+  `scene3d` writes them, with each layer in a band of its own, so that its layers keep their
+  order. `kpui-gpu`: `GpuFrame.DRAW_DEPTH_TRIANGLES` and `TriangleInstance.DEPTHS` (an instance
+  is eight `vec4`s now); such triangles are drawn with a depth buffer of their own, so meshes
+  that cut through each other meet where they cross, in `CpuRenderer` and with WebGPU on the
+  JVM, natively and in the browser (`Shaders.DEPTH_TRIANGLE_FRAGMENT`). Skia, Android and
+  WebGL 2 draw them in their sorted order as before.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger

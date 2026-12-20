@@ -451,6 +451,7 @@ abstract interface dev.kpui/SceneVisitor { // dev.kpui/SceneVisitor|null[0]
     open fun glyphShadow(dev.kpui/GlyphRun, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.glyphShadow|glyphShadow(dev.kpui.GlyphRun;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun platformView(kotlin/Any, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.platformView|platformView(kotlin.Any;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun pushLayer(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.pushLayer|pushLayer(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    open fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
 }
 
 abstract interface dev.kpui/SecretsHost { // dev.kpui/SecretsHost|null[0]
@@ -650,11 +651,14 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
 
     final class Triangles : dev.kpui/DrawOp { // dev.kpui/DrawOp.Triangles|null[0]
         constructor <init>(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/DrawOp.Triangles.<init>|<init>(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
+        constructor <init>(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/DrawOp.Triangles.<init>|<init>(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
 
         final val colors // dev.kpui/DrawOp.Triangles.colors|{}colors[0]
             final fun <get-colors>(): kotlin/IntArray // dev.kpui/DrawOp.Triangles.colors.<get-colors>|<get-colors>(){}[0]
         final val count // dev.kpui/DrawOp.Triangles.count|{}count[0]
             final fun <get-count>(): kotlin/Int // dev.kpui/DrawOp.Triangles.count.<get-count>|<get-count>(){}[0]
+        final val depths // dev.kpui/DrawOp.Triangles.depths|{}depths[0]
+            final fun <get-depths>(): kotlin/FloatArray? // dev.kpui/DrawOp.Triangles.depths.<get-depths>|<get-depths>(){}[0]
         final val x // dev.kpui/DrawOp.Triangles.x|{}x[0]
             final fun <get-x>(): kotlin/Float // dev.kpui/DrawOp.Triangles.x.<get-x>|<get-x>(){}[0]
         final val xy // dev.kpui/DrawOp.Triangles.xy|{}xy[0]
@@ -2121,6 +2125,7 @@ final class dev.kpui/Scene { // dev.kpui/Scene|null[0]
     final fun shadow(dev.kpui/Rect, dev.kpui/Corners, dev.kpui/BoxShadow) // dev.kpui/Scene.shadow|shadow(dev.kpui.Rect;dev.kpui.Corners;dev.kpui.BoxShadow){}[0]
     final fun text(dev.kpui/TextLayout, kotlin/Float, kotlin/Float) // dev.kpui/Scene.text|text(dev.kpui.TextLayout;kotlin.Float;kotlin.Float){}[0]
     final fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/Scene.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
+    final fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/Scene.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
     final fun vector(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color?, dev.kpui/Color?, kotlin/Float) // dev.kpui/Scene.vector|vector(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
 }
 

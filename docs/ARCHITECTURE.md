@@ -1192,8 +1192,14 @@ Two things it cannot sort are handled by layers: a floor (`ground`) and what lie
 (`softShadow`) go under everything else, and a decal such as a window on a wall goes in a layer
 above it. Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
-own (below). A depth buffer for large or intersecting meshes would come to the GPU renderer
-only.
+own (below). For the GPU renderer the triangles also carry their depths (below).
+
+The depth of a corner is one over its distance, which is what changes evenly across a
+triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and
+each level of the sort has a band of depths of its own, the highest level nearest, with a gap
+between bands: a decal in a higher layer stays over the wall it lies on, as in the sort.
+`Scene.triangles` keeps them as a third array (`depths`); renderers without a depth buffer
+never look at them. The shadows cast lie flat in their layer and get none.
 
 A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
 `Lighting.shadows`) goes through the same steps a second time, but each of its points first
@@ -1253,7 +1259,13 @@ change it there and in the text above together.
   triangles (`TriangleInstance`, three corners with a colour each), is drawn as the triangle
   it is rather than as a box: the vertex shader takes the corners from the instance and the
   last three of its six vertices fall onto the first. The triangles of one scene operation
-  follow each other and so become one draw call.
+  follow each other and so become one draw call. With depths (`TriangleInstance.DEPTHS`) they
+  are `DRAW_DEPTH_TRIANGLES`, and the batcher puts the operation's number where a texture
+  would be, so that two such operations never share a call: each is drawn in a render pass of
+  its own onto the same target, with a `depth32float` buffer cleared to the furthest and
+  compared `less-equal`, so of two triangles as near the later wins, as in the sort. Breaking
+  the pass costs less than giving every pipeline a depth attachment and clearing the buffer
+  with a draw; WebGL 2 has no such pass yet and draws them in their order.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach

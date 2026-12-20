@@ -214,6 +214,26 @@ internal fun jsPipeline(device: JsAny, layout: JsAny, module: JsAny, vertex: Str
     })""",
 )
 
+/**
+ * [jsPipeline] with a depth buffer of `depth32float`: the nearest wins, the later of two as
+ * near, and each fragment that is drawn writes its depth.
+ */
+internal fun jsDepthPipeline(device: JsAny, layout: JsAny, module: JsAny, vertex: String, fragment: String, format: String): JsAny = js(
+    """device.createRenderPipeline({
+        layout,
+        vertex: { module, entryPoint: vertex },
+        fragment: { module, entryPoint: fragment, targets: [{
+            format,
+            blend: {
+                color: { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+                alpha: { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+            },
+        }] },
+        primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: 'none' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less-equal' },
+    })""",
+)
+
 internal fun jsBufferGroup(device: JsAny, layout: JsAny, viewport: JsAny, instances: JsAny): JsAny = js(
     """device.createBindGroup({ layout, entries: [
         { binding: 0, resource: { buffer: viewport, size: 16 } },
@@ -234,6 +254,14 @@ internal fun jsBeginPass(encoder: JsAny, view: JsAny, clear: Boolean, r: Double,
         storeOp: 'store',
         clearValue: { r, g, b, a },
     }] })""",
+)
+
+/** A render pass that draws over [view] with the depth buffer [depth], cleared to the furthest. */
+internal fun jsBeginDepthPass(encoder: JsAny, view: JsAny, depth: JsAny): JsAny = js(
+    """encoder.beginRenderPass({
+        colorAttachments: [{ view, loadOp: 'load', storeOp: 'store' }],
+        depthStencilAttachment: { view: depth, depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 1 },
+    })""",
 )
 
 internal fun jsDraw(pass: JsAny, pipeline: JsAny, instances: JsAny, texture: JsAny?, first: Int, count: Int) {
