@@ -2261,6 +2261,24 @@ class WindowTest {
     }
 
     @Test
+    fun uniformListKeptAtItsEndShowsNewLastRowsInTheFrameThatAddsThem() {
+        val (window, view, _) = window {
+            div {
+                uniformList(count = 200 + count, itemHeight = 20.px, block = { h(100.px); stickToBottom() }) { index ->
+                    text("Row $index")
+                }
+            }
+        }
+        window.redraw()
+        window.redraw()
+        // The list moves to its new end while it is painted; the rows down there come in the
+        // same frame, not after a blank one (FEEDBACK.md, apps 115).
+        view.count = 200
+        val shown = window.redraw().ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+        assertTrue("Row 399" in shown, "shown: $shown")
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {

@@ -942,6 +942,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
     *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
     bottom and was there, as `VirtualList` already does.
+    *Done:* `UniformList.prepare` now chooses the last rows when it sticks to the bottom and
+    was there, so new lines show in the frame that adds them.
 116. **No way to ask where a file goes, and no file to read a piece at a time (S7).** The
     messages' backup writes every SMS and MMS, pictures included, into one file the user
     places. K5 picks files and shares them, but cannot ask for a place to save one
