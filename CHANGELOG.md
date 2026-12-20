@@ -109,6 +109,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: a terminal grid draws line-drawing and block characters itself (U+2500 to
   U+259F, but for the three diagonals) instead of taking them from the font: frames, tables
   and bars have no gaps between rows or cells and sharp lines at every scale.
+- `kpui-core`: a terminal wraps its lines anew when its width changes, the scrollback's too:
+  a narrower one loses nothing, a wider one joins what it broke, and the cursor stays on its
+  character. `Terminal.resize` cut the lines before. The alternate screen is still cut, and a
+  grid drops its selection.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
