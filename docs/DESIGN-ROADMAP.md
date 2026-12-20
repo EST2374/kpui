@@ -28,7 +28,7 @@ hex values in code. Design rules referenced here are defined in
 | DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Open |
 | DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
 | DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Open |
-| DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Open |
+| DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Done |
 | DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Done |
 | DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Open |
 
@@ -302,7 +302,8 @@ mini-player progress bar, noisy quick-picks, and repetitive mobile track covers.
 
 ### DR6 · Clock alignment to `LOOK.md` & shared helpers
 
-- [ ] Open
+- [x] Done. Items 1 and 2 landed with DR2 part 2; the tab bar is the components'
+  `navigationBar` since the audit, so its height is that component's.
 
 **Branch.** `fix/clock-look-alignment` (base: `origin/feat/w1-clock`, after DR2)
 **Depends on.** DR2
