@@ -161,6 +161,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `TextSystem.layout(text, style, runs, ...)`, whose default draws one look (experimental).
   A span with `onClick { }` is a link inside the text: clicks and taps on its characters, a hand
   for the pointer, Tab and Enter, a focus ring; `id(key)` names it for `window.click(key)`.
+- `kpui-core`: paragraphs that run right to left. `textDirection(TextDirection.Rtl)` (inherited,
+  `TextStyle.direction`) starts a paragraph at the right edge: start is the right side, the
+  ellipsis is at the left, a one-line text field keeps its text at the right; `Auto` goes by
+  each paragraph's first letter. `TextShaper.shape` has a variant with `rtl` (the default
+  ignores it), `TextLine.isRtl` says which way a line runs. The spaces a line ends in now take
+  the paragraph's direction after a right-to-left word too (Unicode's rule L1).
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.

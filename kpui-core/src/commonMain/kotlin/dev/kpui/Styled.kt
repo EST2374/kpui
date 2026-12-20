@@ -496,3 +496,10 @@ fun <S : Styled> S.lineHeight(multiplier: Float): S = apply { style.lineHeight =
 fun <S : Styled> S.textStart(): S = apply { style.textAlign = TextAlign.Start }
 fun <S : Styled> S.textCenter(): S = apply { style.textAlign = TextAlign.Center }
 fun <S : Styled> S.textEnd(): S = apply { style.textAlign = TextAlign.End }
+
+/**
+ * Which way the paragraphs of the text inside run, see [TextDirection]: `textDirection(TextDirection.Rtl)`
+ * for an interface in Arabic or Hebrew, [TextDirection.Auto] for what a user wrote. Inherited,
+ * as the other text styles are. `textStart()` then means the side a paragraph starts at.
+ */
+fun <S : Styled> S.textDirection(direction: TextDirection): S = apply { style.textDirection = direction }

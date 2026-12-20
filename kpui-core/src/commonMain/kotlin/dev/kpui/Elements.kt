@@ -378,7 +378,10 @@ class Text(content: String) : Element(), Styled {
             }
             // Of a span's style only what a stretch can have of its own.
             if (look !== base) {
-                look = look.copy(fontSize = base.fontSize, lineHeight = base.lineHeight, align = base.align, shadow = base.shadow)
+                look = look.copy(
+                    fontSize = base.fontSize, lineHeight = base.lineHeight, align = base.align, shadow = base.shadow,
+                    direction = base.direction,
+                )
                 if (look == base) look = base
             }
             val last = result.lastOrNull()

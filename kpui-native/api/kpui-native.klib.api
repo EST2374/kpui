@@ -27,6 +27,7 @@ final class dev.kpui.native/HarfBuzzShaper : dev.kpui/TextShaper { // dev.kpui.n
 
     final fun lineBreaks(kotlin/String, kotlin/Int, kotlin/Int): kotlin/IntArray // dev.kpui.native/HarfBuzzShaper.lineBreaks|lineBreaks(kotlin.String;kotlin.Int;kotlin.Int){}[0]
     final fun shape(kotlin/String, kotlin/Int, kotlin/Int, kotlin.collections/List<dev.kpui/FontRun>, kotlin/Float): kotlin.collections/List<dev.kpui/GlyphRun> // dev.kpui.native/HarfBuzzShaper.shape|shape(kotlin.String;kotlin.Int;kotlin.Int;kotlin.collections.List<dev.kpui.FontRun>;kotlin.Float){}[0]
+    final fun shape(kotlin/String, kotlin/Int, kotlin/Int, kotlin.collections/List<dev.kpui/FontRun>, kotlin/Float, kotlin/Boolean): kotlin.collections/List<dev.kpui/GlyphRun> // dev.kpui.native/HarfBuzzShaper.shape|shape(kotlin.String;kotlin.Int;kotlin.Int;kotlin.collections.List<dev.kpui.FontRun>;kotlin.Float;kotlin.Boolean){}[0]
 }
 
 final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.native/HeadlessWindow|null[0]
