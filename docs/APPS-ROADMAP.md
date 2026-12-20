@@ -1657,6 +1657,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   disturb and Dark mode, whose actions have no public name), brightness and volume as
   numbers one can trust (Android gives the brightness in a unit of its own), and an open app
   taking over a switch changed here without a restart (FEEDBACK.md, apps 122).
+- **Changing settings in kpui instead of Samsung's app** (the maintainer's wish of
+  2026-12-20): [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md) sorts each page that jumps today by
+  what kpui needs to change it itself (public API, an access granted once, an unlock from a
+  computer, system apps only) and plans the steps SE0 to SE6.
 
 ### W10 · Keyboard
 
