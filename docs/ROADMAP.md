@@ -2756,6 +2756,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
     most). Picture `ide-find-in-files`. Replace in files is left for later.
+  - [x] Usages at the caret and indent guides: with a lone caret in a name, every appearance
+    of that name in view is marked, names only, not the same word in strings and comments
+    (from the tokens, so in every language the editor colours; a language server's
+    `documentHighlight` would tell a local from a field of the same name, later). Thin lines
+    join the levels of indentation and go on through blank lines inside a block. Pictures
+    `editor-usages-light` and `editor-usages-dark`.
+  - [ ] Folding of blocks and comments in the gutter (Ctrl+Minus, Ctrl+Plus).
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
