@@ -29,6 +29,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   since U4. Each screen now draws into a column of its own inside the box that slides, so a
   screen's own styles (`relative()`) no longer undo the slide; style rules `navhost` and
   `navhost.screen`.
+- `kpui-components`: `iconButton(icon, label)`, a round button with an icon and no text, as
+  tall as a button and sized with `size` and `p` (the icon fills it inside its padding);
+  `selected` draws the icon in the accent colour, `filled` fills it instead of outlining it.
+  Style rules `iconbutton` and `iconbutton.selected`. The chat, notes, files, logs and
+  calculator examples use it instead of their own, and their icon buttons now have a label for
+  screen readers and keep the focus where it was (roadmap step 5, the component set).
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
 - The camera example records videos (with sound, a light, the self-timer and the volume

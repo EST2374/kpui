@@ -622,16 +622,9 @@ private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     }
 }
 
-/** A round button with an outlined icon, as in the other apps' bars. */
-private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit) = div {
-    val palette = theme.palette
-    id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-    label(label)
-    active { bg(palette.surfacePressed) }
-    onClick { onTap() }
-    icon(path) {
-        size(24.px)
-        if (!filled) stroke(1.8f)
-        color(if (active) palette.accent else palette.text)
-    }
-}
+/** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit): Div =
+    add(dev.kpui.iconButton(path, label, selected = active, filled = filled) {
+        id(key); size(48.px); p(12.px); keepFocus()
+        onClick { onTap() }
+    })

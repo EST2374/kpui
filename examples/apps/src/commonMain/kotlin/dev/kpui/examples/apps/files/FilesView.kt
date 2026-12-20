@@ -701,16 +701,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 }
 
-/** A round button with an outlined icon, as in the other apps' bars. */
-private fun ParentElement.iconButton(key: String, path: String, label: String, filled: Boolean = false, onTap: (() -> Unit)? = null) = div {
-    val palette = theme.palette
-    id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-    label(label)
-    active { bg(palette.surfacePressed) }
-    if (onTap != null) onClick { onTap() }
-    icon(path) {
-        size(24.px)
-        if (!filled) stroke(1.8f)
-        color(palette.text)
-    }
-}
+/** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+private fun ParentElement.iconButton(key: String, path: String, label: String, filled: Boolean = false, onTap: (() -> Unit)? = null): Div =
+    add(dev.kpui.iconButton(path, label, filled = filled) {
+        id(key); size(48.px); p(12.px); keepFocus()
+        if (onTap != null) onClick { onTap() }
+    })

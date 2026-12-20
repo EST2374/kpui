@@ -40,6 +40,10 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun heading (Ljava/lang/String;ILkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
 	public static synthetic fun heading$default (Ldev/kpui/ParentElement;Ljava/lang/String;ILkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Text;
 	public static synthetic fun heading$default (Ljava/lang/String;ILkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Text;
+	public static final fun iconButton (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun iconButton (Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun iconButton$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun iconButton$default (Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun progressBar (FLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun progressBar (Ldev/kpui/ParentElement;FLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun progressBar$default (FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
