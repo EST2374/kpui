@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.db
 
 import dev.kpui.*
 import dev.kpui.examples.apps.logs.logsThemes
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.drop
 
 /** The database client's light and dark theme, starting in [mode]: the log viewer's. */
 fun dbThemes(mode: ThemeMode = ThemeMode.System): Themes = logsThemes(mode)

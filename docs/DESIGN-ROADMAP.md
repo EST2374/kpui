@@ -24,7 +24,7 @@ hex values in code. Design rules referenced here are defined in
 | ID | Milestone | Priority | Branch | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | DR1 | Core dark contrast, `track`, disabled buttons & slider thumb | P0 | `fix/theme-contrast-and-components` | — | Done |
-| DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Part 1 done |
+| DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Done |
 | DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Open |
 | DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
 | DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Open |
@@ -104,8 +104,10 @@ handling in `toggleRow`, and allow sliders to customize/hide their thumb.
 - [x] Part 1: `KpuiGreen`, `kpuiThemes()`, `drop()` and the centred Play glyph in `Common.kt`;
   notes, files, weather, camera and the photo gallery use them (the snackbar's action takes
   the dark green). Since the audit the snackbar's Undo colour moved into `withAppSnackbars`.
-- [ ] Part 2: phone, calculator, clock, logs and the database tool, after the open apps
-  branches that change them have landed (the phone's `drop` goes then too).
+- [x] Part 2 (`refactor/look-tokens-part-2`): phone, calculator, clock, logs, the database
+  tool, settings and the notes' reader use them too; the phone's own `drop` is gone and its
+  call button takes the light green with white. The calculator's display already shrinks long
+  input since the audit, so no extra step was added.
 
 **Branch.** `refactor/look-tokens-and-contrast`
 **Depends on.** DR1

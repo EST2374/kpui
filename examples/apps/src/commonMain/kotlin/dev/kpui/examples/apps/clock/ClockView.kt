@@ -7,25 +7,16 @@ import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The clock's accent: kpui's calm green. */
-private val clockAccent = rgb(0x2E8B57)
-
-/** The clock's light and dark theme, starting in [mode]. */
-fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(clockAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    }.withAppNavigation().withClockDial(),
-    dark = Theme.dark().withAccent(clockAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    }.withAppNavigation().withClockDial(),
-    mode = mode,
-)
+/** The clock's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, style = { it.withAppNavigation().withClockDial() })
 
 /** The time picker's chosen part as a drop, the apps' shape. */
 private fun Theme.withClockDial(): Theme = styled {

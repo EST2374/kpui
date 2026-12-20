@@ -87,7 +87,8 @@ object KpuiGreen {
 /**
  * The default apps' light and dark theme (docs/LOOK.md): an off-white or near-black window,
  * white or dark grey surfaces, and one calm accent, kpui's green unless an app picks another.
- * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]).
+ * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]); [style] adds
+ * an app's own rules to both, such as [withAppNavigation].
  */
 fun kpuiThemes(
     mode: ThemeMode = ThemeMode.System,
@@ -96,8 +97,9 @@ fun kpuiThemes(
     accentDark: Color = KpuiGreen.Dark,
     onAccentDark: Color = KpuiGreen.OnDark,
     snackbars: Boolean = false,
+    style: (Theme) -> Theme = { it },
 ): Themes {
-    fun Theme.finish(): Theme = if (snackbars) withAppSnackbars() else this
+    fun Theme.finish(): Theme = style(if (snackbars) withAppSnackbars() else this)
     val light = Theme.light().withAccent(accentLight, onAccentLight)
     val dark = Theme.dark().withAccent(accentDark, onAccentDark)
     return Themes(

@@ -5,28 +5,19 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
+import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 
-/** The accent of the phone app: the calm green people know from calling. */
-private val phoneAccent = rgb(0x2E8B57)
-
-/** Near black, the text of the light theme. */
-private val ink = rgb(0x111111)
-
-/** The call button's green, the same in light and dark. */
-private val callGreen = phoneAccent
-
 /**
- * kpui's "Tropfen" (drop): every corner rounded by [radius] except the top-right one, which
- * stays nearly square. Round enough to sit beside the launcher, odd enough to be recognised.
+ * The call button's green, the same in light and dark: the light theme's kpui green, dark
+ * enough for its white handset (6.1:1).
  */
-internal fun Div.drop(fill: Color, radius: Float = 14f) {
-    val r = radius.px
-    rounded(r, 4.px, r, r); bg(fill)
-}
+private val callGreen = KpuiGreen.Light
 
 /** The starred contacts, one row of the contact list. */
 private class Favourites(val contacts: List<Contact>)
@@ -37,16 +28,8 @@ private const val LETTER_SLOT = 17f
 /** The dial pad's keys, row by row. */
 private val padRows = listOf("123", "456", "789", "*0#")
 
-/** The phone app's light and dark theme, starting in [mode]. */
-fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(phoneAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = ink))
-    }.withAppNavigation(),
-    dark = Theme.dark().withAccent(phoneAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    }.withAppNavigation(),
-    mode = mode,
-)
+/** The phone app's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, style = { it.withAppNavigation() })
 
 /**
  * The phone app's screen: the dial pad, which works from the start, the recent calls and the
