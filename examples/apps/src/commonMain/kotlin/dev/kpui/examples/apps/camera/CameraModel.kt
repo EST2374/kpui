@@ -419,7 +419,7 @@ class CameraModel(
         val current = code ?: return null
         dismissCode()
         return when (current.action) {
-            CodeAction.Open -> {
+            CodeAction.Open, CodeAction.SignIn, CodeAction.Add -> {
                 hardware.openCode(current)
                 null
             }
