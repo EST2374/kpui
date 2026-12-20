@@ -161,7 +161,23 @@ fun ParentElement.avatar(name: String, hue: Float, diameter: Px): Div =
 fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div = div {
     size(side); flexNone(); rounded(radius); row(); center()
     bg(linearGradient(45f, hsla(hueA, 0.62f, 0.46f), hsla(hueB, 0.70f, 0.30f)))
-    if (side.value >= 40f) {
+    if (side.value >= 100f) {
+        // Large covers get some art instead of giant letters: two soft discs, placed by the
+        // title so each list looks its own, and small initials in the corner.
+        relative(); overflowHidden(); itemsEnd(); justifyStart(); p(Px(side.value * 0.08f))
+        val seed = title.hashCode()
+        canvas({ absolute(); inset(0.px) }) {
+            val a = (seed and 0xFF) / 255f
+            val b = ((seed ushr 8) and 0xFF) / 255f
+            val big = width * 0.9f
+            quad(Rect(width * (0.35f + 0.3f * a) - big / 2f, height * (0.1f + 0.3f * b) - big / 2f, big, big), Color.White.withAlpha(0.12f), radius = big / 2f)
+            val small = width * 0.45f
+            quad(Rect(width * (0.1f + 0.3f * b) - small / 2f, height * (0.55f + 0.3f * a) - small / 2f, small, small), Color.White.withAlpha(0.16f), radius = small / 2f)
+        }
+        text(initials(title)) {
+            size(Px(side.value * 0.14f)); weight(FontWeight.Bold); color(Color.White.withAlpha(0.92f))
+        }
+    } else if (side.value >= 40f) {
         text(initials(title)) {
             size(Px(side.value * 0.32f)); weight(FontWeight.Bold); color(Color.White.withAlpha(0.92f))
         }

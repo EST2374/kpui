@@ -27,7 +27,7 @@ hex values in code. Design rules referenced here are defined in
 | DR2 | Centralize `drop` shape, `kpuiThemes()` & WCAG-safe green across Phone/Calculator/Notes | P0 | `refactor/look-tokens-and-contrast` | DR1 | Done |
 | DR3 | Align headers, tab bars & Launcher tokens/corners | P1 | `fix/app-headers-and-launcher-consistency` | DR2 | Open |
 | DR4 | Chat visual polish & WCAG contrast | P1 | `fix/chat-visual-polish` | DR1 | Done |
-| DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Open |
+| DR5 | Music visual bugs, contrast & cover polish | P0 | `fix/music-visual-polish` | DR1 | Done |
 | DR6 | Clock alignment to `LOOK.md` & shared helpers | P1 | `fix/clock-look-alignment` | DR2 | Done |
 | DR7 | Showcase Gallery layout & polish (if using `examples/gallery`) | P1 | `fix/gallery-layout-and-polish` | DR1 | Done |
 | DR8 | Missing screenshots & desktop launcher hub (optional) | P2 | `feat/desktop-launcher-and-shots` | DR4, DR5 | Open |
@@ -250,7 +250,9 @@ search icon/clear affordance, and polish dark-mode details.
 
 ### DR5 · Music visual bugs, contrast & cover polish
 
-- [ ] Open
+- [x] Done. Large covers (100 px and up) carry two soft discs placed by the title and small
+  initials; the optional heart in the mini player was left out (the row already holds the
+  play button, and the full player has one).
 
 **Branch.** `fix/music-visual-polish`
 **Depends on.** DR1
