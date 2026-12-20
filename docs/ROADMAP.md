@@ -1863,7 +1863,16 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   join the cell before, by a small `wcwidth` of its own. Lines are objects that scrolling
   moves, and a line's id changes with its content, so a grid knows what it drew already. The
   scrollback is a ring of lines that are used again. A lower screen moves its top lines into
-  the scrollback and a taller one takes them back; lines are cut, not reflowed.
+  the scrollback and a taller one takes them back. Another width wraps the lines anew
+  (2026-12-20), the scrollback's too: the lines one line of the program was wrapped over are
+  put in a row and broken at the new width, so a narrower screen loses nothing and a wider one
+  joins what it broke. The cursor stays on its character (behind a full line it waits to
+  wrap, as after printing that line), a wide character goes to the next line whole, a
+  background up to the edge makes no line of its own, and what no longer fits on the screen
+  goes into the scrollback as with a lower screen. A line that was not wrapped and fits is
+  kept as it is, so the cost is that of the lines that change. The alternate screen is cut
+  instead, since its program draws it again. A grid drops its selection, whose lines' numbers
+  were of the lines before.
   `terminalGrid(terminal) { }` is the element: it makes the terminal as large as its box,
   draws backgrounds as one box per stretch of a colour, shapes a line's text once per stretch
   of a style and puts every glyph into the cell of its character (a font's fallback glyph is
@@ -1899,12 +1908,13 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   line's text these characters are gaps, they take the cell's colours like any other, and one
   under a block cursor is drawn again in the background's colour. A steady frame still
   allocates nothing.
-  53 cases in `TerminalTest`, 20 in `TerminalGridTest`, 11 in `TerminalBoxesTest`, 3 in
+  64 cases in `TerminalTest`, 21 in `TerminalGridTest`, 11 in `TerminalBoxesTest`, 3 in
   `TerminalBoxNamesTest`, 5 in `TerminalSkiaTest` (glyphs in their cells, pictures in
-  `kpui-core/build/terminal/`, allocations). Not done: reflowing lines on resize, hyperlinks
+  `kpui-core/build/terminal/`, allocations). Not done: hyperlinks
   (OSC 8), sixel pictures, an input method's composition shown at the cursor, the sextants and
   other shapes of Symbols for Legacy Computing, Powerline's separators, and a pseudo-terminal:
-  the host runs the program (on Android Termux's session, H13c).
+  the host runs the program (on Android Termux's session, H13c). After another width a grid
+  that is scrolled back stays as many lines from the end, not on the same text.
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
