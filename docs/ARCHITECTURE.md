@@ -455,7 +455,10 @@ id among the text's siblings, and registers it as a hitbox for every box the str
 the painted layout: one per line, without the spaces a wrapped line ends with. Several hitboxes
 with one id are one element to the window (the last one is where it is), and one thing to
 `Window.find`. The text draws the focus ring itself, and the semantics builder adds the
-stretches after the text's node.
+stretches after the text's node. A stretch with a look for hover or press (`TextSpan.hover`,
+`active`) gives its `Div` an empty one of each, which is all the window needs to lay that
+view out again when the pointer comes, goes or presses; the text then finds that its stretches'
+states changed, gives up its kept node and resolves its runs with the other look.
 
 Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
 4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset

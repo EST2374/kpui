@@ -2846,9 +2846,11 @@ public final class dev/kpui/TextShaper$DefaultImpls {
 }
 
 public final class dev/kpui/TextSpan : dev/kpui/Styled {
+	public final fun active (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextSpan;
 	public final fun getEnd ()I
 	public final fun getStart ()I
 	public fun getStyle ()Ldev/kpui/Style;
+	public final fun hover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextSpan;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/TextSpan;
 	public final fun onClick (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextSpan;
 }

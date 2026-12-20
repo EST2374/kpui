@@ -38,6 +38,8 @@ class Text(content: String) : Element(), Styled {
     private var linkSpans: ArrayList<TextSpan>? = null
     internal var links: Array<Div>? = null
         private set
+    // Per span that takes clicks, whether it is hovered or pressed where that changes its look.
+    private var linkStates: IntArray? = null
     private var linkBoxes: FloatArray? = null
     private var linkEnds: IntArray? = null
     private var linkLayout: TextLayout? = null
@@ -218,9 +220,12 @@ class Text(content: String) : Element(), Styled {
     override fun buildLayout(cx: Window): LayoutNode {
         val from = cx.textStyle
         val kept = keptNode
-        if (linkSpans != null) layoutLinks(cx)
+        val restyled = linkSpans != null && run {
+            layoutLinks(cx)
+            linkStatesChanged(cx)
+        }
         // Everything else the node depends on is fixed when the element is built.
-        if (kept != null && (from === inherited || from == inherited)) {
+        if (kept != null && !restyled && (from === inherited || from == inherited)) {
             inherited = from
             return kept
         }
@@ -275,12 +280,44 @@ class Text(content: String) : Element(), Styled {
                 link.focusable()
                 link.cursorPointer()
                 link.label(text.substring(span.start, span.end).trim())
+                // The window has what it hovers or presses laid out again only where a look
+                // depends on it; the element itself paints nothing, the text takes the look.
+                span.hoverStyle?.let { link.hover {} }
+                span.activeStyle?.let { link.active {} }
                 link
             }
             this.links = links
             linkLayout = null
         }
         for (link in links) link.layout(cx)
+    }
+
+    /**
+     * Whether the spans that look different when hovered or pressed are so now, and keeps it
+     * in [linkStates]; true when that changed since the last layout.
+     */
+    private fun linkStatesChanged(cx: Window): Boolean {
+        val links = links ?: return false
+        val spans = linkSpans!!
+        var states = linkStates
+        var changed = false
+        if (states == null || states.size != links.size) {
+            states = IntArray(links.size)
+            linkStates = states
+        }
+        for (n in links.indices) {
+            val span = spans[n]
+            if (span.hoverStyle == null && span.activeStyle == null) continue
+            val id = links[n].idOrNull ?: continue
+            var state = 0
+            if (span.hoverStyle != null && cx.isHovered(id)) state = state or TextSpan.HOVERED
+            if (span.activeStyle != null && cx.isActive(id)) state = state or TextSpan.PRESSED
+            if (state != states[n]) {
+                states[n] = state
+                changed = true
+            }
+        }
+        return changed
     }
 
     /**
@@ -338,7 +375,7 @@ class Text(content: String) : Element(), Styled {
                 cx.pushHitbox(id, bounds, link)
                 cx.popHitbox()
                 if (focused) {
-                    val color = spans[n].style.textColor ?: resolved.color
+                    val color = spanStyle(spans[n]).textColor ?: resolved.color
                     cx.scene.quad(bounds.inset(-FOCUS_RING), Corners.all(FOCUS_RING + 1f), null, Edges.all(FOCUS_RING), color)
                 }
                 at += 4
@@ -373,8 +410,9 @@ class Text(content: String) : Element(), Styled {
             var background: Fill? = null
             for (span in spans) {
                 if (span.start > from || span.end < to) continue
-                look = look.refine(span.style)
-                span.style.background?.let { background = it }
+                val own = spanStyle(span)
+                look = look.refine(own)
+                own.background?.let { background = it }
             }
             // Of a span's style only what a stretch can have of its own.
             if (look !== base) {
@@ -397,13 +435,26 @@ class Text(content: String) : Element(), Styled {
         return result
     }
 
+    /** [span]'s look now: its own, or the one it has while hovered or pressed. */
+    private fun spanStyle(span: TextSpan): Style {
+        if (span.hoverStyle == null && span.activeStyle == null) return span.style
+        val states = linkStates ?: return span.style
+        val n = linkSpans!!.indexOf(span)
+        return if (n < 0 || n >= states.size) span.style else span.styleIn(states[n])
+    }
+
     override val kind: String get() = "text"
 
     override fun describe(into: MutableList<String>) {
         into.add("content=\"$content\"")
         into.add("style=$style")
         spans?.forEach {
-            into.add("span=${it.start}..${it.end} ${it.style}" + (if (it.clickHandler != null) " onClick" else "") + (it.key?.let { key -> " #$key" } ?: ""))
+            into.add(
+                "span=${it.start}..${it.end} ${it.style}" + (if (it.clickHandler != null) " onClick" else "") +
+                    (it.key?.let { key -> " #$key" } ?: "") +
+                    (it.hoverStyle?.let { block -> " hover=" + StyleScope(Style()).apply(block).style } ?: "") +
+                    (it.activeStyle?.let { block -> " active=" + StyleScope(Style()).apply(block).style } ?: ""),
+            )
         }
         if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
         if (ellipsis) into.add("ellipsis")
@@ -489,6 +540,8 @@ class TextSpan internal constructor(val start: Int, val end: Int) : Styled {
 
     internal var clickHandler: ((ClickEvent) -> Unit)? = null
     internal var key: Any? = null
+    internal var hoverStyle: (StyleScope.() -> Unit)? = null
+    internal var activeStyle: (StyleScope.() -> Unit)? = null
 
     /**
      * Makes the stretch take clicks, as a link in a sentence: [handler] runs on a click or tap
@@ -505,6 +558,37 @@ class TextSpan internal constructor(val start: Int, val end: Int) : Styled {
      * around it change places. Unique among the elements beside the text.
      */
     fun id(key: Any): TextSpan = apply { this.key = key }
+
+    /**
+     * How the stretch looks while the pointer is over it, on top of its own look, as
+     * `Div.hover` is for an element: `hover { bg(…) }`, `hover { textColor(…) }`. Only a
+     * stretch that takes clicks ([onClick]) knows where the pointer is; the whole stretch
+     * changes, on every line it is on. Of the block, what a stretch can have of its own counts
+     * (see [Text.span]); a weight or a family that changes the width wraps the text anew.
+     * Repeated calls add up.
+     */
+    fun hover(block: StyleScope.() -> Unit): TextSpan = apply { hoverStyle = chained(hoverStyle, block) }
+
+    /** How the stretch looks while it is pressed, on top of [hover]'s look; see there. */
+    fun active(block: StyleScope.() -> Unit): TextSpan = apply { activeStyle = chained(activeStyle, block) }
+
+    /** The look of the stretch while it is hovered ([HOVERED]) or pressed ([PRESSED]) as [state] says. */
+    internal fun styleIn(state: Int): Style {
+        if (state == 0) return style
+        val look = style.copy()
+        val scope = StyleScope(look)
+        if (state and HOVERED != 0) hoverStyle?.invoke(scope)
+        if (state and PRESSED != 0) activeStyle?.invoke(scope)
+        return look
+    }
+
+    internal companion object {
+        const val HOVERED = 1
+        const val PRESSED = 2
+
+        private fun chained(first: (StyleScope.() -> Unit)?, second: StyleScope.() -> Unit): StyleScope.() -> Unit =
+            if (first == null) second else { { first(this); second(this) } }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
