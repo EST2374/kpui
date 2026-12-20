@@ -266,6 +266,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
     stay as they are.
+    *Done* (`DayStage`): the house cut open like a doll's house (bed, table, desk with a
+    laptop, armchair, a cat), the person with jointed limbs who sleeps, stretches, sips, types,
+    reads and runs, the train past a town whose windows light up at night, and the park with
+    its lamp post; lit by the sun or the moon on its arc, a lamp in the room or the park at
+    night, fog in the colour of the far hills, and soft shadows that follow the hour. The
+    camera frames the house as wide as the 2D one was. The whole page paints in about 0.7 ms
+    on the laptop with it (`WeatherTest`). Not yet looked at on a phone.
 
 ## Shared groundwork
 

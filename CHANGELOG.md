@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
+  furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
+  or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay
+  2D.
 - `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
   (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
   riding on top of it, and the page above gets its room.
