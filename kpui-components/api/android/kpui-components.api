@@ -404,6 +404,21 @@ public class dev/kpui/Themes : dev/kpui/Entity {
 	public final fun setMode (Ldev/kpui/ThemeMode;)V
 }
 
+public final class dev/kpui/TimePart : java/lang/Enum {
+	public static final field Hours Ldev/kpui/TimePart;
+	public static final field Minutes Ldev/kpui/TimePart;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/TimePart;
+	public static fun values ()[Ldev/kpui/TimePart;
+}
+
+public final class dev/kpui/TimePickerKt {
+	public static final fun timePicker-otNg-54 (Ldev/kpui/ParentElement;IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun timePicker-otNg-54$default (Ldev/kpui/ParentElement;IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun timePicker-wYuHetY (IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun timePicker-wYuHetY$default (IILdev/kpui/TimePart;Lkotlin/jvm/functions/Function1;ZFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/ToggleCommandPalette : dev/kpui/Action {
 	public static final field INSTANCE Ldev/kpui/ToggleCommandPalette;
 	public fun getLabel ()Ljava/lang/String;

@@ -115,6 +115,21 @@
     <tr><td><code>progress, progress.fill</code></td><td>the bar and the done part</td></tr>
   </tbody>
 </table>
+<h2 id="time-picker">Time picker</h2>
+<p><code>timePicker(hour, minute, part, onPartChange) { h, m -&gt; }</code> chooses a time of day on a dial, as a phone's alarm clock does: the time in large type over a round dial with the hours on two rings (1 to 12 outside, 13 to 00 inside) or the minutes. A tap or a drag on the dial chooses, and letting go of an hour turns it to the minutes; a tap on the hours or the minutes in the time turns it back. It is controlled twice: the time, and <code>part</code>, which says whether the dial shows <code>TimePart.Hours</code> or <code>TimePart.Minutes</code>. Set the part back to the hours when the picker opens for another time. With the keyboard, Up and Down change the focused part by one, and a screen reader hears two values it can raise and lower. The clock counts 24 hours.</p>
+<pre class="code"><code class="language-kotlin">class TimePickerSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+    private var part by state(TimePart.Hours)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -&gt; hour = h; minute = m }
+        caption(&quot;Rings at $hour:${minute.toString().padStart(2, &#x27;0&#x27;)}&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>timepicker</code>, <code>timepicker.part</code> for the hours and the minutes in the time, <code>timepicker.part.selected</code> on the one the dial shows, and <code>timepicker.dial</code>.</p>
+
 <p class="next">Next: <a href="text-field.html">Text field</a></p>
     </main>
   </div>

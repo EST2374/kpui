@@ -59,6 +59,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `navigationbar`, `navigationitem` and `navigationitem.selected`. The clock, phone, gallery
   and music examples use it instead of their own bars; the phone's and the music player's
   icons are drawn with the line the others have (1.8 instead of 2 and 2.2).
+- `kpui-components`: `timePicker(hour, minute, part, onPartChange) { h, m -> }`, a time of day
+  chosen on a dial as on a phone's alarm clock: the time in large type over a dial with the
+  hours on two rings or the minutes; `part` (`TimePart.Hours` or `Minutes`) is controlled like
+  the time. Up and Down change the focused part, and a screen reader gets two values. Style
+  rules `timepicker`, `timepicker.part`, `timepicker.part.selected` and `timepicker.dial`. It
+  comes from the clock example, which uses it for an alarm's time.
 - `kpui-components`: `chip(label, selected)`, a small rounded button for one of a few choices
   side by side, filled with the accent colour while selected, with an optional leading icon.
   Style rules `chip` and `chip.selected`. The calculator's converter categories and scientific

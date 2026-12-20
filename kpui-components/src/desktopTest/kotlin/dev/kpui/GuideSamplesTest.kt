@@ -341,6 +341,18 @@ class SlidersSample : View() {
     }
 }
 
+class TimePickerSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+    private var part by state(TimePart.Hours)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -> hour = h; minute = m }
+        caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
+    }
+}
+
 // --- Text field (site/components/text-field.html) --------------------------------------------------
 
 class TextFieldSample : View() {
@@ -556,6 +568,19 @@ class GuideSamplesTest {
         window.clickText("Timer")
         window.renderFrame()
         assertTrue(window.shows("The Timer page"))
+        window.dispose()
+    }
+
+    @Test
+    fun theTimePickerSetsTheHourThenTheMinutes() {
+        val window = HeadlessWindow(400, 520) { TimePickerSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 7:30"))
+        window.clickText("9")
+        window.renderFrame()
+        window.clickText("45")
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 9:45"))
         window.dispose()
     }
 
