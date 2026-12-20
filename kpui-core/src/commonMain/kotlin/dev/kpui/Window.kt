@@ -2551,15 +2551,22 @@ class Window(private val host: WindowHost, private val root: View) {
                 continue
             }
             new.restoreFocus = focused
+            // An element in it that asks for focus ([Div.autoFocus]), as a select's menu has
+            // the chosen option, before the first one that takes it.
             var target: ElementId? = null
+            var first: ElementId? = null
             for (k in new.boxFirst until new.boxEnd) {
                 val element = hitboxes.elements[k] ?: continue
                 val id = hitboxes.ids[k] ?: continue
                 if (id != new.boxId && element.focusable && element.enabled) {
-                    target = id
-                    break
+                    if (first == null) first = id
+                    if (element.autoFocus) {
+                        target = id
+                        break
+                    }
                 }
             }
+            if (target == null) target = first
             setFocus(target ?: new.boxId, visible = focusVisible)
         }
     }

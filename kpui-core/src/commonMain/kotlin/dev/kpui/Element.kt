@@ -425,7 +425,9 @@ open class Div : Element(), Styled, ParentElement {
     private var cascadedFrom: Style? = null
     private var cascadedText: TextStyle? = null
     private var animations: ArrayList<AnimatedStyle>? = null
-    private var autoFocus = false
+    /** Set by [autoFocus]; a popover that opens moves focus to such an element in it first. */
+    internal var autoFocus = false
+        private set
     private var occluding = false
     internal var showScrollbars = true
     internal var sticksToBottom = false
@@ -607,7 +609,10 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun keepFocus(value: Boolean = true): Div = apply { keepsFocus = value }
 
-    /** Focuses the element when it first appears. */
+    /**
+     * Focuses the element when it first appears. In a [popover] that takes focus, focus moves
+     * to it when the popover opens, instead of to the first element that takes it.
+     */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */

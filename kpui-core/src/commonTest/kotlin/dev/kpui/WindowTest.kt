@@ -1059,6 +1059,33 @@ class WindowTest {
     }
 
     @Test
+    fun aPopoverOpensWithFocusOnTheElementThatAsksForIt() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(50.px); focusable()
+                    onClick { count = 1 }
+                    popover(open = count == 1, onClose = { count = 0 }) {
+                        for (name in listOf("first", "chosen", "last")) {
+                            div {
+                                h(20.px); w(50.px); focusable()
+                                if (name == "chosen") autoFocus()
+                                onFocusChange { if (it) log.add(name) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Enter)
+        window.redraw()
+        assertTrue(window.hasOpenPopover)
+        assertEquals(listOf("chosen"), view.log, "not the first one")
+    }
+
+    @Test
     fun escapeAndAPressOutsideCloseAPopoverAndFocusReturnsToWhereItWas() {
         val (window, view, _) = window {
             div {

@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `select(options, selected, open, onOpenChange) { option -> }`, one choice
+  out of a list in a field that opens a menu with the chosen option checked; `label`,
+  `placeholder` and `name`. Enter, Space or Alt+Down open it, Up and Down change the choice
+  without opening it. Style rules `select` and `select.option.selected`.
+- `kpui-core`: a popover that takes focus moves it to an element in it marked `autoFocus()`,
+  before the first one that takes focus.
 - `kpui-components`: `segmentedButton(options, selected) { option -> }`, one choice out of a
   few as segments of one rounded bar, all as wide as the widest or sharing the bar's width;
   `label` and `icon` per option. Left, Right, Home and End choose, and a screen reader hears
