@@ -20,6 +20,21 @@ interface TextSystem {
         maxLines: Int = Int.MAX_VALUE,
         ellipsis: Boolean = false,
     ): TextLayout
+
+    /**
+     * Lays out a [text] whose stretches look different ([runs], which cover it from start to
+     * end): shaped, broken into lines and aligned as one text, so a word is not broken because
+     * it is bold, and letters join across a change of colour. A text system that knows one
+     * look per text lays it all out in [style], which this default does.
+     */
+    fun layout(
+        text: String,
+        style: TextStyle,
+        runs: List<StyleRun>,
+        maxWidth: Float = Float.POSITIVE_INFINITY,
+        maxLines: Int = Int.MAX_VALUE,
+        ellipsis: Boolean = false,
+    ): TextLayout = layout(text, style, maxWidth, maxLines, ellipsis)
 }
 
 /**
@@ -92,21 +107,11 @@ interface TextLayout {
     /**
      * Where [caret] goes when it moves one character to the right, or to the left, on screen.
      * In a word that runs right to left that is backwards through the text. This default knows
-     * no directions and steps through the text, over surrogate pairs as one character.
+     * no directions and steps through the text, over what a reader counts as one character
+     * ([Graphemes]): a letter with its accents, an emoji of several code points.
      */
-    fun moveCaret(caret: Caret, rightward: Boolean): Caret {
-        val offset = caret.offset
-        val next = if (rightward) {
-            if (offset >= text.length) return Caret(text.length)
-            val pair = offset + 1 < text.length && text[offset].isHighSurrogate() && text[offset + 1].isLowSurrogate()
-            offset + if (pair) 2 else 1
-        } else {
-            if (offset <= 0) return Caret(0)
-            val pair = offset >= 2 && text[offset - 1].isLowSurrogate() && text[offset - 2].isHighSurrogate()
-            offset - if (pair) 2 else 1
-        }
-        return Caret(next)
-    }
+    fun moveCaret(caret: Caret, rightward: Boolean): Caret =
+        Caret(if (rightward) Graphemes.next(text, caret.offset) else Graphemes.previous(text, caret.offset))
 
     /**
      * The boxes that cover the characters from [start] up to [end], to draw a selection behind:
@@ -136,6 +141,7 @@ interface TextLayout {
 class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private data class Key(
         val text: String, val style: TextStyle, val maxWidth: Float, val maxLines: Int, val ellipsis: Boolean,
+        val runs: List<StyleRun>? = null,
     )
 
     private var current = HashMap<Key, TextLayout>()
@@ -153,6 +159,23 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
         val key = Key(text, style, maxWidth, maxLines, ellipsis)
         current[key]?.let { return it }
         val layout = previous[key] ?: system.layout(text, scaled(style), maxWidth, maxLines, ellipsis)
+        current[key] = layout
+        return layout
+    }
+
+    override fun layout(
+        text: String,
+        style: TextStyle,
+        runs: List<StyleRun>,
+        maxWidth: Float,
+        maxLines: Int,
+        ellipsis: Boolean,
+    ): TextLayout {
+        if (runs.isEmpty()) return layout(text, style, maxWidth, maxLines, ellipsis)
+        val key = Key(text, style, maxWidth, maxLines, ellipsis, runs)
+        current[key]?.let { return it }
+        // The runs keep their sizes: a text system takes the size of the whole text.
+        val layout = previous[key] ?: system.layout(text, scaled(style), runs, maxWidth, maxLines, ellipsis)
         current[key] = layout
         return layout
     }
@@ -182,9 +205,10 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
      */
     internal fun remember(
         text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean, layout: TextLayout,
+        runs: List<StyleRun>? = null,
     ) {
         if (rescaled) return
-        val key = Key(text, style, maxWidth, maxLines, ellipsis)
+        val key = Key(text, style, maxWidth, maxLines, ellipsis, runs)
         if (key !in current && key !in previous) previous[key] = layout
     }
 

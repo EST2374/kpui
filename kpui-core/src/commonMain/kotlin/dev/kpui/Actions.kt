@@ -86,13 +86,194 @@ class KeySequence private constructor(val keystrokes: List<Keystroke>) {
 }
 
 /**
- * A line of a [Keymap]: [keys] send [action] while an element with key context [context] is on
- * the focus path, or anywhere when [context] is `null`. An [action] of `null` is an unbinding
- * ([Keymap.unbind]): it takes [keys] away from the bindings that came before it.
+ * A line of a [Keymap]: [keys] send [action] while [context] holds on the focus path (a key
+ * context, or a condition on several, see [Keymap]), or anywhere when [context] is `null`. An
+ * [action] of `null` is an unbinding ([Keymap.unbind]): it takes [keys] away from the bindings
+ * that came before it.
  */
 class KeyBinding internal constructor(val keys: KeySequence, val action: Action?, val context: String?) {
+    /** [context], read once when the binding is made. */
+    internal val condition: KeyContextCondition? = context?.let { KeyContextCondition.parse(it) }
+
     override fun toString(): String =
         "\"$keys\" -> ${action?.name ?: "nothing"}" + (if (context != null) " in $context" else "")
+}
+
+/** Whether [name] can be a key context, or the value of one: a word without the signs conditions are written with. */
+internal fun isKeyContextWord(name: String): Boolean =
+    name.isNotEmpty() && name.none { it.isWhitespace() || it in KEY_CONTEXT_SIGNS }
+
+private const val KEY_CONTEXT_SIGNS = "!&|()>="
+
+/**
+ * When a binding applies: a condition on the key contexts of the elements of the focus path,
+ * as a [Keymap] writes it (`Editor && !ReadOnly`, `Workspace > Editor`, `mode == insert`).
+ *
+ * It is asked of one element at a time, a level of the key chain, whose key contexts are in
+ * `contexts[level]` (innermost element first, `null` for one without any).
+ */
+internal sealed class KeyContextCondition {
+    /** Whether the condition holds at [level]. */
+    abstract fun holds(contexts: List<List<String>?>, level: Int): Boolean
+
+    /**
+     * The innermost level below [reach] at which the condition holds, or -1. Only elements
+     * with a key context are asked, and the outermost one in any case, where a condition that
+     * only says what must not be there ("!Terminal") holds like a binding without a context.
+     */
+    fun level(contexts: List<List<String>?>, reach: Int): Int {
+        for (level in 0 until reach) {
+            if ((contexts[level] != null || level == contexts.size - 1) && holds(contexts, level)) return level
+        }
+        return -1
+    }
+
+    /** The element has the key context, with or without a value. */
+    class Has(private val name: String) : KeyContextCondition() {
+        override fun holds(contexts: List<List<String>?>, level: Int) = contexts[level]?.contains(name) == true
+    }
+
+    /** The element has the key context with this value; [entry] is "name=value", as elements keep it. */
+    class Equal(private val entry: String) : KeyContextCondition() {
+        override fun holds(contexts: List<List<String>?>, level: Int) = contexts[level]?.contains(entry) == true
+    }
+
+    /**
+     * [inner] holds nowhere on the focus path. Not just "not at this element": "!Terminal"
+     * would otherwise hold at the window around a focused terminal, and its binding apply.
+     */
+    class Not(private val inner: KeyContextCondition) : KeyContextCondition() {
+        override fun holds(contexts: List<List<String>?>, level: Int): Boolean {
+            for (i in contexts.indices) if (inner.holds(contexts, i)) return false
+            return true
+        }
+    }
+
+    class And(private val left: KeyContextCondition, private val right: KeyContextCondition) : KeyContextCondition() {
+        override fun holds(contexts: List<List<String>?>, level: Int) = left.holds(contexts, level) && right.holds(contexts, level)
+    }
+
+    class Or(private val left: KeyContextCondition, private val right: KeyContextCondition) : KeyContextCondition() {
+        override fun holds(contexts: List<List<String>?>, level: Int) = left.holds(contexts, level) || right.holds(contexts, level)
+    }
+
+    /** [inner] holds at the element and [outer] at one around it, however far out. */
+    class Inside(private val outer: KeyContextCondition, private val inner: KeyContextCondition) : KeyContextCondition() {
+        override fun holds(contexts: List<List<String>?>, level: Int): Boolean {
+            if (!inner.holds(contexts, level)) return false
+            for (i in level + 1 until contexts.size) if (outer.holds(contexts, i)) return true
+            return false
+        }
+    }
+
+    companion object {
+        /**
+         * Reads a condition. From loosest to tightest: `a > b` (b inside a), `a || b`,
+         * `a && b`, `name == value` and `name != value`, `!a`; parentheses group.
+         */
+        fun parse(source: String): KeyContextCondition {
+            // One word, as nearly every context is.
+            if (isKeyContextWord(source)) return Has(source)
+            val parser = Parser(source)
+            val condition = parser.expression(0)
+            if (parser.peek() != null) parser.fail("'${parser.peek()}' is one word too many")
+            return condition
+        }
+    }
+
+    private class Parser(private val source: String) {
+        private val tokens = ArrayList<String>()
+        private var next = 0
+
+        init {
+            var i = 0
+            while (i < source.length) {
+                val char = source[i]
+                when {
+                    char.isWhitespace() -> i++
+                    source.startsWith("&&", i) || source.startsWith("||", i) || source.startsWith("==", i) ||
+                        source.startsWith("!=", i) -> {
+                        tokens.add(source.substring(i, i + 2))
+                        i += 2
+                    }
+                    char == '!' || char == '(' || char == ')' || char == '>' -> {
+                        tokens.add(char.toString())
+                        i++
+                    }
+                    char in KEY_CONTEXT_SIGNS -> fail("'$char' alone means nothing; write &&, || or ==")
+                    else -> {
+                        val start = i
+                        while (i < source.length && !source[i].isWhitespace() && source[i] !in KEY_CONTEXT_SIGNS) i++
+                        tokens.add(source.substring(start, i))
+                    }
+                }
+            }
+        }
+
+        fun peek(): String? = tokens.getOrNull(next)
+
+        fun fail(why: String): Nothing = throw IllegalArgumentException(
+            "A key context is one word, or a condition such as \"Editor && !ReadOnly\"; in \"$source\" $why",
+        )
+
+        private fun word(what: String): String {
+            val token = peek()
+            if (token == null || !isKeyContextWord(token)) fail("$what is missing" + (if (token != null) " before '$token'" else ""))
+            next++
+            return token
+        }
+
+        fun expression(loosest: Int): KeyContextCondition {
+            var left = operand()
+            while (true) {
+                val binding = when (peek()) {
+                    ">" -> 1
+                    "||" -> 2
+                    "&&" -> 3
+                    else -> return left
+                }
+                if (binding < loosest) return left
+                val sign = tokens[next++]
+                // What binds as tightly goes to the left: "a > b > c" is c inside (b inside a).
+                val right = expression(binding + 1)
+                left = when (sign) {
+                    ">" -> Inside(left, right)
+                    "||" -> Or(left, right)
+                    else -> And(left, right)
+                }
+            }
+        }
+
+        private fun operand(): KeyContextCondition {
+            when (peek()) {
+                "!" -> {
+                    next++
+                    return Not(operand())
+                }
+                "(" -> {
+                    next++
+                    val inner = expression(0)
+                    if (peek() != ")") fail("a ')' is missing")
+                    next++
+                    return inner
+                }
+            }
+            val name = word("a key context")
+            return when (peek()) {
+                "==" -> {
+                    next++
+                    Equal(name + "=" + word("a value"))
+                }
+                // Like every "not", about the whole focus path: asked of one element, it would
+                // hold at the window around an editor whose mode is the one excluded.
+                "!=" -> {
+                    next++
+                    Not(Equal(name + "=" + word("a value")))
+                }
+                else -> Has(name)
+            }
+        }
+    }
 }
 
 /**
@@ -106,8 +287,23 @@ class KeyBinding internal constructor(val keys: KeySequence, val action: Action?
  *     context("Editor") {
  *         bind("ctrl-g", GoToLine(1))
  *     }
+ *     context("Editor && !ReadOnly") {
+ *         bind("ctrl-d", DeleteLine)
+ *     }
  * })
  * ```
+ *
+ * A context is the word an element gave itself, or a condition on such words:
+ *
+ * - `Editor && !ReadOnly`, `Editor || Terminal`, `(Editor || Terminal) && !Busy`: and, or, not
+ *   and parentheses. `!Terminal` says that no element on the focus path is a terminal, not
+ *   just the one asked.
+ * - `mode == insert`, `mode != insert`: a context with a value, `keyContext("mode", "insert")`.
+ *   The second is `!(mode == insert)`, so it also holds where there is no `mode` at all.
+ * - `Workspace > Editor`: an editor with a workspace somewhere around it.
+ *
+ * A condition is asked of one element at a time, so `Editor && !ReadOnly` wants one element
+ * with both said about it; what two elements say is joined with `>`.
  *
  * When a key arrives, the window walks the focus path from the focused element to the root,
  * and at each element tries its [Div.onKey] shortcuts, then the bindings whose context is the
@@ -138,7 +334,7 @@ class Keymap(block: Keymap.() -> Unit = {}) {
     /**
      * Binds [keys], one [Keystroke] or several separated by spaces (`"ctrl-k ctrl-s"`), to
      * [action]; with a [context], only while an element with that key context is focused or
-     * around the focused one.
+     * around the focused one, or while the condition it spells holds for one of them.
      */
     fun bind(keys: String, action: Action, context: String? = null): Keymap {
         list.add(KeyBinding(KeySequence.parse(keys), action, checkContext(context)))
@@ -155,7 +351,10 @@ class Keymap(block: Keymap.() -> Unit = {}) {
         return this
     }
 
-    /** Binds and unbinds inside [name] in [block], as if each call passed it as its context. */
+    /**
+     * Binds and unbinds inside [name], a key context or a condition on several, in [block], as
+     * if each call passed it as its context.
+     */
     fun context(name: String, block: KeymapContext.() -> Unit): Keymap {
         KeymapContext(this, checkContext(name)!!).block()
         return this
@@ -173,15 +372,14 @@ class Keymap(block: Keymap.() -> Unit = {}) {
     /** The bindings for [action], the one that takes precedence first. */
     fun bindingsFor(action: Action): List<KeyBinding> = list.filter { it.action == action }.asReversed()
 
+    /** Fails here, where the keymap is written, on a context that cannot be read. */
     private fun checkContext(name: String?): String? {
-        if (name != null) {
-            require(name.isNotEmpty() && name.none { it.isWhitespace() }) { "A key context is one word, not '$name'" }
-        }
+        if (name != null) KeyContextCondition.parse(name)
         return name
     }
 }
 
-/** The receiver of [Keymap.context]: binds inside [name]. */
+/** The receiver of [Keymap.context]: binds inside [name], a key context or a condition on several. */
 class KeymapContext internal constructor(private val keymap: Keymap, val name: String) {
     /** [Keymap.bind] inside this context. */
     fun bind(keys: String, action: Action): KeymapContext = apply { keymap.bind(keys, action, name) }
@@ -200,15 +398,15 @@ internal class KeyMatch(val binding: KeyBinding, val level: Int, val complete: B
 /**
  * The bindings of [keymaps] that match [typed] (and with [longer] also those that start with
  * it), in the order they get their turn: by level, and at one level the later binding first.
- * [contextLevel] says where a context is on the key chain, -1 when it is not there or out of
- * reach; [rootLevel] is the level of bindings without a context, -1 when out of reach.
+ * [contextLevel] says where a binding's context holds on the key chain, -1 when nowhere or out
+ * of reach; [rootLevel] is the level of bindings without a context, -1 when out of reach.
  */
 internal fun matchBindings(
     keymaps: Array<Keymap>,
     typed: List<KeyEvent>,
     longer: Boolean,
     rootLevel: Int,
-    contextLevel: (String) -> Int,
+    contextLevel: (KeyContextCondition) -> Int,
 ): List<KeyMatch> {
     val matches = ArrayList<KeyMatch>()
     for (k in keymaps.indices.reversed()) {
@@ -218,8 +416,8 @@ internal fun matchBindings(
             val size = binding.keys.keystrokes.size
             if (size < typed.size || (!longer && size != typed.size)) continue
             if (!binding.keys.startsWith(typed)) continue
-            val context = binding.context
-            val level = if (context == null) rootLevel else contextLevel(context)
+            val condition = binding.condition
+            val level = if (condition == null) rootLevel else contextLevel(condition)
             if (level < 0) continue
             matches.add(KeyMatch(binding, level, size == typed.size))
         }

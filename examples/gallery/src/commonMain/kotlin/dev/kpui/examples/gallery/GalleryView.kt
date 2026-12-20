@@ -97,6 +97,7 @@ class GalleryView : View() {
     private val counter = CounterView()
 
     private var name by state("")
+    private var linkClicks by state(0)
     private var jottings by state("")
     private var newTodo by state("")
     private var volume by state(0.4f)
@@ -216,12 +217,19 @@ class GalleryView : View() {
             button("Menu") {
                 onClick { menuOpen = !menuOpen }
                 menu(menuOpen, onClose = { menuOpen = false }) {
-                    item("Rename", shortcut = "F2") { picked = "Rename" }
-                    item("Duplicate", shortcut = "Ctrl+D") { picked = "Duplicate" }
-                    item("Move to…") { picked = "Move" }
+                    item("Rename", shortcut = "F2", mnemonic = 'r') { picked = "Rename" }
+                    item("Duplicate", shortcut = "Ctrl+D", mnemonic = 'd') { picked = "Duplicate" }
+                    submenu("Move to", mnemonic = 'm') {
+                        item("Inbox", mnemonic = 'i') { picked = "Move to Inbox" }
+                        item("Projects", mnemonic = 'p') { picked = "Move to Projects" }
+                        submenu("Older", mnemonic = 'o') {
+                            item("2025") { picked = "Move to 2025" }
+                            item("2026") { picked = "Move to 2026" }
+                        }
+                    }
                     separator()
                     item("Archive", enabled = false) {}
-                    item("Delete", danger = true) { picked = "Delete" }
+                    item("Delete", danger = true, mnemonic = 'l') { picked = "Delete" }
                 }
             }
             button("Dialog") {
@@ -267,7 +275,7 @@ class GalleryView : View() {
         val palette = theme.palette
         col(); gap(12.px)
         heading("Commands", level = 2)
-        caption("Actions sent by keys, a menu bar and the command palette (Ctrl+Shift+P) to what has focus.")
+        caption("Actions sent by keys, a menu bar (F10, Alt+F) and the command palette (Ctrl+Shift+P) to what has focus.")
         div {
             col()
             border(1.px, palette.border); rounded(theme.metrics.radius)
@@ -275,14 +283,14 @@ class GalleryView : View() {
                 border(0.px, palette.border)
                 style.borderWidths = style.borderWidths.copy(bottom = 1f)
             }) {
-                menu("File") {
-                    action(NewNote)
-                    action(DuplicateNote)
+                menu("File", mnemonic = 'f') {
+                    action(NewNote, mnemonic = 'n')
+                    action(DuplicateNote, mnemonic = 'd')
                     separator()
-                    action(DeleteNote, danger = true)
+                    action(DeleteNote, danger = true, mnemonic = 'l')
                 }
-                menu("View") {
-                    action(ToggleCommandPalette, label = "Command palette…")
+                menu("View", mnemonic = 'v') {
+                    action(ToggleCommandPalette, label = "Command palette…", mnemonic = 'c')
                 }
             }
             // A list that takes focus and handles the notes' actions; without focus there the
@@ -511,6 +519,24 @@ class GalleryView : View() {
             text("struck out") { lineThrough() }
             text("italic") { italic() }
             text("bold") { bold() }
+        }
+        text {
+            append("One text, many looks: ")
+            span("bold") { bold() }
+            append(", ")
+            span("italic") { italic() }
+            append(", ")
+            span("coloured") { textColor(theme.palette.accent) }
+            append(" and ")
+            span("marked") { bg(theme.palette.surfaceHover) }
+            append(", wrapped as one paragraph, with ")
+            span(if (linkClicks == 0) "a link" else "a link (clicked $linkClicks)") {
+                id("text-link"); textColor(theme.palette.accent); underline()
+                hover { bg(theme.palette.surfaceHover) }
+                active { bg(theme.palette.surfacePressed) }
+                onClick { linkClicks++ }
+            }
+            append(" in it.")
         }
         div {
             w(150.px); p(8.px); rounded(theme.metrics.radius)

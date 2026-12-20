@@ -43,6 +43,26 @@ object SystemAppearance {
      * room. A host that changes it calls [Window.refresh] on its windows.
      */
     var fontScale: FontScale by globalState(FontScale.Unscaled)
+
+    /**
+     * How much motion the user asked the system for, set by the hosts from the system's
+     * setting (Android's animator duration scale, the browser's `prefers-reduced-motion`, the
+     * desktop's switch for animations where it has one). Popovers follow it, see
+     * [PopoverMotion]; an app's own animations can.
+     */
+    var motion: MotionPreference by globalState(MotionPreference.Full)
+}
+
+/** How much motion the user wants to see, see [SystemAppearance.motion]. */
+enum class MotionPreference {
+    /** Everything moves as it was designed to. */
+    Full,
+
+    /** Less motion: what pops up only fades, briefly, and nothing travels across the window. */
+    Reduced,
+
+    /** No motion at all: what pops up is there at once and gone at once. */
+    None,
 }
 
 /**

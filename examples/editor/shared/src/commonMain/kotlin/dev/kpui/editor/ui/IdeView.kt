@@ -1138,7 +1138,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     }
                 }
             }
-        }
+        }.motion(theme.motion.dialog)
     }
 
     // The texts of the open files but [editor]'s, whose names its completion proposes.
@@ -1216,7 +1216,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     }
                 }
             }
-        }
+        }.motion(theme.motion.dialog)
     }
 
     /** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */

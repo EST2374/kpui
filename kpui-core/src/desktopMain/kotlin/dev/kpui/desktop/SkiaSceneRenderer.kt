@@ -249,6 +249,14 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         canvas.saveLayer(EVERYTHING, layerPaint)
     }
 
+    override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
+        pushLayer(opacity)
+        // Inside the layer, which `restore` takes back with it.
+        canvas.translate(originX, originY)
+        canvas.scale(scale, scale)
+        canvas.translate(-originX, -originY)
+    }
+
     override fun popLayer() { canvas.restore() }
 
     // Skia takes whole arrays, as many vertices as they hold: these are kept at a power of two

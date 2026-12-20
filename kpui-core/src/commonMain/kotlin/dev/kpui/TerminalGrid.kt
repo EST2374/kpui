@@ -94,11 +94,20 @@ class TerminalGrid(val terminal: Terminal) : Div() {
     private var palette = TerminalPalette.Dark
     private var textStyle = TextStyle()
 
+    private var cursorBlink = true
+
     /** The colours to draw with; [TerminalPalette.Dark] by default. */
     fun palette(value: TerminalPalette): TerminalGrid = apply {
         palette = value
         bg(value.background)
     }
+
+    /**
+     * Whether the cursor may blink: it does while the grid has focus and the cursor rests,
+     * unless the program asked for a steady one ([Terminal.cursorBlinks]). `false` keeps it
+     * steady whatever the program says, which also spares the two frames a second.
+     */
+    fun cursorBlink(enabled: Boolean): TerminalGrid = apply { cursorBlink = enabled }
 
     init {
         bg(palette.background)
@@ -160,6 +169,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             grid.terminal = terminal
             grid.forgetRows()
             grid.seenPushed = terminal.pushed
+            grid.seenReflows = terminal.reflows
             grid.scroll = 0
             grid.selection = false
         }
@@ -181,6 +191,15 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         val rows = terminal.rows
         val columns = terminal.columns
         if (grid.rows.size != rows) grid.rows = arrayOfNulls(rows)
+        if (grid.seenReflows != terminal.reflows) {
+            // Another width wrapped the lines anew: the numbers of a selection's lines, and how
+            // many lines came since, are of the lines before.
+            grid.seenReflows = terminal.reflows
+            grid.seenPushed = terminal.pushed
+            grid.selection = false
+            grid.selecting = false
+            grid.forgetRows()
+        }
 
         // Lines that went into the scrollback while it was scrolled back move what is shown down.
         val pushed = terminal.pushed
@@ -244,13 +263,19 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                     }
                 }
             }
-            val cursorHere = grid.scroll == 0 && r == terminal.cursorRow && terminal.cursorVisible
+            val cursorHere = grid.scroll == 0 && r == terminal.cursorRow && terminal.cursorVisible &&
+                cursorLit(grid, line, cx)
             if (cursorHere) paintCursor(grid, line, left, y, cellWidth, height, cx)
             for (i in 0 until row.runs.size) {
                 scene.glyphs(row.runs[i], left, y, row.runX[i] * scale, grid.baseline, Color(row.runColor[i]))
             }
             for (i in 0 until row.layouts.size) {
                 scene.text(row.layouts[i], cx.snap(left + row.layoutX[i] * scale), y)
+            }
+            for (i in 0 until row.boxCount) {
+                val x0 = cx.snap(left + row.boxColumn[i] * cellWidth)
+                val x1 = cx.snap(left + (row.boxColumn[i] + 1) * cellWidth)
+                scene.terminalBox(row.boxChar[i], x0, y, x1 - x0, height, boxLine(grid, scale, cx), cx.scale, row.boxFill[i], Color(row.boxColor[i]))
             }
             for (i in 0 until row.decoCount) {
                 val x0 = cx.snap(left + row.decoStart[i] * cellWidth)
@@ -259,10 +284,48 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 val at = if (row.decoKind[i] == DECO_UNDERLINE) y + grid.underlineY * scale else y + grid.strikeY * scale
                 scene.fill(x0, cx.snap(at), x1 - x0, thickness, row.decoFill[i])
             }
-            if (cursorHere && grid.cursorGlyph != null && cx.isFocused(elementId) && terminal.cursorShape == CursorShape.Block) {
-                scene.text(grid.cursorGlyph!!, cx.snap(left + terminal.cursorColumn * cellWidth), y)
+            if (cursorHere && cx.isFocused(elementId) && terminal.cursorShape == CursorShape.Block) {
+                // What stands under a block is drawn again, in the background's colour.
+                val column = terminal.cursorColumn
+                val x0 = cx.snap(left + column * cellWidth)
+                val box = if (column < line.chars.size) line.chars[column] else 0
+                if (grid.cursorGlyph != null) {
+                    scene.text(grid.cursorGlyph!!, x0, y)
+                } else if (isTerminalBox(box) && box !in 0x2591..0x2593) {
+                    // But for a shade, which would hide the cursor.
+                    val x1 = cx.snap(left + (column + 1) * cellWidth)
+                    scene.terminalBox(box, x0, y, x1 - x0, height, boxLine(grid, scale, cx), cx.scale, grid.backgroundFill!!, palette.background)
+                }
             }
         }
+    }
+
+    // How wide a light line of a box-drawing character is: the underline's width in whole
+    // pixels, the lower number when it is half way (one pixel at a scale of 1.5), as the strokes
+    // of the letters beside it look.
+    private fun boxLine(grid: GridState, scale: Float, cx: Window): Float =
+        max(1f, ceil(grid.lineThickness * scale * cx.scale - 0.5f)) / cx.scale
+
+    /**
+     * Whether a cursor on [line] shows in this frame. One that blinks is dark every other half
+     * second, but only while it rests: when it moved or its line changed since the last frame
+     * it starts lit again, so it is seen while typing and while a program prints.
+     */
+    private fun cursorLit(grid: GridState, line: TerminalLine, cx: Window): Boolean {
+        if (!cursorBlink || !terminal.cursorBlinks || !cx.isFocused(elementId)) {
+            grid.blinkLineId = -1
+            return true
+        }
+        val now = cx.frameTimeNanos
+        if (grid.blinkLineId != line.id || grid.blinkColumn != terminal.cursorColumn || grid.blinkRow != terminal.cursorRow) {
+            grid.blinkLineId = line.id
+            grid.blinkColumn = terminal.cursorColumn
+            grid.blinkRow = terminal.cursorRow
+            grid.blinkStart = now
+        }
+        val elapsed = max(0L, (now - grid.blinkStart) / 1_000_000L)
+        cx.requestFrameAfter(CURSOR_BLINK_MILLIS - elapsed % CURSOR_BLINK_MILLIS)
+        return (elapsed / CURSOR_BLINK_MILLIS) % 2L == 0L
     }
 
     private fun paintCursor(grid: GridState, line: TerminalLine, left: Float, y: Float, cellWidth: Float, height: Float, cx: Window) {
@@ -531,6 +594,9 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         const val DECO_UNDERLINE = 0
         const val DECO_STRIKE = 1
         const val SPACE = 0x20
+
+        /** Half a blink of the cursor, the same as a text field's caret. */
+        const val CURSOR_BLINK_MILLIS = 530L
     }
 
     // -----------------------------------------------------------------------------------------
@@ -557,6 +623,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         var palette: TerminalPalette? = null
         var cursorFill: Fill? = null
         var selectionFill: Fill? = null
+        var backgroundFill: Fill? = null
         // Boxed colours, made once each, so that painting passes them without allocating.
         val fills = HashMap<Int, Fill>()
 
@@ -565,6 +632,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         // Lines back from the bottom the grid shows; 0 shows the screen.
         var scroll = 0
         var seenPushed = 0L
+        var seenReflows = 0
         var wheel = 0f
 
         var selecting = false
@@ -585,6 +653,12 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         var cursorLineId = -1
         var cursorColumn = -1
 
+        // Where the cursor was when it last started to blink, and when that was.
+        var blinkLineId = -1
+        var blinkColumn = -1
+        var blinkRow = -1
+        var blinkStart = 0L
+
         fun forgetRows() {
             for (row in rows) row?.lineId = -1
             cursorLineId = -1
@@ -595,6 +669,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             fills.clear()
             cursorFill = fill(value.cursor.argb)
             selectionFill = fill(value.selection.argb)
+            backgroundFill = fill(value.background.argb)
             forgetRows()
         }
 
@@ -632,7 +707,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             cursorLineId = line.id
             cursorColumn = column
             val c = if (column < line.chars.size) line.chars[column] else 0
-            cursorGlyph = if (c == 0 || c == Terminal.WIDE_TAIL) {
+            cursorGlyph = if (c == 0 || c == Terminal.WIDE_TAIL || isTerminalBox(c)) {
                 null
             } else {
                 val text = if (c < 0) terminal!!.clusters[-c - 2] else codePointString(c)
@@ -664,6 +739,13 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         val layouts = ArrayList<TextLayout>()
         var layoutX = FloatArray(4)
 
+        // Line-drawing and block characters, which the grid draws itself (TerminalBoxes.kt).
+        var boxCount = 0
+        var boxColumn = IntArray(4)
+        var boxChar = IntArray(4)
+        var boxColor = IntArray(4)
+        val boxFill = ArrayList<Fill>()
+
         var decoCount = 0
         var decoStart = IntArray(4)
         var decoEnd = IntArray(4)
@@ -683,6 +765,8 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             layouts.clear()
             decoCount = 0
             decoFill.clear()
+            boxCount = 0
+            boxFill.clear()
             val n = min(columns, line.chars.size)
             if (fgOf.size < n) {
                 fgOf = IntArray(n)
@@ -713,11 +797,28 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 c = end
             }
 
+            // Line-drawing and block characters, which the grid draws itself: in the text
+            // below they are gaps.
+            c = 0
+            while (c < n) {
+                val ch = line.chars[c]
+                if (isTerminalBox(ch)) {
+                    val color = when (ch) {
+                        0x2591 -> faded(fgOf[c], 64)
+                        0x2592 -> faded(fgOf[c], 128)
+                        0x2593 -> faded(fgOf[c], 191)
+                        else -> fgOf[c]
+                    }
+                    addBox(c, ch, color, grid.fill(color))
+                }
+                c++
+            }
+
             // Glyphs, one layout per stretch of cells with the same colour, weight and slant.
             c = 0
             while (c < n) {
                 val ch = line.chars[c]
-                if (ch == 0 || ch == SPACE || ch == Terminal.WIDE_TAIL) {
+                if (ch == 0 || ch == SPACE || ch == Terminal.WIDE_TAIL || isTerminalBox(ch)) {
                     c++
                     continue
                 }
@@ -727,7 +828,8 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 text.setLength(0)
                 var count = 0
                 while (end < n) {
-                    val e = line.chars[end]
+                    var e = line.chars[end]
+                    if (isTerminalBox(e)) e = 0
                     if (e != Terminal.WIDE_TAIL && e != 0 && e != SPACE && (fgOf[end] != fg || (line.attrs[end] and (Terminal.BOLD or Terminal.ITALIC)) != font)) break
                     if (e != Terminal.WIDE_TAIL) {
                         val at = text.length
@@ -777,6 +879,19 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             bgEnd[bgCount] = end
             bgCount++
             bgFill.add(fill)
+        }
+
+        private fun addBox(column: Int, ch: Int, color: Int, fill: Fill) {
+            if (boxCount == boxColumn.size) {
+                boxColumn = boxColumn.copyOf(boxCount * 2)
+                boxChar = boxChar.copyOf(boxCount * 2)
+                boxColor = boxColor.copyOf(boxCount * 2)
+            }
+            boxColumn[boxCount] = column
+            boxChar[boxCount] = ch
+            boxColor[boxCount] = color
+            boxCount++
+            boxFill.add(fill)
         }
 
         private fun addDecoration(start: Int, end: Int, kind: Int, fill: Fill) {
@@ -832,6 +947,9 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 runs.add(placed)
             }
         }
+
+        // [argb] let through as much as [alpha] of 255 says: a shade.
+        private fun faded(argb: Int, alpha: Int): Int = (argb and 0x00FFFFFF) or ((((argb ushr 24) * alpha + 127) / 255) shl 24)
 
         // Half way between the two colours: dim text (SGR 2).
         private fun mix(a: Int, b: Int): Int {

@@ -364,6 +364,17 @@ absolute positioning against the padding box. Sizes are border-box.
 the final layout and writes `x`, `y`, `width`, `height`. Available space is a float: finite to
 wrap at, `0` for min-content, infinity for max-content.
 
+A box that runs from the right (`LayoutNode.rtl`, which a `Div` sets when its text direction
+is `Rtl`) is laid out from the left and its children are then mirrored inside it,
+`x = width - x - childWidth`: in-flow children, a grid's cells and absolute children alike.
+Since every position flips, so do the paddings and margins that led to it, and the result is the
+mirror image of the box from the left, as Compose's layout direction and Android's start/end
+give it. The box's own sides are the mirror image too: `Div` paints borders and corners swapped
+(a copy of the style it keeps while the style stays the same), and `Text` takes its right padding
+as the one its paragraph starts after. Nothing else in the engine knows about the direction, and
+a box from the left costs nothing more. A box that scrolls sideways mirrors within its content,
+so it starts scrolled to the left, which is the end of its content there.
+
 Two deliberate simplifications of the CSS rules: a flex item with an explicit size can shrink
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.
@@ -432,6 +443,34 @@ that brings these two gets everything else, which is the point for Kotlin/Native
 there `kpui-native` brings `FreeTypeFonts` (fontconfig and FreeType) and `HarfBuzzShaper`
 (HarfBuzz with ICU) through cinterop, the same libraries Skia uses on Linux.
 
+A text can have stretches that look their own way (`Text.span`, to the text system a list of
+`StyleRun`s beside the text's `TextStyle`): its own colour, weight, slant, family, underline,
+strikethrough or background. Size, line height and alignment stay the whole text's, so a line
+is as tall as before. The text is still one paragraph. A stretch in another font is one more
+font the paragraph is shaped with: the shaper gets the text once, with the font of every
+stretch, and starts a glyph run where the font changes, so words break and wrap as in a text of
+one look, and what is kept (`ShapedText`) is keyed by the fonts and where they change, not by
+the colours. Where only the colour changes nothing is shaped again and a ligature stays whole;
+making lines cuts a run where a look ends (`GlyphRun.slice`), and each piece of a line carries
+what to paint it with (`RunPaint`). Backgrounds and the lines under and through are drawn per
+line as one box for neighbours with the same look. Carets, selections and hit-testing do not
+know about any of it. `AndroidTextShaper` shapes a direction's stretch font by font for this;
+the `StaticLayout` text system before Android 12 takes the default of `TextSystem.layout` and
+draws such a text in one look.
+
+A stretch can take clicks (`TextSpan.onClick`), which a `Text` cannot do itself: hitboxes
+belong to `Div`s, and everything about input (the pointer's shape, focus, Tab, Enter, the
+semantics tree) reads the element of a hitbox. So the text keeps one `Div` per such stretch
+that is in no layout and paints nothing. The text lays it out beside itself, which gives it an
+id among the text's siblings, and registers it as a hitbox for every box the stretch has in
+the painted layout: one per line, without the spaces a wrapped line ends with. Several hitboxes
+with one id are one element to the window (the last one is where it is), and one thing to
+`Window.find`. The text draws the focus ring itself, and the semantics builder adds the
+stretches after the text's node. A stretch with a look for hover or press (`TextSpan.hover`,
+`active`) gives its `Div` an empty one of each, which is all the window needs to lay that
+view out again when the pointer comes, goes or presses; the text then finds that its stretches'
+states changed, gives up its kept node and resolves its runs with the other look.
+
 Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
 4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset
 and the side it belongs to (`upstream`: with the text before it). Clicks, typing, Home and the
@@ -440,10 +479,34 @@ a caret can stand on a line from left to right, which in a right-to-left run is 
 through the text. A selection is still a range of the text, so on screen it can be two
 stretches (`selectionBoxes`).
 
+A caret stands only between two characters as a reader counts them: "é" written as a letter and
+a combining accent, a family of three people and two joiners, a flag of two regional letters
+are one place each, whatever the font makes of them (one glyph, or one per code point when it
+has none for the whole). `Graphemes` (Unicode's extended grapheme clusters, UAX #29, with the
+character data in a table of its own, so that every platform counts alike) says where those
+places are; `moveCaret`, clicks, the selection, Delete, word steps, a line that has to be
+broken inside a word and the ellipsis all go by it. Backspace alone is finer: it takes a whole
+emoji but only the last accent or vowel sign of a letter (`Graphemes.backspace`), as phones do.
+A password's dots stand for code points and go one at a time.
+
 Lines are made the way Skia's paragraph module makes them, which the desktop used before:
 whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a wrapped line
 hanging over, a word that fits on no line broken where the line is full. `SkiaTextTest` holds
 the two against each other, in measurements and in pixels.
+
+A paragraph has a direction of its own (`TextStyle.direction`, inherited as `textDirection`):
+left to right unless said otherwise, right to left, or `Auto`, which is the direction of the
+paragraph's first letter that has one (`startsRightToLeft`, Unicode's rules P2 and P3, for each
+paragraph of a text by itself). A shaper is told only that the paragraph starts at the right
+(`TextShaper.shape(..., rtl)`) and answers with other levels; everything else is common code
+again. A line of such a paragraph is as wide as before but begins at its right end: start is
+the right side and end the left, the spaces a wrapped line ends in hang over the left edge, an
+ellipsis is the leftmost thing on a line that was cut off, and Home is at the right. The
+spaces a line ends in take the paragraph's direction whatever word they follow (Unicode's rule
+L1), which a shaper cannot know, since it shapes paragraphs and not lines; so `line()` turns
+that piece round (`GlyphRun.atLevel`), in paragraphs from the left too. What is kept
+(`ShapedText`) is keyed by the direction as well. A `TextLine` says which way it runs
+(`isRtl`); a single-line `TextInput` reads it to hold a short text at its right edge.
 
 On Android the two layers are `AndroidFonts` and `AndroidTextShaper`, on top of
 `TextRunShaper` and `Canvas.drawGlyphs`, which exist from Android 12 (API 31). Android differs
@@ -466,6 +529,13 @@ makes rendering a view again affordable: most of its text is the same. A `Text` 
 the layouts it measured and painted with for as long as it lives and asks the cache for
 nothing in the frames in between. When its view renders again, the old elements hand their
 layouts back to the cache first, however long ago they got them.
+
+A `Text` is one style from its first character to its last. What it can mark without becoming
+several is what leaves the glyphs alone: `underline(start, end)` and `highlight(start, end,
+color)` are boxes painted over and behind the text, found with `selectionBoxes` once per layout
+and kept, so a marked text paints as cheaply as any (the underline at the font's own offset and
+thickness for a shaped layout). A mnemonic and the letters a search matched are such marks.
+Letters in another colour or weight need runs of their own and are not there yet.
 
 `Text` measures at the width layout offers and paints with a layout of exactly the width layout
 decided on. Pixel snapping must not feed back into that width: losing a fraction of a pixel
@@ -580,6 +650,38 @@ closed it. While a modal popover is open, or focus is in one, Tab and `Window.fo
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
+It is the one popover whose caller keeps no state for it: the window decides while the anchor
+is painted. A submenu is such a popover, so a menu's entry needs none either, and three things
+were added for it. `lingerMillis` keeps it for a while after the pointer left, so that the way
+from the entry to something further down in the submenu may cross what lies between.
+`Popover.show(window, focus)` and `hide(window)` let a handler open and close it (Right on the
+entry, Left inside, a tap): what a key says holds for as long as the pointer rests on what it
+was on (`Window.pointerOn`, the innermost element under it), and the pointer has its say again
+once it moves on. `show` with `focus` moves focus in as `takesFocus` does, also when the
+pointer had opened it already. And a popover placed beside its anchor (`RightStart`,
+`LeftStart`) inside another that was placed so goes to the side that one went to, so a
+submenu that turned left for lack of room does not have its own submenu fold back over it.
+
+Popovers come in and go out with motion (roadmap I3b, the rules are in [LOOK.md](LOOK.md)).
+A `PopoverMotion` says how one moves: it fades, fades while it travels a few pixels out of its
+anchor's side (the side `placePopover` chose), or slides its own size from the window's edge.
+The window keeps a `PopoverTransition` per popover id from the frame it opens in: one number
+from 0 to 1 that moves evenly with time (up over the motion's `inMillis`, down over its
+`outMillis`), eased into what shows. One number for both ways is what makes them turn into
+each other where they stand, and since leaving is coming in backwards, it speeds up as it
+goes. On the way in the overlay pass wraps the box in a layer of that opacity and, after it
+painted in place, moves its draw operations (`Scene.translate` on that range): the hitboxes
+are where a press is meant for them from the first frame, and the views inside took their
+pictures in place. A sheet moves as a whole instead, hitboxes too. The way out cannot paint
+elements, since a closed popover builds none: every frame an open popover with a way out is
+painted, the window copies its draw operations into the transition (`Scene.assign`, into
+arrays it keeps), and once the popover is missing from a frame that copy is appended after
+the open popovers, moved and faded, with a quad for a modal one's scrim. It adds no hitboxes,
+so nothing in it takes input, focus has returned as for any closed popover, and `Window.find`
+skips its operations (`leavingOpsStart`, `leavingOpsEnd`). A popover whose view left the
+window in the same frame, or with a native view inside, goes at once. `SystemAppearance.motion`
+(the system's wish for less motion, set by the hosts) reduces every motion to a short fade or
+to none.
 
 The components in `Popovers.kt` are thin: `menu` (entries, separators, sections, Up and Down
 between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a right press or
@@ -729,6 +831,20 @@ on something clickable. So a player's `space` binding leaves typing and buttons 
 from the bindings before it, in its context and the ones around it. The defaults (Tab, Enter
 and Space on something clickable) come last, as before.
 
+A binding's context is a word or a condition on such words, as in GPUI's keymaps:
+`Editor && !ReadOnly`, `Editor || Terminal`, `mode == insert` (an element says
+`keyContext("mode", "insert")`), `Workspace > Editor` (an editor with a workspace anywhere
+around it), with parentheses; `>` binds loosest, then `||`, then `&&`. A condition is asked of
+one element of the focus path at a time, and the binding gets its turn at the innermost
+element where it holds, so `Editor && ReadOnly` wants one element that says both. Two things
+differ from asking each element by itself, and follow what Zed changed GPUI to after keymaps
+tripped over it: `!X` (and `a != b`, which is `!(a == b)`) says that X holds nowhere on the
+focus path, or `!Terminal` would hold at the window around a focused terminal; and `>` means
+anywhere around, not the next element out. A condition that only says "not" holds at the
+innermost element with any key context, and at the outermost element when there is none, where
+bindings without a context are. Conditions are read when the binding is made
+(`KeyContextCondition`), so a keymap with a slip fails where it is written.
+
 A binding that only starts with the key typed holds it: the window keeps the keys of a sequence
 in progress and asks the host for a frame in a second (`KEY_SEQUENCE_TIMEOUT_MILLIS`, GPUI's
 value). The next key either completes a binding, continues one, or ends the sequence; when time
@@ -760,6 +876,17 @@ bound in the keymaps plus a list the app passes for those without a key, filtere
 `isActionAvailable` and a fuzzy match on `Action.label` (the name in words, `GoToLine` as
 "Go to line"). `Keystroke.label()` writes keys for people (`Ctrl+Shift+P`, or `⇧⌘P` with
 `mac = true`); native menu bars are left to M5b.
+
+A menu bar is not in the focus path of the editor beside it, so neither `onKey` nor a key
+context reaches it. `Div.onAccessKey("alt-f") { }` does: when the walk along the focus path
+ended with nobody taking the key, the window looks through the hitboxes of the last frame for
+an element that asked for it, enabled and, while a modal popover is open, inside that popover.
+A key that types into the focused field never gets that far. A menu bar asks for F10 and for
+Alt with each menu's mnemonic; inside an open menu the mnemonics are plain letters, which the
+menu's box takes in its `onKeyDown` before any binding without a context has its turn (those
+are asked at the outermost element). A mnemonic is given beside the label (`item("Rename",
+mnemonic = 'n')`), not written into it with an ampersand: labels are shown as they are, and
+the letter is a `Text.underline(start, end)` on one character.
 
 Touch gestures are told apart in common code (roadmap I4, `Touch.kt`). A host reports each
 finger with `Window.touchDown/touchMove/touchUp/touchCancel(pointerId, x, y, timeMillis)`, and
@@ -846,7 +973,7 @@ A text field also tells where its caret and selection are and where each charact
 (`SemanticsNode.text`, a `SemanticsText` taken from the field's layout, relative to its hitbox so
 that a reused view that moved stays right). For AT-SPI's Text interface AccessKit wants the
 text as runs, child nodes of the field: `AccessKitTextRuns` cuts the text into characters
-(code points, as the caret steps) and those into runs of at most 255, since AccessKit keeps word
+(code points; a caret step can pass several) and those into runs of at most 255, since AccessKit keeps word
 starts in bytes; a run's id is the field's id with the run's number in the upper 32 bits, so
 it cannot meet a semantics id. Each run carries its characters' UTF-8 lengths, positions,
 widths and word starts, left to right; the field's selection points into the runs and comes back
@@ -1302,9 +1429,18 @@ drawn twice.
 Views are classes, as everywhere in these docs; an object made in a function outside any block
 works as well.
 
+A chain has no `if`, which a block simply writes. `applyIf(condition) { }` runs its block on
+the element when the condition holds and returns the element either way, and
+`applyNotNull(value) { }` does so with a value that may be missing; GPUI's `when` and
+`when_some`, under names Kotlin leaves free. Both are on `Styled`, so they keep the chain's
+type and work in `hover { }` and in theme rules:
+`div().row().applyIf(selected) { bg(accent) }.applyNotNull(badge) { text(it) }`. The block
+is the element's own, so a builder in it adds to the element.
+
 Whole numbers are steps of a spacing scale: `gap(2)` is twice `theme.metrics.spacingUnit`, 8 px
-by default, while `gap(8.px)` is 8 px with any theme. These overloads are in `kpui-components`
-(`Spacing.kt`), where the theme is; kpui-core only knows lengths.
+by default, while `gap(8.px)` is 8 px with any theme. A number with a fraction is a part of a
+step, `gap(1.5f)` 6 px, for what lies between two (Tailwind's `1.5`, `2.5`). These overloads
+are in `kpui-components` (`Spacing.kt`), where the theme is; kpui-core only knows lengths.
 
 ## Components and theming
 

@@ -109,25 +109,25 @@ class PipelinesTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, width: Int, height: Int, build: Scene.() -> Unit): GpuFrame {
+    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, build: Scene.() -> Unit): GpuFrame {
         val frame = GpuFrame()
         for (scale in listOf(1f, 1.5f, 2f)) {
             val scene = Scene().apply(build)
             val w = ceil(width * scale).toInt()
             val h = ceil(height * scale).toInt()
-            assertSame(scene, w, h, scale, "$name at $scale", frame)
+            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean)
         }
         return frame
     }
 
-    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST) {
+    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST, mean: Double = MEAN) {
         val expected = skia(scene, w, h, scale)
         val actual = gpu(scene, w, h, scale, frame)
         val difference = compare(expected, actual)
         println("PIPELINE $name: $difference, ${frame.drawCalls} draw calls")
         save("$name-skia".replace(' ', '-'), expected, w, h)
         save("$name-gpu".replace(' ', '-'), actual, w, h)
-        assertTrue(difference.mean <= MEAN, "$name: $difference")
+        assertTrue(difference.mean <= mean, "$name: $difference")
         assertTrue(difference.over <= difference.total * SHARE, "$name: $difference")
         assertTrue(difference.worst <= worst, "$name: $difference")
     }
@@ -216,12 +216,34 @@ class PipelinesTest {
 
     @Test
     fun layers() {
-        val frame = check("layers", 320, 120, layerScene)
+        val frame = check("layers", 320, 120, build = layerScene)
         // The first layer is no layer any more; the other two are, as they overlap within.
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(2, kinds.count { it == GpuFrame.BEGIN_LAYER })
         assertEquals(2, kinds.count { it == GpuFrame.END_LAYER })
         assertEquals(0.5f, frame.quads.data[QuadInstance.STOP_COLORS + 3])
+    }
+
+    @Test
+    fun grownLayers() {
+        // A menu half way into place: scaled around the edge facing its anchor, half faded. The
+        // GPU path scales the layer's picture, Skia draws it scaled, so every edge differs a
+        // little (a quarter more on average than elsewhere; nowhere more than half of WORST).
+        val frame = check("grown-layers", 320, 160, mean = 0.4) {
+            quad(Rect(0f, 0f, 320f, 160f), Corners.Zero, rgb(0xF0F1F3))
+            pushLayer(0.7f, 0.96f, 80f, 10f)
+            quad(Rect(20f, 10f, 120f, 120f), Corners.all(8f), rgb(0xFFFFFF), Edges.all(1f), rgb(0xD5D8DE))
+            quad(Rect(28f, 18f, 104f, 28f), Corners.all(4f), rgb(0x2F6FEB))
+            quad(Rect(28f, 54f, 104f, 28f), Corners.all(4f), rgb(0xDDE0E5))
+            popLayer()
+            // Half its size, around its middle.
+            pushLayer(1f, 0.5f, 240f, 80f)
+            quad(Rect(180f, 20f, 120f, 120f), Corners.Zero, rgb(0x0F9D6E))
+            quad(Rect(200f, 40f, 80f, 80f), Corners.all(40f), rgb(0x7C3AED))
+            popLayer()
+        }
+        val kinds = (0 until frame.commandCount).map { frame.kind(it) }
+        assertEquals(2, kinds.count { it == GpuFrame.BEGIN_LAYER })
     }
 
     private val layerScene: Scene.() -> Unit = {

@@ -54,9 +54,41 @@ data class Metrics(
 )
 
 /**
+ * How the components' popups come in and go out: nothing that pops up just appears or
+ * vanishes (`docs/LOOK.md`, "Motion: nothing just pops up"). Each is a [PopoverMotion], so a
+ * theme can make one kind slower, quicker or different, and [None] or [scaled] change all:
+ *
+ * ```
+ * ThemeManager.light = Theme.light().copy(motion = Motion.None)        // a test that looks at pixels
+ * val calm = theme.copy(motion = theme.motion.scaled(1.5f))
+ * ```
+ *
+ * The system's wish for less motion ([SystemAppearance.motion]) is applied on top of these.
+ */
+data class Motion(
+    /** Tooltips: they only fade. */
+    val tooltip: PopoverMotion = PopoverMotion.fade(100, 75),
+    /** Menus and context menus: they fade while they unfold from 95 % out of what opened them. */
+    val menu: PopoverMotion = PopoverMotion.grow(150, 100, 0.95f),
+    /** Dialogs and the command palette: they fade and grow from 96 % into place, and their scrim fades with them. */
+    val dialog: PopoverMotion = PopoverMotion.grow(200, 150, 0.96f),
+    /** Sheets and drawers: they slide from their edge, and their scrim fades with the distance. */
+    val sheet: PopoverMotion = PopoverMotion.slide(250, 200),
+) {
+    /** The same motions with every duration multiplied by [factor]: 2 is half as fast, 0 is none. */
+    fun scaled(factor: Float): Motion =
+        Motion(tooltip.scaled(factor), menu.scaled(factor), dialog.scaled(factor), sheet.scaled(factor))
+
+    companion object {
+        /** No motion: every popup is there at once and gone at once. */
+        val None = Motion(PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None)
+    }
+}
+
+/**
  * The look of the component set, built like Qt's styling: a base look that you adjust in layers.
  *
- * 1. [palette] and [metrics] change colours and sizes everywhere.
+ * 1. [palette] and [metrics] change colours and sizes everywhere, [motion] how popups move.
  * 2. [styles] holds per-component rules, like a Qt style sheet; add some with [styled].
  * 3. Every component takes a trailing block, where a single instance can override anything.
  *
@@ -76,6 +108,7 @@ data class Theme(
     val palette: Palette,
     val metrics: Metrics = Metrics(),
     val styles: StyleSheet = StyleSheet.Empty,
+    val motion: Motion = Motion(),
 ) {
     /** A copy of this theme recoloured around [accent], including focus ring and text selection. */
     fun withAccent(accent: Color, onAccent: Color = palette.onAccent): Theme = copy(

@@ -144,6 +144,22 @@ class Names(private val names: List<String>) : View() {
     }
 }
 
+class Notice(private val saved: Int, private val files: Int, private val openGuide: () -> Unit) : View() {
+    override fun render() = div {
+        col(); gap(2); p(4)
+        text {
+            append("Read ")
+            span("the guide") { id("guide"); textColor(theme.palette.accent); underline(); onClick { openGuide() } }
+            append(" or ask in ")
+            span("#help") { bold(); bg(theme.palette.surfaceHover) }
+            append(".")
+        }
+        // Or by position, in a text that is already there.
+        val count = saved.toString()
+        text("Saved $count of $files files").span(6, 6 + count.length) { bold() }
+    }
+}
+
 // --- Components and theming (site/docs/theming.html) ----------------------------------------
 
 class Settings : View() {
@@ -171,6 +187,11 @@ fun brandThemes(): Themes {
         rule("card") { rounded(18.px) }
     }
     return Themes(light = brand)
+}
+
+fun calmThemes(): Themes {
+    val light = Theme.light()
+    return Themes(light = light.copy(motion = light.motion.scaled(1.5f)))
 }
 
 class DarkPanel : View() {
@@ -424,8 +445,12 @@ class MenuSample : View() {
         button("Edit") {
             onClick { open = !open }
             menu(open, onClose = { open = false }) {
-                item("Copy", shortcut = "Ctrl+C") { last = "Copy" }
-                item("Paste", shortcut = "Ctrl+V") { last = "Paste" }
+                item("Copy", shortcut = "Ctrl+C", mnemonic = 'c') { last = "Copy" }
+                item("Paste", shortcut = "Ctrl+V", mnemonic = 'p') { last = "Paste" }
+                submenu("Paste as", mnemonic = 'a') {
+                    item("Plain text") { last = "Plain text" }
+                    item("A quote") { last = "A quote" }
+                }
                 separator()
                 item("Delete", danger = true) { last = "Delete" }
             }
@@ -599,6 +624,32 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theNoticeIsTwoTextsWithStretchesInTheirOwnLook() {
+        var opened = 0
+        val window = HeadlessWindow(400, 200) { Notice(saved = 12, files = 40) { opened++ } }
+        window.renderFrame()
+        // The link takes the click; the words beside it do not.
+        window.click("guide")
+        assertEquals(1, opened)
+        window.click(window.boundsOf("guide").x - 12f, window.boundsOf("guide").center.y)
+        assertEquals(1, opened)
+        // One text each, whatever its stretches look like.
+        val guide = window.find { it.text == "Read the guide or ask in #help." }.single().bounds
+        val saved = window.find { it.text == "Saved 12 of 40 files" }.single().bounds
+        assertTrue(saved.y > guide.y)
+        // The bold word takes more room than the same text in one look.
+        val plain = HeadlessWindow(400, 200) {
+            object : View() {
+                override fun render() = div { col(); gap(2); p(4); text("Read the guide or ask in #help.") }
+            }
+        }
+        plain.renderFrame()
+        assertTrue(guide.width > plain.find { it.text == "Read the guide or ask in #help." }.single().bounds.width)
+        plain.dispose()
+        window.dispose()
+    }
+
+    @Test
     fun theAddressFormLinesUpItsFields() {
         val window = HeadlessWindow(400, 300) { Address() }
         window.renderFrame()
@@ -628,6 +679,7 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
+        assertEquals(PopoverMotion.grow(300, 225, 0.96f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }
 }

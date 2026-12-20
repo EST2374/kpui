@@ -19,7 +19,8 @@ object ToggleCommandPalette : Action {
  * before it opened can handle, each with its key. Typing filters them with a fuzzy match on
  * their [Action.label] ("gtl" finds "Go to line"); Enter runs the best match, which is shown
  * marked, Down moves into
- * the list, and Enter or a click there runs that entry. Running one closes the palette and
+ * the list, and Enter or a click there runs that entry. The letters that matched are
+ * highlighted in each label. Running one closes the palette and
  * sends the action as [MenuScope.action] does.
  *
  * ```
@@ -60,6 +61,7 @@ fun commandPalette(
     val window = Kpui.currentWindow()
     val from = window?.focusBehindPopovers
     val matches = if (window == null) emptyList() else paletteMatches(window, from, commands, query)
+    val matched = palette.accent.withAlpha(if (current.isDark) 0.38f else 0.22f)
     val run = { action: Action ->
         onClose()
         window?.dispatch(action, window.focusBehindPopovers)
@@ -106,7 +108,18 @@ fun commandPalette(
                 hover { bg(palette.surfaceHover) }
                 focusVisible { bg(palette.surfaceHover) }
                 active { bg(palette.surfacePressed) }
-                text(action.label) { flex1() }
+                text(action.label) {
+                    flex1()
+                    // The letters the query found, so that it shows why an entry is listed.
+                    val found = fuzzyPositions(query, action.label)
+                    var k = 0
+                    while (found != null && k < found.size) {
+                        var end = k
+                        while (end + 1 < found.size && found[end + 1] == found[end] + 1) end++
+                        highlight(found[k], found[end] + 1, matched)
+                        k = end + 1
+                    }
+                }
                 if (keys != null) text(keys) { textColor(palette.textMuted); textSize((metrics.fontSize.value - 1f).px) }
                 current.styles.apply(this, "palette.item")
                 onClick { run(action) }
@@ -116,7 +129,7 @@ fun commandPalette(
     add(list)
     current.styles.apply(this, "palette")
     style()
-}
+}.motion(theme.motion.dialog)
 
 /** Adds a [commandPalette] to this element; where only decides which elements keys go on to. */
 fun ParentElement.commandPalette(
@@ -156,7 +169,18 @@ internal fun paletteMatches(window: Window, from: ElementId?, commands: List<Act
  * order (ignoring case and spaces in the query). Higher is better: letters at the start of a
  * word and letters that follow each other count more, and an earlier first letter breaks ties.
  */
-internal fun fuzzyScore(query: String, text: String): Int? {
+internal fun fuzzyScore(query: String, text: String): Int? = fuzzyMatch(query, text, null)
+
+/**
+ * Where in [text] the letters of [query] were found by [fuzzyScore], one offset per letter in
+ * rising order, or `null` when it does not match; empty for an empty query.
+ */
+internal fun fuzzyPositions(query: String, text: String): IntArray? {
+    val positions = IntArray(query.count { !it.isWhitespace() })
+    return if (fuzzyMatch(query, text, positions) == null) null else positions
+}
+
+private fun fuzzyMatch(query: String, text: String, positions: IntArray?): Int? {
     val letters = query.filterNot { it.isWhitespace() }.lowercase()
     if (!fitsFrom(letters, 0, text, 0)) return null
     var score = 0
@@ -181,6 +205,7 @@ internal fun fuzzyScore(query: String, text: String): Int? {
         score += 1
         if (found == previous + 1) score += 4
         if (isWordStart(text, found)) score += 6
+        if (positions != null) positions[k] = found
         previous = found
         at = found + 1
     }

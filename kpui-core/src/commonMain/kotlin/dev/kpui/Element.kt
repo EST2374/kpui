@@ -473,6 +473,9 @@ open class Div : Element(), Styled, ParentElement {
 
     private fun semanticsProps(): SemanticsProps = semantics ?: SemanticsProps().also { semantics = it }
     internal val shortcuts = ArrayList<Pair<Keystroke, () -> Unit>>()
+
+    /** Keys this element takes from anywhere in the window, see [onAccessKey]; few elements have any. */
+    internal var accessKeys: ArrayList<Pair<Keystroke, () -> Unit>>? = null
     internal var keyContexts: ArrayList<String>? = null
     internal var actionHandlers: ArrayList<ActionHandler>? = null
 
@@ -557,8 +560,10 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("disabled", disabledStyle, into)
         animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
+        accessKeys?.let { into.add("accessKeys=${it.size}") }
         if (showsPopoverOnHover) into.add("popoverOnHover")
-        keyContexts?.let { into.add("keyContext=" + it.joinToString(" ")) }
+        // A context with a value is kept twice, as "mode" and "mode=insert"; shown once.
+        keyContexts?.let { all -> into.add("keyContext=" + all.filter { name -> all.none { it.startsWith("$name=") } }.joinToString(" ")) }
         actionHandlers?.let { handlers -> into.add("onAction=" + handlers.joinToString(",") { it.type.simpleName.toString() }) }
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
@@ -900,14 +905,44 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     /**
+     * Runs [action] when the key combination is pressed anywhere in the window and nothing
+     * that has focus, nor a key binding, used it: the Alt+F that opens a menu bar's "File"
+     * while the caret is in the text, F10, a button's Alt+letter in a form. The element only
+     * has to be on screen, not in focus; while a modal popover is open, elements behind it get
+     * none. A key that types into the focused text field is never an access key.
+     *
+     * [onKey] is for keys that belong to the element while focus is in it; a command with a
+     * place in menus and keymaps is an [Action].
+     */
+    fun onAccessKey(keystroke: String, action: () -> Unit): Div {
+        val keys = accessKeys ?: ArrayList<Pair<Keystroke, () -> Unit>>(1).also { accessKeys = it }
+        keys.add(Keystroke.parse(keystroke) to action)
+        return this
+    }
+
+    /**
      * Gives the element a key context: bindings of a [Keymap] made for [name] apply while this
      * element or something inside it has focus, as `"ctrl-g"` to `GoToLine` in `"Editor"`. An
-     * element can have several; repeated calls add up.
+     * element can have several; repeated calls add up. A keymap can also ask for several at
+     * once or for one that is missing (`"Editor && !ReadOnly"`), so say what is so now:
+     * `if (readOnly) keyContext("ReadOnly")`.
      */
     fun keyContext(name: String): Div {
-        require(name.isNotEmpty() && name.none { it.isWhitespace() }) { "A key context is one word, not '$name'" }
+        require(isKeyContextWord(name)) { "A key context is one word without any of ! & | ( ) > =, not '$name'" }
         val contexts = keyContexts ?: ArrayList<String>(1).also { keyContexts = it }
-        contexts.add(name)
+        if (name !in contexts) contexts.add(name)
+        return this
+    }
+
+    /**
+     * Gives the element the key context [name] with a [value], for what has more than two
+     * states: `keyContext("mode", "insert")` is what a keymap's `"mode == insert"` and
+     * `"mode != normal"` ask for, and a plain `"mode"` holds too.
+     */
+    fun keyContext(name: String, value: String): Div {
+        require(isKeyContextWord(value)) { "A key context's value is one word without any of ! & | ( ) > =, not '$value'" }
+        keyContext(name)
+        keyContexts!!.add("$name=$value")
         return this
     }
 
@@ -944,7 +979,7 @@ open class Div : Element(), Styled, ParentElement {
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null || pressCancelHandler != null ||
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
-            focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || focusable || occluding || !enabled ||
+            focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
             keyContexts != null || actionHandlers != null ||
@@ -1081,14 +1116,19 @@ open class Div : Element(), Styled, ParentElement {
                 list.copyInto(list, 0, marked, total)
                 dirtyChildCount = total - marked
             }
+            // Boxes run the way their text does; `Auto` decides per paragraph, so not for a box.
+            val rtl = (if (cascades) cx.textStyle else inherited).direction == TextDirection.Rtl
             if (cascades) cx.popTextStyle()
             childNodes = nodes
             if (keeps) {
                 // `nodes` is the list the node already has.
-                if (changed) previous.invalidateLayout()
+                if (changed || previous.rtl != rtl) {
+                    previous.rtl = rtl
+                    previous.invalidateLayout()
+                }
                 return previous
             }
-            return LayoutNode(resolved, nodes)
+            return LayoutNode(resolved, nodes).also { it.rtl = rtl }
         } finally {
             if (values != null) cx.inherited = outerValues
             cx.popId()
@@ -1097,6 +1137,8 @@ open class Div : Element(), Styled, ParentElement {
 
     override fun paint(origin: Point, cx: Window) {
         val s = node.style
+        // Running from the right, the box is the mirror image of what its style says.
+        val sides = if (node.rtl) mirrored(s) else s
         if (s.display == Display.None) {
             // Its content is not painted, but it is still there: it finds its scroll offsets
             // and the like again when it shows.
@@ -1111,12 +1153,12 @@ open class Div : Element(), Styled, ParentElement {
         val layered = s.opacity < 1f
         if (layered) cx.scene.pushLayer(s.opacity)
 
-        val radii = s.radii.clampTo(bounds.width, bounds.height)
+        val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
         for (i in shadows.indices) cx.scene.shadow(bounds, radii, shadows[i])
-        val hasBorder = !s.borderWidths.isZero && !s.borderColor.isTransparent
+        val hasBorder = !sides.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.quad(bounds, radii, s.background, s.borderWidths, s.borderColor)
+            cx.scene.quad(bounds, radii, s.background, sides.borderWidths, s.borderColor)
         }
 
         val interactive = isInteractive
@@ -1145,7 +1187,7 @@ open class Div : Element(), Styled, ParentElement {
             scrollX = cx.snap(state.scrollX)
             scrollY = cx.snap(state.scrollY)
         }
-        if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
+        if (clips) cx.pushClip(bounds.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
@@ -1201,12 +1243,35 @@ open class Div : Element(), Styled, ParentElement {
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}
 
+    // The mirror image of the last style asked for, see [mirrored].
+    private var mirroredFrom: Style? = null
+    private var mirroredStyle: Style? = null
+
+    /**
+     * [s] with left and right swapped in what a box paints of its own sides: borders and
+     * corners. Kept for as long as it is asked for the same style, so that painting a box from
+     * the right allocates nothing in a frame that changed nothing.
+     */
+    private fun mirrored(s: Style): Style {
+        val b = s.borderWidths
+        val r = s.radii
+        if (b.left == b.right && r.topLeft == r.topRight && r.bottomLeft == r.bottomRight) return s
+        if (mirroredFrom === s) return mirroredStyle!!
+        val look = s.copy(
+            borderWidths = Edges(b.top, b.left, b.bottom, b.right),
+            radii = Corners(r.topRight, r.topLeft, r.bottomLeft, r.bottomRight),
+        )
+        mirroredFrom = s
+        mirroredStyle = look
+        return look
+    }
+
     /** Draws the scrollbars while the pointer is over the element or one is dragged; returns whether it did. */
     private fun paintScrollbars(bounds: Rect, state: ElementState, s: Style, cx: Window): Boolean {
         val dragging = cx.isDraggingScrollbar(elementId)
         if (!dragging && !cx.isHovered(elementId)) return false
         if (state.maxScrollX <= 0f && state.maxScrollY <= 0f) return false
-        val inner = bounds.inset(s.borderWidths)
+        val inner = bounds.inset((if (node.rtl) mirrored(s) else s).borderWidths)
         val thickness = Scrollbar.THICKNESS
         val inset = Scrollbar.INSET
         val color = if (dragging) rgba(128, 128, 128, 0.8f) else rgba(128, 128, 128, 0.55f)

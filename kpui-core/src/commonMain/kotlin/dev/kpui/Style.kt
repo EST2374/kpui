@@ -16,6 +16,26 @@ enum class Align { Start, Center, End, Stretch, Baseline }
 enum class Justify { Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly }
 enum class Overflow { Visible, Hidden, Scroll }
 enum class TextAlign { Start, Center, End }
+
+/**
+ * Which way a paragraph of text runs: where its lines start, where the words of a sentence go
+ * that mixes scripts, and on which side a full stop or an ellipsis ends up. A word of Hebrew or
+ * Arabic reads right to left whatever this says; this is about the paragraph around it.
+ */
+enum class TextDirection {
+    /** From the left: lines start at the left edge. What text is unless told otherwise. */
+    Ltr,
+
+    /** From the right, as Arabic, Hebrew and Persian are written: lines start at the right edge. */
+    Rtl,
+
+    /**
+     * As the paragraph's first letter says: one of a script written right to left makes it
+     * [Rtl], any other, or none at all, [Ltr]. For text whose language is not known, as what a
+     * user typed; every paragraph of a text decides for itself.
+     */
+    Auto,
+}
 enum class Cursor { Default, Pointer, Text, Grab, Grabbing, ResizeHorizontal, ResizeVertical, NotAllowed }
 
 @kotlin.jvm.JvmInline
@@ -133,11 +153,13 @@ data class Style(
     var translateX: Float = 0f,
     /** How far this element's paint is moved down from where it is laid out ([translate]). */
     var translateY: Float = 0f,
+    /** Which way paragraphs of text run; a text property, so `null` means "inherit". */
+    var textDirection: TextDirection? = null,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||
             italic != null || lineHeight != null || textAlign != null || underline != null || strikethrough != null ||
-            textShadow != null
+            textShadow != null || textDirection != null
 }
 
 /** Fully resolved text attributes, the result of cascading [Style] text properties down the tree. */
@@ -154,6 +176,11 @@ data class TextStyle(
     val strikethrough: Boolean = false,
     /** The shadow behind the glyphs; `null` (or a transparent one) draws none. */
     val shadow: TextShadow? = null,
+    /**
+     * Which way the paragraphs run. In one that runs right to left, [TextAlign.Start] is the
+     * right edge and [TextAlign.End] the left.
+     */
+    val direction: TextDirection = TextDirection.Ltr,
 ) {
     fun refine(style: Style): TextStyle {
         if (!style.hasTextProperties) return this
@@ -168,6 +195,19 @@ data class TextStyle(
             underline = style.underline ?: underline,
             strikethrough = style.strikethrough ?: strikethrough,
             shadow = (style.textShadow ?: shadow)?.takeIf { it.color.alpha != 0 },
+            direction = style.textDirection ?: direction,
         )
     }
 }
+
+/**
+ * A stretch of a text that looks its own way: the characters from where the stretch before it
+ * ends (or the text starts) up to [end], drawn as [style] says with [background] behind them.
+ * A [Text] makes these from its spans ([Text.span]); a text system gets them in the order of
+ * the text, the last one ending where the text ends.
+ *
+ * Of [style] a stretch has its own colour, weight, family, slant, underline and strikethrough.
+ * Size, line height, alignment, direction and shadow are those of the whole text.
+ */
+@ExperimentalKpuiApi
+data class StyleRun(val end: Int, val style: TextStyle, val background: Fill? = null)

@@ -98,17 +98,20 @@ public final class dev/kpui/Icons {
 
 public final class dev/kpui/MenuBarScope : dev/kpui/ParentElement {
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
-	public final fun menu (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun menu (Ljava/lang/String;Ljava/lang/Character;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun menu$default (Ldev/kpui/MenuBarScope;Ljava/lang/String;Ljava/lang/Character;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/MenuScope : dev/kpui/ParentElement {
-	public final fun action (Ldev/kpui/Action;Ljava/lang/String;Z)Ldev/kpui/Div;
-	public static synthetic fun action$default (Ldev/kpui/MenuScope;Ldev/kpui/Action;Ljava/lang/String;ZILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun action (Ldev/kpui/Action;Ljava/lang/String;ZLjava/lang/Character;)Ldev/kpui/Div;
+	public static synthetic fun action$default (Ldev/kpui/MenuScope;Ldev/kpui/Action;Ljava/lang/String;ZLjava/lang/Character;ILjava/lang/Object;)Ldev/kpui/Div;
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
-	public final fun item (Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
-	public static synthetic fun item$default (Ldev/kpui/MenuScope;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun item (Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/Character;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun item$default (Ldev/kpui/MenuScope;Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/Character;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun section (Ljava/lang/String;)Ldev/kpui/Text;
 	public final fun separator ()Ldev/kpui/Div;
+	public final fun submenu (Ljava/lang/String;ZLjava/lang/Character;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun submenu$default (Ldev/kpui/MenuScope;Ljava/lang/String;ZLjava/lang/Character;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/Metrics {
@@ -136,6 +139,31 @@ public final class dev/kpui/Metrics {
 	public final fun getSpacingUnit-BeYzXSo ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/Motion {
+	public static final field Companion Ldev/kpui/Motion$Companion;
+	public fun <init> ()V
+	public fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)V
+	public synthetic fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ldev/kpui/PopoverMotion;
+	public final fun component2 ()Ldev/kpui/PopoverMotion;
+	public final fun component3 ()Ldev/kpui/PopoverMotion;
+	public final fun component4 ()Ldev/kpui/PopoverMotion;
+	public final fun copy (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)Ldev/kpui/Motion;
+	public static synthetic fun copy$default (Ldev/kpui/Motion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILjava/lang/Object;)Ldev/kpui/Motion;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDialog ()Ldev/kpui/PopoverMotion;
+	public final fun getMenu ()Ldev/kpui/PopoverMotion;
+	public final fun getSheet ()Ldev/kpui/PopoverMotion;
+	public final fun getTooltip ()Ldev/kpui/PopoverMotion;
+	public fun hashCode ()I
+	public final fun scaled (F)Ldev/kpui/Motion;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/Motion$Companion {
+	public final fun getNone ()Ldev/kpui/Motion;
 }
 
 public final class dev/kpui/Nav : dev/kpui/Entity {
@@ -275,34 +303,63 @@ public final class dev/kpui/SnackbarKt {
 }
 
 public final class dev/kpui/SpacingKt {
+	public static final fun gap (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun gap (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun gapX (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun gapX (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun gapY (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun gapY (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun h (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun h (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun m (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun m (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun maxH (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun maxH (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun maxW (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun maxW (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun mb (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun mb (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun minH (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun minH (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun minW (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun minW (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun ml (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun ml (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun mr (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun mr (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun mt (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun mt (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun mx (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun mx (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun my (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun my (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun p (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
+	public static final fun p (Ldev/kpui/Styled;FF)Ldev/kpui/Styled;
 	public static final fun p (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun p (Ldev/kpui/Styled;II)Ldev/kpui/Styled;
+	public static final fun pb (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun pb (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun pl (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun pl (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun pr (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun pr (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun pt (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun pt (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun px (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun px (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun py (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun py (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun rounded (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun rounded (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun roundedB (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun roundedB (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun roundedT (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun roundedT (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun size (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
+	public static final fun size (Ldev/kpui/Styled;FF)Ldev/kpui/Styled;
 	public static final fun size (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun size (Ldev/kpui/Styled;II)Ldev/kpui/Styled;
+	public static final fun w (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun w (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 }
 
@@ -337,17 +394,19 @@ public final class dev/kpui/StyleSheetBuilder {
 
 public final class dev/kpui/Theme {
 	public static final field Companion Ldev/kpui/Theme$Companion;
-	public fun <init> (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;)V
-	public synthetic fun <init> (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;Ldev/kpui/Motion;)V
+	public synthetic fun <init> (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;Ldev/kpui/Motion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Z
 	public final fun component3 ()Ldev/kpui/Palette;
 	public final fun component4 ()Ldev/kpui/Metrics;
 	public final fun component5 ()Ldev/kpui/StyleSheet;
-	public final fun copy (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;)Ldev/kpui/Theme;
-	public static synthetic fun copy$default (Ldev/kpui/Theme;Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;ILjava/lang/Object;)Ldev/kpui/Theme;
+	public final fun component6 ()Ldev/kpui/Motion;
+	public final fun copy (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;Ldev/kpui/Motion;)Ldev/kpui/Theme;
+	public static synthetic fun copy$default (Ldev/kpui/Theme;Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;Ldev/kpui/Motion;ILjava/lang/Object;)Ldev/kpui/Theme;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getMetrics ()Ldev/kpui/Metrics;
+	public final fun getMotion ()Ldev/kpui/Motion;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getPalette ()Ldev/kpui/Palette;
 	public final fun getStyles ()Ldev/kpui/StyleSheet;

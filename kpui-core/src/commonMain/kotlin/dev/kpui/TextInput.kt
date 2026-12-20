@@ -11,6 +11,9 @@ private class EditState {
     /** Which side of a change of direction the cursor is drawn on, see [Caret.upstream]. */
     var upstream = false
     var scroll = 0f
+
+    /** What a single line read from the right leaves free at its left: where it starts unscrolled. */
+    var room = 0f
     var blinkStart = 0L
     var initialised = false
 
@@ -644,8 +647,10 @@ class TextInput internal constructor(
             END_HANDLE -> Placement.BelowStart
             else -> Placement.BelowCenter
         }
-        val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L)
+        val popover = Popover(true, {}, placement, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L, lingerMillis = 0L)
         popover.id("kpui.handle$which")
+        // A handle belongs to the caret, which does not fade in either, and follows it.
+        popover.motion(PopoverMotion.None)
         popover.anchorAt = { _ -> handleAnchor(which) }
         val box = popover.box
         // Stable names, for tests and style rules.
@@ -660,8 +665,10 @@ class TextInput internal constructor(
     }
 
     private fun magnifierPopover(): Popover {
-        val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L)
+        val popover = Popover(true, {}, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = false, gap = 12f, hoverDelayMillis = -1L, lingerMillis = 0L)
         popover.id("kpui.magnifier")
+        // It is there while a finger drags, and moves with it.
+        popover.motion(PopoverMotion.None)
         popover.anchorAt = { _ -> if (edit.dragging == NO_HANDLE) null else caretRect(edit.cursor, edit.upstream) }
         val box = popover.box
         box.id("magnifier")
@@ -673,7 +680,7 @@ class TextInput internal constructor(
     }
 
     private fun toolbarPopover(actions: List<TextAction>): Popover {
-        val popover = Popover(true, { edit.toolbar = false; restartBlink() }, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = true, gap = 8f, hoverDelayMillis = -1L)
+        val popover = Popover(true, { edit.toolbar = false; restartBlink() }, Placement.AboveCenter, null, modal = false, scrimColor = null, takesFocus = false, dismissible = true, gap = 8f, hoverDelayMillis = -1L, lingerMillis = 0L)
         popover.id("kpui.toolbar")
         popover.anchorAt = { _ -> if (hasSelection) selectionRect() else caretRect(edit.cursor, edit.upstream) }
         val box = popover.box
@@ -773,13 +780,13 @@ class TextInput internal constructor(
         when {
             offset > end -> {
                 var to = offset
-                while (to < value.length && value[to].isLetterOrDigit()) to++
-                select(start, to, touched = true)
+                while (to < value.length && isWordChar(value[to])) to++
+                select(start, if (Graphemes.isBoundary(value, to)) to else Graphemes.next(value, to), touched = true)
             }
             offset < start -> {
                 var from = offset
-                while (from > 0 && value[from - 1].isLetterOrDigit()) from--
-                select(end, from, touched = true)
+                while (from > 0 && isWordChar(value[from - 1])) from--
+                select(end, Graphemes.floor(value, from), touched = true)
             }
             else -> select(start, end, touched = true)
         }
@@ -787,7 +794,7 @@ class TextInput internal constructor(
     }
 
     private fun isSpaceAround(offset: Int): Boolean =
-        (offset == 0 || !value[offset - 1].isLetterOrDigit()) && (offset == value.length || !value[offset].isLetterOrDigit())
+        (offset == 0 || !isWordChar(value[offset - 1])) && (offset == value.length || !isWordChar(value[offset]))
 
     private fun grabHandle(which: Int, event: MouseEvent) {
         val cx = window ?: return
@@ -1064,10 +1071,18 @@ class TextInput internal constructor(
         val cx = window ?: return Caret(0)
         val layout = layoutOf(cx)
         // Measured from where the element is now: a cached view can have moved since it painted.
-        val x = event.position.x - event.bounds.x - contentInset
+        val x = event.position.x - event.bounds.x - contentInset - edit.room
         val y = event.position.y - event.bounds.y - contentInsetY
         val caret = layout.caretAt(x + edit.scroll, if (isMultiLine) y else 0f)
-        return if (caret.offset in 0..value.length) caret else Caret(caret.offset.coerceIn(0, value.length))
+        if (caret.offset !in 0..value.length) return Caret(caret.offset.coerceIn(0, value.length))
+        // A text system of the host's own may know nothing of accents and emoji: the caret
+        // still goes to an end of the character that was hit, the nearer one.
+        val shown = layout.text
+        if (shown.length != value.length || Graphemes.isBoundary(shown, caret.offset)) return caret
+        val before = Graphemes.floor(shown, caret.offset)
+        val after = Graphemes.next(shown, caret.offset)
+        val at = x + edit.scroll
+        return Caret(if (abs(layout.caretX(Caret(after)) - at) < abs(layout.caretX(Caret(before)) - at)) after else before)
     }
 
     /** Moves the cursor one character to the left or right on screen, see [TextLayout.moveCaret]. */
@@ -1088,15 +1103,22 @@ class TextInput internal constructor(
         if ((anchorX > cursorX) == rightward) move(edit.anchor, false) else move(edit.cursor, false, edit.upstream)
     }
 
-    /** Steps over a surrogate pair as one character. */
+    /**
+     * Where Backspace at [offset] deletes from: a whole emoji, but only the last mark of a
+     * letter with several ([Graphemes.backspace]). A password shows a dot for every code point
+     * and loses one at a time.
+     */
     private fun previousOffset(offset: Int): Int {
         if (offset <= 0) return 0
+        if (!isPassword) return Graphemes.backspace(value, offset)
         val step = if (offset >= 2 && value[offset - 1].isLowSurrogate() && value[offset - 2].isHighSurrogate()) 2 else 1
         return offset - step
     }
 
+    /** Where Delete at [offset] deletes up to: the whole character after it, as a reader counts them. */
     private fun nextOffset(offset: Int): Int {
         if (offset >= value.length) return value.length
+        if (!isPassword) return Graphemes.next(value, offset)
         val step = if (offset + 1 < value.length && value[offset].isHighSurrogate() && value[offset + 1].isLowSurrogate()) 2 else 1
         return offset + step
     }
@@ -1106,26 +1128,26 @@ class TextInput internal constructor(
     private fun wordStart(offset: Int): Int {
         if (isPassword) return 0
         var i = offset
-        while (i > 0 && !value[i - 1].isLetterOrDigit()) i--
-        while (i > 0 && value[i - 1].isLetterOrDigit()) i--
-        return i
+        while (i > 0 && !isWordChar(value[i - 1])) i--
+        while (i > 0 && isWordChar(value[i - 1])) i--
+        return Graphemes.floor(value, i)
     }
 
     private fun wordEnd(offset: Int): Int {
         if (isPassword) return value.length
         var i = offset
-        while (i < value.length && !value[i].isLetterOrDigit()) i++
-        while (i < value.length && value[i].isLetterOrDigit()) i++
-        return i
+        while (i < value.length && !isWordChar(value[i])) i++
+        while (i < value.length && isWordChar(value[i])) i++
+        return if (Graphemes.isBoundary(value, i)) i else Graphemes.next(value, i)
     }
 
     private fun selectWordAt(offset: Int) {
         if (isPassword) return select(0, value.length)
         var start = offset
         var end = offset
-        while (start > 0 && value[start - 1].isLetterOrDigit()) start--
-        while (end < value.length && value[end].isLetterOrDigit()) end++
-        select(start, end)
+        while (start > 0 && isWordChar(value[start - 1])) start--
+        while (end < value.length && isWordChar(value[end])) end++
+        select(Graphemes.floor(value, start), if (Graphemes.isBoundary(value, end)) end else Graphemes.next(value, end))
     }
 
     private fun move(target: Int, extend: Boolean, upstream: Boolean = false) {
@@ -1364,7 +1386,11 @@ class TextInput internal constructor(
             if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
             if (caret - edit.scroll < 0f) edit.scroll = caret
             edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))
-            val textX = cx.snap(bounds.x - edit.scroll)
+            // A line read from the right starts at the field's right edge, with room for the
+            // caret before its first character; one too long for the field scrolls as any other.
+            val startsRight = (layout as? ShapedTextLayout)?.lines?.get(0)?.isRtl == true
+            edit.room = if (startsRight) max(0f, bounds.width - 1f - layout.width) else 0f
+            val textX = cx.snap(bounds.x + edit.room - edit.scroll)
             edit.textLeft = textX
             edit.lineTop = bounds.y
             edit.lineBottom = bounds.bottom
@@ -1438,6 +1464,7 @@ class TextInput internal constructor(
             val caretTop = layout.lineTop(line)
             val caretHeight = layout.lineHeight(line)
             edit.scroll = 0f
+            edit.room = 0f
             val textX = cx.snap(bounds.x)
             val textY = cx.snap(bounds.y)
             edit.textLeft = textX
@@ -1489,6 +1516,15 @@ class TextInput internal constructor(
             cx.popClip()
         }
     }
+}
+
+/** A letter, a digit or a mark on one: what a word step and a double click take together. */
+private fun isWordChar(char: Char): Boolean {
+    if (char.isLetterOrDigit()) return true
+    if (char.code < 0x300) return false
+    val category = char.category
+    return category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK ||
+        category == CharCategory.ENCLOSING_MARK
 }
 
 private const val MASK = '\u2022'

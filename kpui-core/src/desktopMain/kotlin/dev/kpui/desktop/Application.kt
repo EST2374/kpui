@@ -3,6 +3,7 @@ package dev.kpui.desktop
 import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Modifiers
+import dev.kpui.MotionPreference
 import dev.kpui.MouseButton
 import dev.kpui.PickFilesAnswer
 import dev.kpui.PickFilesRequest
@@ -474,12 +475,13 @@ private object EmptyAccessibleContext : AccessibleContext() {
 private fun focusTarget(component: java.awt.Component): java.awt.Component = (component as? SkiaLayer)?.canvas ?: component
 
 /**
- * Asks the desktop environment whether it prefers a dark theme. There is no portable API for
- * this, so each OS gets its own probe; it runs off the UI thread and failures mean "light".
+ * Asks the desktop environment whether it prefers a dark theme, and whether its animations are
+ * turned off. There is no portable API for either, so each OS gets its own probes; they run off
+ * the UI thread, and a failure means "light" and "all motion".
  */
 private fun detectSystemAppearance() {
     val os = System.getProperty("os.name").lowercase()
-    val command = when {
+    val theme = when {
         os.contains("mac") -> listOf("defaults", "read", "-g", "AppleInterfaceStyle")
         os.contains("win") -> listOf(
             "reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
@@ -487,24 +489,39 @@ private fun detectSystemAppearance() {
         )
         else -> listOf("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
     }
+    // GNOME's "Reduce Animation" and macOS's "Reduce motion"; Windows keeps its switch in a
+    // bit mask that `reg` does not take apart, and is left alone.
+    val motion = when {
+        os.contains("mac") -> listOf("defaults", "read", "com.apple.universalaccess", "reduceMotion")
+        os.contains("win") -> null
+        else -> listOf("gsettings", "get", "org.gnome.desktop.interface", "enable-animations")
+    }
     Thread {
-        val dark = try {
-            val process = ProcessBuilder(command).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText().lowercase()
-            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroy()
-            when {
-                os.contains("win") -> output.contains("0x0")
-                else -> output.contains("dark")
-            }
-        } catch (_: Exception) {
-            false
+        val themeOutput = probe(theme)
+        val dark = when {
+            themeOutput == null -> false
+            os.contains("win") -> themeOutput.contains("0x0")
+            else -> themeOutput.contains("dark")
         }
         if (dark) SwingUtilities.invokeLater { SystemAppearance.isDark = true }
+        val motionOutput = if (motion != null) probe(motion)?.trim() else null
+        val reduced = if (os.contains("mac")) motionOutput == "1" else motionOutput == "false"
+        if (reduced) SwingUtilities.invokeLater { SystemAppearance.motion = MotionPreference.Reduced }
     }.apply {
         isDaemon = true
         name = "kpui-appearance"
         start()
     }
+}
+
+/** What [command] prints, in lower case; `null` if it cannot be run. */
+private fun probe(command: List<String>): String? = try {
+    val process = ProcessBuilder(command).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText().lowercase()
+    if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroy()
+    output
+} catch (_: Exception) {
+    null
 }
 
 /**

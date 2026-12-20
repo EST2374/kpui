@@ -511,6 +511,29 @@ class ComponentsTest {
     }
 
     @Test
+    fun aNumberWithAFractionIsAPartOfAStep() {
+        ThemeManager.mode = ThemeMode.Light
+        val steps = div().gap(1.5f).gapX(0.5f).gapY(2.5f).size(1.5f).size(2.5f, 3.5f).w(10.5f).h(0.5f)
+            .minW(0.25f).minH(1.5f).maxW(30.5f).maxH(20.5f)
+            .p(1.5f).p(0.5f, 2.5f).px(1.5f).py(0.5f).pt(2.5f).pr(3.5f).pb(4.5f).pl(5.5f)
+            .m(0.5f).mx(1.5f).my(2.5f).mt(-0.5f).mr(3.5f).mb(4.5f).ml(5.5f)
+            .rounded(1.5f).roundedT(0.5f).roundedB(2.5f)
+        val pixels = div {
+            gap(6.px); gapX(2.px); gapY(10.px); size(6.px); size(10.px, 14.px); w(42.px); h(2.px)
+            minW(1.px); minH(6.px); maxW(122.px); maxH(82.px)
+            p(6.px); p(2.px, 10.px); px(6.px); py(2.px); pt(10.px); pr(14.px); pb(18.px); pl(22.px)
+            m(2.px); mx(6.px); my(10.px); mt((-2).px); mr(14.px); mb(18.px); ml(22.px)
+            rounded(6.px); roundedT(2.px); roundedB(10.px)
+        }
+        assertEquals(pixels.style, steps.style)
+        // Of the theme's unit, like whole steps.
+        ThemeManager.light = Theme.light().copy(metrics = Metrics(spacingUnit = 5.px))
+        assertEquals(7.5f, div().gap(1.5f).style.gapX)
+        ThemeManager.light = ThemeManager.light.styled { rule("snug") { p(0.5f) } }
+        assertEquals(2.5f, div().styleClass("snug").style.padding.left)
+    }
+
+    @Test
     fun aComponentInAChainInsideABlockIsAddedOnce() {
         // In a block every builder adds its element to the block's element; `child` then moves
         // the button from there into the card.
@@ -1017,6 +1040,90 @@ class ComponentsTest {
             window.click(menu.x, menu.y)
             assertFalse(view.dialogOpen)
             assertFalse(view.menuOpen)
+        }
+    }
+
+    /**
+     * How much of the text [text] the last frame showed: 1 when it is drawn as it is, less
+     * inside a popup that is on its way in or out, `null` when it is not drawn at all.
+     */
+    private fun HeadlessWindow.opacityOf(text: String): Float? {
+        val layers = ArrayList<Float>()
+        for (op in window.scene.ops) {
+            when (op) {
+                is DrawOp.PushLayer -> layers.add(op.opacity)
+                is DrawOp.PopLayer -> layers.removeAt(layers.lastIndex)
+                is DrawOp.Text -> if (op.layout.text == text) return layers.fold(1f) { all, one -> all * one }
+                is DrawOp.Glyphs -> if (op.text == text) return layers.fold(1f) { all, one -> all * one }
+                else -> {}
+            }
+        }
+        return null
+    }
+
+    @Test
+    fun popupsComeInAndGoOutAsTheThemeSays() {
+        overlays { view, window ->
+            // A dialog fades in for the theme's 200 ms, and can be used at once.
+            window.clickText("Dialog")
+            val first = window.opacityOf("Sure?")!!
+            assertTrue(first > 0f && first < 0.5f, "faint in its first frame: $first")
+            assertTrue(window.shows("Sure?"))
+            window.advance(100)
+            window.renderFrame()
+            val later = window.opacityOf("Sure?")!!
+            assertTrue(later > first && later < 1f, "on its way in: $later")
+            window.advance(110)
+            window.renderFrame()
+            assertEquals(1f, window.opacityOf("Sure?"))
+            // Closed, it is gone for the test at once and for the eye 150 ms later.
+            window.clickText("Yes")
+            assertEquals("Yes", view.chosen)
+            assertFalse(window.shows("Sure?"))
+            window.advance(75)
+            window.renderFrame()
+            val leaving = window.opacityOf("Sure?")!!
+            assertTrue(leaving > 0.5f && leaving < 1f, "on its way out: $leaving")
+            assertFalse(window.shows("Sure?"))
+            window.advance(85)
+            window.renderFrame()
+            assertEquals(null, window.opacityOf("Sure?"))
+
+            // A menu is quicker: 150 ms in, 100 ms out.
+            window.clickText("Menu")
+            assertTrue(window.opacityOf("One")!! < 0.5f)
+            window.advance(140)
+            window.renderFrame()
+            assertEquals(1f, window.opacityOf("One"))
+            window.window.keyDown(Keys.Escape)
+            window.advance(50)
+            window.renderFrame()
+            assertFalse(window.shows("One"))
+            assertTrue(window.opacityOf("One")!! < 1f)
+            window.advance(60)
+            window.renderFrame()
+            assertEquals(null, window.opacityOf("One"))
+        }
+    }
+
+    @Test
+    fun aThemeWithoutMotionShowsAndHidesPopupsAtOnce() {
+        val overlays = Overlays()
+        val window = HeadlessWindow(320, 320) { overlays }
+        window.window.themes = Themes(light = Theme.light().copy(motion = Motion.None), mode = ThemeMode.Light)
+        try {
+            window.renderPng()
+            window.clickText("Dialog")
+            assertEquals(1f, window.opacityOf("Sure?"))
+            window.clickText("Yes")
+            assertEquals(null, window.opacityOf("Sure?"), "gone, not going")
+            // Slower, quicker or none at all: every kind of popup by the same factor.
+            val calm = Motion().scaled(2f)
+            assertEquals(PopoverMotion.grow(400, 300, 0.96f), calm.dialog)
+            assertEquals(PopoverMotion.slide(500, 400), calm.sheet)
+            assertEquals(Motion.None, Motion().scaled(0f))
+        } finally {
+            window.dispose()
         }
     }
 

@@ -121,6 +121,13 @@ class Terminal(
     var cursorShape = CursorShape.Block
         private set
 
+    /**
+     * Whether the cursor blinks while it rests, as a terminal's does unless the program asks
+     * for a steady one: with DECSCUSR's even shapes (`CSI 2 SP q`, 4, 6) or `CSI ? 12 l`.
+     */
+    var cursorBlinks = true
+        private set
+
     /** Whether the alternate screen is shown, as full-screen programs (`vim`, `less`) use it. */
     val isAlternateScreen: Boolean get() = screen === altScreen
 
@@ -234,8 +241,11 @@ class Terminal(
     }
 
     /**
-     * Changes the size. Lines keep their cells (a narrower screen cuts them, a wider one adds
-     * empty cells); a lower screen moves its top lines into the scrollback, keeping the cursor
+     * Changes the size. With another number of columns the lines are wrapped anew, as far back
+     * as the scrollback goes: what a program printed as one line stays one, over as many lines
+     * as the width needs, and comes back together on a wider screen, with the cursor on the
+     * character it was on. The alternate screen is cut or filled up instead, since its program
+     * draws it again. A lower screen moves its top lines into the scrollback, keeping the cursor
      * on the screen, and a taller one brings them back. Calls [onResize] when the size changed.
      */
     fun resize(columns: Int, rows: Int) {
@@ -257,60 +267,251 @@ class Terminal(
         }
     }
 
+    /**
+     * How often the lines were wrapped anew for another width. A line's number from before
+     * says nothing after it, so a grid drops its selection when this changed.
+     */
+    internal var reflows = 0
+        private set
+
     private fun setSize(columns: Int, rows: Int): Boolean {
         val newColumns = max(1, columns)
         val newRows = max(1, rows)
         if (newColumns == this.columns && newRows == this.rows) return false
         val wasAlt = isAlternateScreen
+        // The main screen's cursor is the saved one while the alternate screen shows.
+        val saved = savedMain
+        mainCursorRow = if (wasAlt) (saved?.row ?: 0) else cursorRow
+        mainCursorColumn = if (wasAlt) (saved?.column ?: 0) else cursorColumn
+        mainPendingWrap = if (wasAlt) (saved?.pendingWrap ?: false) else pendingWrap
+        val lines = ArrayList<TerminalLine>(max(newRows, this.rows))
         if (newColumns != this.columns) {
-            for (line in mainScreen) line.resize(newColumns, nextId())
+            reflow(newColumns, lines)
             for (line in altScreen) line.resize(newColumns, nextId())
             tabStops = BooleanArray(newColumns) { if (it < tabStops.size) tabStops[it] else it % 8 == 0 && it > 0 }
             this.columns = newColumns
+        } else {
+            lines.addAll(mainScreen)
         }
-        if (newRows != this.rows) {
+        if (lines.size != newRows) {
             // The main screen: what no longer fits goes into the scrollback from the top, after
             // the empty lines below the cursor; more room takes lines back from the scrollback.
-            val mainCursor = if (wasAlt) (savedMain?.row ?: 0) else cursorRow
-            var cursor = mainCursor
-            val lines = ArrayList<TerminalLine>(max(newRows, this.rows))
-            lines.addAll(mainScreen)
             if (newRows < lines.size) {
-                while (lines.size > newRows && lines.size - 1 > cursor && lines.last().isBlank()) spare.add(lines.removeAt(lines.size - 1))
+                while (lines.size > newRows && lines.size - 1 > mainCursorRow && lines.last().isBlank()) spare.add(lines.removeAt(lines.size - 1))
                 while (lines.size > newRows) {
                     pushHistory(lines.removeAt(0))
-                    cursor--
+                    mainCursorRow--
                 }
             } else {
                 while (lines.size < newRows && scrollbackSize > 0) {
-                    val line = popHistory()
-                    line.resize(newColumns, line.id)
-                    lines.add(0, line)
-                    cursor++
+                    lines.add(0, popHistory())
+                    mainCursorRow++
                 }
                 while (lines.size < newRows) lines.add(blankLine(0))
             }
-            mainScreen = lines.toTypedArray()
+        }
+        // A line that came out of the scrollback, or that fitted as it was, can be of another width.
+        for (line in lines) if (line.chars.size != newColumns) line.resize(newColumns, nextId())
+        mainScreen = lines.toTypedArray()
+        if (newRows != this.rows) {
             val alt = ArrayList<TerminalLine>(newRows)
             for (i in 0 until min(newRows, altScreen.size)) alt.add(altScreen[i])
             while (alt.size < newRows) alt.add(blankLine(0))
             altScreen = alt.toTypedArray()
-            screen = if (wasAlt) altScreen else mainScreen
             this.rows = newRows
-            cursor = cursor.coerceIn(0, newRows - 1)
-            if (wasAlt) {
-                savedMain?.let { savedMain = Saved(it.column, cursor, it.fg, it.bg, it.attrs, it.g0, it.g1, it.useG1, it.origin, it.pendingWrap) }
-            } else {
-                cursorRow = cursor
+        }
+        screen = if (wasAlt) altScreen else mainScreen
+        mainCursorRow = mainCursorRow.coerceIn(0, newRows - 1)
+        mainCursorColumn = mainCursorColumn.coerceIn(0, newColumns - 1)
+        if (wasAlt) {
+            if (saved != null) {
+                savedMain = Saved(
+                    mainCursorColumn, mainCursorRow, saved.fg, saved.bg, saved.attrs,
+                    saved.g0, saved.g1, saved.useG1, saved.origin, mainPendingWrap,
+                )
             }
+            cursorRow = cursorRow.coerceIn(0, newRows - 1)
+            cursorColumn = cursorColumn.coerceIn(0, newColumns - 1)
+            pendingWrap = false
+        } else {
+            cursorRow = mainCursorRow
+            cursorColumn = mainCursorColumn
+            pendingWrap = mainPendingWrap
         }
         scrollTop = 0
         scrollBottom = this.rows - 1
-        cursorRow = cursorRow.coerceIn(0, this.rows - 1)
-        cursorColumn = cursorColumn.coerceIn(0, this.columns - 1)
-        pendingWrap = false
         changed = true
         return true
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Wrapping the lines anew for another width
+    // -----------------------------------------------------------------------------------------
+
+    // The main screen's cursor while the size changes: [reflow] moves it with its character.
+    private var mainCursorRow = 0
+    private var mainCursorColumn = 0
+    private var mainPendingWrap = false
+
+    // The cells of one line as the program printed it, taken from the lines it was wrapped over.
+    private var flatChars = IntArray(0)
+    private var flatFg = IntArray(0)
+    private var flatBg = IntArray(0)
+    private var flatAttrs = IntArray(0)
+
+    /**
+     * Wraps the scrollback and the main screen anew for [newColumns]. The scrollback then holds
+     * what is above the line the screen began with, [screenLines] gets the rest, which can be
+     * more or fewer lines than the screen has, and the cursor is where its character went.
+     *
+     * A line that was not wrapped and fits is kept as it is, with its id, so a grid draws it
+     * from what it kept; most lines of most sessions are such.
+     */
+    private fun reflow(newColumns: Int, screenLines: ArrayList<TerminalLine>) {
+        val oldTop = scrollbackSize
+        val total = oldTop + mainScreen.size
+        val cursorLine = oldTop + mainCursorRow
+        // A cursor that waits to wrap stands behind the last column.
+        val cursorOffset = mainCursorColumn + if (mainPendingWrap) 1 else 0
+        val out = ArrayList<TerminalLine>(total)
+        var newTop = 0
+        var newCursorLine = 0
+        var newCursorColumn = 0
+        var newPendingWrap = false
+
+        var i = 0
+        while (i < total) {
+            var j = i
+            while (j < total - 1 && mainLine(j, oldTop).wrapped) j++
+            val first = mainLine(i, oldTop)
+            if (j == i && first.contentLength() <= newColumns) {
+                if (i == oldTop) newTop = out.size
+                if (i == cursorLine) {
+                    newCursorLine = out.size
+                    newCursorColumn = min(cursorOffset, newColumns - 1)
+                    newPendingWrap = autoWrap && cursorOffset == newColumns && first.contentLength() == newColumns
+                }
+                first.wrapped = false
+                out.add(first)
+                i++
+                continue
+            }
+
+            // Lines i to j are one line of the program: its cells in a row.
+            var count = 0
+            var topIndex = -1
+            var cursorIndex = -1
+            var cursorPast = 0
+            var lastLength = 0
+            for (k in i..j) {
+                val source = mainLine(k, oldTop)
+                val last = k == j
+                var length = if (last) source.contentLength() else source.chars.size
+                // The cell a wide character left empty when it went to the next line is not text.
+                if (!last && length > 0 && source.chars[length - 1] == 0) {
+                    val next = mainLine(k + 1, oldTop)
+                    if (next.chars.size > 1 && next.chars[1] == WIDE_TAIL) length--
+                }
+                if (k == oldTop) topIndex = count
+                if (k == cursorLine) {
+                    cursorIndex = count + min(cursorOffset, length)
+                    if (last) cursorPast = max(0, cursorOffset - length)
+                }
+                ensureFlat(count + length)
+                source.chars.copyInto(flatChars, count, 0, length)
+                source.fg.copyInto(flatFg, count, 0, length)
+                source.bg.copyInto(flatBg, count, 0, length)
+                source.attrs.copyInto(flatAttrs, count, 0, length)
+                count += length
+                if (last) lastLength = length
+            }
+
+            var line = TerminalLine(newColumns, nextId())
+            var column = 0
+            var p = 0
+            while (p < count) {
+                var c = flatChars[p]
+                val width = if (p + 1 < count && flatChars[p + 1] == WIDE_TAIL) 2 else 1
+                // One column cannot hold a wide character: an empty cell stands for it.
+                if (c == WIDE_TAIL || (width == 2 && newColumns < 2)) c = 0
+                if (column + min(width, newColumns) > newColumns) {
+                    line.wrapped = true
+                    out.add(line)
+                    line = TerminalLine(newColumns, nextId())
+                    column = 0
+                }
+                if (p == topIndex || (width == 2 && p + 1 == topIndex)) newTop = out.size
+                if (p == cursorIndex) {
+                    newCursorLine = out.size
+                    newCursorColumn = column
+                } else if (width == 2 && p + 1 == cursorIndex) {
+                    newCursorLine = out.size
+                    newCursorColumn = min(column + 1, newColumns - 1)
+                }
+                line.chars[column] = c
+                line.fg[column] = flatFg[p]
+                line.bg[column] = flatBg[p]
+                line.attrs[column] = flatAttrs[p]
+                if (width == 2 && newColumns >= 2) {
+                    line.chars[column + 1] = WIDE_TAIL
+                    line.fg[column + 1] = flatFg[p + 1]
+                    line.bg[column + 1] = flatBg[p + 1]
+                    line.attrs[column + 1] = flatAttrs[p + 1]
+                    column += 2
+                } else {
+                    column++
+                }
+                p += width
+            }
+            if (topIndex >= count) newTop = out.size
+            if (cursorIndex >= count) {
+                newCursorLine = out.size
+                newCursorColumn = min(column + cursorPast, newColumns - 1)
+                // Right behind a line that is full, the cursor waits to wrap, as it does after
+                // the program printed that line at this width.
+                newPendingWrap = autoWrap && cursorPast == 0 && column == newColumns
+            }
+            // What the line ends in without text (a background up to the edge) goes as far as
+            // there is room, and makes no line of its own.
+            val tail = mainLine(j, oldTop)
+            var t = lastLength
+            while (t < tail.chars.size && column < newColumns) {
+                line.fg[column] = tail.fg[t]
+                line.bg[column] = tail.bg[t]
+                line.attrs[column] = tail.attrs[t]
+                column++
+                t++
+            }
+            out.add(line)
+            i = j + 1
+        }
+
+        // The scrollback is what is above the screen's first line now, up to its limit.
+        history.fill(null)
+        historyStart = 0
+        val before = scrollbackSize
+        val dropped = max(0, newTop - history.size)
+        evicted += dropped
+        scrollbackSize = newTop - dropped
+        for (n in 0 until scrollbackSize) history[n] = out[dropped + n]
+        pushed += scrollbackSize - before
+        for (n in newTop until out.size) screenLines.add(out[n])
+        mainCursorRow = newCursorLine - newTop
+        mainCursorColumn = newCursorColumn
+        mainPendingWrap = newPendingWrap
+        reflows++
+    }
+
+    // The line [index] of the scrollback and the main screen, whichever screen shows.
+    private fun mainLine(index: Int, top: Int): TerminalLine = if (index < top) historyLine(index) else mainScreen[index - top]
+
+    private fun ensureFlat(size: Int) {
+        if (flatChars.size >= size) return
+        val grown = max(size, flatChars.size * 2)
+        flatChars = flatChars.copyOf(grown)
+        flatFg = flatFg.copyOf(grown)
+        flatBg = flatBg.copyOf(grown)
+        flatAttrs = flatAttrs.copyOf(grown)
     }
 
     /** Tells the program that the grid got or lost the keyboard's focus, if it asked (mode 1004). */
@@ -682,11 +883,14 @@ class Terminal(
         if (privateMarker != 0) return
         if (intermediate == ' '.code) {
             if (final == 'q'.code) {
-                cursorShape = when (param(0, 1)) {
+                val shape = param(0, 1)
+                cursorShape = when (shape) {
                     3, 4 -> CursorShape.Underline
                     5, 6 -> CursorShape.Bar
                     else -> CursorShape.Block
                 }
+                // 0 is the default and 1 its name; both blink, like the odd shapes.
+                cursorBlinks = shape == 0 || shape % 2 == 1
             }
             return
         }
@@ -748,6 +952,7 @@ class Terminal(
             1 -> applicationCursorKeys = on
             6 -> { originMode = on; setCursor(0, 0) }
             7 -> autoWrap = on
+            12 -> cursorBlinks = on
             25 -> cursorVisible = on
             47, 1047 -> switchScreen(on, clear = mode == 1047 && !on, saveCursor = false)
             1049 -> switchScreen(on, clear = on, saveCursor = true)
@@ -856,7 +1061,7 @@ class Terminal(
         clearScrollback()
         cursorColumn = 0; cursorRow = 0; pendingWrap = false
         penFg = 0; penBg = 0; penAttrs = 0
-        cursorVisible = true; cursorShape = CursorShape.Block
+        cursorVisible = true; cursorShape = CursorShape.Block; cursorBlinks = true
         applicationCursorKeys = false; bracketedPaste = false; mouseTracking = MouseTracking.None
         sgrMouse = false; focusEvents = false; autoWrap = true; insertMode = false; originMode = false; newLineMode = false
         scrollTop = 0; scrollBottom = rows - 1
@@ -1284,6 +1489,13 @@ internal class TerminalLine(columns: Int, var id: Int) {
     fun isBlank(): Boolean {
         for (i in chars.indices) if (chars[i] != 0 || bg[i] != 0) return false
         return true
+    }
+
+    /** How many cells there are up to the last one that holds a character. */
+    fun contentLength(): Int {
+        var n = chars.size
+        while (n > 0 && chars[n - 1] == 0) n--
+        return n
     }
 
     fun text(terminal: Terminal, from: Int, to: Int): String {

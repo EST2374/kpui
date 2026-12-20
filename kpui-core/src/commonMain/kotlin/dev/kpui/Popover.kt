@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Where a [popover] goes. The first six put it below or above its anchor, aligned with the
@@ -21,6 +22,102 @@ enum class Placement {
 
     /** Along the window's left edge, as tall as the window: a drawer that slides in from it. */
     Start,
+}
+
+/**
+ * How a [Popover] comes in when it opens and goes out when it closes. Nothing that pops up just
+ * appears or vanishes (`docs/LOOK.md`, "Motion: nothing just pops up"), so every popover has
+ * one; [Popover.motion] says which.
+ *
+ * The motion never holds up input: a popover takes presses and keys from its first frame, and
+ * one on its way out takes none, so a press goes to what is below it. Closing a popover that is
+ * still coming in turns it back from where it is, and so does opening one that is going out.
+ * Coming in slows into place; going out is the same way backwards, so it speeds up as it leaves.
+ * When the system asks for less motion ([SystemAppearance.motion]) every popover only fades,
+ * or shows and hides at once.
+ */
+class PopoverMotion private constructor(
+    /** How long coming in takes, in milliseconds; 0 shows the popover at once. */
+    val inMillis: Int,
+    /** How long going out takes, in milliseconds; 0 hides the popover at once. */
+    val outMillis: Int,
+    /** How far it travels while it fades, in logical pixels; 0 for all but [shift]. */
+    val distance: Float,
+    internal val kind: Int,
+    /** The part of its size it grows from while it fades, for [grow]; 1 for the others. */
+    val from: Float = 1f,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is PopoverMotion && other.kind == kind && other.inMillis == inMillis &&
+            other.outMillis == outMillis && other.distance == distance && other.from == from
+
+    override fun hashCode(): Int =
+        (((kind * 31 + inMillis) * 31 + outMillis) * 31 + distance.hashCode()) * 31 + from.hashCode()
+
+    override fun toString(): String = when (kind) {
+        FADE -> if (inMillis == 0 && outMillis == 0) "PopoverMotion.None" else "PopoverMotion.fade($inMillis, $outMillis)"
+        SHIFT -> "PopoverMotion.shift($inMillis, $outMillis, $distance)"
+        GROW -> "PopoverMotion.grow($inMillis, $outMillis, $from)"
+        else -> "PopoverMotion.slide($inMillis, $outMillis)"
+    }
+
+    /** The same motion with its durations multiplied by [factor]: 2 is half as fast, 0 is none. */
+    fun scaled(factor: Float): PopoverMotion {
+        val scale = max(0f, factor)
+        val into = (inMillis * scale).roundToInt()
+        val out = (outMillis * scale).roundToInt()
+        return if (into == 0 && out == 0) None else PopoverMotion(into, out, distance, kind, from)
+    }
+
+    companion object {
+        internal const val FADE = 0
+        internal const val SHIFT = 1
+        internal const val SLIDE = 2
+        internal const val GROW = 3
+
+        /** No motion: the popover is there in the frame it opens and gone in the frame it closes. */
+        val None = PopoverMotion(0, 0, 0f, FADE)
+
+        /** Fades in and out without moving: a tooltip. */
+        fun fade(inMillis: Int, outMillis: Int): PopoverMotion = PopoverMotion(max(0, inMillis), max(0, outMillis), 0f, FADE)
+
+        /**
+         * Fades, and travels [distance] logical pixels into its place from where it belongs: a
+         * popover below its anchor moves down out of it, one above (also one that was flipped
+         * there) moves up, one beside it moves away from it, and one that hangs from no anchor
+         * ([Placement.Center], [Placement.Top], [Placement.Bottom]) rises into place. Going
+         * out, it goes back the same way. A menu, a dialog.
+         */
+        fun shift(inMillis: Int, outMillis: Int, distance: Float): PopoverMotion =
+            PopoverMotion(max(0, inMillis), max(0, outMillis), max(0f, distance), SHIFT)
+
+        /**
+         * Fades, and grows into its size from [from] of it (0.96 is 96 %) out of where it
+         * belongs: the side that faces its anchor stays where it is, at the point nearest the
+         * anchor's middle, so a menu unfolds from its button and a context menu from the point
+         * that was pressed; one that hangs from no anchor grows around its middle
+         * ([Placement.Center]) or out of the window's edge it lies along. Going out, it
+         * shrinks back the same way. Its box and what can be pressed in it are in place from
+         * the first frame: only the picture grows. A dialog, a menu.
+         *
+         * A renderer that cannot draw a picture at another size lets it fade without growing.
+         */
+        fun grow(inMillis: Int, outMillis: Int, from: Float = 0.96f): PopoverMotion =
+            PopoverMotion(max(0, inMillis), max(0, outMillis), 0f, GROW, from.coerceIn(0.5f, 1f))
+
+        /**
+         * Travels its own size without fading, from the window's edge it lies along
+         * ([Placement.Bottom] from below, [Placement.Start] from the left, [Placement.Top] from
+         * above) or else from its anchor's side; the scrim of a modal one fades with the
+         * distance. A sheet, a drawer.
+         */
+        fun slide(inMillis: Int, outMillis: Int): PopoverMotion = PopoverMotion(max(0, inMillis), max(0, outMillis), 0f, SLIDE)
+
+        // What a popover does that was not told: see [Popover.motion].
+        internal val Sheet = slide(250, 200)
+        internal val Anchored = shift(150, 100, 6f)
+        internal val Hover = fade(100, 75)
+    }
 }
 
 /**
@@ -46,6 +143,8 @@ class Popover internal constructor(
     internal val dismissible: Boolean,
     internal val gap: Float,
     internal val hoverDelayMillis: Long,
+    /** How long a popover that shows on hover stays after the pointer left it and its anchor. */
+    internal val lingerMillis: Long,
 ) : Element() {
     /** The box that is shown: give it a background, padding and children in the builder's block. */
     val box: Div = Div().id("box").occlude().also {
@@ -91,9 +190,33 @@ class Popover internal constructor(
         private set
     private var key: Any? = null
 
+    /** The scrim's colour as the scene takes it, for the window to paint while the popover goes out. */
+    internal val scrimFill: Fill? = if (modal) scrimColor else null
+
+    private var chosenMotion: PopoverMotion? = null
+
+    /**
+     * How the popover comes in and goes out. One that was not told slides when it is a modal
+     * [Placement.Bottom] or [Placement.Start] popover (a sheet, a drawer), fades when it shows
+     * on hover, and otherwise fades while it travels a few pixels out of its anchor's side.
+     */
+    internal val motion: PopoverMotion
+        get() = chosenMotion ?: when {
+            slides && modal -> PopoverMotion.Sheet
+            hoverDelayMillis >= 0 -> PopoverMotion.Hover
+            else -> PopoverMotion.Anchored
+        }
+
+    /**
+     * Says how the popover comes in when it opens and goes out when it closes, see
+     * [PopoverMotion]; [PopoverMotion.None] for one that is simply there and gone. The
+     * components pick theirs from the theme.
+     */
+    fun motion(motion: PopoverMotion): Popover = apply { chosenMotion = motion }
+
     // A sheet slides along the vertical axis, a drawer along the horizontal one.
     private val slides: Boolean get() = placement == Placement.Bottom || placement == Placement.Start
-    private val sideways: Boolean get() = placement == Placement.Start
+    internal val sideways: Boolean get() = placement == Placement.Start
 
     /** The text style where the popover was added, which its content inherits. */
     internal var inheritedText = TextStyle()
@@ -119,6 +242,59 @@ class Popover internal constructor(
     /** Whether the popover shows now; for [popoverOnHover], decided while it is painted. */
     internal var showing = false
         private set
+
+    /**
+     * Whether the popover showed in the frame painted last. For a [popover] that is what its
+     * caller said; for one that shows by itself ([popoverOnHover]) it is what the pointer, the
+     * time and [show] made of it, which a handler cannot know otherwise.
+     */
+    val isShowing: Boolean get() = showing
+
+    /**
+     * Opens a popover that shows by itself ([popoverOnHover]) now, without the pointer, as a
+     * key or a press on a menu's entry opens its submenu. With [focus], focus moves to the
+     * first element in it that takes it, and comes back when the popover closes. It stays
+     * until [hide], or until the pointer moves on to something outside it and its anchor.
+     * Does nothing for a [popover], which its caller opens and closes.
+     */
+    fun show(window: Window, focus: Boolean = false) {
+        if (hoverDelayMillis < 0) return
+        val anchorId = parent?.idOrNull ?: return
+        val held = window.state(anchorId).slot(HELD) { HeldPopover() }
+        held.open = true
+        held.hidden = false
+        held.focus = focus
+        held.pointerOn = window.pointerOn
+        if (anchorId !in window.heldPopovers) window.heldPopovers.add(anchorId)
+        window.invalidate(anchorId)
+    }
+
+    /**
+     * Closes a popover that shows by itself ([popoverOnHover]) now, whether [show] or the
+     * pointer opened it. A pointer that still rests where it was does not open it again; one
+     * that moves does, as before.
+     */
+    fun hide(window: Window) {
+        if (hoverDelayMillis < 0) return
+        val anchorId = parent?.idOrNull ?: return
+        val held = window.state(anchorId).slot(HELD) { HeldPopover() }
+        held.open = false
+        held.hidden = true
+        held.focus = false
+        held.pointerOn = window.pointerOn
+        if (anchorId !in window.heldPopovers) window.heldPopovers.add(anchorId)
+        window.invalidate(anchorId)
+    }
+
+    /** Whether [show] asked for focus since this was last asked: the window moves it once. */
+    internal fun takesFocusNow(cx: Window): Boolean {
+        if (hoverDelayMillis < 0) return false
+        val anchorId = parent?.idOrNull ?: return false
+        val held = cx.stateOrNull(anchorId)?.slots?.get(HELD) as? HeldPopover ?: return false
+        val asked = held.focus
+        held.focus = false
+        return asked
+    }
 
     /** Gives the popover a stable identity among its siblings, like [Div.id]. */
     fun id(key: Any): Popover = apply { this.key = key }
@@ -174,17 +350,59 @@ class Popover internal constructor(
         cx.deferPopover(this, if (point != null) Rect(point.x, point.y, 0f, 0f) else anchor.anchorBounds)
     }
 
-    /** Open after the pointer has rested on [anchor] for the delay; asks for the frame that shows it. */
+    /**
+     * Open after the pointer has rested on [anchor] for the delay, for [lingerMillis] after it
+     * left, and while [show] holds it open; asks for the frame that changes it.
+     */
     private fun hoverOpen(anchor: Div, cx: Window): Boolean {
         val anchorId = anchor.idOrNull ?: return false
-        val since = cx.state(anchorId).slot("kpui.hoverSince") { LongArray(1) }
-        if (!cx.isHovered(anchorId)) {
+        val state = cx.state(anchorId)
+        val hovered = cx.isHovered(anchorId)
+        // [0] since when the pointer rests here, [1] when it was last seen open under the pointer.
+        val since = state.slot("kpui.hoverSince") { LongArray(2) }
+        val held = state.slots[HELD] as? HeldPopover
+        if (held != null && (held.open || held.hidden)) {
+            // What a key opened or closed stays so while the pointer rests where it was; a
+            // pointer that moves has its say again. One that left the window moved nowhere: a
+            // lifted finger does that right after the tap that opened a submenu.
+            val moved = cx.pointerOn != held.pointerOn && cx.pointerOn != null
+            if (held.open) {
+                if (hovered || !moved) {
+                    if (hovered) held.pointerOn = cx.pointerOn
+                    since[1] = max(1L, cx.frameTimeNanos)
+                    return true
+                }
+                held.open = false
+            } else {
+                if (!moved) {
+                    since[0] = 0L
+                    since[1] = 0L
+                    return false
+                }
+                held.hidden = false
+            }
+            cx.heldPopovers.remove(anchorId)
+        }
+        if (!hovered) {
             since[0] = 0L
+            val last = since[1]
+            if (lingerMillis > 0 && last != 0L) {
+                val gone = (cx.frameTimeNanos - last) / 1_000_000L
+                if (gone < lingerMillis) {
+                    cx.requestFrameAfter(lingerMillis - gone)
+                    return true
+                }
+            }
+            since[1] = 0L
             return false
         }
         if (since[0] == 0L) since[0] = max(1L, cx.frameTimeNanos)
         val elapsed = (cx.frameTimeNanos - since[0]) / 1_000_000L
-        if (elapsed >= hoverDelayMillis) return true
+        // One that lingers when the pointer comes back is open, without a second wait.
+        if (elapsed >= hoverDelayMillis || since[1] != 0L) {
+            since[1] = max(1L, cx.frameTimeNanos)
+            return true
+        }
         cx.requestFrameAfter(hoverDelayMillis - elapsed)
         return false
     }
@@ -247,6 +465,10 @@ class Popover internal constructor(
         val size = if (sideways) event.bounds.width else event.bounds.height
         val flung = if (sideways) -event.velocityX > SHEET_FLING else event.velocityY > SHEET_FLING
         if (pull.offset > size * SHEET_CLOSE || flung) {
+            // It goes on from under the finger, and no slower than the finger was.
+            val speed = if (sideways) -event.velocityX else event.velocityY
+            val own = this.id
+            if (own != null && size > 0f) event.window.popoverLetGo(own, speed / size)
             pull.offset = 0f
             onClose()
         } else {
@@ -277,31 +499,17 @@ class Popover internal constructor(
         return pull.settleFrom * left * left * left
     }
 
-    /**
-     * How far from its place a sheet (or a drawer) is in this frame because it is still sliding
-     * in after it opened, for a box [size] tall (wide). 0 for anything else, and once it is in
-     * place.
-     */
-    internal fun sheetEntering(cx: Window, size: Float): Float {
-        if (!slides || !modal) return 0f
-        val id = box.idOrNull ?: return 0f
-        val shown = cx.animate(id, "kpui.sheetIn", 1f, SHEET_IN_MILLIS, Easing.EaseOut, from = 0f)
-        return (1f - shown) * size
-    }
-
-    /** The size along which the box slides, for [sheetEntering] and [fadeScrim]. */
+    /** The size along which the box slides, for a sheet's pull and the motion of [PopoverMotion.slide]. */
     internal fun slideSize(node: LayoutNode): Float = if (sideways) node.width else node.height
 
-    /** Where the box is painted when it is [pulled] by that much towards its edge. */
-    internal fun pulledBy(pulled: Float): Point = if (sideways) Point(-pulled, 0f) else Point(0f, pulled)
+    /** How much of its scrim shows for a box [size] tall (a drawer wide) that a finger [pulled] away by that much. */
+    internal fun pulledScrim(pulled: Float, size: Float): Float =
+        if (pulled > 0f && size > 0f) (1f - pulled / size).coerceIn(0f, 1f) else 1f
 
-    /**
-     * Shows the scrim fainter while the sheet, [size] tall (a drawer wide), is [pulled] away
-     * from its place, by a finger or as it slides in; gone when the sheet is.
-     */
-    internal fun fadeScrim(pulled: Float, size: Float) {
+    /** Shows the scrim fainter while the popover comes in or a finger pulls its sheet away. */
+    internal fun fadeScrim(opacity: Float) {
         val scrim = scrim ?: return
-        scrim.style.opacity = if (pulled > 0f && size > 0f) (1f - pulled / size).coerceIn(0f, 1f) else 1f
+        scrim.style.opacity = opacity
     }
 
     internal fun layoutScrim(cx: Window, engine: LayoutEngine): Div? {
@@ -368,7 +576,7 @@ fun popover(
     gap: Float = 4f,
     block: Div.() -> Unit,
 ): Popover {
-    val popover = Popover(open, onClose, placement, at, modal, scrimColor, takesFocus, dismissible, gap, -1L)
+    val popover = Popover(open, onClose, placement, at, modal, scrimColor, takesFocus, dismissible, gap, -1L, 0L)
     // A closed popover builds nothing.
     if (open) popover.box.apply(block)
     return popover
@@ -377,22 +585,46 @@ fun popover(
 /**
  * Adds a popover that shows while the pointer rests on this element, after [delayMillis]: a
  * tooltip or a preview card. It takes no focus and closes when the pointer leaves the element
- * (it stays while the pointer is over the popover itself). Touch screens have no pointer that
+ * (it stays while the pointer is over the popover itself), or [lingerMillis] later: time to
+ * cross the gap to it, or a corner of what is beside it. Touch screens have no pointer that
  * rests, so it does not show there.
+ *
+ * A handler can open and close it too, with [Popover.show] and [Popover.hide]: a key on a
+ * menu's entry opens its submenu, which is such a popover.
  */
 fun Div.popoverOnHover(
     delayMillis: Long = 500,
     placement: Placement = Placement.AboveCenter,
     gap: Float = 6f,
+    lingerMillis: Long = 0,
     block: Div.() -> Unit,
 ): Popover {
     showsPopoverOnHover = true
     val popover = Popover(
         open = false, onClose = {}, placement = placement, at = null, modal = false, scrimColor = null,
         takesFocus = false, dismissible = false, gap = gap, hoverDelayMillis = max(0L, delayMillis),
+        lingerMillis = max(0L, lingerMillis),
     )
     popover.box.apply(block)
     return add(popover)
+}
+
+/** The slot of an anchor's state that holds its [HeldPopover]. */
+private const val HELD = "kpui.popoverHeld"
+
+/** What [Popover.show] and [Popover.hide] leave for a popover that shows by itself. */
+internal class HeldPopover {
+    /** Shown without the pointer. */
+    var open = false
+
+    /** Closed although the pointer may rest on it. */
+    var hidden = false
+
+    /** Focus is to move into it in the frame it shows in. */
+    var focus = false
+
+    /** What the pointer was on when it was shown or hidden; either holds until that changes. */
+    var pointerOn: ElementId? = null
 }
 
 /** What the window keeps of a popover that is to be painted in this frame's overlay pass. */
@@ -432,6 +664,71 @@ internal class OpenPopover(
     /** Where focus was when it opened, to return it there. */
     var restoreFocus: ElementId?,
 )
+
+/**
+ * What the window keeps of a popover's way in and out ([PopoverMotion]), from the frame it
+ * opens in to the end of its way out.
+ */
+internal class PopoverTransition(val id: ElementId) {
+    /**
+     * How far in it is, from 0 to 1, moving evenly with time; what shows of it is [shown]. One
+     * number for both ways is what lets either turn into the other where it stands.
+     */
+    var progress = 0f
+    var lastNanos = 0L
+
+    /** The frame it was last painted in as an open popover. */
+    var frame = 0L
+
+    /** On its way out: the popover is closed, and the window paints [picture]. */
+    var leaving = false
+
+    // The motion as of the last frame it was open in, with what the system asks for applied.
+    var outMillis = 0
+    var kind = PopoverMotion.FADE
+    var distance = 0f
+    var from = 1f
+
+    /** The point of the window that stays where it is while the picture grows ([PopoverMotion.grow]). */
+    var originX = 0f
+    var originY = 0f
+
+    /** Where the box is, relative to its place, when nothing of it shows. */
+    var awayX = 0f
+    var awayY = 0f
+
+    /** What the box drew in the last frame it was open in, ([shiftX], [shiftY]) from its place. */
+    val picture = Scene()
+    var pictured = false
+    var shiftX = 0f
+    var shiftY = 0f
+
+    /** The scrim to fade out with it, if it is modal. */
+    var scrim: Fill? = null
+
+    /** How fast a finger let go of it, in its own sizes a second, and how much quicker it leaves for that. */
+    var fling = 0f
+    var rate = 1f
+
+    val fades: Boolean get() = kind != PopoverMotion.SLIDE
+
+    /** Whether the picture is drawn at another size than its own while it fades. */
+    val grows: Boolean get() = kind == PopoverMotion.GROW && from < 1f
+
+    /** How large the picture is drawn now, as a part of its size, where it [grows]. */
+    val size: Float get() = from + (1f - from) * shown
+
+    /**
+     * How much of it shows at [progress]: fast at first and slowing into place on the way in
+     * ([Easing.EaseOut]), and the same way backwards on the way out, where it speeds up as it
+     * leaves ([Easing.EaseIn] of what is left).
+     */
+    val shown: Float
+        get() {
+            val left = 1f - progress
+            return 1f - left * left * left
+        }
+}
 
 /**
  * Where a box of [width] × [height] goes for [placement] against [anchor] within [area]: its
@@ -521,9 +818,6 @@ private const val SHEET_CLOSE = 0.25f
 
 /** How fast, in logical pixels a second, a flick down closes a sheet however far it went. */
 private const val SHEET_FLING = 800f
-
-/** How long a sheet takes to slide up when it opens. */
-private const val SHEET_IN_MILLIS = 250
 
 /** How long a sheet let go of takes to glide back. */
 private const val SHEET_SETTLE_MILLIS = 200f

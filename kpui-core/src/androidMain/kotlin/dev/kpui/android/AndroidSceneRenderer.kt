@@ -292,6 +292,12 @@ class AndroidSceneRenderer : SceneVisitor {
         target().saveLayerAlpha(null, (opacity * 255f).toInt().coerceIn(0, 255))
     }
 
+    override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
+        pushLayer(opacity)
+        // Inside the layer, which `restore` takes back with it.
+        target().scale(scale, scale, originX, originY)
+    }
+
     override fun popLayer() { target().restore() }
 
     override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {

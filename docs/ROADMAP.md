@@ -449,8 +449,11 @@ Decisions that the design left open or that turned out differently:
 - `Text.size`/`color`/`weight`, `Icon.stroke`, `Img.fit` and the functions of `TextInput`
   return their element too, and `surface()` takes its block optionally.
 
-Still open: there is no `when(condition) { }` for chains as GPUI has it (`apply { if ... }`
-does it), and the scale has no half steps (`gap(6.px)` instead of Tailwind's `1.5`).
+Both things left open at first followed on 2026-12-19. A chain takes a condition with
+`applyIf(condition) { }` and a value that may be missing with `applyNotNull(value) { }`
+(GPUI's `when` and `when_some`; `when` is a keyword in Kotlin). The scale takes parts of a
+step as a `Float`, the type every other fraction in the DSL has (`opacity(0.5f)`):
+`gap(1.5f)` is Tailwind's `1.5`. A text's `size(1.5f)` is a compile error like its `size(14)`.
 
 ### M4 · Platform-neutral text pipeline
 
@@ -588,11 +591,69 @@ glyphs are, inside a ligature too.
 - Not tested: Android 12 to 16 (only the API 37 image was at hand), and versions before 12,
   whose code did not change.
 
+**Stretches of a text in their own look (2026-12-19).** The example apps asked for it
+(their `FEEDBACK.md`, 84: a reading view made a row of texts for every bold word, and such a
+row wraps between its texts, not as a sentence). `Text.span(start, end) { }` and
+`text { append("Read "); span("the guide") { bold() } }` give a part of a text its own colour,
+weight, slant, family, underline, strikethrough or background; to a text system that is a list
+of `StyleRun`s (`TextSystem.layout(text, style, runs, ...)`, with a default that ignores them).
+The paragraph is shaped once with the font of every stretch, so it wraps, reorders and cuts off
+as one text; `SkiaTextTest` holds widths, lines and pixels against Skia paragraphs with the
+same styles. A stretch with `onClick { }` is a link: it takes clicks on its characters on every
+line it is on, shows a hand, is a stop for Tab and clicked by Enter, with a focus ring the text
+draws, and a screen reader finds it as a button after its text (a `Div` that is only a hitbox
+stands for it, ARCHITECTURE.md, "Text"). `TextSpan.hover { }` and `active { }` give a link a
+look of its own while the pointer is over it or presses it (2026-12-20): the element that stands
+for it asks the window for a layout when that changes, and the text lays itself out again with
+the stretch's other look, without its view rendering again. Not done: a `Role.Link` (every
+platform's roles would need it); a size or line height per stretch; the text system before Android 12 draws one look (its links take clicks); an
+accessibility tree hears the text without its looks. Checked on the JVM with Skia and in the
+browser's tests; `AndroidTextShaper` now shapes font by font and was only compiled, and
+Kotlin/Native was not compiled here.
+
+**Paragraphs that run right to left (2026-12-20).** A paragraph always started at the left,
+whatever it held. `TextStyle.direction` (`textDirection(TextDirection.Rtl)` on any element,
+inherited) is the paragraph's own direction: `Rtl` starts lines at the right edge, takes
+`textStart()` as the right side, hangs a wrapped line's spaces over the left edge, cuts a line
+off at its left end and puts the full stop of a Hebrew sentence where it belongs; `Auto` goes
+by the first letter of each paragraph. `TextShaper.shape` got a variant with `rtl`, which the
+four shapers pass on to their bidi (ICU, `java.text.Bidi`, bidi-js); lines, carets, selections
+and the ellipsis are common code. The spaces a line ends in now take the paragraph's direction
+(Unicode's L1) in paragraphs from the left as well, where a line that ended in a Hebrew word
+had them on the wrong side of it. `SkiaTextTest` holds lines, widths, positions and pixels
+against Skia paragraphs of both directions. A one-line text field keeps such a text at its
+right edge. `Rtl` mirrors the boxes as well (2026-12-20): a row fills from the right, start
+and end of `justify` and `items` swap sides, a grid's first column is the rightmost, and left
+and right swap in paddings, margins, borders, corners and the insets of an absolute child
+(`MirroredLayoutTest`; ARCHITECTURE.md, "Layout"; screenshot `gallery-rtl`). Not done: an
+event does not say which way its element runs, so the slider, which looks mirrored, still takes
+the pointer and the arrow keys from the left; a box that scrolls sideways starts at its left end; a shadow's sideways offset and `translate` are not mirrored; the system's
+language does not set the direction yet; `textAlign` has no "left" and "right" that ignore the
+direction; the
+text system before Android 12 and a `TextSystem` of one's own ignore the direction. Checked on
+the JVM with Skia and in the browser's tests; `AndroidTextShaper` was only compiled, and
+`HarfBuzzShaper` (Kotlin/Native) could not be compiled here. This settles the first of the
+open points below.
+
 Still open, besides the unchecked parts: a paragraph always starts left to right (no
-`TextStyle.direction`); the caret can stop between a letter and its combining accent, since
-clusters are characters and not graphemes; line breaks and shaping assume no particular
+`TextStyle.direction`); line breaks and shaping assume no particular
 language; and the first frame could allocate less if common simple text took a shorter way
 through Skiko than the general one.
+
+**Carets by characters as a reader counts them (2026-12-19).** The caret could stop between a
+letter and its combining accent, and inside an emoji wherever the font had no single glyph for
+it. `Graphemes` (common code) now says where one character ends: Unicode's extended grapheme
+clusters (UAX #29, data of Unicode 17.0 in one table made by
+`kpui-core/scripts/grapheme_tables.py`, so no platform's own Unicode version matters). Caret
+steps, clicks, selections, Delete, word steps and double clicks, a line broken inside a word
+and the ellipsis go by it; Backspace takes a whole emoji but only the last mark of a letter.
+Unicode's own test list (GraphemeBreakTest.txt of 16.0, 1,093 lines) was run against it once,
+from a copy outside the repository: all agree but one, a joiner between two scissors, which
+17.0 no longer counts as pictographs. Not done: the editor of track E steps by its own model
+(code points and CRLF, `Document.kt`), the terminal by cells; a screen reader's characters are
+still code points (M8); an input method's "delete n characters" counts code points, as Android
+defines it. Checked on the JVM with the test shaper and with Skia's fonts; not on Android, on
+Kotlin/Native or in a browser, where only the shaper differs.
 
 ### M5 · GPU scene renderer
 
@@ -1142,7 +1203,7 @@ reader (`setTextSelectionFromAccessibility`). On Linux the field becomes AccessK
 so AT-SPI's Text interface reads characters, words and their boxes, follows the caret and the
 selection, and Orca hears typed text as the runs change; checked with
 `check-atspi.sh --text/--select/--type`, not yet with Orca itself. Decisions: a character is a
-code point, as the caret steps, not a grapheme cluster; runs hold at most 255 characters, as
+code point, not a grapheme cluster (the caret has stepped by those since 2026-12-19); runs hold at most 255 characters, as
 AccessKit stores word starts in bytes; runs are laid out left to right, since a field is one
 line measured from the left. Android got the selection, `ACTION_SET_SELECTION` and
 `rangeValue` as `RangeInfo`. Left: TalkBack's movement by character and word in a field, loose
@@ -1598,6 +1659,7 @@ grid. Eighteen cases in `LayoutTest`, and the layout guide's address form in
 - [x] I1 Multi-line text input ([#23](https://github.com/EST2374/kpui/issues/23))
 - [x] I2 Scrolling into view and scrollbar dragging
 - [x] I3 Popovers and an overlay layer ([#3](https://github.com/EST2374/kpui/issues/3))
+- [x] I3b Popovers that move in and out · Depends on: I3
 - [x] I4 Touch gestures in common code ([#24](https://github.com/EST2374/kpui/issues/24))
 - [x] I5 Touch text selection · Depends on: I3, I4 ([#25](https://github.com/EST2374/kpui/issues/25))
 
@@ -1663,8 +1725,8 @@ them.
   design: back closes the topmost popover too (a sheet on Android), `onContextMenu` takes a
   right press or Shift+F10, and handlers reach their window through `event.window`
   (`focusNext`/`focusPrevious` move between a menu's entries). Menus here take lambdas; A2 makes
-  their entries actions with bindings from the keymap. Not done: opening and closing animations
-  (only a sheet slides in); they are I3b.
+  their entries actions with bindings from the keymap. Opening and closing animations came
+  with I3b.
 
 **I3b · Popovers that move in and out (added 2026-12-19).**
 - The maintainer's rule, in [LOOK.md](LOOK.md) ("Motion: nothing just pops up"): no dialog,
@@ -1696,6 +1758,27 @@ them.
   zero durations show and hide at once); a test that a frame in the middle of the motion
   allocates nothing; screenshots of a menu and a dialog half way in; a look on the phone at
   dialogs, menus and the sheet of an example app.
+- Done (2026-12-19). `PopoverMotion` (`fade`, `shift`, `slide`, `None`) is how one popover
+  moves, set with `Popover.motion(...)`; the window keeps a `PopoverTransition` per popover:
+  one number from 0 to 1 that moves evenly with time and is eased for what shows, which is
+  what lets either way turn into the other where it stands. It differs from the design above
+  in three places. What fades and travels a few pixels is painted in place and only its
+  picture is moved, so its hitboxes are where a press is meant for them from the first frame
+  (a sheet, which travels its own size, moves with its hitboxes as before). The way out paints
+  a copy of the draw operations of the popover's last frame instead of its elements, which
+  may be gone: nothing in it can take input, and `Window.find` leaves it out, so a test sees
+  a closed popup as closed. And a popover is a frame's time on its way in the frame it opens
+  in, not blank. `Theme.motion` (`Motion`) holds the components' motions, `scaled` and
+  `Motion.None` change all of them; `SystemAppearance.motion` is the system's wish, set on
+  Android, in the browser and on the JVM desktop (GNOME, macOS). `PopoverMotionTest` has the
+  frames, `PopoverMotionAllocationTest` the bytes, `gallery-menu-entering.png`,
+  `gallery-dialog-entering.png` and `gallery-dialog-leaving.png` the pictures. Left: the
+  setting on the native desktop host and on Windows, a look on a phone (the work was done
+  where there is none) and a sheet that keeps the finger's exact speed. The `scale` style
+  came on 2026-12-20: `PopoverMotion.grow` fades and grows a popover from a part of its size
+  out of the side that faces its anchor (around its middle when it has none), and menus and
+  dialogs grow by default (95 % and 96 %). `Scene.pushLayer` takes a scale and the point that
+  stays put; `PipelinesTest.grownLayers` holds the GPU path against Skia.
 
 **I4 · Touch gestures in common code.**
 - Today [KpuiView.kt](../kpui-core/src/androidMain/kotlin/dev/kpui/android/KpuiView.kt) turns
@@ -1791,7 +1874,16 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   join the cell before, by a small `wcwidth` of its own. Lines are objects that scrolling
   moves, and a line's id changes with its content, so a grid knows what it drew already. The
   scrollback is a ring of lines that are used again. A lower screen moves its top lines into
-  the scrollback and a taller one takes them back; lines are cut, not reflowed.
+  the scrollback and a taller one takes them back. Another width wraps the lines anew
+  (2026-12-20), the scrollback's too: the lines one line of the program was wrapped over are
+  put in a row and broken at the new width, so a narrower screen loses nothing and a wider one
+  joins what it broke. The cursor stays on its character (behind a full line it waits to
+  wrap, as after printing that line), a wide character goes to the next line whole, a
+  background up to the edge makes no line of its own, and what no longer fits on the screen
+  goes into the scrollback as with a lower screen. A line that was not wrapped and fits is
+  kept as it is, so the cost is that of the lines that change. The alternate screen is cut
+  instead, since its program draws it again. A grid drops its selection, whose lines' numbers
+  were of the lines before.
   `terminalGrid(terminal) { }` is the element: it makes the terminal as large as its box,
   draws backgrounds as one box per stretch of a colour, shapes a line's text once per stretch
   of a style and puts every glyph into the cell of its character (a font's fallback glyph is
@@ -1807,12 +1899,33 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   as xterm's `alternateScroll`); a drag selects, a double click a word, a triple click a line,
   and a program that asked for the mouse gets it unless Shift is held. Output while scrolled
   back leaves what is shown in place. `TerminalPalette.Dark` and `Light` in kpui's colours.
-  52 cases in `TerminalTest`, 14 in `TerminalGridTest`, 4 in `TerminalSkiaTest` (glyphs in
-  their cells, pictures in `kpui-core/build/terminal/`, allocations). Not done: reflowing
-  lines on resize, drawing box-drawing characters as boxes of their own (a font's glyphs leave
-  hairline gaps between rows in some fonts), a blinking cursor, hyperlinks (OSC 8), sixel
-  pictures, an input method's composition shown at the cursor, and a pseudo-terminal: the
-  host runs the program (on Android Termux's session, H13c).
+  The cursor blinks (2026-12-19) while the grid has the focus: lit for half a second, dark
+  for as long, and lit again from the start whenever it moves or its line changes, so it shows
+  while a program prints and while one types. A program that asks for a steady one gets it
+  (DECSCUSR's even shapes, private mode 12; `Terminal.cursorBlinks`), and `cursorBlink(false)`
+  on the grid keeps it steady for everyone.
+  The grid draws line-drawing and block characters itself (2026-12-19, `TerminalBoxes.kt`):
+  Unicode's Box Drawing block without its three diagonals, and the Block Elements. A font's
+  glyphs for them fill a cell only at the line height the font was made for, so frames showed
+  hairline gaps between rows, grey lines where an outline lay between pixels, and corners
+  that missed their lines. Now a light line is as wide as the underline in whole pixels, a
+  heavy one twice that, a double one two light lines with one's width between them, all in
+  the middle of the cell and with every edge on a device pixel; a line that goes through a
+  cell is one box, and where lines of different kinds meet, each ends at the other's edge
+  (a table of the four arms of every character, checked against the characters' Unicode
+  names on the JVM). Dashes keep their rhythm across cells, a rounded corner is a quarter of
+  a rounded border cut to its cell, halves, eighths and quadrants are boxes, and a shade is
+  the cell filled with the colour let through by a quarter, a half or three quarters. In the
+  line's text these characters are gaps, they take the cell's colours like any other, and one
+  under a block cursor is drawn again in the background's colour. A steady frame still
+  allocates nothing.
+  64 cases in `TerminalTest`, 21 in `TerminalGridTest`, 11 in `TerminalBoxesTest`, 3 in
+  `TerminalBoxNamesTest`, 5 in `TerminalSkiaTest` (glyphs in their cells, pictures in
+  `kpui-core/build/terminal/`, allocations). Not done: hyperlinks
+  (OSC 8), sixel pictures, an input method's composition shown at the cursor, the sextants and
+  other shapes of Symbols for Legacy Computing, Powerline's separators, and a pseudo-terminal:
+  the host runs the program (on Android Termux's session, H13c). After another width a grid
+  that is scrolled back stays as many lines from the end, not on the same text.
 
 **K2 · Platform views.**
 - An element reserves a box for a native view, keyed by an id. After each frame the window tells
@@ -2066,8 +2179,11 @@ Done as designed, with these decisions (ARCHITECTURE.md, "Actions and key bindin
 Kotlin's `in` cannot build a binding (it returns a Boolean), so contexts are written
 `bind("ctrl-g", GoToLine(1), context = "Editor")` or inside `context("Editor") { }`. Process-wide
 bindings live in `Kpui.keymap`, a window's own in `Window.keymap`, which count as later. A
-context is one word; GPUI's predicates (`Editor && !ReadOnly`, `Workspace > Editor`) are left
-until an app needs them. At each element of the focus path its `onKey`, then the bindings of
+context was one word at first; GPUI's predicates followed on 2026-12-19: `Editor && !ReadOnly`,
+`a || b`, parentheses, `mode == insert` and `mode != insert` for a context with a value
+(`keyContext("mode", "insert")`), and `Workspace > Editor`, with "not" said of the whole focus
+path and `>` meaning anywhere around, as Zed has them since it found the per-element reading
+surprising (ARCHITECTURE.md). At each element of the focus path its `onKey`, then the bindings of
 its context, then its `onKeyDown` get the key, so an element's own keys beat the bindings
 around it, and keys the focused element uses by itself (typing into a text field, Enter or
 Space on a button) go to no binding. `Keymap.unbind` removes a default. `Window.isActionAvailable` and
@@ -2089,9 +2205,23 @@ a key, which settles the registry question without a registry. Decisions beyond 
 menus send their actions from `Window.focusBehindPopovers`, where focus was before they opened,
 since the popover holds focus; a menu bar's titles keep focus where it is (`Div.keepFocus()`);
 `Action.label` and `Keystroke.label()` give the words a menu shows; `Placement.Top` places the
-palette. Not done: opening a menu bar from the keyboard (F10 or Alt), mnemonics, submenus
-with actions, and highlighting the matched letters in the palette, which needs styled spans
-in a text.
+palette.
+
+The rest followed on 2026-12-19. `MenuScope.submenu("Move to") { }` hangs a menu from an entry,
+to any depth, with entries of every kind; it needs no state from its caller, since it is a
+popover that shows by itself (`popoverOnHover`, which learned to linger, to be opened and
+closed by a handler with `Popover.show` and `hide`, and to take focus when asked). Entries and
+a bar's menus take a `mnemonic`: a letter that chooses the entry while its menu is open, and
+with Alt opens a bar's menu from anywhere in the window; F10 opens the first. Both come
+through `Div.onAccessKey`, a key for an element that is on screen but not in the focus path.
+The palette highlights the letters that matched. Marks in a text (`Text.underline(start,
+end)`, `Text.highlight(start, end, color)`) are what the underlined letter and the highlight
+are painted with; they leave the glyphs alone, so letters in another colour or weight still
+need styled spans. `MenusTest` (kpui-components) and `MenuPlumbingTest` (kpui-core),
+`gallery-submenu.png`. Not done: a tap on Alt alone does not focus the bar (a window gets no
+key for a modifier by itself), mnemonics are always underlined instead of only while Alt is
+held, a submenu has no "safe triangle" beyond the time it lingers, checked and radio entries,
+and a screen reader is not told that an entry opens a submenu.
 
 ### View cost track (V)
 

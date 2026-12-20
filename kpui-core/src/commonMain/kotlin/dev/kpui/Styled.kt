@@ -20,6 +20,39 @@ interface Styled {
 class StyleScope(override val style: Style) : Styled
 
 // ---------------------------------------------------------------------------------------------
+// Conditions in a chain
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Runs [block] on this when [condition] holds, and returns this either way: what `if` is in a
+ * block, for a chain, which it would otherwise end.
+ *
+ * ```
+ * div().row().px(4).applyIf(selected) { bg(accent).textColor(onAccent) }.child(text(name))
+ * ```
+ *
+ * GPUI calls it `when`, which Kotlin keeps for itself.
+ */
+inline fun <S : Styled> S.applyIf(condition: Boolean, block: S.() -> Unit): S {
+    if (condition) block()
+    return this
+}
+
+/**
+ * Runs [block] on this with [value] unless that is `null`, and returns this either way: an
+ * icon only where there is one, a badge only for a count (GPUI's `when_some`). The block is
+ * the element's, so builders in it add to the element.
+ *
+ * ```
+ * div().row().gap(8.px).applyNotNull(badge) { text(it) }.child(text(label))
+ * ```
+ */
+inline fun <S : Styled, T : Any> S.applyNotNull(value: T?, block: S.(T) -> Unit): S {
+    if (value != null) block(value)
+    return this
+}
+
+// ---------------------------------------------------------------------------------------------
 // Display and flexbox
 // ---------------------------------------------------------------------------------------------
 
@@ -463,3 +496,16 @@ fun <S : Styled> S.lineHeight(multiplier: Float): S = apply { style.lineHeight =
 fun <S : Styled> S.textStart(): S = apply { style.textAlign = TextAlign.Start }
 fun <S : Styled> S.textCenter(): S = apply { style.textAlign = TextAlign.Center }
 fun <S : Styled> S.textEnd(): S = apply { style.textAlign = TextAlign.End }
+
+/**
+ * Which way the paragraphs of the text inside run, see [TextDirection]: `textDirection(TextDirection.Rtl)`
+ * for an interface in Arabic or Hebrew, [TextDirection.Auto] for what a user wrote. Inherited,
+ * as the other text styles are. `textStart()` then means the side a paragraph starts at.
+ *
+ * [TextDirection.Rtl] mirrors the boxes too, as an interface in those languages is laid out:
+ * a row fills from the right, `justifyStart` and `itemsStart` mean the right side, a grid's
+ * first column is the rightmost, and left and right of paddings, margins, borders, corners and
+ * the insets of an [absolute] child swap. So `pl(16.px)` is the side a row starts at, whichever
+ * way it runs. [TextDirection.Auto] decides per paragraph and leaves boxes from the left.
+ */
+fun <S : Styled> S.textDirection(direction: TextDirection): S = apply { style.textDirection = direction }

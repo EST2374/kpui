@@ -85,6 +85,8 @@ fun main(args: Array<String>) {
         // The last card is below what fits: scroll the page to its end.
         window.window.scroll(550f, 400f, 0f, 2000f)
     }
+    // The gallery as an interface in Arabic or Hebrew would lay it out: every box mirrored.
+    shot("gallery-rtl", 1100, 760, ThemeMode.Light, view = { RightToLeft(GalleryView()) })
     shot("gallery-selection", 1100, 760, ThemeMode.Light) { window ->
         // Text in two directions in the name field, and six steps to the right on screen from
         // its start with Shift held: through "abc ", into the Hebrew word at its left end and two
@@ -136,6 +138,14 @@ fun main(args: Array<String>) {
     overlayShots(::shot)
     appShots(::shot)
     launcherShots(::shot)
+}
+
+/** [inner] in a box that runs from the right, as `textDirection(TextDirection.Rtl)` at a root does. */
+private class RightToLeft(private val inner: View) : View() {
+    override fun render(): Element = div {
+        textDirection(TextDirection.Rtl); sizeFull()
+        child(inner)
+    }
 }
 
 /**
@@ -373,6 +383,20 @@ private fun overlayShots(shot: Shot) {
     }
     shot("gallery-menu", 1100, 760, ThemeMode.Light, { GalleryView() }, menu)
     shot("gallery-menu-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, menu)
+    val submenu: (HeadlessWindow) -> Unit = { window ->
+        // The pointer rested on "Move to", went on into its submenu and rests on "Older",
+        // whose own submenu opened in turn.
+        atEnd(window)
+        window.clickText("Menu")
+        window.hoverText("Move to")
+        window.advance(300)
+        window.renderPng()
+        window.hoverText("Older")
+        window.advance(300)
+        window.renderPng()
+    }
+    shot("gallery-submenu", 1100, 760, ThemeMode.Light, { GalleryView() }, submenu)
+    shot("gallery-submenu-dark", 1100, 760, ThemeMode.Dark, { GalleryView() }, submenu)
     shot("gallery-dialog", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
         atEnd(window)
         window.clickText("Dialog")
@@ -384,6 +408,34 @@ private fun overlayShots(shot: Shot) {
         window.renderPng()
         window.advance(600)
         window.renderPng()
+    }
+    // Popups come in and go out with motion (roadmap I3b). A thousand times slower than it
+    // is, a quarter of the way in stands still long enough for a picture: the menu faint and
+    // a little above its place, the dialog and its scrim faint and a little below it.
+    fun slowly(window: HeadlessWindow) {
+        window.window.themes = Themes(light = Theme.light().copy(motion = Motion().scaled(1000f)), mode = ThemeMode.Light)
+        window.renderPng()
+    }
+    shot("gallery-menu-entering", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        slowly(window)
+        atEnd(window)
+        window.clickText("Menu")
+        window.advance(37_500)
+    }
+    shot("gallery-dialog-entering", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        slowly(window)
+        atEnd(window)
+        window.clickText("Dialog")
+        window.advance(50_000)
+    }
+    // The dialog a third of its way out, after Escape: still painted, nothing of it to press.
+    shot("gallery-dialog-leaving", 1100, 760, ThemeMode.Light, { GalleryView() }) { window ->
+        atEnd(window)
+        window.clickText("Dialog")
+        window.renderPng()
+        slowly(window)
+        window.window.keyDown(Keys.Escape)
+        window.advance(100_000)
     }
     val sheet: (HeadlessWindow) -> Unit = { window ->
         atEnd(window)
@@ -532,6 +584,39 @@ private fun appShots(shot: Shot) {
     }
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
+    // kpui's own contact editor (T7): a contact with two numbers, a new one being typed with an
+    // e-mail address, and the question before a contact is deleted.
+    fun contactEditor(name: String, mode: ThemeMode, id: Long?, deleting: Boolean = false) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = PhoneTab.Contacts }
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            model.edit(model.contacts.contacts.firstOrNull { it.id == id })
+            window.advance(0)
+            if (id == null) {
+                window.click("editor-name")
+                window.window.textInput("Nora Lang")
+                window.click("editor-number-0")
+                window.window.textInput("0660 1234567")
+                window.click("editor-star")
+                window.click("editor-add-email")
+                window.advance(0)
+                window.window.textInput("nora@example.org")
+                window.advance(200)
+            }
+            if (deleting) {
+                window.click("editor-delete")
+                // Past the dialog's way in.
+                window.advance(400)
+            }
+        }
+    }
+    contactEditor("phone-contact-edit", ThemeMode.Light, 2)
+    contactEditor("phone-contact-new-dark", ThemeMode.Dark, null)
+    contactEditor("phone-contact-delete", ThemeMode.Light, 2, deleting = true)
     // The dial pad (T1): typing "26" suggests the names it spells and the numbers holding it.
     fun keypad(name: String, mode: ThemeMode, keys: String) {
         val model = PhoneModel(object : PlatformAsker {

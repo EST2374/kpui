@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
+import kotlin.math.cbrt
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -214,6 +215,9 @@ fun interface Easing {
     companion object {
         val Linear = Easing { it }
         val EaseOut = Easing { 1f - (1f - it) * (1f - it) * (1f - it) }
+
+        /** Slow at first and faster towards the end: for what leaves. [EaseOut] run backwards. */
+        val EaseIn = Easing { it * it * it }
         val EaseInOut = Easing { if (it < 0.5f) 4f * it * it * it else 1f - 4f * (1f - it) * (1f - it) * (1f - it) }
     }
 }
@@ -354,6 +358,16 @@ class Window(private val host: WindowHost, private val root: View) {
     private var statesHolders = 0
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
+
+    /** The innermost element under the pointer, or `null`: what tells a pointer that moved on from one that rests. */
+    internal var pointerOn: ElementId? = null
+        private set
+
+    /**
+     * The anchors of the popovers that [Popover.show] or [Popover.hide] hold against the
+     * pointer: they are painted again when the pointer moves on, to let go.
+     */
+    internal val heldPopovers = ArrayList<ElementId>()
     private var pressed: List<ElementId> = emptyList()
     // Set by holdPress: the press stays a drag and never becomes a scroll.
     private var pressHeld = false
@@ -670,8 +684,16 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Asks the host for a frame without touching any view; safe from any thread. */
     internal fun scheduleFrame() {
+        if (askedNanos == 0L) askedNanos = max(1L, nowNanos())
         if (!disposed) host.requestFrame()
     }
+
+    // When the first frame since the last one was asked for ([scheduleFrame]): the time of the
+    // change that frame shows, such as a popover closing. 0 for none.
+    @Volatile private var askedNanos = 0L
+
+    // [askedNanos] as the frame being drawn took it, or 0.
+    private var changedNanos = 0L
 
     /** Called by [Entity.notify] for every window that shows the entity. */
     internal fun notified(entity: Entity) {
@@ -867,6 +889,10 @@ class Window(private val host: WindowHost, private val root: View) {
         dependents.clear()
         multiShown.clear()
         uncachedCaches.clear()
+        // The pictures of popovers on their way out hold on to text layouts and images.
+        transitions.clear()
+        heldPopovers.clear()
+        leaving.clear()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -946,6 +972,8 @@ class Window(private val host: WindowHost, private val root: View) {
         this.scale = scale
         layoutEngine.pixel = 1f / scale
         frameTimeNanos = timeNanos
+        changedNanos = askedNanos
+        askedNanos = 0L
         frame++
         animating = false
         markChanges()
@@ -1067,6 +1095,8 @@ class Window(private val host: WindowHost, private val root: View) {
             statesHolders++
         }
     }
+
+    internal fun stateOrNull(id: ElementId): ElementState? = states[id]
 
     fun state(id: ElementId): ElementState {
         var state = states[id]
@@ -2158,14 +2188,39 @@ class Window(private val host: WindowHost, private val root: View) {
         deferred.add(DeferredPopover(popover, anchor, currentHitbox, currentClip))
     }
 
+    // The way in and out of every popover that is open or going out and has a motion, by the
+    // popover's id; and those going out, in the order they were open in, which they keep.
+    private val transitions = HashMap<ElementId, PopoverTransition>()
+    private val leaving = ArrayList<PopoverTransition>()
+
+    // Which side of its anchor each popover placed beside one went to in this frame: `true`
+    // for the right.
+    private val popoverSides = HashMap<ElementId, Boolean>()
+
+    /**
+     * The operations of the scene that show popovers on their way out. They are a picture of
+     * what was there: nothing in them takes input, and [find] leaves them out.
+     */
+    internal var leavingOpsStart = 0
+        private set
+    internal var leavingOpsEnd = 0
+        private set
+
     /**
      * Lays out and paints the popovers deferred in this frame after the tree, so that they are
      * above it and their hitboxes come first; popovers inside popovers come after their parents.
      * Each hangs from the hitbox around its anchor, so focus and events go on from it there.
+     * Those that closed since the last frame are painted on their way out, above the open ones.
      */
     private fun paintPopovers(): List<OpenPopover> {
-        if (deferred.isEmpty()) return emptyList()
+        leavingOpsStart = 0
+        leavingOpsEnd = 0
+        if (deferred.isEmpty()) {
+            if (transitions.isNotEmpty()) paintLeavingPopovers()
+            return emptyList()
+        }
         val open = ArrayList<OpenPopover>(deferred.size)
+        if (popoverSides.isNotEmpty()) popoverSides.clear()
         val window = Rect(0f, 0f, width, height)
         val safe = SystemAppearance.safeArea
         val margin = POPOVER_MARGIN
@@ -2174,6 +2229,7 @@ class Window(private val host: WindowHost, private val root: View) {
             max(0f, width - safe.horizontal - 2 * margin), max(0f, height - safe.vertical - 2 * margin),
         )
         val sheet = Rect(0f, safe.top + margin, width, max(0f, height - safe.top - margin))
+        val preference = SystemAppearance.motion
         // Grows while popovers inside popovers are deferred.
         var i = 0
         while (i < deferred.size) {
@@ -2191,25 +2247,95 @@ class Window(private val host: WindowHost, private val root: View) {
                     Placement.Start -> window
                     else -> anchored
                 }
+                // A popover beside an entry of a popover that is itself beside its anchor goes on
+                // the way that one went: a submenu that turned left for lack of room does not
+                // have its own submenu fold back over the menu it came from.
+                var placement = popover.placement
+                val beside = placement == Placement.RightStart || placement == Placement.LeftStart
+                if (beside) {
+                    var around = id.parent
+                    while (around != null) {
+                        val right = popoverSides[around]
+                        if (right != null) {
+                            placement = if (right) Placement.RightStart else Placement.LeftStart
+                            break
+                        }
+                        around = around.parent
+                    }
+                }
                 var node = popover.layoutBox(this, area, layoutEngine, area.height)
-                var placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
+                var placed = placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 if (placed.height < node.height - 0.5f) {
                     node = popover.layoutBox(this, area, layoutEngine, placed.height)
-                    placed = placePopover(popover.placement, entry.anchor, node.width, node.height, area, window, popover.gap)
+                    placed = placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
-                // A sheet slides up as it opens and moves with a finger that pulls it down (a
-                // drawer from and to the left); its scrim fades with it. Laid out first, so that
-                // its size is known.
+                if (beside) popoverSides[id] = placed.x >= entry.anchor.x
+                // A sheet moves with a finger that pulls it down (a drawer to the left), and
+                // every popover with a motion is on its way in for its first frames; a scrim
+                // fades with either. Laid out first, so that the box's size is known.
                 val slide = popover.slideSize(node)
-                val pulled = popover.sheetOffset(this) + popover.sheetEntering(this, slide)
-                popover.fadeScrim(pulled, slide)
-                val shift = popover.pulledBy(pulled)
+                val pulled = popover.sheetOffset(this)
+                var shiftX = if (popover.sideways) -pulled else 0f
+                var shiftY = if (popover.sideways) 0f else pulled
+                var shown = 1f
+                // How far the motion has the picture from where the box is.
+                var movedX = 0f
+                var movedY = 0f
+                val transition = enterPopover(id, popover, preference)
+                if (transition != null) {
+                    aimPopover(transition, placement, entry.anchor, placed, node)
+                    shown = transition.shown
+                    // By whole device pixels, as pictures move.
+                    movedX = wholePixel(transition.awayX * (1f - shown))
+                    movedY = wholePixel(transition.awayY * (1f - shown))
+                    if (!transition.fades) {
+                        // What slides in from an edge is where it is seen, hitboxes and all: a
+                        // press where a sheet has not arrived yet is not one on its buttons.
+                        shiftX += movedX
+                        shiftY += movedY
+                        movedX = 0f
+                        movedY = 0f
+                    }
+                }
+                popover.fadeScrim(shown * popover.pulledScrim(pulled, slide))
                 // The scrim belongs to nothing below it: hovering it hovers nothing there.
                 currentHitbox = -1
                 popover.layoutScrim(this, layoutEngine)?.paint(Point.Zero, this)
                 currentHitbox = entry.parentHitbox
                 val boxFirst = hitboxes.size
-                popover.box.paint(Point(placed.x - node.x + shift.x, placed.y - node.y + shift.y), this)
+                val fading = transition != null && transition.fades && shown < 1f
+                if (transition != null && fading && transition.grows) {
+                    // With the box where a finger pulled it to, if one did.
+                    transition.originX += shiftX
+                    transition.originY += shiftY
+                    scene.pushLayer(shown, transition.size, transition.originX, transition.originY)
+                } else if (fading) {
+                    scene.pushLayer(shown)
+                }
+                val opStart = scene.size
+                val floatStart = scene.floatCount
+                val intStart = scene.intCount
+                val objectStart = scene.objectCount
+                popover.box.paint(Point(placed.x - node.x + shiftX, placed.y - node.y + shiftY), this)
+                if (transition != null) {
+                    // What it drew is what goes out, should it be closed in the next frame:
+                    // then there are no elements to paint any more.
+                    if (transition.outMillis > 0) {
+                        transition.picture.assign(scene, opStart, floatStart, intStart, objectStart)
+                        transition.pictured = true
+                        transition.shiftX = shiftX
+                        transition.shiftY = shiftY
+                        transition.scrim = popover.scrimFill
+                    } else if (transition.pictured) {
+                        transition.picture.clear()
+                        transition.pictured = false
+                    }
+                    // What fades travels a few pixels at most: its hitboxes are in place from
+                    // the first frame, where a press is meant for them, and only the picture
+                    // moves. The views in it have taken their own pictures by now, in place.
+                    if (movedX != 0f || movedY != 0f) scene.translate(movedX, movedY, scale, opStart, floatStart)
+                }
+                if (fading) scene.popLayer()
                 val boxId = popover.box.idOrNull ?: continue
                 val anchorId = popover.parent?.idOrNull?.takeIf { hitboxes.indexOf(it) in 0 until boxFirst }
                 open.add(OpenPopover(id, popover, boxId, anchorId, boxFirst, hitboxes.size, restoreFocus = null))
@@ -2220,7 +2346,241 @@ class Window(private val host: WindowHost, private val root: View) {
                 currentHitbox = -1
             }
         }
+        if (transitions.isNotEmpty()) paintLeavingPopovers()
         return open
+    }
+
+    /**
+     * The transition of the open popover [id] in this frame, moved on by the time since the
+     * last one; `null` if it has no motion. One that was on its way out turns back.
+     */
+    private fun enterPopover(id: ElementId, popover: Popover, preference: MotionPreference): PopoverTransition? {
+        val motion = popover.motion
+        var inMillis = motion.inMillis
+        var outMillis = motion.outMillis
+        var kind = motion.kind
+        if (preference == MotionPreference.None) {
+            inMillis = 0
+            outMillis = 0
+        } else if (preference == MotionPreference.Reduced) {
+            kind = PopoverMotion.FADE
+            inMillis = min(inMillis, REDUCED_MOTION_MILLIS)
+            outMillis = min(outMillis, REDUCED_MOTION_MILLIS)
+        }
+        var transition = transitions[id]
+        if (transition == null) {
+            if (inMillis <= 0 && outMillis <= 0) return null
+            transition = PopoverTransition(id)
+            transitions[id] = transition
+            // What is open in the window's first frame comes with the window. Anything else is
+            // a frame's time on its way in the frame it opens in, which is not spent on nothing.
+            transition.progress = if (inMillis <= 0 || frame <= 1L) 1f else min(1f, FIRST_FRAME_MILLIS / inMillis)
+        } else {
+            if (transition.leaving) {
+                transition.leaving = false
+                leaving.remove(transition)
+            }
+            if (transition.progress < 1f) {
+                val elapsed = (frameTimeNanos - transition.lastNanos) / 1_000_000f
+                transition.progress = if (inMillis <= 0) 1f else min(1f, transition.progress + elapsed / inMillis)
+            }
+        }
+        if (transition.progress < 1f) animating = true
+        transition.lastNanos = frameTimeNanos
+        transition.frame = frame
+        transition.outMillis = outMillis
+        transition.kind = kind
+        transition.distance = motion.distance
+        transition.from = motion.from
+        transition.fling = 0f
+        transition.rate = 1f
+        return transition
+    }
+
+    /**
+     * Sets where the popover of [transition] comes from and goes to, now that it is [placed]:
+     * out of the side of its anchor it ended up on, or the edge of the window it lies along.
+     */
+    private fun aimPopover(transition: PopoverTransition, placement: Placement, anchor: Rect, placed: Rect, node: LayoutNode) {
+        val slides = transition.kind == PopoverMotion.SLIDE
+        var x = 0f
+        var y = 0f
+        var size = node.height
+        when (placement) {
+            Placement.Center, Placement.Bottom -> y = 1f
+            Placement.Top -> {
+                y = if (slides) -1f else 1f
+                size += placed.y
+            }
+            Placement.Start -> {
+                x = -1f
+                size = node.width
+            }
+            Placement.RightStart, Placement.LeftStart -> {
+                x = if (placed.x >= anchor.right) -1f else 1f
+                size = node.width
+            }
+            else -> y = if (placed.y >= anchor.bottom) -1f else 1f
+        }
+        val distance = when (transition.kind) {
+            PopoverMotion.SLIDE -> size
+            PopoverMotion.SHIFT -> transition.distance
+            else -> 0f
+        }
+        transition.awayX = x * distance
+        transition.awayY = y * distance
+        if (transition.kind != PopoverMotion.GROW) return
+        // What grows does so out of the side that faces its anchor, at the point nearest the
+        // anchor's middle, or around its own middle where it hangs from none.
+        val middleX = placed.x + node.width / 2f
+        val middleY = placed.y + node.height / 2f
+        when (placement) {
+            Placement.Center -> {
+                transition.originX = middleX
+                transition.originY = middleY
+            }
+            Placement.Top -> {
+                transition.originX = middleX
+                transition.originY = placed.y
+            }
+            Placement.Bottom -> {
+                transition.originX = middleX
+                transition.originY = placed.y + node.height
+            }
+            Placement.Start -> {
+                transition.originX = placed.x
+                transition.originY = middleY
+            }
+            Placement.RightStart, Placement.LeftStart -> {
+                transition.originX = if (placed.x >= anchor.right) placed.x else placed.x + node.width
+                transition.originY = (anchor.y + anchor.height / 2f).coerceIn(placed.y, placed.y + node.height)
+            }
+            else -> {
+                transition.originX = (anchor.x + anchor.width / 2f).coerceIn(placed.x, placed.x + node.width)
+                transition.originY = if (placed.y >= anchor.bottom) placed.y else placed.y + node.height
+            }
+        }
+    }
+
+    /**
+     * Sends the popovers that were open in the last frame and are not in this one on their way
+     * out, and paints those on it: the picture of their last frame, moving and fading, without
+     * hitboxes. So nothing in them can be pressed, a modal one's scrim takes nothing, focus is
+     * back where it was, and nobody is asked to close them again.
+     */
+    private fun paintLeavingPopovers() {
+        for (k in openPopovers.indices) {
+            val transition = transitions[openPopovers[k].id] ?: continue
+            if (transition.frame == frame || transition.leaving) continue
+            // No motion where there is nothing to show it with or on: no way out, no picture, a
+            // native view in it (which the host would have to keep), or its view left with it.
+            if (transition.outMillis <= 0 || !transition.pictured || transition.progress <= 0f ||
+                transition.picture.has(Scene.PLATFORM_VIEW) || !viewStays(transition.id)
+            ) {
+                forgetPopover(transition)
+                continue
+            }
+            // A sheet that a finger pulled away goes on from where the finger had it, and no
+            // slower than the finger was.
+            val away = abs(transition.awayX) + abs(transition.awayY)
+            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
+                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
+                transition.progress = 1f - cbrt(gone)
+                val left = 1f - transition.progress
+                val own = 3f * left * left / transition.outMillis
+                val finger = transition.fling / 1000f
+                transition.rate = if (finger > own) min(MAX_FLING_RATE, finger / max(own, 1e-6f)) else 1f
+            }
+            transition.leaving = true
+            // Its way out starts when it was closed, not when it was last painted open: a window
+            // draws nothing while a popover rests (on a phone, under a mouse that keeps still),
+            // so that can be seconds before. Without a time for the close, the frame it closes
+            // in counts one frame's time at most, as on the way in.
+            val closed = changedNanos
+            transition.lastNanos = max(
+                transition.lastNanos,
+                if (closed in 1L..frameTimeNanos) closed else frameTimeNanos - FIRST_FRAME_NANOS,
+            )
+            leaving.add(transition)
+        }
+        if (leaving.isEmpty()) return
+        leavingOpsStart = scene.size
+        var k = 0
+        while (k < leaving.size) {
+            val transition = leaving[k]
+            val elapsed = (frameTimeNanos - transition.lastNanos) / 1_000_000f
+            transition.lastNanos = frameTimeNanos
+            transition.progress -= elapsed / transition.outMillis * transition.rate
+            if (transition.progress <= 0f) {
+                leaving.removeAt(k)
+                forgetPopover(transition)
+                continue
+            }
+            k++
+            val shown = transition.shown
+            val scrim = transition.scrim
+            // In the frame it closes in no time has passed yet, and nothing has faded.
+            val whole = shown >= 1f
+            if (scrim != null) {
+                if (!whole) scene.pushLayer(shown)
+                scene.fill(0f, 0f, width, height, scrim)
+                if (!whole) scene.popLayer()
+            }
+            val x = wholePixel(transition.awayX * (1f - shown))
+            val y = wholePixel(transition.awayY * (1f - shown))
+            if (x != transition.shiftX || y != transition.shiftY) {
+                transition.picture.translate(x - transition.shiftX, y - transition.shiftY, scale)
+                transition.shiftX = x
+                transition.shiftY = y
+            }
+            val fading = transition.fades && !whole
+            if (fading) {
+                if (transition.grows) {
+                    scene.pushLayer(shown, transition.size, transition.originX, transition.originY)
+                } else {
+                    scene.pushLayer(shown)
+                }
+            }
+            scene.append(transition.picture)
+            if (fading) scene.popLayer()
+            animating = true
+        }
+        leavingOpsEnd = scene.size
+    }
+
+    private fun forgetPopover(transition: PopoverTransition) {
+        transitions.remove(transition.id)
+        // The picture holds on to text layouts and images.
+        transition.picture.clear()
+        transition.pictured = false
+    }
+
+    /** Whether the view around the element [id] is still in the window after this frame's layout. */
+    private fun viewStays(id: ElementId): Boolean {
+        var current: ElementId? = id
+        var cache: ViewCache? = null
+        while (current != null && cache == null) {
+            if (current.key is View) cache = viewCaches[current] ?: return false
+            current = current.parent
+        }
+        // As [dropUnusedViews] will find it: replaced without being taken in again, or left out.
+        while (cache != null) {
+            if (!cache.registered) return false
+            val outer = cache.parentCache
+            if (outer?.holds(cache) != true && goneCaches.contains(cache)) return false
+            cache = outer
+        }
+        return true
+    }
+
+    private fun wholePixel(distance: Float): Float = (distance * scale).roundToInt() / scale
+
+    /**
+     * Called when a finger lets go of a sheet to close it, at [speed] in the sheet's own sizes a
+     * second: its way out starts where the finger had it, and is no slower than the finger was.
+     */
+    internal fun popoverLetGo(id: ElementId, speed: Float) {
+        transitions[id]?.fling = max(0f, speed)
     }
 
     /**
@@ -2244,11 +2604,16 @@ class Window(private val host: WindowHost, private val root: View) {
         closedByPress.clear()
         for (new in open) {
             val old = before.firstOrNull { it.id == new.id }
-            if (old != null) {
-                new.restoreFocus = old.restoreFocus
+            if (old != null) new.restoreFocus = old.restoreFocus
+            // One that shows by itself takes focus when it was asked to ([Popover.show]), which
+            // can be after the pointer opened it.
+            val asked = new.popover.takesFocusNow(this)
+            if (old != null && !asked) continue
+            if (!new.popover.takesFocus && !asked) {
+                // Focus that a press puts into it later goes back to its anchor, if that takes it.
+                new.restoreFocus = new.anchorId?.takeIf { elementOf(it)?.focusable == true }
                 continue
             }
-            if (!new.popover.takesFocus) continue
             new.restoreFocus = focused
             var target: ElementId? = null
             for (k in new.boxFirst until new.boxEnd) {
@@ -2855,6 +3220,16 @@ class Window(private val host: WindowHost, private val root: View) {
         val chain = mouse?.let { hoverChainAt(it) } ?: emptyList()
         val now = HashSet<ElementId>(chain.size)
         for (hitbox in chain) now.add(hitbox.id)
+        val on = chain.firstOrNull()?.id
+        if (on != pointerOn) {
+            // A popover that a key opened or closed over the pointer's wish hears of the move.
+            pointerOn = on
+            for (k in heldPopovers.indices.reversed()) {
+                val id = heldPopovers[k]
+                // Its menu may be gone since.
+                if (hitboxes.indexOf(id) < 0) heldPopovers.removeAt(k) else invalidate(id)
+            }
+        }
         if (now != hovered) {
             val before = hovered
             hovered = now
@@ -3358,17 +3733,15 @@ class Window(private val host: WindowHost, private val root: View) {
     /** The bindings that match [typed] on [chain], in the order they get their turn. */
     private fun matchKeys(chain: List<Hitbox>, typed: List<KeyEvent>, longer: Boolean): List<KeyMatch> {
         val reach = reachOf(chain)
-        return matchBindings(keymaps, typed, longer, rootLevel(chain, reach)) { contextLevel(chain, reach, it) }
+        val contexts = keyContextsOf(chain)
+        return matchBindings(keymaps, typed, longer, rootLevel(chain, reach)) { it.level(contexts, reach) }
     }
 
     /** Where bindings without a context get their turn: at the outermost element, if keys get there. */
     private fun rootLevel(chain: List<Hitbox>, reach: Int): Int = if (reach == chain.size) maxOf(0, reach - 1) else -1
 
-    /** The innermost element within [reach] that has [context], or -1. */
-    private fun contextLevel(chain: List<Hitbox>, reach: Int, context: String): Int {
-        for (i in 0 until reach) if (chain[i].element.keyContexts?.contains(context) == true) return i
-        return -1
-    }
+    /** The key contexts of each element of [chain], for the conditions of bindings to ask. */
+    private fun keyContextsOf(chain: List<Hitbox>): List<List<String>?> = chain.map { it.element.keyContexts }
 
     private val keymaps: Array<Keymap> get() = arrayOf(Kpui.keymap, keymap)
 
@@ -3422,6 +3795,7 @@ class Window(private val host: WindowHost, private val root: View) {
             handler(event)
             if (!event.propagating) return true
         }
+        if (!keyBelongsToFocus(event) && accessKey(event)) return true
         val key = event.key
         val modifiers = event.modifiers
         val plain = !modifiers.primary && !modifiers.alt && !modifiers.shift
@@ -3450,6 +3824,35 @@ class Window(private val host: WindowHost, private val root: View) {
         if (key == Keys.Tab && !modifiers.primary && !modifiers.alt) {
             moveFocus(forward = !modifiers.shift)
             return true
+        }
+        return false
+    }
+
+    /**
+     * Gives [event] to the first element painted in the last frame that asked for it with
+     * [Div.onAccessKey], wherever focus is. Under a modal popover only what is inside it
+     * counts: nothing behind a dialog can be used, by a key as little as by a press.
+     */
+    private fun accessKey(event: KeyEvent): Boolean {
+        var first = 0
+        for (k in openPopovers.indices.reversed()) {
+            val open = openPopovers[k]
+            if (!open.popover.modal) continue
+            // Popovers inside a modal one come after it, as everything painted later does.
+            first = open.boxFirst
+            break
+        }
+        for (i in first until hitboxes.size) {
+            val element = hitboxes.elements[i] ?: continue
+            val keys = element.accessKeys ?: continue
+            if (!element.enabled) continue
+            for (k in keys.indices) {
+                if (!keys[k].first.matches(event)) continue
+                // What the key opens shows where the next keys go.
+                focusVisible = true
+                keys[k].second()
+                return true
+            }
         }
         return false
     }
@@ -3657,12 +4060,13 @@ class Window(private val host: WindowHost, private val root: View) {
         // Every binding that applies, in the order bindings get their turn (see matchBindings).
         val applying = ArrayList<KeyMatch>()
         val maps = keymaps
+        val contexts = keyContextsOf(chain)
         for (k in maps.indices.reversed()) {
             val bindings = maps[k].bindings
             for (i in bindings.indices.reversed()) {
                 val binding = bindings[i]
-                val context = binding.context
-                val level = if (context == null) root else contextLevel(chain, reach, context)
+                val condition = binding.condition
+                val level = if (condition == null) root else condition.level(contexts, reach)
                 if (level >= 0) applying.add(KeyMatch(binding, level, complete = true))
             }
         }
@@ -3955,6 +4359,16 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Room a popover keeps from the window's edges, in logical pixels. */
         const val POPOVER_MARGIN = 8f
+
+        /** How long a popover fades at most when the system asks for less motion, see [MotionPreference.Reduced]. */
+        const val REDUCED_MOTION_MILLIS = 100
+
+        /** How far on its way a popover is in the frame it opens or closes in: the time of a frame at 60 Hz. */
+        const val FIRST_FRAME_MILLIS = 16f
+        private const val FIRST_FRAME_NANOS = (FIRST_FRAME_MILLIS * 1_000_000f).toLong()
+
+        /** How many times quicker than its own way out a flicked sheet leaves at most. */
+        const val MAX_FLING_RATE = 4f
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L

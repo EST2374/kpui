@@ -19,6 +19,26 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   says which (`renderer`, a `BrowserRenderer`) and takes `open(renderer = ...)` or `?webgl` and
   `?cpu` in the page's address to start further down. A lost WebGL context is built again
   when the browser gives it back. `drawsWithGpu` is true for WebGL too.
+- Menus as desktop programs have them (the rest of roadmap A2). `kpui-components`:
+  `MenuScope.submenu(label) { }` hangs a menu from an entry and keeps its own state; `item`,
+  `action`, `submenu` and `MenuBarScope.menu` take a `mnemonic`, the underlined letter that
+  chooses an entry in an open menu and, with Alt, opens a bar's menu from anywhere in the
+  window; F10 opens a bar's first menu. `commandPalette` highlights the letters that matched.
+  Style rule `menu.submenu`. `kpui-core`: `Div.onAccessKey(keys) { }` gives an element a key
+  from anywhere in its window; `Text.underline(start, end, color)` and `Text.highlight(start,
+  end, color)` mark part of a text; `popoverOnHover` has `lingerMillis`, and `Popover.show`,
+  `hide` and `isShowing` open, close and ask about a popover that shows by itself. A popover
+  beside an entry of a popover that is beside its anchor now goes to the same side.
+- Popups move in and out instead of appearing and vanishing (roadmap I3b). `kpui-core`:
+  `PopoverMotion` (`fade`, `shift`, `slide`, `None`) and `Popover.motion(...)` say how a
+  popover comes in and goes out; one that is told nothing fades out of its anchor's side, a
+  modal sheet or drawer slides, one shown on hover fades. A popover takes input from its first
+  frame and none on its way out, where `Window.find` no longer lists it. `Easing.EaseIn`.
+  `SystemAppearance.motion` (`MotionPreference`: `Full`, `Reduced`, `None`) is the system's
+  wish for less motion, set on Android, in the browser and on the JVM desktop.
+  `kpui-components`: `Theme.motion` (`Motion`) holds the motions of tooltips, menus, dialogs
+  (and the command palette) and sheets (and drawers); `Motion.None` and `scaled` change all.
+  `Theme`'s constructor and `copy` have the new parameter at their end.
 - `kpui-components`: `snackbar(message, action, onAction)`, a short message at the bottom of its
   box with at most one action ("Moved to trash · Undo"), in the palette's colours turned round;
   it shows while it is in the tree, so the model decides how long it stays. `floating = false`
@@ -48,6 +68,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The example apps ask before they delete: photos and videos (to the trash, for good, emptying
   the trash), files, notes, alarms, the calculator's history and weather places each get a
   dialog with Cancel first (`confirmDialog` in the apps' `Confirm.kt`).
+- `kpui-core`: carets go by characters as a reader counts them. A letter with combining
+  accents, an emoji of several code points (skin tones, families, keycaps) and a flag are one
+  step of an arrow key, one click target, one press of Delete and never cut by a line break or
+  an ellipsis, whatever glyphs the font has for them; Backspace takes a whole emoji but only
+  the last mark of a letter; word steps and double clicks take a word's accents with it. New:
+  `Graphemes` (`isBoundary`, `next`, `previous`, `floor`, `count`, `backspace`), Unicode's
+  extended grapheme clusters with the data of Unicode 17.0, for code that keeps a caret of its
+  own. `TextLayout.moveCaret`'s default steps by them too.
 - `kpui-components`: `iconButton(icon, label)`, a round button with an icon and no text, as
   tall as a button and sized with `size` and `p` (the icon fills it inside its padding);
   `selected` draws the icon in the accent colour, `filled` fills it instead of outlining it.
@@ -72,9 +100,21 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   groups and the database client's tables use it.
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
+- `kpui-core`: a key binding's context can be a condition, as in GPUI's keymaps:
+  `bind("ctrl-d", DeleteLine, context = "Editor && !ReadOnly")`, `"Editor || Terminal"`,
+  `"Workspace > Editor"` (inside, however deep), and `"mode == insert"` or `"mode != insert"`
+  for a context with a value, which an element gives itself with the new
+  `keyContext("mode", "insert")`. `!` and `!=` speak of the whole focus path. A context that
+  cannot be read fails when the binding is made. A key context's name may no longer contain
+  `!`, `&`, `|`, `(`, `)`, `>` or `=`.
 - The camera example records videos (with sound, a light, the self-timer and the volume
   keys), has an exposure slider beside the focus ring and a level with the grid; a swipe
   across the preview changes between photo and video, one up or down turns the camera.
+- Chains take conditions: `applyIf(condition) { }` runs its block on the element when the
+  condition holds and `applyNotNull(value) { }` when the value is there, and both return the
+  element, so the chain goes on (`kpui-core`; GPUI's `when` and `when_some`). The spacing
+  scale takes parts of a step: `gap(1.5f)`, `p(0.5f)`, `rounded(1.5f)` and the others
+  (`kpui-components`).
 - `kpui-core`: a terminal (roadmap K14). `Terminal` keeps a grid of cells with a scrollback and
   understands what `xterm` does (cursor moves, erasing, scroll regions, 16, 256 and 24-bit
   colours, the alternate screen, bracketed paste, mouse reports); `terminalGrid(terminal)`
@@ -85,6 +125,31 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   children, so content that shows again under the same id finds it. `navHost` uses it: a
   screen below the top shows as it was left (where it was scrolled to) when the screens above
   it close, while a replaced screen, or one pushed where another was, starts afresh.
+- `kpui-core`: a terminal's cursor blinks while its grid has the focus, as a text field's
+  caret does. A program that asks for a steady cursor gets one (DECSCUSR, private mode 12;
+  `Terminal.cursorBlinks` says which), and `terminalGrid(terminal) { cursorBlink(false) }`
+  keeps it steady whatever the program says.
+- `kpui-core`: a terminal grid draws line-drawing and block characters itself (U+2500 to
+  U+259F, but for the three diagonals) instead of taking them from the font: frames, tables
+  and bars have no gaps between rows or cells and sharp lines at every scale.
+- `kpui-core`: a terminal wraps its lines anew when its width changes, the scrollback's too:
+  a narrower one loses nothing, a wider one joins what it broke, and the cursor stays on its
+  character. `Terminal.resize` cut the lines before. The alternate screen is still cut, and a
+  grid drops its selection.
+- `textDirection(TextDirection.Rtl)` mirrors the boxes too: a row fills from the right,
+  start and end of `justify` and `items` swap sides, a grid's first column is the rightmost,
+  and left and right swap in paddings, margins, borders, corners and absolute insets.
+  `LayoutNode.rtl` says so to the layout engine.
+- `TextSpan.hover { }` and `TextSpan.active { }`: a link inside a text looks its own way while
+  the pointer is over it and while it is pressed, on every line it is on, without its view
+  rendering again. The gallery's link shows it.
+- Popups can grow into place (the rest of roadmap I3b). `kpui-core`: `PopoverMotion.grow(in,
+  out, from)` fades and grows a popover from a part of its size out of the side that faces its
+  anchor, or around its middle; `Scene.pushLayer(opacity, scale, originX, originY)` and
+  `SceneVisitor.pushLayer` with the same arguments draw a layer's picture at another size;
+  `DrawOp.PushLayer` carries them. `kpui-gpu`: `GpuFrame.layerScale`, `layerOriginX` and
+  `layerOriginY`. `kpui-components`: `Theme.motion` lets menus unfold from 95 % and dialogs grow
+  from 96 % instead of travelling a few pixels.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
@@ -107,6 +172,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   library of the machine that built it, so on Windows it draws when built there.
   `KPUI_WGPU_BACKEND=dx12` (or `vulkan`, `metal`, `gl`; the property `kpui.wgpu.backend`)
   makes wgpu draw with that graphics API instead of the one it prefers.
+- `kpui-core`: stretches of a text in their own look. `text("Saved 12 files").span(6, 8) { bold() }`
+  and `text { append("Read "); span("the guide") { textColor(accent); underline() } }` give a
+  part of a `Text` its own colour, weight, slant, family, underline, strikethrough or
+  background (`TextSpan`); the text stays one paragraph that is shaped once and wraps where a
+  line is full. `Text.content` grows with `append`. For text systems: `StyleRun` and
+  `TextSystem.layout(text, style, runs, ...)`, whose default draws one look (experimental).
+  A span with `onClick { }` is a link inside the text: clicks and taps on its characters, a hand
+  for the pointer, Tab and Enter, a focus ring; `id(key)` names it for `window.click(key)`.
+- `kpui-core`: paragraphs that run right to left. `textDirection(TextDirection.Rtl)` (inherited,
+  `TextStyle.direction`) starts a paragraph at the right edge: start is the right side, the
+  ellipsis is at the left, a one-line text field keeps its text at the right; `Auto` goes by
+  each paragraph's first letter. `TextShaper.shape` has a variant with `rtl` (the default
+  ignores it), `TextLine.isRtl` says which way a line runs. The spaces a line ends in now take
+  the paragraph's direction after a right-to-left word too (Unicode's rule L1).
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.
