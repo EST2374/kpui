@@ -86,6 +86,9 @@ in parallel on branches of their own.
    which the weather and messages apps say in words ("Fetching the weather..."); a canvas
    that moves by itself has `frameTimeNanos` and `nextFrame()` for it. `ProgressCircleTest`,
    the components page "Slider and progress".
+   And `badge`, a count or a dot on an icon or a navigation item; a button reads the label
+   of what only shows in it (a badge's "3 unread") as part of its own. `BadgeTest`, the
+   components page "Selection".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to

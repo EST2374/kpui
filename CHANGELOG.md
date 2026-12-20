@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
+  says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
+- `kpui-core`: a button or row that merges what is in it into its label also takes the label of
+  an element in it that only shows (no click, no focus), such as a badge's "3 unread".
 - `kpui-components`: `progressCircle(progress)`, progress as a ring, and `progressCircle()`, an
   arc that turns while the time is unknown; `size`, `thickness`, style rule `progresscircle`.
 - `kpui-core`: `PaintScope.frameTimeNanos` and `PaintScope.nextFrame()`, for a canvas that
