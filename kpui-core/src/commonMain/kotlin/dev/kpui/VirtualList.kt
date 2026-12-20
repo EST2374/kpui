@@ -243,6 +243,13 @@ class VirtualList internal constructor(
         memory = mem
         handle?.attach(cx, elementId, mem)
         val n = count
+        // Where the list was before the window was made again, taken once it has items (they
+        // often come after the first frame).
+        val restored = state.restoredList
+        if (restored != null && n > 0) {
+            state.restoredList = null
+            restoreList(mem, restored, n, state.scrollY)
+        }
         // The first frame knows neither size; the window's is the best guess, and paint asks
         // for another frame if rows turn out to be missing.
         measureWidth = if (mem.width.isNaN()) cx.width else mem.width
@@ -295,6 +302,19 @@ class VirtualList internal constructor(
         }
         mem.anchorKey = keyAt(mem.anchorIndex)
         build(max(0, mem.anchorIndex - OVERSCAN), min(n, i + OVERSCAN), mem)
+    }
+
+    // Puts the anchor where restored says: by its item's key where it has one that was saved,
+    // as after any change of the items, otherwise by its index. A list that was at its end and
+    // keeps to its end starts there again.
+    private fun restoreList(mem: ListMemory, restored: SavedState, n: Int, scrollY: Float) {
+        val atEnd = restored.getBoolean(LIST_AT_END) == true
+        mem.anchorIndex = (restored.getInt(LIST_INDEX) ?: 0).coerceIn(0, n - 1)
+        mem.anchorOffset = max(0f, restored.getFloat(LIST_OFFSET) ?: 0f)
+        mem.anchorKey = restored.getString(LIST_KEY_STRING) ?: restored.getLong(LIST_KEY_LONG) ?: restored.getInt(LIST_KEY_INT)
+        mem.atEnd = atEnd
+        mem.started = !(atEnd && (startsAtEnd || sticksToBottom))
+        mem.lastScrollY = scrollY
     }
 
     /** Height of item [index]: as known for this width, or measured now. */
@@ -518,7 +538,7 @@ class VirtualList internal constructor(
         if (!covered) cx.requestAnimationFrame()
     }
 
-    private companion object {
+    internal companion object {
         const val MEMORY = "kpui.list"
         const val BEFORE = "kpui.before"
         const val AFTER = "kpui.after"
@@ -560,3 +580,30 @@ fun ParentElement.list(
     block: VirtualList.() -> Unit = {},
     item: Div.(Int) -> Unit,
 ): VirtualList = add(VirtualList(count, key, estimatedHeight.value, handle, item).apply(block))
+
+// The keys under which a list's place is saved (Window.saveState).
+private const val LIST_INDEX = "list.index"
+private const val LIST_OFFSET = "list.offset"
+private const val LIST_AT_END = "list.end"
+private const val LIST_KEY_STRING = "list.key.s"
+private const val LIST_KEY_LONG = "list.key.l"
+private const val LIST_KEY_INT = "list.key.i"
+
+// The place of the VirtualList whose memory [state] holds, or null when it has none yet.
+internal fun saveListState(state: ElementState): SavedState? {
+    val mem = state.slots[VirtualList.MEMORY] as? ListMemory ?: return null
+    if (!mem.started) return null
+    val out = SavedState()
+    out.putInt(LIST_INDEX, mem.anchorIndex)
+    out.putFloat(LIST_OFFSET, mem.anchorOffset)
+    out.putBoolean(LIST_AT_END, mem.atEnd)
+    when (val key = mem.anchorKey) {
+        is String -> out.putString(LIST_KEY_STRING, key)
+        is Long -> out.putLong(LIST_KEY_LONG, key)
+        is Int -> out.putInt(LIST_KEY_INT, key)
+    }
+    return out
+}
+
+// Whether [saved] is a list's place, as saveListState writes it.
+internal fun isListState(saved: SavedState): Boolean = saved.getInt(LIST_INDEX) != null

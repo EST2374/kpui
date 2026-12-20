@@ -103,7 +103,9 @@ class FilesActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setKpuiContent { FilesView(model) }
+        val view = setKpuiContent { FilesView(model) }
+        // The screens come back after Android dropped the activity in the background.
+        view.keepState("screens", model.stateSaver())
         model.start()
     }
 

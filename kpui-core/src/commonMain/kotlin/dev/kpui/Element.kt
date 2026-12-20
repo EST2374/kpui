@@ -1112,8 +1112,11 @@ open class Div : Element(), Styled, ParentElement {
             val wasAtBottom = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
             state.maxScrollX = if (scrollsX) max(0f, node.contentWidth - node.width) else 0f
             state.maxScrollY = if (scrollsY) max(0f, node.contentHeight - node.height) else 0f
-            if (sticksToBottom && wasAtBottom && !placesOwnScroll) state.scrollY = state.maxScrollY
+            // Offsets saved before the window was made again win over sticking to the end.
+            val restoring = state.restoring && !placesOwnScroll
+            if (sticksToBottom && wasAtBottom && !placesOwnScroll && !restoring) state.scrollY = state.maxScrollY
             scrollHandle?.attach(cx, elementId, state)
+            if (restoring) state.continueRestore()
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
             state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
             scrollX = cx.snap(state.scrollX)

@@ -128,6 +128,8 @@ class NotesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { NotesView(model) }
+        // The screens come back after Android dropped the activity in the background.
+        view.keepState("screens", model.stateSaver())
         model.start()
         // A share is taken once: not again when the activity is created anew after a rotation.
         if (savedInstanceState == null) receive(intent)

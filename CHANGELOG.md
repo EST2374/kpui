@@ -11,6 +11,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   it shows while it is in the tree, so the model decides how long it stays. `floating = false`
   lays it out in place. Style rules `snackbar` and `snackbar.action`. The notes and files
   examples use it instead of their own bars (roadmap step 5, the component set).
+- Keeping a window's state across Android dropping it (issue #28): an activity made again
+  after a configuration change it does not handle, and the process ended in the background.
+  `kpui-core` has `SavedState` (plain values by key, as text with `encode`/`decode`) and
+  `StateSaver`; `Window.saveState()` and `Window.restoreState()` keep where scroll containers
+  and lists are, by the chain of element keys, and what each saver registered with
+  `Window.keepState(key, saver)` writes. On Android `KpuiView` saves and restores it with the
+  activity's views (`setKpuiContent` gives it an id) and has `keepState`. `kpui-components`:
+  `Nav.saver(encode, decode, restore)` keeps a stack of screens. The example apps keep their
+  screens: messages (the open conversation), gallery (album, tab and the photo shown), files,
+  notes (the open note), clock and weather.
 - `kpui-components`: navigation between an app's screens (the navigation library of the
   roadmap's step 5). `Nav<S>` is a stack of screens as plain values (`push`, `pop`, `popTo`,
   `replace`, `reset` for deep links); `navHost(nav) { screen -> }` shows the top one, slides

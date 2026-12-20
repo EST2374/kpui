@@ -239,6 +239,22 @@ class MailView(private val model: MailModel) : View() {
     }
 }
 
+fun mailSaver(model: MailModel): StateSaver = model.nav.saver(
+    encode = { screen ->
+        when (screen) {
+            MailScreen.Inbox -> "inbox"
+            is MailScreen.Mail -> "mail:${screen.subject}"
+        }
+    },
+    decode = { text ->
+        when {
+            text == "inbox" -> MailScreen.Inbox
+            text.startsWith("mail:") -> MailScreen.Mail(text.substringAfter(':'))
+            else -> null
+        }
+    },
+)
+
 // --- Buttons (site/components/buttons.html) --------------------------------------------------------
 
 class ButtonsSample : View() {
@@ -433,6 +449,24 @@ class GuideSamplesTest {
         window.advance(0)
         assertTrue(!window.shows("Shopping list moved to trash"))
         window.dispose()
+    }
+
+    @Test
+    fun theMailScreensComeBackInAWindowMadeAgain() {
+        val model = MailModel()
+        val window = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(model) }
+        window.window.keepState("mail", mailSaver(model))
+        model.nav.push(MailScreen.Mail("Hello"))
+        val saved = window.window.saveState().encode()
+        window.dispose()
+
+        val again = MailModel()
+        val restored = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(again) }
+        restored.window.keepState("mail", mailSaver(again))
+        restored.window.restoreState(SavedState.decode(saved)!!)
+        restored.advance(0)
+        assertTrue(restored.shows("Subject: Hello"))
+        restored.dispose()
     }
 
     @Test
