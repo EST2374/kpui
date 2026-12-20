@@ -59,6 +59,12 @@ class PopoverMotionTest {
         return window.draw(200f, 200f, 1f, now)
     }
 
+    /** Lets [millis] pass without a frame, as a window that has nothing to draw does. */
+    private fun idle(millis: Long) {
+        now += millis * 1_000_000L
+        window.testNanos = now
+    }
+
     /** Where the popover's box is painted, wherever its hitbox is; `null` if it is not painted. */
     private fun painted(): Rect? = window.scene.ops.filterIsInstance<DrawOp.Quad>().firstOrNull { it.fill == green }?.bounds
 
@@ -171,6 +177,29 @@ class PopoverMotionTest {
         val asked = host.frames
         frame(16)
         assertEquals(asked, host.frames)
+    }
+
+    @Test
+    fun aPopoverClosedAfterRestingGoesOutOverItsWholeWay() {
+        // A phone draws no frames while a popover rests, unlike a desktop under a moving mouse:
+        // the seconds before it closes are no part of its way out (seen on a Galaxy S24, where
+        // dialogs and menus vanished in one frame).
+        start(menu())
+        view.open = true
+        frame()
+        frame(200)
+        assertNotNull(painted())
+        idle(2_000)
+        view.open = false
+        frame(16)
+        // One frame's time out of its 100 ms: still nearly all there.
+        assertFalse(window.hasOpenPopover)
+        assertNotNull(painted(), "it goes out instead of vanishing")
+        assertTrue(layers().single() > 0.99f, "barely faded: ${layers()}")
+        frame(34)
+        near(0.875f, layers().single())
+        frame(60)
+        assertNull(painted())
     }
 
     @Test
