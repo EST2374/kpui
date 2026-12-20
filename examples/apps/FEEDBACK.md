@@ -1071,7 +1071,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `--file=...` edits the file itself, the Open button beside it does not. (Point 116 met the
     same class when it wanted to read in pieces.) *Would help:* a `PickedFile` that also says
     where it lies when the platform knows (the desktop's path), and one that can be written
-    back to (`ACTION_OPEN_DOCUMENT` with a write grant on Android).
+    back to (`ACTION_OPEN_DOCUMENT` with a write grant on Android). The log viewer met it a
+    third time (2026-12-20): it reads a log of a million lines from where it lies to stay in a
+    phone's heap, but a log picked with its Open button arrives whole as bytes, so only a file
+    handed over by another app (a descriptor) or the desktop's `--file` is read in place.
 134. **`autoFocus()` focuses once per state, and state outlives its element by a frame
     (W11).** The cell editor of the database grid is a text field with `autoFocus()` under the
     cell's key. After an edit was saved, starting the next edit of the same cell gave a field

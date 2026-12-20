@@ -150,10 +150,10 @@ fun main(args: Array<String>) {
             val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
             val model = dev.kpui.examples.apps.logs.LogModel(file?.name ?: "service.log (made-up)")
             if (file != null) {
-                val tail = FileTail(file) { text, cleared -> model.feed(text, cleared) }
-                // Another file opened from the viewer is read once; the followed one is let go.
-                model.onOpen = tail::stop
-                tail.start()
+                // Read where it lies and followed as it grows; another file opened from the viewer replaces it.
+                model.openFile(file.name, follow = true) {
+                    dev.kpui.examples.apps.logs.LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath()))
+                }
             } else {
                 model.append(dev.kpui.examples.apps.logs.SampleLogs.text(20_000))
             }
