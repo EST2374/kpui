@@ -363,8 +363,9 @@ class Popover internal constructor(
         val held = state.slots[HELD] as? HeldPopover
         if (held != null && (held.open || held.hidden)) {
             // What a key opened or closed stays so while the pointer rests where it was; a
-            // pointer that moves has its say again.
-            val moved = cx.pointerOn != held.pointerOn
+            // pointer that moves has its say again. One that left the window moved nowhere: a
+            // lifted finger does that right after the tap that opened a submenu.
+            val moved = cx.pointerOn != held.pointerOn && cx.pointerOn != null
             if (held.open) {
                 if (hovered || !moved) {
                     if (hovered) held.pointerOn = cx.pointerOn
